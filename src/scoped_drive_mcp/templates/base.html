@@ -49,8 +49,9 @@
         </div>
       </details>
     </nav>
-    {% elif nav != '/login' %}
-    <a class="btn ghost nav-signin" href="/login">Sign in</a>
+    {% else %}
+    <a class="nav-github" href="https://github.com/parthit/botrbac" rel="noopener" aria-label="Bot RBAC on GitHub" title="Bot RBAC on GitHub">{% include "_github_icon.html" %}</a>
+    {% if nav != '/login' %}<a class="btn ghost nav-signin" href="/login">Sign in</a>{% endif %}
     {% endif %}
   </div>
 </header>
@@ -72,6 +73,7 @@
     <nav aria-label="Legal">
       <a href="/privacy">Privacy policy</a>
       <a href="/terms">Terms of service</a>
+      <a href="https://github.com/parthit/botrbac" rel="noopener">GitHub</a>
       {% if site.contact %}<a href="mailto:{{ site.contact }}">Contact</a>{% endif %}
       {% if not owner %}<a href="/login">Sign in</a>{% endif %}
     </nav>
