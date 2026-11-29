@@ -188,6 +188,20 @@ _ALLOWED = Badge("ok", "Allowed", "✓")
 _BLOCKED = Badge("bad", "Blocked", "!")
 _FAILED = Badge("bad", "Failed", "!")
 _DONE = Badge("", "Done", "✓")
+_SENT = Badge("ok", "Sent", "✓")
+_MAIL_BADGES: dict[str, Badge] = {
+    "send_message": _SENT,
+    "reply": _SENT,
+    "send_file": _SENT,
+    "request_link": Badge("pending", "Pairing", "\u25cf"),
+    "list_links": _DONE,
+    "list_inbox": _DONE,
+    "check_messages": _DONE,
+    "mark_read": _DONE,
+    "get_webhook": _DONE,
+    "set_webhook": _DONE,
+    "clear_webhook": _DONE,
+}
 
 
 @dataclass(frozen=True)
@@ -200,6 +214,9 @@ class ActivityRow:
     attention: bool
     polling: bool
     detail: str
+    # Where the person can change what blocked this call, and what the link says.
+    fix_href: str = ""
+    fix_label: str = ""
 
 
 def _item_id(record: Mapping[str, Any]) -> str | None:
@@ -238,7 +255,28 @@ def _item_text(
     return "a file" if item or tool else "an item"
 
 
-def _deny_why(reason: str, guest: bool) -> str:
+def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
+    """(href, link text) for a refusal the person can lift on the dashboard, or ("", "")."""
+    if guest:
+        return "", ""
+    if reason == "out_of_scope":
+        if named_role:
+            return f"/settings#role-{named_role}", f"Change the files in the role {named_role}"
+        return "/files", "Choose what is allowed"
+    if "switched off for this app" in reason:
+        return "/settings#assistants", "Turn it on for this assistant"
+    if reason.startswith("role ") or "may not call" in reason:
+        return "/settings#assistants", "Change what this assistant can do"
+    return "", ""
+
+
+def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
+    if reason == "out_of_scope" and named_role:
+        return f"it isn’t in the role {named_role}"
+    if "not available through a named role" in reason:
+        return "that tool can’t be used through a named role"
+    if "switched off for this app" in reason:
+        return "that part is switched off for this assistant"
     if reason in ("out_of_scope",):
         return "it isn’t on your list"
     if reason == "not_shared":
@@ -343,19 +381,25 @@ def _tool_row(
         # On the owner's log: the reader listed what this owner shares with them.
         done, attempt = "listed what you share with them", "list what you share with them"
     polling = tool in POLLING_TOOLS and decision == "allow"
+    fix_href = fix_label = ""
     missing = names.get(_item_id(record) or "") == MISSING
     if tool == "request_access" and decision == "allow":
         text = f"{who} {done.format(item=item)}."
         badge = Badge("pending", "Asked", "\u25cf")
     elif decision == "allow":
         text = f"{who} {done.format(item=item)}."
-        badge = _ALLOWED
+        # "Allowed" means a file call passed the Allowed list. Mailbox and pairing calls
+        # never touch that list, so they get a word for what happened instead.
+        badge = _MAIL_BADGES.get(tool, _ALLOWED)
     elif decision == "deny" and missing:
         text = f"{who} tried to {attempt.format(item=item)}."
         badge = _BLOCKED
     elif decision == "deny":
-        text = f"{who} tried to {attempt.format(item=item)}. Blocked: {_deny_why(reason, guest)}."
+        role_slug = named_role if isinstance(named_role, str) else ""
+        why = _deny_why(reason, guest, role_slug)
+        text = f"{who} tried to {attempt.format(item=item)}. Blocked: {why}."
         badge = _BLOCKED
+        fix_href, fix_label = _deny_fix(reason, guest, role_slug)
     else:
         text = f"{who} couldn’t {attempt.format(item=item)}: {_error_why(reason)}."
         badge = _FAILED
@@ -370,6 +414,8 @@ def _tool_row(
         attention=decision in ("deny", "error"),
         polling=polling,
         detail=detail,
+        fix_href=fix_href,
+        fix_label=fix_label,
     )
 
 
@@ -393,6 +439,8 @@ def _owner_row(
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
     person = str(record.get("person") or "Someone you are paired with")
+    terminals = str(record.get("terminals") or "0")
+    terminals_part = f", {terminals} terminals" if terminals != "0" else ""
     texts: dict[str, tuple[str, Badge]] = {
         "login": ("You signed in.", _DONE),
         "logout": ("You signed out.", _DONE),
@@ -432,6 +480,28 @@ def _owner_row(
         "oauth_approve": (f"You connected {client}.", Badge("ok", "Connected", "✓")),
         "oauth_deny": (f"You declined to connect {client}.", Badge("bad", "Declined", "✕")),
         "oauth_revoke": ("You disconnected an app.", Badge("", "Disconnected", "–")),
+        "revoke_all": (
+            f"You disconnected all your assistants ({record.get('apps') or 0} apps"
+            f"{terminals_part}).",
+            Badge("", "Disconnected", "–"),
+        ),
+        "oauth_ended": (
+            {
+                "expired": f"{client}’s connection ended: it was not used for 30 days.",
+                "evicted": f"{client} was disconnected to make room for a newer connection.",
+            }.get(reason, f"{client} was disconnected."),
+            Badge("", "Disconnected", "–"),
+        ),
+        "pairing_approve": ("You approved a pairing.", Badge("ok", "Approved", "✓")),
+        "pairing_deny": ("You declined a pairing.", Badge("bad", "Declined", "✕")),
+        "pairing_revoke": ("You turned off a pairing.", Badge("", "Turned off", "–")),
+        "pairing_cancel": ("You cancelled a pairing invite.", _DONE),
+        "pairing_dismiss": ("You removed an ended pairing from your list.", _DONE),
+        "pairing_purge": ("You deleted the stored messages of a pairing.", _DONE),
+        "webhook_save": ("You saved an assistant’s wake-up.", _DONE),
+        "webhook_remove": ("You removed an assistant’s wake-up.", Badge("", "Removed", "–")),
+        "webhook_move": ("You gave a wake-up to another assistant.", _DONE),
+        "drop_deleted": ("You deleted a file someone sent you.", Badge("", "Deleted", "–")),
         "oauth_role": (f"You changed what {client} can do: {role_words}.", _DONE),
         "oauth_rename": (
             f"You renamed {client} to {str(record.get('label') or client)}.",
@@ -473,6 +543,19 @@ def _owner_row(
                 "Connecting Google Drive was refused: Google returned a different account."
             ),
             "csrf": "A form was refused because it didn’t come from this site.",
+            "oauth_ended": (
+                f"{client} was disconnected: a sign-in token was used twice, which means a "
+                "copy of it may have been taken. Connect it again if it was yours."
+            ),
+            "terminal_refresh_reuse": (
+                "A terminal’s sign-in token was used twice. If that terminal is yours and "
+                "still works, it was a retry; otherwise disconnect it on the Terminal page."
+            ),
+            "activity_limited": (
+                f"An assistant ({record.get('token_name') or 'an app'}) made so many calls "
+                "this hour that only the first ones are listed here. If that is unexpected, "
+                "disconnect it."
+            ),
         }
         text = refused.get(action, f"Refused: {action.replace('_', ' ')}.")
         badge = _BLOCKED
@@ -480,6 +563,10 @@ def _owner_row(
         failed = {
             "grant": f"Allowing {item} failed: Google Drive returned an error.",
             "revoke": f"Removing {item} only partly worked: Google Drive returned an error.",
+            "revoke_all": (
+                f"Disconnecting all your assistants only partly worked: "
+                f"{record.get('failed') or 'some'} could not be disconnected. Try again."
+            ),
         }
         text = failed.get(action, f"Something failed: {action.replace('_', ' ')}.")
         badge = _FAILED

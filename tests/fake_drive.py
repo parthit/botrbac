@@ -253,6 +253,22 @@ class FakeDrive:
         self.get_calls.append(file_id)
         return self._get(file_id).as_api(fields)
 
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        """As GoogleDriveClient.get_files: None for not found, or the error one lookup
+        raised. Each id goes through get_file, so a test that patches or counts get_file
+        sees these lookups too."""
+        out: dict[str, dict[str, Any] | None | Exception] = {}
+        for file_id in dict.fromkeys(file_ids):
+            try:
+                out[file_id] = self.get_file(file_id, fields)
+            except DriveNotFoundError:
+                out[file_id] = None
+            except Exception as exc:
+                out[file_id] = exc
+        return out
+
     def list_files(
         self,
         q: str,

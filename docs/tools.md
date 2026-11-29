@@ -14,7 +14,7 @@ write tools for your own files (`create_folder`, `create_doc`, `upload_file`, `u
 | `read_file(file_id)` | ✓ | ✓ | ✓ |
 | `download_file(file_id)` | ✓ | ✓ | ✓ |
 | `export_file(file_id, format?)` (Google Docs, Sheets, Slides → PDF, Office, …) | ✓ | ✓ | ✓ |
-| `request_access(description, reason, file_id?)` | ✓ | ✓ | ✓ |
+| `request_access(description, reason, file_id?, service?)` | ✓ | ✓ | ✓ |
 | `check_access_request(request_id)` | ✓ | ✓ | ✓ |
 | `request_link(invite_code?, new_invite?)` | ✓ | ✓ | ✓ |
 | `list_links()` | ✓ | ✓ | ✓ |
@@ -31,6 +31,11 @@ write tools for your own files (`create_folder`, `create_doc`, `upload_file`, `u
 | `list_shared_folder(owner, folder_id?, max_results?)` | ✓ | ✓ | ✓ |
 | `read_shared_file(owner, file_id)` | ✓ | ✓ | ✓ |
 | `download_shared_file(owner, file_id)` | ✓ | ✓ | ✓ |
+| `create_shared_doc(owner, title, content?, parent_id?)` (only inside an item its owner marked editable, [sharing.md](sharing.md)) |  | ✓ | ✓ |
+| `create_shared_folder(owner, name, parent_id?)` |  | ✓ | ✓ |
+| `upload_shared_file(owner, name, mime_type, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
+| `update_shared_file(owner, file_id, content)` |  | ✓ | ✓ |
+| `rename_shared_file(owner, file_id, new_name)` |  | ✓ | ✓ |
 | `list_drops(max_results?)` (files paired people sent you, [sharing.md](sharing.md#sending-a-file-to-a-paired-person)) | ✓ | ✓ | ✓ |
 | `read_drop(drop_id)` | ✓ | ✓ | ✓ |
 | `download_drop(drop_id)` | ✓ | ✓ | ✓ |
@@ -81,10 +86,12 @@ When a tool is refused because the item isn't shared (not because of the role), 
 
 ```json
 {"error": "access_required", "request_id": "…", "approval_url": "https://<project>.vercel.app/requests/…",
- "file_id": "…", "message": "This item has not been shared with you. Show the user this approval link …"}
+ "file_id": "…", "message": "This item is not on the owner's Allowed list. Show the user this approval link …"}
 ```
 
-The assistant shows you the link; after you approve, it retries (or calls `check_access_request`). An app with 50
+The assistant shows you the link; after you approve, it retries (or calls `check_access_request`). A refused
+OneDrive item answers the same way, with `"service": "onedrive"` ([onedrive.md](onedrive.md#access-requests)), and
+`request_access` takes `service="onedrive"` to ask for one. An app with 50
 requests already waiting gets `too_many_requests` instead, with no link, until you answer some.
 
 ## Saving files an assistant made

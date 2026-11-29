@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     # Optional. When set, only these addresses (plus OWNER_EMAIL) can sign in.
     allowed_emails: Annotated[frozenset[str], NoDecode] = frozenset()
     app_base_url: str | None = None
+    # Optional. Shown on the home page and in the footer as who to write to about this
+    # site. Leave unset to show nothing.
+    contact_email: str | None = None
     session_secret: SecretStr | None = None
     encryption_key: SecretStr | None = None
     # Local testing only: also accept this server's own /oauth/done as an OAuth redirect.
@@ -187,12 +190,20 @@ class Settings(BaseSettings):
     # Access requests one connected app may have waiting for the person at once.
     max_pending_requests: int = Field(default=50, ge=1, le=300)
     mcp_rate_window_seconds: int = Field(default=60, ge=1, le=86_400)
+    # Terminal activity rows are kept this many days, and at most this many per person
+    # (whichever comes first). The Activity page shows the newest 2,000; exports have all.
+    terminal_activity_days: int = Field(default=180, ge=1, le=3650)
+    terminal_activity_max_rows: int = Field(default=20_000, ge=100, le=1_000_000)
+    # Rows stored from one terminal per UTC day. Past it, its uploads get 429 and the rows
+    # wait on the computer, so one terminal cannot flush the person's whole log.
+    terminal_activity_rows_per_day: int = Field(default=10_000, ge=100, le=10_000_000)
 
     @field_validator(
         "root_folder_id",
         "owner_email",
         "bot_email",
         "app_base_url",
+        "contact_email",
         "redis_rest_url",
         "google_picker_api_key",
         "google_cloud_project_number",
@@ -209,6 +220,16 @@ class Settings(BaseSettings):
     def _blank_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("contact_email")
+    @classmethod
+    def _plain_address(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not re.fullmatch(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+", value):
+            raise ValueError("CONTACT_EMAIL must be one plain email address")
         return value
 
     @field_validator("root_folder_id")

@@ -40,6 +40,14 @@ def _live(entry: AllowEntry) -> bool:
     return entry.for_everyone or bool(entry.audience)
 
 
+def _is_drive_id(value: str) -> bool:
+    try:
+        validate_drive_id(value)
+    except ValueError:
+        return False
+    return True
+
+
 class _Keep:
     """Leave this field as it is (set_audience's expires_at)."""
 
@@ -66,12 +74,51 @@ class GrantService:
         # Activity-log names for grant and revoke, so the external list does not log
         # as if the person's own assistant were given access.
         self._grant_action, self._revoke_action = audit_actions
+        # Answers `preload` fetched for this instance, each used once by owner_meta.
+        self._preloaded: dict[str, dict[str, Any] | None] = {}
 
     def owner_drive(self) -> OwnerDriveClient:
         return self._owner_drive()
 
+    def preload(self, file_ids: list[str]) -> None:
+        """Look up several items in one Drive round trip, just before a run of grant()
+        calls on this instance, instead of one round trip per item.
+
+        Each answer is used by the next owner_meta call for that id and then dropped, so
+        nothing here outlives the request that asked. Where the Drive client cannot batch,
+        or the batch fails, nothing is kept and every lookup happens one at a time as
+        before. A shortcut's target is fetched too, since allowing a shortcut stores its
+        target.
+        """
+        many = getattr(self.owner_drive(), "get_files", None)
+        if many is None:
+            return
+        ids = list(dict.fromkeys(validate_drive_id(fid) for fid in file_ids))
+        try:
+            found = many(ids, OWNER_FIELDS) if ids else {}
+            targets = [
+                str(meta["shortcutDetails"]["targetId"])
+                for meta in found.values()
+                if isinstance(meta, dict)
+                and meta.get("mimeType") == SHORTCUT_MIME
+                and (meta.get("shortcutDetails") or {}).get("targetId")
+            ]
+            targets = [
+                fid for fid in dict.fromkeys(targets) if fid not in found and _is_drive_id(fid)
+            ]
+            if targets:
+                found = {**found, **many(targets, OWNER_FIELDS)}
+        except Exception:
+            # The lookups happen one at a time instead, where a failure is reported.
+            return
+        self._preloaded = {
+            fid: meta for fid, meta in found.items() if meta is None or isinstance(meta, dict)
+        }
+
     def owner_meta(self, file_id: str) -> dict[str, Any] | None:
         validate_drive_id(file_id)
+        if file_id in self._preloaded:
+            return self._preloaded.pop(file_id)
         try:
             return self.owner_drive().get_file(file_id, fields=OWNER_FIELDS)
         except DriveNotFoundError:
@@ -118,7 +165,13 @@ class GrantService:
                 self.allowlist.add(updated)
                 return updated
             return existing
-        if item_id == self.my_drive_root_id():
+        # My Drive itself is a folder with no parent. Anything else cannot be it, so Drive
+        # is only asked for My Drive's id when the item could be.
+        if (
+            meta.get("mimeType") == FOLDER_MIME
+            and not meta.get("parents")
+            and item_id == self.my_drive_root_id()
+        ):
             raise GrantError("Your whole My Drive cannot be shared; pick folders or files in it.")
         chosen = self._audience_for(audience)
         if isinstance(chosen, tuple) and not chosen:
@@ -335,7 +388,7 @@ class GrantService:
                         id=str(target["id"]),
                         name=str(target.get("name", "")),
                         mime_type=str(target.get("mimeType", "")),
-                        label="Share what this shortcut points to",
+                        label="Allow what this shortcut points to",
                     )
                 )
         elif item_id != root_id:
@@ -344,7 +397,7 @@ class GrantService:
                     id=item_id,
                     name=str(meta.get("name", "")),
                     mime_type=str(meta.get("mimeType", "")),
-                    label="Share just this item",
+                    label="Allow just this item",
                 )
             )
         for parent_id in meta.get("parents") or []:
@@ -358,7 +411,7 @@ class GrantService:
                     id=str(parent["id"]),
                     name=str(parent.get("name", "")),
                     mime_type=FOLDER_MIME,
-                    label="Share its whole parent folder",
+                    label="Allow its whole folder",
                 )
             )
             break

@@ -22,6 +22,7 @@ import hmac
 import logging
 import os
 import secrets
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import partial
@@ -69,6 +70,7 @@ from .pages.common import (  # noqa: F401
     DROP_UPLOAD_LIMIT,
     ROLE_LABELS,
     SESSION_MAX_AGE,
+    FolderMemo,
     OwnerNotConnectedError,
     _end_of_day,
     attachment_disposition,
@@ -123,6 +125,7 @@ def observability_on() -> bool:
 
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
+_env.globals["site"] = {"base_url": "", "contact": None}
 
 # Connect Notion posts a form that redirects to Notion's consent screen, which may pass
 # through Notion's sign-in. form-action is checked along that redirect chain.
@@ -252,6 +255,13 @@ class DashboardContext:
     # actor -> (refresh token, My Drive's folder id). The id never changes for an account,
     # so Files asks Drive once per connection instead of on every page load.
     _owner_roots: dict[str, tuple[str, str]] = field(default_factory=dict, repr=False)
+    # How long Files remembers a folder's name and parent (pages/common.py FolderMemo).
+    # 0 keeps nothing. server.py sets it to the scope guard's cache time, so what the
+    # pages show is never older than what the assistants' checks act on.
+    folder_memo_ttl: float = 0.0
+    # actor -> (refresh token, that person's memo). Keyed like _owner_clients, so one
+    # person's folder names never reach another, and a new connection starts empty.
+    _folder_memos: dict[str, tuple[str, FolderMemo]] = field(default_factory=dict, repr=False)
 
     def _admin_actor(self) -> bool:
         actor = current_actor.get()
@@ -271,6 +281,25 @@ class DashboardContext:
         if cached is None or cached[0] != token:
             self._owner_clients[actor] = (token, self.owner_drive_factory(token))
         return self._owner_clients[actor][1], token
+
+    def folder_memo(self, token: str) -> FolderMemo:
+        """The signed-in person's folder memo for the connection `token` belongs to.
+        Pass the token owner_drive_and_token() returned."""
+        actor = current_actor.get() or ""
+        kept = self._folder_memos.get(actor)
+        if kept is None or kept[0] != token:
+            kept = (token, FolderMemo(self.folder_memo_ttl))
+            self._folder_memos[actor] = kept
+        return kept[1]
+
+    def forget_folders(self, email: str | None = None) -> None:
+        """Drop what Files remembers about folders: for `email`, the signed-in person, or
+        (with neither) everyone. Called when a Drive connection ends or is replaced."""
+        actor = email if email is not None else current_actor.get()
+        if actor:
+            self._folder_memos.pop(actor, None)
+        else:
+            self._folder_memos.clear()
 
     def owner_root_id(self, drive: OwnerDriveClient, token: str) -> str | None:
         """My Drive's folder id for the signed-in person, or None while drive.file cannot
@@ -321,6 +350,7 @@ class DashboardContext:
         return None
 
     def forget_drive(self, email: str | None = None) -> None:
+        self.forget_folders(email)
         if isinstance(self.bot_drive, LazyBotDriveClient) and (
             email is None or email == self.settings.owner_email
         ):
@@ -358,6 +388,15 @@ class DashboardContext:
         if self.onedrive is None or not self.vault.enabled:
             return None
         return self.vault.onedrive()
+
+    def allowed_total(self, drive_count: int | None = None) -> int:
+        """How many items the Allowed tab lists: Drive, plus OneDrive and Notion when offered."""
+        total = len(self.allowlist.entries()) if drive_count is None else drive_count
+        if self.onedrive is not None:
+            total += len(self.onedrive.allowlist.entries())
+        if self.notion is not None:
+            total += len(self.notion.allowlist.entries())
+        return total
 
     def connection_rows(self) -> list[dict[str, Any]]:
         """Each connection offered here and whether this person has finished it."""
@@ -498,6 +537,47 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+
+# A page should answer well inside a second. One that takes longer is logged (path only:
+# a query string can hold search text), so slow pages show up without being hunted for.
+SLOW_REQUEST_MS = 1000.0
+
+
+class TimingMiddleware:
+    """Says how long the app took to start answering, in a Server-Timing header (shown
+    in the browser's network panel), and logs the pages that were slow."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = time.perf_counter()
+
+        async def send_timed(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                took = (time.perf_counter() - started) * 1000
+                headers = list(message.get("headers") or [])
+                headers.append((b"server-timing", f"app;dur={took:.0f}".encode()))
+                message["headers"] = headers
+                # Pages only: a tool call on /mcp that reads a large file is not a page.
+                is_page = any(
+                    key.lower() == b"content-type" and value.startswith(b"text/html")
+                    for key, value in headers
+                )
+                if is_page and took >= SLOW_REQUEST_MS:
+                    logger.info(
+                        "slow page: %s %s took %.0f ms",
+                        scope.get("method", ""),
+                        scope.get("path", ""),
+                        took,
+                    )
+            await send(message)
+
+        await self.app(scope, receive, send_timed)
 
 
 # ---- rendering helpers ----------------------------------------------------
@@ -738,6 +818,12 @@ def legal_routes() -> list[Route]:
 
 def build_dashboard(ctx: DashboardContext) -> Starlette:
     settings = ctx.settings
+    # Public facts about this site for the page head and footer: its address (share
+    # previews) and who to contact, when the deployment sets one.
+    _env.globals["site"] = {
+        "base_url": (settings.app_base_url or "").rstrip("/"),
+        "contact": settings.contact_email,
+    }
     missing = settings.dashboard_missing()
     if missing or ctx.oauth is None:
 
@@ -959,7 +1045,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         shared_search_limit=lambda: SHARED_SEARCH_LIMIT,
         refresh_access_token=fresh_access_token,
     )
-    signin = signin_pages(kit)
+
+    async def picked(request: Request, ids: str, next_url: str, request_id: str) -> Response:
+        # The Files pages are built after the sign-in pages, which own the OAuth callback.
+        return await files.picked(request, ids, next_url, request_id)
+
+    signin = signin_pages(kit, picked)
     conn = connection_pages(
         kit, start_oauth=signin.start_oauth, login_rate_limited=signin.login_rate_limited
     )
@@ -983,6 +1074,17 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     async def not_found(request: Request) -> Response:
         return render(request, "error.html", 404, message="Page not found.")
 
+    signed_in_not_found = owner_only(not_found)
+
+    async def unknown_page(request: Request) -> Response:
+        """An address that is not a page. Signed out, say so instead of sending a mistyped
+        link to the sign-in screen as if the page existed."""
+        if await signed_in_user(request):
+            return await signed_in_not_found(request)
+        return render_plain(
+            "error.html", 404, message="This page doesn’t exist.", title="Page not found"
+        )
+
     routes = [
         Route("/confirm.js", confirm_script, methods=["GET"]),
         Route("/login", safely(signin.login), methods=["GET"]),
@@ -1002,6 +1104,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/files", owner_only(prefs.files_page), methods=["GET"]),
         Route("/browse", prefs.moved("/files"), methods=["GET"]),
         Route("/picker/session", owner_only(files.picker_session), methods=["GET"]),
+        Route("/picker/redirect", csrf_protected(signin.pick_start), methods=["POST"]),
         Route("/grant", csrf_protected(files.grant), methods=["POST"]),
         Route("/revoke", csrf_protected(files.revoke), methods=["POST"]),
         Route("/files/batch", csrf_protected(files.files_batch), methods=["POST"]),
@@ -1013,6 +1116,9 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/sharing/audience", csrf_protected(share.share_audience), methods=["POST"]),
         Route("/first-reads/clear", csrf_protected(share.first_reads_clear), methods=["POST"]),
         Route("/oauth/grants/role", csrf_protected(prefs.oauth_grant_role), methods=["POST"]),
+        Route(
+            "/oauth/grants/features", csrf_protected(prefs.oauth_grant_features), methods=["POST"]
+        ),
         Route("/roles/save", csrf_protected(prefs.role_save), methods=["POST"]),
         Route("/roles/delete", csrf_protected(prefs.role_delete), methods=["POST"]),
         Route("/oauth/grants/rename", csrf_protected(prefs.oauth_grant_rename), methods=["POST"]),
@@ -1063,6 +1169,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/oauth/authorize", csrf_protected(consent.oauth_decide), methods=["POST"]),
         Route("/oauth/continue", owner_only(consent.oauth_continue), methods=["GET"]),
         Route("/oauth/grants/revoke", csrf_protected(prefs.revoke_oauth_grant), methods=["POST"]),
+        Route("/oauth/grants/revoke-all", csrf_protected(prefs.revoke_all), methods=["POST"]),
         *legal_routes(),
         *(
             peer_request_routes(
@@ -1079,7 +1186,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             if ctx.terminal
             else []
         ),
-        Route("/{path:path}", owner_only(not_found), methods=["GET"]),
+        Route("/{path:path}", unknown_page, methods=["GET"]),
     ]
     app = Starlette(
         routes=routes,
@@ -1126,13 +1233,21 @@ def request_headline(
         name = str(req.file_name)
     elif getattr(req, "description", None):
         name = str(req.description)
-    item = name or "something in your Drive"
-    tool = str(getattr(req, "tool", "") or "")
+    onedrive = getattr(req, "source", "") == "onedrive"
+    item = name or ("something in your OneDrive" if onedrive else "something in your Drive")
+    if name and onedrive:
+        item = f"{name} in your OneDrive"
+    # OneDrive tools say what they do the way the Drive ones do.
+    tool = str(getattr(req, "tool", "") or "").removeprefix("onedrive_")
+    if tool == "update_file":
+        tool = "update_file_content"
+    elif tool == "search":
+        tool = "search_files"
     actions = {
         "read_file": f"read {item}",
         "get_metadata": f"see the details of {item}",
         "list_folder": f"list {item}",
-        "search_files": "search your Drive",
+        "search_files": "search your OneDrive" if onedrive else "search your Drive",
         "create_folder": f"create a folder in {item}",
         "create_doc": f"create a document in {item}",
         "upload_file": f"upload a file in {item}",
@@ -1183,6 +1298,15 @@ def tool_label(tool: str) -> str:
         "rename_file": "Rename a file",
         "trash_file": "Move to trash",
         "request_access": "Ask for access",
+        "onedrive_list_folder": "List a OneDrive folder",
+        "onedrive_read_file": "Read a OneDrive file",
+        "onedrive_download_file": "Download a OneDrive file",
+        "onedrive_search": "Search OneDrive",
+        "onedrive_create_folder": "Create a OneDrive folder",
+        "onedrive_upload_file": "Upload to OneDrive",
+        "onedrive_start_upload": "Upload to OneDrive",
+        "onedrive_update_file": "Edit a OneDrive file",
+        "onedrive_rename_file": "Rename a OneDrive item",
     }.get(tool, "Use a file")
 
 

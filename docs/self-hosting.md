@@ -272,6 +272,7 @@ uv run ruff check . && uv run ruff format --check .
 | No **Add from Google Drive** button | `GOOGLE_PICKER_API_KEY` or `GOOGLE_CLOUD_PROJECT_NUMBER` is missing |
 | Picker opens, then errors | The API key's website restriction doesn't include this site, or the Picker API isn't enabled or allowed on the key |
 | "The API developer key is invalid", only in Safari | The API key's website restriction is missing `https://docs.google.com/*` |
+| "Can't access your Google Account" inside the picker | The browser blocks Google's cookies in the picker's frame (every iPhone and iPad browser, Safari by default, or third-party cookies turned off). Nothing to configure: on iPhone and iPad the pick buttons open Google's picker as a full page instead, and other browsers offer **Open Google's picker as a full page** under the button. It returns through the same `/auth/callback` redirect URI. If Google refuses the full page or skips the picker, the dashboard says so and the pick buttons go back to the in-page picker for that browser session. |
 | A file in an allowed folder is "not found" | Google hasn't opened it to the app. Pick that file too |
 | "Google gave more access than Bot RBAC asks for" | An older full-Drive grant came back. Remove Bot RBAC at myaccount.google.com/permissions and connect again; remove `…/auth/drive` from the consent screen's scopes |
 | Assistant's OAuth fails with a redirect error | Its callback URL isn't in `ALLOWED_REDIRECT_URIS` (see step 6) |
@@ -306,12 +307,14 @@ uv run ruff check . && uv run ruff format --check .
 | `DROP_BLOB_STORAGE_MB` | 800 | MB that held files may take in Blob (the free tier includes 1 GB). Sends are refused past either cap until it frees up |
 | `EXTRACT_ISOLATION` | on | reads PDF and Office files in a separate process with hard memory and CPU limits. `0` reads them in the server process, only for hosts that cannot start a process |
 | `EXTRACT_MEMORY_MB` | 768 | address-space limit of that process, in MB (256 to 8192). Up to two run at once (at most one per caller), so keep two of them plus the server under the function's memory |
-| `SCOPE_CACHE_TTL` | 60 | seconds folder ancestry is cached |
+| `SCOPE_CACHE_TTL` | 60 | seconds folder ancestry is cached, and how long the Files pages remember a folder's name and parent |
 | `ALLOWLIST_CACHE_TTL` | 2 | seconds the allowlist is cached; bounds how fast a revoke takes effect |
 | `MAX_PENDING_REQUESTS` | 50 | access requests one app may have waiting |
 | `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS` | 30 / 600 | sign-in attempts per IP |
 | `MCP_RATE_LIMIT`, `MCP_RATE_WINDOW_SECONDS` | 300 / 60 | `/mcp` calls per token |
 | `REQUIRE_SIGNED_RECORDS` | on | Unsigned allowlist, app and pairing records are ignored. A deployment from before records were signed sets `0`, runs **Sign existing records** on `/admin`, then removes it. See [security.md](security.md) |
+| `TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS` | 180 / 20000 | how long Terminal activity rows are kept, and at most how many per person. The Activity page pages through all of them, 100 at a time; exports have all of them. Rows are about 1–2 KB each (blocked rows are stored twice), so size this to your Redis plan ([terminal.md](terminal.md#record-integrity-and-retention)) |
+| `TERMINAL_ACTIVITY_ROWS_PER_DAY` | 10000 | rows one terminal may add per UTC day; past it uploads get 429 and wait on the computer |
 | `TRUSTED_PROXY_HOPS` | unset | proxies in front of the server that add to `X-Forwarded-For`. Leave unset on Vercel |
 | `NOTION_OAUTH_CLIENT_ID`, `NOTION_OAUTH_CLIENT_SECRET` | unset | optional Notion connection; both set turns it on ([notion.md](notion.md)) |
 | `NOTION_ALLOW_CREATE` | off | Notion is read-only unless this is `1`. On, `editor` and `admin` connections get `notion_create_page` ([notion.md](notion.md#creating-a-page)) |

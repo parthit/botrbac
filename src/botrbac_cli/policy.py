@@ -3,15 +3,25 @@
 The server's policy is cached with the time it was fetched. Without internet the cache
 is used for the role's offline grace (days), then every tool is blocked until the
 terminal can check in again. No cache at all also blocks everything.
+
+The policy must carry the server's signature whenever a key is known on this computer
+(credentials.json, terminal_key.json or state.json: removing it from one file does not
+switch checking off), or the server is the default site, or nobody is logged in here
+(no credentials.json blocks everything). Only a self-hosted server that has never sent
+a key (one without ENCRYPTION_KEY) may hand out unsigned policies. A signed policy must
+also be for this terminal and no older than the newest one this computer has accepted,
+so an old, wider policy cannot be put back.
 """
 
 import os
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import signing, state
+from . import identity, signing, state
+from .api import DEFAULT_SERVER
 from .patterns import chain_allows, chain_allows_command, has_command_rules
 
 SESSION_ENV = "BOTRBAC_SESSION"
@@ -21,9 +31,19 @@ CLOCK_SKEW = 300
 
 @dataclass
 class Decision:
+    """`role` is the role in force (the innermost `--role`, else the computer's). When a
+    call is blocked, `blocker` says what kind of thing refused it, so the agent is told
+    the fix that would work: "state" (no login, no usable policy, a revoked session:
+    no role change helps), "terminal" (the computer's role), "session" (a `--role` this
+    run was narrowed to; `blocked_by` names it) or "unreadable" (a shell command botrbac
+    cannot check). `programs` is what the refusing role lets the shell run."""
+
     allowed: bool
     reason: str
     role: str
+    blocker: str = ""
+    blocked_by: str = ""
+    programs: list[str] = field(default_factory=list)
 
 
 _SITE_CACHE: dict[tuple[str, int], str] = {}
@@ -53,11 +73,60 @@ def fix_hint(pattern: str) -> str:
     site = _site()
     roles = f"{site}/terminal/roles" if site else "the Terminal page"
     return (
-        "This is the person's rule, not a fault to work around. If the tool is needed, ask "
-        f"them to add {pattern} to this computer's role at {roles} (a built-in role such as "
-        "Read-only cannot be edited: make a new role there and give it to the computer), "
-        "or to give the computer a wider role on the Terminal page."
+        "This is the person's rule, not a fault to work around. If it is needed, ask them "
+        f"to add {pattern} to this computer's role at {roles} (the blocked call on the "
+        'site\'s Activity page has a "To allow it" link that does this, for a built-in '
+        "role too), or to give the computer a wider role."
     )
+
+
+def _shell_runs(programs: list[str], limit: int = 12) -> str:
+    shown = ", ".join(programs[:limit])
+    more = f", +{len(programs) - limit} more" if len(programs) > limit else ""
+    return f"The shell here runs only: {shown}{more}. " if programs else ""
+
+
+def _built_in(name: str) -> bool:
+    """Whether the site says the role with this name is one of its own, which nobody edits."""
+    roles = ((load_cached() or {}).get("policy") or {}).get("roles") or []
+    return any(isinstance(r, dict) and r.get("builtin") and r.get("name") == name for r in roles)
+
+
+def blocked_text(what: str, decision: Decision, pattern: str | None = None) -> str:
+    """The whole message a blocked agent reads. `what` is the tool id; `pattern` is what
+    a role would need to gain (the tool id unless given). Each kind of block gets the
+    fix that would work for it, and only that one."""
+    reason = decision.reason
+    head = "Blocked by Bot RBAC: "
+    if decision.blocker == "state":
+        return (
+            f"{head}{reason}. Every tool is blocked until that is fixed, whatever the "
+            "role, so do not ask for a wider one. Tell the person."
+        )
+    if decision.blocker == "unreadable":
+        return (
+            f"{head}{reason}. {_shell_runs(decision.programs)}This role limits which "
+            "programs the shell runs, so botrbac must be able to read the command: plain "
+            "commands joined by ; && || or |, with no $(…), backticks, loops, heredocs or "
+            "subshells. Run it again in that form; no role change is needed."
+        )
+    said = reason if reason.startswith("running ") else f"{what} is {reason}"
+    pattern = pattern or what
+    if decision.blocker == "session":
+        site = _site()
+        roles = f"{site}/terminal/roles" if site else "the Terminal page"
+        change = (
+            f" ({decision.blocked_by!r} is built in and cannot be changed)"
+            if _built_in(decision.blocked_by)
+            else f", or to add {pattern} to {decision.blocked_by!r} at {roles}"
+        )
+        return (
+            f"{head}{said}, a role this run was narrowed to with botrbac run --role. "
+            f"{_shell_runs(decision.programs)}This is the person's rule, not a fault to "
+            "work around. If it is needed, ask them to start the run again with a wider "
+            f"--role{change}."
+        )
+    return f"{head}{said}. {_shell_runs(decision.programs)}{fix_hint(pattern)}"
 
 
 def load_cached() -> dict[str, Any] | None:
@@ -65,17 +134,107 @@ def load_cached() -> dict[str, Any] | None:
     return data if isinstance(data, dict) and "policy" in data else None
 
 
-def save(policy: dict[str, Any]) -> None:
-    state.write_json("policy.json", {"policy": policy, "fetched_at": time.time()})
+NEWEST = "policy_issued_at"  # in state.json: the newest signed policy accepted here
+
+
+def pinned_keys(creds: dict[str, Any] | None = None) -> set[str]:
+    """Every policy key this computer has been given, from any of the files that keep
+    one. A signed policy must check out against all of them."""
+    if creds is None:
+        creds = state.read_json("credentials.json", {}) or {}
+    found = [creds.get("policy_key") if isinstance(creds, dict) else None]
+    for name in ("state.json", identity.KEY_FILE):
+        data = state.read_json(name, {})
+        found.append(data.get("policy_key") if isinstance(data, dict) else None)
+    return {k for k in found if isinstance(k, str) and k}
+
+
+def _default_server(creds: dict[str, Any]) -> bool:
+    server = str(creds.get("server") or "").rstrip("/")
+    return not server or server == DEFAULT_SERVER.rstrip("/")
+
+
+def _issued(policy: dict[str, Any]) -> float:
+    try:
+        return float(policy.get("issued_at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def check_policy(policy: Any, creds: Any = None) -> str:
+    """ "" when `policy` may be used here, else why not."""
+    if creds is None:
+        creds = state.read_json("credentials.json")
+    if not isinstance(creds, dict):
+        return "not logged in: run botrbac login"
+    if not isinstance(policy, dict):
+        return "no policy yet: run botrbac login"
+    keys = pinned_keys(creds)
+    if not (keys or policy.get("signature") or _default_server(creds)):
+        return ""  # a self-hosted server without a signing key, never seen with one
+    tampered = (
+        "botrbac's saved role was changed on this computer, so every tool is "
+        "blocked: run botrbac sync"
+    )
+    # A signed policy with no key to check it against means the key was removed.
+    if not keys or not all(signing.verify(k, policy) for k in keys):
+        return tampered
+    terminal = policy.get("terminal")
+    tid = creds.get("terminal_id")
+    if tid and (not isinstance(terminal, dict) or terminal.get("id") != tid):
+        return (
+            "botrbac's saved role is for another terminal, so every tool is blocked: "
+            "run botrbac sync"
+        )
+    newest = (state.read_json("state.json", {}) or {}).get(NEWEST)
+    try:
+        newest = float(newest or 0)
+    except (TypeError, ValueError):
+        return tampered
+    if _issued(policy) < newest:
+        return (
+            "botrbac's saved role is older than one this computer already had, so every "
+            "tool is blocked: run botrbac sync"
+        )
+    return ""
+
+
+def save(policy: dict[str, Any]) -> str:
+    """Cache a policy from the server. One that does not check out is not cached (the
+    one already here stays), and a good signed one moves the newest-seen mark. Returns
+    "" when cached, else why not."""
+    with state.file_lock(".policy.lock"):
+        refused = check_policy(policy)
+        if refused:
+            return refused
+        state.write_json("policy.json", {"policy": policy, "fetched_at": time.time()})
+        if policy.get("signature"):
+            data = state.read_json("state.json", {}) or {}
+            issued = _issued(policy)
+            if issued > float(data.get(NEWEST) or 0):
+                data[NEWEST] = issued
+                state.write_json("state.json", data)
+    return ""
 
 
 def refresh(api: Any) -> dict[str, Any] | None:
-    """Fetch and cache the policy; None when the server cannot be reached."""
+    """Fetch and cache the policy; None when the server cannot be reached. A policy
+    that does not check out here is returned but not cached (save)."""
     try:
         policy = api.policy()
     except Exception:  # noqa: BLE001 - offline, server down, or logged out
         return None
-    save(policy)
+    if not isinstance(policy, dict):
+        return None
+    if save(policy):
+        # Most often the site's signing key changed (its ENCRYPTION_KEY was replaced),
+        # so this computer no longer recognises it. Say so rather than fail quietly.
+        print(
+            "botrbac: the role the website sent could not be checked against the key "
+            "this computer saved at login, so the role saved earlier is still used. If "
+            "the website's ENCRYPTION_KEY changed, run botrbac login again.",
+            file=sys.stderr,
+        )
     return policy
 
 
@@ -96,17 +255,17 @@ class Enforcer:
     clock: Any = time.time
 
     def _state(self) -> tuple[dict[str, Any] | None, str]:
+        creds = state.read_json("credentials.json")
+        if not isinstance(creds, dict):
+            return None, "not logged in: run botrbac login"
         cached = load_cached()
         if cached is None:
             return None, "no policy yet: run botrbac login"
         policy = cached["policy"]
-        pinned = (state.read_json("credentials.json", {}) or {}).get("policy_key")
-        # A signed policy with no key to check it against means the key was removed.
-        if (pinned or policy.get("signature")) and not signing.verify(pinned or "", policy):
-            return None, (
-                "botrbac's saved role was changed on this computer, so every tool is "
-                "blocked: run botrbac sync"
-            )
+        why = check_policy(policy, creds)
+        if why:
+            return None, why
+        pinned = bool(policy.get("signature"))
         days = int(policy.get("role", {}).get("offline_days") or 7)
         age = self.clock() - float(cached.get("fetched_at") or 0)
         if pinned:
@@ -126,14 +285,15 @@ class Enforcer:
         cached = load_cached()
         return cached is None or self.clock() - float(cached.get("fetched_at") or 0) > REFRESH_AFTER
 
-    def chain(self) -> tuple[list[list[str]], str, str]:
-        """(pattern lists, role name, reason when nothing is allowed)."""
+    def layers(self) -> tuple[list[tuple[str, list[str]]], str, str]:
+        """(every role in force as (name, patterns), outermost first: the computer's
+        role, then each `--role`; the innermost name; the reason when nothing is allowed)."""
         policy, why = self._state()
         if policy is None:
             return [], "", why
         role = policy.get("role") or {}
-        chain = [list(role.get("patterns") or [])]
         name = str(role.get("name") or role.get("id") or "")
+        layers = [(name, list(role.get("patterns") or []))]
         if self.session_id:
             session = load_session(self.session_id)
             if session is None:
@@ -141,17 +301,36 @@ class Enforcer:
             ids = [str(s) for s in session.get("lineage") or [self.session_id]]
             if set(ids) & set(policy.get("revoked_sessions") or []):
                 return [], name, "this session was revoked on the website"
-            chain += [list(p) for p in session.get("chain") or []]
             name = str(session.get("role_name") or name)
-        return chain, name, ""
+            chain = [list(p) for p in session.get("chain") or []]
+            # Sessions started by an older botrbac did not keep each role's name.
+            names = session.get("role_names")
+            if not isinstance(names, list) or len(names) != len(chain):
+                names = [name] * len(chain)
+            layers += [(str(n), p) for n, p in zip(names, chain, strict=True)]
+        return layers, name, ""
+
+    def chain(self) -> tuple[list[list[str]], str, str]:
+        """(pattern lists, role name, reason when nothing is allowed)."""
+        layers, name, why = self.layers()
+        return [patterns for _name, patterns in layers], name, why
 
     def decide(self, tool: str) -> Decision:
-        chain, name, why = self.chain()
+        layers, name, why = self.layers()
         if why:
-            return Decision(False, why, name)
-        if chain_allows(chain, tool):
+            return Decision(False, why, name, blocker="state")
+        if chain_allows([patterns for _n, patterns in layers], tool):
             return Decision(True, "ok", name)
-        return Decision(False, f"not in role {name!r}", name)
+        # Name the role that refuses (the outermost one that does): it is the one to change.
+        at = next((i for i, (_n, p) in enumerate(layers) if not chain_allows([p], tool)), 0)
+        by = layers[at][0] if layers else name
+        return Decision(
+            False,
+            f"not in role {by!r}",
+            name,
+            blocker="session" if at else "terminal",
+            blocked_by=by,
+        )
 
     def limits_commands(self) -> bool:
         """Whether any role in force has `cmd/` patterns (so a shell tool's command is
@@ -159,15 +338,45 @@ class Enforcer:
         chain, _name, _why = self.chain()
         return any(has_command_rules(patterns) for patterns in chain)
 
+    def shell_programs(self) -> list[str]:
+        """The programs every role in force lets the shell run, to tell an agent whose
+        command could not be read. Names listed outright only: a pattern such as
+        `cmd/git*` is left out rather than guessed at."""
+        layers, _name, _why = self.layers()
+        chain = [patterns for _layer, patterns in layers]
+        named = dict.fromkeys(
+            program
+            for patterns in chain
+            for program in _programs_of(patterns)
+            if "*" not in program
+        )
+        return [program for program in named if chain_allows_command(chain, program)]
+
     def decide_programs(self, programs: list[str]) -> Decision:
-        chain, name, why = self.chain()
+        layers, name, why = self.layers()
         if why:
-            return Decision(False, why, name)
-        refused = [p for p in programs if not chain_allows_command(chain, p)]
-        if refused:
-            listed = ", ".join(f"cmd/{p}" for p in refused[:5])
-            return Decision(False, f"running {listed} is not in role {name!r}", name)
+            return Decision(False, why, name, blocker="state")
+        if not layers:
+            return Decision(False, f"not in role {name!r}", name, blocker="terminal")
+        for at, (by, patterns) in enumerate(layers):
+            if not has_command_rules(patterns):
+                continue
+            refused = [p for p in programs if not chain_allows_command([patterns], p)]
+            if refused:
+                listed = ", ".join(f"cmd/{p}" for p in refused[:5])
+                return Decision(
+                    False,
+                    f"running {listed} is not in role {by!r}",
+                    name,
+                    blocker="session" if at else "terminal",
+                    blocked_by=by,
+                    programs=_programs_of(patterns),
+                )
         return Decision(True, "ok", name)
+
+
+def _programs_of(patterns: list[str]) -> list[str]:
+    return [p[len("cmd/") :] for p in patterns if p.startswith("cmd/")]
 
 
 def command_key() -> str | None:

@@ -2,6 +2,7 @@
 bridge), the wake webhook, and the /files and /sharing hubs that pick a tab's page.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -10,13 +11,16 @@ from urllib.parse import urlencode
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from ..agent_roles import AgentRole, AgentRoleError
-from ..audit import audit_owner
+from ..agent_roles import AgentRole, AgentRoleError, slugify
+from ..audit import app_tag, audit_owner
 from ..auth import current_actor
 from ..bridge import MailboxError
 from ..mcp_oauth import APP_ROLES
+from ..policy import FEATURES
 from .common import ROLE_LABELS, WAKE_HOME, describe_mime
 from .kit import FormHandler, Handler, Kit
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -31,10 +35,12 @@ class SettingsPages:
     bridge_webhook: FormHandler
     bridge_decide: FormHandler
     oauth_grant_role: FormHandler
+    oauth_grant_features: FormHandler
     role_save: FormHandler
     role_delete: FormHandler
     oauth_grant_rename: FormHandler
     revoke_oauth_grant: FormHandler
+    revoke_all: FormHandler
 
 
 def settings_pages(
@@ -82,6 +88,16 @@ def settings_pages(
                         "pending": status == "pending_approval",
                     }
                 )
+        entries = ctx.allowlist.entries()
+        role_items: dict[str, int] = {}
+        if ctx.agent_roles is not None:
+            role_items = {
+                r.slug: sum(1 for i in r.items if i in entries) for r in ctx.agent_roles.all()
+            }
+
+        def reach(slug: str | None) -> int:
+            return role_items.get(slug, 0) if slug else len(entries)
+
         wake_on = box is not None and bool(box.get_webhook(email, "").get("available"))
         # One row per (pairing, assistant): an assistant in two pairings has two senders.
         missing_rows = box.missing_wakeups(email) if wake_on else []
@@ -102,6 +118,10 @@ def settings_pages(
                     "hook": box.get_webhook(email, g.id) if wake_on else None,
                     "role": g.role,
                     "legacy_full": g.legacy_full,
+                    "features": g.features,
+                    # How many allowed items it reaches: the whole Allowed list, or only
+                    # its named role's part of it.
+                    "reach": reach(g.agent_role),
                 }
             )
         return {
@@ -150,6 +170,8 @@ def settings_pages(
                 "rows": ctx.connection_rows(),
                 **assistant_rows(email),
                 "roles_on": ctx.agent_roles is not None,
+                "mailbox_feature": ctx.mailbox is not None,
+                "shared_feature": ctx.shared_with_me is not None,
                 # Each role with the items it still reaches: one taken off the allowlist
                 # stays on the record but no longer counts.
                 "roles": [{"role": r, "live": [i for i in r.items if i in entries]} for r in roles],
@@ -176,7 +198,7 @@ def settings_pages(
         )
 
     async def files_page(request: Request) -> Response:
-        request.state.allow_count = len(await blocking(ctx.allowlist.entries))
+        request.state.allow_count = await blocking(ctx.allowed_total)
         request.state.notion_tab = ctx.notion is not None
         request.state.onedrive_tab = ctx.onedrive is not None
         if request.query_params.get("tab") == "notion" and ctx.notion is not None:
@@ -194,7 +216,17 @@ def settings_pages(
             return await sharing(request)
         if tab == "with-me":
             return await shared_overview(request)
+        if tab == "mailbox":
+            return await mailbox_page(request)
         return await bridge_page(request)
+
+    async def mailbox_page(request: Request) -> Response:
+        """What your own assistants sent each other. Read-only: nothing is marked read."""
+        if ctx.mailbox is None:
+            return render(request, "error.html", 404, message="The Mailbox is not set up.")
+        email = str(request.session.get("owner") or "")
+        messages = await blocking(ctx.mailbox.owner_messages, email)
+        return render(request, "mailbox.html", tab="mailbox", messages=messages)
 
     def moved(path: str, **extra: str) -> Handler:
         """An old address. Keep its query string so bookmarks and links still land."""
@@ -295,6 +327,8 @@ def settings_pages(
         except MailboxError as exc:
             flash(request, "error", exc.message)
         else:
+            # Pairings decide who can read the Sharing list, so every change is on record.
+            audit_owner(f"pairing_{action}", link=link_id, purge="1" if purge else None)
             flash(request, "ok", message)
         return RedirectResponse("/sharing?tab=people", status_code=303)
 
@@ -367,6 +401,14 @@ def settings_pages(
                 kind, message = "ok", "Wake-up saved. Use Send test wake to check it works."
         except MailboxError as exc:
             kind, message, changed = "error", exc.message, False
+        else:
+            if action != "test":
+                # Never the URL or key: which app's wake-up changed, and how.
+                audit_owner(
+                    f"webhook_{action or 'save'}",
+                    app=app_tag(app) if app else None,
+                    from_app=app_tag(from_app) if from_app else None,
+                )
         return action_done(request, kind, message, back, changed=changed)
 
     async def oauth_grant_role(request: Request, form: dict[str, str]) -> Response:
@@ -387,6 +429,32 @@ def settings_pages(
             request, "ok", f"Saved. Its next call runs as {ROLE_LABELS[role]}.", back
         )
 
+    async def oauth_grant_features(request: Request, form: dict[str, str]) -> Response:
+        """The owner switches the Mailbox or Shared with me on or off for one app."""
+        email = str(request.session.get("owner") or "")
+        grant_id = form.get("grant_id") or ""
+        back = "/settings#assistants"
+        if ctx.mcp_oauth is None:
+            return action_done(request, "error", "That app is not connected.", back)
+        # Only the parts the form showed change; one it didn't show (that part isn't
+        # set up on this server) keeps its saved value, so it isn't switched off unseen.
+        shown = set((form.get("features_shown") or "").split(","))
+        current = await blocking(ctx.mcp_oauth.features_of, grant_id)
+        features = {
+            name: form.get(f"feature_{name}") == "on" if name in shown else current[name]
+            for name in FEATURES
+        }
+        if not await blocking(ctx.mcp_oauth.set_features, grant_id, email, features):
+            return action_done(request, "error", "That app is not connected.", back)
+        names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
+        audit_owner(
+            "oauth_features",
+            grant=grant_id[-5:],
+            client=names.get(grant_id, "an app"),
+            off=",".join(n for n, on in features.items() if not on) or "-",
+        )
+        return action_done(request, "ok", "Saved. Its next call uses these settings.", back)
+
     async def role_save(request: Request, form: dict[str, str]) -> Response:
         """The owner creates a named role, or replaces the one with the same name."""
         back = "/settings#roles"
@@ -395,8 +463,20 @@ def settings_pages(
         items = [str(v) for v in (await request.form()).getlist("item")]
 
         def save() -> AgentRole:
+            # The New role form must not replace a role: two names can share an address
+            # ("Research Reader" and "research_reader"), and the older one may be in use.
+            taken = form.get("new") and ctx.agent_roles.get(slugify(form.get("name") or ""))
+            if taken:
+                raise AgentRoleError(
+                    f"You already have the role {taken.name}, and this name would get the "
+                    "same address. Change that role instead, or pick another name."
+                )
             return ctx.agent_roles.save(
-                form.get("name") or "", form.get("level") or "", items, ctx.allowlist.entries()
+                form.get("name") or "",
+                form.get("level") or "",
+                items,
+                ctx.allowlist.entries(),
+                slug=form.get("slug") or "",
             )
 
         try:
@@ -414,13 +494,43 @@ def settings_pages(
         back = "/settings#roles"
         slug = form.get("slug") or ""
         role = None if ctx.agent_roles is None else await blocking(ctx.agent_roles.get, slug)
-        if role is None or not await blocking(ctx.agent_roles.delete, slug):
+        if role is None:
+            return action_done(request, "error", "That role was not found.", back)
+        # Connections made through the role end with it, and they end first: a later role
+        # with the same name must not hand them its files and level without anyone
+        # approving that. If one cannot be ended the role stays, so nothing is left bound
+        # to a name that is free again.
+        ended = 0
+        if ctx.mcp_oauth is not None:
+            email = str(request.session.get("owner") or "")
+            try:
+                for grant in await blocking(ctx.mcp_oauth.list_grants, email):
+                    if grant.agent_role == slug and await blocking(
+                        ctx.mcp_oauth.revoke, grant.id, email
+                    ):
+                        ended += 1
+            except Exception:
+                logger.warning("could not end a role's connections", exc_info=True)
+                return action_done(
+                    request,
+                    "error",
+                    "The role was not deleted: an assistant connected through it could not be "
+                    "disconnected. Try again.",
+                    back,
+                )
+        if not await blocking(ctx.agent_roles.delete, slug):
             return action_done(request, "error", "That role was not found.", back)
         ctx.on_allowlist_change()
         audit_owner("role_delete", name=role.name)
-        return action_done(
-            request, "ok", "Deleted the role. Agents using its address are refused.", back
-        )
+        if ended:
+            audit_owner("role_delete_disconnected", name=role.name, count=str(ended))
+        done = "Deleted the role. Agents using its address are refused."
+        if ended:
+            done = (
+                f"Deleted the role and disconnected the {ended} assistant"
+                f"{'' if ended == 1 else 's'} that used it."
+            )
+        return action_done(request, "ok", done, back)
 
     async def oauth_grant_rename(request: Request, form: dict[str, str]) -> Response:
         """The owner gives one of their connected apps a name of their own ("Grok Bot"
@@ -452,11 +562,61 @@ def settings_pages(
             return action_done(
                 request, "error", "That connection was not found.", "/settings#assistants"
             )
-        audit_owner("oauth_revoke")
+        audit_owner("oauth_revoke", app=app_tag(grant_id))
         return action_done(
             request,
             "ok",
             "Disconnected the assistant. Its tokens no longer work.",
+            "/settings#assistants",
+        )
+
+    def _revoke_everything(email: str) -> tuple[int, int, int]:
+        """Every connected app and terminal of `email`, and approvals not yet used.
+        Ending an app also ends its pairings with your other assistants and deletes its
+        wake-up (mcp_oauth.on_revoke). Pairings with other people, and what is on Files
+        and Sharing, are left as they are: those are people, not assistants.
+        Returns (apps, terminals, failed)."""
+        apps = terminals = failed = 0
+        if ctx.mcp_oauth is not None:
+            apps, failed = ctx.mcp_oauth.revoke_all(email)
+        feature = getattr(ctx, "terminal", None)
+        if feature is not None:
+            for terminal in feature.terminals.for_person(email):
+                try:
+                    if feature.terminals.revoke(email, terminal.id):
+                        terminals += 1
+                except Exception:
+                    failed += 1
+                    logger.warning("revoke_all: one terminal failed")
+        return apps, terminals, failed
+
+    async def revoke_all(request: Request, form: dict[str, str]) -> Response:
+        """The emergency stop: disconnect every assistant at once."""
+        email = str(request.session.get("owner") or "")
+        apps, terminals, failed = await blocking(_revoke_everything, email)
+        audit_owner(
+            "revoke_all",
+            "error" if failed else "allow",
+            apps=str(apps),
+            terminals=str(terminals),
+            failed=str(failed) if failed else None,
+        )
+        parts = [f"{apps} app{'' if apps == 1 else 's'}"]
+        if terminals:
+            parts.append(f"{terminals} terminal{'' if terminals == 1 else 's'}")
+        if failed:
+            return action_done(
+                request,
+                "error",
+                f"Disconnected {' and '.join(parts)}, but {failed} could not be disconnected "
+                "right now. Try again in a moment.",
+                "/settings#assistants",
+            )
+        return action_done(
+            request,
+            "ok",
+            f"Disconnected {' and '.join(parts)}. Their tokens no longer work; "
+            "each one has to sign in and be allowed again.",
             "/settings#assistants",
         )
 
@@ -468,8 +628,10 @@ def settings_pages(
         bridge_webhook=bridge_webhook,
         bridge_decide=bridge_decide,
         oauth_grant_role=oauth_grant_role,
+        oauth_grant_features=oauth_grant_features,
         role_save=role_save,
         role_delete=role_delete,
         oauth_grant_rename=oauth_grant_rename,
         revoke_oauth_grant=revoke_oauth_grant,
+        revoke_all=revoke_all,
     )

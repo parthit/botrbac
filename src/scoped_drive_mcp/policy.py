@@ -10,7 +10,7 @@ import anyio.to_thread
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from .audit import audit
+from .audit import app_tag, audit
 from .auth import Principal, current_principal
 from .config import Role
 from .drive_client import BotNotConnectedError
@@ -131,6 +131,42 @@ ROLE_TOOLS: dict[Role, frozenset[str]] = {
 
 ALL_TOOLS = ADMIN_TOOLS
 
+# Parts of a connection the owner can switch off for one app (consent page, Settings).
+# "mailbox": messages and pairings between the owner's own assistants, and wake-ups.
+# "shared": what paired people share with the owner, and files they send.
+FEATURE_TOOLS: dict[str, frozenset[str]] = {
+    "mailbox": frozenset(
+        {
+            "request_link",
+            "list_links",
+            "send_message",
+            "list_inbox",
+            "check_messages",
+            "reply",
+            "mark_read",
+            "get_webhook",
+            "set_webhook",
+            "clear_webhook",
+        }
+    ),
+    "shared": GUEST_TOOLS
+    | GUEST_WRITE_TOOLS
+    | frozenset({"list_drops", "read_drop", "download_drop", "send_file", "save_drop"}),
+}
+FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
+
+
+def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
+    """The tools a connection may not call because its owner switched that part off."""
+    if not features:
+        return frozenset()
+    off: frozenset[str] = frozenset()
+    for name, tools in FEATURE_TOOLS.items():
+        if features.get(name) is False:
+            off |= tools
+    return off
+
+
 # What a call made through a named role (agent_roles.py) may use: the tools for this
 # person's own Drive files, which the role cuts down to its own items. Everything else
 # (the mailbox, pairing, webhooks, access requests, other people's shared files) is not
@@ -162,6 +198,18 @@ OPT_IN_TOOLS: dict[Role, frozenset[str]] = {
 _OPT_IN_NAMES: frozenset[str] = frozenset().union(*OPT_IN_TOOLS.values())
 
 # Tools whose result is a new item: its id goes into the audit record.
+# Calls that change something, or reach someone, for which every allowed call is kept on
+# Activity: they are never folded or counted against the app's hourly row budget, so a
+# bot cannot hide them behind a burst of reads (store.records.ActivityLog).
+SENDING_TOOLS: frozenset[str] = frozenset(
+    {"request_access", "request_link", "send_message", "reply", "set_webhook", "clear_webhook"}
+)
+
+
+def changes_something(tool: str) -> bool:
+    return tool != "append_chunk" and (tool not in VIEWER_TOOLS or tool in SENDING_TOOLS)
+
+
 NEW_ITEM_TOOLS: frozenset[str] = frozenset(
     {"finish_upload", "save_export", "onedrive_create_folder", "onedrive_upload_file"}
 )
@@ -179,6 +227,8 @@ _AUDITED_ID_ARGS = (
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
 ScopeDeniedHandler = Callable[[str, str, str | None], dict[str, Any]]
+# The same for a OneDrive item refused with `onedrive_not_allowed`. None keeps the refusal.
+OneDriveDeniedHandler = Callable[[str, str, str | None], dict[str, Any] | None]
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -221,6 +271,8 @@ def may_call(principal: Principal | None, tool: str) -> bool:
         return False
     if principal.agent_role is not None and tool not in AGENT_ROLE_TOOLS:
         return False
+    if tool in principal.tools_off:
+        return False
     return is_allowed(principal.role, tool)
 
 
@@ -231,6 +283,10 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         raise PermissionDeniedError("this connection only works through its named role")
     if principal.agent_role is not None and tool not in AGENT_ROLE_TOOLS:
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
+    if tool in principal.tools_off:
+        raise PermissionDeniedError(
+            f"'{tool}' is switched off for this app; its owner can turn it on in Settings"
+        )
     if not is_allowed(principal.role, tool):
         raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
     return principal
@@ -268,12 +324,16 @@ def access_required_result(payload: dict[str, Any]) -> CallToolResult:
 
 
 def require(
-    tool: str, *, on_scope_denied: ScopeDeniedHandler | None = None
+    tool: str,
+    *,
+    on_scope_denied: ScopeDeniedHandler | None = None,
+    on_onedrive_denied: OneDriveDeniedHandler | None = None,
 ) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
     """Wrap an async tool: check the caller's role, audit the call, and map errors.
 
     Role denials are plain errors. Scope denials (OutOfScopeError) become an
-    `access_required` tool error with an approval link when `on_scope_denied` is set.
+    `access_required` tool error with an approval link when `on_scope_denied` is set, and
+    so do OneDrive refusals (`onedrive_not_allowed`) when `on_onedrive_denied` is set.
     The wrapper keeps the original signature (via functools.wraps) so FastMCP still
     generates the right input schema.
     """
@@ -292,6 +352,9 @@ def require(
                 "token_name": principal.token_name if principal else None,
                 "role": str(principal.role) if principal else None,
             }
+            if principal and principal.grant_id:
+                # Which connection made the call: two apps may register the same name.
+                who["app"] = app_tag(principal.grant_id)
             named_role = principal.agent_role if principal else None
             if named_role:
                 who["agent_role"] = named_role
@@ -331,6 +394,19 @@ def require(
             except PayloadToolError as exc:
                 reason = str(exc.payload.get("error") or "error")
                 audit(tool=tool, decision="error", reason=reason, **who, **ids)
+                if reason == "onedrive_not_allowed":
+                    item_id = exc.payload.get("file_id")
+                    # A named role gets no request, as for Drive above.
+                    if on_onedrive_denied is not None and not named_role and item_id:
+                        try:
+                            payload = await anyio.to_thread.run_sync(
+                                on_onedrive_denied, str(item_id), tool, who["token_name"]
+                            )
+                        except Exception:
+                            logger.exception("could not record a OneDrive access request")
+                            payload = None
+                        if payload is not None:
+                            return access_required_result(payload)  # type: ignore[return-value]
                 return payload_error_result(tool, exc.payload)  # type: ignore[return-value]
             except ToolError as exc:
                 audit(tool=tool, decision="error", reason=str(exc), **who, **ids)

@@ -11,21 +11,45 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import anyio.to_thread
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.responses import (
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from starlette.routing import Route
 
-from botrbac_cli import sealing, signing
+from botrbac_cli import chain, sealing, signing
 from botrbac_cli.api import DEFAULT_SERVER
+from botrbac_cli.patterns import validate as validate_pattern
+from botrbac_cli.patterns import validate_all as validate_patterns
 
 from ..audit import audit_owner
 from ..auth import current_actor, extract_token
 from ..ratelimit import allow, ip_identity
+from . import export as otlp_export
+from . import identity, present
+from .coverage import clean_coverage, unhooked
 from .device import DeviceError, Terminal, Terminals, normalize_user_code
-from .ingest import IngestError, TerminalActivity
-from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, RoleError, TerminalRoles
+from .ingest import (
+    PAGE_ROWS,
+    RETENTION_DAYS,
+    RETENTION_MAX_ROWS,
+    ROWS_PER_DAY,
+    Busy,
+    IngestError,
+    OverBudget,
+    TerminalActivity,
+)
+from .provenance import DROPPED_FIELDS, SEALED_FIELDS
+from .provenance import FIELDS as PROVENANCE_FIELDS
+from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, READ_ONLY, RoleError, TerminalRoles
+from .webhook import AuditWebhook, WebhookError
 
 Handler = Callable[[Request], Awaitable[Response]]
 FormHandler = Callable[[Request, Any], Awaitable[Response]]
@@ -73,20 +97,39 @@ APPROVE_LIMIT = 30
 LOOKUP_LIMIT = 60
 # Calls by one signed-in terminal (policy checks and audit batches).
 TERMINAL_LIMIT = 240
+# Refreshes by one terminal, per 10 minutes: it refreshes about once an hour, and once
+# per agent process at most when several start together.
+REFRESH_LIMIT = 30
 MAX_BODY = 2 * 1024 * 1024
 MAX_UNGUARDED = 50
-ACTIVITY_PAGE = 100
+ACTIVITY_PAGE = PAGE_ROWS
+# Newest rows read to fill the agent filter and tell whether there is any activity.
+ACTIVITY_SAMPLE = 500
 _TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 SETUP_MD = _TEMPLATES / "terminal_setup.md"
 INSTALL_SH = _TEMPLATES / "terminal_install.sh"
-# A site address that is safe to bake into a shell script and markdown as is.
-_SAFE_SITE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$")
+# A site address that is safe to bake into a shell script and markdown as is: https, or
+# http only on this computer (as APP_BASE_URL allows). Used with fullmatch. `[::1]` is
+# left out: brackets are glob characters to the shell and to curl.
+_SAFE_SITE = re.compile(
+    r"(https://[A-Za-z0-9.-]+|http://(localhost|127\.0\.0\.1))"
+    r"(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?"
+)
 AGENTS = (
     ("claude-code", "Claude Code"),
     ("cursor", "Cursor"),
     ("codex", "Codex"),
     ("gemini", "Gemini CLI"),
 )
+
+
+WEBHOOK_ERRORS = {
+    "invalid_webhook_url": "Use an https address on port 443, with no user, query or fragment.",
+    "webhook_host_unknown": "That host could not be found.",
+    "webhook_host_not_public": "That host is on a private network. Use a public https address.",
+    "webhook_disabled": "This site has no ENCRYPTION_KEY, so it cannot send audit webhooks.",
+    "": "That webhook could not be saved.",
+}
 
 
 def safe_site(base: str) -> str:
@@ -147,6 +190,11 @@ async def _read_capped(request: Request, limit: int) -> bytes | None:
     return b"".join(chunks)
 
 
+def _listed(names: list[str]) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
 def _oauth_error(code: str, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": code}, status_code=status, headers={"cache-control": "no-store"})
 
@@ -168,9 +216,14 @@ class TerminalFeature:
     # ENCRYPTION_KEY: policies are signed with a key derived from it, and recorded
     # commands are sealed to another. None: unsigned, and commands are never recorded.
     signing_secret: str | None = None
+    # TERMINAL_ACTIVITY_DAYS, TERMINAL_ACTIVITY_MAX_ROWS, TERMINAL_ACTIVITY_ROWS_PER_DAY.
+    activity_days: int = RETENTION_DAYS
+    activity_max_rows: int = RETENTION_MAX_ROWS
+    activity_rows_per_day: int = ROWS_PER_DAY
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
+    webhook: AuditWebhook = field(init=False)
 
     def __post_init__(self) -> None:
         self._signing_key = (
@@ -181,7 +234,13 @@ class TerminalFeature:
         )
         self.roles = TerminalRoles(self.store)
         self.terminals = Terminals(self.store, self.roles, self.signed_in)
-        self.activity = TerminalActivity(self.store)
+        self.activity = TerminalActivity(
+            self.store,
+            retention_days=self.activity_days,
+            max_rows=self.activity_max_rows,
+            rows_per_day=self.activity_rows_per_day,
+        )
+        self.webhook = AuditWebhook(self.store, self.signing_secret)
 
     def site(self, request: Request) -> str:
         return safe_site(self.base_url or str(request.base_url))
@@ -217,21 +276,48 @@ class TerminalFeature:
         return self._command_key
 
     def open_commands(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Copies of `rows` with each sealed command opened, for the owner's eyes only.
-        A command that will not open (ENCRYPTION_KEY changed) says so."""
+        """Copies of `rows` with each sealed command and task opened, for the owner's eyes
+        only. One that will not open (ENCRYPTION_KEY changed) says so with
+        `<field>_unreadable`. A `description` stored before it was dropped (the model's
+        own summary of its command, not evidence) is left out of pages and exports."""
         out = []
         for row in rows:
-            sealed = row.get("command")
-            if sealed and self._command_key is not None:
-                try:
-                    text = sealing.open_sealed(self._command_key, row["event_id"], sealed)
-                except sealing.SealError:
-                    text = None
-                row = {**row, "command": text, "command_unreadable": text is None}
-            elif sealed:
-                row = {**row, "command": None, "command_unreadable": True}
+            if not DROPPED_FIELDS.isdisjoint(row):
+                row = {k: v for k, v in row.items() if k not in DROPPED_FIELDS}
+            event_id = str(row.get("event_id", ""))
+            fields = [("command", event_id)] + [(n, f"{event_id}:{n}") for n in SEALED_FIELDS]
+            for name, aad in fields:
+                sealed = row.get(name)
+                if not sealed:
+                    continue
+                text = None
+                if self._command_key is not None:
+                    try:
+                        text = sealing.open_sealed(self._command_key, aad, sealed)
+                    except sealing.SealError:
+                        text = None
+                row = {**row, name: text, f"{name}_unreadable": text is None}
             out.append(row)
         return out
+
+    def open_tree(self, tree: dict[str, Any]) -> dict[str, Any]:
+        """A session tree (TerminalActivity.session) with each start row opened."""
+        return {
+            **tree,
+            "start": self.open_commands([tree["start"]])[0],
+            "children": [self.open_tree(c) for c in tree.get("children") or []],
+        }
+
+    def checkpoint_for(self, email: str, terminal_id: str) -> dict[str, Any] | None:
+        """The newest chained row accepted from this terminal, signed with the policy
+        key (integrity.py, botrbac_cli.chain). None before its first chained row."""
+        tip = self.activity.chains.tip(email, terminal_id)
+        if tip is None:
+            return None
+        body = chain.checkpoint_body(terminal_id, tip[0], tip[1], time.time())
+        if self._signing_key is not None:
+            body["signature"] = signing.sign(self._signing_key, body)
+        return body
 
     @property
     def policy_key(self) -> str | None:
@@ -267,11 +353,37 @@ class TerminalFeature:
                 except DeviceError as exc:
                     return _oauth_error(exc.code)
             elif grant == "refresh_token":
-                issued = await _run(self.terminals.refresh, str(data.get("refresh_token") or ""))
+                refresh_token = str(data.get("refresh_token") or "")
+                owner = await _run(self.terminals.refresh_owner, refresh_token)
+                if owner and not allow(self.store, "termrefresh", owner, REFRESH_LIMIT, API_WINDOW):
+                    return _too_many()
+                issued = await _run(self.terminals.refresh, refresh_token)
                 if issued is None:
                     return _oauth_error("invalid_grant")
             else:
                 return _oauth_error("unsupported_grant_type")
+            if data.get("public_key"):
+                # This terminal's signing key: kept at login, or at the first refresh of
+                # a terminal that has none. Never replaced (terminal.identity).
+                added = await _run(
+                    self.terminals.register_key, issued["terminal_id"], data.get("public_key")
+                )
+                if added:
+                    via = "login" if grant != "refresh_token" else "refresh"
+                    await _run(
+                        self.terminals.touch,
+                        issued["terminal_id"],
+                        key_registered={"at": time.time(), "via": via},
+                    )
+                    # In the terminal owner's Activity, not whoever the request runs as.
+                    owner_terminal = await _run(self.terminals.get, issued["terminal_id"])
+                    actor = current_actor.set(owner_terminal.email if owner_terminal else None)
+                    try:
+                        audit_owner(
+                            "terminal_key_registered", terminal=issued["terminal_id"], via=via
+                        )
+                    finally:
+                        current_actor.reset(actor)
             if self.policy_key:
                 issued["policy_key"] = self.policy_key
             return JSONResponse(issued, headers={"cache-control": "no-store"})
@@ -304,6 +416,19 @@ class TerminalFeature:
             raw = await _read_capped(request, MAX_BODY)
             if raw is None:
                 return JSONResponse({"error": "too_large"}, status_code=413)
+            public_key = await _run(self.terminals.public_key, terminal.id)
+            try:
+                signed = await _run(
+                    identity.verify_batch,
+                    self.store,
+                    public_key,
+                    terminal.id,
+                    request.headers,
+                    raw,
+                    time.time(),
+                )
+            except identity.SignatureRejected as exc:
+                return JSONResponse({"error": exc.code}, status_code=401)
             try:
                 data = json.loads(raw or b"{}")
             except ValueError:
@@ -311,6 +436,11 @@ class TerminalFeature:
             if not isinstance(data, dict):
                 return JSONResponse({"error": "invalid_request"}, status_code=400)
             command_key = await _run(self.command_key_for, terminal.email)
+            # The role and policy the site has for this terminal now: `grant` is built
+            # from these, not from the role names the computer wrote into its rows.
+            policy = await _run(self.policy_for, terminal)
+            assigned = {"role": policy["role"]["name"], "policy_version": policy["version"]}
+            stored: list[dict[str, Any]] = []
             try:
                 result = await _run(
                     self.activity.add,
@@ -319,12 +449,31 @@ class TerminalFeature:
                     terminal.name,
                     data.get("rows"),
                     command_key,
+                    stamp=identity.stamper(terminal, signed, stored, assigned),
                 )
             except IngestError as exc:
                 return JSONResponse({"error": "invalid_request", "message": str(exc)}, 400)
+            except Busy:
+                # Another upload from this terminal is being stored. The CLI keeps the
+                # rows and sends them again at its next sync (409 is not permanent).
+                return JSONResponse(
+                    {"error": "busy"}, status_code=409, headers={"retry-after": "5"}
+                )
+            except OverBudget as exc:
+                # This terminal sent its rows for today: they wait on the computer.
+                return JSONResponse(
+                    {"error": "row_budget_exceeded"},
+                    status_code=429,
+                    headers={"retry-after": str(exc.retry_after)},
+                )
+            if stored:
+                # Best effort, short timeout; never fails the upload (terminal.webhook).
+                await _run(self.webhook.deliver, terminal.email, stored, command_key)
             tools = data.get("tools")
-            if isinstance(tools, list):
-                await _run(self.roles.note_tools, terminal.email, tools[:500])
+            seen = present.tools_in(stored)  # what hooks saw: offered as tick boxes too
+            if isinstance(tools, list) or seen:
+                listed = tools[:500] if isinstance(tools, list) else []
+                await _run(self.roles.note_tools, terminal.email, [*listed, *seen])
             changes: dict[str, Any] = {"last_seen": time.time()}
             queued = data.get("queued")
             if isinstance(queued, int) and queued >= 0:
@@ -341,8 +490,21 @@ class TerminalFeature:
                 changes["unguarded"] = sorted(
                     {str(u)[:64] for u in unguarded if isinstance(u, str) and u.strip()}
                 )[:MAX_UNGUARDED]
+            coverage = clean_coverage(data.get("coverage"))
+            if coverage is not None:
+                changes["coverage"] = coverage
             await _run(self.terminals.touch, terminal.id, **changes)
+            checkpoint = await _run(self.checkpoint_for, terminal.email, terminal.id)
+            if checkpoint is not None:
+                result = {**result, "checkpoint": checkpoint}
             return JSONResponse(result)
+
+        async def checkpoint(request: Request) -> Response:
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            body = await _run(self.checkpoint_for, terminal.email, terminal.id)
+            return JSONResponse({"checkpoint": body}, headers={"cache-control": "no-store"})
 
         async def setup_md(request: Request) -> Response:
             text = await _run(setup_markdown, self.site(request))
@@ -364,6 +526,7 @@ class TerminalFeature:
             Route("/api/terminal/token", token, methods=["POST"]),
             Route("/api/terminal/policy", policy, methods=["GET"]),
             Route("/api/terminal/audit", audit, methods=["POST"]),
+            Route("/api/terminal/checkpoint", checkpoint, methods=["GET"]),
         ]
 
     def page_routes(self, kit: Kit) -> list[Route]:
@@ -374,6 +537,7 @@ class TerminalFeature:
             terminals = await _run(self.terminals.for_person, email)
             roles = await _run(self.roles.all, email)
             names = {r.id: r.name for r in roles}
+            chains = await _run(self.activity.chains.summary, email)
             site = self.site(request)
             return render(
                 request,
@@ -381,10 +545,14 @@ class TerminalFeature:
                 terminals=terminals,
                 roles=roles,
                 role_names=names,
+                summary=present.role_summary,
+                chains=chains,
                 site=site,
                 login_cmd=login_command(site),
                 agents=AGENTS,
                 install_cmds={a: install_command(site, a) for a, _ in AGENTS},
+                unhooked=unhooked,
+                agent_name=present.agent_name,
             )
 
         async def device_page(request: Request) -> Response:
@@ -402,6 +570,7 @@ class TerminalFeature:
                 typed=request.query_params.get("code") or "",
                 found=found[1] if found else None,
                 roles=roles,
+                summary=present.role_summary,
             )
 
         async def device_decide(request: Request, form: Any) -> Response:
@@ -474,6 +643,7 @@ class TerminalFeature:
                 request,
                 "terminal_roles.html",
                 roles=roles,
+                summary=present.role_summary,
                 used=used,
                 has_terminals=bool(terminals),
             )
@@ -486,7 +656,35 @@ class TerminalFeature:
                 role = await _run(self.roles.get, email, role_id)
                 if role is None:
                     return render(request, "error.html", 404, message="Page not found.")
-            return await role_form(request, email, role)
+            # "To allow it" on Activity links here with ?add=cmd/curl (and ?from=<built-in>
+            # for a new role starting from one): the form opens with it already added.
+            add = []
+            for value in request.query_params.getlist("add")[:10]:
+                try:
+                    add.append(validate_pattern(value))
+                except ValueError:
+                    continue
+            base = role
+            if role is None and request.query_params.get("from"):
+                base = await _run(self.roles.get, email, request.query_params["from"])
+            if not add or (role is not None and role.builtin):
+                return await role_form(request, email, role)
+            current = list(base.patterns) if base else []
+            new = [p for p in add if p not in current]
+            name = role.name if role else ""
+            if base and not role:
+                # Names are unique; a long list of programs makes a poor one.
+                plus = f"{base.name}, plus {', '.join(new)}"
+                name = plus if len(plus) <= 60 else f"{base.name} (custom)"
+            typed = {
+                "name": name[:60],
+                "patterns": current + new,
+                "offline_days": str(base.offline_days if base else DEFAULT_OFFLINE_DAYS),
+                "field": "",
+                # The computer the call was blocked on: ticked, so one Save also moves it.
+                "terminals": request.query_params.getlist("terminal")[:20],
+            }
+            return await role_form(request, email, role, typed=typed, adding=new)
 
         async def role_form(
             request: Request,
@@ -494,38 +692,58 @@ class TerminalFeature:
             role: Any,
             error: str = "",
             typed: dict[str, Any] | None = None,
+            adding: list[str] | None = None,
         ) -> Response:
-            """The role page. After a refused save it shows the error next to the
-            patterns and keeps everything the person typed and ticked."""
+            """The role page. After a refused save it shows the error next to the field
+            and keeps everything the person typed and ticked."""
             seen = await _run(self.roles.seen_tools, email)
+            terminals = await _run(self.terminals.for_person, email)
+            if typed is not None:
+                chosen = [str(p) for p in typed.get("patterns") or []]
+                using = set(typed.get("terminals") or [])
+            else:
+                chosen = list(role.patterns) if role else []
+                using = set()
+            if role is not None:
+                using |= {t.id for t in terminals if t.role_id == role.id}
             return render(
                 request,
                 "terminal_role.html",
                 400 if error else 200,
                 role=role,
-                seen=seen,
+                editor=present.role_editor(seen, chosen, [], BUILTIN[READ_ONLY].patterns),
+                terminals=terminals,
+                using=using,
+                role_names={r.id: r.name for r in await _run(self.roles.all, email)},
                 default_offline=DEFAULT_OFFLINE_DAYS,
                 error=error,
                 typed=typed,
+                adding=adding or [],
             )
 
         async def role_save(request: Request, _form: Any) -> Response:
             email = _me()
             form = await request.form()
             role_id = str(form.get("role_id") or "") or None
-            typed = str(form.get("patterns") or "").splitlines()
-            ticked = [str(v) for v in form.getlist("tool")]
+            typed = str(form.get("patterns") or "")[:20_000].splitlines()
+            ticked = [str(v) for v in form.getlist("tool")][:1000]
+            programs = present.program_patterns(str(form.get("programs") or "")[:4000])
+            wanted_on = [str(v) for v in form.getlist("terminal")][:50]
             try:
                 days = int(str(form.get("offline_days") or DEFAULT_OFFLINE_DAYS))
             except ValueError:
                 days = 0
             try:
+                try:
+                    validate_patterns(programs)
+                except ValueError as exc:
+                    raise RoleError(str(exc), "programs") from None
                 role = await _run(
                     self.roles.save,
                     email,
                     role_id,
                     str(form.get("name") or ""),
-                    ticked + typed,
+                    ticked + programs + typed,
                     days,
                 )
             except RoleError as exc:
@@ -535,14 +753,33 @@ class TerminalFeature:
                     return RedirectResponse("/terminal/roles", status_code=303)
                 typed_form = {
                     "name": str(form.get("name") or "")[:200],
-                    "patterns": "\n".join(typed)[:20_000],
-                    "ticked": ticked[:500],
+                    "patterns": ticked + programs + typed,
                     "offline_days": str(form.get("offline_days") or "")[:4],
+                    "terminals": wanted_on,
+                    "field": exc.field or "form",
                 }
-                typed_form["field"] = exc.field or "form"
                 return await role_form(request, email, existing, str(exc), typed_form)
             audit_owner("terminal_role_saved", role=role.id)
-            kit.flash(request, "ok", f"Saved {role.name}.")
+            # Computers ticked on the page switch to this role now. Only the person's own
+            # (update checks the owner); one already on the role is left as it is.
+            moved: list[str] = []
+            for tid in dict.fromkeys(wanted_on):
+                terminal = await _run(self.terminals.owned, email, tid)
+                if terminal is None or terminal.role_id == role.id:
+                    continue
+                if await _run(self.terminals.update, email, tid, role_id=role.id):
+                    audit_owner("terminal_role", terminal=tid)
+                    moved.append(terminal.name)
+            message = f"Saved {role.name}."
+            if moved:
+                message += f" {_listed(moved)} now use{'s' if len(moved) == 1 else ''} it."
+            else:
+                in_use = any(
+                    t.role_id == role.id for t in await _run(self.terminals.for_person, email)
+                )
+                if not in_use:
+                    message += " No computer uses it yet: open it and tick one under “Use on”."
+            kit.flash(request, "ok", message)
             return RedirectResponse("/terminal/roles", status_code=303)
 
         async def role_delete(request: Request, _form: Any) -> Response:
@@ -559,69 +796,163 @@ class TerminalFeature:
                 kit.flash(request, "error", "That role cannot be deleted.")
             return RedirectResponse("/terminal/roles", status_code=303)
 
-        def filtered(request: Request, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        def wanted(request: Request) -> Callable[[dict[str, Any]], bool]:
             q = request.query_params
-            if q.get("terminal"):
-                rows = [r for r in rows if r.get("terminal_id") == q["terminal"]]
-            if q.get("agent"):
-                rows = [r for r in rows if r.get("agent") == q["agent"]]
-            if q.get("blocked") == "1":
-                rows = [r for r in rows if r.get("decision") == "deny"]
-            return rows
+
+            def keep(r: dict[str, Any]) -> bool:
+                if q.get("terminal") and r.get("terminal_id") != q["terminal"]:
+                    return False
+                if q.get("agent") and r.get("agent") != q["agent"]:
+                    return False
+                if q.get("blocked") == "1" and r.get("decision") != "deny":
+                    return False
+                return all(r.get(k) == q[k] for k in ("prompt_id", "agent_session_id") if q.get(k))
+
+            return keep
+
+        def filtered(request: Request, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            keep = wanted(request)
+            return [r for r in rows if keep(r)]
 
         async def activity_page(request: Request) -> Response:
             email = _me()
-            rows = await _run(self.activity.recent, email)
+            q = request.query_params
+            after = str(q.get("after") or "")[:200] or None
+            # One page at a time, read from the store with the filters applied, so the
+            # page costs the same however many rows are kept.
+            shown, cursor = await _run(
+                self.activity.page,
+                email,
+                wanted(request),
+                after=after,
+                count=ACTIVITY_PAGE,
+                blocked=q.get("blocked") == "1",
+            )
+            # A small sample of the newest rows: whether there is any activity at all,
+            # and the agents to offer in the filter.
+            sample = await _run(self.activity.recent, email, ACTIVITY_SAMPLE)
             terminals = await _run(self.terminals.for_person, email)
-            agents = sorted({r["agent"] for r in rows if r.get("agent")})
-            shown = filtered(request, rows)
-            try:
-                limit = max(ACTIVITY_PAGE, min(int(request.query_params.get("show") or 0), 2000))
-            except ValueError:
-                limit = ACTIVITY_PAGE
+            agents = sorted({r["agent"] for r in [*sample, *shown] if r.get("agent")})
             recording = await _run(self.activity.records_commands, email)
+            hook = await _run(self.webhook.get, email)
+            opened = await _run(self.open_commands, shown)
+            filters = [(k, v) for k, v in q.multi_items() if k not in ("after", "show")]
             return render(
                 request,
                 "terminal_activity.html",
-                rows=self.open_commands(shown[:limit]),
+                delegation=identity.chain_text,
+                webhook=hook,
+                can_webhook=self.webhook.ready,
+                stories=present.stories(opened),
+                fix_link=present.fix_link,
+                roles_by_name={r.name: r for r in await _run(self.roles.all, email)},
+                trouble=present.trouble,
+                agent_name=present.agent_name,
                 recording=recording,
                 can_record=self._command_key is not None,
-                more=len(shown) > limit,
-                limit=limit,
-                total=len(rows),
+                older_query=urlencode([*filters, ("after", cursor)]) if cursor else None,
+                newest_query=urlencode(filters) if after else None,
+                total=len(sample) + len(shown),
                 terminals=terminals,
                 agents=agents,
                 q=request.query_params,
-                export_query=request.url.query,
+                export_query=urlencode(filters),
             )
 
         async def activity_export(request: Request) -> Response:
-            rows = filtered(request, await _run(self.activity.recent, _me()))
-            rows = self.open_commands(rows)
+            # Everything kept (TERMINAL_ACTIVITY_DAYS), newest received first, read and
+            # sent a chunk at a time: not just the rows the Activity page shows.
+            keep = wanted(request)
+            source = self.activity.everything(_me())
             fields = [
                 "ts", "terminal", "terminal_id", "agent", "tool", "command",
                 "command_error", "decision", "reason", "role", "session_id",
-                "parent_session_id", "via", "event_id", "received",
+                "parent_session_id", "via", "event_id", "received", "seq", "chain",
+                "row_hash", "signed", "subject", "actor", "grant", "policy_version",
+                *PROVENANCE_FIELDS,
             ]  # fmt: skip
-            if request.query_params.get("format") == "jsonl":
-                text = "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
-                kind, ext = "application/x-ndjson", "jsonl"
-            else:
-                out = io.StringIO()
-                writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")
-                writer.writeheader()
-                for r in rows:
+            fmt = request.query_params.get("format")
+            if fmt == "otlp":
+                # One OTLP/JSON document: read what is kept, then build it. Unlike CSV
+                # and JSONL this holds every kept row in memory (at most
+                # TERMINAL_ACTIVITY_MAX_ROWS), accepted for one owner-only download.
+                site = self.site(request)
+
+                def build() -> str:
+                    rows = self.open_commands([r for r in source if keep(r)])
+                    return json.dumps(otlp_export.otlp_logs(rows, site), separators=(",", ":"))
+
+                return PlainTextResponse(
+                    await _run(build),
+                    media_type="application/json",
+                    headers={
+                        "content-disposition": 'attachment; filename="terminal-activity.otlp.json"',
+                        "cache-control": "no-store",
+                    },
+                )
+            jsonl = fmt == "jsonl"
+
+            def lines() -> Any:
+                if not jsonl:
+                    out = io.StringIO()
+                    csv.DictWriter(out, fieldnames=fields).writeheader()
+                    yield out.getvalue()
+                for r in source:
+                    if not keep(r):
+                        continue
+                    (r,) = self.open_commands([r])
+                    if jsonl:
+                        yield json.dumps(r, separators=(",", ":")) + "\n"
+                        continue
+                    out = io.StringIO()
+                    writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")
+                    # The delegation fields are objects: JSON in their cells.
+                    r = {k: json.dumps(v) if isinstance(v, dict) else v for k, v in r.items()}
                     # A cell starting with = + - @ would run as a formula in a spreadsheet.
                     writer.writerow(
                         {k: ("'" + v if isinstance(v, str) and v and v[0] in "=+-@\t\r" else v)
                          for k, v in r.items()}
                     )  # fmt: skip
-                text, kind, ext = out.getvalue(), "text/csv", "csv"
-            return PlainTextResponse(
-                text,
+                    yield out.getvalue()
+
+            kind, ext = ("application/x-ndjson", "jsonl") if jsonl else ("text/csv", "csv")
+            return StreamingResponse(
+                lines(),
                 media_type=kind,
                 headers={
                     "content-disposition": f'attachment; filename="terminal-activity.{ext}"',
+                    "cache-control": "no-store",
+                },
+            )
+
+        async def checkpoints_export(request: Request) -> Response:
+            """Each terminal's latest signed checkpoint, and the key to check them with."""
+            email = _me()
+            terminals = await _run(self.terminals.for_person, email)
+            chains = await _run(self.activity.chains.summary, email)
+            out = []
+            for t in terminals:
+                body = await _run(self.checkpoint_for, email, t.id)
+                state = chains.get(t.id) or {}
+                out.append(
+                    {
+                        "terminal": t.name,
+                        "terminal_id": t.id,
+                        "checkpoint": body,
+                        "chain": {
+                            k: state.get(k) for k in ("start", "missing", "forks", "unchained")
+                        },
+                    }
+                )
+            text = json.dumps(
+                {"policy_key": self.policy_key, "generated_at": time.time(), "terminals": out},
+                indent=2,
+            )
+            return PlainTextResponse(
+                text,
+                media_type="application/json",
+                headers={
+                    "content-disposition": 'attachment; filename="terminal-checkpoints.json"',
                     "cache-control": "no-store",
                 },
             )
@@ -644,17 +975,62 @@ class TerminalFeature:
             )
             return RedirectResponse("/terminal/activity", status_code=303)
 
+        async def webhook_save(request: Request, form: Any) -> Response:
+            email = _me()
+            back = RedirectResponse("/terminal/activity#audit-webhook", status_code=303)
+            if str(form.get("action") or "") == "remove":
+                if await _run(self.webhook.clear, email):
+                    audit_owner("terminal_webhook_removed")
+                    kit.flash(request, "ok", "Audit webhook removed. Nothing more is sent.")
+                return back
+            url = str(form.get("url") or "").strip()
+            include = str(form.get("include_commands") or "") == "1"
+            rotate = str(form.get("rotate") or "") == "1"
+            try:
+                secret = await _run(self.webhook.save, email, url, include, rotate)
+            except WebhookError as exc:
+                kit.flash(request, "error", WEBHOOK_ERRORS.get(str(exc), WEBHOOK_ERRORS[""]))
+                return back
+            audit_owner("terminal_webhook_saved", commands="1" if include else "0")
+            if secret is None:
+                kit.flash(request, "ok", "Audit webhook saved. The secret is unchanged.")
+                return back
+            # Shown on this page only, once: it is stored encrypted and never shown again.
+            page = render(
+                request,
+                "terminal_webhook_secret.html",
+                url=url,
+                secret=secret,
+                include_commands=include,
+            )
+            page.headers["cache-control"] = "no-store"
+            return page
+
         async def session_page(request: Request) -> Response:
-            tree = await _run(self.activity.session, _me(), request.path_params["session_id"])
+            # A session whose start row is no longer among the newest rows still has a
+            # (minimal) page, so it can be seen and revoked: `aged_out` is set.
+            tree = await _run(
+                self.activity.session, _me(), request.path_params["session_id"], stub=True
+            )
             if tree is None:
                 return render(request, "error.html", 404, message="Session not found.")
-            return render(request, "terminal_session.html", tree=tree)
+            opened = await _run(self.open_tree, tree)
+            return render(
+                request,
+                "terminal_session.html",
+                tree=opened,
+                agent_name=present.agent_name,
+                blocked_because=present.blocked_because,
+                describe=present.action,
+                tried=present.tried,
+            )
 
         async def session_revoke(request: Request, _form: Any) -> Response:
             sid = request.path_params["session_id"]
-            if await _run(self.activity.session, _me(), sid) is None:
+            # Any well-formed id, even one whose rows aged out: revocations are this
+            # person's own, so revoking an id affects only their terminals.
+            if not await _run(self.activity.revoke_session, _me(), sid):
                 return render(request, "error.html", 404, message="Session not found.")
-            await _run(self.activity.revoke_session, _me(), sid)
             audit_owner("terminal_session_revoked", session=sid)
             kit.flash(
                 request,
@@ -674,7 +1050,9 @@ class TerminalFeature:
             Route("/terminal/roles", own(roles_page), methods=["GET"]),
             Route("/terminal/activity", own(activity_page), methods=["GET"]),
             Route("/terminal/activity/export", own(activity_export), methods=["GET"]),
+            Route("/terminal/activity/checkpoints", own(checkpoints_export), methods=["GET"]),
             Route("/terminal/activity/record", csrf(record_commands), methods=["POST"]),
+            Route("/terminal/activity/webhook", csrf(webhook_save), methods=["POST"]),
             Route("/terminal/sessions/{session_id}", own(session_page), methods=["GET"]),
             Route("/terminal/sessions/{session_id}/revoke", csrf(session_revoke), methods=["POST"]),
             Route("/terminal/roles/new", own(role_edit), methods=["GET"]),

@@ -36,10 +36,11 @@ def test_setup_md_is_public_markdown(world, memstore, oauth) -> None:
     text = r.text
     assert BASE_URL in text and "{{" not in text
     assert f"botrbac login --server {BASE_URL}" in text
-    assert "claude mcp add botrbac -- botrbac gateway" in text
-    assert "~/.cursor/mcp.json" in text and '"--agent", "cursor"' in text
-    assert "[mcp_servers.botrbac]" in text and '"--agent", "codex"' in text
-    assert "~/.gemini/settings.json" in text and '"--agent", "gemini"' in text
+    assert "claude mcp add --scope user botrbac --" in text and "--home" in text
+    assert "~/.cursor/mcp.json" in text and "botrbac add-gateway --agent cursor" in text
+    assert "~/.codex/config.toml" in text and "botrbac add-gateway --agent codex" in text
+    assert "~/.gemini/settings.json" in text and "botrbac add-gateway --agent gemini" in text
+    assert "botrbac doctor" in text and "Already set up" in text
     assert "Never print, log or paste tokens" in text
 
 
@@ -91,7 +92,7 @@ _BODIES = {
     "uv": "",
     "botrbac": (
         'case "$1" in\n'
-        '  status) [ -f "$HOME/.logged-in" ] || exit 1 ;;\n'
+        f'  status) [ -f "$HOME/.logged-in" ] || exit 1; echo "Server:   {BASE_URL}" ;;\n'
         '  login) echo "Link: x"; echo "Code: ABCD-EFGH"; touch "$HOME/.logged-in" ;;\n'
         "esac"
     ),
@@ -161,9 +162,19 @@ def test_install_sh_other_agents_use_add_gateway(tmp_path) -> None:
     env, log = _stubs(tmp_path, ["uv", "botrbac"])
     r = _run(env, "--agent", "cursor")
     assert r.returncode == 0, r.stderr
-    assert "botrbac add-gateway --agent cursor" in log.read_text()
-    assert "hooks install" not in log.read_text()
-    assert "Restart Cursor" in r.stdout
+    calls = log.read_text().splitlines()
+    assert "botrbac add-gateway --agent cursor" in calls
+    assert "botrbac hooks install cursor --user --allow-unguarded" in calls
+    assert calls.index("botrbac add-gateway --agent cursor") < calls.index(
+        "botrbac hooks install cursor --user --allow-unguarded"
+    )
+    assert "Restart Cursor" in r.stdout and "Cursor can read but not" in r.stdout
+    codex = _run(env, "--agent", "codex")
+    assert "botrbac hooks install codex --user --allow-unguarded" in log.read_text()
+    assert "/hooks" in codex.stdout
+    log.write_text("")
+    r = _run(env, "--agent", "gemini", "--no-hook")
+    assert r.returncode == 0 and "hooks install" not in log.read_text()
 
 
 def test_install_sh_skips_claude_when_missing_and_refuses_bad_agents(tmp_path) -> None:
@@ -256,7 +267,11 @@ class _LoginApi:
         }
 
     def poll_login(self, device_code):
-        return _LoginApi.polls.pop(0) if _LoginApi.polls else {"access_token": "x"}
+        if _LoginApi.polls:
+            return _LoginApi.polls.pop(0)
+        # As the real Api does; a self-hosted server without a key sends unsigned policies.
+        state.write_json("credentials.json", {"server": "https://rbac.self-hosted.test"})
+        return {"access_token": "x"}
 
     def policy(self):
         return {"email": "me@example.com", "role": {"name": "Read-only"}}
@@ -344,7 +359,7 @@ def test_terminal_page_leads_with_setup(world, memstore, oauth) -> None:
     for agent in ("cursor", "codex", "gemini"):
         assert f"--agent {agent}</code>" in page  # listed without JavaScript too
     assert f"botrbac login --server {BASE_URL}" in page
-    assert "claude mcp add botrbac -- botrbac gateway" in page
+    assert "claude mcp add --scope user botrbac -- botrbac --home ~/.config/botrbac gateway" in page
     assert page.count("data-copy=") >= 6
     # wrap is only an advanced option now.
     main_steps = page.split('id="more-options"', 1)[0]
@@ -375,7 +390,7 @@ def test_pages_explain_how_roles_tie_to_computers(world, memstore, oauth) -> Non
     assert 'id="how-it-works"' in page and "Role</b> column" in page
     assert "Agents can read, not edit or run commands." in page  # Read-only, in plain words
     # An unguarded server says what it means and how to fix it.
-    assert "<b>notion</b> talks to the agent directly" in page
+    assert "(notion) goes around Bot RBAC" in page
     assert "<code>botrbac doctor</code>" in page and "botrbac wrap claude-code --user" in page
 
     roles = c.get("/terminal/roles").text
@@ -410,7 +425,7 @@ def test_blocked_message_names_the_pattern_and_the_page(tmp_path, monkeypatch) -
         "add github/create_issue to this computer's role at https://rbac.example.org/terminal/roles"
         in hint
     )
-    assert "make a new role" in hint  # built-in roles cannot be edited
+    assert "To allow it" in hint  # the Activity link also works for a built-in role
     # A new login (a changed file) is picked up, not served from the cache.
     state.write_json("credentials.json", {"server": "javascript:alert(1)"}, private=True)
     os.utime(tmp_path / "credentials.json", ns=(1, 1))

@@ -90,7 +90,7 @@
   // Example buttons that add a line to a textarea (Terminal role patterns).
   document.addEventListener("click", function (event) {
     var btn = event.target.closest("[data-insert]");
-    if (!btn) return;
+    if (!btn || btn.hasAttribute("data-starter")) return;
     var area = document.getElementById(btn.getAttribute("data-target") || "");
     if (!area) return;
     // One pattern, or several separated by new lines (a starter role).
@@ -105,8 +105,135 @@
     var name = btn.getAttribute("data-name");
     var nameField = name && area.form && area.form.querySelector('input[name="name"]');
     if (nameField && !nameField.value.trim()) nameField.value = name;
+    area.dispatchEvent(new Event("input", { bubbles: true }));
     area.focus();
     announce("ok", adding.length === 1 ? "Added " + adding[0] + "." : "Added " + adding.length + " patterns.");
+  });
+
+  // The Terminal role page: tick boxes, the shell's programs and typed patterns are one
+  // list. This keeps them in step: a tool a wider pattern already allows is marked, each
+  // group counts what it allows, and All / Read-only / None tick a whole group. Without
+  // JavaScript the page still saves; the server works out the same list.
+  var editor = document.querySelector("form[data-role-editor]");
+  if (editor) {
+    var each = function (list, fn) { Array.prototype.forEach.call(list, fn); };
+    var area = editor.querySelector("#patterns");
+    var programs = editor.querySelector("#programs");
+    var sum = editor.querySelector("#role-sum");
+    var shellOpen = editor.querySelector("#shell-open");
+    var toolBoxes = editor.querySelectorAll("input[data-tool]");
+    var lines = function (text) {
+      return (text || "").split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    };
+    // The same rule as botrbac_cli/patterns.py `matches`.
+    var matches = function (pattern, tool) {
+      if (pattern === "*") return true;
+      var cut = pattern.indexOf("/"), at = tool.indexOf("/");
+      if (cut < 0 || at < 0) return false;
+      var pServer = pattern.slice(0, cut), pTool = pattern.slice(cut + 1);
+      if (pServer !== "*" && pServer !== tool.slice(0, at)) return false;
+      var name = tool.slice(at + 1);
+      if (pTool === "*") return true;
+      if (pTool.slice(-1) === "*") return name.indexOf(pTool.slice(0, -1)) === 0;
+      return name === pTool;
+    };
+    var refresh = function () {
+      var wide = lines(area && area.value).filter(function (p) { return p.slice(-1) === "*"; });
+      each(editor.querySelectorAll("input[data-all]:checked"), function (b) { wide.push(b.value); });
+      var allowed = 0, shell = false;
+      each(editor.querySelectorAll("[data-group]"), function (group) {
+        var mine = group.querySelectorAll("input[data-tool]"), on = 0;
+        each(mine, function (box) {
+          var via = "";
+          for (var i = 0; i < wide.length && !via; i++) if (matches(wide[i], box.value)) via = wide[i];
+          var covered = !!via && !box.checked;
+          box.parentNode.classList.toggle("is-covered", covered);
+          var note = box.parentNode.querySelector("[data-via]");
+          if (note) note.textContent = covered ? "allowed by " + via : "";
+          if (box.checked || via) { on++; if (box.hasAttribute("data-shell")) shell = true; }
+        });
+        allowed += on;
+        var count = group.querySelector("[data-count]");
+        if (count) count.textContent = on + " of " + mine.length + " allowed";
+      });
+      var names = [];
+      each(editor.querySelectorAll("input[data-program]:checked"), function (b) { names.push(b.getAttribute("data-program")); });
+      (programs ? programs.value : "").split(/[,\s]+/).forEach(function (n) { if (n) names.push(n.replace(/^cmd\//, "")); });
+      lines(area && area.value).forEach(function (p) { if (p.indexOf("cmd/") === 0) names.push(p.slice(4)); });
+      if (shellOpen) shellOpen.hidden = names.length > 0;
+      if (sum) {
+        var everything = lines(area && area.value).indexOf("*") !== -1;
+        var text = everything ? "Allows every tool." : "Allows " + allowed + " of the " + toolBoxes.length + " tools listed.";
+        if (everything || shell) {
+          text += names.length ? " The shell may run only: " + names.join(", ") + "." : " The shell may run any program.";
+        } else {
+          text += " No shell.";
+        }
+        sum.textContent = text;
+        sum.hidden = false;
+      }
+    };
+    each(editor.querySelectorAll("[data-quick]"), function (quick) { quick.hidden = false; });
+    editor.addEventListener("change", refresh);
+    editor.addEventListener("input", refresh);
+    editor.addEventListener("click", function (event) {
+      // data-preset, not data-pick: [data-pick] marks Google Drive pick buttons below.
+      var preset = event.target.closest("[data-preset]");
+      if (!preset) return;
+      var group = preset.closest("[data-group]"), how = preset.getAttribute("data-preset");
+      each(group.querySelectorAll("input[data-tool]"), function (box) {
+        box.checked = how === "all" || (how === "read" && box.hasAttribute("data-read"));
+      });
+      // "All" ticks what is listed today. Tools added later stay a separate, explicit tick.
+      if (how !== "all") each(group.querySelectorAll("input[data-all]"), function (box) { box.checked = false; });
+      refresh();
+      var count = group.querySelector("[data-count]");
+      announce("ok", count ? count.textContent : "Changed.");
+    });
+    // A template replaces what is ticked: its tools become ticks, its shell programs go
+    // to the programs box, and only what has no tick box is left as a pattern.
+    document.addEventListener("click", function (event) {
+      var btn = event.target.closest("[data-starter]");
+      if (!btn) return;
+      var wanted = lines(btn.getAttribute("data-insert"));
+      var known = {}, left = [], progs = [];
+      each(editor.querySelectorAll('input[name="tool"]'), function (box) { box.checked = false; known[box.value] = box; });
+      wanted.forEach(function (p) {
+        if (known[p]) known[p].checked = true;
+        else if (p.indexOf("cmd/") === 0) progs.push(p.slice(4));
+        else left.push(p);
+      });
+      if (programs) programs.value = progs.join(" ");
+      if (area) area.value = left.join("\n") + (left.length ? "\n" : "");
+      var nameField = editor.querySelector('input[name="name"]');
+      var starterNames = [];
+      each(document.querySelectorAll("[data-starter]"), function (b) {
+        starterNames.push(b.getAttribute("data-name"));
+        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+      });
+      if (nameField && (!nameField.value.trim() || starterNames.indexOf(nameField.value.trim()) !== -1)) {
+        nameField.value = btn.getAttribute("data-name") || "";
+      }
+      refresh();
+      announce("ok", "Filled in " + btn.getAttribute("data-name") + ". " + (sum ? sum.textContent : ""));
+    });
+    refresh();
+  }
+
+  // A role picker on the Terminals page changes nothing until its button is pressed:
+  // say so while the choice differs from what is saved.
+  Array.prototype.forEach.call(document.querySelectorAll("form[data-role-pick]"), function (form) {
+    var select = form.querySelector("select"), button = form.querySelector("button");
+    var note = form.querySelector("[data-unsaved]");
+    if (!select || !button) return;
+    var saved = select.getAttribute("data-saved");
+    var sync = function () {
+      var changed = select.value !== saved;
+      button.classList.toggle("primary", changed);
+      if (note) note.hidden = !changed;
+    };
+    select.addEventListener("change", sync);
+    sync();  // a browser may restore the select's choice after a reload
   });
 
   // Terminal setup: an agent picker that rewrites one copyable command. Without
@@ -579,20 +706,53 @@
   if (!pickButtons.length) return;
   var pick = pickButtons[0];
 
-  // Safari (desktop, and every iOS browser since they all use WebKit) blocks Google's
-  // cookies in the picker's frame while cross-site tracking prevention is on.
+  // Google's in-page picker runs in a frame and needs Google's cookies there. Every
+  // iPhone and iPad browser (they all use WebKit) blocks those by default, and Google
+  // then shows "Can't access your Google Account". There the pick buttons open the
+  // picker as a full page on Google's site instead (POST /picker/redirect). Elsewhere
+  // the note offers the full page to anyone whose browser blocks the frame's cookies.
   var ua = navigator.userAgent;
   var webkitOnly = /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg(?!iOS)|OPR|Android/.test(ua);
   // An iPad asks for desktop sites with a Mac user agent; only touch tells it apart.
   var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  if (webkitOnly) {
+  // The server sets this once Google's full page has failed in this session (it ignored
+  // trigger_onepick or refused the request), so the buttons stop sending people there.
+  var fullPageFailed = !!document.querySelector("[data-safari-note][data-fullpage-failed]");
+  // On iPhone and iPad, someone who chose "Use the in-page picker instead" (because they
+  // allowed cross-site tracking) keeps it on this device until they choose the full page.
+  // Only a per-device convenience: storage can be missing or blocked, so every access is
+  // guarded and the default (the full page) applies without it.
+  var PICKER_PREF = "botrbac.pickerMode";
+  function readPickerPref() {
+    try { return window.localStorage.getItem(PICKER_PREF) || ""; } catch (e) { return ""; }
+  }
+  function savePickerPref(mode) {
+    try {
+      if (mode) window.localStorage.setItem(PICKER_PREF, mode);
+      else window.localStorage.removeItem(PICKER_PREF);
+    } catch (e) { /* not remembered; the default still works */ }
+  }
+  var preferInPage = readPickerPref() === "inpage";
+  function fullPageFirst() { return ios && !fullPageFailed && !preferInPage; }
+  function showNotes() {
     Array.prototype.forEach.call(document.querySelectorAll("[data-safari-note]"), function (note) {
-      var mac = note.querySelector("[data-safari-mac]");
-      var touch = note.querySelector("[data-safari-ios]");
-      if (ios && mac && touch) { mac.hidden = true; touch.hidden = false; }
+      function toggle(selector, on) {
+        var el = note.querySelector(selector);
+        if (el) el.hidden = !on;
+      }
+      if (ios) {
+        toggle("[data-note-other]", false);
+        toggle("[data-safari-ios]", fullPageFirst());
+        toggle("[data-safari-ios-inpage]", !fullPageFailed && preferInPage);
+        toggle("[data-safari-ios-failed]", fullPageFailed);
+        toggle("[data-safari-ios-steps]", true);
+      } else if (webkitOnly) {
+        toggle("[data-safari-mac]", true);
+      }
       note.hidden = false;
     });
   }
+  showNotes();
 
   function loadPicker() {
     return new Promise(function (resolve, reject) {
@@ -627,7 +787,12 @@
     function postForm(path, fields) {
       var body = new URLSearchParams();
       body.set("csrf", token || "");
-      Object.keys(fields).forEach(function (key) { body.set(key, fields[key]); });
+      Object.keys(fields).forEach(function (key) {
+        // A list is sent as one field per value (file_id=a&file_id=b).
+        var value = fields[key];
+        if (Array.isArray(value)) value.forEach(function (one) { body.append(key, one); });
+        else body.set(key, value);
+      });
       return fetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -649,16 +814,23 @@
       });
     }
 
+    // Everything picked goes in one request (the action bar's "allow"), which looks the
+    // items up in Drive together. One request per item made a pick of ten take ten
+    // times as long. The server takes at most BATCH_LIMIT (50) ids at a time.
     var chain = Promise.resolve();
-    docs.forEach(function (doc) {
-      chain = chain.then(function () {
-        return postForm("/grant", { file_id: doc.id, next: next }).then(function (response) {
-          if (httpError(response)) {
-            return showServerPage(response).then(function () { throw new Error("shown"); });
-          }
+    var ids = docs.map(function (doc) { return doc.id; });
+    for (var start = 0; start < ids.length; start += 50) {
+      (function (group) {
+        chain = chain.then(function () {
+          return postForm("/files/batch", { action: "allow", file_id: group, next: next })
+            .then(function (response) {
+              if (httpError(response)) {
+                return showServerPage(response).then(function () { throw new Error("shown"); });
+              }
+            });
         });
-      });
-    });
+      })(ids.slice(start, start + 50));
+    }
     if (requestId && docs.length) {
       chain = chain.then(function () {
         return postForm("/requests/" + requestId + "/approve", {
@@ -694,7 +866,7 @@
       .setOAuthToken(cfg.access_token)
       .setDeveloperKey(cfg.api_key)
       .setAppId(String(cfg.app_id))
-      .setTitle("Choose files and folders to share")
+      .setTitle("Choose files and folders your assistants can use")
       .setCallback(function (data) {
         if (!data || data.action !== google.picker.Action.PICKED) return;
         grantPicked(data.docs || []);
@@ -705,11 +877,39 @@
     builder.build().setVisible(true);
   }
 
-  function onPickClick(event) {
-    pick = event.currentTarget;
+  function pickRequestId() {
+    var requestId = pick.getAttribute("data-request") || "";
+    return /^[A-Za-z0-9_-]{22,64}$/.test(requestId) ? requestId : "";
+  }
+
+  function openFullPage() {
+    // A real form post, so the browser follows the server's redirect to Google.
+    var csrf = document.querySelector('meta[name="csrf"]');
+    var fields = {
+      csrf: csrf ? csrf.getAttribute("content") || "" : "",
+      next: safeBrowsePath(pick.getAttribute("data-next")),
+      request: pickRequestId()
+    };
+    var form = document.createElement("form");
+    form.method = "post";
+    form.action = "/picker/redirect";
+    form.hidden = true;
+    Object.keys(fields).forEach(function (key) {
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = key;
+      input.value = fields[key];
+      form.appendChild(input);
+    });
+    document.body.appendChild(form);
+    form.submit();
+  }
+
+  function openInPage() {
     var note = document.getElementById("pick-error");
     if (note) note.hidden = true;
-    pick.disabled = true;
+    var button = pick;
+    button.disabled = true;
     fetch("/picker/session", { headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (response) {
         if (!response.ok) throw new Error("session");
@@ -718,10 +918,34 @@
       .then(function (cfg) { return loadPicker().then(function () { return cfg; }); })
       .then(openPicker)
       .catch(function () { if (note) note.hidden = false; })
-      .then(function () { pick.disabled = false; });
+      .then(function () { button.disabled = false; });
+  }
+
+  function onPickClick(event) {
+    pick = event.currentTarget;
+    if (fullPageFirst()) { openFullPage(); return; }
+    openInPage();
   }
   Array.prototype.forEach.call(pickButtons, function (button) {
     button.addEventListener("click", onPickClick);
+  });
+  // The note's two buttons act for the pick button used last (the first one, before any).
+  Array.prototype.forEach.call(document.querySelectorAll("[data-fullpage-pick]"), function (button) {
+    button.addEventListener("click", function () {
+      // Back to the default: the pick buttons use the full page again on this device.
+      savePickerPref("");
+      openFullPage();
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-inpage-pick]"), function (button) {
+    button.addEventListener("click", function () {
+      if (ios) {
+        savePickerPref("inpage");
+        preferInPage = true;
+        showNotes();
+      }
+      openInPage();
+    });
   });
 })();
 
@@ -1114,4 +1338,5 @@
     });
     update();
   });
+
 })();
