@@ -1610,3 +1610,11 @@ details.term-how-fold > summary h2 { display: inline; margin: 0; }
 details.term-how-fold > summary::before { content: "›"; display: inline-block; margin-right: 8px; transition: transform 0.15s; font-weight: 600; }
 details.term-how-fold[open] > summary::before { transform: rotate(90deg); }
 details.term-how-fold[open] > summary { margin-bottom: 10px; }
+/* Role page: "Test against past activity" and its result. */
+.term-test-ask { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.term-test-sum { font-size: 17px; }
+.term-test-head { margin: 20px 0 0; font-size: 16px; }
+.term-test-head .muted { font-weight: 400; margin-left: 6px; }
+.term-test-table { overflow-x: auto; }
+.term-test-table table.cards { margin-bottom: 8px; }
+.term-test-table td code { overflow-wrap: anywhere; }

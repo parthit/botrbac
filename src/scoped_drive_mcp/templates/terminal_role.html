@@ -16,6 +16,31 @@
 {% set f = typed or {} %}
 {% if adding %}<div class="flash ok" role="status" id="role-adding">Adding {% for a in adding %}<code>{{ a }}</code>{{ ", " if not loop.last }}{% endfor %} to {% if role %}“{{ role.name }}”{% else %}a new role{% endif %}. Check the list below, then press <b>Save</b>{% if role %}; every computer with this role can use it from its next check-in{% endif %}.</div>{% endif %}
 {% if error %}<div class="flash error" role="alert" id="role-error">{% if f.field == 'patterns' %}Not saved. <a href="#patterns">Check the patterns</a>: {{ error }}{% elif f.field == 'programs' %}Not saved. <a href="#programs">Check the shell programs</a>: {{ error }}{% else %}Not saved: {{ error }}{% endif %}</div>{% endif %}
+{% if tested %}{% set t = tested %}{% set c = t.counts %}
+<section class="card term-test" id="role-test" aria-labelledby="role-test-title" tabindex="-1">
+  <h2 id="role-test-title">Tested against the last {{ t.days }} days</h2>
+  {% if not t.calls %}
+  <p>No calls to test against{% if t.computers %} from {{ t.computers | join(", ") }}{% endif %} in the last {{ t.days }} days. Once agents on these computers have used some tools, test again.</p>
+  {% else %}
+  <p class="term-test-sum">{% if t.changed %}With this role, <b>{{ c.newly_blocked }} call{{ "s" if c.newly_blocked != 1 }} that {{ "were" if c.newly_blocked != 1 else "was" }} allowed would be blocked</b> and <b>{{ c.newly_allowed }} that {{ "were" if c.newly_allowed != 1 else "was" }} blocked would be allowed</b>.{% elif c.unknown %}<b>No call is sure to change</b>, but {{ c.unknown }} can't be told from what was recorded (below).{% else %}<b>Nothing would change.</b> Every call that was allowed would still be allowed, and every block would stay.{% endif %}</p>
+  <p class="muted small">{{ t.calls }} call{{ "s" if t.calls != 1 }} on {{ t.computers | join(", ") }}: {{ c.still_allowed }} still allowed, {{ c.still_blocked }} still blocked{% if c.unknown %}, {{ c.unknown }} it can't tell about{% endif %}{% if c.other %}, {{ c.other }} blocked for reasons a role doesn't decide{% endif %}. Nothing was saved.{% if t.covered_days == 0 %} Every call tested is from the last 24 hours.{% elif t.covered_days < t.days - 1 %} The oldest call kept is from {{ t.covered_days }} day{{ "s" if t.covered_days != 1 }} ago.{% endif %}{% if t.short %} The log doesn't keep {{ t.days }} days of every call, so older ones aren't counted.{% endif %}</p>
+  {% for key, title, help in [
+    ("newly_blocked", "Would be blocked", "Allowed before. Add the pattern to keep it allowed."),
+    ("newly_allowed", "Would be allowed", "Blocked before."),
+    ("unknown", "Can't tell", "Not enough was recorded to say."),
+  ] %}{% set items = t[key] %}{% if items %}
+  <h3 class="term-test-head" id="test-{{ key }}">{{ title }} <span class="muted small">{{ help }}</span></h3>
+  <div class="term-test-table"><table class="cards">
+    <thead><tr><th scope="col">Tool</th><th scope="col">Calls</th><th scope="col">Last</th><th scope="col">{{ "Computers" if key != "unknown" else "Why" }}</th></tr></thead>
+    <tbody>{% for i in items[:max_listed] %}
+      <tr><td><code>{{ i.label }}</code>{% if key == "newly_blocked" and i.program %} <span class="muted small">needs <code>{{ i.pattern }}</code></span>{% endif %}</td><td>{{ i.calls }}</td><td><time datetime="{{ when(i.last_ts) }}">{{ when(i.last_ts)[:10] }}</time></td><td>{{ i.computers | join(", ") if key != "unknown" else i.why }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% if items | length > max_listed %}<p class="muted small">And {{ items | length - max_listed }} more tools.</p>{% endif %}
+  {% endif %}{% endfor %}
+  {% endif %}
+</section>
+{% endif %}
 <p class="muted lead">Tick the tools agents may use; everything else is blocked. Then pick the computers that should use this role and save.</p>
 {% set starters = [
   ("Reviewer", "Reads code and looks things up. No edits, no shell.",
@@ -115,7 +140,11 @@
     </label>
     <p class="muted small">Without internet, computers keep this role for this many days, then block every tool until they can check in.</p>
   </details>
-  <div class="actions term-save"><a class="btn" href="/terminal/roles">Cancel</a><button class="primary" type="submit">Save</button></div>
+  <div class="actions term-save"><a class="btn" href="/terminal/roles">Cancel</a><button class="primary" type="submit">Save</button>
+    <span class="term-test-ask"><button type="submit" formaction="/terminal/roles/test" id="role-test-button">Test against past activity</button>
+    <label class="sr-only" for="test_days">Days of activity to test against</label>
+    <select id="test_days" name="test_days">{% for d in test_windows %}<option value="{{ d }}"{% if d == test_days %} selected{% endif %}>last {{ d }} days</option>{% endfor %}</select></span>
+  </div>
 </form>
 {% endif %}
 {% endblock %}
