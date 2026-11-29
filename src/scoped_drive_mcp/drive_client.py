@@ -296,12 +296,20 @@ def build_credentials(settings: Settings) -> Any:
     return provider(settings)
 
 
+# Google's limit on the calls in one batch request.
+BATCH_GET_LIMIT = 100
+
+
 class GoogleDriveClient:
     """Drive v3 client. Builds one discovery service per thread (httplib2 is not thread-safe)."""
 
     def __init__(self, credentials: Any):
         self._credentials = credentials
         self._local = threading.local()
+        # Set once Google has refused `corpora=allDrives` for this sign-in and the same
+        # list then worked without it. A drive.file token is always refused, so asking
+        # again on every list would spend a round trip to be told the same thing.
+        self._all_drives_refused = False
 
     def _service(self) -> Any:
         service = getattr(self._local, "service", None)
@@ -346,6 +354,47 @@ class GoogleDriveClient:
                 raise DriveNotFoundError("403") from None
             raise
 
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        """`get_file` for many ids in one round trip (Drive's batch endpoint).
+
+        Each id maps to its metadata, None when this sign-in cannot see it (as `get_file`
+        raises DriveNotFoundError), or the error that one lookup got, so one failure does
+        not lose the other answers. A failure of the batch request itself is raised.
+        """
+        ids = list(dict.fromkeys(file_ids))
+        out: dict[str, dict[str, Any] | None | Exception] = {}
+        if not ids:
+            return out
+        service = self._service()
+        files = service.files()
+        mask = drive_field_mask(fields)
+
+        def answered(request_id: str, response: Any, exception: Exception | None) -> None:
+            # Request ids are positions in `ids`, not the Drive ids themselves, so
+            # nothing about an id's characters can confuse the batch's part headers.
+            file_id = ids[int(request_id)]
+            if exception is None:
+                out[file_id] = response
+            elif _http_status(exception) in (403, 404):
+                out[file_id] = None
+            else:
+                # As in _execute: the error's text would include the request URL.
+                if hasattr(exception, "uri"):
+                    exception.uri = None  # type: ignore[attr-defined]
+                out[file_id] = exception
+
+        for start in range(0, len(ids), BATCH_GET_LIMIT):
+            batch = service.new_batch_http_request(callback=answered)
+            for index in range(start, min(start + BATCH_GET_LIMIT, len(ids))):
+                batch.add(
+                    files.get(fileId=ids[index], fields=mask, supportsAllDrives=True),
+                    request_id=str(index),
+                )
+            batch.execute()
+        return out
+
     def list_files(
         self,
         q: str,
@@ -375,19 +424,24 @@ class GoogleDriveClient:
         def run(extra: dict[str, Any]) -> dict[str, Any]:
             return self._execute(files.list(**common, **extra))
 
-        try:
-            return run({"corpora": "allDrives"})
-        except HttpError as exc:
-            if _http_status(exc) not in (400, 403):
-                raise
+        if not self._all_drives_refused:
             try:
-                return run({})
-            except HttpError as again:
-                if _http_status(again) in (400, 403):
-                    raise DriveAccessError(
-                        "Google Drive refused to list files for this sign-in"
-                    ) from None
-                raise
+                return run({"corpora": "allDrives"})
+            except HttpError as exc:
+                if _http_status(exc) not in (400, 403):
+                    raise
+        try:
+            listed = run({})
+        except HttpError as again:
+            if _http_status(again) in (400, 403):
+                raise DriveAccessError(
+                    "Google Drive refused to list files for this sign-in"
+                ) from None
+            raise
+        # The same list worked without allDrives, so it was the corpus Google refused
+        # (not the query). Later lists on this client skip the refused attempt.
+        self._all_drives_refused = True
+        return listed
 
     def export(self, file_id: str, mime_type: str) -> bytes:
         from googleapiclient.errors import HttpError

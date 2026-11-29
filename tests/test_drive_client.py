@@ -100,6 +100,92 @@ def test_list_files_raises_when_both_corpora_are_refused() -> None:
     assert len(calls) == 1
 
 
+def test_list_files_stops_asking_for_all_drives_once_it_was_refused() -> None:
+    """A drive.file sign-in is refused every time, so only the first list pays for it."""
+    calls: list[dict] = []
+    client = _client(calls, [_http(403), {"files": []}, {"files": [{"id": "later"}]}])
+    client.list_files("trashed=false", "id", 10)
+    assert client.list_files("trashed=false", "id", 10)["files"] == [{"id": "later"}]
+    assert len(calls) == 3
+    assert calls[0]["corpora"] == "allDrives" and "corpora" not in calls[2]
+
+
+def test_a_refused_query_does_not_count_as_all_drives_refused() -> None:
+    """Both attempts failing says nothing about allDrives, so the next list asks again."""
+    calls: list[dict] = []
+    client = _client(calls, [_http(400), _http(400), {"files": [{"id": "ok"}]}])
+    with pytest.raises(DriveAccessError):
+        client.list_files("not a query", "id", 10)
+    assert client.list_files("trashed=false", "id", 10)["files"] == [{"id": "ok"}]
+    assert calls[2]["corpora"] == "allDrives"
+
+
+class _Batch:
+    """Stands in for googleapiclient's BatchHttpRequest: runs each added request when
+    executed and hands its answer or error to the callback, under the request's id."""
+
+    def __init__(self, callback, sizes: list[int]):
+        self.callback = callback
+        self.sizes = sizes
+        self.added: list[tuple[str, _Req]] = []
+
+    def add(self, request, request_id):
+        self.added.append((request_id, request))
+
+    def execute(self):
+        self.sizes.append(len(self.added))
+        for request_id, request in self.added:
+            try:
+                answer = request.execute()
+            except HttpError as exc:
+                self.callback(request_id, None, exc)
+            else:
+                self.callback(request_id, answer, None)
+
+
+def _batch_client(calls: list[dict], outcomes: list, sizes: list[int]) -> GoogleDriveClient:
+    client = GoogleDriveClient(credentials=object())
+
+    class _Svc:
+        def files(self):
+            return _Files(calls, outcomes)
+
+        def new_batch_http_request(self, callback):
+            return _Batch(callback, sizes)
+
+    client._local.service = _Svc()
+    return client
+
+
+def test_get_files_asks_for_many_ids_in_one_request() -> None:
+    uri = "https://www.googleapis.com/drive/v3/files/broken?fields=id"
+    broken = HttpError(_Resp(500), b'{"error":{"message":"Backend Error"}}', uri=uri)
+    calls: list[dict] = []
+    sizes: list[int] = []
+    outcomes = [{"id": "seen"}, _http(404), _http(403), broken]
+    client = _batch_client(calls, outcomes, sizes)
+    found = client.get_files(["seen", "gone", "hidden", "broken", "seen"], "id,shortcutDetails")
+    assert sizes == [4]  # one batch, and the repeated id is asked for once
+    assert [c["fileId"] for c in calls] == ["seen", "gone", "hidden", "broken"]
+    assert all(c["fields"] == "id,shortcutDetails(targetId)" for c in calls)
+    assert all(c["supportsAllDrives"] is True for c in calls)
+    assert found["seen"] == {"id": "seen"}
+    # As get_file: a file drive.file hides (403 or 404) is missing, not an error.
+    assert found["gone"] is None and found["hidden"] is None
+    # Any other failure is that id's answer, without the request URL in its text.
+    assert found["broken"] is broken and "googleapis.com" not in str(found["broken"])
+    assert client.get_files([], "id") == {}
+
+
+def test_get_files_splits_past_googles_batch_limit() -> None:
+    ids = [f"file-{n}" for n in range(230)]
+    sizes: list[int] = []
+    client = _batch_client([], [{"id": fid} for fid in ids], sizes)
+    found = client.get_files(ids, "id")
+    assert sizes == [100, 100, 30]
+    assert found == {fid: {"id": fid} for fid in ids}
+
+
 def test_download_asks_for_only_the_bytes_it_keeps() -> None:
     calls: list[dict] = []
     client = _client(calls, [b"abcdefgh", _http(416)])

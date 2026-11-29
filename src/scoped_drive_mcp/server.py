@@ -46,6 +46,7 @@ from .config import Settings
 from .dashboard import (
     DashboardContext,
     SecurityHeadersMiddleware,
+    TimingMiddleware,
     build_dashboard,
     legal_routes,
     render_plain,
@@ -863,6 +864,7 @@ def build_app(
         onedrive=onedrive,
         drops=drop_box,
         terminal=terminal,
+        folder_memo_ttl=settings.scope_cache_ttl,
     )
     dashboard = build_dashboard(ctx)
 
@@ -899,7 +901,10 @@ def build_app(
     # the discovery documents sit outside it and get the same headers here.
     app = Starlette(
         routes=routes,
-        middleware=[Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies)],
+        middleware=[
+            Middleware(TimingMiddleware),
+            Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies),
+        ],
     )
     app.state.mcp = mcp
     app.state.mailbox = mailbox

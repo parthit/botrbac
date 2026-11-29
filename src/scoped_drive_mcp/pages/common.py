@@ -5,7 +5,11 @@ Values that tests patch on dashboard.py (BROWSE_PAGE_SIZE, SEARCH_LOOKUPS,
 SHARED_SEARCH_LIMIT) stay there and reach the pages through the Kit.
 """
 
+import logging
 import re
+import threading
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any
@@ -14,6 +18,8 @@ from urllib.parse import quote, urlencode
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
 from ..drop_storage import PIECE_BYTES
 from ..grants import OWNER_FIELDS
+
+logger = logging.getLogger("scoped_drive_mcp.dashboard")
 
 SESSION_MAX_AGE = 8 * 3600
 STATE_MAX_AGE = 600
@@ -47,27 +53,121 @@ class OwnerNotConnectedError(Exception):
     """Signed in, but Google Drive is not connected yet (send them to /connect)."""
 
 
-# Drive lookups a page makes side by side (the Allowed tab's folder checks). One pool for
-# the process, so its threads and their Drive connections are reused between requests.
+# Drive lookups a page makes side by side, where the Drive client cannot send them as one
+# batch (the tests' fake Drive, or a batch request that failed). One pool for the process,
+# so its threads and their Drive connections are reused between requests.
 DRIVE_LOOKUP_WORKERS = 8
 _drive_pool = ThreadPoolExecutor(DRIVE_LOOKUP_WORKERS, thread_name_prefix="drive-lookup")
 
+Meta = dict[str, Any] | None | Exception
 
-def fetch_parents(drive: Any, ids: list[str]) -> dict[str, dict[str, Any] | None | Exception]:
-    """files.get("id,parents") for each id, in parallel. None for not found, else the
-    error a lookup raised, so one failure does not lose the other answers."""
 
-    def one(fid: str) -> dict[str, Any] | None | Exception:
+def fetch_metas(drive: Any, ids: list[str], fields: str) -> dict[str, Meta]:
+    """files.get(`fields`) for each id, together: one batch request when the client has
+    `get_files`, otherwise side by side on the pool. None for not found, else the error a
+    lookup raised, so one failure does not lose the other answers."""
+    ids = list(dict.fromkeys(ids))
+    found: dict[str, Meta] = {}
+    many = getattr(drive, "get_files", None)
+    if many is not None and len(ids) > 1:
         try:
-            return drive.get_file(fid, fields="id,parents")
+            found = dict(many(ids, fields))
+        except Exception as exc:
+            # The batch request itself failed. Ask one by one instead, which also says
+            # which lookups (if any) are the problem.
+            logger.warning("Drive batch lookup failed (%s)", type(exc).__name__)
+            found = {}
+    rest = [fid for fid in ids if fid not in found]
+
+    def one(fid: str) -> Meta:
+        try:
+            return drive.get_file(fid, fields=fields)
         except DriveNotFoundError:
             return None
         except Exception as exc:
             return exc
 
-    if len(ids) == 1:
-        return {ids[0]: one(ids[0])}
-    return dict(zip(ids, _drive_pool.map(one, ids), strict=True))
+    if len(rest) == 1:
+        found[rest[0]] = one(rest[0])
+    elif rest:
+        found.update(zip(rest, _drive_pool.map(one, rest), strict=True))
+    return found
+
+
+def fetch_parents(drive: Any, ids: list[str]) -> dict[str, Meta]:
+    """files.get("id,parents") for each id, together (see fetch_metas)."""
+    return fetch_metas(drive, ids, "id,parents")
+
+
+# Folder metadata is kept for at most this many folders per person.
+FOLDER_MEMO_MAX = 2000
+
+
+class FolderMemo:
+    """Folders one person's Files pages looked up in Drive, kept for a short time.
+
+    Rows on Files show which folders they sit in, and many rows (and the next page the
+    person opens) sit in the same folders. Remembering a folder's name and parent for a
+    moment means each is asked for once, not on every page.
+
+    It holds only what that person's own Drive sign-in returned, one memo per person and
+    per connection (DashboardContext.folder_memo), and it is display data: what an
+    assistant may open is decided elsewhere (scope.py), with its own cache of the same
+    length. Only folders Drive returned are kept. "Not visible" never is, because picking
+    an item is what makes it visible and the page right after must show that; nor are
+    errors.
+    """
+
+    def __init__(self, ttl: float, clock: Callable[[], float] = time.monotonic) -> None:
+        self.ttl = ttl
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._kept: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    def get(self, file_id: str) -> dict[str, Any] | None:
+        """The metadata, while it is still fresh. None means ask Drive."""
+        if self.ttl <= 0:
+            return None
+        with self._lock:
+            kept = self._kept.get(file_id)
+            if kept is None:
+                return None
+            if kept[0] <= self._clock():
+                del self._kept[file_id]
+                return None
+            return kept[1]
+
+    def put(self, file_id: str, meta: dict[str, Any]) -> None:
+        if self.ttl <= 0:
+            return
+        with self._lock:
+            if len(self._kept) >= FOLDER_MEMO_MAX:
+                self._kept.clear()
+            self._kept[file_id] = (self._clock() + self.ttl, meta)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._kept.clear()
+
+
+def lookup_folders(
+    drive: Any, memo: FolderMemo, ids: list[str], fields: str = OWNER_FIELDS
+) -> dict[str, Meta]:
+    """Metadata for `ids`: from the memo where it is fresh, the rest from Drive together."""
+    out: dict[str, Meta] = {}
+    missing: list[str] = []
+    for fid in dict.fromkeys(ids):
+        kept = memo.get(fid)
+        if kept is not None:
+            out[fid] = kept
+        else:
+            missing.append(fid)
+    if missing:
+        for fid, meta in fetch_metas(drive, missing, fields).items():
+            out[fid] = meta
+            if isinstance(meta, dict):
+                memo.put(fid, meta)
+    return out
 
 
 WAKE_HOME = "/settings#assistants"
