@@ -4,7 +4,9 @@ What a connected assistant can call, by role. Pairing, the mailbox and sharing b
 
 Through a named role's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first five tools and the
 write tools for your own files (`create_folder`, `create_doc`, `upload_file`, `update_file_content`,
-`rename_file`, `trash_file`) are offered, at the lower of the connection's level and the role's.
+`rename_file`, `trash_file`) are offered, at the lower of the connection's level and the role's. A role with
+**May message your other assistants** ticked also offers the mailbox tools, limited to pairings between your
+own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 
 | Tool | viewer | editor | admin |
 | --- | :---: | :---: | :---: |

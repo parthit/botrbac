@@ -11,8 +11,18 @@ A role only ever narrows the connection it is used through:
 - the files are the allowlist entries the role lists, so an item taken off the allowlist
   is gone from every role, and a role can never reach what the allowlist does not hold;
 - only the tools for this person's own Drive files are offered (policy.AGENT_ROLE_TOOLS).
-  The mailbox, pairing, webhooks, access requests and other people's shared files are
-  not part of a role.
+  Access requests and other people's shared files are not part of a role.
+- the mailbox is off unless the owner turns it on for the role (`mailbox`). Then a
+  connected app using the role may pair with, and exchange short text with, this person's
+  other assistants, and with nobody else (policy.AGENT_ROLE_MAIL_TOOLS; the mailbox
+  narrows itself for such a caller, see `Assistant.scoped` in bridge/common.py). Messages
+  are the one way anything crosses between two roles, and each assistant still opens
+  only its own role's files.
+
+The owner can also mark allowlisted items for every assistant (`AgentRoles.shared`, set on
+Files, Allowed). Every role reaches those too, at its own level, so common files are not
+added to each role by hand. That list is kept beside the roles, signed like them, and one
+that is missing or cannot be read adds nothing.
 
 A role that does not exist, or whose record cannot be read, refuses the call: a missing
 record is never treated as "no narrowing".
@@ -48,6 +58,11 @@ _ITEM_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 MAX_NAME = 40
 MAX_ROLES = 20
 MAX_ROLE_ITEMS = 200
+# The items every role reaches: one more field in the roles hash, so it is signed like a
+# role. The name cannot be a slug, so it is never read as one.
+EVERYONE_FIELD = "*everyone"
+MAX_SHARED_ITEMS = 1000
+AUDIENCES = ("everyone", "roles", "none")
 
 # Lowest first. A role's level is a ceiling: the call runs at the lower of the two.
 _LEVELS: tuple[Role, ...] = (Role.VIEWER, Role.EDITOR, Role.ADMIN)
@@ -79,6 +94,8 @@ class AgentRole:
     level: str
     items: tuple[str, ...]
     created_at: str = field(default_factory=utc_now)
+    # Whether an app connected through this role may message the owner's other assistants.
+    mailbox: bool = False
 
     def to_json(self) -> str:
         return json.dumps(
@@ -88,6 +105,7 @@ class AgentRole:
                 "level": self.level,
                 "items": list(self.items),
                 "created_at": self.created_at,
+                "mailbox": self.mailbox,
             },
             separators=(",", ":"),
         )
@@ -109,6 +127,8 @@ class AgentRole:
             level=level if level in {r.value for r in _LEVELS} else Role.VIEWER.value,
             items=tuple(str(i) for i in items if _ITEM_ID.fullmatch(str(i)))[:MAX_ROLE_ITEMS],
             created_at=str(data.get("created_at", "")),
+            # Only a plain true turns it on: anything unreadable is off.
+            mailbox=data.get("mailbox") is True,
         )
 
 
@@ -122,6 +142,8 @@ class AgentRoles:
     def all(self) -> list[AgentRole]:
         roles: list[AgentRole] = []
         for slug, raw in self.store.hgetall(self.key).items():
+            if slug == EVERYONE_FIELD:
+                continue
             try:
                 role = AgentRole.from_json(raw)
             except (ValueError, KeyError, TypeError):
@@ -150,6 +172,7 @@ class AgentRoles:
         items: Iterable[str],
         allowlisted: Collection[str],
         slug: str = "",
+        mailbox: bool = False,
     ) -> AgentRole:
         """Create the role, or replace the one with the same slug. `allowlisted` is the
         owner's allowlist right now: a role can only list items that are on it.
@@ -185,13 +208,101 @@ class AgentRoles:
         if len(chosen) > MAX_ROLE_ITEMS:
             raise AgentRoleError(f"A role can list at most {MAX_ROLE_ITEMS} items.")
         existing = self.get(slug)
-        if existing is None and len(self.store.hgetall(self.key)) >= MAX_ROLES:
+        saved = sum(1 for field in self.store.hgetall(self.key) if field != EVERYONE_FIELD)
+        if existing is None and saved >= MAX_ROLES:
             raise AgentRoleError(f"You can have at most {MAX_ROLES} roles. Delete one first.")
-        role = AgentRole(slug=slug, name=name, level=level, items=chosen)
+        role = AgentRole(slug=slug, name=name, level=level, items=chosen, mailbox=bool(mailbox))
         if existing is not None:
             role = replace(role, created_at=existing.created_at)
         self.store.hset(self.key, slug, role.to_json())
         return role
+
+    def shared(self) -> tuple[str, ...]:
+        """The items every role reaches. Anything missing or unreadable is nothing."""
+        raw = self.store.hget(self.key, EVERYONE_FIELD)
+        if not raw:
+            return ()
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return ()
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            return ()
+        found = dict.fromkeys(str(i) for i in items if _ITEM_ID.fullmatch(str(i)))
+        return tuple(found)[:MAX_SHARED_ITEMS]
+
+    def effective(self, slug: str) -> AgentRole | None:
+        """The role as a call runs under it: its own items plus the ones for every
+        assistant. Both are still only allowlist entries (the scope guard cuts them down)."""
+        role = self.get(slug)
+        if role is None:
+            return None
+        return replace(role, items=tuple(dict.fromkeys([*role.items, *self.shared()])))
+
+    def set_audience(
+        self,
+        item_ids: Iterable[str],
+        audience: str,
+        allowlisted: Collection[str],
+        slugs: Iterable[str] = (),
+    ) -> int:
+        """Say who can use these allowlisted items. Returns how many items it covered.
+
+        - "everyone": every role reaches them. What each role lists is left alone.
+        - "roles": exactly the roles in `slugs` list them, and they are not for everyone.
+        - "none": no role lists them and they are not for everyone, so only an assistant
+          connected without a role reaches them.
+
+        Everything is checked before anything is written. The writes are not locked
+        against each other: only the owner makes them, from the dashboard, and two saves
+        at the same moment can lose one of them but never widen an item past what one of
+        the two asked for."""
+        ids = tuple(dict.fromkeys(i for i in item_ids if i in allowlisted))
+        if not ids:
+            raise AgentRoleError("Tick at least one allowed item first.")
+        if audience not in AUDIENCES:
+            raise AgentRoleError("Choose who can use the items.")
+        roles = self.all()
+        shared = self.shared()
+        if audience == "everyone":
+            together = tuple(dict.fromkeys([*shared, *ids]))
+            if len(together) > MAX_SHARED_ITEMS:
+                raise AgentRoleError(
+                    f"At most {MAX_SHARED_ITEMS} items can be for every assistant. "
+                    "Allow a folder instead of the files inside it."
+                )
+            self._save_shared(together)
+            return len(ids)
+        chosen = set(slugs) if audience == "roles" else set()
+        if audience == "roles" and (not chosen or not chosen <= {r.slug for r in roles}):
+            raise AgentRoleError("Choose at least one of your roles.")
+        changed: list[AgentRole] = []
+        for role in roles:
+            if role.slug in chosen:
+                items = tuple(dict.fromkeys([*role.items, *ids]))
+                if len(items) > MAX_ROLE_ITEMS:
+                    raise AgentRoleError(
+                        f"The role {role.name} would list more than {MAX_ROLE_ITEMS} items. "
+                        "Allow a folder instead of the files inside it."
+                    )
+            else:
+                items = tuple(i for i in role.items if i not in ids)
+            if items != role.items:
+                changed.append(replace(role, items=items))
+        # Taken away first, so a failure part way never leaves an item wider than asked.
+        if any(i in ids for i in shared):
+            self._save_shared(tuple(i for i in shared if i not in ids))
+        for role in sorted(changed, key=lambda r: r.slug in chosen):
+            self.store.hset(self.key, role.slug, role.to_json())
+        return len(ids)
+
+    def _save_shared(self, items: tuple[str, ...]) -> None:
+        if items:
+            payload = json.dumps({"items": list(items)}, separators=(",", ":"))
+            self.store.hset(self.key, EVERYONE_FIELD, payload)
+        else:
+            self.store.hdel(self.key, EVERYONE_FIELD)
 
     def delete(self, slug: str) -> bool:
         if self.get(slug) is None:
@@ -237,7 +348,7 @@ class AgentRoleMiddleware:
         if principal is not None:
             try:
                 # The store read uses the caller's account (current_actor is copied in).
-                role = await anyio.to_thread.run_sync(self.roles.get, str(slug))
+                role = await anyio.to_thread.run_sync(self.roles.effective, str(slug))
             except Exception:
                 logger.warning("could not read a named role; refusing the call", exc_info=True)
         if principal is None or role is None:
@@ -249,7 +360,12 @@ class AgentRoleMiddleware:
             )
             return
         reset_principal = current_principal.set(
-            replace(principal, role=narrowed(principal.role, role.level), agent_role=role.slug)
+            replace(
+                principal,
+                role=narrowed(principal.role, role.level),
+                agent_role=role.slug,
+                role_mailbox=role.mailbox and principal.grant_id is not None,
+            )
         )
         reset_role = current_agent_role.set(role)
         try:

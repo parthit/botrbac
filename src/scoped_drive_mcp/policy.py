@@ -168,9 +168,9 @@ def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
 
 
 # What a call made through a named role (agent_roles.py) may use: the tools for this
-# person's own Drive files, which the role cuts down to its own items. Everything else
-# (the mailbox, pairing, webhooks, access requests, other people's shared files) is not
-# part of a role, so a role-limited agent is not offered it.
+# person's own Drive files, which the role cuts down to its own items. Access requests and
+# other people's shared files are not part of a role, so a role-limited agent is not
+# offered them. The mailbox is separate: see AGENT_ROLE_MAIL_TOOLS below.
 AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
     {
         "search_files",
@@ -186,6 +186,20 @@ AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
         "trash_file",
     }
 )
+
+# What a named role adds when its owner turned on "message your other assistants" for it
+# (AgentRole.mailbox) and the caller is a connected app: the mailbox between this person's
+# own assistants. The mailbox narrows itself for such a caller (bridge: Assistant.scoped):
+# it pairs only with this person's other assistants and sees only its own pairings.
+AGENT_ROLE_MAIL_TOOLS: frozenset[str] = FEATURE_TOOLS["mailbox"]
+
+
+def outside_its_role(principal: Principal, tool: str) -> bool:
+    """A call made through a named role, for a tool that role does not carry."""
+    if principal.agent_role is None or tool in AGENT_ROLE_TOOLS:
+        return False
+    return not (principal.role_mailbox and tool in AGENT_ROLE_MAIL_TOOLS)
+
 
 # Tools that are not in the role sets above and exist only when a deployment turns them on
 # with a setting; tools/ registers them only then. Until it does, there is no such tool
@@ -269,7 +283,7 @@ def may_call(principal: Principal | None, tool: str) -> bool:
     """The level check, plus the shorter tool list of a call made through a named role."""
     if principal is None or off_its_role(principal):
         return False
-    if principal.agent_role is not None and tool not in AGENT_ROLE_TOOLS:
+    if outside_its_role(principal, tool):
         return False
     if tool in principal.tools_off:
         return False
@@ -281,7 +295,12 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         raise PermissionDeniedError("not authenticated")
     if off_its_role(principal):
         raise PermissionDeniedError("this connection only works through its named role")
-    if principal.agent_role is not None and tool not in AGENT_ROLE_TOOLS:
+    if outside_its_role(principal, tool):
+        if tool in AGENT_ROLE_MAIL_TOOLS and principal.grant_id is not None:
+            raise PermissionDeniedError(
+                f"'{tool}' is not available through a named role unless its owner lets the "
+                "role message their other assistants (Bot RBAC Settings, Roles)"
+            )
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
     if tool in principal.tools_off:
         raise PermissionDeniedError(

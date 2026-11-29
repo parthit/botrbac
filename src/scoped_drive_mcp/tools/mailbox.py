@@ -25,7 +25,11 @@ def register(mcp: FastMCP, guarded: Guarded, box: Mailbox) -> None:
         principal = current_principal.get()
         assistant = None
         if principal is not None and principal.grant_id:
-            assistant = Assistant(principal.grant_id, principal.client_name or "Assistant")
+            assistant = Assistant(
+                principal.grant_id,
+                principal.client_name or "Assistant",
+                scoped=principal.agent_role is not None,
+            )
         try:
             with as_assistant(assistant):
                 return fn(caller(), *args, **kwargs)

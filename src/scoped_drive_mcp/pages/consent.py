@@ -152,6 +152,14 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 consent_id=consent_id,
                 switch_next=here,
                 agent_role=agent_role,
+                role_shared=(
+                    len(await blocking(ctx.agent_roles.shared))
+                    if agent_role is not None and ctx.agent_roles is not None
+                    else 0
+                ),
+                role_mailbox=bool(
+                    agent_role is not None and agent_role.mailbox and ctx.mailbox is not None
+                ),
                 mailbox_on=ctx.mailbox is not None and agent_role is None,
                 shared_on=ctx.shared_with_me is not None and agent_role is None,
                 mailbox_default=mailbox_default,

@@ -91,8 +91,11 @@ def settings_pages(
         entries = ctx.allowlist.entries()
         role_items: dict[str, int] = {}
         if ctx.agent_roles is not None:
+            # What a role reaches: its own items and the ones marked for every assistant.
+            shared = ctx.agent_roles.shared()
             role_items = {
-                r.slug: sum(1 for i in r.items if i in entries) for r in ctx.agent_roles.all()
+                r.slug: sum(1 for i in dict.fromkeys([*r.items, *shared]) if i in entries)
+                for r in ctx.agent_roles.all()
             }
 
         def reach(slug: str | None) -> int:
@@ -175,6 +178,12 @@ def settings_pages(
                 # Each role with the items it still reaches: one taken off the allowlist
                 # stays on the record but no longer counts.
                 "roles": [{"role": r, "live": [i for i in r.items if i in entries]} for r in roles],
+                # Marked for every assistant on Files, Allowed: each role reaches these too.
+                "shared_count": (
+                    sum(1 for i in ctx.agent_roles.shared() if i in entries)
+                    if ctx.agent_roles is not None
+                    else 0
+                ),
                 "allowed_items": sorted(entries.values(), key=lambda e: e.name.lower()),
             }
 
@@ -471,12 +480,21 @@ def settings_pages(
                     f"You already have the role {taken.name}, and this name would get the "
                     "same address. Change that role instead, or pick another name."
                 )
+            # Only a form that showed the box changes the mailbox switch: an unticked box
+            # is absent, so without the marker a page that never offered it (loaded before
+            # the switch existed, or the mailbox is not set up) would turn it off unseen.
+            current = ctx.agent_roles.get(form.get("slug") or "")
+            if ctx.mailbox is not None and form.get("mailbox_shown"):
+                mailbox = form.get("mailbox") == "on"
+            else:
+                mailbox = current is not None and current.mailbox
             return ctx.agent_roles.save(
                 form.get("name") or "",
                 form.get("level") or "",
                 items,
                 ctx.allowlist.entries(),
                 slug=form.get("slug") or "",
+                mailbox=mailbox,
             )
 
         try:
@@ -485,7 +503,13 @@ def settings_pages(
             return action_done(request, "error", str(exc), back)
         # The scope guard caches each role's part of the list.
         ctx.on_allowlist_change()
-        audit_owner("role_save", name=role.name, level=role.level, count=str(len(role.items)))
+        audit_owner(
+            "role_save",
+            name=role.name,
+            level=role.level,
+            count=str(len(role.items)),
+            mailbox="on" if role.mailbox else "off",
+        )
         return action_done(
             request, "ok", f"Saved the role {role.name}. Its next call uses these files.", back
         )
