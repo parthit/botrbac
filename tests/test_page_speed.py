@@ -303,6 +303,44 @@ def test_fetch_metas_uses_one_batch_and_falls_back_when_it_fails(world, caplog) 
     assert any("batch lookup failed" in r.getMessage() for r in caplog.records)
 
 
+def test_fetch_metas_asks_again_for_what_the_batch_answered_with_an_error(world) -> None:
+    """A throttled part of a batch is asked for again on its own (get_file retries)."""
+    from scoped_drive_mcp.pages.common import fetch_metas
+
+    owner = world.as_user(OWNER_EMAIL)
+    single: list[str] = []
+
+    class Throttled:
+        def get_files(self, ids, fields):
+            return {fid: RuntimeError("rate limited") for fid in ids}
+
+        def get_file(self, file_id, fields):
+            single.append(file_id)
+            return owner.get_file(file_id, fields)
+
+    found = fetch_metas(Throttled(), ["proj", "no-such-file"], "id,parents")
+    assert found == {"proj": {"id": "proj", "parents": ["owner-root"]}, "no-such-file": None}
+    assert sorted(single) == ["no-such-file", "proj"]
+
+
+def test_a_throttled_pick_is_still_allowed(owner_c, world, monkeypatch) -> None:
+    """When Drive throttles the batch lookup, each item is looked up on its own instead,
+    and nothing is refused as "not found"."""
+    c = owner_c
+    token = csrf(c)
+
+    def get_files(self, file_ids, fields):
+        return {fid: RuntimeError("rate limited") for fid in file_ids}
+
+    monkeypatch.setattr(type(world), "get_files", get_files)
+    ids = ["loose-doc", "loose-two"]
+    r = c.post("/files/batch", data={"csrf": token, "action": "allow", "file_id": ids})
+    assert r.status_code == 303
+    entries = c.app.state.dashboard.allowlist.entries()
+    assert all(fid in entries for fid in ids)
+    assert "not found" not in c.get("/files").text
+
+
 def test_files_looks_each_folder_up_once_then_remembers_it(owner_c, request) -> None:
     c = owner_c
     post(c, "/grant", file_id="proj")

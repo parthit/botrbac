@@ -177,6 +177,34 @@ def test_get_files_asks_for_many_ids_in_one_request() -> None:
     assert client.get_files([], "id") == {}
 
 
+def test_get_files_reports_a_throttled_lookup_as_an_error_not_as_missing() -> None:
+    """Google throttles parts of a large batch and the batch is not retried. A rate-limit
+    403 or a 429 must not read as "not visible", or allowing a picked file fails with
+    "not found" for a file that is there."""
+    user_limit = _http(
+        403,
+        b'{"error":{"code":403,"errors":[{"reason":"userRateLimitExceeded"}],'
+        b'"message":"User rate limit exceeded."}}',
+    )
+    rate_limit = _http(
+        403,
+        b'{"error":{"code":403,"message":"Rate limit exceeded",'
+        b'"details":[{"reason":"RATE_LIMIT_EXCEEDED"}]}}',
+    )
+    too_many = _http(429, b'{"error":{"message":"Too Many Requests"}}')
+    hidden = _http(
+        403,
+        b'{"error":{"code":403,"errors":[{"reason":"insufficientFilePermissions"}]}}',
+    )
+    client = _batch_client([], [user_limit, rate_limit, too_many, hidden, _http(403, b"")], [])
+    found = client.get_files(["a", "b", "c", "d", "e"], "id")
+    assert found["a"] is user_limit
+    assert found["b"] is rate_limit
+    assert found["c"] is too_many
+    # Any other 403 is still drive.file hiding the item.
+    assert found["d"] is None and found["e"] is None
+
+
 def test_get_files_splits_past_googles_batch_limit() -> None:
     ids = [f"file-{n}" for n in range(230)]
     sizes: list[int] = []

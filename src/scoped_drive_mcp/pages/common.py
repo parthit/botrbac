@@ -77,7 +77,10 @@ def fetch_metas(drive: Any, ids: list[str], fields: str) -> dict[str, Meta]:
             # which lookups (if any) are the problem.
             logger.warning("Drive batch lookup failed (%s)", type(exc).__name__)
             found = {}
-    rest = [fid for fid in ids if fid not in found]
+    # Ids the batch did not answer, or answered with an error: a batch's parts are not
+    # retried (Google throttles some of a large batch), so each is asked for again on
+    # its own, where get_file retries.
+    rest = [fid for fid in ids if fid not in found or isinstance(found[fid], Exception)]
 
     def one(fid: str) -> Meta:
         try:

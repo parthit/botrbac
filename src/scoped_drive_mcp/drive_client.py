@@ -9,6 +9,7 @@ which the dashboard uses with the owner's own credentials.
 """
 
 import io
+import json
 import logging
 import re
 import threading
@@ -117,6 +118,32 @@ def drive_field_mask(fields: str) -> str:
 def _http_status(exc: BaseException) -> int | None:
     status = getattr(getattr(exc, "resp", None), "status", None)
     return status if isinstance(status, int) else None
+
+
+# Google's reasons for a 403 that means "slow down", not "you cannot see this".
+_RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+
+
+def _rate_limited(exc: BaseException) -> bool:
+    """A 429, or a 403 whose reason is a rate limit. googleapiclient retries these on a
+    single request (num_retries), but a batch request's parts are never retried."""
+    status = _http_status(exc)
+    if status == 429:
+        return True
+    if status != 403:
+        return False
+    try:
+        data = json.loads(getattr(exc, "content", b"") or b"{}")
+        error = data.get("error") or {}
+        reasons = {str(e.get("reason")) for e in error.get("errors") or [] if isinstance(e, dict)}
+        for detail in error.get("details") or []:
+            if isinstance(detail, dict) and detail.get("reason"):
+                reasons.add(str(detail["reason"]))
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return bool(reasons & _RATE_LIMIT_REASONS) or any(
+        r.upper() == "RATE_LIMIT_EXCEEDED" for r in reasons
+    )
 
 
 def drive_not_connected_message(base_url: str | None = None) -> str:
@@ -362,6 +389,10 @@ class GoogleDriveClient:
         Each id maps to its metadata, None when this sign-in cannot see it (as `get_file`
         raises DriveNotFoundError), or the error that one lookup got, so one failure does
         not lose the other answers. A failure of the batch request itself is raised.
+
+        Google throttles parts of a batch (429, or 403 with a rate-limit reason) and the
+        batch is not retried, so those are errors, never "not visible": callers ask for
+        them again one at a time, where get_file retries.
         """
         ids = list(dict.fromkeys(file_ids))
         out: dict[str, dict[str, Any] | None | Exception] = {}
@@ -377,7 +408,7 @@ class GoogleDriveClient:
             file_id = ids[int(request_id)]
             if exception is None:
                 out[file_id] = response
-            elif _http_status(exception) in (403, 404):
+            elif _http_status(exception) in (403, 404) and not _rate_limited(exception):
                 out[file_id] = None
             else:
                 # As in _execute: the error's text would include the request URL.
