@@ -132,7 +132,7 @@ def test_home_page_links_to_github(c) -> None:
     r = c.get("/")
     assert r.status_code == 200
     repo = 'href="https://github.com/parthit/botrbac"'
-    # Sign in is the only call to action in the hero; GitHub sits in the header and the closing section.
+    # Sign in is the only call to action in the hero; GitHub is in the header and closing section.
     hero = r.text.split('<section class="hero">', 1)[1].split("</section>", 1)[0]
     assert repo not in hero
     assert f'class="nav-github" {repo}' in r.text
