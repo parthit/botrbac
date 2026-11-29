@@ -59,7 +59,7 @@
   <article class="card product" id="files">
     <h2>Your files</h2>
     <p>Add one URL to Claude, ChatGPT, Grok or Cursor. It can use the Drive, Notion and OneDrive items on your list. Ask for anything else and you get an approval link.</p>
-    <p class="proof"><code>{{ site.base_url or "" }}/mcp</code></p>
+    {% if site.base_url %}<p class="proof"><code>{{ site.base_url }}/mcp</code></p>{% endif %}
   </article>
   <article class="card product" id="terminal">
     <h2>Your terminal</h2>
