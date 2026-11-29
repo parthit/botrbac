@@ -590,7 +590,7 @@ footer .brand { color: var(--ink2); margin: 0; font-size: 15px; }
 .hero .sub, .hero .disclosure { margin-left: auto; margin-right: auto; text-align: left; }
 .hero .legal-links { margin-left: auto; margin-right: auto; text-align: center; max-width: 640px; }
 .hero .sub { margin-top: 28px; margin-bottom: 18px; }
-.hero .ctas { display: flex; justify-content: center; margin: 22px 0 8px; }
+.hero .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 22px 0 8px; }
 .hero.narrow { max-width: 720px; margin: 0 auto; text-align: left; }
 .hero.narrow h1 { font-size: clamp(40px, 5vw, 64px); }
 .legal-links { color: var(--ink2); font-size: 15px; }

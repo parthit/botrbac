@@ -128,6 +128,12 @@ def test_logged_out_posts_are_refused(c, world, path: str) -> None:
     assert world.files["proj"].permissions == []
 
 
+def test_home_page_links_to_github(c) -> None:
+    r = c.get("/")
+    assert r.status_code == 200
+    assert 'class="btn github" href="https://github.com/parthit/botrbac"' in r.text
+
+
 def test_login_page_is_public(c) -> None:
     r = c.get("/login")
     assert r.status_code == 200 and "Sign in with Google" in r.text
