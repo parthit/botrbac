@@ -53,7 +53,8 @@ things. Make two roles and tick **May message your other assistants** on each:
    box ticked.
 2. Connect Grok to `https://botrbac.com/mcp/role/folder-a` and Claude to `https://botrbac.com/mcp/role/folder-b`.
 3. Ask one of them to pair with the other: it calls `request_link` and gives you an invite code, and you give
-   that code to the other one. Then approve the pair once under **Sharing → People**.
+   that code to the other one. Either assistant can make the invite, whether it is connected through a role or
+   to plain `/mcp`. Then approve the pair once under **Sharing → People**.
 
 Now Grok can send Claude "what does the Q3 plan in your folder say?" and Claude can read the file (it is in
 Claude's role) and reply. Grok still cannot open anything in Folder B itself, and Claude nothing in Folder A.

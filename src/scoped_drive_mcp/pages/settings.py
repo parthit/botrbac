@@ -480,14 +480,21 @@ def settings_pages(
                     f"You already have the role {taken.name}, and this name would get the "
                     "same address. Change that role instead, or pick another name."
                 )
+            # Only a form that showed the box changes the mailbox switch: an unticked box
+            # is absent, so without the marker a page that never offered it (loaded before
+            # the switch existed, or the mailbox is not set up) would turn it off unseen.
+            current = ctx.agent_roles.get(form.get("slug") or "")
+            if ctx.mailbox is not None and form.get("mailbox_shown"):
+                mailbox = form.get("mailbox") == "on"
+            else:
+                mailbox = current is not None and current.mailbox
             return ctx.agent_roles.save(
                 form.get("name") or "",
                 form.get("level") or "",
                 items,
                 ctx.allowlist.entries(),
                 slug=form.get("slug") or "",
-                # An unticked box is absent from the form: off.
-                mailbox=ctx.mailbox is not None and form.get("mailbox") == "on",
+                mailbox=mailbox,
             )
 
         try:

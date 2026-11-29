@@ -167,6 +167,7 @@ def test_the_allowed_page_shows_who_can_use_each_item(owner_c) -> None:
     audience(owner_c, "everyone", "proj")
     page = owner_c.get(ALLOWED).text
     assert 'id="audience-lead"' in page and "Who can use it" in page
+    assert 'id="audience-mail-note"' not in page
     for value in ("audience_everyone", "audience_roles", "audience_none"):
         assert f'value="{value}"' in page
     assert 'name="role" value="folder-a"' in page

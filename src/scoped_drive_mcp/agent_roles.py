@@ -254,7 +254,10 @@ class AgentRoles:
         - "none": no role lists them and they are not for everyone, so only an assistant
           connected without a role reaches them.
 
-        Everything is checked before anything is written."""
+        Everything is checked before anything is written. The writes are not locked
+        against each other: only the owner makes them, from the dashboard, and two saves
+        at the same moment can lose one of them but never widen an item past what one of
+        the two asked for."""
         ids = tuple(dict.fromkeys(i for i in item_ids if i in allowlisted))
         if not ids:
             raise AgentRoleError("Tick at least one allowed item first.")
