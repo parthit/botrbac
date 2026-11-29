@@ -390,6 +390,27 @@ def test_allowing_several_items_looks_them_up_together(owner_c, world, monkeypat
         assert name in allowed
 
 
+def test_picking_a_shortcut_and_its_target_together(owner_c, world, monkeypatch) -> None:
+    """The target is already among the picked ids, so it is not fetched in a second
+    batch, and allowing both leaves one entry for the target."""
+    c = owner_c
+    token = csrf(c)
+    batches: list[list[str]] = []
+    original = type(world).get_files
+
+    def get_files(self, file_ids, fields):
+        batches.append(list(file_ids))
+        return original(self, file_ids, fields)
+
+    monkeypatch.setattr(type(world), "get_files", get_files)
+    ids = ["proj-shortcut", "priv-secret"]
+    r = c.post("/files/batch", data={"csrf": token, "action": "allow", "file_id": ids})
+    assert r.status_code == 303
+    assert batches == [ids]
+    entries = c.app.state.dashboard.allowlist.entries()
+    assert "priv-secret" in entries and "proj-shortcut" not in entries
+
+
 def test_my_drive_itself_is_still_refused(owner_c) -> None:
     r = post(owner_c, "/grant", file_id="owner-root")
     assert r.status_code == 303
