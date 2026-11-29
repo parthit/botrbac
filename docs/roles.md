@@ -17,15 +17,48 @@ tools work the same way.
 | --- | --- | --- |
 | Files | Everything on your allowed list | Only the allowed items the role lists (a folder covers what is inside) |
 | Level | The connection's level | The lower of the connection's level and the role's |
-| Tools | All tools for that level | Only the tools for your own Drive files |
+| Tools | All tools for that level | Only the tools for your own Drive files, plus the mailbox if you turn it on for the role |
 | Out-of-scope file | `access_required` with an approval link | Refused. You add the file to the role in Settings |
 
 A role only narrows. It lists items from your allowed list, so it can never reach a file you have not allowed,
 and taking an item off the allowed list takes it out of every role. A read-only connection through an editor
 role is still read only.
 
-The mailbox, pairing, webhooks, access requests and files other people share with you are not part of a role.
-A role-limited agent is not offered those tools.
+Access requests and files other people share with you are not part of a role. A role-limited agent is not
+offered those tools. The mailbox is off for a role unless you turn it on (next section).
+
+## Roles that message each other
+
+Say Grok should only use Folder A and Claude only Folder B, and you still want them to ask each other for
+things. Make two roles and tick **May message your other assistants** on each:
+
+1. **Settings → Roles**: create `Folder A` listing folder A, and `Folder B` listing folder B, both with the
+   box ticked.
+2. Connect Grok to `https://botrbac.com/mcp/role/folder-a` and Claude to `https://botrbac.com/mcp/role/folder-b`.
+3. Ask one of them to pair with the other: it calls `request_link` and gives you an invite code, and you give
+   that code to the other one. Then approve the pair once under **Sharing → People**.
+
+Now Grok can send Claude "what does the Q3 plan in your folder say?" and Claude can read the file (it is in
+Claude's role) and reply. Grok still cannot open anything in Folder B itself, and Claude nothing in Folder A.
+
+What the box does and does not do:
+
+- It adds only the mailbox tools (`request_link`, `list_links`, `send_message`, `list_inbox`,
+  `check_messages`, `reply`, `mark_read` and the wake-up webhook tools). Messages are short text, up to 2048
+  bytes. No file is ever passed between assistants.
+- **A message is the one thing that crosses between two roles.** An assistant can put what its own files say
+  into a message, so tick the box only on roles whose contents you are happy for your other paired assistants
+  to hear about. You can read every message under **Sharing → Mailbox**, and received mail is marked as
+  untrusted data: an assistant is told to summarise it for you and wait, not to act on it.
+- A role-limited assistant pairs only with **your own** assistants. It cannot join another person's invite,
+  another person cannot join an invite it made, and it does not see your pairings with other people, their
+  email addresses, or pairings between your other assistants.
+- The other side does not have to be a role: a role-limited assistant can pair with one connected to plain
+  `/mcp`.
+- It needs a connected app (one that signed in through the role's address). A pre-shared `API_TOKENS` key on a
+  role's address gets no mailbox.
+- Unticking the box takes the mailbox tools away on the assistant's next call. Mail already sent to it waits,
+  unread, until it expires; turn the pairing off under Sharing to stop the other side sending.
 
 A role that does not exist answers `403 unknown_role`. It never falls back to the whole list. Deleting a
 role also disconnects the assistants that signed in through it, so a new role you later give the same name

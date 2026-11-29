@@ -57,6 +57,11 @@
   refused on plain `/mcp` and on every other role, and it refreshes only for that address. A connection made
   on plain `/mcp` is refused on a role's address. Pre-shared `API_TOKENS` are not connections and cannot be
   bound: a role's address narrows them, and they still work on `/mcp`.
+  A role offers the mailbox only when its owner ticks **May message your other assistants** on it, and only to
+  a connected app. Through a role the mailbox is narrowed as well: the assistant joins only its own person's
+  invites, an invite it makes cannot be joined by another person, and it sees only the pairings it is a side
+  of. Text in a message is the one deliberate path between two roles: an assistant can repeat what its own
+  files say, so the switch is off by default and the owner can read every message.
 - **Parent ids:** tool results only list parent folders that are themselves shared (or inside something shared),
   so an assistant never learns the ids of your other folders.
 - **`/mcp` only accepts POST.** The server is stateless, so `GET` (an SSE stream) and `DELETE` (ending a

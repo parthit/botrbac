@@ -65,6 +65,9 @@
     <label class="check"><input type="checkbox" name="item" value="{{ e.id }}"{% if role and e.id in role.items %} checked{% endif %}> <span>{{ e.name or e.id }} <span class="muted hint">{{ describe_mime(e.mime_type) }}</span></span></label>
     {% endfor %}
   </fieldset>
+  {% if mailbox_feature %}
+  <label class="check"><input type="checkbox" name="mailbox" value="on"{% if role and role.mailbox %} checked{% endif %}> <span>May message your other assistants <span class="muted hint">Short text only, with assistants of yours that you pair it with under Sharing. It still opens only this role’s files, but what it writes in a message can carry what those files say. You can read every message under Sharing › Mailbox.</span></span></label>
+  {% endif %}
 {%- endmacro %}
 {% block content %}
 <h1>Settings</h1>
@@ -269,13 +272,13 @@
 {% set role = r.role %}
 <article class="card" id="role-{{ role.slug }}">
   <div class="card-head"><h3>{{ role.name }}</h3><span class="pill">{{ role_labels[role.level] }}</span></div>
-  <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}</p>
+  <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% endif %}</p>
   <div class="copy-row">
     <label class="sr-only" for="role-url-{{ role.slug }}">Address for {{ role.name }}</label>
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">
     <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy role URL</button>
   </div>
-  <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary>Change name, level or files</summary>
+  <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary>Change name, level, files or mailbox</summary>
     <form class="stack" method="post" action="/roles/save">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="slug" value="{{ role.slug }}">

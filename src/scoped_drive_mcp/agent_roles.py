@@ -11,8 +11,13 @@ A role only ever narrows the connection it is used through:
 - the files are the allowlist entries the role lists, so an item taken off the allowlist
   is gone from every role, and a role can never reach what the allowlist does not hold;
 - only the tools for this person's own Drive files are offered (policy.AGENT_ROLE_TOOLS).
-  The mailbox, pairing, webhooks, access requests and other people's shared files are
-  not part of a role.
+  Access requests and other people's shared files are not part of a role.
+- the mailbox is off unless the owner turns it on for the role (`mailbox`). Then a
+  connected app using the role may pair with, and exchange short text with, this person's
+  other assistants, and with nobody else (policy.AGENT_ROLE_MAIL_TOOLS; the mailbox
+  narrows itself for such a caller, see `Assistant.scoped` in bridge/common.py). Messages
+  are the one way anything crosses between two roles, and each assistant still opens
+  only its own role's files.
 
 A role that does not exist, or whose record cannot be read, refuses the call: a missing
 record is never treated as "no narrowing".
@@ -79,6 +84,8 @@ class AgentRole:
     level: str
     items: tuple[str, ...]
     created_at: str = field(default_factory=utc_now)
+    # Whether an app connected through this role may message the owner's other assistants.
+    mailbox: bool = False
 
     def to_json(self) -> str:
         return json.dumps(
@@ -88,6 +95,7 @@ class AgentRole:
                 "level": self.level,
                 "items": list(self.items),
                 "created_at": self.created_at,
+                "mailbox": self.mailbox,
             },
             separators=(",", ":"),
         )
@@ -109,6 +117,8 @@ class AgentRole:
             level=level if level in {r.value for r in _LEVELS} else Role.VIEWER.value,
             items=tuple(str(i) for i in items if _ITEM_ID.fullmatch(str(i)))[:MAX_ROLE_ITEMS],
             created_at=str(data.get("created_at", "")),
+            # Only a plain true turns it on: anything unreadable is off.
+            mailbox=data.get("mailbox") is True,
         )
 
 
@@ -150,6 +160,7 @@ class AgentRoles:
         items: Iterable[str],
         allowlisted: Collection[str],
         slug: str = "",
+        mailbox: bool = False,
     ) -> AgentRole:
         """Create the role, or replace the one with the same slug. `allowlisted` is the
         owner's allowlist right now: a role can only list items that are on it.
@@ -187,7 +198,7 @@ class AgentRoles:
         existing = self.get(slug)
         if existing is None and len(self.store.hgetall(self.key)) >= MAX_ROLES:
             raise AgentRoleError(f"You can have at most {MAX_ROLES} roles. Delete one first.")
-        role = AgentRole(slug=slug, name=name, level=level, items=chosen)
+        role = AgentRole(slug=slug, name=name, level=level, items=chosen, mailbox=bool(mailbox))
         if existing is not None:
             role = replace(role, created_at=existing.created_at)
         self.store.hset(self.key, slug, role.to_json())
@@ -249,7 +260,12 @@ class AgentRoleMiddleware:
             )
             return
         reset_principal = current_principal.set(
-            replace(principal, role=narrowed(principal.role, role.level), agent_role=role.slug)
+            replace(
+                principal,
+                role=narrowed(principal.role, role.level),
+                agent_role=role.slug,
+                role_mailbox=role.mailbox and principal.grant_id is not None,
+            )
         )
         reset_role = current_agent_role.set(role)
         try:

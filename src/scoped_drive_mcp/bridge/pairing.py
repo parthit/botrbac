@@ -117,6 +117,8 @@ class PairingMixin:
             link = self._link(link_id)
             if link is None or you not in _parties(link, self._peer(link_id)):
                 continue
+            if not self._in_scope(link):
+                continue
             links.append(self._public_link(link, you))
         links.sort(key=lambda item: item["created_at"], reverse=True)
         return {"you": you, "links": links}
@@ -299,6 +301,10 @@ class PairingMixin:
                 if assistant is not None:
                     link["grant_a"] = assistant.grant_id
                     link["label_a"] = assistant.label
+                    if assistant.scoped:
+                        # Made through a named role: only this person's own assistants
+                        # may join it (see `_redeem`).
+                        link["own_only"] = True
                 self.store.set(f"bridge:link:{link_id}", json.dumps(link))
                 self.store.hset(f"bridge:user:{you}", link_id, link["created_at"])
                 return self._public_link(link, you)
@@ -316,8 +322,17 @@ class PairingMixin:
         if link is None or link["invite_code"] != code:
             self._charge_attempt(you)
             raise MailboxError("invite_not_found", "That invite code does not exist.")
+        if link.get("own_only") and you != link["email_a"]:
+            # An invite made through a named role never becomes a pairing with another
+            # person. Answered like a code that does not exist.
+            self._charge_attempt(you)
+            raise MailboxError("invite_not_found", "That invite code does not exist.")
         if you == link["email_a"] and self._self_join(link):
             return self._redeem_self(you, link)
+        if not self._in_scope(link):
+            # A call through a named role joins only its own person's assistants.
+            self._charge_attempt(you)
+            raise MailboxError("invite_not_found", "That invite code does not exist.")
         if link.get("same_account"):
             assistant = current_assistant.get()
             grants = (link.get("grant_a"), link.get("grant_b"))
@@ -542,7 +557,13 @@ class PairingMixin:
             ),
             "manage_url": page,
             "created_at": link["created_at"],
-            "next_step": _next_step(shown, you_approved, peer, ended, you),
+            "next_step": (
+                "Give this invite code to another of your human's own assistants. It joins "
+                "with request_link, then your human approves the pair on the Sharing page. "
+                "Another person cannot join this invite."
+                if link.get("own_only") and shown == "awaiting_peer"
+                else _next_step(shown, you_approved, peer, ended, you)
+            ),
         }
 
     def _public_self_link(self, link: dict[str, Any], you: str) -> dict[str, Any]:
@@ -708,7 +729,20 @@ class PairingMixin:
         link = self._link(link_id)
         if link is None or you not in _parties(link, self._peer(link_id)):
             raise MailboxError("not_found", "No matching link for this person.")
+        if not self._in_scope(link):
+            raise MailboxError("not_found", "No matching link for this person.")
         return link
+
+    def _in_scope(self, link: dict[str, Any]) -> bool:
+        """Whether this call may see the pairing at all. Only a call through a named role
+        (`Assistant.scoped`) is narrowed: to pairings of this person's own assistants
+        that the calling app is a side of, and its own invites nobody joined yet."""
+        assistant = current_assistant.get()
+        if assistant is None or not assistant.scoped:
+            return True
+        if link.get("same_account"):
+            return assistant.grant_id in (link.get("grant_a"), link.get("grant_b"))
+        return link.get("grant_a") == assistant.grant_id and not self._peer(link["link_id"])
 
     def _require_active(self, you: str, link_id: str) -> dict[str, Any]:
         link = self._require_party(you, link_id)
@@ -864,8 +898,11 @@ class PairingMixin:
 
     def _mine(self, you: str) -> set[str]:
         """Every address this call may read mail for."""
-        found = {you}
         assistant = current_assistant.get()
+        if assistant is not None and assistant.scoped:
+            # Through a named role: this app's own inbox, never the account's.
+            return {_self_addr(you, assistant.grant_id)}
+        found = {you}
         # Not gated on the switch: mail already delivered stays readable until it expires.
         if assistant is not None:
             found.add(_self_addr(you, assistant.grant_id))

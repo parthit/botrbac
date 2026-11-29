@@ -477,6 +477,8 @@ def settings_pages(
                 items,
                 ctx.allowlist.entries(),
                 slug=form.get("slug") or "",
+                # An unticked box is absent from the form: off.
+                mailbox=ctx.mailbox is not None and form.get("mailbox") == "on",
             )
 
         try:
@@ -485,7 +487,13 @@ def settings_pages(
             return action_done(request, "error", str(exc), back)
         # The scope guard caches each role's part of the list.
         ctx.on_allowlist_change()
-        audit_owner("role_save", name=role.name, level=role.level, count=str(len(role.items)))
+        audit_owner(
+            "role_save",
+            name=role.name,
+            level=role.level,
+            count=str(len(role.items)),
+            mailbox="on" if role.mailbox else "off",
+        )
         return action_done(
             request, "ok", f"Saved the role {role.name}. Its next call uses these files.", back
         )

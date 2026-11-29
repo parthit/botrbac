@@ -47,6 +47,9 @@ class Principal:
     # OAuth only: the named role this connection was approved for, when it signed in
     # through a role's address. It is then refused everywhere but that address.
     bound_role: str | None = None
+    # Set with `agent_role`: the owner let that named role message their other assistants,
+    # and this call is a connected app (a mailbox address is an app, so API tokens have none).
+    role_mailbox: bool = False
     # OAuth only: tools of the parts the owner switched off for this app (policy.FEATURES).
     tools_off: frozenset[str] = frozenset()
 
