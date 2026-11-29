@@ -5,7 +5,11 @@
 {% block content %}
 <h1>Files</h1>
 {{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab) }}
+{% if roles %}
+<p class="muted lead" id="audience-lead">An assistant connected without a role can use all of these. One connected through a <a href="/settings#roles">role</a> uses only the items marked for that role or for every assistant. An allowed folder includes everything inside it. Tick items to change who can use them, or to remove them.</p>
+{% else %}
 <p class="muted lead">Every assistant you connected can use these files and folders. An allowed folder includes everything inside it. Remove takes an item off the list. Tick several to remove them together.</p>
+{% endif %}
 {% set multi = onedrive_allowed is not none or notion_allowed is not none %}
 <section id="allowed-drive"{% if multi %} aria-labelledby="allowed-drive-title"{% endif %}>
 {% if multi %}<h2 id="allowed-drive-title">From Google Drive <span class="count neutral">{{ rows | length + (1 if root_folder_id else 0) }}</span></h2>{% endif %}
@@ -17,8 +21,45 @@
 <p id="pick-error" class="flash error" hidden role="alert">Google’s file picker didn’t open. Allow pop-ups for this site and try again. If it still fails, reload the page or reconnect Google Drive in <a href="/settings#services">Settings</a>.</p>
 {% if picker_ready %}{% include "_safari_note.html" %}{% endif %}
 {% endif %}
+{% if total > 8 or filtered %}
+<form class="allowed-filter" method="get" action="/files" role="search" aria-label="Find allowed items" id="allowed-filter">
+  <input type="hidden" name="tab" value="allowed">
+  <label class="sr-only" for="aq">Name</label>
+  <input id="aq" type="search" name="q" value="{{ q }}" maxlength="200" placeholder="Search allowed items by name">
+  <label class="sr-only" for="akind">Type</label>
+  <select id="akind" name="kind">
+    {% for value, label in (("", "All types"), ("folder", "Folders"), ("doc", "Docs"), ("sheet", "Sheets"), ("slides", "Slides"), ("pdf", "PDFs"), ("other", "Other files")) %}<option value="{{ value }}"{% if kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  {% if roles %}
+  <label class="sr-only" for="awho">Who can use it</label>
+  <select id="awho" name="who">
+    <option value="">Anyone</option>
+    <option value="everyone"{% if who == "everyone" %} selected{% endif %}>Every assistant</option>
+    {% for r in roles %}<option value="{{ r.slug }}"{% if who == r.slug %} selected{% endif %}>Role: {{ r.name }}</option>{% endfor %}
+    <option value="none"{% if who == "none" %} selected{% endif %}>No role</option>
+  </select>
+  {% endif %}
+  <button type="submit">Search</button>
+  {% if filtered %}<a class="btn ghost" href="/files?tab=allowed">Clear</a>
+  <p class="muted small shown" id="allowed-shown" role="status">Showing {{ rows | length }} of {{ total }}. Select all ticks these {{ rows | length }}.</p>{% endif %}
+</form>
+{% endif %}
+{% if filtered and not rows %}<p class="muted" id="allowed-no-match">Nothing on your allowed list matches. <a href="/files?tab=allowed">Show everything</a>.</p>{% endif %}
 {% if rows %}
-{% call batch_bar("batch-allowed", "/files?tab=allowed", "Remove several") %}
+{% call batch_bar("batch-allowed", here, "Change several") %}
+  {% if roles %}
+  <span class="muted small" id="audience-label">Who can use</span>
+  <button type="submit" name="action" value="audience_everyone" aria-describedby="audience-label">Every assistant</button>
+  <details class="audience-roles">
+    <summary class="btn">Chosen roles…</summary>
+    <fieldset>
+      <legend class="sr-only">Roles that can use the ticked items</legend>
+      {% for r in roles %}<label class="check"><input type="checkbox" name="role" value="{{ r.slug }}"> <span>{{ r.name }}</span></label>{% endfor %}
+      <button class="primary" type="submit" name="action" value="audience_roles">Only these roles</button>
+    </fieldset>
+  </details>
+  <button type="submit" name="action" value="audience_none" aria-describedby="audience-label">No role</button>
+  {% endif %}
   <button class="danger" type="submit" name="action" value="remove"
     data-batch-ask="Remove {n} from your assistants?"
     data-batch-note="New calls stop at once. Anything already sent is not recalled. Removing a folder removes everything inside it."
@@ -28,13 +69,14 @@
 {% endif %}
 {% if rows or root_folder_id %}
 <table class="cards" data-list>
-  <thead><tr><th class="pick"><span class="sr-only">Select</span></th><th>Name</th><th>Type</th><th>Added</th><th>How</th><th>Action</th></tr></thead>
+  <thead><tr><th class="pick"><span class="sr-only">Select</span></th><th>Name</th><th>Type</th>{% if roles %}<th>Who can use it</th>{% endif %}<th>Added</th><th>How</th><th>Action</th></tr></thead>
   <tbody>
   {% if root_folder_id %}
   <tr>
     <td class="pick"></td>
     <td data-label="Name"><code>{{ root_folder_id }}</code></td>
     <td data-label="Type">Folder</td>
+    {% if roles %}<td data-label="Who can use it" class="muted">No role</td>{% endif %}
     <td data-label="Added" class="muted">—</td>
     <td data-label="How" class="muted">Set on the server</td>
     <td data-label="Action" class="muted">Server setting</td>
@@ -48,6 +90,7 @@
       {% if e.id in needs_pick %}<div class="small" data-needs-pick><span class="pill bad"><span aria-hidden="true">!</span> Not opened yet</span>
         {% if picker_ready %}<button type="button" data-pick data-query="{{ e.name or '' }}" data-next="/files?tab=allowed">Pick again<span class="sr-only"> {{ e.name or e.id }}</span></button>{% endif %}</div>{% endif %}</td>
     <td data-label="Type">{{ describe_mime(e.mime_type) }}</td>
+    {% if roles %}<td data-label="Who can use it" data-audience>{% if e.id in for_everyone %}<span class="pill pending">Every assistant</span>{% elif in_roles.get(e.id) %}{% for name in in_roles[e.id] %}<span class="pill">{{ name }}</span> {% endfor %}{% else %}<span class="muted">No role</span>{% endif %}</td>{% endif %}
     <td data-label="Added" class="muted">{{ e.granted_at | when }}</td>
     <td data-label="How">{% if e.request_id %}<a href="/requests/{{ e.request_id }}">Approved request</a>{% else %}You allowed{% endif %}</td>
     <td data-label="Action">
@@ -63,7 +106,7 @@
   </tbody>
 </table>
 {% endif %}
-<div class="card empty" data-empty{% if rows or root_folder_id %} hidden{% endif %}>
+<div class="card empty" data-empty{% if rows or root_folder_id or filtered %} hidden{% endif %}>
   {% if multi %}<h3>Nothing from Google Drive is allowed</h3>{% else %}<h2>Nothing is allowed</h2>{% endif %}
   <p>Choose <b>Add from Google Drive</b> on Files and pick a file or folder. Your assistants can’t open anything until you do.</p>
   <p><a class="btn primary" href="/files">Choose files</a></p>

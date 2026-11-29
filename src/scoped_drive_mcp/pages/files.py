@@ -12,6 +12,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from ..access import PENDING
+from ..agent_roles import AgentRoleError
+from ..audit import audit_owner
 from ..auth import current_actor
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
 from ..errors import report_exception
@@ -19,6 +21,9 @@ from ..grants import OWNER_FIELDS, GrantError, GrantService
 from ..oauth import OAuthError
 from ..scope import InvalidInputError, clean_search_text, parents_clause, validate_drive_id
 from .common import (
+    ALLOWED_KINDS,
+    AUDIENCE_ACTIONS,
+    AUDIENCE_LIMIT,
     BATCH_ACTIONS,
     BATCH_LIMIT,
     COVER_CHECK_LIMIT,
@@ -723,6 +728,35 @@ def file_pages(kit: Kit) -> FilePages:
     def plural(n: int, one: str = "item", many: str = "items") -> str:
         return f"{n} {one if n == 1 else many}"
 
+    async def set_audience(
+        request: Request, audience: str, ids: list[str], slugs: list[str], next_url: str
+    ) -> Response:
+        """Who can use the ticked allowed items: every assistant, chosen roles, or no role.
+        Only assistants connected through a role are affected; the allowlist is unchanged."""
+        roles = ctx.agent_roles
+        if roles is None:
+            return action_done(request, "error", "Roles are not set up on this server.", next_url)
+
+        def run() -> tuple[int, list[str]]:
+            n = roles.set_audience(ids, audience, ctx.allowlist.entries(), slugs)
+            return n, [r.name for r in roles.all() if r.slug in slugs]
+
+        try:
+            n, names = await blocking(run)
+        except AgentRoleError as exc:
+            return action_done(request, "error", str(exc), next_url)
+        # The scope guard caches each role's part of the list.
+        ctx.on_allowlist_change()
+        audit_owner("audience_set", audience=audience, count=str(n), roles=",".join(slugs) or "-")
+        if audience == "everyone":
+            done = f"Every assistant can now use {plural(n)}, whatever its role."
+        elif audience == "roles":
+            who = names[0] if len(names) == 1 else f"{len(names)} roles"
+            done = f"Only {who} can now use {plural(n)}, next to assistants with no role."
+        else:
+            done = f"No role can use {plural(n)} now. Assistants with no role still can."
+        return action_done(request, "ok", done, next_url)
+
     async def files_batch(request: Request, form: dict[str, str]) -> Response:
         """One action on several ticked items: the action bar on Files and Sharing.
 
@@ -745,10 +779,14 @@ def file_pages(kit: Kit) -> FilePages:
             )
         if not ids:
             return action_done(request, "error", "Tick at least one item first.", next_url)
-        if len(ids) > BATCH_LIMIT:
+        limit = AUDIENCE_LIMIT if action in AUDIENCE_ACTIONS else BATCH_LIMIT
+        if len(ids) > limit:
             return action_done(
-                request, "error", f"Choose at most {BATCH_LIMIT} items at a time.", next_url
+                request, "error", f"Choose at most {limit} items at a time.", next_url
             )
+        if action in AUDIENCE_ACTIONS:
+            slugs = [str(v) for v in (await request.form()).getlist("role")]
+            return await set_audience(request, AUDIENCE_ACTIONS[action], ids, slugs, next_url)
         if action in ("share", "unshare") and ctx.ext_allowlist is None:
             return action_done(request, "error", "Sharing is not set up on this server.", next_url)
         own = ctx.grants()
@@ -921,6 +959,8 @@ def file_pages(kit: Kit) -> FilePages:
                 "entries": ctx.allowlist.entries(),
                 "bot": ctx.bot_status(),
                 "drive_connected": ctx.drive_connected(),
+                "roles": ctx.agent_roles.all() if ctx.agent_roles is not None else [],
+                "shared": set(ctx.agent_roles.shared()) if ctx.agent_roles is not None else set(),
                 # The other sources' lists, so every allowed item is on one tab.
                 "onedrive_allowed": (
                     sorted(ctx.onedrive.allowlist.entries().values(), key=lambda e: e.name.lower())
@@ -983,6 +1023,43 @@ def file_pages(kit: Kit) -> FilePages:
             return {fid: c[1] for fid, c in covers.items() if c[0] != fid}, not_found
 
         covered, needs_pick = await blocking(entry_status)
+        # Finding items in a long list: by name, type and who can use them. The bar's
+        # Select all then ticks what is shown, so one action covers everything that matches.
+        params = request.query_params
+        q = " ".join((params.get("q") or "").split())[:200]
+        kind = params.get("kind") if params.get("kind") in ALLOWED_KINDS else ""
+        who = params.get("who") or ""
+        shared, own_roles = data["shared"], {r.slug: set(r.items) for r in data["roles"]}
+        if who not in ("everyone", "none") and who not in own_roles:
+            who = ""
+        total = len(rows)
+
+        def shown(entry: Any) -> bool:
+            if q and q.lower() not in (entry.name or entry.id).lower():
+                return False
+            if kind == "other" and entry.mime_type in ALLOWED_KINDS.values():
+                return False
+            if kind and kind != "other" and entry.mime_type != ALLOWED_KINDS[kind]:
+                return False
+            if who == "everyone":
+                return entry.id in shared
+            if who == "none":
+                return entry.id not in shared and not any(
+                    entry.id in items for items in own_roles.values()
+                )
+            return not who or entry.id in own_roles[who]
+
+        filtered = bool(q or kind or who)
+        if filtered:
+            rows = [entry for entry in rows if shown(entry)]
+        here = "/files?" + urlencode(
+            {"tab": "allowed", **{k: v for k, v in (("q", q), ("kind", kind), ("who", who)) if v}}
+        )
+        # Who can use each item, shown once there is a role to tell apart from "everyone".
+        in_roles: dict[str, list[str]] = {}
+        for role in data["roles"]:
+            for item in role.items:
+                in_roles.setdefault(item, []).append(role.name)
         return render(
             request,
             "access.html",
@@ -990,6 +1067,15 @@ def file_pages(kit: Kit) -> FilePages:
             needs_pick=needs_pick,
             picker_ready=settings.picker_configured,
             rows=rows,
+            total=total,
+            filtered=filtered,
+            q=q,
+            kind=kind,
+            who=who,
+            here=here,
+            roles=data["roles"],
+            for_everyone=data["shared"],
+            in_roles=in_roles,
             root_folder_id=ctx.visible_root_folder_id(),
             describe_mime=describe_mime,
             bot=data["bot"],

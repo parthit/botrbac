@@ -15,7 +15,7 @@ tools work the same way.
 
 | | Plain `/mcp` | `/mcp/role/<role>` |
 | --- | --- | --- |
-| Files | Everything on your allowed list | Only the allowed items the role lists (a folder covers what is inside) |
+| Files | Everything on your allowed list | Only the allowed items the role lists, plus the ones you marked for every assistant (a folder covers what is inside) |
 | Level | The connection's level | The lower of the connection's level and the role's |
 | Tools | All tools for that level | Only the tools for your own Drive files, plus the mailbox if you turn it on for the role |
 | Out-of-scope file | `access_required` with an approval link | Refused. You add the file to the role in Settings |
@@ -26,6 +26,23 @@ role is still read only.
 
 Access requests and files other people share with you are not part of a role. A role-limited agent is not
 offered those tools. The mailbox is off for a role unless you turn it on (next section).
+
+## Choosing who can use each file
+
+With many files, ticking them one by one on a role's form does not scale. Once you have a role, **Files →
+Allowed** shows a **Who can use it** column, and you set it for many items at once: tick the items (or **Select
+all**), then choose in the bar:
+
+- **Every assistant**: every role reaches the item, at that role's own level. Use it for things all your
+  assistants should share, such as a handbook folder. What each role lists is left alone.
+- **Chosen roles…**: exactly the roles you tick list the item. It is taken out of every other role and is no
+  longer for every assistant.
+- **No role**: no role reaches the item. Only an assistant connected without a role (plain `/mcp`) does.
+
+An assistant connected to plain `/mcp` reaches your whole allowed list whatever this says; the column only
+decides what role-limited assistants get. Changes apply on each assistant's next call. Up to 1000 items can be
+for every assistant and up to 200 in one role, so mark a folder rather than the files inside it. A new item you
+allow starts as **No role**.
 
 ## Roles that message each other
 

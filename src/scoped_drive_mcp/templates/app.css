@@ -1268,6 +1268,35 @@ form[role="search"] input[type="search"] { flex: 1 1 12rem; width: auto; max-wid
   box-shadow: var(--shadow);
 }
 .batch-count { margin: 0; flex: 1 1 auto; }
+/* Files, Allowed: the roles to choose from open under their button, inside the bar. */
+details.audience-roles { position: relative; margin: 0; border: 0; }
+.audience-roles > summary { list-style: none; padding: 0 18px; font-weight: 600; }
+.audience-roles > summary:hover { color: var(--ink); }
+/* Files, Allowed: find items by name, type and who can use them. */
+.allowed-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; }
+.allowed-filter input[type="search"] { flex: 1 1 260px; width: auto; }
+.allowed-filter select { width: auto; }
+.allowed-filter .shown { margin: 0 0 0 4px; }
+.audience-roles > summary::-webkit-details-marker { display: none; }
+.audience-roles fieldset {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 6;
+  display: grid;
+  gap: 4px;
+  min-width: 240px;
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--card);
+  border: 1px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: var(--menu-shadow);
+}
+.audience-roles label.check { min-height: 40px; }
+.audience-roles fieldset button { margin-top: 8px; }
 .batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .batch-actions .act-who { min-width: 0; margin-left: 6px; }
 .batch-actions button[data-batch-needs]:disabled,

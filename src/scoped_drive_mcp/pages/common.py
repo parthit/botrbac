@@ -178,8 +178,25 @@ LIST_FIELDS = OWNER_FIELDS + ",modifiedTime"
 COVER_CHECK_LIMIT = 25
 # The action bar on Files and Sharing. Each item is one Drive lookup at most, run in turn,
 # so a batch stays well inside one function call.
-BATCH_ACTIONS = ("allow", "remove", "share", "unshare", "forget")
+# Files, Allowed: the types its filter offers. "other" is everything not named here.
+ALLOWED_KINDS = {
+    "folder": "application/vnd.google-apps.folder",
+    "doc": "application/vnd.google-apps.document",
+    "sheet": "application/vnd.google-apps.spreadsheet",
+    "slides": "application/vnd.google-apps.presentation",
+    "pdf": "application/pdf",
+    "other": "",
+}
+# Who can use allowed items (Files, Allowed): every assistant, chosen roles, or no role.
+AUDIENCE_ACTIONS = {
+    "audience_everyone": "everyone",
+    "audience_roles": "roles",
+    "audience_none": "none",
+}
+BATCH_ACTIONS = ("allow", "remove", "share", "unshare", "forget", *AUDIENCE_ACTIONS)
 BATCH_LIMIT = 50
+# Setting who can use items asks Drive nothing, so a whole list can go at once.
+AUDIENCE_LIMIT = 1000
 # How each app role is named on the consent page and in Settings.
 ROLE_LABELS = {
     "viewer": "Read only",

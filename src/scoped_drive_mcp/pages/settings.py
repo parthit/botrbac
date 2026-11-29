@@ -91,8 +91,11 @@ def settings_pages(
         entries = ctx.allowlist.entries()
         role_items: dict[str, int] = {}
         if ctx.agent_roles is not None:
+            # What a role reaches: its own items and the ones marked for every assistant.
+            shared = ctx.agent_roles.shared()
             role_items = {
-                r.slug: sum(1 for i in r.items if i in entries) for r in ctx.agent_roles.all()
+                r.slug: sum(1 for i in dict.fromkeys([*r.items, *shared]) if i in entries)
+                for r in ctx.agent_roles.all()
             }
 
         def reach(slug: str | None) -> int:
@@ -175,6 +178,12 @@ def settings_pages(
                 # Each role with the items it still reaches: one taken off the allowlist
                 # stays on the record but no longer counts.
                 "roles": [{"role": r, "live": [i for i in r.items if i in entries]} for r in roles],
+                # Marked for every assistant on Files, Allowed: each role reaches these too.
+                "shared_count": (
+                    sum(1 for i in ctx.agent_roles.shared() if i in entries)
+                    if ctx.agent_roles is not None
+                    else 0
+                ),
                 "allowed_items": sorted(entries.values(), key=lambda e: e.name.lower()),
             }
 
