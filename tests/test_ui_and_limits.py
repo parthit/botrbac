@@ -142,7 +142,8 @@ def test_picker_button_keeps_folder_and_request(owner_c) -> None:
     script = UI_JS.read_text()
     assert 'getAttribute("data-next")' in script
     assert 'getAttribute("data-request")' in script
-    assert script.index('postForm("/grant"') < script.index('"/approve"')
+    # Everything picked is allowed (one request for all of it) before the approval.
+    assert script.index('postForm("/files/batch"') < script.index('"/approve"')
     assert "response.status >= 400" in script
 
 

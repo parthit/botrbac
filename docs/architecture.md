@@ -117,15 +117,24 @@ against all three, with real servers in CI.
 
 ## Consistency and caching
 
-There are two caches, both per instance, both small on purpose:
+There are three caches, all per instance, all small on purpose. Two bear on access; the third only
+on what the Files pages show:
 
 | Cache | TTL | What a stale entry can do |
 |---|---|---|
 | The allowlist | 2 s | A revoked file stays readable for up to 2 s on another instance |
 | Drive ancestry (which folder a file is in) | 60 s | A file **moved out** of an allowed folder stays readable for up to 60 s |
+| Folder names and parents on the Files pages (`FolderMemo`, one per signed-in person and connection) | 60 s (`SCOPE_CACHE_TTL`) | A folder **renamed or moved in Drive** shows its old name or place on Files for up to 60 s. Nothing is allowed or refused from it |
 
 The file's own metadata is never cached, and there is no cache for tokens, roles or pairings:
-disconnecting an app or turning a pairing off takes effect on the next call.
+disconnecting an app or turning a pairing off takes effect on the next call. The Files pages'
+memo keeps only folders Drive returned, never "not visible", so an item shows up the moment it is
+picked.
+
+The dashboard asks Drive for several items in one request where it can (Drive's batch endpoint:
+the folders above the rows on Files, the entries on the Allowed tab, the items of one pick), and
+every response carries a `Server-Timing` header with the time the app took. A page that takes over
+a second is logged as `slow page` with its path.
 
 Counters (`incr`), claims (`set_if_absent`), single-use codes (`getdel`) and compare-and-swap are
 atomic on every backend (Lua on Redis, single statements or a transaction on Postgres). Where two store writes must

@@ -787,7 +787,12 @@
     function postForm(path, fields) {
       var body = new URLSearchParams();
       body.set("csrf", token || "");
-      Object.keys(fields).forEach(function (key) { body.set(key, fields[key]); });
+      Object.keys(fields).forEach(function (key) {
+        // A list is sent as one field per value (file_id=a&file_id=b).
+        var value = fields[key];
+        if (Array.isArray(value)) value.forEach(function (one) { body.append(key, one); });
+        else body.set(key, value);
+      });
       return fetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -809,16 +814,23 @@
       });
     }
 
+    // Everything picked goes in one request (the action bar's "allow"), which looks the
+    // items up in Drive together. One request per item made a pick of ten take ten
+    // times as long. The server takes at most BATCH_LIMIT (50) ids at a time.
     var chain = Promise.resolve();
-    docs.forEach(function (doc) {
-      chain = chain.then(function () {
-        return postForm("/grant", { file_id: doc.id, next: next }).then(function (response) {
-          if (httpError(response)) {
-            return showServerPage(response).then(function () { throw new Error("shown"); });
-          }
+    var ids = docs.map(function (doc) { return doc.id; });
+    for (var start = 0; start < ids.length; start += 50) {
+      (function (group) {
+        chain = chain.then(function () {
+          return postForm("/files/batch", { action: "allow", file_id: group, next: next })
+            .then(function (response) {
+              if (httpError(response)) {
+                return showServerPage(response).then(function () { throw new Error("shown"); });
+              }
+            });
         });
-      });
-    });
+      })(ids.slice(start, start + 50));
+    }
     if (requestId && docs.length) {
       chain = chain.then(function () {
         return postForm("/requests/" + requestId + "/approve", {

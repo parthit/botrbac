@@ -10,7 +10,7 @@ from scoped_drive_mcp.dashboard import fetch_parents
 from scoped_drive_mcp.grants import GrantService
 from scoped_drive_mcp.store import Allowlist, MemoryStore, PrefixedStore
 from tests.conftest import OWNER_EMAIL
-from tests.dash import client, login, post
+from tests.dash import client, csrf, login, post
 
 
 def _grants(world, ids):
@@ -219,3 +219,215 @@ def test_entry_status_reads_every_level_it_fetches(world, monkeypatch) -> None:
     # Nothing above it may be fetched only to be thrown away.
     grants.entry_status(["proj-notes"], fetch)
     assert fetched == ["proj-notes"]
+
+
+# ---- looking folders up together, and remembering them for a moment -------------------
+
+
+def test_folder_memo_keeps_folders_for_a_while_and_no_longer() -> None:
+    from scoped_drive_mcp.pages.common import FolderMemo
+
+    now = [100.0]
+    memo = FolderMemo(60, clock=lambda: now[0])
+    assert memo.get("a") is None
+    memo.put("a", {"id": "a", "name": "Projects"})
+    assert memo.get("a") == {"id": "a", "name": "Projects"}
+    now[0] += 61
+    assert memo.get("a") is None
+    memo.put("a", {"id": "a"})
+    memo.clear()
+    assert memo.get("a") is None
+    # A time of 0 keeps nothing.
+    off = FolderMemo(0)
+    off.put("a", {"id": "a"})
+    assert off.get("a") is None
+
+
+def test_lookup_folders_never_keeps_not_visible(world) -> None:
+    """Picking a folder is what makes it visible, and the next page must show that."""
+    from scoped_drive_mcp.pages.common import FolderMemo, lookup_folders
+
+    owner = world.as_user(OWNER_EMAIL)
+    memo = FolderMemo(60)
+    found = lookup_folders(owner, memo, ["proj", "not-picked-yet"], "id,name")
+    assert found == {"proj": {"id": "proj", "name": "Projects"}, "not-picked-yet": None}
+    assert memo.get("proj") == {"id": "proj", "name": "Projects"}
+    assert memo.get("not-picked-yet") is None
+    world.add("not-picked-yet", "Picked now", "text/plain", ["proj"], owner=OWNER_EMAIL)
+    assert lookup_folders(owner, memo, ["not-picked-yet"], "id,name")["not-picked-yet"] == {
+        "id": "not-picked-yet",
+        "name": "Picked now",
+    }
+
+
+def test_folder_memo_is_one_per_person_and_per_connection(p2_app) -> None:
+    from scoped_drive_mcp.auth import current_actor
+
+    ctx = p2_app.state.dashboard
+    reset = current_actor.set("ann@example.com")
+    try:
+        ann = ctx.folder_memo("rt-ann")
+        ann.put("folder", {"id": "folder", "name": "Ann's taxes"})
+        assert ctx.folder_memo("rt-ann") is ann
+        # Reconnecting (another token) starts empty.
+        assert ctx.folder_memo("rt-ann-2").get("folder") is None
+    finally:
+        current_actor.reset(reset)
+    reset = current_actor.set("bob@example.com")
+    try:
+        # Another person never sees it, even with the same token text.
+        assert ctx.folder_memo("rt-ann-2").get("folder") is None
+    finally:
+        current_actor.reset(reset)
+
+
+def test_fetch_metas_uses_one_batch_and_falls_back_when_it_fails(world, caplog) -> None:
+    from scoped_drive_mcp.pages.common import fetch_metas
+
+    owner = world.as_user(OWNER_EMAIL)
+    found = fetch_metas(owner, ["proj", "no-such-file", "proj"], "id,parents")
+    assert found == {"proj": {"id": "proj", "parents": ["owner-root"]}, "no-such-file": None}
+
+    class NoBatch:
+        """A client whose batch request fails as a whole."""
+
+        def get_files(self, ids, fields):
+            raise OSError("connection reset")
+
+        def get_file(self, file_id, fields):
+            return owner.get_file(file_id, fields)
+
+    with caplog.at_level("WARNING", logger="scoped_drive_mcp.dashboard"):
+        again = fetch_metas(NoBatch(), ["proj", "no-such-file"], "id,parents")
+    assert again == found
+    assert any("batch lookup failed" in r.getMessage() for r in caplog.records)
+
+
+def test_fetch_metas_asks_again_for_what_the_batch_answered_with_an_error(world) -> None:
+    """A throttled part of a batch is asked for again on its own (get_file retries)."""
+    from scoped_drive_mcp.pages.common import fetch_metas
+
+    owner = world.as_user(OWNER_EMAIL)
+    single: list[str] = []
+
+    class Throttled:
+        def get_files(self, ids, fields):
+            return {fid: RuntimeError("rate limited") for fid in ids}
+
+        def get_file(self, file_id, fields):
+            single.append(file_id)
+            return owner.get_file(file_id, fields)
+
+    found = fetch_metas(Throttled(), ["proj", "no-such-file"], "id,parents")
+    assert found == {"proj": {"id": "proj", "parents": ["owner-root"]}, "no-such-file": None}
+    assert sorted(single) == ["no-such-file", "proj"]
+
+
+def test_a_throttled_pick_is_still_allowed(owner_c, world, monkeypatch) -> None:
+    """When Drive throttles the batch lookup, each item is looked up on its own instead,
+    and nothing is refused as "not found"."""
+    c = owner_c
+    token = csrf(c)
+
+    def get_files(self, file_ids, fields):
+        return {fid: RuntimeError("rate limited") for fid in file_ids}
+
+    monkeypatch.setattr(type(world), "get_files", get_files)
+    ids = ["loose-doc", "loose-two"]
+    r = c.post("/files/batch", data={"csrf": token, "action": "allow", "file_id": ids})
+    assert r.status_code == 303
+    entries = c.app.state.dashboard.allowlist.entries()
+    assert all(fid in entries for fid in ids)
+    assert "not found" not in c.get("/files").text
+
+
+def test_files_looks_each_folder_up_once_then_remembers_it(owner_c, request) -> None:
+    c = owner_c
+    post(c, "/grant", file_id="proj")
+    calls = request.getfixturevalue("get_file_calls")  # count from here on
+    first = c.get("/files")
+    assert first.status_code == 200
+    asked = [fid for fid, _ in calls]
+    assert asked and len(asked) == len(set(asked)), asked
+    calls.clear()
+    # The same page again, and a folder under it: the folders above are remembered.
+    again = c.get("/files")
+    assert [fid for fid, _ in calls] == []
+    assert again.text.count("Also covered by") == first.text.count("Also covered by")
+    c.get("/files?folder=proj-sub")
+    assert [fid for fid, _ in calls] == ["proj-sub"]
+
+
+def test_allowing_several_items_looks_them_up_together(owner_c, world, monkeypatch) -> None:
+    c = owner_c
+    token = csrf(c)
+    batches: list[list[str]] = []
+    original = type(world).get_files
+
+    def get_files(self, file_ids, fields):
+        batches.append(list(file_ids))
+        return original(self, file_ids, fields)
+
+    monkeypatch.setattr(type(world), "get_files", get_files)
+    single: list[str] = []
+    one = type(world).get_file
+
+    def get_file(self, file_id, fields):
+        single.append(file_id)
+        return one(self, file_id, fields)
+
+    monkeypatch.setattr(type(world), "get_file", get_file)
+    ids = ["loose-doc", "loose-two", "proj-shortcut"]
+    r = c.post("/files/batch", data={"csrf": token, "action": "allow", "file_id": ids})
+    assert r.status_code == 303
+    # One round trip for the ticked items, one for the shortcut's target. Nothing is
+    # asked for twice, and My Drive's id is not asked for at all: none of these is a
+    # folder without a parent, so none can be My Drive.
+    assert batches == [ids, ["priv-secret"]]
+    assert sorted(single) == sorted([*ids, "priv-secret"])
+    allowed = c.get("/files?tab=allowed").text
+    for name in ("Loose memo", "Second memo", "payroll.txt"):
+        assert name in allowed
+
+
+def test_picking_a_shortcut_and_its_target_together(owner_c, world, monkeypatch) -> None:
+    """The target is already among the picked ids, so it is not fetched in a second
+    batch, and allowing both leaves one entry for the target."""
+    c = owner_c
+    token = csrf(c)
+    batches: list[list[str]] = []
+    original = type(world).get_files
+
+    def get_files(self, file_ids, fields):
+        batches.append(list(file_ids))
+        return original(self, file_ids, fields)
+
+    monkeypatch.setattr(type(world), "get_files", get_files)
+    ids = ["proj-shortcut", "priv-secret"]
+    r = c.post("/files/batch", data={"csrf": token, "action": "allow", "file_id": ids})
+    assert r.status_code == 303
+    assert batches == [ids]
+    entries = c.app.state.dashboard.allowlist.entries()
+    assert "priv-secret" in entries and "proj-shortcut" not in entries
+
+
+def test_my_drive_itself_is_still_refused(owner_c) -> None:
+    r = post(owner_c, "/grant", file_id="owner-root")
+    assert r.status_code == 303
+    assert "whole My Drive cannot be shared" in owner_c.get("/files").text
+    assert "owner-root" not in owner_c.app.state.dashboard.allowlist.entries()
+
+
+def test_pages_say_how_long_they_took(owner_c) -> None:
+    r = owner_c.get("/files")
+    assert r.headers["server-timing"].startswith("app;dur=")
+    assert owner_c.get("/health").headers["server-timing"].startswith("app;dur=")
+
+
+def test_the_picker_allows_everything_picked_in_one_request() -> None:
+    from pathlib import Path
+
+    script = (Path(__file__).parents[1] / "src/scoped_drive_mcp/templates/ui.js").read_text()
+    assert 'postForm("/files/batch", { action: "allow", file_id: group, next: next })' in script
+    # Not one request per picked item, one after another.
+    assert 'postForm("/grant"' not in script
