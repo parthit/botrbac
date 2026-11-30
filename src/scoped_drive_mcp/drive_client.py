@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
 from .config import Settings
+from .request_memo import DRIVE_SIGN_IN, forget, recall
 
 # googleapiclient logs a warning with the full request URL before each retry, and a list
 # request's URL holds the search text (`q=`) and file ids. Keep the warning and the
@@ -721,6 +722,7 @@ class RoutingDriveClient:
         self._clients: dict[str, tuple[str, DriveClient]] = {}
 
     def invalidate(self, email: str | None = None) -> None:
+        forget(DRIVE_SIGN_IN)
         with self._lock:
             if email is None or email == self._admin_email:
                 self._clients.clear()
@@ -736,7 +738,10 @@ class RoutingDriveClient:
         actor = current_actor.get()
         if not actor or actor == self._admin_email:
             return self._admin
-        token = self._token_for(actor)
+        # One read of the stored sign-in per request and account, not one per Drive call
+        # (request_memo.py). The next request reads it again. "Not connected" is never
+        # kept, so connecting takes effect on the very next call.
+        token = recall((DRIVE_SIGN_IN, "token", actor), lambda: self._token_for(actor), keep=bool)
         if not token:
             raise BotNotConnectedError("Google Drive is not connected", self._not_connected_message)
         with self._lock:

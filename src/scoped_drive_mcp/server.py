@@ -82,6 +82,7 @@ from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .ops import readiness_route, sweep_route, usable_cron_secret
 from .policy import guarded_tool, may_call, require
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
+from .request_memo import RequestMemoMiddleware
 from .scope import ScopeGuard
 from .service import DriveService
 from .shared_sources import DriveSharedSource, SharedWithMe
@@ -902,6 +903,8 @@ def build_app(
     app = Starlette(
         routes=routes,
         middleware=[
+            # Outermost: every request, on every route, starts with an empty memo.
+            Middleware(RequestMemoMiddleware),
             Middleware(TimingMiddleware),
             Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies),
         ],
