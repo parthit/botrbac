@@ -20,7 +20,13 @@ from ..auth import current_actor
 from ..connections import Connection, get_connection
 from ..oauth import SIGN_IN_SCOPES, OAuthError
 from ..ratelimit import allow, ip_identity
-from ..store import usable_email
+from ..store import (
+    ACCOUNT_BOUND,
+    ACCOUNT_NO_ID,
+    ACCOUNT_NO_SIGNING,
+    ACCOUNT_SAME,
+    usable_email,
+)
 from .common import _LOGIN_HINT, SESSION_MAX_AGE, STATE_MAX_AGE, OwnerNotConnectedError
 from .kit import FormHandler, Handler, Kit
 
@@ -198,6 +204,9 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             await blocking(oauth.revoke, tokens.refresh_token or tokens.access_token)
             audit_owner("login", "deny", reason="wrong_account")
             return account_refused(request, email, verified)
+        changed = await account_changed(request, tokens, email, info.get("sub"))
+        if changed is not None:
+            return changed
         if flow == "connect":
             return await finish_connect(request, data, tokens, email)
         return await finish_sign_in(request, email)
@@ -246,6 +255,43 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
                 {"label": "Back to home", "href": "/"},
             ],
         )
+
+    async def account_changed(
+        request: Request, tokens: Any, email: str, sub: object
+    ) -> Response | None:
+        """An address belongs to the Google account that first signed in with it (its
+        `sub`, which never changes). None when this sign-in is that account, or the
+        first one; otherwise the refusal."""
+        if ctx.directory is None:
+            return None
+        outcome = await blocking(ctx.directory.bind_account_id, email, sub)
+        if outcome in (ACCOUNT_BOUND, ACCOUNT_SAME):
+            return None
+        # The token belongs to the account that was just refused, not to the one this
+        # address is bound to, so ending it touches nothing that is stored here.
+        revoked = await blocking(oauth.revoke, tokens.refresh_token or tokens.access_token)
+        if not revoked:
+            # Refused either way. Said here so whoever runs the site knows Google may
+            # still hold a grant for the account that was turned away.
+            kit.logger.warning(
+                "refused sign-in (account_%s): Google did not confirm the token was revoked",
+                outcome,
+            )
+        audit_owner("login", "deny", reason=f"account_{outcome}")
+        if outcome == ACCOUNT_NO_ID:
+            message = "Google did not say which account this is, so you were not signed in."
+        elif outcome == ACCOUNT_NO_SIGNING:
+            kit.logger.error("sign-in refused: the store cannot verify records (ENCRYPTION_KEY)")
+            message = (
+                "This site is not set up to check Google accounts, so you were not signed "
+                "in. Ask whoever runs this site."
+            )
+        else:
+            message = (
+                "This address is now a different Google account from the one that first "
+                "signed in here, so you were not signed in. Ask whoever runs this site."
+            )
+        return render(request, "error.html", 403, message=message)
 
     def oauth_cancelled(request: Request, params: Any) -> Response:
         """Google sent the person back without a code (they chose Cancel, or Google

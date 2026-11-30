@@ -73,6 +73,12 @@ from .records import (
     _audience,
 )
 from .tenancy import (
+    ACCOUNT_BOUND,
+    ACCOUNT_CHANGED,
+    ACCOUNT_NO_ID,
+    ACCOUNT_NO_SIGNING,
+    ACCOUNT_SAME,
+    ACCOUNT_UNREADABLE,
     TenantDirectory,
     _session_key,
 )
@@ -102,6 +108,12 @@ from .wrappers import (
 )
 
 __all__ = [
+    "ACCOUNT_BOUND",
+    "ACCOUNT_CHANGED",
+    "ACCOUNT_NO_ID",
+    "ACCOUNT_NO_SIGNING",
+    "ACCOUNT_SAME",
+    "ACCOUNT_UNREADABLE",
     "ACCESS_EDIT",
     "ACCESS_READ",
     "ACTIVITY_CHANGES_KEY",

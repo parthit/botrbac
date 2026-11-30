@@ -194,8 +194,9 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool upgrade scoped-drive-mcp` (or `pipx upgrade scoped-drive-mcp`; the
-   package is named `scoped-drive-mcp`, the command `botrbac`).
+1. Update it if they ask: `uv tool install --upgrade git+https://github.com/parthit/botrbac` (or `pipx install --force git+https://github.com/parthit/botrbac`).
+   This installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
+   pinned install (the package is named `scoped-drive-mcp`, the command `botrbac`).
 2. `botrbac status`: which account and site, the role, and how many rows are waiting to be sent.
 3. `botrbac doctor`: run each `fix:` command it prints (ask first only for `botrbac wrap`). After an
    update it usually asks to run `botrbac hooks install <agent> --user --allow-unguarded` and

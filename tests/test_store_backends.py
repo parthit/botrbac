@@ -222,6 +222,17 @@ def test_set_if_absent_claims_once(b: Backend) -> None:
     assert s.set_if_absent(b.k("forever"), "1", ex=10 * 365 * 24 * 3600) is True
 
 
+def test_a_claim_written_again_without_an_expiry_does_not_lapse(b: Backend) -> None:
+    """How a record that must never be replaced, and never lapse, is written
+    (TenantDirectory.bind_account_id): claimed with an expiry, then set without one."""
+    s, key = b.store, b.k("claim-kept")
+    assert s.set_if_absent(key, "v", ex=1) is True
+    s.set(key, "v")
+    b.wait(1)
+    assert s.get(key) == "v"
+    assert s.set_if_absent(key, "other", ex=60) is False
+
+
 def test_incr_counts(b: Backend) -> None:
     s, key = b.store, b.k("n")
     assert [s.incr(key, 60) for _ in range(3)] == [1, 2, 3]

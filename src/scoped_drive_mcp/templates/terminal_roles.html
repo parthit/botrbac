@@ -2,7 +2,7 @@
 {% from "_terminal_tabs.html" import terminal_tabs %}
 {% block title %}Terminal roles{% endblock %}
 {% block content %}
-<h1>Roles</h1>
+<h1>Terminal roles</h1>
 <p class="muted lead">A role is the list of tools an agent on your computer may use. Anything not on the list is blocked.</p>
 {{ terminal_tabs('roles') }}
 <section class="card term-how" id="roles-how" aria-labelledby="roles-how-title">
@@ -37,5 +37,5 @@
   {% endfor %}
   </tbody>
 </table>
-<p class="muted small">Patterns: <code>claude-code/Edit</code> is one of Claude Code's own tools, <code>github/*</code> is every tool on the github server, <code>github/get_*</code> its tools starting with <code>get_</code>, and <code>cmd/gh</code> the <code>gh</code> program in an agent's shell. <a href="https://github.com/parthit/botrbac/blob/main/docs/terminal.md#roles">More about roles</a></p>
+<p class="muted small">Patterns: <code>claude-code/Edit</code> is one of Claude Code's own tools, <code>github/*</code> is every tool on the github server, <code>github/get_*</code> its tools starting with <code>get_</code>, and <code>cmd/gh</code> the <code>gh</code> program in an agent's shell. <a href="{{ site.repo_url }}/blob/main/docs/terminal.md#roles">More about roles</a></p>
 {% endblock %}

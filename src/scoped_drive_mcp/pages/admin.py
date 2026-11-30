@@ -21,6 +21,7 @@ class AdminPages:
     admin_page: Handler
     admin_sign_records: FormHandler
     admin_revoke_legacy: FormHandler
+    admin_reset_account: FormHandler
 
 
 def admin_pages(kit: Kit) -> AdminPages:
@@ -153,6 +154,137 @@ def admin_pages(kit: Kit) -> AdminPages:
             )
         return RedirectResponse("/admin", status_code=303)
 
+    async def admin_reset_account(request: Request, form: dict[str, str]) -> Response:
+        """Forget which Google account one address is bound to, so the next sign-in with
+        that address binds again. For an address that really did move to a new Google
+        account; whoever signs in with it next gets everything stored for it."""
+        if await signed_in_user(request) != settings.owner_email or ctx.directory is None:
+            return render(request, "error.html", 404, message="Page not found.")
+        email = (form.get("email") or "").strip().lower()
+        if form.get("confirm") != "yes":
+            flash(request, "error", "Tick the box to confirm, then try again. Nothing changed.")
+            return RedirectResponse("/admin", status_code=303)
+
+        def step(name: str, done: dict[str, str], failed: list[str], work: Any) -> None:
+            """One part of the clean-up. A failure is noted and the rest still runs."""
+            try:
+                done[name] = str(work())
+            except Exception:
+                logger.exception("account reset: the %s step failed", name)
+                failed.append(name)
+
+        def end_apps() -> int:
+            if ctx.mcp_oauth is None:
+                return 0
+            ended, not_ended = ctx.mcp_oauth.revoke_all(email)
+            if not_ended:
+                raise RuntimeError("some connections were not ended")
+            return ended
+
+        def end_terminals() -> int:
+            if ctx.terminal is None:
+                return 0
+            terminals = ctx.terminal.terminals
+            return sum(1 for t in terminals.for_person(email) if terminals.revoke(email, t.id))
+
+        def end_drive() -> str:
+            # Removed here first, whatever Google then says: the next account to sign
+            # in with this address must not find the earlier account's Drive sign-in.
+            token = ctx.disconnect_drive()
+            ctx.forget_drive(email)
+            if not token:
+                return "none"
+            return "revoked" if oauth.revoke(token) else "unconfirmed"
+
+        def end_notion() -> str:
+            if ctx.notion is None:
+                return "off"
+            record = ctx.notion_record()
+            ctx.vault.clear_notion()
+            ctx.notion.clear()
+            if not record:
+                return "none"
+            confirmed = True
+            for key in ("t", "r"):
+                if record.get(key):
+                    confirmed = ctx.notion.oauth.revoke(record[key]) and confirmed
+            return "revoked" if confirmed else "unconfirmed"
+
+        def end_onedrive() -> str:
+            if ctx.onedrive is None:
+                return "off"
+            had = ctx.onedrive_record() is not None
+            ctx.vault.clear_onedrive()
+            ctx.onedrive.clear()
+            # Microsoft offers no revoke call; the tokens are deleted here.
+            return "cleared" if had else "none"
+
+        def run() -> tuple[bool, dict[str, str], list[str]] | None:
+            assert ctx.directory is not None
+            if email not in ctx.directory.known_users():
+                return None
+            done: dict[str, str] = {}
+            failed: list[str] = []
+            # As the person whose account it is: their vault, lists and Drive client.
+            as_them = current_actor.set(email)
+            try:
+                step("sessions", done, failed, lambda: ctx.directory.end_sessions(email))
+                step("apps", done, failed, end_apps)
+                step("terminals", done, failed, end_terminals)
+                step("drive", done, failed, end_drive)
+                step("notion", done, failed, end_notion)
+                step("onedrive", done, failed, end_onedrive)
+            finally:
+                current_actor.reset(as_them)
+            # Last, and whatever happened above: the address is free to be tied again.
+            had = ctx.directory.reset_account_id(email)
+            # Until that moment the earlier account could still sign in. A session it
+            # opened while the steps above ran is ended here.
+            try:
+                late = ctx.directory.end_sessions(email)
+                if "sessions" in done:
+                    done["sessions"] = str(int(done["sessions"]) + late)
+            except Exception:
+                logger.exception("account reset: the sessions step failed")
+                if "sessions" not in failed:
+                    failed.insert(0, "sessions")
+            return had, done, failed
+
+        outcome = await blocking(run)
+        if outcome is None:
+            flash(request, "error", "No one with that address has signed in here.")
+            return RedirectResponse("/admin", status_code=303)
+        had, done, failed = outcome
+        # The address is not written: the log carries no addresses.
+        audit_owner(
+            "reset_account_id",
+            changed="1" if had else "0",
+            failed=",".join(failed) or "-",
+            **done,
+        )
+        unconfirmed = [name for name in ("drive", "notion") if done.get(name) == "unconfirmed"]
+        summary = (
+            f"{email} is no longer tied to a Google account. Its signed-in sessions were "
+            "ended (one from before this update lasts until it expires, 8 hours at most) and "
+            "its assistants, terminals and connected services were disconnected. The next "
+            "Google account to sign in with that address starts with what is still stored "
+            "for it (allowed files, sharing, pairings)."
+        )
+        if failed or unconfirmed:
+            problems = []
+            if failed:
+                problems.append("these steps failed and need a look: " + ", ".join(failed))
+            if unconfirmed:
+                problems.append(
+                    ", ".join(unconfirmed)
+                    + (" were" if len(unconfirmed) > 1 else " was")
+                    + " removed here, but the service did not confirm it ended the permission"
+                )
+            flash(request, "error", summary + " But " + "; ".join(problems) + ".")
+        else:
+            flash(request, "ok", summary)
+        return RedirectResponse("/admin", status_code=303)
+
     def _directory_rows() -> list[dict[str, Any]]:
         if ctx.directory is None:
             return []
@@ -170,6 +302,7 @@ def admin_pages(kit: Kit) -> AdminPages:
                     "created_at": earliest[1] if earliest else None,
                     "grants": grants,
                     "legacy": ctx.directory.vault_for(person).legacy_owner() is not None,
+                    "bound": ctx.directory.account_id_bound(person),
                 }
             )
         return rows
@@ -178,4 +311,5 @@ def admin_pages(kit: Kit) -> AdminPages:
         admin_page=admin_page,
         admin_sign_records=admin_sign_records,
         admin_revoke_legacy=admin_revoke_legacy,
+        admin_reset_account=admin_reset_account,
     )

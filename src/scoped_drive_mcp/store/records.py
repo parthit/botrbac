@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from ..auth import current_actor
+from ..request_memo import DRIVE_SIGN_IN, forget
 from .backends import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
 from .keys import (
     ACCESS_EDIT,
@@ -231,6 +232,7 @@ class TokenVault:
 
     def set_owner(self, token: str, email: str, scopes: str | None = None) -> None:
         self._put(OWNER_TOKEN_KEY, token, email, scopes)
+        forget(DRIVE_SIGN_IN)  # this request reads the new sign-in from here on
 
     def owner(self) -> dict[str, str] | None:
         """The stored Drive sign-in, only if it is limited to drive.file.
@@ -239,21 +241,35 @@ class TokenVault:
         returned: the person counts as not connected until they reconnect. Use
         `legacy_owner()` to find such a record so it can be revoked.
         """
+        return self.usable(self.stored_owner())
+
+    def legacy_owner(self) -> dict[str, str] | None:
+        """A stored sign-in this server no longer uses (full Drive or unstamped), if any."""
+        return self.unused(self.stored_owner())
+
+    @staticmethod
+    def usable(record: dict[str, str] | None) -> dict[str, str] | None:
+        """`owner()` for a record `stored_owner()` returned."""
         from ..drive_client import scopes_acceptable
 
-        record = self._owner_any()
         if record and not scopes_acceptable(record.get("scopes")):
             return None
         return record
 
-    def legacy_owner(self) -> dict[str, str] | None:
-        """A stored sign-in this server no longer uses (full Drive or unstamped), if any."""
+    @staticmethod
+    def unused(record: dict[str, str] | None) -> dict[str, str] | None:
+        """`legacy_owner()` for a record `stored_owner()` returned."""
         from ..drive_client import scopes_acceptable
 
-        record = self._owner_any()
         if record and record.get("t") and not scopes_acceptable(record.get("scopes")):
             return record
         return None
+
+    def stored_owner(self) -> dict[str, str] | None:
+        """The stored Drive sign-in whatever its scopes, read from the store. `usable`
+        and `unused` say which of `owner()` and `legacy_owner()` it is, so a caller
+        that needs both answers reads once."""
+        return self._owner_any()
 
     def _owner_any(self) -> dict[str, str] | None:
         record = self._take(OWNER_TOKEN_KEY)
@@ -362,6 +378,7 @@ class TokenVault:
 
     def clear_owner(self) -> None:
         self.store.delete(OWNER_TOKEN_KEY)
+        forget(DRIVE_SIGN_IN)
 
 
 # ---- activity log -----------------------------------------------------------

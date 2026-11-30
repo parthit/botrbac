@@ -227,6 +227,33 @@ def test_picker_session_returns_access_token_not_refresh(owner_c, monkeypatch) -
     assert "rt-" not in body.text
 
 
+@with_picker
+@pytest.mark.parametrize("site", ["cross-site", "same-site", "Cross-Site"])
+def test_picker_session_refuses_a_request_another_site_made(owner_c, monkeypatch, site) -> None:
+    asked = []
+    monkeypatch.setattr(
+        "scoped_drive_mcp.dashboard.refresh_access_token",
+        lambda *_args, **_kwargs: asked.append(1) or "ya29-test-token",
+    )
+    denied = owner_c.get("/picker/session", headers={"sec-fetch-site": site})
+    assert denied.status_code == 403
+    assert "access_token" not in denied.text
+    # Refused before Google is asked for a token.
+    assert asked == []
+
+
+@with_picker
+@pytest.mark.parametrize("site", ["same-origin", "none"])
+def test_picker_session_serves_this_sites_own_requests(owner_c, monkeypatch, site) -> None:
+    monkeypatch.setattr(
+        "scoped_drive_mcp.dashboard.refresh_access_token",
+        lambda *_args, **_kwargs: "ya29-test-token",
+    )
+    body = owner_c.get("/picker/session", headers={"sec-fetch-site": site})
+    assert body.status_code == 200
+    assert body.json()["access_token"] == "ya29-test-token"
+
+
 @pytest.mark.parametrize(
     "p2_settings", [_settings(login_rate_limit=2, login_rate_window_seconds=600)]
 )

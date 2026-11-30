@@ -39,12 +39,12 @@ Rules:
 
 ## 1. Install botrbac
 
-Check what is available, then install with the first that works:
+Check what is available, then install with the first that works{{ pin_note }}:
 
 ```sh
-uv --version && uv tool install git+https://github.com/parthit/botrbac
+uv --version && uv tool install {{ source }}
 # or, without uv:
-pipx --version && pipx install git+https://github.com/parthit/botrbac
+pipx --version && pipx install {{ source }}
 ```
 
 If neither `uv` nor `pipx` is installed, ask the person whether to install uv with Astral's installer
@@ -194,8 +194,9 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool upgrade scoped-drive-mcp` (or `pipx upgrade scoped-drive-mcp`; the
-   package is named `scoped-drive-mcp`, the command `botrbac`).
+1. Update it if they ask: `uv tool install --upgrade {{ source }}` (or `pipx install --force {{ source }}`).
+   This installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
+   pinned install (the package is named `scoped-drive-mcp`, the command `botrbac`).
 2. `botrbac status`: which account and site, the role, and how many rows are waiting to be sent.
 3. `botrbac doctor`: run each `fix:` command it prints (ask first only for `botrbac wrap`). After an
    update it usually asks to run `botrbac hooks install <agent> --user --allow-unguarded` and
@@ -229,4 +230,4 @@ to {{ server }} instead.
 More problems and their fixes are under "When something isn't working" in the full documentation, and
 "Uninstall" there lists how to undo each step above (the person runs `botrbac hooks remove` themselves).
 
-Full documentation: https://github.com/parthit/botrbac/blob/main/docs/terminal.md
+Full documentation: {{ repo }}/blob/main/docs/terminal.md
