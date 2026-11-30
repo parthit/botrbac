@@ -237,7 +237,18 @@ def admin_pages(kit: Kit) -> AdminPages:
             finally:
                 current_actor.reset(as_them)
             # Last, and whatever happened above: the address is free to be tied again.
-            return ctx.directory.reset_account_id(email), done, failed
+            had = ctx.directory.reset_account_id(email)
+            # Until that moment the earlier account could still sign in. A session it
+            # opened while the steps above ran is ended here.
+            try:
+                late = ctx.directory.end_sessions(email)
+                if "sessions" in done:
+                    done["sessions"] = str(int(done["sessions"]) + late)
+            except Exception:
+                logger.exception("account reset: the sessions step failed")
+                if "sessions" not in failed:
+                    failed.insert(0, "sessions")
+            return had, done, failed
 
         outcome = await blocking(run)
         if outcome is None:
@@ -253,7 +264,8 @@ def admin_pages(kit: Kit) -> AdminPages:
         )
         unconfirmed = [name for name in ("drive", "notion") if done.get(name) == "unconfirmed"]
         summary = (
-            f"{email} is no longer tied to a Google account. Its open sessions were ended and "
+            f"{email} is no longer tied to a Google account. Its signed-in sessions were "
+            "ended (one from before this update lasts until it expires, 8 hours at most) and "
             "its assistants, terminals and connected services were disconnected. The next "
             "Google account to sign in with that address starts with what is still stored "
             "for it (allowed files, sharing, pairings)."
@@ -265,7 +277,8 @@ def admin_pages(kit: Kit) -> AdminPages:
             if unconfirmed:
                 problems.append(
                     ", ".join(unconfirmed)
-                    + " was removed here, but the service did not confirm it ended the permission"
+                    + (" were" if len(unconfirmed) > 1 else " was")
+                    + " removed here, but the service did not confirm it ended the permission"
                 )
             flash(request, "error", summary + " But " + "; ".join(problems) + ".")
         else:

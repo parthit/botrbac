@@ -652,3 +652,40 @@ def test_the_session_list_is_bounded_and_drops_expired_entries(monkeypatch) -> N
     now[0] += 4000
     directory.open_session(EVE, 3600)
     assert len(raw.hgetall(index)) == 1
+
+
+def test_a_session_opened_while_a_reset_runs_is_ended_too(
+    world, memstore, oauth, monkeypatch
+) -> None:
+    """Until the address is untied, the earlier account can still sign in."""
+    app, _notion_oauth = _full_app(world, memstore, oauth)
+    ctx = app.state.dashboard
+    admin, eve, late = client(app), client(app), client(app)
+    login(admin)
+    login(eve, "eve-code")
+    real = ctx.directory.reset_account_id
+
+    def sign_in_just_before(email):
+        assert sign_in(late, "eve-code").status_code == 303
+        return real(email)
+
+    monkeypatch.setattr(ctx.directory, "reset_account_id", sign_in_just_before)
+    page = _reset(admin, EVE)
+    assert "Its signed-in sessions were ended" in page and "8 hours at most" in page
+    for browser in (eve, late):
+        assert browser.get("/settings").headers["location"].startswith("/login")
+    with as_actor(OWNER_EMAIL):
+        (row,) = [r for r in ctx.activity.recent() if r.get("action") == "reset_account_id"]
+    assert row["sessions"] == "2"
+
+
+def test_several_unconfirmed_services_read_as_a_plural(world, memstore, oauth, monkeypatch) -> None:
+    app, notion_oauth = _full_app(world, memstore, oauth)
+    admin = client(app)
+    login(admin)
+    login(client(app), "eve-code")
+    app.state.dashboard.directory.vault_for(EVE).set_notion("na", "nr", EVE, "ws-1", "Acme HQ")
+    oauth.revoke_fails = True
+    monkeypatch.setattr(notion_oauth, "revoke", lambda _token: False)
+    page = _reset(admin, EVE)
+    assert "drive, notion were removed here" in page
