@@ -50,7 +50,7 @@
       </details>
     </nav>
     {% else %}
-    <a class="nav-github" href="https://github.com/parthit/botrbac" rel="noopener" aria-label="Bot RBAC on GitHub" title="Bot RBAC on GitHub">{% include "_github_icon.html" %}</a>
+    <a class="nav-github" href="{{ site.repo_url }}" rel="noopener" aria-label="Bot RBAC on {{ site.repo_host }}" title="Bot RBAC on {{ site.repo_host }}">{% include "_github_icon.html" %}</a>
     {% if nav != '/login' %}<a class="btn ghost nav-signin" href="/login">Sign in</a>{% endif %}
     {% endif %}
   </div>
@@ -73,7 +73,7 @@
     <nav aria-label="Legal">
       <a href="/privacy">Privacy policy</a>
       <a href="/terms">Terms of service</a>
-      <a href="https://github.com/parthit/botrbac" rel="noopener">GitHub</a>
+      <a href="{{ site.repo_url }}" rel="noopener">{{ "GitHub" if site.repo_host == "GitHub" else "Source code" }}</a>
       {% if site.contact %}<a href="mailto:{{ site.contact }}">Contact</a>{% endif %}
       {% if not owner %}<a href="/login">Sign in</a>{% endif %}
     </nav>

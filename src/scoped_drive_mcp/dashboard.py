@@ -45,7 +45,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .access import AccessRequests
 from .audit import audit_owner
 from .auth import current_actor
-from .config import Settings
+from .config import DEFAULT_SOURCE_REPO, Settings, clean_source_repo
 from .connections import CONNECTIONS, NOTION_WITH_CREATE
 from .drive_client import (
     BotNotConnectedError,
@@ -105,6 +105,15 @@ STATE_SALT = "sdm-oauth-state"
 BROWSE_PAGE_SIZE = 200
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+
+
+def source_link(repo: str) -> dict[str, str]:
+    """The link to this deployment's code (SOURCE_REPO_URL) and what to call it."""
+    repo = clean_source_repo(repo) or DEFAULT_SOURCE_REPO
+    on_github = repo.lower().startswith("https://github.com/")
+    return {"repo_url": repo, "repo_host": "GitHub" if on_github else "the source code"}
+
+
 _env = Environment(
     loader=FileSystemLoader(str(TEMPLATES_DIR)),
     autoescape=select_autoescape(["html"]),
@@ -125,7 +134,7 @@ def observability_on() -> bool:
 
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
-_env.globals["site"] = {"base_url": "", "contact": None}
+_env.globals["site"] = {"base_url": "", "contact": None, **source_link(DEFAULT_SOURCE_REPO)}
 
 # Connect Notion posts a form that redirects to Notion's consent screen, which may pass
 # through Notion's sign-in. form-action is checked along that redirect chain.
@@ -823,6 +832,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     _env.globals["site"] = {
         "base_url": (settings.app_base_url or "").rstrip("/"),
         "contact": settings.contact_email,
+        **source_link(settings.source_repo_url),
     }
     missing = settings.dashboard_missing()
     if missing or ctx.oauth is None:

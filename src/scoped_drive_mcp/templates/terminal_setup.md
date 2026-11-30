@@ -39,12 +39,12 @@ Rules:
 
 ## 1. Install botrbac
 
-Check what is available, then install with the first that works:
+Check what is available, then install with the first that works{{ pin_note }}:
 
 ```sh
-uv --version && uv tool install git+https://github.com/parthit/botrbac
+uv --version && uv tool install {{ source }}
 # or, without uv:
-pipx --version && pipx install git+https://github.com/parthit/botrbac
+pipx --version && pipx install {{ source }}
 ```
 
 If neither `uv` nor `pipx` is installed, ask the person whether to install uv with Astral's installer
@@ -208,4 +208,4 @@ to {{ server }} instead.
 | A command `botrbac` printed refers to `--home` | That is botrbac's folder, normally `~/.config/botrbac`. Keep it in commands as printed. |
 | The website shows "unguarded servers" | Run `botrbac doctor`; it names each one and the `fix:` command. Ask before running it. |
 
-Full documentation: https://github.com/parthit/botrbac/blob/main/docs/terminal.md
+Full documentation: {{ repo }}/blob/main/docs/terminal.md
