@@ -574,6 +574,26 @@ class GoogleOwnerDriveClient(GoogleDriveClient):
         )
 
 
+def get_files_from(
+    client: Any, file_ids: list[str], fields: str
+) -> dict[str, dict[str, Any] | None | Exception]:
+    """`client.get_files`, or one `get_file` at a time on a client that has no batch
+    (a test double). Answers as `GoogleDriveClient.get_files` does: the metadata, None
+    when this sign-in cannot see the file, or the error that one lookup got."""
+    many = getattr(client, "get_files", None)
+    if many is not None:
+        return dict(many(file_ids, fields))
+    out: dict[str, dict[str, Any] | None | Exception] = {}
+    for file_id in dict.fromkeys(file_ids):
+        try:
+            out[file_id] = client.get_file(file_id, fields)
+        except DriveNotFoundError:
+            out[file_id] = None
+        except Exception as exc:  # noqa: BLE001 - reported per id, as the batch does
+            out[file_id] = exc
+    return out
+
+
 class LazyBotDriveClient:
     """DriveClient for the signed-in user, whose refresh token is looked up on use.
 
@@ -632,6 +652,11 @@ class LazyBotDriveClient:
 
     def get_file(self, file_id: str, fields: str) -> dict[str, Any]:
         return self._inner().get_file(file_id, fields)
+
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        return get_files_from(self._inner(), file_ids, fields)
 
     def list_files(
         self,
@@ -725,6 +750,12 @@ class RoutingDriveClient:
 
     def get_file(self, file_id: str, fields: str) -> dict[str, Any]:
         return self._client().get_file(file_id, fields)
+
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        """Many lookups on one resolved client: one sign-in read and one Drive request."""
+        return get_files_from(self._client(), file_ids, fields)
 
     def list_files(
         self,

@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import anyio.to_thread
@@ -511,6 +511,39 @@ def _label_key(grant_id: str) -> str:
 
 def _seen_key(grant_id: str) -> str:
     return f"oauth:seen:{grant_id}"
+
+
+class _SideValues(NamedTuple):
+    """What `McpOAuth.list_grants` reads beside each grant. The fields are read by name,
+    and `_side_reads` builds its keys from the same names, so the two cannot drift."""
+
+    label: str | None
+    seen: str | None
+    role: str | None
+    chosen: str | None
+    pinned: str | None
+    features: str | None
+
+
+_SIDE_KEYS: dict[str, Callable[[str], str]] = {
+    "label": _label_key,
+    "seen": _seen_key,
+    "role": _role_key,
+    "chosen": _chosen_key,
+    "pinned": _pinned_key,
+    "features": _features_key,
+}
+if tuple(_SIDE_KEYS) != _SideValues._fields:  # checked once, at import
+    raise RuntimeError("_SIDE_KEYS must name exactly the fields of _SideValues")
+
+
+def _side_reads(grant_id: str) -> list[tuple[str, str | None]]:
+    """The store reads for one grant's side keys, in `_SideValues` field order."""
+    return [(_SIDE_KEYS[name](grant_id), None) for name in _SideValues._fields]
+
+
+# How many grants `list_grants` reads per round trip.
+_LIST_BATCH = 25
 
 
 def _bounce_key(digest: str) -> str:
@@ -1320,7 +1353,7 @@ class McpOAuth:
     def list_grants(self, email: str | None) -> list[GrantView]:
         if not email:
             return []
-        views: list[GrantView] = []
+        grants: list[OAuthGrant] = []
         for raw in self.store.hgetall(GRANTS_KEY).values():
             try:
                 grant = OAuthGrant.from_json(raw)
@@ -1328,19 +1361,38 @@ class McpOAuth:
                 continue
             # A grant with no tokens is an approval whose code was never redeemed.
             if grant.email == email and (grant.refresh_hash or grant.access_hashes):
-                label = self._label(grant.id)
+                grants.append(grant)
+        views: list[GrantView] = []
+        # Each grant's side keys, a batch of grants per round trip. Several dashboard
+        # pages list the connections, and one read per key was six round trips per app.
+        for start in range(0, len(grants), _LIST_BATCH):
+            chunk = grants[start : start + _LIST_BATCH]
+            values = read_many(self.store, [r for grant in chunk for r in _side_reads(grant.id)])
+            width = len(_SideValues._fields)
+            for index, grant in enumerate(chunk):
+                side = _SideValues(*values[index * width : (index + 1) * width])
+                label = clean_label(side.label)
+                seen, role, chosen = side.seen, side.role, side.chosen
+                if chosen is not None:
+                    legacy_full = False
+                elif side.pinned is not None:
+                    legacy_full = role == Role.ADMIN.value
+                else:
+                    legacy_full = not grant.roles and role is None
                 views.append(
                     GrantView(
                         id=grant.id,
                         client_name=label or grant.client_name,
                         created_at=grant.created_at,
-                        last_used=self._displayed_last_used(grant),
-                        role=self.role_of(grant),
-                        legacy_full=self._legacy_full(grant),
+                        last_used=seen
+                        if seen and (grant.last_used or "") < seen
+                        else grant.last_used,
+                        role=self._role_from(grant, role, chosen is not None),
+                        legacy_full=legacy_full,
                         app_name=grant.client_name,
                         renamed=label is not None,
                         agent_role=grant.agent_role,
-                        features=self.features_of(grant.id),
+                        features=_features_from(side.features),
                     )
                 )
         views.sort(key=lambda item: item.created_at, reverse=True)
