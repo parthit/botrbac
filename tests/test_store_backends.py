@@ -255,6 +255,122 @@ def test_expiry(b: Backend) -> None:
     assert s.get(b.k("forever")) == "v"
 
 
+# ---- several reads, and a checked list write, in one round trip ----
+
+
+def test_read_many_matches_single_reads(b: Backend) -> None:
+    s = b.store
+    s.set(b.k("a"), "one")
+    s.set(b.k("empty"), "")
+    s.hset(b.k("h"), "f", "in hash")
+    s.hset(b.k("h"), "", "empty field")
+    reads = [
+        (b.k("a"), None),
+        (b.k("missing"), None),
+        (b.k("h"), "f"),
+        (b.k("h"), "no-such-field"),
+        (b.k("missing"), "f"),
+        (b.k("a"), None),  # the same key twice
+        (b.k("empty"), None),
+        (b.k("h"), ""),
+    ]
+    assert s.read_many(reads) == ["one", None, "in hash", None, None, "one", "", "empty field"]
+    assert s.read_many(reads) == [
+        s.get(key) if field is None else s.hget(key, field) for key, field in reads
+    ]
+    assert s.read_many([]) == []
+
+
+def test_log_row_keeps_the_newest(b: Backend) -> None:
+    s, key = b.store, b.k("log")
+    assert [s.log_row(key, row, 3) for row in "abcde"] == ["kept"] * 5
+    assert s.lrange(key, 0, -1) == ["e", "d", "c"]
+    # A list that was already too long is cut down by the next row.
+    for row in "fghi":
+        s.lpush(key, row)
+    assert s.log_row(key, "j", 3) == "kept"
+    assert s.lrange(key, 0, -1) == ["j", "i", "h"]
+    assert s.log_row(b.k("one"), "x", 1) == "kept" and s.log_row(b.k("one"), "y", 1) == "kept"
+    assert s.lrange(b.k("one"), 0, -1) == ["y"]
+
+
+def test_log_row_once(b: Backend) -> None:
+    s, key, hour = b.store, b.k("log"), b.k("hour")
+    once = (b.k("seen"), 60)
+    assert s.log_row(key, "a", 10, once=once, budgets=((hour, 60, 5),)) == "kept"
+    assert s.log_row(key, "b", 10, once=once, budgets=((hour, 60, 5),)) == "repeat"
+    assert s.lrange(key, 0, -1) == ["a"]
+    # A repeat costs nothing from the budget, and the once key is an ordinary claim.
+    assert s.get(hour) == "1"
+    assert s.set_if_absent(once[0], "1", ex=60) is False
+    assert s.log_row(key, "c", 10, once=(b.k("other"), 60)) == "kept"
+    assert s.lrange(key, 0, -1) == ["c", "a"]
+
+
+def test_log_row_budgets(b: Backend) -> None:
+    s, key, notes = b.store, b.k("log"), b.k("notes")
+    hour, day = b.k("hour"), b.k("day")
+    budgets = ((hour, 60, 2), (day, 60, 4))
+    over = (notes, "ran out")
+
+    def row(name: str, **extra) -> str:
+        return s.log_row(key, name, 10, budgets=budgets, over=over, **extra)
+
+    assert [row("a"), row("b")] == ["kept", "kept"]
+    assert row("c") == "noted"  # the hour's budget has just run out: said once
+    assert row("d") == "over"
+    assert s.lrange(key, 0, -1) == ["b", "a"] and s.lrange(notes, 0, -1) == ["ran out"]
+    assert (s.get(hour), s.get(day)) == ("4", "4")
+    # The hour starts again, and the day's budget runs out in turn.
+    s.delete(hour)
+    assert row("e") == "noted"
+    assert row("f") == "over"
+    assert s.lrange(key, 0, -1) == ["b", "a"]
+    assert s.lrange(notes, 0, -1) == ["ran out", "ran out"]
+
+    # Two budgets that run out on the same row: both are past, so no note.
+    both = ((b.k("x"), 60, 1), (b.k("y"), 60, 1))
+    assert s.log_row(key, "g", 10, budgets=both, over=over) == "kept"
+    assert s.log_row(key, "h", 10, budgets=both, over=over) == "over"
+    assert len(s.lrange(notes, 0, -1)) == 2
+    # No note asked for: the row is just dropped.
+    alone = ((b.k("z"), 60, 1),)
+    assert [s.log_row(key, r, 10, budgets=alone) for r in "ij"] == ["kept", "over"]
+    assert s.lrange(key, 0, -1) == ["i", "g", "b", "a"]
+    # The note's list is capped like any other.
+    assert s.log_row(key, "k", 1, budgets=((b.k("w"), 60, 0),), over=over) == "noted"
+    assert s.lrange(notes, 0, -1) == ["ran out"]
+
+
+def test_log_row_expiry(b: Backend) -> None:
+    s, key, hour = b.store, b.k("log"), b.k("hour")
+    once, budgets = (b.k("seen"), 1), ((hour, 1, 1),)
+    assert s.log_row(key, "a", 10, once=once, budgets=budgets) == "kept"
+    assert s.log_row(key, "b", 10, once=once, budgets=budgets) == "repeat"
+    assert s.log_row(key, "c", 10, budgets=budgets) == "over"
+
+    b.wait(1)
+
+    # The once key is free again and the counter starts a new window.
+    assert s.log_row(key, "d", 10, once=once, budgets=budgets) == "kept"
+    assert s.get(hour) == "1"
+    assert s.lrange(key, 0, -1) == ["d", "a"]
+
+
+def test_log_row_under_concurrency(b: Backend) -> None:
+    """The once key is claimed by exactly one of several callers at the same moment."""
+    if isinstance(b.store, RedisStore):
+        pytest.skip("the test's RESP stand-in is one socket; Redis runs a script alone anyway")
+    from concurrent.futures import ThreadPoolExecutor
+
+    s, key = b.store, b.k("log")
+    once = (b.k("seen"), 60)
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(lambda n: s.log_row(key, f"r{n}", 50, once=once), range(8)))
+    assert sorted(results) == ["kept"] + ["repeat"] * 7
+    assert len(s.lrange(key, 0, -1)) == 1
+
+
 # ---- Postgres only: connections are reused, and expired rows are swept ----
 
 

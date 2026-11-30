@@ -1,0 +1,245 @@
+"""How many store round trips one `/mcp` request costs.
+
+Each store call is a network round trip in production (an HTTPS request to Upstash, a
+statement to Postgres), and an assistant makes many tool calls in a row. These pin the
+count per request, not timings. `read_many` and `log_row` are one round trip each on
+the real stores, so they count as one here.
+"""
+
+import json
+import logging
+import threading
+
+import pytest
+
+from scoped_drive_mcp.auth import current_actor
+from scoped_drive_mcp.store import (
+    ACTIVITY_CHANGES_KEY,
+    ACTIVITY_KEY,
+    ActivityLog,
+    MemoryStore,
+    PrefixedStore,
+    SignedStore,
+)
+from scoped_drive_mcp.store.records import APP_ROWS_PER_HOUR
+from tests.conftest import OWNER_EMAIL, make_settings
+from tests.dash import client, login, post
+from tests.test_mcp_oauth import INIT, LIST, bearer, call_tool, connect
+
+_SINGLE = (
+    "get",
+    "getdel",
+    "set",
+    "delete",
+    "hset",
+    "hget",
+    "hgetall",
+    "hdel",
+    "lpush",
+    "ltrim",
+    "lrange",
+    "lrem",
+    "lreplace",
+    "ldrop_expired",
+    "incr",
+    "set_if_absent",
+    "swap",
+    "hswap",
+    "replace_list",
+)
+_BATCHED = ("read_many", "log_row")
+
+
+class TripCounter(MemoryStore):
+    """A MemoryStore that writes down each round trip a real store would make."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.trips: list[str] = []
+        self._local = threading.local()
+
+    def _counted(self, name: str, batched: bool, *args, **kwargs):
+        inside = getattr(self._local, "inside", False)
+        if not inside:
+            self.trips.append(f"{name} {args[0] if not batched else ''}".strip())
+        if not batched:
+            return getattr(MemoryStore, name)(self, *args, **kwargs)
+        # MemoryStore builds the batched calls out of its single ones.
+        self._local.inside = True
+        try:
+            return getattr(MemoryStore, name)(self, *args, **kwargs)
+        finally:
+            self._local.inside = inside
+
+
+def _wrap(name: str, batched: bool):
+    def method(self, *args, **kwargs):
+        return self._counted(name, batched, *args, **kwargs)
+
+    method.__name__ = name
+    return method
+
+
+for _name in _SINGLE:
+    setattr(TripCounter, _name, _wrap(_name, False))
+for _name in _BATCHED:
+    setattr(TripCounter, _name, _wrap(_name, True))
+
+
+@pytest.fixture
+def memstore() -> TripCounter:
+    return TripCounter()
+
+
+@pytest.fixture
+def p2_settings():
+    # The allowlist cache as deployed (a few seconds), not switched off as elsewhere.
+    return make_settings(root_folder_id=None)
+
+
+@pytest.fixture
+def connected(p2_app, memstore):
+    """A signed-in owner with one folder allowed and one app connected: (client, token)."""
+    c = client(p2_app)
+    assert login(c).status_code == 303
+    post(c, "/grant", file_id="proj")
+    _, tokens = connect(c)
+    return c, tokens["access_token"]
+
+
+def _trips(memstore: TripCounter, run) -> list[str]:
+    memstore.trips.clear()
+    run()
+    return list(memstore.trips)
+
+
+def test_checking_a_bearer_is_three_round_trips(connected, memstore) -> None:
+    c, token = connected
+    assert c.post("/mcp", json=INIT, headers=bearer(token)).status_code == 200  # notes the use
+    trips = _trips(memstore, lambda: c.post("/mcp", json=LIST, headers=bearer(token)))
+    # The token, then the grant with its role, name and switches, then the Drive sign-in;
+    # and one more for the rate limit.
+    assert [t.split()[0] for t in trips] == ["get", "read_many", "get", "incr"], trips
+
+
+def test_a_tool_call_is_a_handful_of_round_trips(connected, memstore) -> None:
+    c, token = connected
+    assert c.post("/mcp", json=INIT, headers=bearer(token)).status_code == 200
+    first = _trips(memstore, lambda: call_tool(c, token, "read_file", file_id="proj-notes"))
+    # Four as for any request, the allowlist, and one for the Activity row.
+    assert len(first) <= 6, first
+    assert first[-1] == "log_row"
+    # A repeat within the hour is folded into the row above: still one round trip.
+    again = _trips(memstore, lambda: call_tool(c, token, "read_file", file_id="proj-notes"))
+    assert len(again) <= 6, again
+    assert again.count("log_row") == 1
+
+
+def test_a_refused_bearer_is_one_read(connected, memstore) -> None:
+    c, _ = connected
+    trips = _trips(memstore, lambda: c.post("/mcp", json=LIST, headers=bearer("x" * 43)))
+    assert [t.split()[0] for t in trips if not t.startswith("incr")] == ["get", "log_row"], trips
+
+
+# ---- the two batched calls keep what the single ones guaranteed ---------------
+
+
+def _signed(require: bool = True) -> tuple[MemoryStore, SignedStore]:
+    raw = MemoryStore()
+    return raw, SignedStore(PrefixedStore(raw), b"k" * 32, require=require)
+
+
+def test_read_many_checks_signatures_like_single_reads() -> None:
+    raw, store = _signed()
+    store.set("oauth:role:g1", "editor")
+    store.hset("oauth:grants", "g1", '{"id":"g1"}')
+    store.set("plain", "value")
+    reads = [("oauth:role:g1", None), ("oauth:grants", "g1"), ("plain", None), ("gone", None)]
+    assert store.read_many(reads) == ["editor", '{"id":"g1"}', "value", None]
+
+    # Written by someone who can reach the store but has no signing key: refused.
+    raw.set("sdm:oauth:role:g1", "admin")
+    raw.hset("sdm:oauth:grants", "g1", '{"id":"g1","email":"eve@example.com"}')
+    assert store.read_many(reads) == [None, None, "value", None]
+    assert store.read_many(reads) == [
+        store.get("oauth:role:g1"),
+        store.hget("oauth:grants", "g1"),
+        store.get("plain"),
+        store.get("gone"),
+    ]
+
+    # A signed record copied to another key or field is refused too.
+    _, other = _signed()
+    other.set("oauth:role:g2", "admin")
+    other.set("oauth:role:g1", "viewer")
+    other.inner.inner.set("sdm:oauth:role:g1", other.inner.inner.get("sdm:oauth:role:g2"))
+    assert other.read_many([("oauth:role:g1", None)]) == [None]
+
+
+def test_log_row_never_writes_a_signed_record() -> None:
+    _, store = _signed()
+    for bad in (
+        {"key": "oauth:grants"},
+        {"key": "activity", "once": ("oauth:seen:g1", 60)},
+        {"key": "activity", "budgets": (("oauth:role:g1", 60, 5),)},
+        {"key": "activity", "over": ("u:eve@example.com:allowlist", "row")},
+    ):
+        key = bad.pop("key")
+        with pytest.raises(ValueError, match="signed"):
+            store.log_row(key, "row", 10, **bad)
+    assert store.log_row("activity", "row", 10) == "kept"
+
+
+def _call(n: int, **extra) -> dict:
+    return {
+        "ts": f"2026-01-01T00:00:{n % 60:02d}",
+        "event": "tool_call",
+        "token_name": "oauth:Grok",
+        "app": "app-1",
+        "tool": "read_file",
+        "file_id": f"file-{n}",
+        "decision": "allow",
+        "reason": "ok",
+        **extra,
+    }
+
+
+def test_activity_rows_fold_and_run_out_as_before() -> None:
+    store = TripCounter()
+    log = ActivityLog(store)
+    log(_call(1))
+    log(_call(1))  # the same call again within the hour
+    assert len(store.lrange(ACTIVITY_KEY, 0, -1)) == 1
+    for n in range(2, APP_ROWS_PER_HOUR + 5):
+        log(_call(n))
+    assert len(store.lrange(ACTIVITY_KEY, 0, -1)) == APP_ROWS_PER_HOUR
+    # Said once, on the list reads cannot push anything out of.
+    notes = [json.loads(row) for row in store.lrange(ACTIVITY_CHANGES_KEY, 0, -1)]
+    assert [note["action"] for note in notes] == ["activity_limited"]
+    assert notes[0]["app"] == "app-1" and notes[0]["reason"] == "too_many_calls"
+    # A change is kept whatever the budget says.
+    log(_call(999, tool="update_file_content", kind="change"))
+    assert len(store.lrange(ACTIVITY_CHANGES_KEY, 0, -1)) == 2
+
+    store.trips.clear()
+    log(_call(1000))
+    log(_call(1001, tool="rename_file", kind="change"))
+    log({"ts": "t", "event": "auth", "decision": "deny", "reason": "invalid_token"})
+    assert store.trips == ["log_row"] * 3
+
+
+def test_activity_row_survives_a_failed_check(caplog) -> None:
+    class ChecksDown(MemoryStore):
+        def set_if_absent(self, key: str, value: str, ex: int) -> bool:
+            raise RuntimeError("store is down for this call")
+
+    store = ChecksDown()
+    log = ActivityLog(store)
+    token = current_actor.set(OWNER_EMAIL)
+    try:
+        with caplog.at_level(logging.WARNING, logger="scoped_drive_mcp.store"):
+            log(_call(1))
+    finally:
+        current_actor.reset(token)
+    assert len(store.lrange(ACTIVITY_KEY, 0, -1)) == 1
+    assert "keeping the row" in caplog.text

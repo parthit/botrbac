@@ -142,6 +142,13 @@ both happen, the code orders them so that a crash in between leaves less access,
 removes the allowlist entry before it touches Drive, and a marker closes the race between a revoke
 and a token being issued.
 
+Every store call is a network round trip, and every `/mcp` request makes several before the tool
+runs, so the two busiest paths are batched. `read_many` returns several strings and hash fields in
+one round trip (signatures are checked exactly as for single reads): checking a bearer token reads
+the grant and its role, name and switches that way. `log_row` writes an Activity row together with
+its once-an-hour check and its row budgets in one step. Both are one Lua script on Redis and one
+statement on Postgres. `tests/test_round_trips.py` pins how many round trips a request makes.
+
 ## When something fails
 
 | Failure | Result |
