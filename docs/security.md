@@ -39,6 +39,15 @@
   the Picker is configured, get the looser policy the Picker needs (Google's script hosts with
   `unsafe-eval`, Google frames and `googleapis.com` connections). The MCP bearer
   tokens don't work on the dashboard, and the dashboard cookie doesn't work on `/mcp`.
+- **Request bodies are capped.** Every path has a limit on the request body it reads (1 MB for
+  dashboard forms, 64 KB for the terminal sign-in endpoints, room for one `MAX_BYTES` file on `/mcp`,
+  and each upload route's own size). More than that is answered `413`, by its `Content-Length` before
+  anything is read, or as soon as a body without one passes the limit. This holds under plain uvicorn
+  too, where no platform caps bodies.
+- **The Picker token is not handed to other sites' requests.** `/picker/session` answers only this
+  site's own page: a request a browser marks as coming from another site is refused before Google is
+  asked for a token. Every answer also sends a `Permissions-Policy` that switches off camera,
+  microphone, location and similar device features.
 - **Stored secrets:** the Drive refresh token is encrypted with `ENCRYPTION_KEY` (Fernet) before it goes into
   the store. Anyone with `ENCRYPTION_KEY` *and* store access could use it, so keep both private. Because the
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
@@ -526,7 +535,7 @@ agent there did not write the rows, any more than before.
 
 **Audit webhook** (off until the owner sets a URL). The URL must be https on port 443 with no user, query
 or fragment, and not an IP address; every address the name resolves to must be public (no private,
-loopback, link-local, multicast, reserved or carrier-grade NAT ranges), checked at save and again at each
+loopback, link-local, site-local, multicast, reserved, documentation or carrier-grade NAT ranges), checked at save and again at each
 delivery, and the connection goes to the address that was checked, with the certificate checked against
 the name (`src/scoped_drive_mcp/wake.py`). The form is CSRF-checked and the setting is signed in the store.
 The secret is random, shown once (on a `no-store` page), and stored encrypted with a key derived from
