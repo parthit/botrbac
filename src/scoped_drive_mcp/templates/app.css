@@ -1033,7 +1033,10 @@ section > h2:first-child { margin-top: 40px; }
 /* A card already has its own padding; the section rule above would double the gap. */
 section.card > h2:first-child { margin-top: 0; }
 /* The reason an assistant gave, under the item it asked for on Requests. */
-.req-why { display: block; flex: 1 0 100%; font-size: 14px; line-height: 1.4; margin-top: 2px; max-width: 34em; }
+.req-why { display: block; font-size: 14px; line-height: 1.4; margin-top: 2px; max-width: 34em; }
+/* On phone and tablet cards the cell is a flex row (label left, value right). The reason
+   takes a line of its own there too, instead of sitting beside a short file name. */
+@media (max-width: 900px) { table.cards td > .req-why { flex: 1 0 100%; } }
 table.cards td.when { white-space: nowrap; }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 8px; }
 .card-head h2, .card-head h3 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 500; }
