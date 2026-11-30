@@ -151,8 +151,8 @@ def drive_not_connected_message(base_url: str | None = None) -> str:
     where = f" ({base_url.rstrip('/')}/connect)" if base_url else ""
     return (
         "Google Drive is not connected for this account, so there is nothing to read yet. "
-        f"Ask the user to open Connections on the Bot RBAC dashboard{where}, choose "
-        "Connect Google Drive, then try again."
+        f"Ask the user to open Settings on the Bot RBAC dashboard{where}, connect Google "
+        "Drive under Services, then try again."
     )
 
 

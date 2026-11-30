@@ -78,6 +78,7 @@ from .pages.common import (  # noqa: F401
     describe_mime,
     fetch_parents,
     icon_kind,
+    is_connection_ended,
     normalize_page_token,
     shared_href,
 )
@@ -964,13 +965,24 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             except OwnerNotConnectedError:
                 if wants_json(request):
                     return refused(
-                        request, 409, "Google Drive is not connected. Open Connections first."
+                        request,
+                        409,
+                        "Google Drive is not connected. Connect it in Settings, under "
+                        "Services, then try again.",
                     )
                 return connect_redirect(request)
             except InvalidInputError as exc:
                 return refused(request, 400, str(exc))
             except Exception as exc:
                 report_exception(exc, where="dashboard")
+                if is_connection_ended(exc):
+                    return refused(
+                        request,
+                        502,
+                        "Google ended your Google Drive connection, so nothing changed. "
+                        "Reconnect Google Drive in Settings, under Services, then try again.",
+                        title="Reconnect Google Drive",
+                    )
                 if is_drive_failure(exc):
                     return refused(request, 502, "A Google Drive request failed. Try again.")
                 # Not Google: the store, or a bug here. Saying "Drive" would send the

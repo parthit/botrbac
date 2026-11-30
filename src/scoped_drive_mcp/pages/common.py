@@ -49,6 +49,14 @@ SEARCH_PAGE = 100
 _SHARED_ID = re.compile(r"[A-Za-z0-9_.:\-]{1,200}")
 
 
+def is_connection_ended(exc: BaseException) -> bool:
+    """Whether Google refused to renew this person's Drive connection, so only connecting
+    again fixes it. Google ends a connection after 7 days while the Google Cloud app is in
+    Testing, and whenever the person removes the app from their Google Account."""
+    module = type(exc).__module__ or ""
+    return type(exc).__name__ == "RefreshError" and module.startswith("google.auth")
+
+
 class OwnerNotConnectedError(Exception):
     """Signed in, but Google Drive is not connected yet (send them to /connect)."""
 

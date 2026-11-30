@@ -69,7 +69,14 @@
 <p class="muted">Search results for “{{ q }}”.</p>
 {% endif %}
 
-{% if drive_error %}
+{% if drive_error and drive_ended %}
+<div class="card empty" role="alert" id="drive-ended">
+  <h2>Reconnect Google Drive</h2>
+  <p>Google ended this connection, so your assistants can’t open your files until you connect again. That happens when Bot RBAC is removed from your Google Account, and every 7 days on a self-hosted copy whose Google app is still in Testing.</p>
+  <p><a class="btn primary" href="/settings#services">Reconnect in Settings</a></p>
+  <p class="muted">Your allowed list is kept.</p>
+</div>
+{% elif drive_error %}
 <div class="card empty" role="alert">
   <h2>Google Drive did not return files</h2>
   {% if picker_ready %}
