@@ -93,6 +93,7 @@ from .pages.signin import signin_pages
 from .peer_request_pages import Kit as PeerRequestKit
 from .peer_request_pages import page_routes as peer_request_routes
 from .peer_requests import PeerRequestService
+from .request_memo import DRIVE_SIGN_IN, recall
 from .scope import InvalidInputError
 from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, TokenVault
 from .terminal.feature import Kit as TerminalKit
@@ -267,12 +268,24 @@ class DashboardContext:
         actor = current_actor.get()
         return not actor or actor == self.settings.owner_email
 
+    def _stored_sign_in(self) -> dict[str, str] | None:
+        """The signed-in person's stored Drive sign-in whatever its scopes, read once
+        per request (request_memo.py): a page asks whether Drive is connected in several
+        places. Writing or removing the sign-in drops it, and the next request reads it
+        again."""
+        actor = current_actor.get() or ""
+        return recall((DRIVE_SIGN_IN, "record", actor), self.vault.stored_owner)
+
+    def _drive_sign_in(self) -> dict[str, str] | None:
+        """`vault.owner()`: the sign-in this server uses (drive.file only)."""
+        return self.vault.usable(self._stored_sign_in())
+
     def owner_drive(self) -> OwnerDriveClient:
         return self.owner_drive_and_token()[0]
 
     def owner_drive_and_token(self) -> tuple[OwnerDriveClient, str]:
         """The signed-in person's Drive client and the refresh token it was built from."""
-        record = self.vault.owner()
+        record = self._drive_sign_in()
         if not record or not record.get("t"):
             raise OwnerNotConnectedError
         token = record["t"]
@@ -362,19 +375,19 @@ class DashboardContext:
         """Which Google account the MCP tools act as, and where its token comes from."""
         if self._admin_actor() and self.settings.env_bot_refresh_token:
             return {"connected": True, "source": "env", "email": self.settings.owner_email}
-        record = self.vault.owner() if self.vault.enabled else None
+        record = self._drive_sign_in() if self.vault.enabled else None
         if record and record.get("t"):
             return {"connected": True, "source": "owner", "email": record.get("email")}
         return {"connected": False, "source": None, "email": None}
 
     def owner_connected(self) -> bool:
-        return bool(self.vault.enabled and self.vault.owner())
+        return bool(self.vault.enabled and self._drive_sign_in())
 
     def drive_connected(self) -> bool:
         """Step 2 is done: a Google Drive refresh token is stored for this person."""
         if not self.vault.enabled:
             return False
-        record = self.vault.owner()
+        record = self._drive_sign_in()
         return bool(record and record.get("t"))
 
     def notion_record(self) -> dict[str, str] | None:
@@ -474,7 +487,7 @@ class DashboardContext:
         """
         if not self.vault.enabled:
             return False
-        return self.vault.legacy_owner() is not None
+        return self.vault.unused(self._stored_sign_in()) is not None
 
 
 _GOOGLE_MODULES = ("googleapiclient", "google.auth", "google.oauth2", "httplib2")
