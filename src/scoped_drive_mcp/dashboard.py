@@ -111,7 +111,19 @@ def source_link(repo: str) -> dict[str, str]:
     """The link to this deployment's code (SOURCE_REPO_URL) and what to call it."""
     repo = clean_source_repo(repo) or DEFAULT_SOURCE_REPO
     on_github = repo.lower().startswith("https://github.com/")
-    return {"repo_url": repo, "repo_host": "GitHub" if on_github else "the source code"}
+    if on_github:
+        words = {
+            "repo_name": "GitHub",
+            "repo_title": "Bot RBAC on GitHub",
+            "repo_view": "View on GitHub",
+        }
+    else:
+        words = {
+            "repo_name": "Source code",
+            "repo_title": "Bot RBAC source code",
+            "repo_view": "View the source code",
+        }
+    return {"repo_url": repo, **words}
 
 
 _env = Environment(

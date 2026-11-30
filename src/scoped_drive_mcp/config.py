@@ -54,6 +54,11 @@ def clean_install_ref(value: str) -> str | None:
     value = value.strip()
     if not _INSTALL_REF.fullmatch(value) or ".." in value or value.endswith(("/", ".")):
         return None
+    # Names git itself refuses (git check-ref-format): an empty path component, or one
+    # that starts with a dot or ends in ".lock". Refused here so it shows at startup,
+    # not as a failed install on someone's computer.
+    if any(not part or part.startswith(".") or part.endswith(".lock") for part in value.split("/")):
+        return None
     return value
 
 

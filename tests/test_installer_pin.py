@@ -70,6 +70,13 @@ HOSTILE_REFS = [
     "main^",
     "a:b",
     "refs/heads/",
+    "a//b",
+    "a/.b",
+    ".hidden",
+    "x.lock",
+    "a/b.lock",
+    "a.lock/b",
+    "/main",
     "a" * 200,
 ]
 
@@ -102,7 +109,7 @@ def test_plain_values_pass() -> None:
     assert make_settings(source_repo_url="  ").source_repo_url == DEFAULT_SOURCE_REPO
     assert make_settings(source_repo_url=FORK + "/").source_repo_url == FORK
     assert clean_source_repo("https://git.example.org:8443/team/sub/botrbac.git") is not None
-    for ref in ("v1.2.3", "release/2026-11", SHA, "main"):
+    for ref in ("v1.2.3", "v0.1.0", "release/1.2", "release/2026-11", SHA, "main", "unlock", "a.b"):
         assert make_settings(terminal_install_ref=ref).terminal_install_ref == ref
     assert make_settings(terminal_install_ref="").terminal_install_ref is None
 
@@ -219,8 +226,13 @@ def test_a_repository_that_is_not_on_github_is_not_called_github(world, memstore
     repo = "https://git.example.org/team/botrbac"
     c = dash.client(terminal_app(world, memstore, oauth, source_repo_url=repo))
     home = c.get("/").text
-    assert f'href="{repo}"' in home and "Bot RBAC on the source code" in home
-    assert "View on GitHub" not in home and ">Source code</a>" in home
+    assert (
+        f'class="nav-github" href="{repo}" rel="noopener" aria-label="Bot RBAC source code"' in home
+    )
+    assert 'title="Bot RBAC source code"' in home
+    assert "<span>View the source code</span>" in home and ">Source code</a>" in home
+    for wrong in ("GitHub</a>", "on GitHub", "on the source code", "on Source code"):
+        assert wrong not in home, wrong
     assert "PINNED=''" in c.get("/terminal/install.sh").text
 
 
@@ -239,4 +251,7 @@ def test_an_address_the_script_cannot_carry_is_refused_not_sent_upstream(
 def test_upstream_defaults_are_unchanged(world, memstore, oauth) -> None:
     c = dash.client(terminal_app(world, memstore, oauth))
     assert f"SOURCE='git+{DEFAULT_SOURCE_REPO}'" in c.get("/terminal/install.sh").text
-    assert f'class="nav-github" href="{DEFAULT_SOURCE_REPO}"' in c.get("/").text
+    home = c.get("/").text
+    assert f'class="nav-github" href="{DEFAULT_SOURCE_REPO}"' in home
+    assert 'aria-label="Bot RBAC on GitHub" title="Bot RBAC on GitHub"' in home
+    assert "<span>View on GitHub</span>" in home and ">GitHub</a>" in home
