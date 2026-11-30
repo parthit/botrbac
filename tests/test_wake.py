@@ -213,16 +213,86 @@ def test_public_address_helper_rejects_mapped_loopback() -> None:
     assert _public("::ffff:127.0.0.1") is False
 
 
-def test_public_address_helper_rejects_ranges_that_are_not_globally_routed() -> None:
-    assert _public("2606:4700:4700::1111") is True
-    # Deprecated site-local IPv6, still routed inside some networks.
-    assert _public("fec0::1") is False
-    # Documentation, benchmarking and protocol-assignment ranges.
-    assert _public("203.0.113.5") is False
-    assert _public("198.18.0.1") is False
-    assert _public("192.0.0.8") is False
-    assert _public("2001:db8::1") is False
-    assert _public("100.64.0.1") is False
+@pytest.mark.parametrize(
+    "address",
+    [
+        "fec0::1",  # site-local IPv6
+        "203.0.113.5",  # documentation
+        "198.51.100.7",
+        "192.0.2.9",
+        "2001:db8::1",
+        "198.18.0.1",  # benchmarking
+        "198.19.255.254",
+        "192.0.0.8",  # protocol assignments
+        "100.64.0.1",  # carrier-grade NAT
+        "100.127.255.254",
+        "192.88.99.1",  # 6to4 relay anycast
+        "::ffff:10.0.0.1",  # IPv4-mapped private
+        "::ffff:192.168.1.1",
+        "::ffff:169.254.169.254",
+        "::ffff:100.64.0.1",
+        "fd00::1",  # unique local
+        "fe80::1",  # link-local
+        "::1",
+        "::",
+        "0.0.0.0",  # noqa: S104 (an address to refuse, not one to bind)
+        "240.0.0.1",  # reserved
+        "224.0.0.1",  # multicast
+        "ff02::1",
+    ],
+)
+def test_public_address_helper_rejects_ranges_that_are_not_globally_routed(address) -> None:
+    assert _public(address) is False
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        # An IPv4 address carried inside an IPv6 one: refused whether the inner address
+        # is private or public.
+        "64:ff9b::a00:1",  # NAT64 of 10.0.0.1
+        "64:ff9b::a9fe:a9fe",  # NAT64 of 169.254.169.254
+        "64:ff9b::808:808",  # NAT64 of 8.8.8.8
+        "64:ff9b:1::a00:1",  # NAT64, local use
+        "2002:a00:1::1",  # 6to4 of 10.0.0.1
+        "2002:7f00:1::1",  # 6to4 of 127.0.0.1
+        "2002:808:808::1",  # 6to4 of 8.8.8.8
+        "2001:0:a00:1::1",  # Teredo
+        "2001:0:808:808:8000:63bf:3fff:fdd2",
+    ],
+)
+def test_public_address_helper_refuses_addresses_that_embed_an_ipv4_address(address) -> None:
+    assert _public(address) is False
+
+
+@pytest.mark.parametrize(
+    "address", ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"]
+)
+def test_public_address_helper_accepts_ordinary_public_addresses(address) -> None:
+    assert _public(address) is True
+
+
+def test_the_pinned_ranges_do_not_depend_on_the_ipaddress_flags(monkeypatch) -> None:
+    """Were a Python release to start calling these global, they would still be refused."""
+    import ipaddress
+
+    for cls in (ipaddress.IPv4Address, ipaddress.IPv6Address):
+        for flag in ("is_private", "is_reserved", "is_link_local", "is_site_local"):
+            if hasattr(cls, flag):
+                monkeypatch.setattr(cls, flag, property(lambda _self: False))
+        monkeypatch.setattr(cls, "is_global", property(lambda _self: True))
+    for address in (
+        "100.64.0.1",
+        "203.0.113.5",
+        "198.18.0.1",
+        "fec0::1",
+        "2001:db8::1",
+        "64:ff9b::a00:1",
+        "2002:a00:1::1",
+        "2001:0:a00:1::1",
+        "::ffff:100.64.0.1",
+    ):
+        assert _public(address) is False, address
 
 
 def test_claude_routine_scheme_only_targets_a_routine_fire_url() -> None:

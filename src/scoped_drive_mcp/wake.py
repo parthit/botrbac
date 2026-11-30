@@ -243,6 +243,31 @@ def _is_ip(host: str) -> bool:
     return True
 
 
+# Ranges that are refused whatever `ipaddress` says about them. Each is also covered by
+# one of the flags in `_public` today, but those flags follow the IANA registries as
+# Python ships them and have changed between patch releases; these do not.
+_NEVER_PUBLIC = tuple(
+    ipaddress.ip_network(net)
+    for net in (
+        "100.64.0.0/10",  # carrier-grade NAT
+        "192.0.2.0/24",  # documentation
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+        "198.18.0.0/15",  # benchmarking
+        "192.88.99.0/24",  # 6to4 relay anycast (deprecated)
+        "fec0::/10",  # site-local (deprecated, still routed inside some networks)
+        "2001:db8::/32",  # documentation
+        # Addresses that carry an IPv4 address inside them. A gateway on the path would
+        # deliver to that IPv4 address, which may be a private one, so the whole range is
+        # refused instead of trusting an unwrapped address: no webhook receiver needs one.
+        "64:ff9b::/96",  # NAT64
+        "64:ff9b:1::/48",  # NAT64, local use
+        "2002::/16",  # 6to4
+        "2001::/32",  # Teredo
+    )
+)
+
+
 def _public(address: str) -> bool:
     try:
         parsed = ipaddress.ip_address(address)
@@ -250,7 +275,12 @@ def _public(address: str) -> bool:
         return False
     if parsed.version == 6 and getattr(parsed, "ipv4_mapped", None) is not None:
         parsed = parsed.ipv4_mapped
-    if any(
+    if any(parsed.version == net.version and parsed in net for net in _NEVER_PUBLIC):
+        return False
+    # The explicit flags say what is meant and are the backstop; `not is_global` below
+    # covers most of them as well, but what it covers depends on the Python release, so
+    # neither is left to stand in for the other.
+    return not any(
         (
             parsed.is_private,
             parsed.is_loopback,
@@ -258,13 +288,8 @@ def _public(address: str) -> bool:
             parsed.is_multicast,
             parsed.is_reserved,
             parsed.is_unspecified,
-            # fec0::/10: deprecated, but still routed inside some networks.
             getattr(parsed, "is_site_local", False),
-            # Anything else the address registries do not list as globally reachable
-            # (documentation, benchmarking and protocol-assignment ranges, ...).
+            # Anything else the address registries do not list as globally reachable.
             not parsed.is_global,
         )
-    ):
-        return False
-    carrier = ipaddress.ip_network("100.64.0.0/10")
-    return not (isinstance(parsed, ipaddress.IPv4Address) and parsed in carrier)
+    )
