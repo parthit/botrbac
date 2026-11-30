@@ -18,10 +18,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 - The automated pull request review runs only for branches of this repository, not for forks.
 
-## [0.1.0] - not yet tagged
+## [0.1.0] - 2026-11-30
 
-The state of `main` before releases were tracked. No `v0.1.0` tag exists; this entry summarises what the
-project does at that version.
+The state of `main` before releases were tracked. This entry summarises what the project does at that
+version.
 
 ### Added
 
