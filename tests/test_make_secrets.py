@@ -83,3 +83,23 @@ def test_a_comment_only_value_is_not_a_value(tmp_path) -> None:
     done = _load().write_env(env, {"SESSION_SECRET": "new", "ENCRYPTION_KEY": "key"})
     assert done == {"SESSION_SECRET": "written", "ENCRYPTION_KEY": "written"}
     assert env.read_text() == "SESSION_SECRET=new\nENCRYPTION_KEY=key\n"
+
+
+def test_a_failed_write_leaves_the_old_file_whole(tmp_path, monkeypatch) -> None:
+    """The new content goes to a temp file first: if moving it into place fails, the
+    file that was there is untouched and no temp file with secrets is left behind."""
+    import os
+
+    import pytest
+
+    env = tmp_path / ".env"
+    env.write_text("OWNER_EMAIL=a@example.com\nSESSION_SECRET=\n")
+
+    def refuse(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(OSError, match="disk full"):
+        _load().write_env(env, {"SESSION_SECRET": "s3cret"})
+    assert env.read_text() == "OWNER_EMAIL=a@example.com\nSESSION_SECRET=\n"
+    assert [p.name for p in tmp_path.iterdir()] == [".env"]

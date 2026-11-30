@@ -15,9 +15,11 @@ changes nothing.
 """
 
 import argparse
+import contextlib
 import os
 import re
 import secrets
+import tempfile
 from pathlib import Path
 
 from cryptography.fernet import Fernet
@@ -64,11 +66,20 @@ def write_env(path: Path, values: dict[str, str]) -> dict[str, str]:
     if path.exists():
         # Tighten an existing file before any secret goes into it.
         path.chmod(0o600)
-    # A new file is created 0600 from the start: it never exists with secrets and
-    # looser permissions.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as out:
-        out.write("\n".join(lines) + "\n")
+    # Written beside the target and moved over it in one step, so a crash part-way leaves
+    # the old file whole instead of an empty one. mkstemp creates the file 0600, so the
+    # secrets never sit in a file with looser permissions.
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write("\n".join(lines) + "\n")
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)
+        raise
     return done
 
 
