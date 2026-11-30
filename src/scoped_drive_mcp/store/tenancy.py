@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import secrets
+import time
 from typing import Any
 
 from .backends import (
@@ -22,7 +23,9 @@ from .wrappers import (
     ActorStore,
     PrefixedStore,
     SignedStore,
+    _looks_signed,
     tenant_prefix,
+    usable_email,
 )
 
 # One logger name for the whole package, the one `store.py` logged under.
@@ -46,6 +49,7 @@ ACCOUNT_SAME = "same"  # the stored id is this one
 ACCOUNT_CHANGED = "changed"  # another Google account holds this address now
 ACCOUNT_UNREADABLE = "unreadable"  # a record is there but cannot be trusted
 ACCOUNT_NO_ID = "no_id"  # Google did not say which account this is
+ACCOUNT_NO_SIGNING = "no_signing"  # this store cannot verify records, so none is kept
 
 
 def _account_id_key(email: str) -> str:
@@ -58,8 +62,18 @@ def _account_id_digest(sub: str) -> str:
     return hashlib.sha256(("google:" + sub).encode()).hexdigest()
 
 
+_SESSION_PREFIX = "session:"
+# Dashboard sessions one address may have open at once.
+MAX_SESSIONS = 50
+
+
 def _session_key(sid: str) -> str:
-    return "session:" + hashlib.sha256(sid.encode()).hexdigest()
+    return _SESSION_PREFIX + hashlib.sha256(sid.encode()).hexdigest()
+
+
+def _sessions_index(email: str) -> str:
+    tenant_prefix(email)  # refuses an address that could break out of its own key
+    return "sessions:of:" + email
 
 
 class TenantDirectory:
@@ -88,7 +102,9 @@ class TenantDirectory:
     # signing out ends the session and it cannot outlive `ttl` by being re-signed.
     def open_session(self, email: str, ttl: int) -> str:
         sid = secrets.token_urlsafe(32)
-        self.store.set(_session_key(sid), email, ex=ttl)
+        key = _session_key(sid)
+        self.store.set(key, email, ex=ttl)
+        self._index_session(email, key, ttl)
         return sid
 
     def session_alive(self, sid: Any, email: str) -> bool:
@@ -98,27 +114,85 @@ class TenantDirectory:
 
     def close_session(self, sid: Any) -> None:
         if isinstance(sid, str) and sid:
-            self.store.delete(_session_key(sid))
+            key = _session_key(sid)
+            email = self.store.get(key)
+            self.store.delete(key)
+            if isinstance(email, str) and usable_email(email):
+                self.store.hdel(_sessions_index(email), key)
+
+    # Each address's open sessions, so they can all be ended at once (an admin reset).
+    # Kept at sign-in and trimmed at sign-out, so loading a page costs nothing extra.
+    def _index_session(self, email: str, key: str, ttl: int) -> None:
+        index = _sessions_index(email)
+        now = time.time()
+        live: list[tuple[float, str]] = []
+        for other, expires in self.store.hgetall(index).items():
+            try:
+                until = float(expires)
+            except ValueError:
+                until = 0.0
+            if until <= now:
+                self.store.hdel(index, other)
+            else:
+                live.append((until, other))
+        # Bounded: past the limit the sessions that end soonest are ended now, so the
+        # index never holds fewer sessions than are open.
+        live.sort()
+        for _until, other in live[: max(0, len(live) - (MAX_SESSIONS - 1))]:
+            self.store.delete(other)
+            self.store.hdel(index, other)
+        self.store.hset(index, key, str(now + ttl))
+
+    def end_sessions(self, email: str) -> int:
+        """End every dashboard session this address has open. Returns how many were
+        listed. A session opened before sessions were listed is not among them and
+        lasts until it expires."""
+        index = _sessions_index(email)
+        keys = [key for key in self.store.hgetall(index) if key.startswith(_SESSION_PREFIX)]
+        for key in keys:
+            self.store.delete(key)
+            self.store.hdel(index, key)
+        return len(keys)
+
+    def actor_store(self) -> ActorStore:
+        return ActorStore(self.store, self.admin_email)
 
     # ---- which Google account an address is ----------------------------------------
 
+    def _signing_store(self) -> SignedStore | None:
+        """The store, when it can check signatures. The binding is only ever read and
+        written through one: without it a record anyone wrote would count."""
+        return self.store if isinstance(self.store, SignedStore) else None
+
     def _stored_account_id(self, email: str) -> tuple[str | None, bool]:
-        """(the stored digest, whether a record is there that could not be read)."""
+        """(the stored digest, whether a record is there that cannot be trusted)."""
         key = _account_id_key(email)
-        value = self.store.get(key)
-        if value is not None:
-            return str(value), False
-        # A signing store answers None for a record whose signature fails (or that has
-        # none while signatures are required). That is not the same as no record: taking
-        # it for one would let the next account to sign in bind itself.
-        inner = getattr(self.store, "inner", None) if isinstance(self.store, SignedStore) else None
-        return None, inner is not None and inner.get(key) is not None
+        store = self._signing_store()
+        if store is None:
+            # Nothing here can be verified, so nothing here is a binding.
+            return None, self.store.get(key) is not None
+        raw = store.inner.get(key)
+        if raw is None:
+            return None, False
+        # Every binding was written signed: there are none from before signing, so an
+        # unsigned one is refused even while REQUIRE_SIGNED_RECORDS=0 lets older kinds
+        # of record through. A record that is there but does not verify is not the same
+        # as no record: taking it for one would let the next account to sign in bind.
+        if not _looks_signed(raw):
+            return None, True
+        value = store.get(key)
+        return (None, True) if value is None else (str(value), False)
 
     def bind_account_id(self, email: str, sub: object) -> str:
         """Check a sign-in's Google account id against the one this address is bound to,
         binding it when there is none. `email` is already lower-cased and usable."""
         if not isinstance(sub, str) or not _ACCOUNT_ID.fullmatch(sub):
             return ACCOUNT_NO_ID
+        if self._signing_store() is None:
+            # No ENCRYPTION_KEY, so no signing key: refuse rather than keep (or trust) a
+            # record that cannot be checked. The dashboard does not run without the key,
+            # so this is a backstop, not a configuration anyone signs in under.
+            return ACCOUNT_NO_SIGNING
         digest = _account_id_digest(sub)
         stored, unreadable = self._stored_account_id(email)
         if unreadable:
@@ -150,9 +224,6 @@ class TenantDirectory:
         had = self.account_id_bound(email)
         self.store.delete(_account_id_key(email))
         return had
-
-    def actor_store(self) -> ActorStore:
-        return ActorStore(self.store, self.admin_email)
 
     def has_owner_refresh(self, email: str) -> bool:
         """Any stored Drive sign-in, including an old one that is no longer used."""
