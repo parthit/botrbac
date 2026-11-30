@@ -31,6 +31,7 @@ from starlette.routing import Mount, Route
 from starlette.types import Receive, Scope, Send
 
 from . import audit as audit_module
+from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequests, AccessService
 from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
 from .audit import audit_owner
@@ -106,6 +107,7 @@ from .store import (
 )
 from .terminal import TerminalFeature
 from .tools import access as access_tools
+from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
 from .tools import mailbox as mailbox_tools
@@ -231,6 +233,7 @@ def create_mcp(
     run_shared = shared_tools.shared_runner(shares)
 
     # Clients see the tools in the order they are registered here.
+    discovery_tools.register(mcp, service, notion, onedrive)
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
     mailbox_tools.register(mcp, guarded, box)
@@ -807,6 +810,10 @@ def build_app(
         else None
     )
     uploads = UploadSessions(kv, settings.max_bytes, direct=direct_uploads)
+    # Page tokens are signed. With a server secret they work across instances; without
+    # one (a token-only setup) each process signs with a key of its own.
+    page_secret = settings.session_secret or settings.encryption_key
+    paging.configure(page_secret.get_secret_value() if page_secret else None)
     mcp = create_mcp(
         service,
         access,

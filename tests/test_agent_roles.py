@@ -459,3 +459,19 @@ def test_the_tool_check_refuses_a_bound_connection_off_its_role() -> None:
     )
     assert may_call(on_role, "read_file") is True
     assert may_call(Principal(token_name="app", role=Role.VIEWER), "read_file") is True
+
+
+def test_list_allowed_through_a_role_shows_only_the_roles_files(owner_c) -> None:
+    assert save_role(owner_c, "Researcher", "viewer", "loose-doc").status_code == 303
+    out = role_call(owner_c, "researcher", "list_allowed")
+    assert out["isError"] is False
+    seen = out["structuredContent"]
+    assert seen["role"] == "viewer" and seen["named_role"] == "researcher"
+    # Only the Drive part, and in it only what the role holds: nothing the role's own
+    # list_folder would not show, and no pointer to tools a role is not offered.
+    assert set(seen["services"]) == {"google_drive"}
+    roots = seen["services"]["google_drive"]["roots"]
+    assert [r["id"] for r in roots] == ["loose-doc"]
+    listed = role_call(owner_c, "researcher", "list_folder")["structuredContent"]["files"]
+    assert roots == listed
+    assert "proj" not in str(seen) and "loose-two" not in str(seen)
