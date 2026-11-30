@@ -31,7 +31,9 @@ from .backends import (
     MemoryStore,
     PostgresStore,
     RedisStore,
+    log_row,
     parse_inbox_token,
+    read_many,
     utc_now,
 )
 from .keys import (
@@ -169,7 +171,9 @@ __all__ = [
     "_unsigned_still_read",
     "build_store",
     "import_admin_keys",
+    "log_row",
     "parse_inbox_token",
+    "read_many",
     "purpose_fernet",
     "sign_existing_records",
     "signing_key",

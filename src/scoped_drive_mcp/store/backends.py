@@ -79,6 +79,74 @@ return replaced
 """
 
 
+# One round trip for several reads. KEYS are the keys; ARGV holds, per key, "h" and the
+# hash field, or "s" and "" for a plain string. A missing value comes back as nil
+# (`false` here, so the reply keeps its length).
+_READ_MANY_SCRIPT = """
+local out = {}
+for i = 1, #KEYS do
+    local value
+    if ARGV[2 * i - 1] == 'h' then
+        value = redis.call('HGET', KEYS[i], ARGV[2 * i])
+    else
+        value = redis.call('GET', KEYS[i])
+    end
+    out[i] = value or false
+end
+return out
+"""
+
+# `log_row` in one step. KEYS: the list, the once key, the list for the "over" note, then
+# one counter per budget. ARGV: the row, how many rows a list keeps, the once key's
+# lifetime (0: no once key), whether there is an "over" note, the note, then lifetime and
+# limit per budget. The keys that are not used repeat the list's key.
+_LOG_ROW_SCRIPT = """
+local function push(key, value)
+    redis.call('LPUSH', key, value)
+    redis.call('LTRIM', key, 0, tonumber(ARGV[2]) - 1)
+end
+if tonumber(ARGV[3]) > 0 then
+    if not redis.call('SET', KEYS[2], '1', 'NX', 'EX', ARGV[3]) then
+        return 'repeat'
+    end
+end
+local over = 0
+local just_over = 0
+for i = 4, #KEYS do
+    local at = 6 + (i - 4) * 2
+    local limit = tonumber(ARGV[at + 1])
+    local n = redis.call('INCR', KEYS[i])
+    if tonumber(n) == 1 then
+        redis.call('EXPIRE', KEYS[i], ARGV[at])
+    end
+    if n > limit then
+        over = over + 1
+    end
+    if n == limit + 1 then
+        just_over = just_over + 1
+    end
+end
+if over == 0 then
+    push(KEYS[1], ARGV[1])
+    return 'kept'
+end
+if over == 1 and just_over == 1 and ARGV[4] == '1' then
+    push(KEYS[3], ARGV[5])
+    return 'noted'
+end
+return 'over'
+"""
+
+# (key, hash field) for `read_many`; the field is None for a plain string.
+Read = tuple[str, str | None]
+# (key, lifetime in seconds) for `log_row`'s once key.
+Once = tuple[str, int]
+# (counter key, lifetime in seconds, limit) for one of `log_row`'s budgets.
+Budget = tuple[str, int, int]
+# (list key, row) for the note `log_row` leaves when a budget first runs out.
+OverNote = tuple[str, str]
+
+
 def parse_inbox_token(value: str) -> tuple[str, str, int, int, bool] | None:
     """Return msg_id, link_id, created epoch, expires epoch, and unread. None if malformed."""
     match = _INBOX_TOKEN.fullmatch(value)
@@ -113,6 +181,76 @@ class KeyValueStore(Protocol):
     def ldrop_expired(self, key: str, now: int) -> int: ...
     def incr(self, key: str, ex: int) -> int: ...
     def set_if_absent(self, key: str, value: str, ex: int) -> bool: ...
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        """`get` (field None) or `hget` for each entry, in order, in one round trip."""
+        ...
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        """Put `value` at the head of list `key` and keep the list at `max_items`, in one
+        round trip, subject to two checks that run in the same step:
+
+        - `once`: only when that key is not there yet (it is then set, with its lifetime).
+          A repeat changes nothing and answers "repeat".
+        - `budgets`: each counter goes up by one (starting its lifetime at 1). The row is
+          kept, "kept", only while every counter is within its limit. Otherwise it is
+          dropped, "over"; the one time a single counter first passes its limit, `over`
+          (a row for another list) is written instead and the answer is "noted".
+        """
+        ...
+
+
+def read_many(store: Any, reads: list[Read]) -> list[str | None]:
+    """`store.read_many`, or one read at a time on a store that has no batch."""
+    batch = getattr(store, "read_many", None)
+    if batch is not None:
+        return list(batch(reads))
+    return [store.get(key) if field is None else store.hget(key, field) for key, field in reads]
+
+
+def log_row_in_steps(
+    store: Any,
+    key: str,
+    value: str,
+    max_items: int,
+    *,
+    once: Once | None = None,
+    budgets: tuple[Budget, ...] = (),
+    over: OverNote | None = None,
+) -> str:
+    """`log_row` out of the single operations: what the one-step versions must match."""
+
+    def push(target: str, row: str) -> None:
+        store.lpush(target, row)
+        store.ltrim(target, 0, max_items - 1)
+
+    if once is not None and not store.set_if_absent(once[0], "1", ex=once[1]):
+        return "repeat"
+    counts = [(store.incr(counter, ex=ex), limit) for counter, ex, limit in budgets]
+    passed = [n for n, limit in counts if n > limit]
+    if not passed:
+        push(key, value)
+        return "kept"
+    if over is not None and len(passed) == 1 and any(n == limit + 1 for n, limit in counts):
+        push(*over)
+        return "noted"
+    return "over"
+
+
+def log_row(store: Any, key: str, value: str, max_items: int, **checks: Any) -> str:
+    """`store.log_row`, or the same in single steps on a store that has no such call."""
+    one_step = getattr(store, "log_row", None)
+    if one_step is not None:
+        return str(one_step(key, value, max_items, **checks))
+    return log_row_in_steps(store, key, value, max_items, **checks)
 
 
 class MemoryStore:
@@ -287,6 +425,23 @@ class MemoryStore:
         with self._lock:
             self._values[key] = (None, list(items))
 
+    # Both go through this store's own single operations, so a subclass that watches or
+    # fails one of them (the tests have several) sees these calls too.
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        return [self.get(key) if field is None else self.hget(key, field) for key, field in reads]
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        return log_row_in_steps(self, key, value, max_items, once=once, budgets=budgets, over=over)
+
 
 class RedisStore:
     """Upstash Redis over its REST API (`upstash-redis`)."""
@@ -367,6 +522,38 @@ class RedisStore:
         """Replace a list in one Redis script so two copies cannot interleave item by item."""
         self._redis.eval(_REPLACE_LIST_SCRIPT, keys=[key], args=list(items))
 
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        if not reads:
+            return []
+        args: list[str] = []
+        for _, field in reads:
+            args += ["s", ""] if field is None else ["h", field]
+        values = self._redis.eval(_READ_MANY_SCRIPT, keys=[key for key, _ in reads], args=args)
+        return [None if value is None else str(value) for value in values]
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        keys = [key, once[0] if once else key, over[0] if over else key]
+        args: list[Any] = [
+            value,
+            max_items,
+            once[1] if once else 0,
+            "1" if over else "0",
+            over[1] if over else "",
+        ]
+        for counter, ex, limit in budgets:
+            keys.append(counter)
+            args += [ex, limit]
+        return str(self._redis.eval(_LOG_ROW_SCRIPT, keys=keys, args=args))
+
 
 # A fixed window, like Redis and MemoryStore: the expiry is set when the counter starts
 # (a new row, an expired one, or one that did not hold a number) and kept on later hits,
@@ -391,6 +578,96 @@ expires_at = (
     END
 )
 RETURNING value
+"""
+
+
+# `read_many` as one statement: each (key, field) pair in order, from the strings when
+# the field is NULL and from the hashes when it is not. An expired string reads as missing.
+_PG_READ_MANY_SQL = """
+SELECT COALESCE(k.value, h.value)
+FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY AS r(key, field, ord)
+LEFT JOIN sdm_kv k
+    ON r.field IS NULL AND k.key = r.key
+    AND (k.expires_at IS NULL OR k.expires_at > NOW())
+LEFT JOIN sdm_hash h
+    ON r.field IS NOT NULL AND h.key = r.key AND h.field = r.field
+ORDER BY r.ord
+"""
+
+# `log_row` as one statement. Each step is a CTE that reads the one before it:
+#   first    the once key is claimed (a new row, or one that had expired); with no once
+#            key it is simply one row.
+#   counts   every budget counter goes up by one, as in _PG_INCR_SQL, only if `first`.
+#   verdict  how many counters are past their limit, and how many just passed it.
+#   pushed   the row, or the "over" note, goes onto its list.
+#   trimmed  that list keeps its newest rows. The statement cannot see the row it just
+#            added, so it keeps one fewer of the others. Two of these at the same moment
+#            cannot see each other's row either, so the list can be one over until the
+#            next row trims it.
+_PG_LOG_ROW_SQL = """
+WITH budgets AS (
+    SELECT * FROM unnest(%(counters)s::text[], %(lifetimes)s::int[], %(limits)s::bigint[])
+        AS b(key, ex, lim)
+),
+first AS (
+    {first}
+),
+counts AS (
+    INSERT INTO sdm_kv (key, value, expires_at)
+    SELECT b.key, '1', NOW() + (b.ex * INTERVAL '1 second')
+    FROM budgets b
+    WHERE EXISTS (SELECT 1 FROM first)
+    ON CONFLICT (key) DO UPDATE
+    SET value = (
+        CASE
+            WHEN sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW() THEN 1
+            WHEN sdm_kv.value ~ '^[0-9]+$' THEN sdm_kv.value::bigint + 1
+            ELSE 1
+        END
+    )::text,
+    expires_at = (
+        CASE
+            WHEN sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW()
+                THEN EXCLUDED.expires_at
+            WHEN sdm_kv.value ~ '^[0-9]+$' THEN sdm_kv.expires_at
+            ELSE EXCLUDED.expires_at
+        END
+    )
+    RETURNING key, value::bigint AS n
+),
+verdict AS (
+    SELECT
+        EXISTS (SELECT 1 FROM first) AS first,
+        (SELECT count(*) FROM counts c JOIN budgets b USING (key) WHERE c.n > b.lim) AS over,
+        (SELECT count(*) FROM counts c JOIN budgets b USING (key) WHERE c.n = b.lim + 1)
+            AS just_over
+),
+pushed AS (
+    INSERT INTO sdm_list (key, value)
+    SELECT %(key)s, %(value)s FROM verdict WHERE first AND over = 0
+    UNION ALL
+    SELECT %(over_key)s, %(over_value)s FROM verdict
+    WHERE first AND over = 1 AND just_over = 1 AND %(over_key)s::text IS NOT NULL
+    RETURNING key
+),
+trimmed AS (
+    DELETE FROM sdm_list l USING pushed p
+    WHERE l.key = p.key AND l.pos NOT IN (
+        SELECT pos FROM sdm_list WHERE key = p.key
+        ORDER BY pos DESC LIMIT %(keep)s
+    )
+)
+SELECT first, over, just_over, (SELECT count(*) FROM pushed) FROM verdict
+"""
+_PG_LOG_ROW_ALWAYS = "SELECT 1"
+# As set_if_absent: a row only for a key that was missing or had expired.
+_PG_LOG_ROW_ONCE = """
+    INSERT INTO sdm_kv (key, value, expires_at)
+    VALUES (%(once)s, '1', NOW() + (%(once_ex)s * INTERVAL '1 second'))
+    ON CONFLICT (key) DO UPDATE
+    SET value = EXCLUDED.value, expires_at = EXCLUDED.expires_at
+    WHERE sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW()
+    RETURNING 1
 """
 
 
@@ -879,3 +1156,51 @@ class PostgresStore:
                     )
 
         self._run(write)
+
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        if not reads:
+            return []
+
+        def read(conn: Any) -> list[str | None]:
+            rows = conn.execute(
+                _PG_READ_MANY_SQL, ([key for key, _ in reads], [field for _, field in reads])
+            ).fetchall()
+            return [None if row[0] is None else str(row[0]) for row in rows]
+
+        return list(self._read(read))
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        sql = _PG_LOG_ROW_SQL.format(first=_PG_LOG_ROW_ONCE if once else _PG_LOG_ROW_ALWAYS)
+        params = {
+            "key": key,
+            "value": value,
+            "keep": max(max_items - 1, 0),
+            "once": once[0] if once else None,
+            "once_ex": once[1] if once else None,
+            "counters": [counter for counter, _, _ in budgets],
+            "lifetimes": [ex for _, ex, _ in budgets],
+            "limits": [limit for _, _, limit in budgets],
+            "over_key": over[0] if over else None,
+            "over_value": over[1] if over else None,
+        }
+        if not once:
+            del params["once"], params["once_ex"]
+
+        def write(conn: Any) -> str:
+            first, passed, just_passed, pushed = conn.execute(sql, params).fetchone()
+            if not first:
+                return "repeat"
+            if not passed:
+                return "kept"
+            return "noted" if pushed else "over"
+
+        return str(self._run(write))

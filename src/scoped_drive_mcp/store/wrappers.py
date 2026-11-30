@@ -10,9 +10,7 @@ import time
 from typing import Any
 
 from ..auth import current_actor
-from .backends import (
-    KeyValueStore,
-)
+from .backends import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
 from .keys import (
     AGENT_ROLES_KEY,
     ALLOWLIST_KEY,
@@ -41,6 +39,30 @@ class PrefixedStore:
             return method(self.prefix + key, *args, **kwargs)
 
         return call
+
+    # The two calls that name more than one key.
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        return read_many(self.inner, [(self.prefix + key, field) for key, field in reads])
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        return log_row(
+            self.inner,
+            self.prefix + key,
+            value,
+            max_items,
+            once=None if once is None else (self.prefix + once[0], once[1]),
+            budgets=tuple((self.prefix + counter, ex, limit) for counter, ex, limit in budgets),
+            over=None if over is None else (self.prefix + over[0], over[1]),
+        )
 
 
 # ---- signed records ---------------------------------------------------------
@@ -286,6 +308,31 @@ class SignedStore:
                 out[name] = value
         return out
 
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        """Each value checked exactly as `get` and `hget` check it."""
+        raws = read_many(self.inner, reads)
+        return [
+            raw if raw is None or not signs(key) else self._open(key, field, raw)
+            for (key, field), raw in zip(reads, raws, strict=True)
+        ]
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        """Passed on as it is. It writes rows and counters unsealed, so it is refused for
+        a key whose records are signed."""
+        touched = [key, *(k for k, _ in filter(None, (once, over))), *(b[0] for b in budgets)]
+        if any(signs(name) for name in touched):
+            raise ValueError("log_row cannot write a signed record")
+        return log_row(self.inner, key, value, max_items, once=once, budgets=budgets, over=over)
+
     def replace(self, key: str, old: str, new: str) -> bool:
         """Change a string from `old` to `new` only if it still says `old`. Keeps its expiry.
         False both when it changed meanwhile and when the store below cannot swap; a
@@ -468,3 +515,26 @@ class ActorStore:
 
     def set_if_absent(self, key: str, value: str, ex: int) -> bool:
         return bool(self.inner.set_if_absent(self._key(key), value, ex))
+
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        return read_many(self.inner, [(self._key(key), field) for key, field in reads])
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        return log_row(
+            self.inner,
+            self._key(key),
+            value,
+            max_items,
+            once=None if once is None else (self._key(once[0]), once[1]),
+            budgets=tuple((self._key(counter), ex, limit) for counter, ex, limit in budgets),
+            over=None if over is None else (self._key(over[0]), over[1]),
+        )
