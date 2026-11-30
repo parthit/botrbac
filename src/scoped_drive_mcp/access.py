@@ -20,6 +20,7 @@ as a fresh request. The hold ends early when the owner changes that file's entry
 (Allow or Remove), and another assistant asking for the same file is still a new request.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -32,7 +33,7 @@ from typing import Any
 
 from .onedrive_client import normalize_item_id
 from .scope import InvalidInputError, validate_drive_id
-from .store import KeyValueStore, utc_now
+from .store import KeyValueStore, read_many, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,8 @@ INDEX_KEY = "requests:index"
 PENDING_INDEX = "requests:pending"
 PENDING_READY = "requests:pending_ready"
 INDEX_MAX = 300
+# Requests read from the store in one round trip (AccessRequests.get_many).
+READ_BATCH = 50
 # Requests one connected app may have waiting at once (MAX_PENDING_REQUESTS).
 MAX_PENDING_PER_APP = 50
 # Whole-server keys (not per person): request id -> the account it belongs to, and when
@@ -187,6 +190,28 @@ class AccessRequests:
         except (ValueError, TypeError):
             return None
 
+    def get_many(self, request_ids: list[str]) -> dict[str, AccessRequest | None]:
+        """`get` for each id, READ_BATCH of them per store round trip instead of one each.
+        The lists these ids come from are read on every dashboard page (the nav count)."""
+        out: dict[str, AccessRequest | None] = {}
+        valid: list[str] = []
+        for rid in dict.fromkeys(request_ids):
+            try:
+                validate_request_id(rid)
+            except InvalidInputError:
+                out[rid] = None
+            else:
+                valid.append(rid)
+        for start in range(0, len(valid), READ_BATCH):
+            chunk = valid[start : start + READ_BATCH]
+            raws = read_many(self.store, [(f"req:{rid}", None) for rid in chunk])
+            for rid, raw in zip(chunk, raws, strict=True):
+                out[rid] = None
+                if raw:
+                    with contextlib.suppress(ValueError, TypeError):
+                        out[rid] = AccessRequest.from_json(raw)
+        return out
+
     def save(self, req: AccessRequest) -> None:
         self.store.set(f"req:{req.id}", req.to_json(), ex=REQUEST_TTL)
 
@@ -275,14 +300,14 @@ class AccessRequests:
     def pending_from(self, token_name: str | None) -> int:
         """How many waiting requests this app filed. Read only when it files another."""
         count = 0
-        for rid in dict.fromkeys(self.store.lrange(PENDING_INDEX, 0, -1)):
-            req = self.get(rid)
+        for req in self.get_many(self.store.lrange(PENDING_INDEX, 0, -1)).values():
             if req is not None and req.status == PENDING and req.token_name == token_name:
                 count += 1
         return count
 
     def pending_count(self) -> int:
-        """How many requests are still waiting. One list read, then one read per waiting id.
+        """How many requests are still waiting. One list read, then one batched read of
+        the waiting ids (READ_BATCH per round trip).
 
         The whole history list (up to INDEX_MAX) is walked once per tenant, the first time
         this is asked, so a waiting request saved before that list existed is still counted.
@@ -299,12 +324,7 @@ class AccessRequests:
                     seen.add(rid)
             self.store.set(PENDING_READY, "1")
         count = 0
-        seen_ids: set[str] = set()
-        for rid in self.store.lrange(PENDING_INDEX, 0, -1):
-            if rid in seen_ids:
-                continue
-            seen_ids.add(rid)
-            req = self.get(rid)
+        for rid, req in self.get_many(self.store.lrange(PENDING_INDEX, 0, -1)).items():
             if req is None or req.status != PENDING:
                 self.store.lrem(PENDING_INDEX, rid)
                 continue
@@ -313,16 +333,14 @@ class AccessRequests:
 
     def recent(self, limit: int = 100) -> list[AccessRequest]:
         out: list[AccessRequest] = []
-        seen: set[str] = set()
-        for rid in self.store.lrange(INDEX_KEY, 0, INDEX_MAX - 1):
-            if rid in seen:
-                continue
-            seen.add(rid)
-            req = self.get(rid)
-            if req is not None:
-                out.append(req)
-            if len(out) >= limit:
-                break
+        ids = list(dict.fromkeys(self.store.lrange(INDEX_KEY, 0, INDEX_MAX - 1)))
+        # A batch at a time, so a long history is not read past `limit` live requests.
+        for start in range(0, len(ids), READ_BATCH):
+            for req in self.get_many(ids[start : start + READ_BATCH]).values():
+                if req is not None:
+                    out.append(req)
+                if len(out) >= limit:
+                    return out
         return out
 
 
