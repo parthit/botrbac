@@ -43,7 +43,9 @@
   dashboard forms, 64 KB for the terminal sign-in endpoints, room for one `MAX_BYTES` file on `/mcp`,
   and each upload route's own size). More than that is answered `413`, by its `Content-Length` before
   anything is read, or as soon as a body without one passes the limit. This holds under plain uvicorn
-  too, where no platform caps bodies.
+  too, where no platform caps bodies. The `/mcp` limit is `6 × MAX_BYTES + 1 MB`, which is above
+  Vercel's own 4.5 MB cap even at the default `MAX_BYTES` and grows when it is raised; on Vercel the
+  platform's cap is reached first and this one is the backstop.
 - **The Picker token is not handed to other sites' requests.** `/picker/session` answers only this
   site's own page: a request a browser marks as coming from another site is refused before Google is
   asked for a token. Every answer also sends a `Permissions-Policy` that switches off camera,
@@ -535,7 +537,8 @@ agent there did not write the rows, any more than before.
 
 **Audit webhook** (off until the owner sets a URL). The URL must be https on port 443 with no user, query
 or fragment, and not an IP address; every address the name resolves to must be public (no private,
-loopback, link-local, site-local, multicast, reserved, documentation or carrier-grade NAT ranges), checked at save and again at each
+loopback, link-local, site-local, multicast, reserved, documentation or carrier-grade NAT ranges, and
+no NAT64, 6to4 or Teredo address, which carries an IPv4 address inside it), checked at save and again at each
 delivery, and the connection goes to the address that was checked, with the certificate checked against
 the name (`src/scoped_drive_mcp/wake.py`). The form is CSRF-checked and the setting is signed in the store.
 The secret is random, shown once (on a `no-store` page), and stored encrypted with a key derived from
