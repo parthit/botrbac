@@ -686,6 +686,9 @@ PG_POOL_SIZE = 4
 # sweep. An instance runs a small one (PG_SWEEP_INLINE rows) at most this often, inside
 # whichever request comes next; the daily cron runs full batches until none are left.
 PG_SWEEP_EVERY = 3600.0
+# Advisory lock key that makes instances create the schema one at a time. Any fixed
+# 64-bit number works; this one spells "sdm_ddl" in ASCII.
+PG_SCHEMA_LOCK = 0x73646D5F64646C
 PG_SWEEP_BATCH = 5000
 PG_SWEEP_INLINE = 500
 
@@ -734,43 +737,55 @@ class PostgresStore:
         with self._lock:
             if self._ready:
                 return
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sdm_kv (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL,
-                    expires_at TIMESTAMPTZ
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sdm_hash (
-                    key TEXT NOT NULL,
-                    field TEXT NOT NULL,
-                    value TEXT NOT NULL,
-                    PRIMARY KEY (key, field)
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sdm_list (
-                    pos BIGSERIAL PRIMARY KEY,
-                    key TEXT NOT NULL,
-                    value TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute("CREATE INDEX IF NOT EXISTS sdm_list_key_pos ON sdm_list (key, pos DESC)")
-            # For sweep_expired: only rows that can expire are indexed.
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS sdm_kv_expires ON sdm_kv (expires_at)
-                WHERE expires_at IS NOT NULL
-                """
-            )
+            # CREATE ... IF NOT EXISTS is not safe when two sessions run it at the same
+            # moment on a database that has no tables yet: one of them fails with a
+            # unique violation on the catalog. That happens when several instances (or
+            # test workers) start together on a fresh database. A transaction-level
+            # advisory lock makes them take turns; the lock is released at commit.
+            with conn.transaction():
+                conn.execute("SELECT pg_advisory_xact_lock(%s)", (PG_SCHEMA_LOCK,))
+                self._create_schema(conn)
             self._ready = True
+
+    @staticmethod
+    def _create_schema(conn: Any) -> None:
+        """The tables and indexes, each created only if missing."""
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sdm_kv (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                expires_at TIMESTAMPTZ
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sdm_hash (
+                key TEXT NOT NULL,
+                field TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY (key, field)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sdm_list (
+                pos BIGSERIAL PRIMARY KEY,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS sdm_list_key_pos ON sdm_list (key, pos DESC)")
+        # For sweep_expired: only rows that can expire are indexed.
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS sdm_kv_expires ON sdm_kv (expires_at)
+            WHERE expires_at IS NOT NULL
+            """
+        )
 
     def _checkout(self) -> tuple[Any, bool]:
         """A connection, and whether it is one that was used before."""
