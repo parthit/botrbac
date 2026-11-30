@@ -32,6 +32,27 @@
   and a same-origin check. Addresses that contain `:`, whitespace, control characters or `*?[]\` are
   refused at sign-in (and in `OWNER_EMAIL`, `ALLOWED_EMAILS` and pairing addresses), because each
   person's records are stored under `u:{email}:`.
+- **An address belongs to one Google account.** Sign-in goes by the verified address, and also by
+  Google's own account id (`sub`), which never changes and is never given to another account. The first
+  sign-in with an address ties it to that account; for accounts from before this existed, that is their
+  next sign-in, and nothing has to be migrated. After that, a different Google account presenting the
+  same address (a Workspace address handed to someone else, a domain that changed hands) is refused at
+  sign-in and at Connect, the token Google just issued to it is revoked, and the refusal is written to
+  the admin's Activity. The address is lower-cased first, so its spelling does not matter, and an address
+  `ALLOWED_EMAILS` does not let in is never tied. Approving an assistant, a terminal or a pairing all go
+  by the dashboard session, so they follow from this. The record is signed like the other records that
+  decide access and holds a hash of the id, never the id; the id is not logged.
+  - A record that is there but fails its signature refuses sign-in for that address instead of being
+    taken as "none yet".
+  - The admin can reset one address on `/admin` (**Google accounts**), with a confirmation, when it
+    really did move to a new Google account. **The next Google account to sign in with that address
+    then takes over everything stored for it**, and sessions the earlier account already has open last
+    until they expire (8 hours at most).
+  - What it does not stop: someone who can delete records from the store can remove a binding, which is
+    the same as a reset. That alone gives nothing; they would also need to hold a Google account with
+    that verified address. Google's full-page file picker returns a token that cannot be asked for
+    `sub`, so a pick is still matched by address only; nothing from it is stored, and what was picked
+    is opened with the connection the person already has.
 - **Security headers.** Every response gets a strict Content-Security-Policy: scripts, images and
   connections from this site only, no `unsafe-eval`, no frames, `frame-ancestors 'none'`, `base-uri
   'none'`, `object-src 'none'`, plus `X-Frame-Options: DENY`, `nosniff`, `no-store` and HSTS. Only the

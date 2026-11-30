@@ -277,7 +277,23 @@ uv run ruff check . && uv run ruff format --check .
 | "Google gave more access than Bot RBAC asks for" | An older full-Drive grant came back. Remove Bot RBAC at myaccount.google.com/permissions and connect again; remove `…/auth/drive` from the consent screen's scopes |
 | Assistant's OAuth fails with a redirect error | Its callback URL isn't in `ALLOWED_REDIRECT_URIS` (see step 6) |
 | Everyone got signed out | `SESSION_SECRET` changed. Expected |
+| "This address is now a different Google account" at sign-in | The address was first used here by another Google account (see the upgrade note below). If it really moved to a new account, the admin resets it on `/admin`, **Google accounts** |
 | "Reconnect Google Drive" after changing `ENCRYPTION_KEY` | Stored tokens can't be decrypted with the new key. Reconnect Drive |
+
+## Upgrade note: addresses are tied to Google accounts
+
+From this version on, each address is tied to the Google account that signs in with it
+([security.md](security.md)). There is nothing to run: each person is tied at their next sign-in, and
+that includes you. Until someone has signed in once after the upgrade, their address is not tied yet.
+
+- If an address later belongs to a different Google account, that account is refused. When that is
+  expected (a person got a new Google account with the same address), open `/admin`, **Google
+  accounts**, pick the address and reset it. Whoever signs in with it next takes over what is stored
+  for it, so do this only when you know who that will be.
+- If it is your own `OWNER_EMAIL` that moved, you cannot reach `/admin`. Delete the key
+  `sdm:acct:sub:<your address>` from the store (Redis: `DEL`; Postgres: delete that key from `sdm_kv`), then sign in.
+- Do not roll back to an older version and forward again expecting the ties to be gone: they stay in
+  the store, and an older version simply ignores them.
 
 ## Reference: all environment variables
 
