@@ -24,6 +24,9 @@ from .kit import FormHandler, Handler, Kit
 # makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
 # limit on starting or joining a pairing (bridge.common) applies as well.
 MAX_OPEN_INVITES = 3
+# The longest code the Enter a code field accepts. Codes are 10 characters (`_create` in
+# bridge/pairing.py); the margin is for spaces or a dash someone typed between halves.
+INVITE_CODE_MAX = 16
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +171,7 @@ def settings_pages(
                     data["visible_to"][peer] = [e for e in ordered if e.readable_by(peer)]
         data["drops_on"] = ctx.drops is not None
         data["drops_off"] = await blocking(ctx.drops.off_list) if ctx.drops is not None else set()
-        return render(request, "bridge.html", tab="people", **data)
+        return render(request, "bridge.html", tab="people", invite_code_max=INVITE_CODE_MAX, **data)
 
     async def settings_page(request: Request) -> Response:
         email = str(request.session.get("owner") or "")
@@ -349,6 +352,8 @@ def settings_pages(
         return RedirectResponse("/sharing?tab=people", status_code=303)
 
     def _open_invites(email: str) -> int:
+        """Invites of this person's that someone could still join. An invite past its
+        expiry reports "expired", not "awaiting_peer", so old ones never count."""
         return sum(
             1
             for link in ctx.mailbox.list_links(email)["links"]
@@ -366,6 +371,9 @@ def settings_pages(
         back = RedirectResponse("/sharing?tab=people", status_code=303)
         try:
             # Each press makes a new code, so the codes already waiting are capped here.
+            # The cap is soft: it is checked and then the invite is made, so two presses
+            # at the same moment can both pass. The hourly limit inside request_link is
+            # the hard one.
             if await blocking(_open_invites, email) >= MAX_OPEN_INVITES:
                 flash(
                     request,
@@ -397,7 +405,7 @@ def settings_pages(
         email = str(request.session.get("owner") or "")
         back = RedirectResponse("/sharing?tab=people", status_code=303)
         code = (form.get("invite_code") or "").strip()
-        if not code or len(code) > 32:
+        if not code or len(code) > INVITE_CODE_MAX:
             flash(request, "error", "Enter the invite code you were given.")
             return back
         try:

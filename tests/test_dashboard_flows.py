@@ -7,7 +7,7 @@ import re
 import pytest
 
 from scoped_drive_mcp.bridge.common import LINK_REQUESTS_PER_HOUR
-from scoped_drive_mcp.pages.settings import MAX_OPEN_INVITES
+from scoped_drive_mcp.pages.settings import INVITE_CODE_MAX, MAX_OPEN_INVITES
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_mcp_oauth import auth_params, register
@@ -66,6 +66,7 @@ def test_list_row_for_a_known_file_has_approve_deny_and_review(owner) -> None:
     assert row.count('name="next" value="/requests"') == 2
     # Both ask first, naming the item and the assistant; neither is a default-styled button.
     assert 'data-confirm="Allow “Second memo” for' in row
+    assert "only this one item, not the folder it is in" in row
     assert 'data-confirm="Deny ' in row
     assert 'class="primary"' not in row and "btn primary" not in row
     assert "autofocus" not in row
@@ -214,6 +215,7 @@ def test_people_page_offers_invite_and_join(owner) -> None:
     assert 'action="/bridge/invite"' in page and 'action="/bridge/join"' in page
     assert '<label for="invite-code">Enter a code</label>' in page
     assert 'id="invite-code" name="invite_code"' in page
+    assert f'maxlength="{INVITE_CODE_MAX}"' in page
 
 
 def test_invite_and_join_from_the_dashboard_still_need_both_approvals(app, owner, eve) -> None:
@@ -291,7 +293,7 @@ def test_wrong_codes_are_limited_like_the_assistant_tool(app, owner, eve) -> Non
 
 
 def test_empty_or_oversized_code_is_refused_before_any_lookup(app, eve) -> None:
-    for bad in ("", "   ", "A" * 33):
+    for bad in ("", "   ", "A" * (INVITE_CODE_MAX + 1)):
         assert post(eve, "/bridge/join", invite_code=bad).status_code == 303
         assert "Enter the invite code you were given." in eve.get(PEOPLE).text
     assert app.state.mailbox.list_links(EVE)["links"] == []
@@ -324,3 +326,47 @@ def test_a_cancelled_dashboard_invite_stops_working(app, owner, eve) -> None:
     assert post(owner, f"/bridge/{link_id}/cancel").status_code == 303
     assert post(eve, "/bridge/join", invite_code=code).status_code == 303
     assert box.list_links(EVE)["links"] == []
+
+
+def _edit_link(box, link_id: str, **changes) -> None:
+    """Change a stored pairing record in place, as time passing or a role would have."""
+    key = f"bridge:link:{link_id}"
+    link = json.loads(box.store.get(key))
+    link.update(changes)
+    box.store.set(key, json.dumps(link))
+
+
+def test_expired_invites_do_not_count_towards_the_cap(app, owner) -> None:
+    box = app.state.mailbox
+    for _ in range(MAX_OPEN_INVITES):
+        _invite(owner)
+    for link in box.list_links(OWNER_EMAIL)["links"]:
+        _edit_link(box, link["link_id"], invite_expires_at="2020-01-01T00:00:00+00:00")
+    assert {link["status"] for link in box.list_links(OWNER_EMAIL)["links"]} == {"expired"}
+    # Three stale invites on the page, and a new one can still be made.
+    assert post(owner, "/bridge/invite").status_code == 303
+    page = owner.get(PEOPLE).text
+    assert "invites waiting" not in page
+    live = [x for x in box.list_links(OWNER_EMAIL)["links"] if x["status"] == "awaiting_peer"]
+    assert len(live) == 1 and live[0]["invite_code"] in page
+
+
+def test_real_codes_fit_the_field(app, owner) -> None:
+    assert len(_invite(owner)) <= INVITE_CODE_MAX
+
+
+def test_invite_card_says_the_other_person_can_enter_the_code_only_when_they_can(
+    app, owner
+) -> None:
+    box = app.state.mailbox
+    hint = "They can also enter the code themselves"
+    _invite(owner)
+    [link] = box.list_links(OWNER_EMAIL)["links"]
+    assert link["peer_can_join"] is True
+    assert hint in owner.get(PEOPLE).text
+    # An invite made through one of this person's roles: their own assistants only.
+    _edit_link(box, link["link_id"], own_only=True)
+    [link] = box.list_links(OWNER_EMAIL)["links"]
+    assert link["peer_can_join"] is False
+    page = owner.get(PEOPLE).text
+    assert hint not in page and link["invite_code"] in page

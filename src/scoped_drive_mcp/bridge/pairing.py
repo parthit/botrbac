@@ -539,6 +539,9 @@ class PairingMixin:
             # A pairing with another person shares documents only. It never carries mail.
             "mailbox": False,
             "created_by_you": link["email_a"] == you,
+            # False for an invite made through a named role: only this person's own
+            # assistants may join it (see `_redeem`). The Sharing page reads this.
+            "peer_can_join": not link.get("own_only"),
             **({"invite_code": link["invite_code"]} if show_code else {}),
             **(
                 {"invite_expires_at": link["invite_expires_at"]}

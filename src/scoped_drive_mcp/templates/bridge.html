@@ -31,7 +31,7 @@
       <h3><label for="invite-code">Enter a code</label></h3>
       <p class="muted small" id="invite-code-hint">The code someone gave you. You see their Google account before you approve.</p>
       <div class="copy-row">
-        <input id="invite-code" name="invite_code" type="text" required maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="invite-code-hint">
+        <input id="invite-code" name="invite_code" type="text" required maxlength="{{ invite_code_max }}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="invite-code-hint">
         <button type="submit">Join</button>
       </div>
     </form>
@@ -156,7 +156,7 @@
   {% if link.invite_expires_at %}<p class="muted">Expires {{ link.invite_expires_at | when(date_only=True) }}.</p>{% endif %}
   <p class="muted">{{ link.next_step }}</p>
   {#- An invite made through one of this person's roles is for their own assistants only. -#}
-  {% if "Another person cannot join" not in link.next_step %}<p class="muted">They can also enter the code themselves, under <b>Enter a code</b> on their own Sharing page.</p>{% endif %}
+  {% if link.peer_can_join %}<p class="muted">They can also enter the code themselves, under <b>Enter a code</b> on their own Sharing page.</p>{% endif %}
   <form method="post" action="/bridge/{{ link.link_id }}/cancel" data-confirm="Cancel this invite? The code stops working.">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="danger" type="submit">Cancel invite</button>
