@@ -324,10 +324,36 @@ def test_allowed_emails_rejects_other_accounts(world, memstore, oauth) -> None:
     refused = login(c, "eve-code")
     assert refused.status_code == 403
     assert "not allowed" in refused.text
+    # It names the refused account and the way out.
+    assert "This account can’t sign in here" in refused.text
+    assert "Use a different account" in refused.text
+    assert "ask whoever runs this site" in refused.text
+    # A refused visitor is not told how the site is configured.
+    assert "ALLOWED_EMAILS" not in refused.text
     assert oauth.revoked
     assert c.get("/files").status_code == 303
     assert login(c).status_code == 303
     assert c.get("/files").status_code == 200
+
+
+@pytest.mark.parametrize("address", ["a&b<i>@example.com", '"><b>x</b>@evil.example'])
+def test_a_refused_address_is_escaped_on_the_page(world, memstore, oauth, address) -> None:
+    """The refused address comes from Google, not from us: it is shown as text, never
+    as markup (error.html prints the message with autoescape on, without `|safe`)."""
+    oauth.accounts["odd-code"] = (address, True)
+    c = client(_app_with(world, memstore, oauth, allowed_emails=OWNER_EMAIL))
+    refused = login(c, "odd-code")
+    assert refused.status_code == 403
+    assert "This account can’t sign in here" in refused.text
+    assert "<i>" not in refused.text and "<b>x</b>" not in refused.text
+    assert "a&b" not in refused.text
+
+
+def test_a_stale_sign_in_says_to_start_again(c) -> None:
+    r = c.get("/auth/callback", params={"code": "owner-code", "state": "not-a-state"})
+    assert r.status_code == 400
+    assert "That sign-in didn’t go through" in r.text and "Sign in again" in r.text
+    assert "Invalid sign-in state" not in r.text
 
 
 def test_state_is_checked(c) -> None:
@@ -838,6 +864,22 @@ def test_browse_does_not_invent_a_my_drive_parent(owner_c, world) -> None:
     assert 'href="/files?folder=root"' not in page.text
 
 
+def test_browse_says_reconnect_when_google_ended_the_connection(owner_c, monkeypatch) -> None:
+    """A refresh Google refuses (the weekly expiry of a Testing app, or the app removed
+    from the Google Account) needs a reconnect, not another pick."""
+    from google.auth.exceptions import RefreshError
+
+    def ended(self, *args, **kwargs):
+        raise RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr(FakeDrive, "list_files", ended)
+    page = owner_c.get("/files")
+    assert page.status_code == 200
+    assert "Reconnect Google Drive" in page.text and 'id="drive-ended"' in page.text
+    assert "Google Drive did not return files" not in page.text
+    assert "invalid_grant" not in page.text
+
+
 def test_browse_stays_up_when_drive_list_fails(owner_c, monkeypatch) -> None:
     def boom(self, q, fields, page_size, page_token=None):
         raise RuntimeError("drive list refused")
@@ -846,6 +888,7 @@ def test_browse_stays_up_when_drive_list_fails(owner_c, monkeypatch) -> None:
     page = owner_c.get("/files")
     assert page.status_code == 200
     assert "Google Drive did not return files" in page.text
+    assert 'id="drive-ended"' not in page.text
     assert "Something went wrong" not in page.text
     assert "Reload the page to try again" in page.text
     assert "picker is not set up" not in page.text and "Google Picker" not in page.text

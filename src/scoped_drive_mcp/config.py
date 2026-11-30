@@ -166,7 +166,8 @@ class Settings(BaseSettings):
     # content" capability on the connection in Notion. See docs/notion.md.
     notion_allow_create: bool = False
     # Optional: Microsoft OneDrive (an app registered in Microsoft Entra). Offered on
-    # Settings only when both are set. Read-only (Files.Read).
+    # Settings only when both are set. Reads, plus writes for connections that may edit
+    # (Files.ReadWrite); see docs/onedrive.md.
     onedrive_oauth_client_id: SecretStr | None = None
     onedrive_oauth_client_secret: SecretStr | None = None
 

@@ -84,7 +84,7 @@ from .onedrive import OneDriveService
 from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .ops import readiness_route, sweep_route, usable_cron_secret
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
-from .policy import guarded_tool, may_call, require
+from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
 from .request_memo import RequestMemoMiddleware
 from .scope import ScopeGuard
@@ -180,6 +180,28 @@ class ScopedFastMCP(FastMCP):
             raise ToolError(f"Permission denied: '{name}' is not available")
         return await super().call_tool(name, arguments)
 
+    def _setup_handlers(self) -> None:
+        super()._setup_handlers()
+        # What an MCP client's tools/call reaches. `call_tool` itself still raises, for
+        # code that calls it directly.
+        # This leans on two FastMCP internals: `_setup_handlers` registering tools/call on
+        # `self._mcp_server` (registered again here, which replaces it), and `Tool.run`
+        # wrapping what a tool raised with `raise ToolError(...) from e`, so the original
+        # is on `exc.__cause__`. If an SDK upgrade changes either, refusals lose their
+        # structuredContent; tests/test_instructions.py fails when that happens.
+        self._mcp_server.call_tool(validate_input=False)(self._call_tool_for_client)
+
+    async def _call_tool_for_client(self, name: str, arguments: dict[str, Any]) -> Any:
+        try:
+            return await self.call_tool(name, arguments)
+        except ToolError as exc:
+            # FastMCP wraps what a tool raised ("Error executing tool <name>: ..."). Keep
+            # that text and add the stable code for clients that read structuredContent.
+            cause = exc.__cause__
+            if isinstance(cause, CodedToolError):
+                return coded_error_result(str(exc), cause)
+            raise
+
 
 def create_mcp(
     service: DriveService,
@@ -269,7 +291,15 @@ def _misconfigured_app(exc: ValidationError) -> Starlette:
         return JSONResponse({"error": "server misconfigured"}, status_code=503)
 
     async def dashboard_unavailable(_: Request) -> Response:
-        return Response("Server misconfigured; see /health.", status_code=503)
+        # Names and messages stay in the log (see health above), so say where to look.
+        return Response(
+            "This server can't start because one of its settings has a value it can't use. "
+            "If you run it, open the function logs where it is hosted (on Vercel: the "
+            'project\'s Logs tab) and look for "misconfigured": the line names the setting '
+            'and what is wrong with it. Fix it, redeploy, then see "Troubleshooting" in '
+            "docs/self-hosting.md if it still fails.",
+            status_code=503,
+        )
 
     return Starlette(
         routes=[
@@ -286,11 +316,11 @@ def running_on_vercel() -> bool:
 
 
 STORAGE_MISSING = (
-    "Redis is not configured. On Vercel, memory does not survive between requests, so grants, "
-    "requests and stored sign-ins would be lost. Connect an Upstash Redis database (it sets "
-    "KV_REST_API_URL and KV_REST_API_TOKEN) or set UPSTASH_REDIS_REST_URL and "
-    "UPSTASH_REDIS_REST_TOKEN, or connect Neon (it sets DATABASE_URL or POSTGRES_URL), "
-    "then redeploy."
+    "This site has no database yet. In the Vercel project, open Storage, create or connect "
+    "Upstash for Redis (the free plan is enough) or Neon Postgres, connect it to this "
+    "project, then redeploy. Vercel adds the settings for you (KV_REST_API_URL and "
+    "KV_REST_API_TOKEN, or DATABASE_URL). Without a database, allowed files, requests and "
+    "sign-ins would be lost between requests."
 )
 
 

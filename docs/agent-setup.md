@@ -45,6 +45,23 @@ Rules:
   or typed into a hidden prompt, not into chat, if your environment allows.
 - Do not change application code to make setup work. If something fails, check the Troubleshooting table
   in docs/self-hosting.md and report.
+- Every section ends with a **Check**. Run it before moving on. If you are resuming a half-finished
+  setup, run the checks from the top and continue at the first one that fails; the steps are safe to repeat.
+
+What needs the human (everything else you run yourself):
+
+| When | The human does | You verify with |
+| --- | --- | --- |
+| C | Google Cloud console: consent screen, OAuth client, API key (one visit if you do D.1 to D.3 first) | the four `GOOGLE_*` names have values in `.env` |
+| D.1 | `vercel login` in the browser, if not signed in | `vercel whoami` exits 0 |
+| D.4 | Adds Upstash Redis in the Vercel dashboard, only if the CLI cannot | `vercel env ls` lists the Redis names |
+| G | Signs in on the site, connects Drive, picks files, adds the connector | they confirm; you cannot check this |
+
+To see which names in `.env` have a value without printing any value:
+
+```sh
+awk -F= '/^[A-Z_]+=/{print $1 ": " (length($2) ? "set" : "EMPTY")}' .env
+```
 
 ### A. Get the code and check it works
 
@@ -53,19 +70,34 @@ Rules:
 2. Clone the person's fork (or `https://github.com/parthit/botrbac` for a local-only run) and `cd` into it.
 3. `uv sync`
 4. `uv run pytest -q` should pass with no network and no Google account. If it fails, stop and report.
+   It takes a few minutes: give the command a timeout of at least 10 minutes.
+
+**Check:** `uv run pytest -q` exits 0.
 
 ### B. Secrets and .env
 
 1. `cp .env.example .env`
-2. Run `uv run python scripts/make_secrets.py` and write the two values into `.env` as `SESSION_SECRET`
-   and `ENCRYPTION_KEY` without echoing them into chat.
+2. Run `uv run python scripts/make_secrets.py --write-env .env`. It writes `SESSION_SECRET` and
+   `ENCRYPTION_KEY` into `.env` and prints only their names, so the values never reach your output.
+   A name that already has a value is kept (`kept (already set)`), so running it again is safe. Do not
+   run the script without `--write-env`: that prints both secrets.
 3. Set `OWNER_EMAIL` (and `ALLOWED_EMAILS` if given) in `.env`.
+
+**Check:** the `awk` line above shows `SESSION_SECRET`, `ENCRYPTION_KEY` and `OWNER_EMAIL` as `set`, and
+`git status --short .env` prints nothing (the file is ignored).
 
 ### C. Google Cloud (the human does this; you guide)
 
+**For a Vercel deploy, do D.1 to D.3 first.** Steps 4 and 6 below need the production domain, and with it
+in hand the person visits the Google console once instead of twice. For a local-only run, use only the
+`localhost` entries. [self-hosting.md](self-hosting.md#1-google-cloud-oauth-client-and-file-picker) step 1
+is the same list written for the person, in the same order (its steps 4 and 5 are
+steps 4 and 6 here, because step 5 here is the `.env` edit).
+
 Tell the person to do the following at <https://console.cloud.google.com/> and wait until they confirm.
 If the `gcloud` CLI is installed and signed in, you may do 1 and 2 yourself
-(`gcloud projects create`, `gcloud services enable drive.googleapis.com --project <id>`); the consent
+(`gcloud projects create`, then
+`gcloud services enable drive.googleapis.com picker.googleapis.com --project <id>`); the consent
 screen and Web OAuth client must be done in the console.
 
 1. Create a project (e.g. `botrbac`).
@@ -75,7 +107,8 @@ screen and Web OAuth client must be done in the console.
    `https://www.googleapis.com/auth/drive.file`. Not `…/auth/drive`: the server refuses it.
 4. Credentials → Create OAuth client ID → **Web application**. Authorized redirect URIs:
    - `http://localhost:8000/auth/callback`
-   - `https://<vercel-domain>/auth/callback` (add after step D gives the domain)
+   - `https://<vercel-domain>/auth/callback` (the domain from D.3; if you did C before D, add it
+     afterwards)
 5. Put the Client ID and Client secret into `.env` as `GOOGLE_OAUTH_CLIENT_ID` and
    `GOOGLE_OAUTH_CLIENT_SECRET`.
 6. Credentials → Create credentials → **API key**. Restrict it: Websites →
@@ -85,8 +118,15 @@ screen and Web OAuth client must be done in the console.
 7. Console home → Project info → **Project number** (digits). Put it in `.env` as
    `GOOGLE_CLOUD_PROJECT_NUMBER`.
 
-Mention: while the Google app is in Testing, Drive access expires every 7 days. For personal use they can
-click **Publish app** on the Audience page to stop that (the "unverified app" warning stays).
+**Check:** the `awk` line shows `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`,
+`GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER` as `set`. Without printing them you can also
+check their shape: the client id ends in `.apps.googleusercontent.com` and the project number is digits
+only (`grep -c '^GOOGLE_CLOUD_PROJECT_NUMBER=[0-9][0-9]*$' .env` prints `1`).
+
+Mention (self-hosting.md step 1.7): while the Google app is in Testing, Google ends the Drive connection
+every 7 days and the Files page says **Reconnect Google Drive**. Recommend clicking **Publish app** on the
+Audience page to stop that (the "unverified app" warning stays). Once published, any Google account can
+reach the sign-in, so `ALLOWED_EMAILS` should list who may use this copy.
 
 ### D. Vercel project and storage
 
@@ -100,7 +140,11 @@ click **Publish app** on the Audience page to stop that (the "unverified app" wa
    dashboard → this project → **Storage** → **Upstash for Redis** (free) → connect to the project
    (all environments). Wait until they confirm. Run `vercel env ls` and check that `KV_REST_API_URL` and
    `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) exist.
-5. Remind the human to add `https://<domain>/auth/callback` to the Google OAuth client (step C.4).
+5. If section C was done before the domain was known, remind the human to add
+   `https://<domain>/auth/callback` to the Google OAuth client (step C.4) and the domain to the API
+   key's websites (step C.6).
+
+**Check:** `vercel env ls` lists the two Redis names, and you have the production domain written down.
 
 ### E. Environment variables and deploy
 
@@ -110,20 +154,36 @@ click **Publish app** on the Audience page to stop that (the "unverified app" wa
    `vercel env add <NAME> production` (e.g. `printf '%s' "$VALUE" | vercel env add NAME production`)
    so it is not shown on screen. Use the **same** `SESSION_SECRET` / `ENCRYPTION_KEY` as `.env` or new
    ones, either is fine, but never rotate `ENCRYPTION_KEY` later without warning the human.
+   Re-running: `vercel env ls production` shows the names already there. Skip those: adding a
+   name that already exists is refused or asks a question, and it only needs replacing if its value
+   changed (`vercel env rm <NAME> production`, then add it again).
 2. Add `APP_BASE_URL` = `https://<domain>` (no trailing slash).
 3. `vercel deploy --prod`.
 4. `curl -s https://<domain>/health` must return `{"status":"ok"}`. If it returns 503, read
    `vercel logs <domain>` for the setting name and fix it.
 
+**Check:** `/health` only says the app started. Also run these two; both must print `200` and `401`:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://<domain>/.well-known/oauth-protected-resource/mcp
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' https://<domain>/mcp
+```
+
+`200` means the sign-in information assistants look up is being served; `401` means the MCP endpoint is up and refuses a call without a token, as it should. Google sign-in itself
+can only be checked by the human in step G.
+
 ### F. Local run (only if asked, or to try before deploying)
 
 1. In `.env`, `APP_BASE_URL=http://localhost:8000` and leave the Redis variables empty.
 2. `uv run --env-file .env uvicorn api.index:app --reload --port 8000` (run in the background).
-3. `curl -s http://localhost:8000/health` → `{"status":"ok"}`.
+3. **Check:** `curl -s http://localhost:8000/health` → `{"status":"ok"}` (retry for a few seconds while
+   the server starts).
 4. Tell the human to open <http://localhost:8000/>, sign in, click **Connect Google Drive**, then **Files →
    Add from Google Drive** and pick a test folder and a file in it. Data is in memory and is lost on restart.
-5. To call the MCP tools locally: `uv run python scripts/make_token.py local admin`, add the printed
-   `API_TOKENS=` entry to `.env`, restart the server, and give the human the token for MCP Inspector
+5. To call the MCP tools locally: ask the human to run `uv run python scripts/make_token.py local admin`
+   themselves (it prints a token, which is a secret, so do not run it in your own shell), add the
+   printed `local:admin:<hash>` entry to `.env` as `API_TOKENS=local:admin:<hash>` (the hash is not
+   secret), restart the server, and have them use the token in MCP Inspector
    (`npx @modelcontextprotocol/inspector`, Streamable HTTP, `http://localhost:8000/mcp`,
    header `Authorization: Bearer <token>`). Hosted assistants can't reach localhost; for that, see the
    tunnel option in docs/self-hosting.md.

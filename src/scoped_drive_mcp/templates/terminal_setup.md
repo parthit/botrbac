@@ -78,6 +78,10 @@ ABCD-EFGH."** That is the only thing they do. Leave the command running until it
 10 minutes. Success is a last line like `Logged in as person@example.com, role Read-only` and exit
 code 0.
 
+If your shell tool stops a command after a minute or two, run `botrbac login` in the background (or with a
+10-minute timeout) and read its output for the link. Do not start it twice: each run makes a new code.
+Afterwards `botrbac status --json` prints `"logged_in": true` when it worked.
+
 ## 3. Add the gateway to the agent's MCP configuration
 
 Use the full path from `command -v botrbac` as the command if `botrbac` might not be on the agent's
@@ -118,13 +122,25 @@ botrbac status
 botrbac doctor
 ```
 
-Good output:
+Both take `--json` and print one JSON object, which is easier to check than the text:
+
+```sh
+botrbac status --json   # {"logged_in": true, "account": "…", "role": "Read-only", "online": true, …}
+botrbac doctor --json   # {"ok": false, "checks": [{"status": "ok|fail|warn|info", "message": "…", "fix": ["…"]}], "unguarded": []}
+```
+
+Exit codes: `status` is 0 when logged in and 1 when not. `doctor` is 0 when nothing needs fixing and 1
+when a check has status `fail` or a server is unguarded; `warn` lines alone leave it at 0.
+
+Good output (the text form):
 
 - `status` shows `Account:` with the person's email, `Role:` with a role name, and `Policy: … online`.
 - `doctor` starts with `✓ logged in to {{ server }}` and `✓ policy is 0.0 days old`.
 - `! no servers yet` is fine: no MCP servers sit behind the gateway yet (see step 7).
 - Any other line followed by `fix: …` (for example "the botrbac hook in … is from an older botrbac"):
-  run that `fix:` command. Those are safe to run without asking, except `botrbac wrap` (below).
+  run that `fix:` command. Those are safe to run without asking, except `botrbac wrap` (below) and,
+  at this point, `botrbac hooks install …`: a line `! <agent> found: no hook` is expected until step 6.
+  Leave that fix for step 6, or your own shell is blocked before you finish.
 - A line `✗ <agent>: <name> in <file> is not behind botrbac` means that MCP server is used directly,
   without Bot RBAC (the website shows it as an **unguarded server**). Tell the person which ones, and
   offer to move them with the `fix:` command `doctor` prints below that line, usually
@@ -178,12 +194,15 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool upgrade botrbac` (or `pipx upgrade botrbac`).
+1. Update it if they ask: `uv tool install --upgrade {{ source }}` (or `pipx install --force {{ source }}`).
+   This installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
+   pinned install (the package is named `scoped-drive-mcp`, the command `botrbac`).
 2. `botrbac status`: which account and site, the role, and how many rows are waiting to be sent.
 3. `botrbac doctor`: run each `fix:` command it prints (ask first only for `botrbac wrap`). After an
    update it usually asks to run `botrbac hooks install <agent> --user --allow-unguarded` and
    `botrbac add-gateway --agent <agent>` again, so their entries match the new version.
-4. Run `botrbac doctor` again until it has no `✗` lines, then tell the person to restart the agent.
+4. Run `botrbac doctor` again until it has no `✗` lines (exit code 0, or `"ok": true` with `--json`),
+   then tell the person to restart the agent.
 
 If `status` shows a different site than {{ server }}, run `{{ login }}` to connect this computer
 to {{ server }} instead.
@@ -207,5 +226,8 @@ to {{ server }} instead.
 | `status` shows rows waiting that do not go down | Run `botrbac sync`. `Offline: … (… row_budget_exceeded …)` means this computer sent its rows for today; they go out by themselves tomorrow. `busy` means another upload was running: try again in a minute. `This terminal was disconnected` means: run `{{ login }}` again. |
 | A command `botrbac` printed refers to `--home` | That is botrbac's folder, normally `~/.config/botrbac`. Keep it in commands as printed. |
 | The website shows "unguarded servers" | Run `botrbac doctor`; it names each one and the `fix:` command. Ask before running it. |
+
+More problems and their fixes are under "When something isn't working" in the full documentation, and
+"Uninstall" there lists how to undo each step above (the person runs `botrbac hooks remove` themselves).
 
 Full documentation: {{ repo }}/blob/main/docs/terminal.md

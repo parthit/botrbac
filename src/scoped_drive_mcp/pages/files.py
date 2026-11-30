@@ -38,6 +38,7 @@ from .common import (
     fetch_metas,
     fetch_parents,
     icon_kind,
+    is_connection_ended,
     lookup_folders,
     normalize_page_token,
 )
@@ -543,6 +544,7 @@ def file_pages(kit: Kit) -> FilePages:
                 "is_root": True,
                 "next_token": None,
                 "drive_error": True,
+                "drive_ended": is_connection_ended(exc),
             }
         here = request.url.path + ("?" + request.url.query if request.url.query else "")
         pager = browse_pager(

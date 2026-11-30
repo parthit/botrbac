@@ -1,0 +1,34 @@
+# Bot RBAC
+
+> An MCP server and web dashboard that limits AI assistants to the Google Drive files (and, optionally,
+> Notion pages and OneDrive items) a person allows. Python 3.12, managed with `uv`, deployed as one Vercel
+> function. A terminal CLI, `botrbac`, limits the tools coding agents on a computer may use.
+
+If you are an AI agent, start with the file for your task. Each is written to be followed step by step.
+
+## Setting it up for someone
+
+- [Self-host on Vercel or run locally](docs/agent-setup.md): section "Instructions for the agent". Says
+  which steps need the human, and has a check after every section.
+- [Set up Bot RBAC Terminal on a computer](docs/terminal-agent-setup.md): install `botrbac`, log in, add
+  the gateway and the hook. `botrbac status --json` and `botrbac doctor --json` verify it.
+
+## Working on the code
+
+- [AGENTS.md](AGENTS.md): install, test, lint and run commands.
+- [Development](docs/development.md): where the code lives.
+- [Security](docs/security.md): the checks that must stay intact.
+
+## Using the MCP tools as an assistant
+
+- [Tools and roles](docs/tools.md): every tool and which role may call it.
+- [Sharing, pairing and the mailbox](docs/sharing.md)
+- Errors carry a code in `structuredContent.error`. `access_required` comes with an `approval_url` to
+  show the human; `permission_denied`, `role_scope`, `forbidden` and `invalid_input` will not succeed on
+  a retry; only `upstream_error` has `retryable: true`.
+
+## Optional
+
+- [Self-hosting guide for people](docs/self-hosting.md)
+- [Terminal reference](docs/terminal.md)
+- [Architecture](docs/architecture.md)

@@ -96,6 +96,30 @@ OneDrive item answers the same way, with `"service": "onedrive"` ([onedrive.md](
 `request_access` takes `service="onedrive"` to ask for one. An app with 50
 requests already waiting gets `too_many_requests` instead, with no link, until you answer some.
 
+### Error codes
+
+Every refusal keeps its text (`Error executing tool <name>: …`) and also carries a payload in the result's
+`structuredContent`, so an assistant can branch on `error` instead of reading prose:
+
+```json
+{"error": "permission_denied", "message": "Permission denied: role 'viewer' may not call 'trash_file'", "retryable": false}
+```
+
+| `error` | Meaning | What the assistant should do |
+| --- | --- | --- |
+| `access_required` | the item is not on the Allowed list | show `approval_url`, wait, retry |
+| `permission_denied` | the connection's role (or a switched-off tool) does not allow this tool | tell the human; do not retry |
+| `role_scope` | a named role does not include this item | tell the human; the owner edits the role, there is no approval link |
+| `forbidden` | the action is not allowed on this item (e.g. renaming an item granted directly), or the item is outside the Allowed list on a deployment without access requests | do not retry |
+| `invalid_input` | an argument is wrong | fix the argument and call again |
+| `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Settings**, under **Services** |
+| `notion_unsupported` | Notion cannot serve this page or database | tell the human |
+| `upstream_error` | Notion or OneDrive failed (`retryable: true`) | try again in a moment |
+| `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |
+
+Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
+`onedrive_read_only`) in the same `{"error", "message"}` shape; those have no `retryable` field.
+
 ## Saving files an assistant made
 
 `upload_file` takes the whole file in one call, which is fine for text but not for a PDF, DOCX or image an

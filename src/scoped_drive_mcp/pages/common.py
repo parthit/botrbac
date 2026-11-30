@@ -15,7 +15,12 @@ from datetime import date
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
+from ..drive_client import (  # noqa: F401
+    FOLDER_MIME,
+    SHORTCUT_MIME,
+    DriveNotFoundError,
+    is_connection_ended,
+)
 from ..drop_storage import PIECE_BYTES
 from ..grants import OWNER_FIELDS
 

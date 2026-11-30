@@ -132,9 +132,10 @@ def test_localhost_base_url_allowed_and_cookies() -> None:
     assert make_settings().secure_cookies is True
 
 
-def test_make_secrets_script(capsys) -> None:
+def test_make_secrets_script(capsys, monkeypatch) -> None:
     import runpy
 
+    monkeypatch.setattr("sys.argv", ["make_secrets.py"])
     runpy.run_path("scripts/make_secrets.py", run_name="__main__")
     out = capsys.readouterr().out
     lines = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)

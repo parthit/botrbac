@@ -135,6 +135,11 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
     out = capsys.readouterr().out
     assert f"Account:  {OWNER_EMAIL}" in out and "Role:     Read-only" in out
     assert "online" in out and "Waiting:  0 audit rows" in out
+    assert main(["status", "--json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["logged_in"] is True and status["account"] == OWNER_EMAIL
+    assert status["role"] == "Read-only" and status["online"] is True
+    assert status["waiting"] == 0 and isinstance(status["patterns"], list)
     assert main(["log"]) == 0
     log = capsys.readouterr().out
     assert "deny    claude-code/Write" in log and "not sent yet" not in log
@@ -142,6 +147,9 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
     assert main(["logout"]) == 0
     assert state.read_json("credentials.json") is None and policy.load_cached() is None
     assert main(["status"]) == 1
+    capsys.readouterr()
+    assert main(["status", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"logged_in": False, "fix": "botrbac login"}
     assert not check("claude-code", _hook("Read"), None, False)[0]  # no policy: fail closed
 
 
@@ -478,6 +486,14 @@ def test_servers_command(capsys) -> None:
     main(["servers", "list"])
     assert "my-github" in capsys.readouterr().out
     assert main(["status"]) == 1  # not logged in
+
+
+def test_doctor_names_the_fix_when_not_logged_in(capsys) -> None:
+    assert main(["doctor"]) == 1
+    out = capsys.readouterr().out
+    assert "✗ not logged in" in out and "fix: botrbac login" in out
+    # No login: syncing would not help, so it is not offered.
+    assert "fix: botrbac sync" not in out
 
 
 def test_login_refuses_a_server_that_is_not_https() -> None:
