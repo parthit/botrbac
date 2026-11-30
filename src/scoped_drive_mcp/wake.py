@@ -258,6 +258,11 @@ def _public(address: str) -> bool:
             parsed.is_multicast,
             parsed.is_reserved,
             parsed.is_unspecified,
+            # fec0::/10: deprecated, but still routed inside some networks.
+            getattr(parsed, "is_site_local", False),
+            # Anything else the address registries do not list as globally reachable
+            # (documentation, benchmarking and protocol-assignment ranges, ...).
+            not parsed.is_global,
         )
     ):
         return False

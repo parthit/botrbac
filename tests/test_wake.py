@@ -213,6 +213,18 @@ def test_public_address_helper_rejects_mapped_loopback() -> None:
     assert _public("::ffff:127.0.0.1") is False
 
 
+def test_public_address_helper_rejects_ranges_that_are_not_globally_routed() -> None:
+    assert _public("2606:4700:4700::1111") is True
+    # Deprecated site-local IPv6, still routed inside some networks.
+    assert _public("fec0::1") is False
+    # Documentation, benchmarking and protocol-assignment ranges.
+    assert _public("203.0.113.5") is False
+    assert _public("198.18.0.1") is False
+    assert _public("192.0.0.8") is False
+    assert _public("2001:db8::1") is False
+    assert _public("100.64.0.1") is False
+
+
 def test_claude_routine_scheme_only_targets_a_routine_fire_url() -> None:
     posts: list[dict] = []
     box = _wake_box(posts)
