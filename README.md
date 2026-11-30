@@ -142,10 +142,11 @@ Google Drive is the first connection, with Notion and OneDrive as optional ones.
 
 ## Project status
 
-Bot RBAC is young: version 0.1.0, with no tagged releases yet. `main` is what the hosted site runs, and
-behaviour, tools and environment variables can still change between commits. If you run your own copy,
-note the commit you deployed and read the commit history before you update. Known limits and debt are
-written down in [docs/architecture.md](docs/architecture.md#limits).
+Bot RBAC is young: version 0.1.0, with no tagged releases yet. The hosted site,
+[botrbac.com](https://botrbac.com), runs the `main` branch of this repository. Behaviour, tools and
+environment variables can still change between commits, so if you run your own copy, note the commit you
+deployed and read [CHANGELOG.md](CHANGELOG.md) and the commit history before you update. Known limits and
+debt are written down in [docs/architecture.md](docs/architecture.md#limits).
 
 ## Contributing
 
@@ -156,4 +157,12 @@ tests need no Google account or network), a map of the code, and what a pull req
 - **Vulnerabilities:** report them privately, see [SECURITY.md](SECURITY.md).
 - **Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-Licensed under the [MIT License](LICENSE).
+## License
+
+Bot RBAC is licensed under the [MIT License](LICENSE).
+
+It installs third-party packages under their own licences. Most are permissive (MIT, BSD, Apache-2.0).
+Two are not: [psycopg](https://www.psycopg.org/) (the Postgres driver, `psycopg` and `psycopg-binary`) is
+LGPL-3.0-only, and [certifi](https://github.com/certifi/python-certifi) is MPL-2.0. Both are used as
+unmodified dependencies installed from PyPI; no code from them is copied into this repository. If you
+redistribute a bundle that includes them, their licence terms apply to those parts.
