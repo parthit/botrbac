@@ -124,6 +124,8 @@ _SIGNED_PREFIXES = (
     "term:webhook:",
     # A request from a paired person (peer_requests.py): it names who would get access.
     "peerreq:",
+    # Which Google account an address belongs to (tenancy.py): it decides who may sign in.
+    "acct:sub:",
 )
 _TENANT_PREFIX = re.compile(r"^u:[^:]+:")
 # A tenant email becomes part of `u:{email}:`, so it may not hold the ':' delimiter (the
