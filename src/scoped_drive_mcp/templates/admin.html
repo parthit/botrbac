@@ -44,6 +44,10 @@
 <section class="card" id="account-ids">
   <h2>Google accounts</h2>
   <p>Each address is tied to the Google account that first signed in with it. If that address later belongs to a different Google account, sign-in is refused. Reset an address only when you know it really moved to a new Google account: <b>the next Google account to sign in with it takes over everything stored for it</b> (allowed files, sharing, connected assistants).</p>
+  {% set unbound_people = people | rejectattr("bound") | list %}
+  {% if unbound_people %}
+  <p id="unbound-accounts"><b>Not tied yet</b> (no sign-in since this was introduced): {% for person in unbound_people %}{{ person.email }}{% if not loop.last %}, {% endif %}{% endfor %}. Whichever Google account signs in first with one of these addresses is the one it is tied to, so ask these people to sign in soon.</p>
+  {% endif %}
   {% if bound_people %}
   <form class="stack" method="post" action="/admin/reset-account" data-confirm="Reset this address? The next Google account to sign in with it takes over everything stored for it.">
     <input type="hidden" name="csrf" value="{{ csrf }}">

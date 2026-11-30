@@ -95,6 +95,19 @@ def test_a_record_that_cannot_be_trusted_refuses_instead_of_binding_again(plante
     assert directory.account_id_bound(EVE)
 
 
+def test_a_binding_does_not_lapse() -> None:
+    from tests.conftest import FakeClock
+
+    clock = FakeClock()
+    raw = MemoryStore(clock=clock)
+    store = SignedStore(PrefixedStore(raw), signing_key("k" * 44), require=True)
+    directory = TenantDirectory(store, OWNER_EMAIL, None)
+    assert directory.bind_account_id(EVE, "111") == ACCOUNT_BOUND
+    clock.advance(50 * 365 * 24 * 3600)
+    assert directory.bind_account_id(EVE, "222") == ACCOUNT_CHANGED
+    assert directory.bind_account_id(EVE, "111") == ACCOUNT_SAME
+
+
 def test_reset_lets_the_next_account_bind() -> None:
     directory, _raw = _directory()
     assert directory.reset_account_id(EVE) is False
@@ -282,6 +295,7 @@ def test_admin_resets_an_address_and_the_next_account_binds(world, memstore, oau
 
     page = admin.get("/admin").text
     assert 'id="account-ids"' in page and 'action="/admin/reset-account"' in page
+    assert 'id="unbound-accounts"' not in page
     token = csrf(admin, "/admin")
     done = admin.post(
         "/admin/reset-account", data={"csrf": token, "email": EVE.upper(), "confirm": "yes"}
@@ -341,3 +355,17 @@ def test_reset_needs_the_admin_a_csrf_token_and_the_confirmation(world, memstore
         data={"csrf": token, "email": "nobody@example.com", "confirm": "yes"},
     )
     assert "No one with that address" in admin.get("/admin").text
+
+
+def test_admin_sees_which_addresses_are_not_tied_yet(world, memstore, oauth) -> None:
+    app = _app(world, memstore, oauth)
+    admin = client(app)
+    login(admin)
+    login(client(app), "eve-code")
+    # As for someone who has not signed in since the upgrade.
+    memstore.delete(_key(EVE))
+    page = admin.get("/admin").text
+    listed = page[page.index('id="unbound-accounts"') :].split("</p>")[0]
+    assert EVE in listed and OWNER_EMAIL not in listed
+    login(client(app), "eve-code")
+    assert 'id="unbound-accounts"' not in admin.get("/admin").text
