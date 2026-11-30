@@ -35,7 +35,8 @@ logger = logging.getLogger("scoped_drive_mcp.store")
 # hands). The record is signed like the others that decide access, and holds a hash of
 # the id: comparing is all it is for.
 ACCOUNT_ID_KEY = "acct:sub:"
-# The store wants an expiry for a write that must not replace an existing record.
+# The store's set-if-absent takes an expiry in every backend, so the claim is made with
+# this one and then written again without (see bind_account_id).
 _FOR_GOOD = 10 * 365 * 24 * 3600
 _ACCOUNT_ID = re.compile(r"^[A-Za-z0-9._-]{1,255}$")
 
@@ -125,6 +126,11 @@ class TenantDirectory:
         outcome = ACCOUNT_SAME
         if stored is None:
             if self.store.set_if_absent(_account_id_key(email), digest, ex=_FOR_GOOD):
+                # The claim had to carry an expiry (the store's set-if-absent takes one).
+                # The winner writes the same value again without one, so the binding
+                # does not lapse. Should this second write fail, the binding still holds
+                # for _FOR_GOOD; after that the next sign-in with the address would bind.
+                self.store.set(_account_id_key(email), digest)
                 return ACCOUNT_BOUND
             # Two first sign-ins at once: the other one won, so compare with what it wrote.
             stored, unreadable = self._stored_account_id(email)
