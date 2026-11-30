@@ -45,7 +45,10 @@
   anything is read, or as soon as a body without one passes the limit. This holds under plain uvicorn
   too, where no platform caps bodies. The `/mcp` limit is `6 × MAX_BYTES + 1 MB`, which is above
   Vercel's own 4.5 MB cap even at the default `MAX_BYTES` and grows when it is raised; on Vercel the
-  platform's cap is reached first and this one is the backstop.
+  platform's cap is reached first and this one is the backstop. Under plain uvicorn it is the only
+  cap: one authenticated `/mcp` request of up to `6 × MAX_BYTES + 1 MB` is held in memory while it is
+  parsed (about 31 MB at the default 5 MB, about 301 MB at the 50 MB maximum), so raising `MAX_BYTES`
+  raises that too.
 - **The Picker token is not handed to other sites' requests.** `/picker/session` answers only this
   site's own page: a request a browser marks as coming from another site is refused before Google is
   asked for a token. Every answer also sends a `Permissions-Policy` that switches off camera,
@@ -540,7 +543,9 @@ or fragment, and not an IP address; every address the name resolves to must be p
 loopback, link-local, site-local, multicast, reserved, documentation or carrier-grade NAT ranges, and
 no NAT64, 6to4 or Teredo address, which carries an IPv4 address inside it), checked at save and again at each
 delivery, and the connection goes to the address that was checked, with the certificate checked against
-the name (`src/scoped_drive_mcp/wake.py`). The form is CSRF-checked and the setting is signed in the store.
+the name (`src/scoped_drive_mcp/wake.py`). A host that is refused gets one answer on the form and
+on the page, whether its name did not resolve or resolved to a private address; only the server log
+says which. The form is CSRF-checked and the setting is signed in the store.
 The secret is random, shown once (on a `no-store` page), and stored encrypted with a key derived from
 `ENCRYPTION_KEY`. Each POST is signed with HMAC-SHA256 over `<timestamp>.<body>`. Recorded commands and
 other sealed text are left out unless the owner ticks "Include recorded commands", and then only while
