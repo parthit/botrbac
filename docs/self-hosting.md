@@ -277,6 +277,7 @@ uv run ruff check . && uv run ruff format --check .
 | "Google gave more access than Bot RBAC asks for" | An older full-Drive grant came back. Remove Bot RBAC at myaccount.google.com/permissions and connect again; remove `…/auth/drive` from the consent screen's scopes |
 | Assistant's OAuth fails with a redirect error | Its callback URL isn't in `ALLOWED_REDIRECT_URIS` (see step 6) |
 | Everyone got signed out | `SESSION_SECRET` changed. Expected |
+| Activity shows a refused sign-in with reason `account_unreadable` | The record tying that address to a Google account is in the store but failed its signature (it was written or changed by something other than this app, or `ENCRYPTION_KEY` changed). The person sees the same "different Google account" page. Look at who can write to the store, then reset the address on `/admin`, **Google accounts** |
 | "This address is now a different Google account" at sign-in | The address was first used here by another Google account (see the upgrade note below). If it really moved to a new account, the admin resets it on `/admin`, **Google accounts** |
 | "Reconnect Google Drive" after changing `ENCRYPTION_KEY` | Stored tokens can't be decrypted with the new key. Reconnect Drive |
 
@@ -285,6 +286,12 @@ uv run ruff check . && uv run ruff format --check .
 From this version on, each address is tied to the Google account that signs in with it
 ([security.md](security.md)). There is nothing to run: each person is tied at their next sign-in, and
 that includes you. Until someone has signed in once after the upgrade, their address is not tied yet.
+
+- **It is first come.** If an address already passed to a different Google account before you
+  upgraded, whichever account signs in first is the one it is tied to. Sign in yourself straight
+  after upgrading, and ask the people who use this site to do the same. `/admin`, **Google accounts**,
+  lists the addresses not tied yet. If the wrong account got there first, reset the address there and
+  have the right person sign in.
 
 - If an address later belongs to a different Google account, that account is refused. When that is
   expected (a person got a new Google account with the same address), open `/admin`, **Google

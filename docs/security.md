@@ -48,6 +48,13 @@
     really did move to a new Google account. **The next Google account to sign in with that address
     then takes over everything stored for it**, and sessions the earlier account already has open last
     until they expire (8 hours at most).
+  - **The window this cannot close.** Tying happens at the first sign-in, so it is first come: an
+    address that had *already* passed to a different Google account before the upgrade is tied to
+    whichever of the two accounts signs in first afterwards, and until a person has signed in once
+    their address is tied to nobody. `/admin` lists the addresses not tied yet. Have people sign in
+    soon after upgrading, and reset an address if the wrong account got there first.
+  - The record does not expire (it is written once more without an expiry after the first write
+    claims it).
   - What it does not stop: someone who can delete records from the store can remove a binding, which is
     the same as a reset. That alone gives nothing; they would also need to hold a Google account with
     that verified address. Google's full-page file picker returns a token that cannot be asked for
