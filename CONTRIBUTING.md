@@ -20,11 +20,23 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 ## Checks
 
 ```bash
-uv run pytest                 # add -n auto to run in parallel, as CI does
+uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy                   # type-checks the botrbac CLI (src/botrbac_cli)
 ```
+
+`uv run pytest` runs everything one test at a time. CI splits it in two to save time, and you can too:
+
+```bash
+uv run pytest -q -n auto -m "not wall_clock"   # most of the suite, on all cores
+uv run pytest -q -m wall_clock                  # tests that assert a time bound, one at a time
+```
+
+Tests marked `wall_clock` (all of `tests/test_extract.py` and a few others) check that a hostile file is
+refused within a number of seconds. They measure elapsed time, so they can fail when something else is
+using the CPU, including parallel test workers or another test run on the same machine. Do not run them
+with `-n`, and if one fails on a busy machine, run it again on its own before suspecting your change.
 
 `mypy` checks only `src/botrbac_cli/` for now (`[tool.mypy]` in `pyproject.toml`). The server package is
 not clean yet; `uv run mypy src api` shows what is left, and pull requests that shrink that list are

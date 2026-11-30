@@ -94,6 +94,7 @@ def test_rt1_forged_markers_are_removed(forged: str) -> None:
     assert out.count("END NOTION PAGE CONTENT") == 1
 
 
+@pytest.mark.wall_clock
 def test_rt1_defang_is_linear() -> None:
     import time
 

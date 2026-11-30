@@ -7,8 +7,9 @@ Node.js function (`api/blob-sign.mjs`) that only signs Vercel Blob URLs for the 
 - **Setting it up for someone?** Follow [docs/agent-setup.md](docs/agent-setup.md), section
   "Instructions for the agent".
 - **Install:** `uv sync`
-- **Test:** `uv run pytest -q` (no network; uses a fake Drive and an in-memory store). Add `-n auto` to
-  run it in parallel, as CI does.
+- **Test:** `uv run pytest -q` (no network; uses a fake Drive and an in-memory store). For a faster run, as CI
+  does it: `uv run pytest -q -n auto -m "not wall_clock"`, then `uv run pytest -q -m wall_clock` (tests
+  that assert a time bound and must not share the CPU with parallel workers).
 - **Lint/format:** `uv run ruff check .` and `uv run ruff format --check .` (use the locked ruff via `uv run`)
 - **Type check:** `uv run mypy` (covers `src/botrbac_cli/` for now; settings are `[tool.mypy]` in `pyproject.toml`)
 - **Node signer** (`api/blob-sign.mjs`, signs Vercel Blob URLs): `npm ci --ignore-scripts`, then `npm test`

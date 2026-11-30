@@ -52,6 +52,9 @@ entrypoint = "api.index:app"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+markers = [
+    "wall_clock: asserts a wall-clock time bound, so it needs the CPU to itself (CI runs these serially, apart from the parallel run)",
+]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
