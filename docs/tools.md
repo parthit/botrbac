@@ -2,7 +2,7 @@
 
 What a connected assistant can call, by role. Pairing, the mailbox and sharing between people are in [sharing.md](sharing.md).
 
-Through a named role's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first five tools and the
+Through a named role's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first six tools and the
 write tools for your own files (`create_folder`, `create_doc`, `upload_file`, `update_file_content`,
 `rename_file`, `trash_file`) are offered, at the lower of the connection's level and the role's. A role with
 **May message your other assistants** ticked also offers the mailbox tools, limited to pairings between your
@@ -10,10 +10,11 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 
 | Tool | viewer | editor | admin |
 | --- | :---: | :---: | :---: |
-| `search_files(query, max_results)` | ✓ | ✓ | ✓ |
-| `list_folder(folder_id?)` (no folder_id: the items you shared) | ✓ | ✓ | ✓ |
+| `list_allowed()` (role, connected services, first allowed items, limits; [below](#what-can-i-reach-list_allowed)) | ✓ | ✓ | ✓ |
+| `search_files(query, max_results?, page_token?)` | ✓ | ✓ | ✓ |
+| `list_folder(folder_id?, max_results?, page_token?)` (no folder_id: the items you shared) | ✓ | ✓ | ✓ |
 | `get_metadata(file_id)` | ✓ | ✓ | ✓ |
-| `read_file(file_id)` | ✓ | ✓ | ✓ |
+| `read_file(file_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
 | `download_file(file_id)` | ✓ | ✓ | ✓ |
 | `export_file(file_id, format?)` (Google Docs, Sheets, Slides → PDF, Office, …) | ✓ | ✓ | ✓ |
 | `request_access(description, reason, file_id?, service?)` | ✓ | ✓ | ✓ |
@@ -29,9 +30,9 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `set_webhook(url, sender_key?, auth_scheme?, enabled?)` | ✓ | ✓ | ✓ |
 | `clear_webhook()` | ✓ | ✓ | ✓ |
 | `list_shared_with_me()` | ✓ | ✓ | ✓ |
-| `search_shared_files(query, owner?, max_results?)` | ✓ | ✓ | ✓ |
-| `list_shared_folder(owner, folder_id?, max_results?)` | ✓ | ✓ | ✓ |
-| `read_shared_file(owner, file_id)` | ✓ | ✓ | ✓ |
+| `search_shared_files(query, owner?, max_results?, page_token?)` | ✓ | ✓ | ✓ |
+| `list_shared_folder(owner, folder_id?, max_results?, page_token?)` | ✓ | ✓ | ✓ |
+| `read_shared_file(owner, file_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
 | `download_shared_file(owner, file_id)` | ✓ | ✓ | ✓ |
 | `create_shared_doc(owner, title, content?, parent_id?)` (only inside an item its owner marked editable, [sharing.md](sharing.md)) |  | ✓ | ✓ |
 | `create_shared_folder(owner, name, parent_id?)` |  | ✓ | ✓ |
@@ -42,12 +43,12 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `read_drop(drop_id)` | ✓ | ✓ | ✓ |
 | `download_drop(drop_id)` | ✓ | ✓ | ✓ |
 | `notion_list_pages()` (only when Notion is configured, [notion.md](notion.md)) | ✓ | ✓ | ✓ |
-| `notion_read_page(page_id)` | ✓ | ✓ | ✓ |
-| `notion_search(query, max_results?)` | ✓ | ✓ | ✓ |
-| `onedrive_list_folder(folder_id?)` (only when OneDrive is configured, [onedrive.md](onedrive.md)) | ✓ | ✓ | ✓ |
-| `onedrive_read_file(file_id)` | ✓ | ✓ | ✓ |
+| `notion_read_page(page_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
+| `notion_search(query, max_results?, page_token?)` | ✓ | ✓ | ✓ |
+| `onedrive_list_folder(folder_id?, max_results?, page_token?)` (only when OneDrive is configured, [onedrive.md](onedrive.md)) | ✓ | ✓ | ✓ |
+| `onedrive_read_file(file_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
 | `onedrive_download_file(file_id)` | ✓ | ✓ | ✓ |
-| `onedrive_search(query, max_results?)` | ✓ | ✓ | ✓ |
+| `onedrive_search(query, max_results?, page_token?)` | ✓ | ✓ | ✓ |
 | `onedrive_create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `onedrive_upload_file(name, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
 | `onedrive_start_upload(name, size, sha256, parent_id?, chunk_size?)` (then `append_chunk` and `finish_upload`) |  | ✓ | ✓ |
@@ -119,6 +120,45 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
 `onedrive_read_only`) in the same `{"error", "message"}` shape; those have no `retryable` field.
+
+## What can I reach: `list_allowed`
+
+`list_allowed()` is the call to start with. It returns, for the connection that asks:
+
+- `role`: `viewer`, `editor` or `admin` (and `named_role` through a named role's address);
+- `services`: one entry for each service this connection can use. `google_drive`, `onedrive` and `notion`
+  each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`,
+  the tool that lists them all. `shared_with_me` is only a pointer to `list_shared_with_me`;
+- `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
+
+It shows nothing the per-service list tools would not show the same caller: a service whose list tool the
+caller may not call is left out, a named role sees only the role's own items, and other people's names
+appear only in `list_shared_with_me`.
+
+## Continuing a list, a search or a long read
+
+**Lists and searches.** When a result has `"truncated": true` and a `next_page_token`, call the same tool
+again with the same arguments plus `page_token` set to it. This works for `list_folder`, `search_files`,
+`list_shared_folder`, `search_shared_files` (when `owner` is given), `onedrive_list_folder`, `onedrive_search`
+and `notion_search`. `truncated` without a token means the listing cannot be continued further.
+
+A page token is not a cursor from Google, Microsoft or Notion, and it is not a pass:
+
+- It only records how many items of that listing were already returned. Each page runs the whole call again,
+  with the same allowlist, role and pairing checks as a first call, and skips that many. A folder taken off the
+  Allowed list, or a pairing that ended, refuses the next page like any other call.
+- It is signed and tied to the tool, the caller (account, connection, role) and the listing (the folder, the
+  query, the other person's email). A token that was edited, made up, or issued to another caller or for
+  another listing is refused with `invalid_input`.
+- Because each page lists again from the start, an item added or removed between pages can appear twice or be
+  skipped, and paging stops at 5,000 items for a folder and a few hundred matches for a search.
+
+**Long text.** `read_file`, `read_shared_file`, `onedrive_read_file` and `notion_read_page` return at most
+`max_chars` characters. When more can be read, the result has `truncated: true` and `next_offset`; call again
+with `offset` set to it. `max_chars` on the call can lower the limit, never raise it. `truncated` without
+`next_offset` means the rest cannot be read as text (the file is over the size limit, or too large or complex
+to extract). The file is checked against the Allowed list on every call, whatever the offset; text can be
+reached up to ten times `max_chars` into a file.
 
 ## Saving files an assistant made
 
