@@ -9,7 +9,7 @@
 </div>
 {%- endmacro %}
 {% macro setup_card(first) -%}
-{% set prompt = "Set up Bot RBAC Terminal for me by following " ~ site ~ "/terminal/setup.md" %}
+{% set prompt = "Set up Bot RBAC Terminal for me by following " ~ site_url ~ "/terminal/setup.md" %}
 <section class="card term-setup" id="setup" aria-labelledby="setup-title">
   <h2 id="setup-title">{% if first %}Connect your first computer{% else %}Connect another computer{% endif %}</h2>
   <p class="muted">Pick one way. Either way you approve a single code on this site, and that is all.</p>
@@ -45,8 +45,8 @@
     <ol class="term-steps">
       <li>
         <b>Install</b>
-        {{ copy_line("cmd-install", "uv tool install git+https://github.com/parthit/botrbac", "Install") }}
-        <p class="muted small">No uv? <code>pipx install git+https://github.com/parthit/botrbac</code> works too.</p>
+        {{ copy_line("cmd-install", "uv tool install " ~ install_source, "Install") }}
+        <p class="muted small">No uv? <code>pipx install {{ install_source }}</code> works too.</p>
       </li>
       <li>
         <b>Log in</b>
@@ -88,7 +88,7 @@ args = ["gateway", "--agent", "codex"]</pre>
       <dd><code>botrbac doctor</code> lists anything that still goes around Bot RBAC.</dd>
     </dl>
   </details>
-  <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It stops an agent from going around your rules; it cannot stop someone who owns the computer from removing it. <a href="https://github.com/parthit/botrbac/blob/main/docs/terminal.md">Full guide</a></p>
+  <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It stops an agent from going around your rules; it cannot stop someone who owns the computer from removing it. <a href="{{ site.repo_url }}/blob/main/docs/terminal.md">Full guide</a></p>
 </section>
 {%- endmacro %}
 {% block content %}

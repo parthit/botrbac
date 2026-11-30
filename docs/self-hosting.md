@@ -17,6 +17,7 @@ or Postgres for storage. Allow about 30 minutes the first time.
 - [6. Connect an assistant](#6-connect-an-assistant)
 - [7. Test it](#7-test-it)
 - [Run it on your computer](#run-it-on-your-computer)
+- [What a fork must change](#what-a-fork-must-change)
 - [Troubleshooting](#troubleshooting)
 - [Reference: all environment variables](#reference-all-environment-variables)
 
@@ -258,6 +259,21 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
+## What a fork must change
+
+A copy deployed from an unchanged fork works as it is. These are the places that still name the original
+project, and what to do about each:
+
+| What | Where | What to do |
+| --- | --- | --- |
+| The repository the site links to ("GitHub" in the header and footer) and that the Terminal installer installs `botrbac` from | `SOURCE_REPO_URL` | Set it to your fork, e.g. `https://github.com/you/botrbac`, if your code differs from upstream. It must be a plain `https://` address that the people installing `botrbac` can clone without signing in (a public repository). Left unset, the links and the installer use `https://github.com/parthit/botrbac`. Write it exactly as `https://github.com/<owner>/<repo>` (a trailing `.git` is fine): with `www.github.com`, or a longer address such as `…/tree/main`, the links may still work but the installer is no longer pinned to the running commit, with no error |
+| The version of `botrbac` the installer installs | `TERMINAL_INSTALL_REF`, or automatic on Vercel | See [terminal.md](terminal.md#which-version-gets-installed). A Vercel deployment built from the repository in `SOURCE_REPO_URL` pins the installer to the commit it runs. A fork that leaves `SOURCE_REPO_URL` unset is not pinned unless you set `TERMINAL_INSTALL_REF` to an upstream tag or commit |
+| The site a computer logs in to | `APP_BASE_URL` | Nothing extra. `/terminal/install.sh`, `/terminal/setup.md` and the **Terminal** page carry your `APP_BASE_URL`, so `botrbac login --server <your site>` is what people run. The CLI's built-in default is `https://botrbac.com`: someone who types a bare `botrbac login` reaches that site, not yours, so point people at your Terminal page or have them set `BOTRBAC_SERVER` |
+| Who to write to | `CONTACT_EMAIL` | Set it to show a contact address on the home page and in the footer |
+| Privacy policy and terms | `src/scoped_drive_mcp/templates/privacy.html`, `terms.html` | Read them and edit them to describe how you run your copy |
+| Assistants allowed to connect | `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py` | Only if you add an assistant that is not listed ([step 6](#6-connect-an-assistant)) |
+| Links in the docs and README | the `docs/` folder | They point at the original repository. Change them only if your docs differ |
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -320,6 +336,9 @@ uv run ruff check . && uv run ruff format --check .
 | `NOTION_ALLOW_CREATE` | off | Notion is read-only unless this is `1`. On, `editor` and `admin` connections get `notion_create_page` ([notion.md](notion.md#creating-a-page)) |
 | `ONEDRIVE_OAUTH_CLIENT_ID`, `ONEDRIVE_OAUTH_CLIENT_SECRET` | unset | optional OneDrive connection (read, plus writes for editor roles); both set turns it on ([onedrive.md](onedrive.md)) |
 | `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([sharing.md](sharing.md)) |
+| `SOURCE_REPO_URL` | `https://github.com/parthit/botrbac` | the repository this copy's code comes from: the site's source links, and what the Terminal installer installs `botrbac` from. A plain `https://` repository address with no user name, token, query or spaces; anything else stops the server from starting. Automatic pinning needs it written exactly as `https://github.com/<owner>/<repo>` ([What a fork must change](#what-a-fork-must-change)) |
+| `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch ([terminal.md](terminal.md#which-version-gets-installed)) |
+| `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG` | set by Vercel | read to pin the Terminal installer to the running commit. Vercel sets them for a deployment made from git while **Automatically expose System Environment Variables** is on (the default). Never set them by hand |
 | `VERCEL_OBSERVABILITY` | on | `off` removes Vercel Speed Insights and Web Analytics scripts |
 | `OAUTH_TEST_CALLBACK` | off | `1` accepts this server's own `/oauth/done` as an OAuth redirect, for local testing only |
 | `OAUTH_LOOPBACK_CALLBACK` | off | `1` accepts `http://localhost:8787/callback` and `http://127.0.0.1:8787/callback` as OAuth redirects, for a local MCP client you run yourself |

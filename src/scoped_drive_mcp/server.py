@@ -874,6 +874,8 @@ def build_app(
         activity_days=settings.terminal_activity_days,
         activity_max_rows=settings.terminal_activity_max_rows,
         activity_rows_per_day=settings.terminal_activity_rows_per_day,
+        source_repo=settings.source_repo_url,
+        install_ref=settings.install_ref,
     )
     ctx = DashboardContext(
         settings=settings,

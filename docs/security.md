@@ -595,8 +595,27 @@ as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `tim
 script) runs what it runs. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
 shell tool all or nothing, as before.
 
-`/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. The site address baked into
-them must match a plain `http(s)://host[:port][/path]` shape, else `https://botrbac.com` is used, so a
-forged Host header cannot put shell syntax into the script. The install script never uses sudo, prints each
-command before running it, and is wrapped in a function so a download cut short runs nothing.
+`/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. Three values are baked into
+them, and each is checked twice: when the settings load, and again where the text is written.
+
+- **The site address** must match a plain `http(s)://host[:port][/path]` shape, so a forged Host header
+  cannot put shell syntax into the script. An address that does not match is refused with a 503: the two
+  documents are never served pointing at another site.
+- **The source repository** (`SOURCE_REPO_URL`) must be a plain `https://host/path` address: no user name
+  or token, no query or fragment, no quotes, spaces or shell characters. Anything else stops the server
+  from starting.
+- **The version** (`TERMINAL_INSTALL_REF`, or the commit Vercel reports) may hold only letters, digits and
+  `. _ / -`. A commit from the host that is not 40 hex characters is ignored.
+
+The script holds each value in single quotes. It never uses sudo, prints each command before running it,
+and is wrapped in a function so a download cut short runs nothing.
+
+**What the installer trusts.** It installs `botrbac` from the source repository at the pinned version, so a
+computer runs the code of one known commit (normally the one the site runs) instead of whatever the default
+branch holds that day ([terminal.md](terminal.md#which-version-gets-installed)). A full commit id cannot be
+moved; a tag or branch in `TERMINAL_INSTALL_REF` can be, by anyone who can push to the repository. The pin
+covers `botrbac` itself, not its dependencies, which uv or pipx resolve from PyPI at install time. Anyone
+who controls the site controls the script it serves, as with any `curl … | sh` installer: read it first at
+the same address. With no pin (a deployment that names no version) the installer says so and installs the
+default branch.
 
