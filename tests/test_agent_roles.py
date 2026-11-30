@@ -159,7 +159,8 @@ def test_a_role_reaches_only_its_own_files(owner_c) -> None:
         text = error_text(refused)
         assert "role 'researcher'" in text
         # No approval link: approving would not add the file to the role.
-        assert "structuredContent" not in refused or not refused["structuredContent"]
+        payload = refused.get("structuredContent") or {}
+        assert payload.get("error") == "role_scope" and "approval_url" not in payload
     # Not allowlisted at all: the same refusal, and nothing waiting for the owner.
     error_text(role_call(owner_c, "researcher", "read_file", file_id="priv-secret"))
     # The same token without the role still reaches the whole allowlist.

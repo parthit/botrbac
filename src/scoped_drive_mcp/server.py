@@ -80,7 +80,7 @@ from .oauth import GoogleOAuthClient, OAuthClient
 from .onedrive import OneDriveService
 from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .ops import readiness_route, sweep_route, usable_cron_secret
-from .policy import guarded_tool, may_call, require
+from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
 from .scope import ScopeGuard
 from .service import DriveService
@@ -173,6 +173,23 @@ class ScopedFastMCP(FastMCP):
             logger.error("refused tool %r: it has no role check", name)
             raise ToolError(f"Permission denied: '{name}' is not available")
         return await super().call_tool(name, arguments)
+
+    def _setup_handlers(self) -> None:
+        super()._setup_handlers()
+        # What an MCP client's tools/call reaches. `call_tool` itself still raises, for
+        # code that calls it directly.
+        self._mcp_server.call_tool(validate_input=False)(self._call_tool_for_client)
+
+    async def _call_tool_for_client(self, name: str, arguments: dict[str, Any]) -> Any:
+        try:
+            return await self.call_tool(name, arguments)
+        except ToolError as exc:
+            # FastMCP wraps what a tool raised ("Error executing tool <name>: ..."). Keep
+            # that text and add the stable code for clients that read structuredContent.
+            cause = exc.__cause__
+            if isinstance(cause, CodedToolError):
+                return coded_error_result(str(exc), cause)
+            raise
 
 
 def create_mcp(

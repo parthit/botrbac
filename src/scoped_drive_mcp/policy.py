@@ -324,6 +324,30 @@ class PayloadToolError(ToolError):
         self.payload = payload
 
 
+class CodedToolError(ToolError):
+    """A plain tool error that also has a stable code (`permission_denied`, `forbidden`,
+    `invalid_input`, ...). The text is unchanged; `coded_error_result` adds the code as
+    structuredContent, so an assistant can branch on it instead of parsing prose."""
+
+    def __init__(self, code: str, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+
+    def payload(self) -> dict[str, Any]:
+        return {"error": self.code, "message": str(self), "retryable": self.retryable}
+
+
+def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
+    """The error result for a CodedToolError: the text a client always saw, plus the
+    machine-readable payload."""
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)],
+        structuredContent=exc.payload(),
+        isError=True,
+    )
+
+
 def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
     return CallToolResult(
         content=[
@@ -381,7 +405,7 @@ def require(
                 check_permission(principal, tool)
             except PermissionDeniedError as exc:
                 audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
-                raise ToolError(f"Permission denied: {exc}") from None
+                raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None
 
             try:
                 result = await fn(*args, **kwargs)
@@ -390,26 +414,27 @@ def require(
                 if named_role:
                     # No access request: approving one adds to the allowlist, not to the
                     # role, so the retry would be refused again. The owner edits the role.
-                    raise ToolError(
+                    raise CodedToolError(
+                        "role_scope",
                         f"Forbidden: not available to the role '{named_role}'. "
-                        "Its owner chooses the role's files in Bot RBAC Settings."
+                        "Its owner chooses the role's files in Bot RBAC Settings.",
                     ) from None
                 if on_scope_denied is None:
-                    raise ToolError(f"Forbidden: {exc}") from None
+                    raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
                 try:
                     payload = await anyio.to_thread.run_sync(
                         on_scope_denied, exc.file_id, tool, who["token_name"]
                     )
                 except Exception:
                     logger.exception("could not record an access request")
-                    raise ToolError(f"Forbidden: {exc}") from None
+                    raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
                 return access_required_result(payload)  # type: ignore[return-value]
             except ForbiddenError as exc:
                 audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
-                raise ToolError(f"Forbidden: {exc}") from None
+                raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
             except InvalidInputError as exc:
                 audit(tool=tool, decision="error", reason=str(exc), **who, **ids)
-                raise ToolError(f"Invalid input: {exc}") from None
+                raise CodedToolError("invalid_input", f"Invalid input: {exc}") from None
             except PayloadToolError as exc:
                 reason = str(exc.payload.get("error") or "error")
                 audit(tool=tool, decision="error", reason=reason, **who, **ids)
@@ -432,26 +457,40 @@ def require(
                 raise
             except BotNotConnectedError as exc:
                 audit(tool=tool, decision="error", reason="bot_not_connected", **who, **ids)
-                raise ToolError(exc.user_message) from None
+                raise CodedToolError("not_connected", exc.user_message) from None
             except NotionApiError as exc:
                 audit(tool=tool, decision="error", reason="notion_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
                 if getattr(exc, "code", "") == "validation_error":
                     # On API version 2022-06-28, a database with more than one data source
                     # answers with a validation error.
-                    raise ToolError(
+                    raise CodedToolError(
+                        "notion_unsupported",
                         "Notion refused that request. A database with more than one data "
-                        "source can't be read yet."
+                        "source can't be read yet.",
                     ) from None
-                raise ToolError("Notion request failed. Try again in a moment.") from None
+                raise CodedToolError(
+                    "upstream_error",
+                    "Notion request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
             except OneDriveApiError as exc:
                 audit(tool=tool, decision="error", reason="onedrive_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
-                raise ToolError("OneDrive request failed. Try again in a moment.") from None
+                raise CodedToolError(
+                    "upstream_error",
+                    "OneDrive request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
             except Exception as exc:
                 audit(tool=tool, decision="error", reason=type(exc).__name__, **who, **ids)
                 logger.exception("tool %s failed", tool)
-                raise ToolError("Drive request failed; see server logs") from None
+                raise CodedToolError(
+                    "internal_error",
+                    "The request failed on the server. Try again in a moment; if it keeps "
+                    "failing, tell your human (the server's logs have the cause).",
+                    retryable=True,
+                ) from None
             if tool == "request_access" and not ids.get("request_id") and isinstance(result, dict):
                 # Lets Activity name the row from the request ("asked for … budget sheet").
                 rid = result.get("request_id")

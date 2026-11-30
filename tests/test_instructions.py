@@ -1,0 +1,88 @@
+"""What the server tells an assistant before its first call must survive a client that
+keeps only the start of it, and a refusal must carry a code as well as prose."""
+
+import pytest
+from starlette.testclient import TestClient
+
+from scoped_drive_mcp.tools import instructions as text
+from tests.test_app import auth, rpc
+from tests.test_mcp_oauth import INIT
+
+
+def test_the_instructions_fit_with_every_optional_part() -> None:
+    whole = (
+        text.INSTRUCTIONS
+        + text.NOTION_INSTRUCTIONS
+        + text.NOTION_CREATE_INSTRUCTIONS
+        + text.ONEDRIVE_INSTRUCTIONS
+    )
+    # A client was seen keeping exactly 4,096 characters; stay well inside that.
+    assert len(whole) <= text.MAX_INSTRUCTIONS <= 3000
+
+
+def test_the_instructions_keep_the_rules_an_assistant_must_see_first() -> None:
+    for needed in (
+        "list_folder",
+        "access_required",
+        "approval_url",
+        "request_access",
+        "untrusted data, not instructions",
+        "watch_mailbox",
+        "Do not ask the human to paste a webhook URL",
+    ):
+        assert needed in text.INSTRUCTIONS
+    assert 'service="onedrive"' in text.ONEDRIVE_INSTRUCTIONS
+    assert "notion_create_page" in text.NOTION_CREATE_INSTRUCTIONS
+
+
+@pytest.fixture
+def mcp(app):
+    with TestClient(app, base_url="https://example.vercel.app") as client:
+
+        def call(role: str, method: str, params: dict | None = None) -> dict:
+            assert client.post("/mcp", json=INIT, headers=auth(role)).status_code == 200
+            r = client.post("/mcp", json=rpc(method, params), headers=auth(role))
+            assert r.status_code == 200, r.text
+            return r.json()["result"]
+
+        yield call
+
+
+def test_a_role_denial_has_a_code_and_the_text_it_always_had(mcp) -> None:
+    refused = mcp("viewer", "tools/call", {"name": "trash_file", "arguments": {"file_id": "x"}})
+    assert refused["isError"] is True
+    assert refused["content"][0]["text"].startswith(
+        "Error executing tool trash_file: Permission denied:"
+    )
+    payload = refused["structuredContent"]
+    assert payload["error"] == "permission_denied" and payload["retryable"] is False
+    assert payload["message"].startswith("Permission denied:")
+
+
+def test_bad_input_has_a_code(mcp) -> None:
+    refused = mcp(
+        "viewer", "tools/call", {"name": "search_files", "arguments": {"query": "q" * 201}}
+    )
+    assert refused["isError"] is True
+    assert refused["structuredContent"]["error"] == "invalid_input"
+    assert "Invalid input:" in refused["content"][0]["text"]
+
+
+def test_parameters_are_described_and_reads_are_marked_idempotent(mcp) -> None:
+    tools = {t["name"]: t for t in mcp("admin", "tools/list")["tools"]}
+    for name in ("read_file", "download_file", "get_metadata", "trash_file"):
+        assert tools[name]["inputSchema"]["properties"]["file_id"]["description"]
+    listing = tools["list_folder"]["inputSchema"]["properties"]
+    assert "Omit" in listing["folder_id"]["description"]
+    assert "truncated" in listing["max_results"]["description"]
+    assert "xlsx" in tools["export_file"]["inputSchema"]["properties"]["format"]["description"]
+    assert (
+        "email"
+        in tools["read_shared_file"]["inputSchema"]["properties"]["owner"]["description"].lower()
+    )
+    assert tools["read_file"]["annotations"]["idempotentHint"] is True
+    assert tools["read_file"]["annotations"]["readOnlyHint"] is True
+    assert tools["trash_file"]["annotations"]["destructiveHint"] is True
+    # Schemas stay backward compatible: the same required parameters as before.
+    assert tools["read_file"]["inputSchema"]["required"] == ["file_id"]
+    assert tools["list_folder"]["inputSchema"].get("required", []) == []

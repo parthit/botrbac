@@ -454,7 +454,7 @@ async def test_a_failed_drive_write_can_be_retried(drive, clock, monkeypatch) ->
         raise RuntimeError("Drive 503")
 
     monkeypatch.setattr(drive, "create", flaky)
-    with pytest.raises(ToolError, match="Drive request failed"):
+    with pytest.raises(ToolError, match="request failed on the server"):
         await _call(mcp, "finish_upload", upload_id=uid)
     created = await _call(mcp, "finish_upload", upload_id=uid)
     assert drive.files[created["id"]].content == data
