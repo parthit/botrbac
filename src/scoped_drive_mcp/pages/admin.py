@@ -21,6 +21,7 @@ class AdminPages:
     admin_page: Handler
     admin_sign_records: FormHandler
     admin_revoke_legacy: FormHandler
+    admin_reset_account: FormHandler
 
 
 def admin_pages(kit: Kit) -> AdminPages:
@@ -153,6 +154,39 @@ def admin_pages(kit: Kit) -> AdminPages:
             )
         return RedirectResponse("/admin", status_code=303)
 
+    async def admin_reset_account(request: Request, form: dict[str, str]) -> Response:
+        """Forget which Google account one address is bound to, so the next sign-in with
+        that address binds again. For an address that really did move to a new Google
+        account; whoever signs in with it next gets everything stored for it."""
+        if await signed_in_user(request) != settings.owner_email or ctx.directory is None:
+            return render(request, "error.html", 404, message="Page not found.")
+        email = (form.get("email") or "").strip().lower()
+        if form.get("confirm") != "yes":
+            flash(request, "error", "Tick the box to confirm, then try again. Nothing changed.")
+            return RedirectResponse("/admin", status_code=303)
+
+        def run() -> bool | None:
+            assert ctx.directory is not None
+            if email not in ctx.directory.known_users():
+                return None
+            return ctx.directory.reset_account_id(email)
+
+        had = await blocking(run)
+        if had is None:
+            flash(request, "error", "No one with that address has signed in here.")
+            return RedirectResponse("/admin", status_code=303)
+        # The address is not written: the log carries no addresses.
+        audit_owner("reset_account_id", changed="1" if had else "0")
+        flash(
+            request,
+            "ok",
+            f"{email} is no longer tied to a Google account. The next Google account to "
+            "sign in with that address takes it over."
+            if had
+            else f"{email} was not tied to a Google account yet. Nothing changed.",
+        )
+        return RedirectResponse("/admin", status_code=303)
+
     def _directory_rows() -> list[dict[str, Any]]:
         if ctx.directory is None:
             return []
@@ -170,6 +204,7 @@ def admin_pages(kit: Kit) -> AdminPages:
                     "created_at": earliest[1] if earliest else None,
                     "grants": grants,
                     "legacy": ctx.directory.vault_for(person).legacy_owner() is not None,
+                    "bound": ctx.directory.account_id_bound(person),
                 }
             )
         return rows
@@ -178,4 +213,5 @@ def admin_pages(kit: Kit) -> AdminPages:
         admin_page=admin_page,
         admin_sign_records=admin_sign_records,
         admin_revoke_legacy=admin_revoke_legacy,
+        admin_reset_account=admin_reset_account,
     )

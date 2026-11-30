@@ -40,6 +40,25 @@
   <p>When someone signs in with Google, their address shows up here. Their files do not.</p>
 </div>
 {% endif %}
+{% set bound_people = people | selectattr("bound") | list %}
+<section class="card" id="account-ids">
+  <h2>Google accounts</h2>
+  <p>Each address is tied to the Google account that first signed in with it. If that address later belongs to a different Google account, sign-in is refused. Reset an address only when you know it really moved to a new Google account: <b>the next Google account to sign in with it takes over everything stored for it</b> (allowed files, sharing, connected assistants).</p>
+  {% if bound_people %}
+  <form class="stack" method="post" action="/admin/reset-account" data-confirm="Reset this address? The next Google account to sign in with it takes over everything stored for it.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Address
+      <select name="email" required>
+        {% for person in bound_people %}<option value="{{ person.email }}">{{ person.email }}</option>{% endfor %}
+      </select>
+    </label>
+    <label><input type="checkbox" name="confirm" value="yes" required> I know this address now belongs to a different Google account</label>
+    <div class="actions"><button class="danger" type="submit">Reset Google account</button></div>
+  </form>
+  {% else %}
+  <p class="muted">No address is tied to a Google account yet. Each one is tied the next time its person signs in.</p>
+  {% endif %}
+</section>
 <section class="card">
   <h2>Old full-Drive connections</h2>
   {% if legacy %}

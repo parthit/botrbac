@@ -1160,6 +1160,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/bridge/{link_id}/{action}", csrf_protected(prefs.bridge_decide), methods=["POST"]),
         Route("/admin", safely(admin.admin_page), methods=["GET"]),
         Route("/admin/sign-records", csrf_protected(admin.admin_sign_records), methods=["POST"]),
+        Route("/admin/reset-account", csrf_protected(admin.admin_reset_account), methods=["POST"]),
         Route(
             "/admin/revoke-legacy-drive",
             csrf_protected(admin.admin_revoke_legacy),
