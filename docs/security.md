@@ -32,6 +32,49 @@
   and a same-origin check. Addresses that contain `:`, whitespace, control characters or `*?[]\` are
   refused at sign-in (and in `OWNER_EMAIL`, `ALLOWED_EMAILS` and pairing addresses), because each
   person's records are stored under `u:{email}:`.
+- **An address belongs to one Google account.** Sign-in goes by the verified address, and also by
+  Google's own account id (`sub`), which never changes and is never given to another account. The first
+  sign-in with an address ties it to that account; for accounts from before this existed, that is their
+  next sign-in, and nothing has to be migrated. After that, a different Google account presenting the
+  same address (a Workspace address handed to someone else, a domain that changed hands) is refused at
+  sign-in and at Connect, the token Google just issued to it is revoked, and the refusal is written to
+  the admin's Activity. The address is lower-cased first, so its spelling does not matter, and an address
+  `ALLOWED_EMAILS` does not let in is never tied. Approving an assistant, a terminal or a pairing all go
+  by the dashboard session, so they follow from this. The record is signed like the other records that
+  decide access and holds a hash of the id, never the id; the id is not logged.
+  - A record that is there but fails its signature refuses sign-in for that address instead of being
+    taken as "none yet". The same goes for one with no signature at all, also while
+    `REQUIRE_SIGNED_RECORDS=0` lets older kinds of record through: there are no bindings from before
+    signing. The check only runs against a store that verifies signatures, which is every store a
+    running dashboard has (it does not start without `ENCRYPTION_KEY`); given any other, it ties
+    nothing and refuses the sign-in. If Google does not confirm that the refused account's token was
+    revoked, the sign-in is still refused and the server log says so.
+  - The admin can reset one address on `/admin` (**Google accounts**), with a confirmation, when it
+    really did move to a new Google account. A reset first ends that address's open dashboard
+    sessions, disconnects its assistants and its terminals, removes its stored Google Drive sign-in
+    (and asks Google to revoke it) and its Notion and OneDrive connections (Notion's tokens are
+    revoked; Microsoft has no call for that, so they are deleted here), and only then unties the
+    address. Each step runs whatever happened to the one before, the address is untied in any case,
+    and one row on the admin's Activity says how many of each were ended and which steps failed
+    (never the address or a token). **The next Google account to sign in with that address takes
+    over what is still stored for it**: allowed files, sharing, pairings with other people and
+    activity. It has to connect its own services.
+  - Open sessions are found through a list kept per address at sign-in and trimmed at sign-out
+    (at most 50 at once; past that the ones ending soonest are ended), so nothing is read for it
+    when a page loads. A session opened before this version is not on the list and lasts until it
+    expires (8 hours at most).
+  - **The window this cannot close.** Tying happens at the first sign-in, so it is first come: an
+    address that had *already* passed to a different Google account before the upgrade is tied to
+    whichever of the two accounts signs in first afterwards, and until a person has signed in once
+    their address is tied to nobody. `/admin` lists the addresses not tied yet. Have people sign in
+    soon after upgrading, and reset an address if the wrong account got there first.
+  - The record does not expire (it is written once more without an expiry after the first write
+    claims it).
+  - What it does not stop: someone who can delete records from the store can remove a binding, which
+    unties the address without the clean-up a reset does. That alone gives nothing; they would also need to hold a Google account with
+    that verified address. Google's full-page file picker returns a token that cannot be asked for
+    `sub`, so a pick is still matched by address only; nothing from it is stored, and what was picked
+    is opened with the connection the person already has.
 - **Security headers.** Every response gets a strict Content-Security-Policy: scripts, images and
   connections from this site only, no `unsafe-eval`, no frames, `frame-ancestors 'none'`, `base-uri
   'none'`, `object-src 'none'`, plus `X-Frame-Options: DENY`, `nosniff`, `no-store` and HSTS. Only the

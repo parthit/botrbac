@@ -180,6 +180,7 @@ class FakeOAuth:
             "unverified-owner-code": (OWNER_EMAIL, False),
         }
         self.scopes = frozenset({"openid", "email", "https://www.googleapis.com/auth/drive.file"})
+        self.subs: dict[str, str | None] = {}
 
     def authorization_url(
         self,
@@ -218,8 +219,16 @@ class FakeOAuth:
         )
 
     def userinfo(self, access_token: str) -> dict:
-        email, verified = self.accounts[access_token.removeprefix("at:")]
-        return {"email": email, "email_verified": verified}
+        code = access_token.removeprefix("at:")
+        email, verified = self.accounts[code]
+        # Google's account id: one per account, whatever address it uses. A test sets
+        # `subs[code]` for an account that is not the one its address first belonged to,
+        # or to None for an answer with no id.
+        sub = self.subs.get(code, "sub-" + hashlib.sha256(email.lower().encode()).hexdigest()[:20])
+        info = {"email": email, "email_verified": verified}
+        if sub is not None:
+            info["sub"] = sub
+        return info
 
     def revoke(self, token: str) -> bool:
         self.revoked.append(token)
