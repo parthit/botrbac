@@ -536,12 +536,12 @@ for you; anyone who reads the commit sees the site's address and the session id.
 | --- | --- |
 | `botrbac login [--server URL]` | Connect this computer (device code approved on the website; default `https://botrbac.com`) |
 | `botrbac add-gateway --agent A` | Add the gateway to Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
-| `botrbac status` | Account, role, policy age, rows waiting, current session |
+| `botrbac status` | Account, role, policy age, rows waiting, current session. `--json` prints one JSON object; exit code 1 when not logged in |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns |
 | `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
-| `botrbac doctor` | Login, policy age, each agent's hook and gateway, servers that bypass Bot RBAC |
+| `botrbac doctor` | Login, policy age, each agent's hook and gateway, servers that bypass Bot RBAC. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor` |
