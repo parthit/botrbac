@@ -78,6 +78,16 @@ RBAC never asks Notion for more by itself, and reading keeps working either way.
 
 Notion appears on **Settings → Services** once both are set.
 
+If it doesn't work:
+
+| Symptom | Fix |
+| --- | --- |
+| No Notion card on **Settings → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
+| Notion shows an error about the redirect URI instead of its consent screen | The connection's redirect URI must be exactly `<APP_BASE_URL>/connect/notion/callback`: same scheme and host, no trailing slash |
+| "Notion connection expired" | Connecting took too long or finished in another browser. Choose **Connect Notion** again |
+| A page is missing from **Files → From Notion** | It wasn't shared on Notion's screen. Use **Pick pages in Notion** on that tab |
+| An assistant gets `not_allowed` for a page you can see there | Sharing it with Bot RBAC isn't enough: choose **Allow** on it (or on a page above it) |
+
 ### Turning page creation on
 
 Both switches are needed. Either one alone leaves Notion read-only.

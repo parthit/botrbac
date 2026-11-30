@@ -112,9 +112,10 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | `role_scope` | a named role does not include this item | tell the human; the owner edits the role, there is no approval link |
 | `forbidden` | the action is not allowed on this item (e.g. renaming an item granted directly), or the item is outside the Allowed list on a deployment without access requests | do not retry |
 | `invalid_input` | an argument is wrong | fix the argument and call again |
-| `not_connected` | the owner has not connected the service | tell the human to connect it on the dashboard |
+| `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Settings**, under **Services** |
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
-| `upstream_error`, `internal_error` | Notion, OneDrive or the server failed (`retryable: true`) | try again in a moment |
+| `upstream_error` | Notion or OneDrive failed (`retryable: true`) | try again in a moment |
+| `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
 `onedrive_read_only`) in the same `{"error", "message"}` shape; those have no `retryable` field.

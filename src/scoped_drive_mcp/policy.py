@@ -13,7 +13,7 @@ from mcp.types import CallToolResult, TextContent
 from .audit import app_tag, audit
 from .auth import Principal, current_principal
 from .config import Role
-from .drive_client import BotNotConnectedError
+from .drive_client import DRIVE_CONNECTION_ENDED, BotNotConnectedError, is_connection_ended
 from .notion_client import NotionApiError
 from .onedrive_client import OneDriveApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
@@ -485,11 +485,16 @@ def require(
             except Exception as exc:
                 audit(tool=tool, decision="error", reason=type(exc).__name__, **who, **ids)
                 logger.exception("tool %s failed", tool)
+                if is_connection_ended(exc):
+                    # Google refused to renew the Drive connection: only the human
+                    # reconnecting fixes it, as the Files page says too.
+                    raise CodedToolError("not_connected", DRIVE_CONNECTION_ENDED) from None
+                # Not retryable: an unexpected failure is as likely a bug as a blip, and
+                # an agent told to retry would loop on a bug.
                 raise CodedToolError(
                     "internal_error",
-                    "The request failed on the server. Try again in a moment; if it keeps "
-                    "failing, tell your human (the server's logs have the cause).",
-                    retryable=True,
+                    "The request failed on the server. Do not keep retrying: tell your "
+                    "human it failed (the server's logs have the cause).",
                 ) from None
             if tool == "request_access" and not ids.get("request_id") and isinstance(result, dict):
                 # Lets Activity name the row from the request ("asked for … budget sheet").

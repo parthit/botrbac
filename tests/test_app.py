@@ -138,6 +138,11 @@ async def test_misconfigured_app_health(monkeypatch) -> None:
         assert r.json() == {"status": "unavailable"}
         assert "do-not-leak-this" not in r.text
         assert "API_TOKENS" not in r.text and "problems" not in r.text
+        # The page says where the reason is, without repeating it.
+        page = await c.get("/")
+        assert page.status_code == 503
+        assert "function logs" in page.text and "see /health" not in page.text
+        assert "API_TOKENS" not in page.text and "do-not-leak-this" not in page.text
         assert (await c.post("/mcp", json=INIT)).status_code == 503
         assert (await c.get("/files")).status_code == 503
         assert (await c.get("/terms")).status_code == 200
@@ -190,7 +195,7 @@ async def test_vercel_without_redis_refuses_to_serve(monkeypatch, no_redis_env, 
         assert r.status_code == 503 and "storage" in r.json()["error"]
         for path in ("/", "/browse", "/login"):
             page = await c.get(path)
-            assert page.status_code == 503 and "Redis is not configured" in page.text
+            assert page.status_code == 503 and "no database yet" in page.text
         for path in ("/terms", "/privacy"):
             page = await c.get(path)
             assert page.status_code == 200 and "Google Drive" in page.text

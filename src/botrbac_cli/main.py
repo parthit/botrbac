@@ -472,14 +472,20 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     cached = policy.load_cached()
     say(("✓ logged in to " + creds.get("server", "?")) if creds else "✗ not logged in")
     problems += 0 if creds else 1
+    if not creds:
+        say("    fix: botrbac login")
     if cached:
         days = int(cached["policy"].get("role", {}).get("offline_days") or 7)
         age = (time.time() - float(cached.get("fetched_at") or 0)) / 86400
         ok = age <= days
         say(f"{'✓' if ok else '✗'} policy is {age:.1f} days old (grace {days} days)")
         problems += 0 if ok else 1
+        if not ok:
+            say("    fix: botrbac sync (needs internet), then run doctor again")
     else:
         say("✗ no policy cached: every tool is blocked")
+        if creds:
+            say("    fix: botrbac sync (needs internet)")
         problems += 1
     servers = load_servers()
     say(f"✓ {len(servers)} server(s) behind the gateway" if servers else "! no servers yet")

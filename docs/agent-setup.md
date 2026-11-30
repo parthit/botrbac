@@ -90,7 +90,9 @@ awk -F= '/^[A-Z_]+=/{print $1 ": " (length($2) ? "set" : "EMPTY")}' .env
 
 **For a Vercel deploy, do D.1 to D.3 first.** Steps 4 and 6 below need the production domain, and with it
 in hand the person visits the Google console once instead of twice. For a local-only run, use only the
-`localhost` entries.
+`localhost` entries. [self-hosting.md](self-hosting.md#1-google-cloud-oauth-client-and-file-picker) step 1
+is the same list written for the person, in the same order (its steps 4 and 5 are
+steps 4 and 6 here, because step 5 here is the `.env` edit).
 
 Tell the person to do the following at <https://console.cloud.google.com/> and wait until they confirm.
 If the `gcloud` CLI is installed and signed in, you may do 1 and 2 yourself
@@ -121,8 +123,10 @@ screen and Web OAuth client must be done in the console.
 check their shape: the client id ends in `.apps.googleusercontent.com` and the project number is digits
 only (`grep -c '^GOOGLE_CLOUD_PROJECT_NUMBER=[0-9][0-9]*$' .env` prints `1`).
 
-Mention: while the Google app is in Testing, Drive access expires every 7 days. For personal use they can
-click **Publish app** on the Audience page to stop that (the "unverified app" warning stays).
+Mention (self-hosting.md step 1.7): while the Google app is in Testing, Google ends the Drive connection
+every 7 days and the Files page says **Reconnect Google Drive**. Recommend clicking **Publish app** on the
+Audience page to stop that (the "unverified app" warning stays). Once published, any Google account can
+reach the sign-in, so `ALLOWED_EMAILS` should list who may use this copy.
 
 ### D. Vercel project and storage
 

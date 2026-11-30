@@ -25,7 +25,7 @@ If you are an AI agent, start with the file for your task. Each is written to be
 - [Sharing, pairing and the mailbox](docs/sharing.md)
 - Errors carry a code in `structuredContent.error`. `access_required` comes with an `approval_url` to
   show the human; `permission_denied`, `role_scope`, `forbidden` and `invalid_input` will not succeed on
-  a retry; `upstream_error` and `internal_error` have `retryable: true`.
+  a retry; only `upstream_error` has `retryable: true`.
 
 ## Optional
 

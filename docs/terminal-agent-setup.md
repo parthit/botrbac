@@ -194,7 +194,8 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool upgrade botrbac` (or `pipx upgrade botrbac`).
+1. Update it if they ask: `uv tool upgrade scoped-drive-mcp` (or `pipx upgrade scoped-drive-mcp`; the
+   package is named `scoped-drive-mcp`, the command `botrbac`).
 2. `botrbac status`: which account and site, the role, and how many rows are waiting to be sent.
 3. `botrbac doctor`: run each `fix:` command it prints (ask first only for `botrbac wrap`). After an
    update it usually asks to run `botrbac hooks install <agent> --user --allow-unguarded` and
@@ -224,5 +225,8 @@ to https://botrbac.com instead.
 | `status` shows rows waiting that do not go down | Run `botrbac sync`. `Offline: … (… row_budget_exceeded …)` means this computer sent its rows for today; they go out by themselves tomorrow. `busy` means another upload was running: try again in a minute. `This terminal was disconnected` means: run `botrbac login` again. |
 | A command `botrbac` printed refers to `--home` | That is botrbac's folder, normally `~/.config/botrbac`. Keep it in commands as printed. |
 | The website shows "unguarded servers" | Run `botrbac doctor`; it names each one and the `fix:` command. Ask before running it. |
+
+More problems and their fixes are under "When something isn't working" in the full documentation, and
+"Uninstall" there lists how to undo each step above (the person runs `botrbac hooks remove` themselves).
 
 Full documentation: https://github.com/parthit/botrbac/blob/main/docs/terminal.md

@@ -47,3 +47,39 @@ def test_without_the_flag_both_lines_are_printed(capsys) -> None:
     _load().main([])
     out = capsys.readouterr().out.splitlines()
     assert out[0].startswith("SESSION_SECRET=") and out[1].startswith("ENCRYPTION_KEY=")
+
+
+def test_a_new_file_is_created_private_whatever_the_umask(tmp_path) -> None:
+    import os
+
+    env = tmp_path / "new.env"
+    old = os.umask(0)  # the loosest umask: the mode must come from the open call
+    try:
+        _load().write_env(env, {"SESSION_SECRET": "s"})
+    finally:
+        os.umask(old)
+    assert env.stat().st_mode & 0o777 == 0o600
+
+
+def test_an_existing_loose_file_is_tightened(tmp_path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("SESSION_SECRET=\n")
+    env.chmod(0o644)
+    _load().write_env(env, {"SESSION_SECRET": "s"})
+    assert env.stat().st_mode & 0o777 == 0o600
+
+
+def test_export_lines_are_the_same_variable(tmp_path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("export SESSION_SECRET=already\nexport ENCRYPTION_KEY=\n")
+    done = _load().write_env(env, {"SESSION_SECRET": "new", "ENCRYPTION_KEY": "key"})
+    assert done == {"SESSION_SECRET": "kept", "ENCRYPTION_KEY": "written"}
+    assert env.read_text() == "export SESSION_SECRET=already\nexport ENCRYPTION_KEY=key\n"
+
+
+def test_a_comment_only_value_is_not_a_value(tmp_path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("SESSION_SECRET= # fill me\nENCRYPTION_KEY=''\n")
+    done = _load().write_env(env, {"SESSION_SECRET": "new", "ENCRYPTION_KEY": "key"})
+    assert done == {"SESSION_SECRET": "written", "ENCRYPTION_KEY": "written"}
+    assert env.read_text() == "SESSION_SECRET=new\nENCRYPTION_KEY=key\n"

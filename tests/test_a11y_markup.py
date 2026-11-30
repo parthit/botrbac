@@ -60,7 +60,7 @@ def test_not_found_page_says_so_and_other_errors_stay_generic(owner_c) -> None:
     # A sign-in callback with a forged state is a plain error, not a missing page.
     page = owner_c.get("/auth/callback", params={"code": "owner-code", "state": "forged"})
     assert page.status_code == 400
-    assert "<h1>Something went wrong</h1>" in page.text
+    assert "<h1>That sign-in didn’t go through</h1>" in page.text
     assert "Page not found" not in page.text
 
 

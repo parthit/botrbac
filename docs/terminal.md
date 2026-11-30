@@ -530,6 +530,39 @@ changes nothing, and an amend does not add a second trailer. An existing hook is
 fails a commit. `botrbac trailer remove` takes the hook out and puts the old one back. The link opens only
 for you; anyone who reads the commit sees the site's address and the session id.
 
+## When something isn't working
+
+Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with the command to run.
+
+| What you see | What to do |
+| --- | --- |
+| `botrbac: command not found` after installing | Open a new terminal window, or run `uv tool update-shell` (uv) or `pipx ensurepath` (pipx), so `~/.local/bin` is on your `PATH` |
+| `✗ not logged in`, or every tool is blocked with `not logged in` | `botrbac login`, then approve the code in the browser |
+| "The code expired before it was approved" | The code is good for 10 minutes. Run `botrbac login` again and approve straight away |
+| `✗ no policy cached`, or `offline for more than N days` | `botrbac sync` while online. The role's offline grace sets N ([Offline](#offline)) |
+| The agent can read but not edit or run commands | New computers start as **Read-only**. Pick a wider role for the computer on **Terminal → Terminals** |
+| One tool you want is blocked | Open **Terminal → Activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
+| `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
+| `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded`. In Codex, also run `/hooks` once to trust it |
+| Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user` again, then `botrbac doctor` |
+| Changed the role on the website, nothing changed here | An online terminal checks in about once a minute. `botrbac sync` fetches it now; `botrbac status` shows the role in force |
+
+## Uninstall
+
+Each step undoes one thing set-up did. Do them in this order so the agent is never left pointing at a
+missing program.
+
+1. Take out the hooks: `botrbac hooks remove <agent> --user` for each agent you set up (and without
+   `--user` in any project where you installed one).
+2. Put your MCP servers back: `botrbac wrap` and `botrbac add-gateway` left the original file next to the
+   changed one as `<name>.botrbac-backup-<time>`. Copy the newest backup over the file, or delete the
+   `botrbac` server from the agent's MCP settings and add your own servers again. For Claude Code,
+   `claude mcp remove botrbac --scope user` removes the gateway.
+3. If you added `eval "$(botrbac shell-init)"` to your shell's startup file, delete that line.
+4. `botrbac logout`, then **Disconnect** the computer on **Terminal → Terminals** on the website.
+5. Remove the program: `uv tool uninstall scoped-drive-mcp` (or `pipx uninstall scoped-drive-mcp`). Delete
+   `~/.config/botrbac` if you no longer want the local activity log.
+
 ## Commands
 
 | Command | |
@@ -541,7 +574,7 @@ for you; anyone who reads the commit sees the site's address and the session id.
 | `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
-| `botrbac doctor` | Login, policy age, each agent's hook and gateway, servers that bypass Bot RBAC. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
+| `botrbac doctor` | Login, policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor` |

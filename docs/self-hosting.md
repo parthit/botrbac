@@ -35,7 +35,11 @@ uv sync
 
 ## 1. Google Cloud: OAuth client and file picker
 
-Signed in to <https://console.cloud.google.com/> with your own account:
+Signed in to <https://console.cloud.google.com/> with your own account.
+
+Steps 4 and 5 ask for your site's address. If you don't know it yet, do the first two items of
+[step 2](#2-vercel-project-and-storage) (deploy, then note the domain) and come back, so you only type it
+once.
 
 1. **Project:** project picker → **New project** → name it (e.g. `botrbac`) → **Create**.
 2. **APIs:** **APIs & Services → Library** → enable **Google Drive API** and **Google Picker API**.
@@ -69,11 +73,15 @@ Signed in to <https://console.cloud.google.com/> with your own account:
 Bot RBAC only ever gets the files people pick in Google's file picker (the `drive.file` permission).
 Google enforces that, so the rest of each Drive stays closed to your server.
 
-While the app is in **Testing**, Google shows an "unverified app" warning (click **Advanced → Go to …**) and
-expires sign-ins after 7 days, so you will need to reconnect Drive weekly. For personal use you can instead
-click **Publish app** on the Audience page: the warning stays, but tokens stop expiring. Opening it to the
-public needs brand verification (`drive.file` is not a restricted scope, so no security assessment); see
-[google-verification.md](google-verification.md).
+7. **Publish (recommended):** on the **Audience** page, click **Publish app**. While the app is in
+   **Testing**, Google ends every Drive connection after 7 days: the Files page then says **Reconnect Google
+   Drive** and assistants are refused until you do. Publishing stops that. Google still shows an
+   "unverified app" warning when you sign in (click **Advanced → Go to …**), which is fine for a copy only
+   you use. Once published, any Google account can reach the sign-in, so set `ALLOWED_EMAILS`
+   ([step 3](#3-environment-variables)) to the addresses that may use your copy.
+
+Opening it to the public needs brand verification (`drive.file` is not a restricted scope, so no security
+assessment); see [google-verification.md](google-verification.md).
 
 ## 2. Vercel: project and storage
 
@@ -142,15 +150,18 @@ curl https://<your-domain>/health
 ```
 
 `{"status":"unavailable"}` with HTTP 503 means a setting is malformed. The reason is in the Vercel function
-logs (names only, never values). After you sign in, the overview page also lists missing settings.
+logs (the project's **Logs** tab; search for `misconfigured`), with names only, never values. A setting that
+is missing altogether shows a "Setup incomplete" page that lists what to add. After you sign in,
+**Settings → Server** lists anything still missing, such as the file picker's two settings.
 
 Preview deployments are usually behind Vercel's login, so use the production URL everywhere.
 
 ## 5. Sign in and allow a test folder
 
 1. Open `https://<your-domain>/` → **Sign in with Google**. Google asks only for your email.
-2. On **Connections**, click **Connect Google Drive** and allow it with the same account. That is a
-   second Google screen, for Drive.
+2. The **Connect your services** page opens. Click **Allow Bot RBAC to access Google Drive** and allow it
+   with the same account. That is a second Google screen, for Drive. (Later, this lives under
+   **Settings → Services**.)
 3. In Drive, make a folder `Bot RBAC test` with a doc inside ("Test plan"). Put another doc ("Private note")
    **outside** it.
 4. In the dashboard, open **Files** → **Add from Google Drive**. Google's own window opens; pick
@@ -215,7 +226,7 @@ curl https://api.x.ai/v1/responses \
    doc's URL). It should reply with an approval link like `https://<your-domain>/requests/…` instead of
    the content.
 3. **Approve:** open the link, choose what to share, **Approve**. Ask again: it works.
-4. **Revoke:** in **Access**, **Remove** the item. Within about 2 seconds the assistant is refused again.
+4. **Revoke:** in **Files → Allowed**, **Remove** the item. Within about 2 seconds the assistant is refused again.
 5. **Activity** shows every call, grant, revoke and refusal (never file contents).
 
 ## Run it on your computer
@@ -264,10 +275,14 @@ uv run ruff check . && uv run ruff format --check .
 | --- | --- |
 | Google says `redirect_uri_mismatch` | The redirect URI in the Google client must be exactly `<APP_BASE_URL>/auth/callback`. No trailing slash, same scheme and host |
 | "Access blocked: app has not completed verification" | Add the address as a **Test user** on the consent screen |
-| Site says storage is missing | Connect Upstash Redis or Neon Postgres to the Vercel project, then redeploy |
+| "This account can't sign in here" | The address isn't in `ALLOWED_EMAILS` (and isn't `OWNER_EMAIL`). The page doesn't name the setting, because any refused visitor sees it. Add the address and redeploy, or sign in with an account that is listed |
+| "That sign-in didn’t go through" | Sign-in took more than a few minutes, finished in a different browser from the one it started in, or Google sent the person back without completing it. Start again from the home page |
+| "Sign-in failed: Google rejected the sign-in code" | Usually `GOOGLE_OAUTH_CLIENT_SECRET` doesn't match the OAuth client (a typo, or the secret was rotated in Google Cloud). Paste it again and redeploy |
+| Plain text "This server can't start because one of its settings has a value it can't use" | Same as `/health` returning 503 below: the function logs name the setting |
+| Site says "Setup incomplete" and that it has no database | Connect Upstash Redis or Neon Postgres to the Vercel project, then redeploy |
 | `/health` returns 503 | A variable is malformed (e.g. `ENCRYPTION_KEY` is not a Fernet key, `APP_BASE_URL` is `http://` on a non-local host). Check the function logs |
 | `/health` is fine but `/health/ready` returns 503 | The app is up and cannot reach its store. Check the Upstash or Postgres integration and its variables |
-| Drive stops working after a week | The Google app is in Testing. Reconnect Drive, or publish the app (step 1) |
+| Files says **Reconnect Google Drive**, or Drive stops working after a week | Google ended the connection. Reconnect in **Settings → Services**. If it happens every 7 days, the Google app is in Testing: publish it (step 1.7). If it started right after `GOOGLE_OAUTH_CLIENT_SECRET` or the OAuth client changed, fix that setting first, then reconnect |
 | Assistant sees your whole Drive | Its built-in Google Drive connector is still connected. Disconnect it |
 | No **Add from Google Drive** button | `GOOGLE_PICKER_API_KEY` or `GOOGLE_CLOUD_PROJECT_NUMBER` is missing |
 | Picker opens, then errors | The API key's website restriction doesn't include this site, or the Picker API isn't enabled or allowed on the key |

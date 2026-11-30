@@ -219,7 +219,11 @@ def test_doctor_json_names_each_check_and_its_fix(home, capsys) -> None:
     assert report["ok"] is False and report["unguarded"] == ["legacy"]
     by_status = {c["status"] for c in report["checks"]}
     assert "fail" in by_status and by_status <= {"ok", "fail", "warn", "info"}
-    assert report["checks"][0] == {"status": "fail", "message": "not logged in", "fix": []}
+    assert report["checks"][0] == {
+        "status": "fail",
+        "message": "not logged in",
+        "fix": ["botrbac login"],
+    }
     unguarded_check = next(c for c in report["checks"] if "legacy" in c["message"])
     assert unguarded_check["status"] == "fail"
     assert unguarded_check["fix"] and unguarded_check["fix"][0].startswith("botrbac wrap ")

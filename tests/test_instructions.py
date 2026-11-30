@@ -86,3 +86,33 @@ def test_parameters_are_described_and_reads_are_marked_idempotent(mcp) -> None:
     # Schemas stay backward compatible: the same required parameters as before.
     assert tools["read_file"]["inputSchema"]["required"] == ["file_id"]
     assert tools["list_folder"]["inputSchema"].get("required", []) == []
+
+
+def test_an_ended_drive_connection_says_reconnect_not_retry(mcp, monkeypatch) -> None:
+    """Google refusing to renew the connection is the human's to fix, in Settings."""
+    from google.auth.exceptions import RefreshError
+
+    from tests.conftest import FakeDrive
+
+    def ended(self, *args, **kwargs):
+        raise RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr(FakeDrive, "list_files", ended)
+    refused = mcp("viewer", "tools/call", {"name": "search_files", "arguments": {"query": "x"}})
+    payload = refused["structuredContent"]
+    assert payload["error"] == "not_connected" and payload["retryable"] is False
+    assert "Settings" in payload["message"] and "under Services" in payload["message"]
+    assert "invalid_grant" not in refused["content"][0]["text"]
+
+
+def test_an_unexpected_failure_is_not_marked_retryable(mcp, monkeypatch) -> None:
+    from tests.conftest import FakeDrive
+
+    def boom(self, *args, **kwargs):
+        raise RuntimeError("a bug, the same every time")
+
+    monkeypatch.setattr(FakeDrive, "list_files", boom)
+    refused = mcp("viewer", "tools/call", {"name": "search_files", "arguments": {"query": "x"}})
+    payload = refused["structuredContent"]
+    assert payload["error"] == "internal_error" and payload["retryable"] is False
+    assert "a bug" not in refused["content"][0]["text"]

@@ -151,9 +151,27 @@ def drive_not_connected_message(base_url: str | None = None) -> str:
     where = f" ({base_url.rstrip('/')}/connect)" if base_url else ""
     return (
         "Google Drive is not connected for this account, so there is nothing to read yet. "
-        f"Ask the user to open Connections on the Bot RBAC dashboard{where}, choose "
-        "Connect Google Drive, then try again."
+        f"Ask the user to open Settings on the Bot RBAC dashboard{where}, connect Google "
+        "Drive under Services, then try again."
     )
+
+
+# What an assistant is told when Google refuses to renew the stored connection. The same
+# thing the Files page says under "Reconnect Google Drive" (templates/browse.html).
+DRIVE_CONNECTION_ENDED = (
+    "Google ended this account's Google Drive connection, or the Google client settings "
+    "changed, so nothing can be read. Ask the user to open Settings on the Bot RBAC "
+    "dashboard, reconnect Google Drive under Services, then try again."
+)
+
+
+def is_connection_ended(exc: BaseException) -> bool:
+    """Whether Google refused to renew this person's Drive connection, so only connecting
+    again fixes it. Google ends a connection after 7 days while the Google Cloud app is in
+    Testing, and whenever the person removes the app from their Google Account. A wrong or
+    rotated client secret (`invalid_client`) is refused the same way."""
+    module = type(exc).__module__ or ""
+    return type(exc).__name__ == "RefreshError" and module.startswith("google.auth")
 
 
 OWNER_NOT_SIGNED_IN = drive_not_connected_message()

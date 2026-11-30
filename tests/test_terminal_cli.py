@@ -488,6 +488,14 @@ def test_servers_command(capsys) -> None:
     assert main(["status"]) == 1  # not logged in
 
 
+def test_doctor_names_the_fix_when_not_logged_in(capsys) -> None:
+    assert main(["doctor"]) == 1
+    out = capsys.readouterr().out
+    assert "✗ not logged in" in out and "fix: botrbac login" in out
+    # No login: syncing would not help, so it is not offered.
+    assert "fix: botrbac sync" not in out
+
+
 def test_login_refuses_a_server_that_is_not_https() -> None:
     """A sign-in sent over plain http could be read on the way."""
     from botrbac_cli.main import _safe_server
