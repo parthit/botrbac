@@ -263,7 +263,15 @@ def _misconfigured_app(exc: ValidationError) -> Starlette:
         return JSONResponse({"error": "server misconfigured"}, status_code=503)
 
     async def dashboard_unavailable(_: Request) -> Response:
-        return Response("Server misconfigured; see /health.", status_code=503)
+        # Names and messages stay in the log (see health above), so say where to look.
+        return Response(
+            "This server can't start because one of its settings has a value it can't use. "
+            "If you run it, open the function logs where it is hosted (on Vercel: the "
+            'project\'s Logs tab) and look for "misconfigured": the line names the setting '
+            'and what is wrong with it. Fix it, redeploy, then see "Troubleshooting" in '
+            "docs/self-hosting.md if it still fails.",
+            status_code=503,
+        )
 
     return Starlette(
         routes=[
@@ -280,11 +288,11 @@ def running_on_vercel() -> bool:
 
 
 STORAGE_MISSING = (
-    "Redis is not configured. On Vercel, memory does not survive between requests, so grants, "
-    "requests and stored sign-ins would be lost. Connect an Upstash Redis database (it sets "
-    "KV_REST_API_URL and KV_REST_API_TOKEN) or set UPSTASH_REDIS_REST_URL and "
-    "UPSTASH_REDIS_REST_TOKEN, or connect Neon (it sets DATABASE_URL or POSTGRES_URL), "
-    "then redeploy."
+    "This site has no database yet. In the Vercel project, open Storage, create or connect "
+    "Upstash for Redis (the free plan is enough) or Neon Postgres, connect it to this "
+    "project, then redeploy. Vercel adds the settings for you (KV_REST_API_URL and "
+    "KV_REST_API_TOKEN, or DATABASE_URL). Without a database, allowed files, requests and "
+    "sign-ins would be lost between requests."
 )
 
 
