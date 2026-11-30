@@ -493,7 +493,9 @@ def _gemini(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _cursor(payload: dict[str, Any]) -> dict[str, Any]:
     event = payload.get("hook_event_name")
-    keep = {k: payload[k] for k in ("hook_event_name", "conversation_id") if k in payload}
+    keep: dict[str, Any] = {
+        k: payload[k] for k in ("hook_event_name", "conversation_id") if k in payload
+    }
     has_tool = isinstance(payload.get("tool_name"), str)
     if event == "beforeShellExecution" or (event is None and not has_tool and "command" in payload):
         command = payload.get("command")

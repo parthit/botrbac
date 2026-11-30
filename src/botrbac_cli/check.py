@@ -232,7 +232,7 @@ def _decide_command(enforcer: policy.Enforcer, payload: Any, role: str) -> polic
     """The shell tool is allowed; now every program in its command must be. Anything
     that cannot be read is blocked. The reason names programs, never the command."""
     command = command_text(payload)
-    unreadable = {"blocker": "unreadable", "programs": enforcer.shell_programs()}
+    unreadable: dict[str, Any] = {"blocker": "unreadable", "programs": enforcer.shell_programs()}
     if command is None:
         return policy.Decision(
             False, "botrbac could not find the shell command", role, **unreadable
