@@ -196,6 +196,9 @@ DOWNLOAD_BYTE_CAP = 1024 * 1024
 
 logger = logging.getLogger(__name__)
 
+# No answer for an id (as opposed to None: not visible).
+_UNANSWERED: Any = object()
+
 
 def public_meta(data: dict[str, Any]) -> dict[str, Any]:
     return {k: data[k] for k in PUBLIC_META_KEYS if k in data}
@@ -336,13 +339,40 @@ class DriveService:
         memo: dict[str, bool] = {}
         return {"files": [self._public(i, memo) for i in items], "count": len(items)}
 
+    def _fetch_metas(self, file_ids: list[str]) -> dict[str, dict[str, Any] | None]:
+        """`get_file(META_FIELDS)` for each id: None for one this sign-in cannot see.
+
+        One batch request per 100 ids when the Drive client has `get_files`, instead of
+        one request per id. A batch's parts are not retried and Google throttles some of
+        a large batch, so an id the batch failed on (or a batch that failed whole) is
+        asked for again on its own, where an error is raised as it always was.
+        """
+        ids = list(dict.fromkeys(file_ids))
+        found: dict[str, Any] = {}
+        many = getattr(self.drive, "get_files", None)
+        if many is not None and len(ids) > 1:
+            try:
+                found = dict(many(ids, META_FIELDS))
+            except Exception as exc:  # noqa: BLE001 - the single lookups below decide
+                logger.warning("Drive batch lookup failed (%s)", type(exc).__name__)
+                found = {}
+        out: dict[str, dict[str, Any] | None] = {}
+        for file_id in ids:
+            meta = found.get(file_id, _UNANSWERED)
+            if meta is _UNANSWERED or isinstance(meta, Exception):
+                try:
+                    meta = self.drive.get_file(file_id, fields=META_FIELDS)
+                except DriveNotFoundError:
+                    meta = None
+            out[file_id] = meta
+        return out
+
     def list_top_level(self) -> dict[str, Any]:
         items: list[dict[str, Any]] = []
         memo: dict[str, bool] = {}
-        for file_id in list(self.guard.allowed())[:MAX_TOP_LEVEL]:
-            try:
-                meta = self.drive.get_file(file_id, fields=META_FIELDS)
-            except DriveNotFoundError:
+        allowed = list(self.guard.allowed())[:MAX_TOP_LEVEL]
+        for file_id, meta in self._fetch_metas(allowed).items():
+            if meta is None:
                 continue
             if meta.get("trashed") or meta.get("id") != file_id:
                 continue
