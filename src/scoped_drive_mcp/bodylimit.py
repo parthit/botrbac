@@ -64,6 +64,13 @@ class BodyLimitMiddleware:
                     await _too_large(send)
                 return
             if over:
+                # The app began answering before the body went over the limit, so the
+                # status line is already with the client and cannot become a 413. The
+                # rest of that answer is dropped: the client sees a response cut short,
+                # never one built from a body past the limit. No route here answers
+                # before it has read its body (each one reads and parses first, and an
+                # answer sent without reading, such as a 401, never pulls the body at
+                # all), so this is a backstop for a route that one day streams.
                 return
             if message["type"] == "http.response.start":
                 started = True

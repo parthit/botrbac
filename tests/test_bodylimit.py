@@ -166,3 +166,49 @@ def test_a_dashboard_form_over_the_limit_is_refused(p2_app) -> None:
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
     assert response.status_code == 413
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("length", [b"abc", b"-5", b"", b"1e3", b" 12x"])
+async def test_a_content_length_that_is_not_a_size_leaves_the_counter_in_charge(length) -> None:
+    status, body, pulled = await _call(
+        _limited(10), [b"a" * 8, b"a" * 8, b"a" * 8], [(b"content-length", length)]
+    )
+    assert status == 413
+    assert json.loads(body) == {"error": "request_too_large"}
+    assert pulled == 2
+
+
+@pytest.mark.anyio
+async def test_a_bad_content_length_does_not_refuse_a_body_inside_the_limit() -> None:
+    status, body, _pulled = await _call(
+        _limited(10), [b"a" * 4, b"a" * 4], [(b"content-length", b"-5")]
+    )
+    assert status == 200
+    assert json.loads(body) == {"read": 8}
+
+
+@pytest.mark.anyio
+async def test_an_answer_already_started_is_cut_short_not_finished() -> None:
+    """A route that answers and then keeps reading: the status cannot become 413 any
+    more, so the rest of its answer is dropped and nothing past the limit is used."""
+    used: list[int] = []
+
+    async def app(scope, receive, send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"first;", "more_body": True})
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+            total += len(message.get("body") or b"")
+        used.append(total)
+        await send({"type": "http.response.body", "body": b"after-the-limit"})
+
+    status, body, pulled = await _call(_limited(10, app), [b"a" * 8, b"a" * 8, b"a" * 8])
+    assert status == 200
+    assert body == b"first;"
+    # The app saw only what arrived before the limit, and reading stopped there.
+    assert used == [8]
+    assert pulled == 2
