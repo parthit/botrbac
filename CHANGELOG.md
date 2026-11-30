@@ -44,4 +44,5 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/commits/main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.1.0...main
+[0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0
