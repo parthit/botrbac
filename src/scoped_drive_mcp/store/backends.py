@@ -601,7 +601,9 @@ ORDER BY r.ord
 #   verdict  how many counters are past their limit, and how many just passed it.
 #   pushed   the row, or the "over" note, goes onto its list.
 #   trimmed  that list keeps its newest rows. The statement cannot see the row it just
-#            added, so it keeps one fewer of the others.
+#            added, so it keeps one fewer of the others. Two of these at the same moment
+#            cannot see each other's row either, so the list can be one over until the
+#            next row trims it.
 _PG_LOG_ROW_SQL = """
 WITH budgets AS (
     SELECT * FROM unnest(%(counters)s::text[], %(lifetimes)s::int[], %(limits)s::bigint[])

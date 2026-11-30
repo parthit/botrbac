@@ -433,7 +433,9 @@ class ActivityLog:
             log_row(self.store, key, row, self.max_items, once=once, budgets=budgets, over=over)
         except Exception:
             # Not knowing whether it is a repeat, or within budget, is no reason to lose
-            # the record.
+            # the record. Redis and Postgres do `log_row` in one step, so nothing was
+            # written. MemoryStore does it in several: there a failure after its push
+            # would leave the row twice, which a test store can live with.
             logger.warning("activity checks failed; keeping the row", exc_info=True)
             log_row(self.store, key, row, self.max_items)
 
