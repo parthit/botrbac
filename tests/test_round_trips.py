@@ -12,6 +12,8 @@ import threading
 
 import pytest
 
+from scoped_drive_mcp import access as access_module
+from scoped_drive_mcp.access import AccessRequests
 from scoped_drive_mcp.auth import current_actor
 from scoped_drive_mcp.store import (
     ACTIVITY_CHANGES_KEY,
@@ -243,3 +245,85 @@ def test_activity_row_survives_a_failed_check(caplog) -> None:
         current_actor.reset(token)
     assert len(store.lrange(ACTIVITY_KEY, 0, -1)) == 1
     assert "keeping the row" in caplog.text
+
+
+# ---- lists read in batches, not one key at a time -----------------------------
+
+
+def test_listing_connections_reads_their_side_keys_together(connected, p2_app, memstore) -> None:
+    c, _ = connected
+    connect(c, name="Second App")
+    oauth = p2_app.state.dashboard.mcp_oauth
+    trips = _trips(memstore, lambda: oauth.list_grants(OWNER_EMAIL))
+    # The grants, then every grant's label, last use, role and switches in one read.
+    assert [t.split()[0] for t in trips] == ["hgetall", "read_many"], trips
+
+
+def test_listed_connections_say_what_the_single_reads_say(connected, p2_app) -> None:
+    c, _ = connected
+    connect(c, name="Second App")
+    oauth = p2_app.state.dashboard.mcp_oauth
+    views = oauth.list_grants(OWNER_EMAIL)
+    assert len(views) == 2
+    first = views[0]
+    assert oauth.set_label(first.id, OWNER_EMAIL, "My laptop") == "My laptop"
+    assert oauth.set_features(first.id, OWNER_EMAIL, {name: False for name in first.features})
+    views = oauth.list_grants(OWNER_EMAIL)
+    assert [v.created_at for v in views] == sorted((v.created_at for v in views), reverse=True)
+    for view in views:
+        grant = oauth._grant(view.id)
+        assert view.client_name == oauth.display_name(grant)
+        assert view.renamed == (oauth._label(view.id) is not None)
+        assert view.role == oauth.role_of(grant)
+        assert view.legacy_full == oauth._legacy_full(grant)
+        assert view.last_used == oauth._displayed_last_used(grant)
+        assert view.features == oauth.features_of(view.id)
+    renamed = next(v for v in views if v.id == first.id)
+    assert renamed.client_name == "My laptop" and renamed.renamed
+    assert not any(renamed.features.values())
+
+
+def _requests() -> tuple[TripCounter, AccessRequests]:
+    raw = TripCounter()
+    return raw, AccessRequests(PrefixedStore(raw))
+
+
+def test_counting_waiting_requests_is_one_read_for_all_of_them() -> None:
+    raw, requests = _requests()
+    made = [
+        requests.create(tool="read_file", token_name="app", reason=None, file_id=f"file-{n}")[0]
+        for n in range(5)
+    ]
+    assert requests.pending_count() == 5  # the first count also marks the list as ready
+    trips = _trips(raw, requests.pending_count)
+    assert [t.split()[0] for t in trips] == ["get", "lrange", "read_many"], trips
+    # One that was decided or has expired is dropped from the list, as before.
+    requests.decide(made[0], "denied")
+    raw.delete(f"sdm:req:{made[1].id}")
+    raw.lpush("sdm:requests:pending", made[0].id)
+    assert requests.pending_count() == 3
+    assert made[0].id not in raw.lrange("sdm:requests:pending", 0, -1)
+    assert made[1].id not in raw.lrange("sdm:requests:pending", 0, -1)
+    assert requests.pending_from("app") == 3
+    assert requests.pending_from("other") == 0
+
+
+def test_recent_requests_come_newest_first_in_batches(monkeypatch) -> None:
+    raw, requests = _requests()
+    monkeypatch.setattr(access_module, "READ_BATCH", 4)
+    made = [
+        requests.create(tool="read_file", token_name="app", reason=None, file_id=f"file-{n}")[0]
+        for n in range(10)
+    ]
+    newest_first = [req.id for req in reversed(made)]
+    raw.delete(f"sdm:req:{made[8].id}")  # expired: skipped, not shown
+    raw.lpush("sdm:requests:index", "not a request id")
+    newest_first.remove(made[8].id)
+    trips = _trips(raw, lambda: requests.recent())
+    assert [t.split()[0] for t in trips] == ["lrange", "read_many", "read_many", "read_many"]
+    assert [req.id for req in requests.recent()] == newest_first
+    assert [req.id for req in requests.recent(limit=3)] == newest_first[:3]
+    # A short page stops reading once it is full.
+    trips = _trips(raw, lambda: requests.recent(limit=2))
+    assert [t.split()[0] for t in trips] == ["lrange", "read_many"], trips
+    assert requests.get_many(["not a request id", made[0].id])["not a request id"] is None
