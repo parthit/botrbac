@@ -22,7 +22,9 @@ def test_the_instructions_fit_with_every_optional_part() -> None:
 
 def test_the_instructions_keep_the_rules_an_assistant_must_see_first() -> None:
     for needed in (
-        "list_folder",
+        "list_allowed",
+        "next_page_token",
+        "next_offset",
         "access_required",
         "approval_url",
         "request_access",

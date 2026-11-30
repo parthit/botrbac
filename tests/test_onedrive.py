@@ -1902,3 +1902,113 @@ def test_opening_a_request_page_never_writes_the_request(diary_allowed, memstore
     assert "Allow just this item" in diary_allowed.get(f"/requests/{rid}").text
     # A view that saved here could undo a decision made meanwhile in another tab.
     assert memstore.get(keys[0]) == before
+
+
+# ---- continuing a listing, a search and a long read ------------------------------------
+
+
+def _more_school_files(drive, count: int = 7) -> list[str]:
+    ids = [f"D00D!{300 + n}" for n in range(count)]
+    for n, iid in enumerate(ids):
+        drive.items[iid] = item(iid, f"paper {n}.txt", SCHOOL, mime="text/plain")
+        drive.content[iid] = b"paper text"
+    return ids
+
+
+def _onedrive_pages(c, tool: str, **args) -> list[list[dict]]:
+    pages: list[list[dict]] = []
+    token = None
+    key = "results" if tool == "onedrive_search" else "items"
+    for _ in range(20):
+        extra = {"page_token": token} if token else {}
+        out = result(c, tool, **args, **extra)
+        assert out["isError"] is False, out
+        page = out["structuredContent"]
+        pages.append(page[key])
+        token = page.get("next_page_token")
+        if not token:
+            return pages
+    raise AssertionError("the listing never ended")
+
+
+def test_a_onedrive_folder_is_listed_page_by_page(allowed, drive) -> None:
+    _more_school_files(drive)
+    whole = result(allowed, "onedrive_list_folder", folder_id=SCHOOL)["structuredContent"]
+    assert "next_page_token" not in whole and "truncated" not in whole
+    pages = _onedrive_pages(allowed, "onedrive_list_folder", folder_id=SCHOOL, max_results=3)
+    ids = [i["id"] for page in pages for i in page]
+    assert len(pages) == 4 and len(ids) == len(set(ids))
+    assert set(ids) == {i["id"] for i in whole["items"]}
+
+
+def test_a_onedrive_page_token_is_checked_like_a_first_call(allowed, drive, c) -> None:
+    _more_school_files(drive)
+    first = result(allowed, "onedrive_list_folder", folder_id=SCHOOL, max_results=3)
+    token = first["structuredContent"]["next_page_token"]
+    # Made up, edited, or for another folder or tool: refused, nothing listed.
+    for args in (
+        {"folder_id": SCHOOL, "page_token": "https://graph.microsoft.com/v1.0/me/drive/root"},
+        {"folder_id": SCHOOL, "page_token": token[:-2] + "zz"},
+        {"folder_id": SUB, "page_token": token},
+        {"page_token": token},
+    ):
+        out = result(allowed, "onedrive_list_folder", **args)
+        assert out["isError"] is True and out["structuredContent"]["error"] == "invalid_input"
+        assert "items" not in out["structuredContent"]
+    out = result(allowed, "onedrive_search", query="paper", page_token=token)
+    assert out["structuredContent"]["error"] == "invalid_input"
+    # The folder is taken off the list: a genuine token for it stops working at once.
+    csrf_token = csrf(c, "/files?tab=allowed")
+    c.post("/onedrive/remove", data={"csrf": csrf_token, "file_id": SCHOOL})
+    drive.calls.clear()
+    out = result(allowed, "onedrive_list_folder", folder_id=SCHOOL, page_token=token)
+    assert out["isError"] is True and out["structuredContent"]["error"] in ONEDRIVE_REFUSED
+    assert "paper" not in str(out) and ("children", SCHOOL) not in drive.calls
+
+
+def test_a_onedrive_search_continues_with_a_token(allowed, drive) -> None:
+    ids = _more_school_files(drive)
+    first = result(allowed, "onedrive_search", query="paper", max_results=3)["structuredContent"]
+    assert first["truncated"] is True and len(first["results"]) == 3
+    pages = _onedrive_pages(allowed, "onedrive_search", query="paper", max_results=3)
+    found = [i["id"] for page in pages for i in page]
+    assert sorted(found) == sorted(ids)
+    other = result(allowed, "onedrive_search", query="essay", page_token=first["next_page_token"])
+    assert other["structuredContent"]["error"] == "invalid_input"
+
+
+def test_a_long_onedrive_file_is_read_in_parts(allowed, drive) -> None:
+    from scoped_drive_mcp.onedrive import UNTRUSTED_END, UNTRUSTED_START
+
+    text = "".join(f"row {n:04d}\n" for n in range(390))  # 3,510 characters; cap is 2,000
+    drive.content[ESSAY] = text.encode()
+
+    def body(out: dict) -> str:
+        content = out["content"]
+        assert content.count(UNTRUSTED_START) == 1 and content.count(UNTRUSTED_END) == 1
+        return content.split(UNTRUSTED_START, 1)[1].rsplit(UNTRUSTED_END, 1)[0].strip("\n")
+
+    first = result(allowed, "onedrive_read_file", file_id=ESSAY)["structuredContent"]
+    assert first["truncated"] is True and first["next_offset"] == 2000
+    rest = result(allowed, "onedrive_read_file", file_id=ESSAY, offset=2000)["structuredContent"]
+    assert rest["offset"] == 2000 and "next_offset" not in rest
+    assert (body(first) + body(rest)).replace("\n", "") == text.replace("\n", "")
+    bad = result(allowed, "onedrive_read_file", file_id=ESSAY, offset=-5)
+    assert bad["structuredContent"]["error"] == "invalid_input"
+    # An offset does not open a file that is not allowed.
+    out = result(allowed, "onedrive_read_file", file_id=DIARY, offset=2)
+    assert out["isError"] is True and "dear diary" not in str(out)
+
+
+def test_list_allowed_includes_onedrive_when_it_is_connected(allowed) -> None:
+    seen = result(allowed, "list_allowed")["structuredContent"]
+    part = seen["services"]["onedrive"]
+    listed = result(allowed, "onedrive_list_folder")["structuredContent"]["items"]
+    assert part["connected"] is True and part["roots"] == listed and part["more"] is False
+    assert part["list_tool"] == "onedrive_list_folder"
+    assert "diary" not in str(seen).lower()
+
+
+def test_list_allowed_says_when_onedrive_is_not_connected(c) -> None:
+    part = result(c, "list_allowed")["structuredContent"]["services"]["onedrive"]
+    assert part["connected"] is False and "roots" not in part
