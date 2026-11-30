@@ -16,5 +16,6 @@
 - [ ] If dependencies changed: `requirements.txt` regenerated (`uv export --no-dev --no-hashes --no-emit-project -o requirements.txt`)
 - [ ] If `api/blob-sign.mjs` changed: `npm test` passes
 - [ ] Docs updated where behaviour, tools or environment variables changed
+- [ ] A line added under **Unreleased** in `CHANGELOG.md` for a change people will notice
 - [ ] The allowlist check, role checks and security behaviour are unchanged, **or** this pull request is explicitly about them and says how
 - [ ] No secrets, tokens, `.env` or Google client JSON in the diff

@@ -1,0 +1,47 @@
+# Changelog
+
+Notable changes to Bot RBAC are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the version is below 1.0, a minor
+version may include breaking changes; they are called out under **Changed** or **Removed**.
+
+## [Unreleased]
+
+### Added
+
+- Issue forms, a pull request template, a code of conduct, this changelog and a release process in
+  [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
+- Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in
+  `package.json`.
+
+### Changed
+
+- The automated pull request review runs only for branches of this repository, not for forks.
+
+## [0.1.0] - not yet tagged
+
+The state of `main` before releases were tracked. No `v0.1.0` tag exists; this entry summarises what the
+project does at that version.
+
+### Added
+
+- **MCP server with an allowlist.** Every tool call is checked against the files, folders and pages a
+  person allowed before anything is sent to the service; everything else is refused, with an approval
+  link for the owner. See [docs/security.md](docs/security.md) and [docs/tools.md](docs/tools.md).
+- **Google Drive** through Google's file picker (`drive.file`), with optional **Notion** and **OneDrive**
+  connections, each with its own list. See [docs/notion.md](docs/notion.md) and
+  [docs/onedrive.md](docs/onedrive.md).
+- **Roles for each connected app** (read only, read and edit, full) and **named roles** for agents and
+  subagents at `/mcp/role/<role>`. See [docs/roles.md](docs/roles.md).
+- **Web dashboard**: sign-in with Google, the allowed lists, approval requests, connected apps, settings
+  and an activity log that records calls, grants, revokes and refusals without file contents.
+- **OAuth for MCP clients** (dynamic client registration, PKCE), so Claude, ChatGPT, Grok, Cursor and
+  other clients connect to one URL.
+- **Sharing between people**: pairing, a separate Sharing list, requests between paired people, sending
+  files, and a mailbox between one person's own assistants. See [docs/sharing.md](docs/sharing.md).
+- **Terminal**: the `botrbac` CLI, which puts local coding agents behind roles defined on the website.
+  See [docs/terminal.md](docs/terminal.md).
+- **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
+  an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
+
+[Unreleased]: https://github.com/parthit/botrbac/commits/main

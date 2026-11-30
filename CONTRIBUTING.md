@@ -103,6 +103,22 @@ of this repository; it does not run on forks.
 Keep the existing allowlist checks, roles and security behaviour intact unless the pull request is
 explicitly about that.
 
+## Releasing
+
+For maintainers. Releases are tags on `main`; nothing is published to a package index yet.
+
+1. Choose the version (`X.Y.Z`, [Semantic Versioning](https://semver.org/)). Below 1.0, a breaking change
+   bumps the minor version.
+2. Set it in both places: `version` in `pyproject.toml` and `__version__` in `src/botrbac_cli/__init__.py`
+   (what `botrbac --version` prints). Run `uv lock` so `uv.lock` records it.
+3. In [CHANGELOG.md](CHANGELOG.md), rename **Unreleased** to `[X.Y.Z] - YYYY-MM-DD`, start a new empty
+   **Unreleased** section, and update the links at the bottom.
+4. Open a pull request with those changes and merge it once CI passes.
+5. Tag the merge commit on `main` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+6. Create a GitHub release from the tag with that version's changelog section as the notes.
+
+Pull requests that change behaviour should add a line under **Unreleased** in the changelog.
+
 ## Security
 
 Do not open a public issue for a vulnerability. See [SECURITY.md](SECURITY.md).
