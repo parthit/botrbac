@@ -1,7 +1,44 @@
 # Contributing
 
-Bot RBAC is an MCP server that sits between AI assistants and Google Drive. A person signs in, ticks the
-files and folders an assistant may use, and everything else stays out of reach.
+Bot RBAC is an MCP server and web dashboard that sits between AI assistants and Google Drive (and,
+optionally, Notion and OneDrive). A person signs in, ticks the files, folders and pages an assistant may
+use, and everything else stays out of reach. The `botrbac` CLI ("Terminal") does the same kind of job for
+coding agents on a person's own computer.
+
+Bug reports, documentation fixes and pull requests are all welcome. By taking part you agree to the
+[Code of conduct](CODE_OF_CONDUCT.md).
+
+## Ways to help
+
+- **Report a bug or suggest a change.** Open an [issue](https://github.com/parthit/botrbac/issues/new/choose).
+  Leave out tokens, `.env` contents and the names or contents of private files.
+- **Fix the docs.** If a step in [docs/](docs/) was wrong or unclear when you followed it, a small pull
+  request is the best report.
+- **Pick up an issue.** Look for the
+  [`good first issue`](https://github.com/parthit/botrbac/labels/good%20first%20issue) and
+  [`help wanted`](https://github.com/parthit/botrbac/labels/help%20wanted) labels. The "Known debt" section
+  of [docs/architecture.md](docs/architecture.md#known-debt) lists larger pieces of work.
+- **Before a large change** (a new service, a new tool, anything that changes what an assistant can
+  reach), open an issue first so the approach can be agreed before you write it.
+
+## Find your way around
+
+| Path | What is there |
+| --- | --- |
+| `src/scoped_drive_mcp/` | The server: MCP tools, the allowlist and role checks, the dashboard, the stores |
+| `src/botrbac_cli/` | The `botrbac` command (Terminal) |
+| `api/index.py` | The Vercel entry point for the Python app |
+| `api/blob-sign.mjs` | A small Node.js function that signs Vercel Blob URLs |
+| `tests/` | The test suite: a fake Drive (`tests/fake_drive.py`) and an in-memory store, no network |
+| `docs/` | User and developer documentation |
+
+The Python package is called `scoped_drive_mcp` (and the distribution `scoped-drive-mcp`) because that
+was the project's first name. The product, the CLI and the repository are "Bot RBAC" / `botrbac`. They are
+the same project; please do not rename the package in a pull request.
+
+Start with [docs/architecture.md](docs/architecture.md) for how a tool call travels through the role and
+allowlist checks, then [docs/development.md](docs/development.md) for a file-by-file layout.
+[docs/security.md](docs/security.md) explains what the checks promise.
 
 ## Set up locally
 
@@ -11,6 +48,9 @@ You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you.
 uv sync
 uv run pytest -q          # no network or Google account needed
 ```
+
+That is all most changes need: the suite covers the tools, the dashboard pages, the OAuth server and the
+CLI against fakes. Try the CLI with `uv run botrbac --help`.
 
 To run the server with the dashboard you also need a Google OAuth client. See
 [Run it on your computer](docs/self-hosting.md#run-it-on-your-computer).
@@ -33,6 +73,16 @@ throwaway servers: each test writes under its own random key prefix and nothing 
 CI runs these on every pull request and on `main` (`.github/workflows/ci.yml`). Run ruff through `uv run`,
 not a globally installed copy: CI uses the version locked in `uv.lock`.
 
+If you change the Node.js signer (`api/blob-sign.mjs`), you need Node.js 22:
+
+```bash
+npm ci --ignore-scripts
+npm test
+node --check api/blob-sign.mjs
+```
+
+Keep `@vercel/blob` pinned to an exact version in `package.json`.
+
 After you change dependencies, regenerate the Vercel requirements file and commit it with the change:
 
 ```bash
@@ -41,7 +91,14 @@ uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
 
 ## Pull requests
 
-Branch from `main`. Describe what changed and why. Add a test for behaviour changes.
+Fork the repository, branch from `main`, and open the pull request against `main`. The pull request
+template asks what changed, why, and how you tested it. Add a test for behaviour changes, and update the
+docs when behaviour, tools or environment variables change. Small, focused pull requests are reviewed
+fastest.
+
+CI (lint, format, tests, the `requirements.txt` check and the Node signer) runs on pull requests from
+forks too and needs no secrets. An automated review also comments on pull requests opened from branches
+of this repository; it does not run on forks.
 
 Keep the existing allowlist checks, roles and security behaviour intact unless the pull request is
 explicitly about that.
