@@ -150,6 +150,12 @@ A page token is not a cursor from Google, Microsoft or Notion, and it is not a p
 - It is signed and tied to the tool, the caller (account, connection, role) and the listing (the folder, the
   query, the other person's email). A token that was edited, made up, or issued to another caller or for
   another listing is refused with `invalid_input`.
+- The signing key comes from `SESSION_SECRET` (or `ENCRYPTION_KEY`). A server with neither, which is only
+  possible on a token-only setup (`API_TOKENS` and a stored refresh token, no dashboard), signs with a key each
+  process makes for itself. There, a token from one instance is refused by another, and by the same one after a
+  cold start: the call fails with `invalid_input` and the assistant starts the listing again. Nothing is shown
+  that should not be. Set `SESSION_SECRET` (`uv run python scripts/make_secrets.py`) to make tokens work
+  across instances.
 - Because each page lists again from the start, an item added or removed between pages can appear twice or be
   skipped, and paging stops at 5,000 items for a folder and a few hundred matches for a search.
 

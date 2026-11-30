@@ -209,9 +209,16 @@ def _reading_to(end: int) -> Iterator[None]:
         _read_end.reset(token)
 
 
-def _page_offset(offset: object, furthest: int) -> int:
-    if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= furthest:
-        raise InvalidInputError("page_token is past the end of what can be listed")
+def _page_offset(offset: object, furthest: int, what: str) -> int:
+    """`what` names the thing being paged ("this folder's items", "matches of a search"),
+    so the refusal fits whichever tool reached it."""
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise InvalidInputError("the starting position must be a whole number, 0 or more")
+    if offset > furthest:
+        raise InvalidInputError(
+            f"{what} can be continued only as far as {furthest}; narrow the request "
+            "(a more specific query, or a folder inside this one) instead"
+        )
     return offset
 
 
@@ -371,7 +378,7 @@ class DriveService:
         """`offset` skips matches a caller was already given (tools: page_token). The
         search runs again from the start each time, through the same scope check."""
         max_results = max(1, min(int(max_results), 50))
-        offset = _page_offset(offset, MAX_SEARCH_OFFSET)
+        offset = _page_offset(offset, MAX_SEARCH_OFFSET, "matches of a search")
         found = self.search_items(query, offset + max_results + 1)
         files = found[offset : offset + max_results]
         result: dict[str, Any] = {"files": files, "count": len(files)}
@@ -379,10 +386,10 @@ class DriveService:
             result["truncated"] = True
         return result
 
-    def list_top_level(self, limit: int = MAX_TOP_LEVEL) -> dict[str, Any]:
+    def list_top_level(self) -> dict[str, Any]:
         items: list[dict[str, Any]] = []
         memo: dict[str, bool] = {}
-        for file_id in list(self.guard.allowed())[: max(0, min(int(limit), MAX_TOP_LEVEL))]:
+        for file_id in list(self.guard.allowed())[:MAX_TOP_LEVEL]:
             try:
                 meta = self.drive.get_file(file_id, fields=META_FIELDS)
             except DriveNotFoundError:
@@ -406,7 +413,7 @@ class DriveService:
         if meta.get("mimeType") != FOLDER_MIME:
             raise InvalidInputError("folder_id is not a folder")
         max_results = max(1, min(int(max_results), 500))
-        offset = _page_offset(offset, MAX_LIST_OFFSET)
+        offset = _page_offset(offset, MAX_LIST_OFFSET, "the items of a folder")
         wanted = offset + max_results
         q = f"'{escape_query_value(folder_id)}' in parents and trashed=false"
         items: list[dict[str, Any]] = []

@@ -40,7 +40,9 @@ def register(
 ) -> None:
     def drive_roots() -> dict[str, Any]:
         try:
-            files = service.list_top_level(ROOTS + 1).get("files") or []
+            # The whole top level, sorted as list_folder shows it, then its first items:
+            # the same items in the same order as that tool's first ROOTS.
+            files = service.list_top_level().get("files") or []
         except BotNotConnectedError as exc:
             return {"connected": False, "message": exc.user_message}
         except Exception as exc:
