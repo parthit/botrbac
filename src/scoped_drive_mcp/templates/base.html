@@ -21,14 +21,16 @@
       <svg class="mark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 20V10a7 7 0 0 1 14 0v10h-3.2V10a3.8 3.8 0 0 0-7.6 0v10H5z"/></svg>
       <span>Bot RBAC</span>
     </a>
-    {% if owner %}
+    {% if focused %}
+    {#- One decision on this page (consent.html): nothing here leads away from it. -#}
+    {% elif owner %}
     <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     <nav id="site-nav" aria-label="Dashboard">
       {#- While Drive is still being connected, the other pages have nothing to show yet. -#}
       {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
       <a href="/" {{ current(nav == '/') }}>Overview</a>
       <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
-      <a href="/settings#assistants" {{ current(nav.startswith('/settings')) }}>Assistants</a>
+      <a href="/settings#assistants" {{ current(nav.startswith('/settings') or nav.startswith('/connect')) }}>Settings</a>
       <a href="/requests" {{ current(nav.startswith('/requests')) }}>Requests{% if pending_count %} <span class="count" aria-label="{{ pending_count }} waiting">{{ pending_count }}</span>{% endif %}</a>
       <a href="/sharing" {{ current(nav.startswith('/shar')) }}>Sharing{% if mailbox_count %} <span class="count" aria-label="{{ mailbox_count }} waiting for your approval">{{ mailbox_count }}</span>{% endif %}</a>
       <a href="/activity" {{ current(nav == '/activity') }}>Activity</a>
@@ -38,7 +40,7 @@
         <summary aria-label="Account menu for {{ owner }}"><span class="avatar" aria-hidden="true">{{ owner[:1] | upper }}</span><span class="summary-email">{{ owner }}</span></summary>
         <div class="account-menu">
           <span class="nav-user">{{ owner }}</span>
-          <a href="/settings" {{ current(nav.startswith('/connect')) }}>Settings</a>
+          <a href="/settings" {{ current(nav.startswith('/settings') or nav.startswith('/connect')) }}>Settings</a>
           {% if is_admin %}
           <a href="/admin" {{ current(nav == '/admin') }}>People <span class="muted">(admin)</span></a>
           {% endif %}
@@ -58,7 +60,7 @@
 <main id="main">
   <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <div id="live-alert" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
-  {% if reconsent %}{% include "_reconsent.html" %}{% endif %}
+  {% if reconsent and not focused %}{% include "_reconsent.html" %}{% endif %}
   {% for kind, message in flashes %}
   <div class="flash {{ kind }}">{{ message }}</div>
   {% endfor %}

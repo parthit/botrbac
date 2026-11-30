@@ -666,6 +666,9 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     reconsent = ctx.pop("reconsent", None)
     if reconsent is None:
         reconsent = getattr(request.state, "reconsent", False)
+    # A page that asks for one decision (the consent page): no dashboard menu, and messages
+    # left over from other pages stay in the session for the next ordinary page.
+    focused = bool(ctx.pop("focused", False))
     ctx.setdefault("mailbox_count", getattr(request.state, "mailbox_count", 0))
     ctx.setdefault("allow_count", getattr(request.state, "allow_count", None))
     ctx.setdefault("notion_tab", getattr(request.state, "notion_tab", False))
@@ -677,7 +680,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         owner=owner,
         is_admin=bool(owner and admin_email and owner == admin_email),
         csrf=_csrf_token(request) if owner else None,
-        flashes=request.session.pop("flash", []) if owner else [],
+        flashes=request.session.pop("flash", []) if owner and not focused else [],
+        focused=focused,
         nav=request.url.path,
         pending_count=pending_count,
         reconsent=reconsent,
@@ -694,7 +698,14 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
 
 def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
     html = _env.get_template(template).render(
-        owner=None, csrf=None, flashes=[], nav="", reconsent=False, pending_count=0, **ctx
+        owner=None,
+        csrf=None,
+        flashes=[],
+        focused=False,
+        nav="",
+        reconsent=False,
+        pending_count=0,
+        **ctx,
     )
     return HTMLResponse(html, status_code=status_code)
 
@@ -1178,6 +1189,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/activity", owner_only(reqs.activity), methods=["GET"]),
         Route("/bridge", prefs.moved("/sharing", tab="people"), methods=["GET"]),
         Route("/bridge/webhook", csrf_protected(prefs.bridge_webhook), methods=["POST"]),
+        Route("/bridge/invite", csrf_protected(prefs.bridge_invite), methods=["POST"]),
+        Route("/bridge/join", csrf_protected(prefs.bridge_join), methods=["POST"]),
         Route("/bridge/{link_id}/{action}", csrf_protected(prefs.bridge_decide), methods=["POST"]),
         Route("/admin", safely(admin.admin_page), methods=["GET"]),
         Route("/admin/sign-records", csrf_protected(admin.admin_sign_records), methods=["POST"]),

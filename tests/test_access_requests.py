@@ -193,7 +193,7 @@ def test_substitute_item_when_the_requested_file_is_not_in_the_owners_drive(
     assert "GOOGLE_PICKER_API_KEY" in page
     assert "could not open that file" not in page
     listing = c.get("/requests").text
-    assert "Approve or deny" in listing
+    assert ">Review<" in listing
     post(c, f"{path}/approve", target_id="loose-two")
     assert [p["emailAddress"] for p in world.files["loose-two"].permissions] == []
     status = mcp_call(c, "check_access_request", request_id=req.id)

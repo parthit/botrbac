@@ -51,7 +51,7 @@ def test_requests_last_column_has_a_header(owner_c) -> None:
     assert 'data-label="Decision"' in page
     # The reason the assistant gave is in the list, so a request can be judged at a glance.
     assert '<span class="sr-only">Why it is asking: </span>“summary”' in page
-    assert 'Approve or deny<span class="sr-only"> the Q3 memo</span>' in page
+    assert 'Review<span class="sr-only"> the Q3 memo: approve or deny</span>' in page
 
 
 def test_requests_list_cuts_a_long_reason_and_escapes_it(owner_c) -> None:
