@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly, so a newly published advisory shows up even when nobody opens a pull request.
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -52,8 +56,12 @@ jobs:
       - name: Format
         run: uv run ruff format --check .
 
+      # The botrbac CLI only for now ([tool.mypy] in pyproject.toml).
+      - name: Type check
+        run: uv run mypy
+
       - name: Test
-        run: uv run pytest -q
+        run: uv run pytest -q -n auto
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
           TEST_REDIS_URL: redis://127.0.0.1:6379
@@ -77,3 +85,30 @@ jobs:
           node --check api/blob-sign.mjs
           node --check src/scoped_drive_mcp/templates/ui.js
           npm test
+
+  # Known vulnerabilities in what gets deployed. Its own job, so a red result here reads as
+  # "a dependency has an advisory", not "this change broke the tests". No secrets, no installs
+  # of the project itself: it only reads the two pinned dependency lists.
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # requirements.txt is what Vercel installs (exported from uv.lock, every package pinned),
+      # so pip-audit reads it as it is: no resolving, no pip. Fails on any known vulnerability.
+      - name: Python dependencies (pip-audit)
+        run: uvx pip-audit==2.10.1 -r requirements.txt --no-deps --disable-pip
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      # Reads package-lock.json; nothing is installed. Fails on high or critical.
+      - name: Node dependencies (npm audit)
+        run: npm audit --audit-level=high

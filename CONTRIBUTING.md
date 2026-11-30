@@ -20,9 +20,21 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 ## Checks
 
 ```bash
-uv run pytest
+uv run pytest                 # add -n auto to run in parallel, as CI does
 uv run ruff check .
 uv run ruff format --check .
+uv run mypy                   # type-checks the botrbac CLI (src/botrbac_cli)
+```
+
+`mypy` checks only `src/botrbac_cli/` for now (`[tool.mypy]` in `pyproject.toml`). The server package is
+not clean yet; `uv run mypy src api` shows what is left, and pull requests that shrink that list are
+welcome.
+
+CI also audits the pinned dependencies for known vulnerabilities. To run the same checks locally:
+
+```bash
+uvx pip-audit==2.10.1 -r requirements.txt --no-deps --disable-pip
+npm audit --audit-level=high
 ```
 
 `tests/test_store_backends.py` also checks the Postgres and Redis stores against real servers when
