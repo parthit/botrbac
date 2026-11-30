@@ -579,6 +579,16 @@ def file_pages(kit: Kit) -> FilePages:
     async def picker_session(request: Request) -> Response:
         if not settings.picker_configured:
             return JSONResponse({"error": "picker_not_configured"}, status_code=404)
+        # The answer holds a Google access token and only this site's own page script
+        # asks for it. A browser says where a request came from; one another site made
+        # it send is refused before Google is asked for anything. (Browsers that send no
+        # such header are served as before.)
+        if request.headers.get("sec-fetch-site", "same-origin").strip().lower() not in (
+            "same-origin",
+            "none",
+        ):
+            audit_owner("csrf", "deny", path=request.url.path)
+            return JSONResponse({"error": "cross_site_request"}, status_code=403)
         record = await blocking(ctx.vault.owner)
         if not record or not record.get("t"):
             return JSONResponse({"error": "sign_in_required"}, status_code=401)
