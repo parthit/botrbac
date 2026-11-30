@@ -43,11 +43,26 @@
   by the dashboard session, so they follow from this. The record is signed like the other records that
   decide access and holds a hash of the id, never the id; the id is not logged.
   - A record that is there but fails its signature refuses sign-in for that address instead of being
-    taken as "none yet".
+    taken as "none yet". The same goes for one with no signature at all, also while
+    `REQUIRE_SIGNED_RECORDS=0` lets older kinds of record through: there are no bindings from before
+    signing. The check only runs against a store that verifies signatures, which is every store a
+    running dashboard has (it does not start without `ENCRYPTION_KEY`); given any other, it ties
+    nothing and refuses the sign-in. If Google does not confirm that the refused account's token was
+    revoked, the sign-in is still refused and the server log says so.
   - The admin can reset one address on `/admin` (**Google accounts**), with a confirmation, when it
-    really did move to a new Google account. **The next Google account to sign in with that address
-    then takes over everything stored for it**, and sessions the earlier account already has open last
-    until they expire (8 hours at most).
+    really did move to a new Google account. A reset first ends that address's open dashboard
+    sessions, disconnects its assistants and its terminals, removes its stored Google Drive sign-in
+    (and asks Google to revoke it) and its Notion and OneDrive connections (Notion's tokens are
+    revoked; Microsoft has no call for that, so they are deleted here), and only then unties the
+    address. Each step runs whatever happened to the one before, the address is untied in any case,
+    and one row on the admin's Activity says how many of each were ended and which steps failed
+    (never the address or a token). **The next Google account to sign in with that address takes
+    over what is still stored for it**: allowed files, sharing, pairings with other people and
+    activity. It has to connect its own services.
+  - Open sessions are found through a list kept per address at sign-in and trimmed at sign-out
+    (at most 50 at once; past that the ones ending soonest are ended), so nothing is read for it
+    when a page loads. A session opened before this version is not on the list and lasts until it
+    expires (8 hours at most).
   - **The window this cannot close.** Tying happens at the first sign-in, so it is first come: an
     address that had *already* passed to a different Google account before the upgrade is tied to
     whichever of the two accounts signs in first afterwards, and until a person has signed in once
@@ -55,8 +70,8 @@
     soon after upgrading, and reset an address if the wrong account got there first.
   - The record does not expire (it is written once more without an expiry after the first write
     claims it).
-  - What it does not stop: someone who can delete records from the store can remove a binding, which is
-    the same as a reset. That alone gives nothing; they would also need to hold a Google account with
+  - What it does not stop: someone who can delete records from the store can remove a binding, which
+    unties the address without the clean-up a reset does. That alone gives nothing; they would also need to hold a Google account with
     that verified address. Google's full-page file picker returns a token that cannot be asked for
     `sub`, so a pick is still matched by address only; nothing from it is stored, and what was picked
     is opened with the connection the person already has.

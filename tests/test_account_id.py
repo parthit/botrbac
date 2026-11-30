@@ -7,6 +7,7 @@ from scoped_drive_mcp.store import (
     ACCOUNT_BOUND,
     ACCOUNT_CHANGED,
     ACCOUNT_NO_ID,
+    ACCOUNT_NO_SIGNING,
     ACCOUNT_SAME,
     ACCOUNT_UNREADABLE,
     KEY_PREFIX,
@@ -310,7 +311,7 @@ def test_admin_resets_an_address_and_the_next_account_binds(world, memstore, oau
     with as_actor(OWNER_EMAIL):
         rows = app.state.dashboard.activity.recent()
     assert any(r["action"] == "reset_account_id" for r in rows)
-    assert EVE not in repr([r for r in rows if r["action"] == "reset_account_id"])
+    assert EVE not in repr([r for r in rows if r.get("action") == "reset_account_id"])
 
 
 def test_reset_needs_the_admin_a_csrf_token_and_the_confirmation(world, memstore, oauth) -> None:
@@ -369,3 +370,285 @@ def test_admin_sees_which_addresses_are_not_tied_yet(world, memstore, oauth) -> 
     assert EVE in listed and OWNER_EMAIL not in listed
     login(client(app), "eve-code")
     assert 'id="unbound-accounts"' not in admin.get("/admin").text
+
+
+# ---- the store has to be one that verifies signatures ---------------------------------
+
+
+def test_a_store_that_cannot_verify_signatures_binds_and_trusts_nothing() -> None:
+    raw = MemoryStore()
+    directory = TenantDirectory(PrefixedStore(raw), OWNER_EMAIL, None)
+    assert directory.bind_account_id(EVE, "111") == ACCOUNT_NO_SIGNING
+    assert raw.get(_key(EVE)) is None
+    # A record someone put there is not a binding either, whatever it says.
+    signed, signed_raw = _directory()
+    signed.bind_account_id(EVE, "111")
+    for planted in ("anything", signed_raw.get(_key(EVE))):
+        raw.set(_key(EVE), planted)
+        assert directory.bind_account_id(EVE, "111") == ACCOUNT_NO_SIGNING
+        assert raw.get(_key(EVE)) == planted
+
+
+@pytest.mark.parametrize("require", [True, False])
+def test_an_unsigned_or_stripped_binding_is_refused_whatever_the_signing_setting(require) -> None:
+    """REQUIRE_SIGNED_RECORDS=0 lets records from before signing through. A binding is
+    never one of those, so one without a signature is refused there too."""
+    import hashlib
+
+    directory, raw = _directory(require=require)
+    directory.bind_account_id(EVE, "111")
+    signed = raw.get(_key(EVE))
+    stripped = signed.split(".", 2)[2]  # the value with its signature taken off
+    mallory = hashlib.sha256(b"google:999").hexdigest()  # a digest written straight in
+    for planted in (stripped, mallory, ""):
+        raw.set(_key(EVE), planted)
+        assert directory.bind_account_id(EVE, "111") == ACCOUNT_UNREADABLE
+        assert directory.bind_account_id(EVE, "999") == ACCOUNT_UNREADABLE
+        assert raw.get(_key(EVE)) == planted
+    raw.set(_key(EVE), signed)
+    assert directory.bind_account_id(EVE, "111") == ACCOUNT_SAME
+
+
+def test_sign_in_is_refused_when_the_site_cannot_verify_records(p2_app, oauth, memstore) -> None:
+    directory = p2_app.state.dashboard.directory
+    assert isinstance(directory.store, SignedStore)  # what build_app always hands it
+    directory.store = directory.store.inner
+    c = client(p2_app)
+    refused = sign_in(c)
+    assert refused.status_code == 403
+    assert "not set up to check Google accounts" in refused.text
+    assert memstore.get(_key(OWNER_EMAIL)) is None
+
+
+def test_the_app_hands_the_directory_a_signing_store(p2_app) -> None:
+    assert isinstance(p2_app.state.dashboard.directory.store, SignedStore)
+
+
+def test_a_failed_revocation_is_logged_and_the_sign_in_still_refused(
+    p2_app, oauth, memstore, caplog
+) -> None:
+    login(client(p2_app))
+    oauth.subs["owner-code"] = OTHER_SUB
+    oauth.revoke_fails = True
+    c = client(p2_app)
+    with caplog.at_level("WARNING"):
+        refused = sign_in(c)
+    assert refused.status_code == 403 and not _signed_in(c)
+    assert "did not confirm the token was revoked" in caplog.text
+    assert "account_changed" in caplog.text
+    # Neither the token nor the account id is in the log.
+    assert "at:owner-code" not in caplog.text and OTHER_SUB not in caplog.text
+    # When Google does confirm, nothing is logged about it.
+    caplog.clear()
+    oauth.revoke_fails = False
+    with caplog.at_level("WARNING"):
+        assert sign_in(client(p2_app)).status_code == 403
+    assert "did not confirm" not in caplog.text
+
+
+# ---- what a reset cleans up -----------------------------------------------------------
+
+
+def _full_app(world, memstore, oauth):
+    """Everything a person can connect: assistants, terminals, Drive, Notion, OneDrive."""
+    from tests.test_multi_user import _accounts, _extend
+    from tests.test_notion import FakeNotion, FakeNotionOAuth
+    from tests.test_onedrive import FakeOneDrive, FakeOneDriveOAuth
+
+    _accounts(oauth)
+    _extend(world)
+
+    def drive_for(token: str):
+        return world.as_user(token.removeprefix("rt-"))
+
+    notion, onedrive = FakeNotion(), FakeOneDrive()
+    notion_oauth = FakeNotionOAuth()
+    notion_oauth.world = notion
+    app = build_app(
+        make_settings(root_folder_id=None, google_oauth_refresh_token=None, allowlist_cache_ttl=0),
+        store=memstore,
+        owner_drive_factory=drive_for,
+        oauth=oauth,
+        bot_drive_factory=drive_for,
+        notion_api_factory=notion.factory,
+        notion_oauth=notion_oauth,
+        onedrive_api_factory=onedrive.factory,
+        onedrive_oauth=FakeOneDriveOAuth(onedrive),
+    )
+    return app, notion_oauth
+
+
+def _reset(admin, email: str):
+    token = csrf(admin, "/admin")
+    done = admin.post(
+        "/admin/reset-account", data={"csrf": token, "email": email, "confirm": "yes"}
+    )
+    assert done.status_code == 303
+    return admin.get("/admin").text
+
+
+def _mcp_status(c, token: str) -> int:
+    from tests.dash import MCP_HEADERS
+
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    return c.post(
+        "/mcp", json=body, headers={**MCP_HEADERS, "Authorization": f"Bearer {token}"}
+    ).status_code
+
+
+def test_reset_signs_the_address_out_and_disconnects_everything(world, memstore, oauth) -> None:
+    from tests.terminal_helpers import connect_terminal
+    from tests.test_multi_user import _grok
+
+    app, notion_oauth = _full_app(world, memstore, oauth)
+    ctx = app.state.dashboard
+    admin, eve, eve_phone = client(app), client(app), client(app)
+    login(admin)
+    login(eve, "eve-code")
+    login(eve_phone, "eve-code")
+    app_token = _grok(eve, "Eve's Grok")
+    terminal = connect_terminal(eve)
+    vault = ctx.directory.vault_for(EVE)
+    vault.set_notion("notion-access-9", "notion-refresh-9", EVE, "ws-1", "Acme HQ")
+    vault.set_onedrive("ms-access", "ms-refresh", EVE, 4102444800.0, "drive-1", EVE)
+    admin_app = _grok(admin, "Admin's Grok")
+
+    assert _signed_in(eve) and _signed_in(eve_phone)
+    assert _mcp_status(eve, app_token) == 200
+    bearer = {"Authorization": f"Bearer {terminal['access_token']}"}
+    assert eve.get("/api/terminal/policy", headers=bearer).status_code == 200
+    assert ctx.directory.has_owner_refresh(EVE)
+    assert vault.notion() and vault.onedrive()
+    oauth.revoked.clear()
+
+    page = _reset(admin, EVE)
+    assert "no longer tied to a Google account" in page
+
+    # (a) Every session that address had open is over: no dashboard page loads.
+    for browser in (eve, eve_phone):
+        answer = browser.get("/settings")
+        assert answer.status_code == 303 and answer.headers["location"].startswith("/login")
+    # (b) Its assistants are disconnected.
+    assert _mcp_status(eve, app_token) == 401
+    assert ctx.mcp_oauth.list_grants(EVE) == []
+    # (c) Its terminals are disconnected, and cannot refresh.
+    assert eve.get("/api/terminal/policy", headers=bearer).status_code == 401
+    assert app.state.terminal.terminals.for_person(EVE) == []
+    refresh = eve.post(
+        "/api/terminal/token",
+        data={"grant_type": "refresh_token", "refresh_token": terminal["refresh_token"]},
+    )
+    assert refresh.status_code == 400
+    # (d) Its Drive sign-in is removed here and revoked at Google.
+    assert not ctx.directory.has_owner_refresh(EVE)
+    assert f"rt-{EVE}" in oauth.revoked
+    # (e) Its Notion and OneDrive connections are removed; Notion's tokens are revoked.
+    assert vault.notion() is None and vault.onedrive() is None
+    assert notion_oauth.revoked == ["notion-access-9", "notion-refresh-9"]
+    # The binding is gone, so the address can be tied again.
+    assert memstore.get(_key(EVE)) is None
+
+    # Nobody else is touched.
+    assert _signed_in(admin)
+    assert _mcp_status(admin, admin_app) == 200
+    assert ctx.directory.has_owner_refresh(OWNER_EMAIL)
+    assert memstore.get(_key(OWNER_EMAIL)) is not None
+
+    # One audit row, with counts and no address or token.
+    with as_actor(OWNER_EMAIL):
+        rows = [r for r in ctx.activity.recent() if r.get("action") == "reset_account_id"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row["sessions"], row["apps"], row["terminals"]) == ("2", "1", "1")
+    assert (row["drive"], row["notion"], row["onedrive"]) == ("revoked", "revoked", "cleared")
+    assert row["failed"] == "-"
+    assert EVE not in repr(row) and "rt-" not in repr(row) and "notion-access" not in repr(row)
+
+
+def test_the_new_account_starts_signed_out_and_unconnected(world, memstore, oauth) -> None:
+    app, _notion_oauth = _full_app(world, memstore, oauth)
+    admin, eve = client(app), client(app)
+    login(admin)
+    login(eve, "eve-code")
+    _reset(admin, EVE)
+    oauth.subs["eve-code"] = OTHER_SUB
+    newcomer = client(app)
+    first = sign_in(newcomer, "eve-code")
+    # Signed in, and sent to connect Drive: none is stored for the address any more.
+    assert first.status_code == 303 and first.headers["location"].startswith("/connect")
+
+
+def test_one_failing_step_stops_neither_the_others_nor_the_reset(
+    world, memstore, oauth, monkeypatch
+) -> None:
+    from tests.test_multi_user import _grok
+
+    app, _notion_oauth = _full_app(world, memstore, oauth)
+    ctx = app.state.dashboard
+    admin, eve = client(app), client(app)
+    login(admin)
+    login(eve, "eve-code")
+    _grok(eve, "Eve's Grok")
+
+    def broken(_email):
+        raise RuntimeError("store is down")
+
+    monkeypatch.setattr(ctx.directory, "end_sessions", broken)
+    monkeypatch.setattr(ctx.mcp_oauth, "revoke_all", lambda _email: (0, 1))
+    oauth.revoke_fails = True
+    page = _reset(admin, EVE)
+    assert "these steps failed" in page and "sessions" in page and "apps" in page
+    assert "did not confirm" in page
+    # The steps after the failures still ran, and the address was still reset.
+    assert not ctx.directory.has_owner_refresh(EVE)
+    assert memstore.get(_key(EVE)) is None
+    # The step that failed left its records as they were (the app is still listed).
+    assert len(ctx.mcp_oauth.store.hgetall("oauth:grants")) == 1
+    with as_actor(OWNER_EMAIL):
+        (row,) = [r for r in ctx.activity.recent() if r.get("action") == "reset_account_id"]
+    assert row["failed"] == "sessions,apps" and row["drive"] == "unconfirmed"
+
+
+# ---- the list of an address's sessions --------------------------------------------------
+
+
+def test_signing_out_takes_the_session_off_the_list() -> None:
+    directory, raw = _directory()
+    first = directory.open_session(EVE, 3600)
+    second = directory.open_session(EVE, 3600)
+    directory.close_session(first)
+    assert not directory.session_alive(first, EVE) and directory.session_alive(second, EVE)
+    assert directory.end_sessions(EVE) == 1
+    assert not directory.session_alive(second, EVE)
+    assert raw.hgetall(f"{KEY_PREFIX}sessions:of:{EVE}") == {}
+
+
+def test_ending_one_addresss_sessions_leaves_the_others() -> None:
+    directory, _raw = _directory()
+    eve = directory.open_session(EVE, 3600)
+    owner = directory.open_session(OWNER_EMAIL, 3600)
+    assert directory.end_sessions(EVE) == 1
+    assert not directory.session_alive(eve, EVE)
+    assert directory.session_alive(owner, OWNER_EMAIL)
+
+
+def test_the_session_list_is_bounded_and_drops_expired_entries(monkeypatch) -> None:
+    from scoped_drive_mcp.store import tenancy
+
+    directory, raw = _directory()
+    index = f"{KEY_PREFIX}sessions:of:{EVE}"
+    monkeypatch.setattr(tenancy, "MAX_SESSIONS", 3)
+    now = [1000.0]
+    monkeypatch.setattr(tenancy.time, "time", lambda: now[0])
+    sids = []
+    for _ in range(5):
+        now[0] += 1
+        sids.append(directory.open_session(EVE, 3600))
+    # Never more listed than the limit, and a session dropped from the list is ended:
+    # the list always covers every session that is open.
+    assert len(raw.hgetall(index)) == 3
+    assert [directory.session_alive(s, EVE) for s in sids] == [False, False, True, True, True]
+    # An entry whose session has run out is cleared at the next sign-in.
+    now[0] += 4000
+    directory.open_session(EVE, 3600)
+    assert len(raw.hgetall(index)) == 1

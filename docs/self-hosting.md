@@ -295,8 +295,10 @@ that includes you. Until someone has signed in once after the upgrade, their add
 
 - If an address later belongs to a different Google account, that account is refused. When that is
   expected (a person got a new Google account with the same address), open `/admin`, **Google
-  accounts**, pick the address and reset it. Whoever signs in with it next takes over what is stored
-  for it, so do this only when you know who that will be.
+  accounts**, pick the address and reset it. That signs the address out everywhere and disconnects
+  its assistants, terminals and Google Drive, Notion and OneDrive connections. Whoever signs in with
+  it next takes over what is still stored for it (allowed files, sharing, pairings), so do this only
+  when you know who that will be.
 - If it is your own `OWNER_EMAIL` that moved, you cannot reach `/admin`. Delete the key
   `sdm:acct:sub:<your address>` from the store (Redis: `DEL`; Postgres: delete that key from `sdm_kv`), then sign in.
 - Do not roll back to an older version and forward again expecting the ties to be gone: they stay in
