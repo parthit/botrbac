@@ -1,8 +1,10 @@
 """Opening each person's store, the users index and dashboard sessions."""
 
 import hashlib
+import hmac
 import json
 import logging
+import re
 import secrets
 from typing import Any
 
@@ -19,11 +21,40 @@ from .records import (
 from .wrappers import (
     ActorStore,
     PrefixedStore,
+    SignedStore,
     tenant_prefix,
 )
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")
+
+
+# An address belongs to the Google account that first signed in with it. Google's own
+# account id (`sub`) never changes and is never given to another account, while an
+# address can be (a Workspace address handed to a new person, a domain that changes
+# hands). The record is signed like the others that decide access, and holds a hash of
+# the id: comparing is all it is for.
+ACCOUNT_ID_KEY = "acct:sub:"
+# The store wants an expiry for a write that must not replace an existing record.
+_FOR_GOOD = 10 * 365 * 24 * 3600
+_ACCOUNT_ID = re.compile(r"^[A-Za-z0-9._-]{1,255}$")
+
+# What `bind_account_id` answers.
+ACCOUNT_BOUND = "bound"  # no id was stored for this address: this one is now
+ACCOUNT_SAME = "same"  # the stored id is this one
+ACCOUNT_CHANGED = "changed"  # another Google account holds this address now
+ACCOUNT_UNREADABLE = "unreadable"  # a record is there but cannot be trusted
+ACCOUNT_NO_ID = "no_id"  # Google did not say which account this is
+
+
+def _account_id_key(email: str) -> str:
+    # tenant_prefix refuses an address that could break out of its own key.
+    tenant_prefix(email)
+    return ACCOUNT_ID_KEY + email
+
+
+def _account_id_digest(sub: str) -> str:
+    return hashlib.sha256(("google:" + sub).encode()).hexdigest()
 
 
 def _session_key(sid: str) -> str:
@@ -67,6 +98,52 @@ class TenantDirectory:
     def close_session(self, sid: Any) -> None:
         if isinstance(sid, str) and sid:
             self.store.delete(_session_key(sid))
+
+    # ---- which Google account an address is ----------------------------------------
+
+    def _stored_account_id(self, email: str) -> tuple[str | None, bool]:
+        """(the stored digest, whether a record is there that could not be read)."""
+        key = _account_id_key(email)
+        value = self.store.get(key)
+        if value is not None:
+            return str(value), False
+        # A signing store answers None for a record whose signature fails (or that has
+        # none while signatures are required). That is not the same as no record: taking
+        # it for one would let the next account to sign in bind itself.
+        inner = getattr(self.store, "inner", None) if isinstance(self.store, SignedStore) else None
+        return None, inner is not None and inner.get(key) is not None
+
+    def bind_account_id(self, email: str, sub: object) -> str:
+        """Check a sign-in's Google account id against the one this address is bound to,
+        binding it when there is none. `email` is already lower-cased and usable."""
+        if not isinstance(sub, str) or not _ACCOUNT_ID.fullmatch(sub):
+            return ACCOUNT_NO_ID
+        digest = _account_id_digest(sub)
+        stored, unreadable = self._stored_account_id(email)
+        if unreadable:
+            return ACCOUNT_UNREADABLE
+        outcome = ACCOUNT_SAME
+        if stored is None:
+            if self.store.set_if_absent(_account_id_key(email), digest, ex=_FOR_GOOD):
+                return ACCOUNT_BOUND
+            # Two first sign-ins at once: the other one won, so compare with what it wrote.
+            stored, unreadable = self._stored_account_id(email)
+            if unreadable or stored is None:
+                return ACCOUNT_UNREADABLE
+        if not hmac.compare_digest(stored.encode(), digest.encode()):
+            outcome = ACCOUNT_CHANGED
+        return outcome
+
+    def account_id_bound(self, email: str) -> bool:
+        stored, unreadable = self._stored_account_id(email)
+        return stored is not None or unreadable
+
+    def reset_account_id(self, email: str) -> bool:
+        """Forget which Google account an address is, so the next sign-in with it binds
+        again. For the admin only: whoever signs in next gets that person's account."""
+        had = self.account_id_bound(email)
+        self.store.delete(_account_id_key(email))
+        return had
 
     def actor_store(self) -> ActorStore:
         return ActorStore(self.store, self.admin_email)
