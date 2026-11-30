@@ -472,3 +472,42 @@ def test_postgres_sweeps_expired_rows_nobody_reads_again(pg_store) -> None:
     assert removed >= 5 and rows() == 2
     assert pg_store.sweep_all() == 0
     assert pg_store.get(f"{ns}kept") == "x" and pg_store.get(f"{ns}forever") == "x"
+
+
+def test_postgres_instances_starting_together_on_an_empty_database() -> None:
+    """Several instances (or test workers) that start at the same moment on a database
+    with no tables yet all get a working store. Without the schema lock, CREATE TABLE
+    IF NOT EXISTS raced and all but one failed with a unique violation."""
+    if not DATABASE_URL:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    import threading
+
+    import psycopg
+
+    schema = f"race_{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
+        admin.execute(f"CREATE SCHEMA {schema}")
+    sep = "&" if "?" in DATABASE_URL else "?"
+    url = f"{DATABASE_URL}{sep}options=-csearch_path%3D{schema}"
+    try:
+        n = 8
+        barrier = threading.Barrier(n)
+        errors: list[BaseException] = []
+
+        def start(i: int) -> None:
+            barrier.wait()
+            try:
+                PostgresStore(url).set(f"k{i}", "v")
+            except BaseException as exc:  # noqa: BLE001 - collected and asserted below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=start, args=(i,)) for i in range(n)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == []
+        assert PostgresStore(url).get("k0") == "v"
+    finally:
+        with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
+            admin.execute(f"DROP SCHEMA {schema} CASCADE")
