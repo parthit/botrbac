@@ -3,14 +3,14 @@
 {% macro table(items, empty) %}
 {% if items %}
 <table class="cards">
-  <thead><tr><th>Asked for</th><th>Assistant</th><th>Action</th><th>Created</th><th>Status</th><th>Open</th></tr></thead>
+  <thead><tr><th>Asked for</th><th>Assistant</th><th>Action</th><th>Created</th><th>Status</th><th>Decision</th></tr></thead>
   <tbody>
   {% for r in items %}
   <tr>
-    <td data-label="Asked for">{{ r.file_name or r.description or ("A OneDrive item" if r.is_onedrive else "An unnamed file") }}</td>
+    <td data-label="Asked for">{{ r.file_name or r.description or ("A OneDrive item" if r.is_onedrive else "An unnamed file") }}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140) }}”</span>{% endif %}</td>
     <td data-label="Assistant">{{ assistant_label(r.token_name, apps) }}</td>
     <td data-label="Action">{{ tool_label(r.tool) }}</td>
-    <td data-label="Created" class="muted">{{ r.created_at | when }}</td>
+    <td data-label="Created" class="muted when">{{ r.created_at | when }}</td>
     <td data-label="Status">
       <span class="pill {{ 'pending' if r.status == 'pending' else ('ok' if r.status == 'approved' else 'bad') }}">
         <span aria-hidden="true">{% if r.status == 'pending' %}●{% elif r.status == 'approved' %}✓{% else %}!{% endif %}</span>
@@ -40,13 +40,13 @@
 {% macro peer_table(items, empty) %}
 {% if items %}
 <table class="cards">
-  <thead><tr><th>From</th><th>Their request</th><th>Created</th><th>Status</th><th>Open</th></tr></thead>
+  <thead><tr><th>From</th><th>Their request</th><th>Created</th><th>Status</th><th>Decision</th></tr></thead>
   <tbody>
   {% for r in items %}
   <tr>
     <td data-label="From">{{ r.requester }}</td>
     <td data-label="Their request">{{ peer_what(r) }}</td>
-    <td data-label="Created" class="muted">{{ r.created_at | when }}</td>
+    <td data-label="Created" class="muted when">{{ r.created_at | when }}</td>
     <td data-label="Status">
       <span class="pill {{ 'pending' if r.status == 'pending' else ('ok' if r.status == 'approved' else 'bad') }}">
         <span aria-hidden="true">{% if r.status == 'pending' %}●{% elif r.status == 'approved' %}✓{% else %}!{% endif %}</span>
