@@ -47,8 +47,33 @@ def test_requests_last_column_has_a_header(owner_c) -> None:
     mcp_call(owner_c, "request_access", description="the Q3 memo", reason="summary")
     page = owner_c.get("/requests").text
     assert "<th></th>" not in page
-    assert "<th>Open</th>" in page
-    assert 'Approve or deny<span class="sr-only"> the Q3 memo</span>' in page
+    assert "<th>Decision</th>" in page
+    assert 'data-label="Decision"' in page
+    # The reason the assistant gave is in the list, so a request can be judged at a glance.
+    assert '<span class="sr-only">Why it is asking: </span>“summary”' in page
+    assert 'Review<span class="sr-only"> the Q3 memo: approve or deny</span>' in page
+
+
+def test_requests_list_cuts_a_long_reason_and_escapes_it(owner_c) -> None:
+    long_reason = "because " + "the quarterly figures need checking " * 6
+    assert len(long_reason) > 140
+    mcp_call(owner_c, "request_access", description="the long one", reason=long_reason)
+    mcp_call(
+        owner_c,
+        "request_access",
+        description="the markup one",
+        reason="<script>alert(1)</script> & more",
+    )
+    page = owner_c.get("/requests").text
+    shown = re.findall(r"Why it is asking: </span>“(.*?)”</span>", page)
+    cut = next(s for s in shown if s.startswith("because"))
+    # Cut near 140 characters, ending in one ellipsis character, not three dots.
+    assert cut.endswith("…") and not cut.endswith("...…") and "..." not in cut
+    assert len(cut) <= 141
+    assert long_reason.strip() not in page
+    # The assistant's words are text, never markup.
+    assert "<script>alert(1)</script>" not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; more" in page
 
 
 def test_not_found_page_says_so_and_other_errors_stay_generic(owner_c) -> None:

@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
 from .config import Settings
+from .request_memo import DRIVE_SIGN_IN, forget, recall
 
 # googleapiclient logs a warning with the full request URL before each retry, and a list
 # request's URL holds the search text (`q=`) and file ids. Keep the warning and the
@@ -596,6 +597,26 @@ class GoogleOwnerDriveClient(GoogleDriveClient):
         )
 
 
+def get_files_from(
+    client: Any, file_ids: list[str], fields: str
+) -> dict[str, dict[str, Any] | None | Exception]:
+    """`client.get_files`, or one `get_file` at a time on a client that has no batch
+    (a test double). Answers as `GoogleDriveClient.get_files` does: the metadata, None
+    when this sign-in cannot see the file, or the error that one lookup got."""
+    many = getattr(client, "get_files", None)
+    if many is not None:
+        return dict(many(file_ids, fields))
+    out: dict[str, dict[str, Any] | None | Exception] = {}
+    for file_id in dict.fromkeys(file_ids):
+        try:
+            out[file_id] = client.get_file(file_id, fields)
+        except DriveNotFoundError:
+            out[file_id] = None
+        except Exception as exc:  # noqa: BLE001 - reported per id, as the batch does
+            out[file_id] = exc
+    return out
+
+
 class LazyBotDriveClient:
     """DriveClient for the signed-in user, whose refresh token is looked up on use.
 
@@ -654,6 +675,11 @@ class LazyBotDriveClient:
 
     def get_file(self, file_id: str, fields: str) -> dict[str, Any]:
         return self._inner().get_file(file_id, fields)
+
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        return get_files_from(self._inner(), file_ids, fields)
 
     def list_files(
         self,
@@ -718,6 +744,7 @@ class RoutingDriveClient:
         self._clients: dict[str, tuple[str, DriveClient]] = {}
 
     def invalidate(self, email: str | None = None) -> None:
+        forget(DRIVE_SIGN_IN)
         with self._lock:
             if email is None or email == self._admin_email:
                 self._clients.clear()
@@ -733,7 +760,10 @@ class RoutingDriveClient:
         actor = current_actor.get()
         if not actor or actor == self._admin_email:
             return self._admin
-        token = self._token_for(actor)
+        # One read of the stored sign-in per request and account, not one per Drive call
+        # (request_memo.py). The next request reads it again. "Not connected" is never
+        # kept, so connecting takes effect on the very next call.
+        token = recall((DRIVE_SIGN_IN, "token", actor), lambda: self._token_for(actor), keep=bool)
         if not token:
             raise BotNotConnectedError("Google Drive is not connected", self._not_connected_message)
         with self._lock:
@@ -747,6 +777,12 @@ class RoutingDriveClient:
 
     def get_file(self, file_id: str, fields: str) -> dict[str, Any]:
         return self._client().get_file(file_id, fields)
+
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        """Many lookups on one resolved client: one sign-in read and one Drive request."""
+        return get_files_from(self._client(), file_ids, fields)
 
     def list_files(
         self,

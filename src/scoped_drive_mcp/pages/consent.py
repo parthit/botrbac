@@ -142,6 +142,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
             return render(
                 request,
                 "consent.html",
+                focused=True,
                 client_name=pending.client_name,
                 # Named by where the approval goes, which the allow list vouches for, not
                 # by the name the app chose for itself.

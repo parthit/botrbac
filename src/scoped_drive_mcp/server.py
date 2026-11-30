@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
@@ -41,6 +42,7 @@ from .auth import (
     current_principal,
     guest_partition,
 )
+from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
 from .config import Settings
 from .dashboard import (
@@ -73,6 +75,7 @@ from .drop_storage import (
 )
 from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
+from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .notion import NotionService
 from .notion_client import HttpNotionApi, NotionApi, NotionOAuth
@@ -80,8 +83,10 @@ from .oauth import GoogleOAuthClient, OAuthClient
 from .onedrive import OneDriveService
 from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .ops import readiness_route, sweep_route, usable_cron_secret
+from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
 from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
+from .request_memo import RequestMemoMiddleware
 from .scope import ScopeGuard
 from .service import DriveService
 from .shared_sources import DriveSharedSource, SharedWithMe
@@ -105,6 +110,7 @@ from .store import (
     signing_key,
 )
 from .terminal import TerminalFeature
+from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
 from .tools import access as access_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
@@ -548,6 +554,38 @@ def _mcp_endpoint(
     )
 
 
+_DROP_PIECE_PATH = re.compile(r"^/shared/send/[^/]+/piece/[^/]+$")
+# One megabyte of JSON-RPC around a tool call's arguments.
+_MCP_OVERHEAD = 1024 * 1024
+
+
+def body_limit_for(max_bytes: int) -> Callable[[str], int]:
+    """The largest request body each path is read up to (bodylimit.py).
+
+    Routes that already refuse a large body with an answer of their own (held files,
+    terminal audit batches, the OAuth endpoints) get twice their own limit here, so a
+    body a little over still gets that answer and only a far larger one is cut off."""
+
+    def limit(path: str) -> int:
+        if path == MCP_PATH or path.startswith(MCP_PATH + "/"):
+            # upload_file carries up to MAX_BYTES of content. As base64 that is 4/3 the
+            # size; as text, JSON may escape one byte into six characters.
+            return 6 * max_bytes + _MCP_OVERHEAD
+        if path == "/shared/send":
+            return 2 * (DROP_UPLOAD_LIMIT + DROP_FORM_OVERHEAD)
+        if _DROP_PIECE_PATH.fullmatch(path):
+            return 2 * (DROP_PIECE_LIMIT + DROP_FORM_OVERHEAD)
+        if path == "/api/terminal/audit":
+            return 2 * TERMINAL_AUDIT_MAX_BODY
+        if path in ("/api/terminal/device", "/api/terminal/token"):
+            return SMALL_LIMIT
+        if path in ("/oauth/register", "/oauth/token"):
+            return 2 * OAUTH_MAX_BODY
+        return DEFAULT_LIMIT
+
+    return limit
+
+
 def build_app(
     settings: Settings | None = None,
     drive_client: DriveClient | None = None,
@@ -932,8 +970,12 @@ def build_app(
     app = Starlette(
         routes=routes,
         middleware=[
+            # Outermost: every request, on every route, starts with an empty memo.
+            Middleware(RequestMemoMiddleware),
             Middleware(TimingMiddleware),
             Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies),
+            # Innermost, so its 413 carries the security headers like any other answer.
+            Middleware(BodyLimitMiddleware, limit_for=body_limit_for(settings.max_bytes)),
         ],
     )
     app.state.mcp = mcp

@@ -1,6 +1,7 @@
 {
   "name": "botrbac-blob-signer",
   "private": true,
+  "license": "MIT",
   "description": "The Node.js function (api/blob-sign.mjs) that signs Vercel Blob URLs for held files.",
   "engines": {
     "node": "22.x"

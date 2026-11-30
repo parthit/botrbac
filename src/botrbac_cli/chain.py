@@ -17,7 +17,7 @@ import contextlib
 import hashlib
 import json
 import re
-from typing import Any
+from typing import Any, TypeGuard
 
 from . import signing
 
@@ -69,7 +69,7 @@ def is_hash(value: Any) -> bool:
     return isinstance(value, str) and bool(_HEX64.match(value))
 
 
-def is_seq(value: Any) -> bool:
+def is_seq(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and 0 < value < 2**53
 
 

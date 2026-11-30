@@ -94,6 +94,7 @@ from .pages.signin import signin_pages
 from .peer_request_pages import Kit as PeerRequestKit
 from .peer_request_pages import page_routes as peer_request_routes
 from .peer_requests import PeerRequestService
+from .request_memo import DRIVE_SIGN_IN, recall
 from .scope import InvalidInputError
 from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, TokenVault
 from .terminal.feature import Kit as TerminalKit
@@ -185,6 +186,11 @@ def direct_drop_csp(store_host: str) -> str:
 # the picker is configured (render's `picker_ready`); every other response gets STRICT_CSP.
 PICKER_TEMPLATES = frozenset({"browse.html", "access.html", "request.html"})
 
+PERMISSIONS_POLICY = (
+    b"accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), "
+    b"magnetometer=(), microphone=(), midi=(), payment=(), usb=()"
+)
+
 SECURITY_HEADERS = [
     (b"x-frame-options", b"DENY"),
     (b"x-content-type-options", b"nosniff"),
@@ -196,6 +202,9 @@ SECURITY_HEADERS = [
     # form POSTs, which check_csrf rejects (Sign out would fail).
     (b"referrer-policy", b"strict-origin-when-cross-origin"),
     (b"cache-control", b"no-store"),
+    # No page here uses the camera, microphone, location or the other device features,
+    # so no script on one (or in a frame, were one ever allowed) can ask for them.
+    (b"permissions-policy", PERMISSIONS_POLICY),
     # A response that already carries a policy (a Picker page) keeps it.
     (b"content-security-policy", STRICT_CSP),
 ]
@@ -268,12 +277,24 @@ class DashboardContext:
         actor = current_actor.get()
         return not actor or actor == self.settings.owner_email
 
+    def _stored_sign_in(self) -> dict[str, str] | None:
+        """The signed-in person's stored Drive sign-in whatever its scopes, read once
+        per request (request_memo.py): a page asks whether Drive is connected in several
+        places. Writing or removing the sign-in drops it, and the next request reads it
+        again."""
+        actor = current_actor.get() or ""
+        return recall((DRIVE_SIGN_IN, "record", actor), self.vault.stored_owner)
+
+    def _drive_sign_in(self) -> dict[str, str] | None:
+        """`vault.owner()`: the sign-in this server uses (drive.file only)."""
+        return self.vault.usable(self._stored_sign_in())
+
     def owner_drive(self) -> OwnerDriveClient:
         return self.owner_drive_and_token()[0]
 
     def owner_drive_and_token(self) -> tuple[OwnerDriveClient, str]:
         """The signed-in person's Drive client and the refresh token it was built from."""
-        record = self.vault.owner()
+        record = self._drive_sign_in()
         if not record or not record.get("t"):
             raise OwnerNotConnectedError
         token = record["t"]
@@ -363,19 +384,19 @@ class DashboardContext:
         """Which Google account the MCP tools act as, and where its token comes from."""
         if self._admin_actor() and self.settings.env_bot_refresh_token:
             return {"connected": True, "source": "env", "email": self.settings.owner_email}
-        record = self.vault.owner() if self.vault.enabled else None
+        record = self._drive_sign_in() if self.vault.enabled else None
         if record and record.get("t"):
             return {"connected": True, "source": "owner", "email": record.get("email")}
         return {"connected": False, "source": None, "email": None}
 
     def owner_connected(self) -> bool:
-        return bool(self.vault.enabled and self.vault.owner())
+        return bool(self.vault.enabled and self._drive_sign_in())
 
     def drive_connected(self) -> bool:
         """Step 2 is done: a Google Drive refresh token is stored for this person."""
         if not self.vault.enabled:
             return False
-        record = self.vault.owner()
+        record = self._drive_sign_in()
         return bool(record and record.get("t"))
 
     def notion_record(self) -> dict[str, str] | None:
@@ -475,7 +496,7 @@ class DashboardContext:
         """
         if not self.vault.enabled:
             return False
-        return self.vault.legacy_owner() is not None
+        return self.vault.unused(self._stored_sign_in()) is not None
 
 
 _GOOGLE_MODULES = ("googleapiclient", "google.auth", "google.oauth2", "httplib2")
@@ -646,6 +667,9 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     reconsent = ctx.pop("reconsent", None)
     if reconsent is None:
         reconsent = getattr(request.state, "reconsent", False)
+    # A page that asks for one decision (the consent page): no dashboard menu, and messages
+    # left over from other pages stay in the session for the next ordinary page.
+    focused = bool(ctx.pop("focused", False))
     ctx.setdefault("mailbox_count", getattr(request.state, "mailbox_count", 0))
     ctx.setdefault("allow_count", getattr(request.state, "allow_count", None))
     ctx.setdefault("notion_tab", getattr(request.state, "notion_tab", False))
@@ -657,7 +681,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         owner=owner,
         is_admin=bool(owner and admin_email and owner == admin_email),
         csrf=_csrf_token(request) if owner else None,
-        flashes=request.session.pop("flash", []) if owner else [],
+        flashes=request.session.pop("flash", []) if owner and not focused else [],
+        focused=focused,
         nav=request.url.path,
         pending_count=pending_count,
         reconsent=reconsent,
@@ -674,7 +699,14 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
 
 def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
     html = _env.get_template(template).render(
-        owner=None, csrf=None, flashes=[], nav="", reconsent=False, pending_count=0, **ctx
+        owner=None,
+        csrf=None,
+        flashes=[],
+        focused=False,
+        nav="",
+        reconsent=False,
+        pending_count=0,
+        **ctx,
     )
     return HTMLResponse(html, status_code=status_code)
 
@@ -1169,6 +1201,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/activity", owner_only(reqs.activity), methods=["GET"]),
         Route("/bridge", prefs.moved("/sharing", tab="people"), methods=["GET"]),
         Route("/bridge/webhook", csrf_protected(prefs.bridge_webhook), methods=["POST"]),
+        Route("/bridge/invite", csrf_protected(prefs.bridge_invite), methods=["POST"]),
+        Route("/bridge/join", csrf_protected(prefs.bridge_join), methods=["POST"]),
         Route("/bridge/{link_id}/{action}", csrf_protected(prefs.bridge_decide), methods=["POST"]),
         Route("/admin", safely(admin.admin_page), methods=["GET"]),
         Route("/admin/sign-records", csrf_protected(admin.admin_sign_records), methods=["POST"]),

@@ -1,6 +1,12 @@
 # Security policy
 
-Bot RBAC holds Google Drive tokens, so security reports are taken seriously.
+Bot RBAC holds tokens for the services a person connects (Google Drive, and optionally Notion and
+OneDrive), so security reports are taken seriously.
+
+## Supported versions
+
+There are no tagged releases yet. Fixes land on `main`, which is also what the hosted instance runs. If you
+run your own copy, update to the latest `main` to get them.
 
 ## Reporting a vulnerability
 
@@ -13,8 +19,8 @@ token), steps to reproduce, and the version or commit. You should get a reply wi
 
 ## Scope
 
-In scope: this code and the hosted instance at botrbac.com. Examples: reading or changing a Drive item
-that is not allowlisted, acting as another user, leaking tokens or `ENCRYPTION_KEY`-protected data, bypassing
+In scope: this code and the hosted instance at botrbac.com. Examples: reading or changing a Drive, Notion
+or OneDrive item that is not allowlisted, acting as another user, leaking tokens or `ENCRYPTION_KEY`-protected data, bypassing
 a connected app's role, or the mailbox reaching another person's assistant.
 
 Out of scope: an assistant following instructions written inside a document you allowed (prompt injection

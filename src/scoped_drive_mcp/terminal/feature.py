@@ -123,10 +123,15 @@ AGENTS = (
 )
 
 
+WEBHOOK_HOST_REFUSED = (
+    "That host could not be used. Use a public https address whose name can be looked up."
+)
 WEBHOOK_ERRORS = {
     "invalid_webhook_url": "Use an https address on port 443, with no user, query or fragment.",
-    "webhook_host_unknown": "That host could not be found.",
-    "webhook_host_not_public": "That host is on a private network. Use a public https address.",
+    # One answer for a name that does not resolve and for one that resolves to a private
+    # address, so the form does not say which names exist inside this server's network.
+    "webhook_host_unknown": WEBHOOK_HOST_REFUSED,
+    "webhook_host_not_public": WEBHOOK_HOST_REFUSED,
     "webhook_disabled": "This site has no ENCRYPTION_KEY, so it cannot send audit webhooks.",
     "": "That webhook could not be saved.",
 }

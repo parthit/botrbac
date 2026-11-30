@@ -3,7 +3,12 @@
 import pytest
 
 from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveNotFoundError
+from scoped_drive_mcp.drive_client import (
+    FOLDER_MIME,
+    DriveNotFoundError,
+    LazyBotDriveClient,
+    RoutingDriveClient,
+)
 from scoped_drive_mcp.grants import GrantError, GrantService
 from scoped_drive_mcp.scope import ForbiddenError, InvalidInputError, OutOfScopeError, ScopeGuard
 from scoped_drive_mcp.service import DriveService
@@ -272,3 +277,89 @@ def test_approving_a_shortcut_shows_what_it_points_to(world, owner, grants) -> N
     first = grants.approval_options(req)[0]
     assert (first.id, first.name, first.mime_type) == ("proj", "Projects", FOLDER_MIME)
     assert grants.approve(req, "proj").id == "proj"
+
+
+# ---- the top-level list asks Drive for every allowed item in one request ------
+
+
+class _BatchDrive:
+    """A Drive client in front of the fake one that writes down how it was asked."""
+
+    def __init__(self, inner, broken: tuple[str, ...] = (), fail_batch: bool = False) -> None:
+        self.inner = inner
+        self.broken = broken
+        self.fail_batch = fail_batch
+        self.batches: list[list[str]] = []
+        self.singles: list[str] = []
+
+    def get_file(self, file_id, fields):
+        self.singles.append(file_id)
+        return self.inner.get_file(file_id, fields)
+
+    def get_files(self, file_ids, fields):
+        self.batches.append(list(file_ids))
+        if self.fail_batch:
+            raise OSError("batch request failed")
+        found = self.inner.get_files(file_ids, fields)
+        return {
+            fid: RuntimeError("throttled") if fid in self.broken else meta
+            for fid, meta in found.items()
+        }
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+def _top_level(drive, allowlist, clock) -> list[str]:
+    guard = ScopeGuard(
+        drive, None, ttl=60, allowlist=allowlist.mime_map, allowlist_ttl=0, clock=clock
+    )
+    service = DriveService(drive, guard, make_settings(root_folder_id=None))
+    return [item["id"] for item in service.list_folder()["files"]]
+
+
+def test_top_level_list_is_one_drive_request(owner, grants, allowlist, clock) -> None:
+    for file_id in ("proj", "loose-doc", "loose-two"):
+        grants.grant(file_id)
+    allowlist.add(AllowEntry("gone-for-good", "Gone", "text/plain", None))
+    expected = _top_level(owner, allowlist, clock)
+    assert sorted(expected) == ["loose-doc", "loose-two", "proj"]
+    drive = _BatchDrive(owner)
+    assert _top_level(drive, allowlist, clock) == expected
+    assert len(drive.batches) == 1 and sorted(drive.batches[0]) == sorted(allowlist.mime_map())
+    # The one single lookup is the folder the items sit in (is it in scope to show?).
+    assert drive.singles == ["owner-root"]
+
+
+def test_top_level_list_asks_again_for_what_the_batch_could_not_answer(
+    owner, grants, allowlist, clock
+) -> None:
+    for file_id in ("proj", "loose-doc", "loose-two"):
+        grants.grant(file_id)
+    expected = _top_level(owner, allowlist, clock)
+    # One part of the batch was throttled: that id alone is looked up again.
+    drive = _BatchDrive(owner, broken=("loose-doc",))
+    assert _top_level(drive, allowlist, clock) == expected
+    assert sorted(drive.singles) == ["loose-doc", "owner-root"]
+    # The batch request itself failed: every id is looked up on its own, as before.
+    drive = _BatchDrive(owner, fail_batch=True)
+    assert _top_level(drive, allowlist, clock) == expected
+    assert sorted(drive.singles) == sorted([*expected, "owner-root"])
+
+
+def test_routed_clients_pass_a_batch_lookup_through(owner) -> None:
+    routed = RoutingDriveClient(owner, None, lambda _email: None, lambda _token: owner)
+    lazy = LazyBotDriveClient("env-token", lambda: None, lambda _token: owner)
+    for client in (routed, lazy):
+        found = client.get_files(["proj", "nowhere-at-all", "proj"], "id,name")
+        assert found == {"proj": {"id": "proj", "name": "Projects"}, "nowhere-at-all": None}
+
+    class Plain:  # a client with no batch call: asked one at a time
+        def get_file(self, file_id, fields):
+            return owner.get_file(file_id, fields)
+
+    plain = RoutingDriveClient(Plain(), None, lambda _email: None, lambda _token: owner)
+    assert plain.get_files(["proj", "nowhere-at-all"], "id") == {
+        "proj": {"id": "proj"},
+        "nowhere-at-all": None,
+    }
