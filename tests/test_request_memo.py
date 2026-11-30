@@ -280,3 +280,35 @@ def test_one_requests_threads_share_one_read() -> None:
     app = Starlette(routes=[Route("/fan", fan_out)], middleware=[Middleware(RequestMemoMiddleware)])
     assert TestClient(app).get("/fan").status_code == 200
     assert results == [7] * 8 and len(calls) == 1
+
+
+def test_a_context_kept_past_its_request_reads_fresh_every_time() -> None:
+    # Whatever still runs under a finished request's context (a thread that outlived
+    # it) must not start a memo of its own there: each call reads the store.
+    kept: list[contextvars.Context] = []
+    stored = {"value": "first"}
+    calls: list[int] = []
+
+    def read() -> str:
+        calls.append(1)
+        return stored["value"]
+
+    key = (DRIVE_SIGN_IN, "token", EVE)
+
+    async def hold(_request):
+        assert recall(key, read) == "first"
+        assert recall(key, read) == "first" and len(calls) == 1  # within the request: kept
+        kept.append(contextvars.copy_context())
+        return JSONResponse({})
+
+    app = Starlette(routes=[Route("/hold", hold)], middleware=[Middleware(RequestMemoMiddleware)])
+    assert TestClient(app).get("/hold").status_code == 200
+    stale = kept[0]
+    memo = stale[request_memo._current]
+    assert memo is not None and memo.closed and memo.values == {}
+    assert stale.run(recall, key, read) == "first"
+    stored["value"] = "second"
+    assert stale.run(recall, key, read) == "second"
+    assert len(calls) == 3 and memo.values == {}
+    stale.run(forget, DRIVE_SIGN_IN)  # nothing to do, and no error
+    assert memo.values == {}

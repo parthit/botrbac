@@ -17,6 +17,15 @@ Rules this module keeps:
 - Writing or removing a sign-in calls `forget`, so the request that changed it reads the
   new value.
 
+- A memo is closed when its request ends. Anything that still holds that request's
+  context afterwards (a worker thread that outlives it) reads straight through and
+  stores nothing, so a finished request's memo can never serve a later call.
+
+This assumes what server.py does today: `/mcp` runs a stateless session manager inside
+each request, so every tool call runs under its own request's context. The closed flag
+keeps the promise even if a longer-lived session were ever started under one request's
+context and went on handling later calls.
+
 The trade-off, accepted on purpose: a request already running when its person
 disconnects Drive finishes with the sign-in it started with.
 """
@@ -24,7 +33,7 @@ disconnects Drive finishes with the sign-in it started with.
 import threading
 from collections.abc import Callable, Hashable
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, cast
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -37,6 +46,8 @@ class _Memo:
         self.values: dict[tuple[Hashable, ...], Any] = {}
         # One request's reads may run on several threads at once (the nav badges do).
         self.lock = threading.RLock()
+        # Set when the request ends: from then on nothing is read from or kept in it.
+        self.closed = False
 
 
 _current: ContextVar[_Memo | None] = ContextVar("request_memo", default=None)
@@ -52,12 +63,15 @@ def recall[T](
     if memo is None:
         return read()
     with memo.lock:
-        if key in memo.values:
-            return memo.values[key]  # type: ignore[no-any-return]
-        value = read()
-        if keep is None or keep(value):
-            memo.values[key] = value
-        return value
+        if not memo.closed:
+            if key in memo.values:
+                return cast(T, memo.values[key])
+            value = read()
+            if keep is None or keep(value):
+                memo.values[key] = value
+            return value
+    # The request this memo belonged to is over: read, and keep nothing.
+    return read()
 
 
 def forget(kind: str) -> None:
@@ -66,6 +80,7 @@ def forget(kind: str) -> None:
     if memo is None:
         return
     with memo.lock:
+        # Nothing to drop once closed: a closed memo is empty and stays empty.
         for key in [key for key in memo.values if key and key[0] == kind]:
             del memo.values[key]
 
@@ -87,6 +102,7 @@ class RequestMemoMiddleware:
         finally:
             _current.reset(token)
             # A worker thread that outlives the request holds a copy of the context;
-            # it must not find anything left in it.
+            # it must not find anything left in it, nor leave anything there later.
             with memo.lock:
+                memo.closed = True
                 memo.values.clear()
