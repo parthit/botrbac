@@ -21,6 +21,7 @@ from scoped_drive_mcp.server import UnguardedToolError, create_mcp
 
 VALID_ARGS = {
     "search_files": {"query": "plan"},
+    "list_allowed": {},
     "list_folder": {},
     "get_metadata": {"file_id": "notes-txt"},
     "read_file": {"file_id": "notes-txt"},
@@ -87,6 +88,7 @@ SHARED_WRITE_TOOLS = {
 }
 VIEWER_EXPECTED = (
     {
+        "list_allowed",
         "search_files",
         "list_folder",
         "get_metadata",

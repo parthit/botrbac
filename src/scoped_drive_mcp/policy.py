@@ -49,6 +49,8 @@ VIEWER_TOOLS: frozenset[str] = (
     | ONEDRIVE_TOOLS
     | frozenset(
         {
+            # What this connection can reach, in one call (tools/discovery.py).
+            "list_allowed",
             "search_files",
             "list_folder",
             "get_metadata",
@@ -173,6 +175,7 @@ def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
 # offered them. The mailbox is separate: see AGENT_ROLE_MAIL_TOOLS below.
 AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
     {
+        "list_allowed",
         "search_files",
         "list_folder",
         "get_metadata",

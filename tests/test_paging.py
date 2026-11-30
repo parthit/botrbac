@@ -1,0 +1,275 @@
+"""Continuing a listing, a search or a long read, and the one call that says what a
+connection can reach. A page token must never show more than a first call would."""
+
+import base64
+import json
+
+import pytest
+from starlette.testclient import TestClient
+
+from scoped_drive_mcp import paging
+from tests.conftest import ROOT
+from tests.test_app import auth, rpc
+from tests.test_mcp_oauth import INIT
+
+FOLDER = "sub-a"
+
+
+@pytest.fixture
+def mcp(app):
+    with TestClient(app, base_url="https://example.vercel.app") as client:
+
+        def call(role: str, tool: str, **arguments) -> dict:
+            assert client.post("/mcp", json=INIT, headers=auth(role)).status_code == 200
+            body = rpc("tools/call", {"name": tool, "arguments": arguments})
+            r = client.post("/mcp", json=body, headers=auth(role))
+            assert r.status_code == 200, r.text
+            return r.json()["result"]
+
+        yield call
+
+
+@pytest.fixture
+def many(drive):
+    """Twelve more text files in the Projects folder (it already has three items)."""
+    for n in range(12):
+        drive.add(f"bulk-{n:02d}", f"report {n:02d}.txt", "text/plain", [FOLDER], b"quarterly")
+    return drive
+
+
+def ok(result: dict) -> dict:
+    assert result["isError"] is False, result
+    return result["structuredContent"]
+
+
+def refused(result: dict) -> dict:
+    assert result["isError"] is True, result
+    return result["structuredContent"]
+
+
+def all_pages(mcp, role: str, tool: str, key: str, **arguments) -> list[list[dict]]:
+    pages: list[list[dict]] = []
+    token = None
+    for _ in range(20):
+        extra = {"page_token": token} if token else {}
+        page = ok(mcp(role, tool, **arguments, **extra))
+        pages.append(page[key])
+        token = page.get("next_page_token")
+        if not token:
+            assert not page.get("truncated")
+            return pages
+    raise AssertionError("the listing never ended")
+
+
+# ---- lists and searches ----------------------------------------------------------
+
+
+def test_a_folder_is_listed_page_by_page_without_repeats(mcp, many) -> None:
+    whole = ok(mcp("viewer", "list_folder", folder_id=FOLDER))
+    assert whole["truncated"] is False and "next_page_token" not in whole
+    pages = all_pages(mcp, "viewer", "list_folder", "files", folder_id=FOLDER, max_results=5)
+    ids = [f["id"] for page in pages for f in page]
+    assert [len(p) for p in pages[:-1]] == [5] * (len(pages) - 1) and len(pages) > 2
+    assert len(ids) == len(set(ids))
+    assert set(ids) == {f["id"] for f in whole["files"]}
+
+
+def test_a_search_continues_with_a_token(mcp, many) -> None:
+    first = ok(mcp("viewer", "search_files", query="quarterly", max_results=5))
+    assert first["truncated"] is True and first["count"] == 5
+    pages = all_pages(mcp, "viewer", "search_files", "files", query="quarterly", max_results=5)
+    ids = [f["id"] for page in pages for f in page]
+    assert sorted(ids) == [f"bulk-{n:02d}" for n in range(12)]
+
+
+def test_a_first_page_without_more_has_no_token(mcp) -> None:
+    page = ok(mcp("viewer", "search_files", query="plan"))
+    assert "next_page_token" not in page and "truncated" not in page
+    top = ok(mcp("viewer", "list_folder"))
+    assert "next_page_token" not in top
+
+
+def _tamper(token: str, **changes) -> str:
+    """The token with its contents changed and its signature left as it was."""
+    encoded, _, signature = token.partition(".")
+    body = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    body.update(changes)
+    forged = base64.urlsafe_b64encode(json.dumps(body).encode()).decode().rstrip("=")
+    return f"{forged}.{signature}"
+
+
+def test_a_made_up_or_edited_token_is_refused(mcp, many) -> None:
+    token = ok(mcp("viewer", "list_folder", folder_id=FOLDER, max_results=5))["next_page_token"]
+    forged = [
+        "5",  # what Google's own page token looks like in the fake Drive
+        "not-a-token",
+        token[:-1] + ("0" if token[-1] != "0" else "1"),  # signature changed
+        _tamper(token, o=0),  # contents changed, old signature
+        _tamper(token, o=10**9),
+        token + "." + token,
+        "x" * 5000,
+    ]
+    for bad in forged:
+        payload = refused(mcp("viewer", "list_folder", folder_id=FOLDER, page_token=bad))
+        assert payload["error"] == "invalid_input", bad
+        assert "files" not in payload
+
+
+def test_a_token_only_works_for_the_caller_tool_and_listing_it_was_made_for(mcp, many) -> None:
+    token = ok(mcp("viewer", "list_folder", folder_id=FOLDER, max_results=5))["next_page_token"]
+    # Another caller (a different token and role).
+    assert (
+        refused(mcp("editor", "list_folder", folder_id=FOLDER, page_token=token))["error"]
+        == "invalid_input"
+    )
+    # Another folder, the top level, and another tool.
+    for arguments in ({"folder_id": ROOT}, {"folder_id": "sub-a-deep"}, {}):
+        payload = refused(mcp("viewer", "list_folder", page_token=token, **arguments))
+        assert payload["error"] == "invalid_input"
+    payload = refused(mcp("viewer", "search_files", query="plan", page_token=token))
+    assert payload["error"] == "invalid_input"
+    # A search token is tied to its query.
+    found = ok(mcp("viewer", "search_files", query="quarterly", max_results=5))
+    payload = refused(
+        mcp("viewer", "search_files", query="plan", page_token=found["next_page_token"])
+    )
+    assert payload["error"] == "invalid_input"
+    # Used as intended, it still works.
+    assert ok(mcp("viewer", "list_folder", folder_id=FOLDER, page_token=token))["files"]
+
+
+def test_a_token_from_another_servers_key_is_refused(mcp, many, monkeypatch) -> None:
+    token = ok(mcp("viewer", "list_folder", folder_id=FOLDER, max_results=5))["next_page_token"]
+    monkeypatch.setattr(paging, "_key", b"k" * 32)
+    payload = refused(mcp("viewer", "list_folder", folder_id=FOLDER, page_token=token))
+    assert payload["error"] == "invalid_input"
+
+
+def test_a_later_page_cannot_list_outside_the_folder(mcp, many, drive) -> None:
+    """Even if Google answered a folder listing with files from elsewhere, a later page
+    holds only that folder's own children, as the first page does."""
+    token = ok(mcp("viewer", "list_folder", folder_id=FOLDER, max_results=5))["next_page_token"]
+    drive.ignore_parent_filter = True
+    seen: list[str] = []
+    for _ in range(10):
+        page = ok(mcp("viewer", "list_folder", folder_id=FOLDER, max_results=5, page_token=token))
+        seen += [f["id"] for f in page["files"]]
+        token = page.get("next_page_token")
+        if not token:
+            break
+    assert seen and all(drive.files[i].parents and FOLDER in drive.files[i].parents for i in seen)
+    assert not {"outside-file", "orphan-file", "cycle-file"} & set(seen)
+
+
+def test_a_later_page_checks_the_folder_again(mcp, many, drive, clock) -> None:
+    """A token is not a pass: when the folder is no longer inside what is allowed, its
+    next page is refused exactly as a first call would be."""
+    token = ok(mcp("viewer", "list_folder", folder_id=FOLDER, max_results=5))["next_page_token"]
+    drive.files[FOLDER].parents = ["outside-folder"]
+    clock.advance(3600)
+    fresh = mcp("viewer", "list_folder", folder_id=FOLDER)
+    paged = mcp("viewer", "list_folder", folder_id=FOLDER, page_token=token)
+    assert fresh["isError"] is True and paged["isError"] is True
+    assert "files" not in (paged.get("structuredContent") or {})
+    assert (paged.get("structuredContent") or {}).get("error") == (
+        fresh.get("structuredContent") or {}
+    ).get("error")
+
+
+def test_the_token_itself_carries_no_upstream_cursor_or_names(mcp, many) -> None:
+    token = ok(mcp("viewer", "list_folder", folder_id=FOLDER, max_results=5))["next_page_token"]
+    encoded = token.partition(".")[0]
+    body = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    assert set(body) == {"o", "b"} and body["o"] == 5
+    assert FOLDER not in json.dumps(body)
+
+
+# ---- long reads --------------------------------------------------------------------
+
+
+@pytest.fixture
+def long_file(drive):
+    text = "".join(f"line {n:04d}\n" for n in range(350))  # 3,500 characters; cap is 2,000
+    drive.add("long-txt", "long.txt", "text/plain", [FOLDER], text.encode())
+    return text
+
+
+def test_a_long_file_is_read_in_parts(mcp, long_file) -> None:
+    first = ok(mcp("viewer", "read_file", file_id="long-txt"))
+    assert first["truncated"] is True and first["next_offset"] == 2000
+    assert "offset" not in first and len(first["content"]) == 2000
+    rest = ok(mcp("viewer", "read_file", file_id="long-txt", offset=first["next_offset"]))
+    assert rest["offset"] == 2000 and rest["truncated"] is False and "next_offset" not in rest
+    assert first["content"] + rest["content"] == long_file
+    assert rest["content_trust"] == "untrusted"
+
+
+def test_max_chars_only_lowers_the_limit(mcp, long_file) -> None:
+    small = ok(mcp("viewer", "read_file", file_id="long-txt", max_chars=100))
+    assert len(small["content"]) == 100 and small["next_offset"] == 100
+    big = ok(mcp("viewer", "read_file", file_id="long-txt", max_chars=10**9))
+    assert len(big["content"]) == 2000
+    past = ok(mcp("viewer", "read_file", file_id="long-txt", offset=3500))
+    assert past["content"] == "" and "past the end" in past["note"]
+
+
+def test_bad_offsets_are_refused(mcp, long_file) -> None:
+    for arguments in ({"offset": -1}, {"offset": 10**9}, {"max_chars": 0}):
+        payload = refused(mcp("viewer", "read_file", file_id="long-txt", **arguments))
+        assert payload["error"] == "invalid_input"
+
+
+def test_an_offset_does_not_open_a_file_that_is_not_allowed(mcp) -> None:
+    plain = mcp("viewer", "read_file", file_id="outside-file")
+    later = mcp("viewer", "read_file", file_id="outside-file", offset=3)
+    assert plain["isError"] is True and later["isError"] is True
+    assert "content" not in (later.get("structuredContent") or {})
+    assert "outside plan" not in json.dumps(later)
+
+
+def test_a_short_file_reads_as_before(mcp) -> None:
+    out = ok(mcp("viewer", "read_file", file_id="notes-txt"))
+    assert out["content"] == "plan notes inside" and out["truncated"] is False
+    assert "next_offset" not in out and "offset" not in out
+
+
+# ---- list_allowed -------------------------------------------------------------------
+
+
+def test_list_allowed_says_what_this_connection_can_reach(mcp) -> None:
+    for role in ("viewer", "editor", "admin"):
+        out = ok(mcp(role, "list_allowed"))
+        assert out["role"] == role
+        assert out["limits"] == {"max_chars": 2000, "max_bytes": 4096}
+        drive_part = out["services"]["google_drive"]
+        assert drive_part["connected"] is True and drive_part["list_tool"] == "list_folder"
+        assert [r["id"] for r in drive_part["roots"]] == [ROOT]
+        top = ok(mcp(role, "list_folder"))
+        assert drive_part["roots"] == top["files"]  # nothing list_folder would not show
+        # Services this server does not have are not mentioned.
+        assert "notion" not in out["services"] and "onedrive" not in out["services"]
+        # Other people are named only by list_shared_with_me itself.
+        assert out["services"].get("shared_with_me", {}) in (
+            {},
+            {"list_tool": "list_shared_with_me"},
+        )
+
+
+def test_list_allowed_is_read_only_and_listed_first(app) -> None:
+    with TestClient(app, base_url="https://example.vercel.app") as client:
+        assert client.post("/mcp", json=INIT, headers=auth("viewer")).status_code == 200
+        r = client.post("/mcp", json=rpc("tools/list"), headers=auth("viewer"))
+        tools = r.json()["result"]["tools"]
+    assert tools[0]["name"] == "list_allowed"
+    assert tools[0]["annotations"]["readOnlyHint"] is True
+    by_name = {t["name"]: t for t in tools}
+    for name in ("list_folder", "search_files"):
+        props = by_name[name]["inputSchema"]["properties"]
+        assert "next_page_token" in props["page_token"]["description"]
+        assert "page_token" not in by_name[name]["inputSchema"].get("required", [])
+    read = by_name["read_file"]["inputSchema"]
+    assert read["required"] == ["file_id"] and {"offset", "max_chars"} <= set(read["properties"])
+    # Every parameter of every tool says what it is.
+    for tool in tools:
+        for name, prop in tool["inputSchema"].get("properties", {}).items():
+            assert prop.get("description"), f"{tool['name']}.{name} has no description"

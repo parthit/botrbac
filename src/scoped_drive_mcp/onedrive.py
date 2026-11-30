@@ -57,7 +57,9 @@ from .onedrive_client import (
     scopes_can_write,
     validate_item_name,
 )
+from .paging import read_window, window
 from .policy import PayloadToolError
+from .scope import InvalidInputError
 from .service import DOWNLOAD_BYTE_CAP, is_text_like
 from .store import AllowEntry, Allowlist, TokenVault
 from .untrusted import register, wrap
@@ -352,9 +354,19 @@ class OneDriveService:
 
     # ---- tools -------------------------------------------------------------------
 
-    def list_folder(self, folder_id: str | None = None) -> dict[str, Any]:
+    def list_folder(
+        self, folder_id: str | None = None, max_results: int = LIST_LIMIT, offset: int = 0
+    ) -> dict[str, Any]:
         """No folder: what the person allowed (from the stored list; Graph is not called).
-        A folder: its contents, when it is allowed or inside an allowed folder."""
+        A folder: its contents, when it is allowed or inside an allowed folder.
+        `offset` skips children a caller was already given (tools: page_token): the
+        folder is checked and listed from its start on every call, and no Microsoft
+        page link ever comes from a caller."""
+        limit = max(1, min(int(max_results or LIST_LIMIT), LIST_LIMIT))
+        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 5000:
+            raise PayloadToolError(
+                {"error": "invalid_input", "message": "page_token is past what can be listed."}
+            )
         if not folder_id:
             if not self._vault().onedrive():
                 raise self._not_connected()
@@ -386,12 +398,17 @@ class OneDriveService:
             items: list[dict[str, Any]] = []
             cursor: str | None = None
             truncated = False
-            for _ in range(LIST_PAGES):
+            skipped = 0
+            # A later page reads the pages before it again, so it may read that many more.
+            for _ in range(LIST_PAGES + offset // 200 + 1):
                 page = api.children(item_id, cursor)
                 for child in page.get("value") or []:
                     if not isinstance(child, dict) or "remoteItem" in child:
                         continue
-                    if len(items) >= LIST_LIMIT:
+                    if skipped < offset:
+                        skipped += 1
+                        continue
+                    if len(items) >= limit:
                         truncated = True
                         break
                     items.append(public_item(child))
@@ -403,14 +420,27 @@ class OneDriveService:
             out: dict[str, Any] = {"folder": public_item(folder), "items": items}
             if truncated:
                 out["truncated"] = True
-                out["note"] = f"Only the first {len(items)} items are listed."
+                out["note"] = (
+                    f"Only the first {len(items)} items are listed."
+                    if not offset
+                    else f"{len(items)} more items are listed; others follow."
+                )
             return out
 
         return self._run(run)
 
-    def read_file(self, file_id: str) -> dict[str, Any]:
+    def read_file(
+        self, file_id: str, offset: int = 0, max_chars: int | None = None
+    ) -> dict[str, Any]:
+        """`offset` and `max_chars` choose which part of the text comes back. The item
+        is checked against the allowed list and read again on every call."""
         item_id = self._id(file_id)
         self._require_allowed_list(item_id)
+        try:
+            start, limit = read_window(offset, max_chars, self.max_chars)
+        except InvalidInputError as exc:
+            raise PayloadToolError({"error": "invalid_input", "message": str(exc)}) from None
+        end = start + limit
 
         def run(api: OneDriveApi) -> dict[str, Any]:
             item = self._allowed_item(api, item_id)
@@ -444,7 +474,7 @@ class OneDriveService:
                 data = data[: self.max_bytes]
                 result["truncated"] = True
             if doc_kind is not None:
-                text = self._extracted(data, doc_kind, result)
+                text = self._extracted(data, doc_kind, result, end)
                 if text is None:
                     return result
             else:
@@ -452,22 +482,24 @@ class OneDriveService:
                     result["note"] = "file looks binary; content not returned"
                     return result
                 text = data.decode("utf-8", errors="replace")
-            if len(text) > self.max_chars:
-                text = text[: self.max_chars]
-                result["truncated"] = True
+            text = window(text, result, start, limit)
             result["content"] = wrap(text, UNTRUSTED_START, UNTRUSTED_END)
             return result
 
         return self._run(run)
 
-    def _extracted(self, data: bytes, kind: str, result: dict[str, Any]) -> str | None:
+    def _extracted(
+        self, data: bytes, kind: str, result: dict[str, Any], char_limit: int | None = None
+    ) -> str | None:
+        """`char_limit` is where the text may stop: the end of the part being read."""
+        cap = char_limit or self.max_chars
         try:
             if self.extract_isolation:
                 extracted: Extracted = extract_isolated(
-                    data, kind, char_limit=self.max_chars, memory_mb=self.extract_memory_mb
+                    data, kind, char_limit=cap, memory_mb=self.extract_memory_mb
                 )
             else:
-                extracted = extract(data, kind, char_limit=self.max_chars)
+                extracted = extract(data, kind, char_limit=cap)
         except ExtractBusy as exc:
             result["note"] = str(exc)
             return None
@@ -506,13 +538,21 @@ class OneDriveService:
 
         return self._run(run)
 
-    def search(self, query: str, max_results: int = 10) -> dict[str, Any]:
+    def search(self, query: str, max_results: int = 10, offset: int = 0) -> dict[str, Any]:
+        """`offset` skips matches a caller was already given (tools: page_token). The
+        whole search runs again, every hit through the same allowed-list check."""
         query = (query or "").strip()[:200]
         if not query:
             raise PayloadToolError(
                 {"error": "invalid_input", "message": "query must not be empty."}
             )
-        limit = max(1, min(int(max_results or 10), 50))
+        asked = max(1, min(int(max_results or 10), 50))
+        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 150:
+            raise PayloadToolError(
+                {"error": "invalid_input", "message": "page_token is past what can be searched."}
+            )
+        # One more than the page, to learn whether a further page exists.
+        limit = offset + asked + 1
         allowed = set(self.allowlist.entries())
         if not allowed:
             if not self._vault().onedrive():
@@ -592,7 +632,12 @@ class OneDriveService:
                 out["note"] = "Some matches could not be checked. Try a more specific query."
             return out
 
-        return self._run(run)
+        found = self._run(run)
+        hits = found.get("results") or []
+        found["results"] = hits[offset : offset + asked]
+        if len(hits) > offset + asked:
+            found["truncated"] = True
+        return found
 
     # ---- write tools (editor and admin roles) ---------------------------------------
 

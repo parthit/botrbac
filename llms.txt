@@ -23,6 +23,8 @@ If you are an AI agent, start with the file for your task. Each is written to be
 
 - [Tools and roles](docs/tools.md): every tool and which role may call it.
 - [Sharing, pairing and the mailbox](docs/sharing.md)
+- Start with `list_allowed`. A truncated list or search continues with `page_token`; a long read with
+  `offset` ([Tools and roles](docs/tools.md#continuing-a-list-a-search-or-a-long-read)).
 - Errors carry a code in `structuredContent.error`. `access_required` comes with an `approval_url` to
   show the human; `permission_denied`, `role_scope`, `forbidden` and `invalid_input` will not succeed on
   a retry; only `upstream_error` has `retryable: true`.
