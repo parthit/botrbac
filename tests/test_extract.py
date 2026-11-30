@@ -43,6 +43,10 @@ from tests.office_files import (
     minimal_xlsx,
 )
 
+# Many tests here assert a wall-clock bound ("refused quickly"), so other work on the same
+# CPUs can push them over it. CI runs this marker in its own step, not on parallel workers.
+pytestmark = pytest.mark.wall_clock
+
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"

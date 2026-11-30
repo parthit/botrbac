@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import sys
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -215,7 +216,7 @@ async def _all_tools(session: ClientSession) -> list[types.Tool]:
 
 
 @contextlib.asynccontextmanager
-async def _open(spec: dict[str, Any]):
+async def _open(spec: dict[str, Any]) -> AsyncIterator[ClientSession]:
     """A client session to one upstream: {command, args, env} or {url, headers}."""
     if spec.get("url"):
         async with (

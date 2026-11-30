@@ -4,6 +4,10 @@ on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
 
+# The default for every job; the review job below asks for what it needs.
+permissions:
+  contents: read
+
 jobs:
   review:
     # Skip draft PRs; review them once they're marked ready.
