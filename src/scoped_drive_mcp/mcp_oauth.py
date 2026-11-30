@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import anyio.to_thread
@@ -513,9 +513,36 @@ def _seen_key(grant_id: str) -> str:
     return f"oauth:seen:{grant_id}"
 
 
-# What `McpOAuth.list_grants` reads beside each grant, in this order, and how many grants
-# it reads per round trip.
-_LIST_SIDE_KEYS = (_label_key, _seen_key, _role_key, _chosen_key, _pinned_key, _features_key)
+class _SideValues(NamedTuple):
+    """What `McpOAuth.list_grants` reads beside each grant. The fields are read by name,
+    and `_side_reads` builds its keys from the same names, so the two cannot drift."""
+
+    label: str | None
+    seen: str | None
+    role: str | None
+    chosen: str | None
+    pinned: str | None
+    features: str | None
+
+
+_SIDE_KEYS: dict[str, Callable[[str], str]] = {
+    "label": _label_key,
+    "seen": _seen_key,
+    "role": _role_key,
+    "chosen": _chosen_key,
+    "pinned": _pinned_key,
+    "features": _features_key,
+}
+if tuple(_SIDE_KEYS) != _SideValues._fields:  # checked once, at import
+    raise RuntimeError("_SIDE_KEYS must name exactly the fields of _SideValues")
+
+
+def _side_reads(grant_id: str) -> list[tuple[str, str | None]]:
+    """The store reads for one grant's side keys, in `_SideValues` field order."""
+    return [(_SIDE_KEYS[name](grant_id), None) for name in _SideValues._fields]
+
+
+# How many grants `list_grants` reads per round trip.
 _LIST_BATCH = 25
 
 
@@ -1340,17 +1367,15 @@ class McpOAuth:
         # pages list the connections, and one read per key was six round trips per app.
         for start in range(0, len(grants), _LIST_BATCH):
             chunk = grants[start : start + _LIST_BATCH]
-            reads = [(key(grant.id), None) for grant in chunk for key in _LIST_SIDE_KEYS]
-            values = read_many(self.store, reads)
-            width = len(_LIST_SIDE_KEYS)
+            values = read_many(self.store, [r for grant in chunk for r in _side_reads(grant.id)])
+            width = len(_SideValues._fields)
             for index, grant in enumerate(chunk):
-                raw_label, seen, role, chosen, pinned, features = values[
-                    index * width : (index + 1) * width
-                ]
-                label = clean_label(raw_label)
+                side = _SideValues(*values[index * width : (index + 1) * width])
+                label = clean_label(side.label)
+                seen, role, chosen = side.seen, side.role, side.chosen
                 if chosen is not None:
                     legacy_full = False
-                elif pinned is not None:
+                elif side.pinned is not None:
                     legacy_full = role == Role.ADMIN.value
                 else:
                     legacy_full = not grant.roles and role is None
@@ -1367,7 +1392,7 @@ class McpOAuth:
                         app_name=grant.client_name,
                         renamed=label is not None,
                         agent_role=grant.agent_role,
-                        features=_features_from(features),
+                        features=_features_from(side.features),
                     )
                 )
         views.sort(key=lambda item: item.created_at, reverse=True)

@@ -192,25 +192,26 @@ class AccessRequests:
 
     def get_many(self, request_ids: list[str]) -> dict[str, AccessRequest | None]:
         """`get` for each id, READ_BATCH of them per store round trip instead of one each.
-        The lists these ids come from are read on every dashboard page (the nav count)."""
-        out: dict[str, AccessRequest | None] = {}
+        The lists these ids come from are read on every dashboard page (the nav count).
+
+        The result has one entry per distinct id, in the order the ids were given (a
+        repeated id keeps its first place). An id that is not a request id, is not
+        stored or cannot be read maps to None, as `get` returns for it."""
+        ids = list(dict.fromkeys(request_ids))
         valid: list[str] = []
-        for rid in dict.fromkeys(request_ids):
-            try:
+        for rid in ids:
+            with contextlib.suppress(InvalidInputError):
                 validate_request_id(rid)
-            except InvalidInputError:
-                out[rid] = None
-            else:
                 valid.append(rid)
+        found: dict[str, AccessRequest] = {}
         for start in range(0, len(valid), READ_BATCH):
             chunk = valid[start : start + READ_BATCH]
             raws = read_many(self.store, [(f"req:{rid}", None) for rid in chunk])
             for rid, raw in zip(chunk, raws, strict=True):
-                out[rid] = None
                 if raw:
                     with contextlib.suppress(ValueError, TypeError):
-                        out[rid] = AccessRequest.from_json(raw)
-        return out
+                        found[rid] = AccessRequest.from_json(raw)
+        return {rid: found.get(rid) for rid in ids}
 
     def save(self, req: AccessRequest) -> None:
         self.store.set(f"req:{req.id}", req.to_json(), ex=REQUEST_TTL)

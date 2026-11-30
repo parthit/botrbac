@@ -327,3 +327,28 @@ def test_recent_requests_come_newest_first_in_batches(monkeypatch) -> None:
     trips = _trips(raw, lambda: requests.recent(limit=2))
     assert [t.split()[0] for t in trips] == ["lrange", "read_many"], trips
     assert requests.get_many(["not a request id", made[0].id])["not a request id"] is None
+
+
+def test_get_many_answers_in_the_order_asked() -> None:
+    raw, requests = _requests()
+    a, b = (
+        requests.create(tool="read_file", token_name="app", reason=None, file_id=f"file-{n}")[0]
+        for n in range(2)
+    )
+    raw.set(f"sdm:req:{b.id}", "not json")
+    found = requests.get_many([a.id, "not a request id", b.id, a.id])
+    # One entry per distinct id, in input order; an invalid or unreadable one is None.
+    assert list(found) == [a.id, "not a request id", b.id]
+    assert found[a.id] == requests.get(a.id)
+    assert found["not a request id"] is None and requests.get("not a request id") is None
+    assert found[b.id] is None and requests.get(b.id) is None
+
+
+def test_the_waiting_list_drops_an_entry_that_is_not_a_request_id() -> None:
+    # As before the batched read: `get` answers None for such an id (it does not raise),
+    # and pending_count removes every entry `get` answers None for.
+    raw, requests = _requests()
+    made = requests.create(tool="read_file", token_name="app", reason=None, file_id="file-0")[0]
+    raw.lpush("sdm:requests:pending", "not a request id")
+    assert requests.pending_count() == 1
+    assert raw.lrange("sdm:requests:pending", 0, -1) == [made.id]
