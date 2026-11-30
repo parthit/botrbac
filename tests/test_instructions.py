@@ -116,3 +116,18 @@ def test_an_unexpected_failure_is_not_marked_retryable(mcp, monkeypatch) -> None
     payload = refused["structuredContent"]
     assert payload["error"] == "internal_error" and payload["retryable"] is False
     assert "a bug" not in refused["content"][0]["text"]
+
+
+def test_a_real_refresh_error_is_recognised_and_look_alikes_are_not() -> None:
+    from google.auth.exceptions import RefreshError
+
+    from scoped_drive_mcp.drive_client import is_connection_ended
+
+    class Narrower(RefreshError):
+        pass
+
+    look_alike = type("RefreshError", (Exception,), {"__module__": "google.auth.exceptions"})
+    assert is_connection_ended(RefreshError("invalid_grant"))
+    assert is_connection_ended(Narrower("invalid_grant"))
+    assert not is_connection_ended(look_alike("same name, another class"))
+    assert not is_connection_ended(RuntimeError("drive list refused"))
