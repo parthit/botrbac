@@ -20,6 +20,11 @@ from ..policy import FEATURES
 from .common import ROLE_LABELS, WAKE_HOME, describe_mime
 from .kit import FormHandler, Handler, Kit
 
+# Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
+# makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
+# limit on starting or joining a pairing (bridge.common) applies as well.
+MAX_OPEN_INVITES = 3
+
 logger = logging.getLogger(__name__)
 
 
@@ -34,6 +39,8 @@ class SettingsPages:
     moved: Callable[..., Handler]
     bridge_webhook: FormHandler
     bridge_decide: FormHandler
+    bridge_invite: FormHandler
+    bridge_join: FormHandler
     oauth_grant_role: FormHandler
     oauth_grant_features: FormHandler
     role_save: FormHandler
@@ -340,6 +347,83 @@ def settings_pages(
             audit_owner(f"pairing_{action}", link=link_id, purge="1" if purge else None)
             flash(request, "ok", message)
         return RedirectResponse("/sharing?tab=people", status_code=303)
+
+    def _open_invites(email: str) -> int:
+        return sum(
+            1
+            for link in ctx.mailbox.list_links(email)["links"]
+            if link["status"] == "awaiting_peer" and link.get("created_by_you")
+        )
+
+    async def bridge_invite(request: Request, form: dict[str, str]) -> Response:
+        """Start a pairing from the dashboard. This is `Mailbox.request_link`, the function
+        behind the assistants' request_link tool, called as the signed-in person with no
+        assistant named: the same hourly limit, the same code and expiry, and the pairing
+        stays off until both people approve it on this page."""
+        if ctx.mailbox is None:
+            return render(request, "error.html", 404, message="The mailbox is not configured.")
+        email = str(request.session.get("owner") or "")
+        back = RedirectResponse("/sharing?tab=people", status_code=303)
+        try:
+            # Each press makes a new code, so the codes already waiting are capped here.
+            if await blocking(_open_invites, email) >= MAX_OPEN_INVITES:
+                flash(
+                    request,
+                    "error",
+                    f"You already have {MAX_OPEN_INVITES} invites waiting. Use one of the "
+                    "codes below, or cancel one first.",
+                )
+                return back
+            link = await blocking(ctx.mailbox.request_link, email, None, True)
+        except MailboxError as exc:
+            audit_owner("pairing_invite", "deny", reason=exc.code)
+            flash(request, "error", exc.message)
+            return back
+        audit_owner("pairing_invite", link=link["link_id"])
+        flash(
+            request,
+            "ok",
+            f"Invite code {link['invite_code']}. Give it to the other person. It works for "
+            "7 days, and nothing is shared until you both approve.",
+        )
+        return back
+
+    async def bridge_join(request: Request, form: dict[str, str]) -> Response:
+        """Join a pairing with a code, from the dashboard: `Mailbox.request_link` again,
+        with the code. Joining approves nothing. The person still approves on this page,
+        after seeing the other account."""
+        if ctx.mailbox is None:
+            return render(request, "error.html", 404, message="The mailbox is not configured.")
+        email = str(request.session.get("owner") or "")
+        back = RedirectResponse("/sharing?tab=people", status_code=303)
+        code = (form.get("invite_code") or "").strip()
+        if not code or len(code) > 32:
+            flash(request, "error", "Enter the invite code you were given.")
+            return back
+        try:
+            link = await blocking(ctx.mailbox.request_link, email, code)
+        except MailboxError as exc:
+            audit_owner("pairing_join", "deny", reason=exc.code)
+            flash(request, "error", exc.message)
+            return back
+        audit_owner("pairing_join", link=link["link_id"])
+        if link.get("created_by_you"):
+            flash(
+                request,
+                "ok",
+                "That is your own invite. Give the code to the other person. To pair two "
+                "of your own assistants, join from the second assistant instead.",
+            )
+        elif link["status"] == "active":
+            flash(request, "ok", f"You are already paired with {link['peer_email']}.")
+        else:
+            flash(
+                request,
+                "ok",
+                f"Joined. Check that {link['peer_email']} is the account you expect, then "
+                "approve below. Nothing is shared until you both approve.",
+            )
+        return back
 
     async def bridge_webhook(request: Request, form: dict[str, str]) -> Response:
         if ctx.mailbox is None:
@@ -651,6 +735,8 @@ def settings_pages(
         moved=moved,
         bridge_webhook=bridge_webhook,
         bridge_decide=bridge_decide,
+        bridge_invite=bridge_invite,
+        bridge_join=bridge_join,
         oauth_grant_role=oauth_grant_role,
         oauth_grant_features=oauth_grant_features,
         role_save=role_save,

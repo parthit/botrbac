@@ -1038,6 +1038,16 @@ section.card > h2:first-child { margin-top: 0; }
    takes a line of its own there too, instead of sitting beside a short file name. */
 @media (max-width: 900px) { table.cards td > .req-why { flex: 1 0 100%; } }
 table.cards td.when { white-space: nowrap; }
+/* Approve, Deny and Review in a Requests row. */
+.row-decide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.row-decide a { white-space: nowrap; }
+@media (max-width: 900px) { .row-decide { justify-content: flex-end; } }
+/* Sharing > People: the two ways to start a pairing, side by side when there is room. */
+.pair-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 32px; margin-top: 14px; }
+.pair-way { margin: 0; }
+.pair-way h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+.pair-way h3 label { font: inherit; margin: 0; }
+.pair-way .copy-row input { font-family: var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 8px; }
 .card-head h2, .card-head h3 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 500; }
 .card h3 { margin: 0 0 8px; }

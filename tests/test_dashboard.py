@@ -1072,7 +1072,8 @@ def test_non_admin_overview_hides_operator_notes(c) -> None:
 def test_mailbox_empty_state_is_plain_language(owner_c) -> None:
     page = owner_c.get("/sharing?tab=people").text
     assert "request_link" not in page
-    assert "Ask your assistant to start a pairing" in page
+    assert "ask your assistant to start a pairing" in page
+    assert "Invite someone" in page
 
 
 def test_login_page_forgets_an_account_whose_session_has_ended(owner_c, p2_app) -> None:

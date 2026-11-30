@@ -283,6 +283,13 @@ def request_pages(kit: Kit) -> RequestPages:
             describe_mime=describe_mime,
         )
 
+    def after_decision(form: dict[str, str], req: Any, ok: bool = True) -> Response:
+        """Back to the list when the decision was made there and went through. Anything
+        that went wrong lands on the request's own page, which says what to do."""
+        if ok and form.get("next") == "/requests":
+            return RedirectResponse("/requests", status_code=303)
+        return RedirectResponse(f"/requests/{quote(req.id)}", status_code=303)
+
     async def request_approve(request: Request, form: dict[str, str]) -> Response:
         rid = request.path_params["rid"]
         req = await blocking(ctx.requests.get, rid)
@@ -310,7 +317,8 @@ def request_pages(kit: Kit) -> RequestPages:
             flash(request, "ok", f"Approved: shared \u201c{entry.name}\u201d with the assistant.")
         except GrantError as exc:
             flash(request, "error", str(exc))
-        return RedirectResponse(f"/requests/{quote(req.id)}", status_code=303)
+            return after_decision(form, req, ok=False)
+        return after_decision(form, req)
 
     async def request_deny(request: Request, form: dict[str, str]) -> Response:
         rid = request.path_params["rid"]
@@ -322,7 +330,8 @@ def request_pages(kit: Kit) -> RequestPages:
             flash(request, "ok", "Request denied.")
         except GrantError as exc:
             flash(request, "error", str(exc))
-        return RedirectResponse(f"/requests/{quote(req.id)}", status_code=303)
+            return after_decision(form, req, ok=False)
+        return after_decision(form, req)
 
     def activity_names(records: list[dict[str, Any]]) -> dict[str, Any]:
         """Names for the ids on this page, from what this person already has: their two

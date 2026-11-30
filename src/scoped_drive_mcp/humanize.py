@@ -495,6 +495,8 @@ def _owner_row(
         "pairing_approve": ("You approved a pairing.", Badge("ok", "Approved", "✓")),
         "pairing_deny": ("You declined a pairing.", Badge("bad", "Declined", "✕")),
         "pairing_revoke": ("You turned off a pairing.", Badge("", "Turned off", "–")),
+        "pairing_invite": ("You made a pairing invite.", _DONE),
+        "pairing_join": ("You joined a pairing with an invite code.", _DONE),
         "pairing_cancel": ("You cancelled a pairing invite.", _DONE),
         "pairing_dismiss": ("You removed an ended pairing from your list.", _DONE),
         "pairing_purge": ("You deleted the stored messages of a pairing.", _DONE),

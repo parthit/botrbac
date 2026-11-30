@@ -822,7 +822,7 @@ def test_turning_off_a_pairing_with_a_person_stops_sharing(p2_app) -> None:
     owner_page = owner.get(PEOPLE).text
     assert f"Disconnected by {EVE} on " in owner_page
     assert "Neither of you can read what the other shares through it." in owner_page
-    assert "To pair again, ask your assistant for a new invite code" in owner_page
+    assert "or ask your assistant for a new invite code" in owner_page
     assert "Remove from list" in owner_page
     assert "Delete stored messages" not in owner_page
     assert f"/bridge/{link_id}/purge" not in owner_page
