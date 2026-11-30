@@ -184,6 +184,11 @@ def direct_drop_csp(store_host: str) -> str:
 # the picker is configured (render's `picker_ready`); every other response gets STRICT_CSP.
 PICKER_TEMPLATES = frozenset({"browse.html", "access.html", "request.html"})
 
+PERMISSIONS_POLICY = (
+    b"accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), "
+    b"magnetometer=(), microphone=(), midi=(), payment=(), usb=()"
+)
+
 SECURITY_HEADERS = [
     (b"x-frame-options", b"DENY"),
     (b"x-content-type-options", b"nosniff"),
@@ -195,6 +200,9 @@ SECURITY_HEADERS = [
     # form POSTs, which check_csrf rejects (Sign out would fail).
     (b"referrer-policy", b"strict-origin-when-cross-origin"),
     (b"cache-control", b"no-store"),
+    # No page here uses the camera, microphone, location or the other device features,
+    # so no script on one (or in a frame, were one ever allowed) can ask for them.
+    (b"permissions-policy", PERMISSIONS_POLICY),
     # A response that already carries a policy (a Picker page) keeps it.
     (b"content-security-policy", STRICT_CSP),
 ]

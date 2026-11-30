@@ -693,6 +693,15 @@ def test_routes_outside_the_dashboard_get_the_security_headers(p2_app) -> None:
     assert len(page.headers.get_list("x-frame-options")) == 1
 
 
+def test_every_answer_switches_off_device_features(p2_app) -> None:
+    for path in ("/", "/login", "/health", "/oauth/done"):
+        headers = client(p2_app).get(path).headers
+        policies = headers.get_list("permissions-policy")
+        assert len(policies) == 1, path
+        for feature in ("camera", "microphone", "geolocation", "payment", "usb"):
+            assert f"{feature}=()" in policies[0], path
+
+
 def test_ordinary_pages_get_the_strict_policy(world, memstore, oauth) -> None:
     c = client(_picker_app(world, memstore, oauth))
     for path in ("/", "/login", "/privacy"):
