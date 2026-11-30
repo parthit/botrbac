@@ -46,11 +46,13 @@ browser.
   A new computer starts as Read-only, so with the hook the agent can read but not edit or run commands
   until you give it a wider role. Before installing anything it prints what and from where. If this computer is already logged in to a
   different site, it logs in again to this one. It never uses sudo and can be run again. Read it first at the
-  same address: `https://botrbac.com/terminal/install.sh`.
+  same address: `https://botrbac.com/terminal/install.sh`. It installs the exact version the site names
+  ([below](#which-version-gets-installed)).
 - **Paste into your agent:** `Set up Bot RBAC Terminal for me by following https://botrbac.com/terminal/setup.md`.
   The agent follows [terminal-agent-setup.md](terminal-agent-setup.md) (the same text the site serves).
 - **Step by step:**
-  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`).
+  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`). The **Terminal**
+     page shows this command with the site's version added (`…@<commit>`); copy it from there.
   2. `botrbac login`. Open the link it prints, check the code matches, pick a role and approve. It connects
      to `https://botrbac.com` unless you give `--server URL` or set `BOTRBAC_SERVER`; the page shows the
      right command for the site you are on.
@@ -68,6 +70,29 @@ Then put MCP servers behind the gateway so their tools follow the role:
   as `<name>.botrbac-backup-<time>`. Add `--dry-run` to see what would change.
 
 `botrbac doctor` lists anything that still bypasses Bot RBAC.
+
+### Which version gets installed
+
+`botrbac` holds this computer's login, so the installer does not take whatever is newest. The site puts an
+exact version into `/terminal/install.sh`, `/terminal/setup.md` and the install command on the **Terminal**
+page: `git+<repository>@<version>`. The script prints it (`Version: …`) before it installs anything.
+
+- **On Vercel** the version is the commit the site itself is running, so the CLI always matches the server.
+  This applies when the deployment was built from the repository named in `SOURCE_REPO_URL`
+  (by default `https://github.com/parthit/botrbac`).
+- **`TERMINAL_INSTALL_REF`** names a tag, branch or commit instead, and wins when set. Use a tag or a full
+  commit: a branch name moves, which is what pinning is meant to avoid.
+- **Neither** (running locally, a deployment not made from git, or a fork that left `SOURCE_REPO_URL`
+  unset): the repository's default branch is installed, and the script says so
+  (`Note: … does not name a version`).
+
+**Upgrading.** Run the site's install command again. It installs the version the site names now, moving an
+existing install forward (or back) to it, and skips the steps that are already done. `uv tool upgrade` and
+`pipx upgrade` do not move a pinned install: it stays on its commit until the installer runs again.
+
+The version has to be something the computer can fetch: the repository must be readable without signing
+in, and the commit must still be in it. If the site runs a commit that was since removed from the
+repository (a force-push), the install fails and leaves the botrbac already there untouched.
 
 Tools appear to the agent as `<server>__<tool>`. Tools the role does not allow are not listed, and calling
 one anyway returns an error that names the role.
@@ -561,8 +586,8 @@ Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json
 
 | Endpoint | Auth | |
 | --- | --- | --- |
-| `GET /terminal/setup.md` | none | Setup steps for a coding agent, with this site's address |
-| `GET /terminal/install.sh` | none | The install script, with this site's address |
+| `GET /terminal/setup.md` | none | Setup steps for a coding agent, with this site's address, repository and version |
+| `GET /terminal/install.sh` | none | The install script, with this site's address, repository (`SOURCE_REPO_URL`) and version |
 | `POST /api/terminal/device` | none, rate-limited per address | Start a device login (RFC 8628) |
 | `POST /api/terminal/token` | device code or refresh token | Tokens: `brt_at_…` (1 hour), `brt_rt_…` (90 days, rotated); optional `public_key` registers the terminal's signing key once |
 | `GET /api/terminal/policy` | terminal access token | Role, roles, revoked sessions, version |
