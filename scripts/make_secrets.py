@@ -5,7 +5,8 @@ Usage:
 
 Paste both lines into Vercel -> Settings -> Environment Variables. Keep them secret.
 Changing SESSION_SECRET signs everyone out. Changing ENCRYPTION_KEY makes the stored
-refresh tokens unreadable, so you would have to sign in and connect the bot again.
+refresh tokens unreadable, so everyone would have to connect Google Drive (and Notion or
+OneDrive) again in Settings.
 """
 
 import secrets

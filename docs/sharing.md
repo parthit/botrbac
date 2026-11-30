@@ -10,6 +10,18 @@ Bot Bridge decides who can reach whom:
   documents the other person put on their **Sharing** list, and nothing else
   (see [Sharing with paired people](#sharing-with-paired-people)).
 
+**In short, to share with another person:**
+
+1. Ask your assistant to start a pairing ("pair me with someone on Bot RBAC"). It reads you a short code.
+2. Send the code to the other person. They give it to their assistant, which joins with it.
+3. Each of you opens **Sharing → People** on the dashboard, checks the other person's Google address and
+   chooses **Approve pairing**. Nothing is shared until both have approved.
+4. On **Files**, choose **Share** on the **Paired people** line next to a file or folder. **Sharing → Shared by me**
+   lists what you share and who can read it; **Sharing → Shared with me** shows what they share with you.
+
+To stop, choose **Stop sharing** on an item, or turn the pairing off on **Sharing → People**. The rest of
+this page is the detail behind those steps.
+
 It uses the same Google sign-in, store and `/mcp` connection as Drive, so there is one place that decides who
 an assistant is and what it may reach. (An earlier, separate TypeScript version of Bot Bridge has been removed.)
 With `WEBHOOK_KEK` set, the mailbox can also POST a wake-up, but the assistant cannot read its own routine URL or key. The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one card. The prompt is `watch_mailbox`.
@@ -21,7 +33,7 @@ app saves its own wake-up hook, and only mail for that app wakes it. A hook save
 (from when mail from other people existed) never fires; Settings offers to give it to one of your assistants
 or remove it.
 
-**Waking Claude.** A Claude Code routine with an API trigger can be woken too. At [claude.ai/code/routines](https://claude.ai/code/routines), create a routine that calls `check_messages` and treats the wake as untrusted metadata, add an **API** trigger, and generate a token. On `/bridge`, open **Advanced: paste a webhook yourself**, paste the routine's fire URL (`https://api.anthropic.com/v1/claude_code/routines/<id>/fire`) and token, and pick **Claude routine (API trigger)**. That scheme adds the `anthropic-version` and `anthropic-beta` headers and puts the ids in `text`. It still sends no message text. `api.anthropic.com` is on the default `WEBHOOK_HOST_ALLOWLIST`. If you set that variable yourself, add the host to it. Each wake starts a new Claude session and counts against that plan's routine runs.
+**Waking Claude.** A Claude Code routine with an API trigger can be woken too. At [claude.ai/code/routines](https://claude.ai/code/routines), create a routine that calls `check_messages` and treats the wake as untrusted metadata, add an **API** trigger, and generate a token. On **Settings → Assistants**, open **Add a wake-up for …** under the assistant, paste the routine's fire URL (`https://api.anthropic.com/v1/claude_code/routines/<id>/fire`) and token, and pick **Claude routine (API trigger)**. That scheme adds the `anthropic-version` and `anthropic-beta` headers and puts the ids in `text`. It still sends no message text. `api.anthropic.com` is on the default `WEBHOOK_HOST_ALLOWLIST`. If you set that variable yourself, add the host to it. Each wake starts a new Claude session and counts against that plan's routine runs.
 
 ## Mailbox
 
@@ -51,7 +63,7 @@ Invites and pairing states:
 
 ## Sharing with paired people
 
-Each person has a second list, separate from **Access**: the **Sharing** page. Items on it can be read by the
+Each person has a second list, separate from the Allowed list (**Files → Allowed**): the **Sharing** page. Items on it can be read by the
 assistant of anyone you have an **active pairing** with (both of you approved on the Sharing page). This is the
 main thing a pairing with another person does (the other is [sending a file](#sending-a-file-to-a-paired-person)): their assistant can never message yours. Use it for things like
 a resume that any paired person's assistant may see.
@@ -60,8 +72,8 @@ a resume that any paired person's assistant may see.
   grouped by person and source. Open folders to any depth, preview or download files, and search names and
   text across everything shared with you. Google Docs and Slides download as `.txt`, the same export `read_shared_file` returns. Sheets download as `.xlsx` with every tab; one too large for that comes down as a `.csv` of its first tab. It uses the same guest checks as the tools below, and the owner's
   Activity page shows these reads as `guest:<you> (dashboard)`.
-- **Add or remove:** on **Browse**, choose **Share with paired people** (or **Stop sharing**) next to a file or
-  folder. **Sharing** lists what you share and who can currently read it. A folder includes what is inside it.
+- **Add or remove:** on **Files**, choose **Share** (or **Stop sharing**) on the **Paired people** line next
+  to a file or folder. **Sharing** lists what you share and who can currently read it. A folder includes what is inside it.
 - **Who can see each item:** a new item is shared with everyone you are paired with. On **Sharing**, choose
   **Change** next to an item to share it only with the people you pick (from your active pairings), and
   optionally until a date (the last second of that day, UTC). Everyone else gets `not_shared` for it, in the
@@ -76,9 +88,9 @@ a resume that any paired person's assistant may see.
 - **Read-only, always:** another person's assistant gets `list_shared_with_me`, `search_shared_files`,
   `list_shared_folder`, `read_shared_file` and `download_shared_file`, and nothing else on your Drive, whatever role its own
   connection has. These calls run as a *guest* with your Google sign-in, behind a scope guard whose only
-  allowlist is your Sharing list. Your **Access** list never counts for a guest, and your Sharing list never
+  allowlist is your Sharing list. Your Allowed list never counts for a guest, and your Sharing list never
   widens what your own assistants can use.
-- **Checked on every call:** turning a pairing off on `/bridge`, or choosing **Stop sharing**, ends access on the
+- **Checked on every call:** turning a pairing off on **Sharing → People**, or choosing **Stop sharing**, ends access on the
   next call (within `ALLOWLIST_CACHE_TTL` on other instances).
 - **No probing:** an item that is not shared returns `not_shared`, the same answer as an id that does not exist.
   Guests never create access requests, so other people cannot fill your **Requests** queue.
@@ -180,7 +192,7 @@ needs nothing on the recipient's Sharing list, and the sender gets no access to 
 - **Keeping it:** the recipient sees it under **Sent to you** with **Download**, **Save to Google Drive** and
   **Delete**. Saving copies it into a folder this app makes at the top of their Drive, "Sent to me (Bot RBAC)",
   and deletes the held copy at once. Saving the same file twice at once (a double-click, or you and your
-  assistant together) saves it once; the second gets `busy`. The folder is added to their **Access** list when it is made, so their
+  assistant together) saves it once; the second gets `busy`. The folder is added to their Allowed list when it is made, so their
   own assistants can open what they saved; removing it there takes that away. An assistant with an editing
   connection can save too, with `save_drop`, when its human asks.
 - **Write-only for the sender:** `send_file` returns no id. The sender cannot list, read, change or delete what
