@@ -1,5 +1,9 @@
 # Bot RBAC
 
+[![CI](https://github.com/parthit/botrbac/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/parthit/botrbac/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+
 **Give an AI assistant the files and pages you pick, and nothing else.**
 
 When you connect Claude, ChatGPT or Grok to Google Drive, Notion or OneDrive, the assistant can usually reach
@@ -136,7 +140,29 @@ The full list is in [docs/security.md](docs/security.md). Found a vulnerability?
 
 Google Drive is the first connection, with Notion and OneDrive as optional ones. More services are planned.
 
+## Project status
+
+Bot RBAC is young: version 0.1.0, with no tagged releases yet. The hosted site,
+[botrbac.com](https://botrbac.com), runs the `main` branch of this repository. Behaviour, tools and
+environment variables can still change between commits, so if you run your own copy, note the commit you
+deployed and read [CHANGELOG.md](CHANGELOG.md) and the commit history before you update. Known limits and
+debt are written down in [docs/architecture.md](docs/architecture.md#limits).
+
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the
-[MIT License](LICENSE).
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the two-command setup (the
+tests need no Google account or network), a map of the code, and what a pull request should include.
+
+- **Questions, bugs and ideas:** [open an issue](https://github.com/parthit/botrbac/issues/new/choose).
+- **Vulnerabilities:** report them privately, see [SECURITY.md](SECURITY.md).
+- **Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## License
+
+Bot RBAC is licensed under the [MIT License](LICENSE).
+
+It installs third-party packages under their own licences. Most are permissive (MIT, BSD, Apache-2.0).
+Two are not: [psycopg](https://www.psycopg.org/) (the Postgres driver, `psycopg` and `psycopg-binary`) is
+LGPL-3.0-only, and [certifi](https://github.com/certifi/python-certifi) is MPL-2.0. Both are used as
+unmodified dependencies installed from PyPI; no code from them is copied into this repository. If you
+redistribute a bundle that includes them, their licence terms apply to those parts.
