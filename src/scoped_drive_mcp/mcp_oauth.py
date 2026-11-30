@@ -513,6 +513,12 @@ def _seen_key(grant_id: str) -> str:
     return f"oauth:seen:{grant_id}"
 
 
+# What `McpOAuth.list_grants` reads beside each grant, in this order, and how many grants
+# it reads per round trip.
+_LIST_SIDE_KEYS = (_label_key, _seen_key, _role_key, _chosen_key, _pinned_key, _features_key)
+_LIST_BATCH = 25
+
+
 def _bounce_key(digest: str) -> str:
     return f"oauth:bounce:{digest}"
 
@@ -1320,7 +1326,7 @@ class McpOAuth:
     def list_grants(self, email: str | None) -> list[GrantView]:
         if not email:
             return []
-        views: list[GrantView] = []
+        grants: list[OAuthGrant] = []
         for raw in self.store.hgetall(GRANTS_KEY).values():
             try:
                 grant = OAuthGrant.from_json(raw)
@@ -1328,19 +1334,40 @@ class McpOAuth:
                 continue
             # A grant with no tokens is an approval whose code was never redeemed.
             if grant.email == email and (grant.refresh_hash or grant.access_hashes):
-                label = self._label(grant.id)
+                grants.append(grant)
+        views: list[GrantView] = []
+        # Each grant's side keys, a batch of grants per round trip. Several dashboard
+        # pages list the connections, and one read per key was six round trips per app.
+        for start in range(0, len(grants), _LIST_BATCH):
+            chunk = grants[start : start + _LIST_BATCH]
+            reads = [(key(grant.id), None) for grant in chunk for key in _LIST_SIDE_KEYS]
+            values = read_many(self.store, reads)
+            width = len(_LIST_SIDE_KEYS)
+            for index, grant in enumerate(chunk):
+                raw_label, seen, role, chosen, pinned, features = values[
+                    index * width : (index + 1) * width
+                ]
+                label = clean_label(raw_label)
+                if chosen is not None:
+                    legacy_full = False
+                elif pinned is not None:
+                    legacy_full = role == Role.ADMIN.value
+                else:
+                    legacy_full = not grant.roles and role is None
                 views.append(
                     GrantView(
                         id=grant.id,
                         client_name=label or grant.client_name,
                         created_at=grant.created_at,
-                        last_used=self._displayed_last_used(grant),
-                        role=self.role_of(grant),
-                        legacy_full=self._legacy_full(grant),
+                        last_used=seen
+                        if seen and (grant.last_used or "") < seen
+                        else grant.last_used,
+                        role=self._role_from(grant, role, chosen is not None),
+                        legacy_full=legacy_full,
                         app_name=grant.client_name,
                         renamed=label is not None,
                         agent_role=grant.agent_role,
-                        features=self.features_of(grant.id),
+                        features=_features_from(features),
                     )
                 )
         views.sort(key=lambda item: item.created_at, reverse=True)
