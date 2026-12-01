@@ -30,6 +30,8 @@ version may include breaking changes; they are called out under **Changed** or *
 - When Google's sign-in service is briefly down or busy, assistants are told to try again
   (`upstream_error`, retryable) and the Files page shows a normal Drive error, instead of saying the
   Google Drive connection ended and must be reconnected.
+- Invite codes your assistants made no longer count towards the dashboard's limit of 3 waiting invites,
+  so they can no longer stop you inviting someone from **Sharing → People**.
 
 ### Changed
 

@@ -352,13 +352,10 @@ def settings_pages(
         return RedirectResponse("/sharing?tab=people", status_code=303)
 
     def _open_invites(email: str) -> int:
-        """Invites of this person's that someone could still join. An invite past its
-        expiry reports "expired", not "awaiting_peer", so old ones never count."""
-        return sum(
-            1
-            for link in ctx.mailbox.list_links(email)["links"]
-            if link["status"] == "awaiting_peer" and link.get("created_by_you")
-        )
+        """Invites made here that someone could still join. Codes the person's assistants
+        made are not counted (see `Mailbox.dashboard_invites_waiting`)."""
+        assert ctx.mailbox is not None
+        return ctx.mailbox.dashboard_invites_waiting(email)
 
     async def bridge_invite(request: Request, form: dict[str, str]) -> Response:
         """Start a pairing from the dashboard. This is `Mailbox.request_link`, the function
