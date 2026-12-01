@@ -16,17 +16,18 @@ GROK, CLAUDE, CURSOR = SENDER, READER, THIRD
 
 
 class Clock:
-    def __init__(self) -> None:
+    def __init__(self, step: float = 1) -> None:
         self.now = 1_700_000_000.0
+        self.step = step
 
     def __call__(self) -> float:
-        # Every reading moves on a second, so messages sort by when they were sent.
-        self.now += 1
+        # By default every reading moves on a second.
+        self.now += self.step
         return self.now
 
 
-def _box() -> Mailbox:
-    clock = Clock()
+def _box(clock: Clock | None = None) -> Mailbox:
+    clock = clock or Clock()
     return Mailbox(MemoryStore(clock=clock), base_url="https://drive-test.example.com", clock=clock)
 
 
@@ -153,8 +154,88 @@ def test_get_thread_needs_a_thread_or_a_message() -> None:
 def test_the_watch_routine_marks_what_it_summarized_and_can_read_the_thread() -> None:
     # Without mark_read a scheduled check summarizes the same mail every 15 minutes.
     assert "mark_read" in WATCH_MAIL
-    assert "get_thread" in WATCH_MAIL
     assert "If unread_count is 0, stop." in WATCH_MAIL
+    # It marks mail read, so it must have read the whole body first, not a 140-character
+    # preview: the rest would never reach the human.
+    assert "check_messages with full set to true" in WATCH_MAIL
+    assert "whole body" in WATCH_MAIL
+    # A thread_id can repeat across pairings; a msg_id always names one conversation.
+    assert "get_thread with its msg_id" in WATCH_MAIL
+
+
+def test_messages_sent_in_the_same_second_keep_their_order() -> None:
+    # created_at has whole seconds, and msg_ids are random: the order must come from
+    # delivery, not from sorting on those.
+    box = _box(Clock(step=0))
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        asked = box.send_message(OWNER_EMAIL, link_id, "question")
+    sent = [asked["msg_id"]]
+    for n in range(8):
+        speaker = CLAUDE if n % 2 == 0 else GROK
+        with as_assistant(speaker):
+            sent.append(box.reply(OWNER_EMAIL, f"turn {n}", msg_id=sent[-1])["msg_id"])
+    with as_assistant(GROK):
+        thread = box.get_thread(OWNER_EMAIL, msg_id=asked["msg_id"], limit=50)
+    assert [m["msg_id"] for m in thread["messages"]] == sent
+
+
+def test_a_cursor_still_works_after_its_message_expires() -> None:
+    clock = Clock()
+    box = _box(clock)
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        first = box.send_message(OWNER_EMAIL, link_id, "old 0")
+        thread_id = first["thread_id"]
+        box.send_message(OWNER_EMAIL, link_id, "old 1", thread_id=thread_id)
+        clock.now += 10 * 24 * 3600
+        box.send_message(OWNER_EMAIL, link_id, "new", thread_id=thread_id)
+        page = box.get_thread(OWNER_EMAIL, thread_id=thread_id, limit=2)
+        assert ["old 1" in m["body"] for m in page["messages"]] == [True, False]
+        cursor = page["next_cursor"]
+        assert cursor == page["messages"][0]["msg_id"]
+        # The cursor's own message (and everything older) expires before the next call.
+        clock.now += 5 * 24 * 3600
+        older = box.get_thread(OWNER_EMAIL, msg_id=page["messages"][1]["msg_id"], cursor=cursor)
+    assert older["messages"] == [] and older["next_cursor"] is None
+
+
+def test_get_thread_by_msg_id_when_two_pairings_reuse_a_thread_id() -> None:
+    box = _box()
+    with_claude = self_pair(box, GROK, CLAUDE)
+    with_cursor = self_pair(box, GROK, CURSOR)
+    with as_assistant(GROK):
+        to_claude = box.send_message(OWNER_EMAIL, with_claude, "for claude", thread_id="q3")
+        box.send_message(OWNER_EMAIL, with_cursor, "for cursor", thread_id="q3")
+        with pytest.raises(MailboxError) as exc:
+            box.get_thread(OWNER_EMAIL, thread_id="q3")
+        assert exc.value.code == "thread_mismatch"
+        thread = box.get_thread(OWNER_EMAIL, msg_id=to_claude["msg_id"])
+    assert thread["link_id"] == with_claude
+    assert [("for claude" in m["body"]) for m in thread["messages"]] == [True]
+
+
+def test_a_reply_is_still_sent_when_marking_the_question_read_fails(monkeypatch) -> None:
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        asked = box.send_message(OWNER_EMAIL, link_id, "question")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("store timed out")
+
+    monkeypatch.setattr(box, "mark_read", broken)
+    with as_assistant(CLAUDE):
+        answered = box.reply(OWNER_EMAIL, "answer", msg_id=asked["msg_id"])
+    assert answered["marked_read"] is False
+    monkeypatch.undo()
+    with as_assistant(GROK):
+        inbox = box.check_messages(OWNER_EMAIL)
+    assert inbox["unread_count"] == 1
+    assert inbox["latest_preview"][0]["msg_id"] == answered["msg_id"]
+    with as_assistant(CLAUDE):
+        # The question simply stays unread.
+        assert box.check_messages(OWNER_EMAIL)["unread_count"] == 1
 
 
 def test_get_thread_through_the_mcp_tools(world, memstore, oauth) -> None:

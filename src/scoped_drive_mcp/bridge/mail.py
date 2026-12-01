@@ -108,8 +108,9 @@ class MailMixin:
             # Answering a message means it was read. Only once the reply is queued, and only
             # mail addressed to this caller (mark_read applies its own checks).
             if message["to"] in self._mine(you):
-                already = bool(message.get("read_at"))
-                sent["marked_read"] = already or self.mark_read(email, [msg_id])["marked"] == 1
+                sent["marked_read"] = bool(message.get("read_at")) or self._mark_answered(
+                    email, msg_id
+                )
             return sent
         assert thread_id is not None
         link = self._link_for_thread(you, thread_id)
@@ -120,6 +121,16 @@ class MailMixin:
             thread_id=thread_id,
             idempotency_key=idempotency_key,
         )
+
+    def _mark_answered(self, email: str, msg_id: str) -> bool:
+        """Mark the message a reply answered as read. The reply has already gone out, so
+        a failure here must not turn it into an error: a client would retry and send the
+        reply twice. The message just stays unread."""
+        try:
+            return bool(self.mark_read(email, [msg_id])["marked"] == 1)
+        except Exception:
+            logging.getLogger(__name__).warning("reply_mark_read_failed", exc_info=True)
+            return False
 
     def list_inbox(
         self,
@@ -236,27 +247,30 @@ class MailMixin:
         if not link.get("same_account"):
             # Mail between two people is never shown (see `_inbox_index`).
             raise MailboxError("not_found", "No matching thread for this person.")
-        messages: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for each in self.store.lrange(f"bridge:threadmsgs:{link_id}:{thread}", 0, -1):
-            if each in seen:
-                continue
-            seen.add(each)
-            message = self._message(each)
-            if message is None or not mine & {message["from"], message["to"]}:
-                continue
-            messages.append(message)
-        messages.sort(key=lambda row: (row["created_at"], row["msg_id"]))
-        end = len(messages)
+        # The thread list is in delivery order, newest first (lpush). That order is the
+        # conversation's: created_at has whole seconds only, and a send finished on retry
+        # keeps the second it was first tried. Ids stay listed after their message expires,
+        # so a cursor still works when the message it names is gone.
+        ids = list(dict.fromkeys(self.store.lrange(f"bridge:threadmsgs:{link_id}:{thread}", 0, -1)))
+        index = 0
         if cursor:
-            ids = [row["msg_id"] for row in messages]
             if cursor not in ids:
                 raise MailboxError(
                     "invalid_cursor",
                     "The thread cursor is not valid. Call get_thread again without it.",
                 )
-            end = ids.index(cursor)
-        page = messages[max(end - size, 0) : end]
+            index = ids.index(cursor) + 1
+        page: list[dict[str, Any]] = []
+        # Load only what this page shows, not the whole thread.
+        while index < len(ids) and len(page) < size:
+            message = self._message(ids[index])
+            index += 1
+            if message is None or not mine & {message["from"], message["to"]}:
+                continue
+            page.append(message)
+        # The oldest message shown: pass it back as cursor for the ones before it.
+        next_cursor = page[-1]["msg_id"] if page and index < len(ids) else None
+        page.reverse()
         status = self._status(link)
         view = self._public_self_link(link, you)
         return {
@@ -267,8 +281,7 @@ class MailMixin:
             "with_assistant": view["peer_label"],
             "thread_id": thread,
             "messages": [self._thread_message(row, mine, status) for row in page],
-            # The oldest message shown: pass it back as cursor for the ones before it.
-            "next_cursor": page[0]["msg_id"] if page and end - size > 0 else None,
+            "next_cursor": next_cursor,
         }
 
     def _thread_message(

@@ -22,8 +22,9 @@ version may include breaking changes; they are called out under **Changed** or *
 ### Changed
 
 - The automated pull request review runs only for branches of this repository, not for forks.
-- The `watch_mailbox` routine marks the mail it summarized as read, so the next scheduled check no longer
-  repeats it, and reads the thread with `get_thread` when a message answers an earlier one.
+- The `watch_mailbox` routine summarizes whole messages, not 140-character previews, and then marks them
+  read, so the next scheduled check no longer repeats them. It reads the thread with `get_thread` (by
+  `msg_id`) when a message answers an earlier one.
 - `reply` by `msg_id` marks the message it answers as read and says so in `marked_read`.
 - [docs/roles.md](docs/roles.md#roles-that-message-each-other) no longer suggests one assistant answers
   another on its own: each request waits for the human's yes, as the mailbox's handling rule says.
