@@ -20,6 +20,7 @@ from .records import (
     TokenVault,
 )
 from .wrappers import (
+    SIGNED_MARK,
     ActorStore,
     PrefixedStore,
     SignedStore,
@@ -60,6 +61,20 @@ def _account_id_key(email: str) -> str:
 
 def _account_id_digest(sub: str) -> str:
     return hashlib.sha256(("google:" + sub).encode()).hexdigest()
+
+
+# What a stored binding is, as `_stored_account_id` reads it.
+_NONE = "none"  # nothing stored
+_OK = "ok"  # verified: this is the bound account
+_UNREADABLE = "unreadable"  # there, but cannot be trusted: refuse sign-in
+_EARLIER_KEY = "earlier_key"  # signed under an earlier ENCRYPTION_KEY: bind again
+
+
+def _split_binding(value: str) -> tuple[str | None, str]:
+    """(the id of the key that signed it, the digest). Bindings from before the key id
+    was recorded hold the digest alone."""
+    kid, sep, digest = value.rpartition(":")
+    return (kid, digest) if sep else (None, value)
 
 
 _SESSION_PREFIX = "session:"
@@ -164,24 +179,42 @@ class TenantDirectory:
         written through one: without it a record anyone wrote would count."""
         return self.store if isinstance(self.store, SignedStore) else None
 
-    def _stored_account_id(self, email: str) -> tuple[str | None, bool]:
-        """(the stored digest, whether a record is there that cannot be trusted)."""
+    def _stored_account_id(self, email: str) -> tuple[str | None, str]:
+        """(the stored digest, what the record is: _NONE, _OK, _UNREADABLE, _EARLIER_KEY)."""
         key = _account_id_key(email)
         store = self._signing_store()
         if store is None:
             # Nothing here can be verified, so nothing here is a binding.
-            return None, self.store.get(key) is not None
+            return None, _UNREADABLE if self.store.get(key) is not None else _NONE
         raw = store.inner.get(key)
         if raw is None:
-            return None, False
+            return None, _NONE
         # Every binding was written signed: there are none from before signing, so an
         # unsigned one is refused even while REQUIRE_SIGNED_RECORDS=0 lets older kinds
         # of record through. A record that is there but does not verify is not the same
         # as no record: taking it for one would let the next account to sign in bind.
         if not _looks_signed(raw):
-            return None, True
+            return None, _UNREADABLE
         value = store.get(key)
-        return (None, True) if value is None else (str(value), False)
+        if value is not None:
+            return _split_binding(str(value))[1], _OK
+        # It fails its signature. A binding names the key that signed it: if that is not
+        # this key, ENCRYPTION_KEY was changed since (incident-response.md), and every
+        # binding fails the same way. Refusing them all would lock everyone out, the
+        # admin included, with no way back in. So it counts as no binding and the next
+        # sign-in binds again, as after a reset. Someone who can write to the store
+        # gains nothing by forging that: they could already delete the record.
+        unchecked = str(raw)[len(SIGNED_MARK) :].partition(".")[2]
+        kid, _digest = _split_binding(unchecked)
+        if kid is not None and kid != store.key_id():
+            return None, _EARLIER_KEY
+        if kid is None and email == self.admin_email:
+            # From before the key id was recorded, so which key signed it is unknown.
+            # The admin's address is set by the deployment, and the admin is the one who
+            # can reset everyone else's (/admin), so theirs binds again rather than lock
+            # the site out after a key change.
+            return None, _EARLIER_KEY
+        return None, _UNREADABLE
 
     def bind_account_id(self, email: str, sub: object) -> str:
         """Check a sign-in's Google account id against the one this address is bound to,
@@ -193,30 +226,61 @@ class TenantDirectory:
             # record that cannot be checked. The dashboard does not run without the key,
             # so this is a backstop, not a configuration anyone signs in under.
             return ACCOUNT_NO_SIGNING
+        store = self._signing_store()
+        assert store is not None
+        key = _account_id_key(email)
         digest = _account_id_digest(sub)
-        stored, unreadable = self._stored_account_id(email)
-        if unreadable:
+        value = f"{store.key_id()}:{digest}"
+        stored, state = self._stored_account_id(email)
+        if state == _UNREADABLE:
             return ACCOUNT_UNREADABLE
-        outcome = ACCOUNT_SAME
+        if state == _EARLIER_KEY:
+            # ENCRYPTION_KEY changed: this sign-in binds the address again, as the first
+            # one after a reset would. Only if the record is still the one just read, so
+            # a sign-in that rebound it a moment ago is compared with, not overwritten.
+            raw = store.inner.get(key)
+            logger.warning("account binding signed with an earlier key; binding again")
+            if raw is not None and store.replace_raw(key, raw, value):
+                return ACCOUNT_BOUND
+            stored, state = self._stored_account_id(email)
+            if state != _OK or stored is None:
+                return ACCOUNT_UNREADABLE
         if stored is None:
-            if self.store.set_if_absent(_account_id_key(email), digest, ex=_FOR_GOOD):
+            if self.store.set_if_absent(key, value, ex=_FOR_GOOD):
                 # The claim had to carry an expiry (the store's set-if-absent takes one).
                 # The winner writes the same value again without one, so the binding
                 # does not lapse. Should this second write fail, the binding still holds
                 # for _FOR_GOOD; after that the next sign-in with the address would bind.
-                self.store.set(_account_id_key(email), digest)
+                self.store.set(key, value)
                 return ACCOUNT_BOUND
             # Two first sign-ins at once: the other one won, so compare with what it wrote.
-            stored, unreadable = self._stored_account_id(email)
-            if unreadable or stored is None:
+            stored, state = self._stored_account_id(email)
+            if state != _OK or stored is None:
                 return ACCOUNT_UNREADABLE
         if not hmac.compare_digest(stored.encode(), digest.encode()):
-            outcome = ACCOUNT_CHANGED
-        return outcome
+            return ACCOUNT_CHANGED
+        self._record_key_id(key, value)
+        return ACCOUNT_SAME
+
+    def _record_key_id(self, key: str, value: str) -> None:
+        """A binding from before the key id was recorded gets it now, so a later change
+        of ENCRYPTION_KEY is recognised for this address too. Best effort: if it fails,
+        the binding is still verified and still holds."""
+        store = self._signing_store()
+        if store is None:
+            return
+        current = store.get(key)
+        if current is None or current == value:
+            return
+        try:
+            store.replace(key, current, value)
+        except Exception:
+            logger.warning("account binding key id not recorded", exc_info=True)
 
     def account_id_bound(self, email: str) -> bool:
-        stored, unreadable = self._stored_account_id(email)
-        return stored is not None or unreadable
+        """Tied to an account, or holding a record that refuses sign-in. One signed under
+        an earlier key is not: the next sign-in binds it again."""
+        return self._stored_account_id(email)[1] in (_OK, _UNREADABLE)
 
     def reset_account_id(self, email: str) -> bool:
         """Forget which Google account an address is, so the next sign-in with it binds

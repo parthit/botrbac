@@ -224,6 +224,13 @@ class SignedStore:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.inner, name)
 
+    def key_id(self) -> str:
+        """A short id of the signing key, safe to store in the open. A record can carry it
+        to say which key signed it, so one signed under an earlier ENCRYPTION_KEY can be
+        told apart from one that was tampered with. It reveals nothing about the key."""
+        digest = hmac.new(self._key, b"botrbac signing key id v1", hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(digest[:9]).decode()
+
     def _mac(self, key: str, field: str | None, value: str) -> str:
         message = "\x00".join((key, field or "", value)).encode()
         digest = hmac.new(self._key, message, hashlib.sha256).digest()
@@ -334,6 +341,16 @@ class SignedStore:
         if any(signs(name) for name in touched):
             raise ValueError("log_row cannot write a signed record")
         return log_row(self.inner, key, value, max_items, once=once, budgets=budgets, over=over)
+
+    def replace_raw(self, key: str, raw: str, new: str) -> bool:
+        """Replace the stored record only if it is still exactly `raw`, as stored and
+        whether or not it verifies, with `new` signed. For a record signed under an
+        earlier key, which `replace` cannot match. False when it changed meanwhile or
+        the store below cannot swap."""
+        swap = getattr(self.inner, "swap", None)
+        if swap is None:
+            return False
+        return bool(swap(key, raw, self._seal(key, None, new) if signs(key) else new))
 
     def replace(self, key: str, old: str, new: str) -> bool:
         """Change a string from `old` to `new` only if it still says `old`. Keeps its expiry.

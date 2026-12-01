@@ -49,6 +49,15 @@
     running dashboard has (it does not start without `ENCRYPTION_KEY`); given any other, it ties
     nothing and refuses the sign-in. If Google does not confirm that the refused account's token was
     revoked, the sign-in is still refused and the server log says so.
+  - **After `ENCRYPTION_KEY` changes.** Every binding then fails its signature, which would otherwise
+    lock everyone out, the admin included. So a binding also records a short id of the key that signed
+    it (derived from the key; it reveals nothing about it). One that fails and names an earlier key is
+    treated like a reset: the next sign-in with that address binds it again, first come, and from then on
+    only that account. One that fails and names the current key is tampering and still refuses sign-in.
+    A binding from before the id was recorded gets it at its next verified sign-in; one that fails before
+    then is refused, except the admin's (`OWNER_EMAIL`), so the admin can always sign in and reset the
+    others on `/admin`. Forging an earlier key's id gains nothing a store writer could not already do by
+    deleting the record (below).
   - The admin can reset one address on `/admin` (**Google accounts**), with a confirmation, when it
     really did move to a new Google account. A reset first ends that address's open dashboard
     sessions, disconnects its assistants and its terminals, removes its stored Google Drive sign-in

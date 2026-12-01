@@ -19,6 +19,15 @@ version may include breaking changes; they are called out under **Changed** or *
 - `check_messages(full=true)` returns each previewed message's whole body, so reading new mail takes one
   call.
 
+### Fixed
+
+- Following `next_page_token` to the end of a long search no longer fails with `invalid_input`: each
+  search stops handing out tokens at its own limit and says so in `note`.
+- Reading a very long file in parts no longer fails near the end with `invalid_input`: past the furthest
+  read, `next_offset` is left out and the note says to download the file.
+- Changing `ENCRYPTION_KEY` no longer locks everyone out of signing in, the admin included. An address is
+  tied to its Google account again at its next sign-in ([security.md](docs/security.md)).
+
 ### Changed
 
 - The automated pull request review runs only for branches of this repository, not for forks.

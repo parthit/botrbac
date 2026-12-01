@@ -689,3 +689,85 @@ def test_several_unconfirmed_services_read_as_a_plural(world, memstore, oauth, m
     monkeypatch.setattr(notion_oauth, "revoke", lambda _token: False)
     page = _reset(admin, EVE)
     assert "drive, notion were removed here" in page
+
+
+# ---- after ENCRYPTION_KEY changes ------------------------------------------------------
+
+
+def _with_key(raw: MemoryStore, key: str) -> TenantDirectory:
+    store = SignedStore(PrefixedStore(raw), signing_key(key), require=True)
+    return TenantDirectory(store, OWNER_EMAIL, None)
+
+
+def test_a_binding_from_an_earlier_key_binds_again_instead_of_locking_the_address_out() -> None:
+    raw = MemoryStore()
+    before = _with_key(raw, "k" * 44)
+    assert before.bind_account_id(EVE, "111") == ACCOUNT_BOUND
+    after = _with_key(raw, "n" * 44)
+    # Under the new key the old binding cannot be checked. It is not a binding any more
+    # (as after a reset): the next sign-in binds, and from then on only that account.
+    assert not after.account_id_bound(EVE)
+    assert after.bind_account_id(EVE, "111") == ACCOUNT_BOUND
+    assert after.account_id_bound(EVE)
+    assert after.bind_account_id(EVE, "111") == ACCOUNT_SAME
+    assert after.bind_account_id(EVE, "222") == ACCOUNT_CHANGED
+
+
+def test_a_binding_tampered_with_under_the_current_key_still_refuses() -> None:
+    directory, raw = _directory()
+    directory.bind_account_id(EVE, "111")
+    stored = raw.get(_key(EVE))
+    # Same key id, signature changed: tampering, not a key change.
+    mac_end = len("s1.") + 43
+    forged = "s1." + "A" * 43 + stored[mac_end:]
+    raw.set(_key(EVE), forged)
+    assert directory.bind_account_id(EVE, "222") == ACCOUNT_UNREADABLE
+    assert raw.get(_key(EVE)) == forged
+
+
+def test_a_binding_from_before_the_key_id_is_kept_and_gets_the_id() -> None:
+    raw = MemoryStore()
+    directory = _with_key(raw, "k" * 44)
+    store = directory.store
+    # As written before this version: the digest alone.
+    from scoped_drive_mcp.store.tenancy import _account_id_digest
+
+    store.set(f"acct:sub:{EVE}", _account_id_digest("111"))
+    assert directory.bind_account_id(EVE, "222") == ACCOUNT_CHANGED
+    assert directory.bind_account_id(EVE, "111") == ACCOUNT_SAME
+    assert store.get(f"acct:sub:{EVE}") == f"{store.key_id()}:{_account_id_digest('111')}"
+    # Now a key change is recognised for it too.
+    assert _with_key(raw, "n" * 44).bind_account_id(EVE, "111") == ACCOUNT_BOUND
+
+
+def test_an_old_style_binding_after_a_key_change_frees_only_the_admin() -> None:
+    raw = MemoryStore()
+    old = _with_key(raw, "k" * 44)
+    from scoped_drive_mcp.store.tenancy import _account_id_digest
+
+    for email in (EVE, OWNER_EMAIL):
+        old.store.set(f"acct:sub:{email}", _account_id_digest("111"))
+    new = _with_key(raw, "n" * 44)
+    # Which key signed it is unknown, so it could be tampering: refused for everyone but
+    # the admin, who can sign in and reset the others on /admin.
+    assert new.bind_account_id(EVE, "111") == ACCOUNT_UNREADABLE
+    assert new.bind_account_id(OWNER_EMAIL, "111") == ACCOUNT_BOUND
+    assert new.reset_account_id(EVE) is True
+    assert new.bind_account_id(EVE, "111") == ACCOUNT_BOUND
+
+
+def test_people_can_sign_in_after_the_key_is_changed(world, memstore, oauth) -> None:
+    def app_with(key: str):
+        settings = make_settings(root_folder_id=None, allowlist_cache_ttl=0, encryption_key=key)
+        return build_app(settings, world.as_user(OWNER_EMAIL), store=memstore, oauth=oauth)
+
+    from cryptography.fernet import Fernet
+
+    first = app_with(Fernet.generate_key().decode())
+    assert login(client(first)).status_code == 303
+    rotated = app_with(Fernet.generate_key().decode())
+    c = client(rotated)
+    assert login(c).status_code == 303 and _signed_in(c)
+    # And it is bound again, to the same account only.
+    oauth.subs["owner-code"] = OTHER_SUB
+    assert sign_in(client(rotated)).status_code == 403
