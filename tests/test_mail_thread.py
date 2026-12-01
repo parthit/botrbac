@@ -1,0 +1,178 @@
+"""get_thread: one conversation in both directions, so an assistant woken in a new session
+can see what it asked before it reads the answer."""
+
+import pytest
+
+from scoped_drive_mcp.bridge import UNTRUSTED_START, Mailbox, MailboxError, as_assistant
+from scoped_drive_mcp.store import MemoryStore
+from scoped_drive_mcp.tools.instructions import WATCH_MAIL
+from tests.conftest import EVE, OWNER_EMAIL
+from tests.dash import client, csrf, login
+from tests.mail import READER, SENDER, THIRD, cross_pair, legacy_peer_mail, self_pair
+from tests.test_external_sharing import _error
+from tests.test_multi_user import _app, _grok, _mcp
+
+GROK, CLAUDE, CURSOR = SENDER, READER, THIRD
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1_700_000_000.0
+
+    def __call__(self) -> float:
+        # Every reading moves on a second, so messages sort by when they were sent.
+        self.now += 1
+        return self.now
+
+
+def _box() -> Mailbox:
+    clock = Clock()
+    return Mailbox(MemoryStore(clock=clock), base_url="https://drive-test.example.com", clock=clock)
+
+
+def _conversation(box: Mailbox) -> tuple[str, dict, dict]:
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        asked = box.send_message(OWNER_EMAIL, link_id, "what does the Q3 plan say?")
+    with as_assistant(CLAUDE):
+        answered = box.reply(OWNER_EMAIL, "Q3: ship billing", msg_id=asked["msg_id"])
+    return link_id, asked, answered
+
+
+def test_a_thread_shows_both_directions_oldest_first() -> None:
+    box = _box()
+    link_id, asked, answered = _conversation(box)
+    with as_assistant(GROK):
+        thread = box.get_thread(OWNER_EMAIL, thread_id=asked["thread_id"])
+    assert thread["link_id"] == link_id
+    assert thread["link_status"] == "active"
+    assert thread["with_assistant"] == "Claude"
+    assert thread["content_trust"] == "untrusted_peer"
+    assert thread["next_cursor"] is None
+    first, second = thread["messages"]
+    assert (first["msg_id"], first["direction"]) == (asked["msg_id"], "sent")
+    assert (second["msg_id"], second["direction"]) == (answered["msg_id"], "received")
+    assert second["from_assistant"] == "Claude"
+    # Every body is wrapped as untrusted, even the caller's own.
+    assert all(m["body"].startswith(UNTRUSTED_START) for m in thread["messages"])
+    assert "Q3 plan" in first["body"] and "ship billing" in second["body"]
+
+    # The other side sees the same conversation the other way round.
+    with as_assistant(CLAUDE):
+        theirs = box.get_thread(OWNER_EMAIL, msg_id=answered["msg_id"])
+    assert [m["direction"] for m in theirs["messages"]] == ["received", "sent"]
+    assert theirs["with_assistant"] == "Grok"
+
+
+def test_a_sent_message_shows_when_it_was_read_and_reading_marks_nothing() -> None:
+    box = _box()
+    _, asked, answered = _conversation(box)
+    with as_assistant(GROK):
+        before = box.get_thread(OWNER_EMAIL, msg_id=asked["msg_id"])["messages"]
+        assert before[0]["read_at"] is None
+        # Reading the thread did not mark Claude's answer read.
+        assert box.check_messages(OWNER_EMAIL)["unread_count"] == 1
+    with as_assistant(CLAUDE):
+        assert box.mark_read(OWNER_EMAIL, [asked["msg_id"]])["marked"] == 1
+    with as_assistant(GROK):
+        after = box.get_thread(OWNER_EMAIL, msg_id=asked["msg_id"])["messages"]
+    assert after[0]["read_at"] is not None
+
+
+def test_a_long_thread_pages_back_from_the_latest() -> None:
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        first = box.send_message(OWNER_EMAIL, link_id, "message 0")
+        for n in range(1, 5):
+            box.send_message(OWNER_EMAIL, link_id, f"message {n}", thread_id=first["thread_id"])
+        latest = box.get_thread(OWNER_EMAIL, thread_id=first["thread_id"], limit=2)
+        assert ["message 3" in m["body"] for m in latest["messages"]] == [True, False]
+        assert "message 4" in latest["messages"][1]["body"]
+        older = box.get_thread(
+            OWNER_EMAIL, thread_id=first["thread_id"], limit=2, cursor=latest["next_cursor"]
+        )
+        assert ["message 1" in m["body"] for m in older["messages"]] == [True, False]
+        oldest = box.get_thread(
+            OWNER_EMAIL, thread_id=first["thread_id"], limit=2, cursor=older["next_cursor"]
+        )
+        assert len(oldest["messages"]) == 1 and "message 0" in oldest["messages"][0]["body"]
+        assert oldest["next_cursor"] is None
+        with pytest.raises(MailboxError) as exc:
+            box.get_thread(OWNER_EMAIL, thread_id=first["thread_id"], cursor="msg_nope")
+        assert exc.value.code == "invalid_cursor"
+
+
+def test_another_assistant_of_the_same_person_cannot_read_the_thread() -> None:
+    box = _box()
+    _, asked, _ = _conversation(box)
+    with as_assistant(CURSOR):
+        for kwargs in ({"msg_id": asked["msg_id"]}, {"thread_id": asked["thread_id"]}):
+            with pytest.raises(MailboxError) as exc:
+                box.get_thread(OWNER_EMAIL, **kwargs)
+            assert exc.value.code == "not_found"
+
+
+def test_a_thread_stays_readable_after_the_pairing_is_turned_off() -> None:
+    box = _box()
+    link_id, asked, _ = _conversation(box)
+    box.revoke(OWNER_EMAIL, link_id)
+    with as_assistant(GROK):
+        thread = box.get_thread(OWNER_EMAIL, thread_id=asked["thread_id"])
+    assert thread["link_status"] == "revoked"
+    assert len(thread["messages"]) == 2
+
+
+def test_old_mail_between_two_people_is_never_shown_as_a_thread() -> None:
+    box = _box()
+    link_id = cross_pair(box)
+    old = legacy_peer_mail(box, link_id, EVE, OWNER_EMAIL, "hello from before")
+    with pytest.raises(MailboxError) as exc:
+        box.get_thread(OWNER_EMAIL, msg_id=old)
+    assert exc.value.code == "not_found"
+
+
+def test_get_thread_needs_a_thread_or_a_message() -> None:
+    box = _box()
+    _, asked, _ = _conversation(box)
+    with as_assistant(GROK):
+        with pytest.raises(MailboxError) as exc:
+            box.get_thread(OWNER_EMAIL)
+        assert exc.value.code == "invalid_input"
+        with pytest.raises(MailboxError) as exc:
+            box.get_thread(OWNER_EMAIL, msg_id=asked["msg_id"], thread_id="thr_other")
+        assert exc.value.code == "thread_mismatch"
+        with pytest.raises(MailboxError) as exc:
+            box.get_thread(OWNER_EMAIL, thread_id="not a thread!")
+        assert exc.value.code == "not_found"
+
+
+def test_the_watch_routine_marks_what_it_summarized_and_can_read_the_thread() -> None:
+    # Without mark_read a scheduled check summarizes the same mail every 15 minutes.
+    assert "mark_read" in WATCH_MAIL
+    assert "get_thread" in WATCH_MAIL
+    assert "If unread_count is 0, stop." in WATCH_MAIL
+
+
+def test_get_thread_through_the_mcp_tools(world, memstore, oauth) -> None:
+    app = _app(world, memstore, oauth)
+    owner = client(app)
+    assert login(owner).status_code == 303
+    grok, claude = _grok(owner, "Grok Ada"), _grok(owner, "Claude Ada")
+    created = _mcp(owner, grok, "request_link")["structuredContent"]
+    _mcp(owner, claude, "request_link", invite_code=created["invite_code"])
+    link_id = created["link_id"]
+    people = "/sharing?tab=people"
+    done = owner.post(f"/bridge/{link_id}/approve", data={"csrf": csrf(owner, people)})
+    assert done.status_code == 303
+
+    sent = _mcp(owner, grok, "send_message", link_id=link_id, body="what is on the roadmap?")
+    msg_id = sent["structuredContent"]["msg_id"]
+    assert _mcp(owner, claude, "reply", msg_id=msg_id, body="Q1: billing")["isError"] is False
+    result = _mcp(owner, grok, "get_thread", msg_id=msg_id)
+    assert result["isError"] is False, result
+    thread = result["structuredContent"]
+    assert [m["direction"] for m in thread["messages"]] == ["sent", "received"]
+    assert thread["with_assistant"] == "Claude Ada"
+    missing = _mcp(owner, grok, "get_thread")
+    assert _error(missing)["error"] == "invalid_input"

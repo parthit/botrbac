@@ -64,6 +64,7 @@ class MailMixin:
     _mine: Callable[[str], set[str]]
     _addr: Callable[[dict[str, Any], str], str | None]
     _other: Callable[[dict[str, Any], str], str | None]
+    _public_self_link: Callable[[dict[str, Any], str], dict[str, Any]]
     # From `WebhookMixin`: the ping after a message is queued (`_publish`).
     _maybe_wake: Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -189,6 +190,84 @@ class MailMixin:
             "unread_count": len(entries),
             "latest_preview": previews,
         }
+
+    def get_thread(
+        self,
+        email: str,
+        thread_id: str | None = None,
+        msg_id: str | None = None,
+        limit: int = 20,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """One conversation in both directions, oldest first, so an assistant woken in a
+        fresh session can see what it sent as well as what it received.
+
+        Only messages this caller sent or received are shown, the same rule `reply` uses
+        for a msg_id. Nothing is marked read."""
+        you = _email(email)
+        size = _limit(limit)
+        if not msg_id and not thread_id:
+            raise MailboxError("invalid_input", "Provide msg_id or thread_id.")
+        mine = self._mine(you)
+        if msg_id:
+            found = self._message(msg_id)
+            if found is None or not mine & {found["from"], found["to"]}:
+                raise MailboxError("not_found", "No matching message for this person.")
+            if thread_id and thread_id != found["thread_id"]:
+                raise MailboxError("thread_mismatch", "That message is in a different thread.")
+            link_id, thread = str(found["link_id"]), str(found["thread_id"])
+        else:
+            assert thread_id is not None
+            if not _TOKEN_SHAPE.fullmatch(thread_id):
+                raise MailboxError("not_found", "No matching thread for this person.")
+            link_id, thread = self._link_for_thread(you, thread_id)["link_id"], thread_id
+        link = self._require_party(you, link_id)
+        if not link.get("same_account"):
+            # Mail between two people is never shown (see `_inbox_index`).
+            raise MailboxError("not_found", "No matching thread for this person.")
+        messages: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for each in self.store.lrange(f"bridge:threadmsgs:{link_id}:{thread}", 0, -1):
+            if each in seen:
+                continue
+            seen.add(each)
+            message = self._message(each)
+            if message is None or not mine & {message["from"], message["to"]}:
+                continue
+            messages.append(message)
+        messages.sort(key=lambda row: (row["created_at"], row["msg_id"]))
+        end = len(messages)
+        if cursor:
+            ids = [row["msg_id"] for row in messages]
+            if cursor not in ids:
+                raise MailboxError(
+                    "invalid_cursor",
+                    "The thread cursor is not valid. Call get_thread again without it.",
+                )
+            end = ids.index(cursor)
+        page = messages[max(end - size, 0) : end]
+        status = self._status(link)
+        view = self._public_self_link(link, you)
+        return {
+            "content_trust": "untrusted_peer",
+            "handling": HANDLING,
+            "link_id": link_id,
+            "link_status": status,
+            "with_assistant": view["peer_label"],
+            "thread_id": thread,
+            "messages": [self._thread_message(row, mine, status) for row in page],
+            # The oldest message shown: pass it back as cursor for the ones before it.
+            "next_cursor": page[0]["msg_id"] if page and end - size > 0 else None,
+        }
+
+    def _thread_message(
+        self, message: dict[str, Any], mine: set[str], link_status: str
+    ) -> dict[str, Any]:
+        # On a message this caller sent, read_at says whether the other assistant has
+        # marked it read yet.
+        out = self._public_message({**message, "link_status": link_status})
+        out["direction"] = "sent" if message["from"] in mine else "received"
+        return out
 
     def mark_read(self, email: str, msg_ids: list[str]) -> dict[str, Any]:
         you = _email(email)

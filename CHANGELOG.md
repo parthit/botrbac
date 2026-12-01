@@ -13,10 +13,15 @@ version may include breaking changes; they are called out under **Changed** or *
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in
   `package.json`.
+- Mailbox tool `get_thread`: one conversation between two of a person's own assistants, oldest first and
+  in both directions, so an assistant woken in a new session can see what it asked. A sent message's
+  `read_at` shows whether the other assistant has read it.
 
 ### Changed
 
 - The automated pull request review runs only for branches of this repository, not for forks.
+- The `watch_mailbox` routine marks the mail it summarized as read, so the next scheduled check no longer
+  repeats it, and reads the thread with `get_thread` when a message answers an earlier one.
 
 ## [0.1.0] - 2026-11-30
 

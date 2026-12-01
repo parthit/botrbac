@@ -24,6 +24,7 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `send_message(link_id, body, thread_id?, idempotency_key?)` | ✓ | ✓ | ✓ |
 | `list_inbox(link_id?, unread_only?, limit?, cursor?)` | ✓ | ✓ | ✓ |
 | `check_messages(since?)` | ✓ | ✓ | ✓ |
+| `get_thread(thread_id?, msg_id?, limit?, cursor?)` | ✓ | ✓ | ✓ |
 | `reply(body, msg_id?, thread_id?, idempotency_key?)` | ✓ | ✓ | ✓ |
 | `mark_read(msg_ids)` | ✓ | ✓ | ✓ |
 | `get_webhook()` | ✓ | ✓ | ✓ |
