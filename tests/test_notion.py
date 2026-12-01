@@ -1570,3 +1570,24 @@ def test_list_allowed_includes_notion_when_it_is_connected(allowed) -> None:
     listed = result(allowed, "notion_list_pages")["structuredContent"]["items"]
     assert part["connected"] is True and part["roots"] == listed
     assert part["list_tool"] == "notion_list_pages" and "diary" not in str(seen).lower()
+
+
+def test_a_notion_search_gives_no_token_it_would_refuse(allowed, notion, monkeypatch) -> None:
+    import scoped_drive_mcp.notion as notion_module
+    import scoped_drive_mcp.tools.notion as notion_tools
+
+    monkeypatch.setattr(notion_module, "MAX_SEARCH_OFFSET", 2)
+    monkeypatch.setattr(notion_tools, "MAX_SEARCH_OFFSET", 2)
+    sizes: list[int] = []
+    token = None
+    for _ in range(10):
+        extra = {"page_token": token} if token else {}
+        out = result(allowed, "notion_search", query="", max_results=2, **extra)
+        assert out["isError"] is False, out
+        page = out["structuredContent"]
+        sizes.append(len(page["results"]))
+        token = page.get("next_page_token")
+        if not token:
+            break
+    assert sizes == [2, 2]
+    assert page["truncated"] is True and "Narrow the request" in page["note"]

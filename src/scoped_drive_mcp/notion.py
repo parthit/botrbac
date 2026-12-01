@@ -69,6 +69,8 @@ SEARCH_PAGES = 3
 SEARCH_LOOKUPS = 60
 # Wall-clock limit for one search, so a busy workspace cannot hold a worker for long.
 SEARCH_SECONDS = 15.0
+# How far a search can be paged (tools: page_token); tools/notion.py stops its tokens here.
+MAX_SEARCH_OFFSET = 150
 # Pages one "From Notion" listing on the dashboard may page through.
 LIST_PAGES = 5
 
@@ -363,7 +365,11 @@ class NotionService:
         whole search runs again, every hit through the same allowed-list check."""
         query = (query or "").strip()[:200]
         asked = max(1, min(int(max_results or 10), 50))
-        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 150:
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not 0 <= offset <= MAX_SEARCH_OFFSET
+        ):
             raise PayloadToolError(
                 {"error": "invalid_input", "message": "page_token is past what can be searched."}
             )

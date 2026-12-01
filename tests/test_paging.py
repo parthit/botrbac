@@ -273,3 +273,42 @@ def test_list_allowed_is_read_only_and_listed_first(app) -> None:
     for tool in tools:
         for name, prop in tool["inputSchema"].get("properties", {}).items():
             assert prop.get("description"), f"{tool['name']}.{name} has no description"
+
+
+# ---- a search stops handing out tokens where the search itself stops ------------------
+
+
+def test_a_search_gives_no_token_past_how_far_it_can_be_paged(mcp, many, monkeypatch) -> None:
+    import scoped_drive_mcp.service as service_module
+    import scoped_drive_mcp.tools.drive as drive_tools
+
+    # A search can be paged to offset 450 (12 matches here, so pretend it is 6). The last
+    # token must not point past that: following every token always works.
+    monkeypatch.setattr(service_module, "MAX_SEARCH_OFFSET", 6)
+    monkeypatch.setattr(drive_tools, "MAX_SEARCH_OFFSET", 6)
+    pages = []
+    token = None
+    for _ in range(5):
+        extra = {"page_token": token} if token else {}
+        page = ok(mcp("viewer", "search_files", query="quarterly", max_results=5, **extra))
+        pages.append(page)
+        token = page.get("next_page_token")
+        if not token:
+            break
+    assert [len(p["files"]) for p in pages] == [5, 5]
+    last = pages[-1]
+    assert last["truncated"] is True and "next_page_token" not in last
+    assert last["note"] == paging.PAGED_TO_THE_END
+
+
+def test_add_next_stops_at_the_tools_own_limit() -> None:
+    more = {"truncated": True, "files": [1, 2, 3]}
+    assert "next_page_token" in paging.add_next(dict(more), "t", 0, "files", furthest=3)
+    capped = paging.add_next(dict(more), "t", 1, "files", furthest=3)
+    assert "next_page_token" not in capped and capped["note"] == paging.PAGED_TO_THE_END
+    # Without a limit of its own, the module's furthest page still applies.
+    at_end = paging.add_next(dict(more), "t", paging.MAX_OFFSET - 2, "files")
+    assert "next_page_token" not in at_end
+    # A listing that ended gets neither a token nor the note.
+    done = paging.add_next({"files": [1]}, "t", 0, "files", furthest=0)
+    assert "next_page_token" not in done and "note" not in done

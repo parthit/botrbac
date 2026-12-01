@@ -2012,3 +2012,21 @@ def test_list_allowed_includes_onedrive_when_it_is_connected(allowed) -> None:
 def test_list_allowed_says_when_onedrive_is_not_connected(c) -> None:
     part = result(c, "list_allowed")["structuredContent"]["services"]["onedrive"]
     assert part["connected"] is False and "roots" not in part
+
+
+def test_a_onedrive_search_gives_no_token_it_would_refuse(allowed, drive, monkeypatch) -> None:
+    import scoped_drive_mcp.onedrive as onedrive_module
+    import scoped_drive_mcp.tools.onedrive as onedrive_tools
+
+    _more_school_files(drive)
+    monkeypatch.setattr(onedrive_module, "MAX_SEARCH_OFFSET", 3)
+    monkeypatch.setattr(onedrive_tools, "MAX_SEARCH_OFFSET", 3)
+    # _onedrive_pages follows every token and fails on any refused page.
+    pages = _onedrive_pages(allowed, "onedrive_search", query="paper", max_results=3)
+    assert [len(p) for p in pages] == [3, 3]
+    first = result(allowed, "onedrive_search", query="paper", max_results=3)["structuredContent"]
+    token = first["next_page_token"]
+    last = result(allowed, "onedrive_search", query="paper", max_results=3, page_token=token)
+    body = last["structuredContent"]
+    assert body["truncated"] is True and "next_page_token" not in body
+    assert "Narrow the request" in body["note"]
