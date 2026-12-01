@@ -16,12 +16,17 @@ version may include breaking changes; they are called out under **Changed** or *
 - Mailbox tool `get_thread`: one conversation between two of a person's own assistants, oldest first and
   in both directions, so an assistant woken in a new session can see what it asked. A sent message's
   `read_at` shows whether the other assistant has read it.
+- `check_messages(full=true)` returns each previewed message's whole body, so reading new mail takes one
+  call.
 
 ### Changed
 
 - The automated pull request review runs only for branches of this repository, not for forks.
 - The `watch_mailbox` routine marks the mail it summarized as read, so the next scheduled check no longer
   repeats it, and reads the thread with `get_thread` when a message answers an earlier one.
+- `reply` by `msg_id` marks the message it answers as read and says so in `marked_read`.
+- [docs/roles.md](docs/roles.md#roles-that-message-each-other) no longer suggests one assistant answers
+  another on its own: each request waits for the human's yes, as the mailbox's handling rule says.
 
 ## [0.1.0] - 2026-11-30
 

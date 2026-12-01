@@ -43,7 +43,9 @@ def test_two_assistants_on_one_account_can_pair_and_message() -> None:
         assert inbox["latest_preview"][0]["from_assistant"] == "Claude"
         replied = box.reply(OWNER_EMAIL, "Q1: billing", msg_id=sent["msg_id"])
         assert replied["thread_id"] == sent["thread_id"]
-        assert box.mark_read(OWNER_EMAIL, [sent["msg_id"]])["marked"] == 1
+        # Replying by msg_id marked the question read, so mark_read has nothing left to do.
+        assert replied["marked_read"] is True
+        assert box.mark_read(OWNER_EMAIL, [sent["msg_id"]])["marked"] == 0
         assert box.check_messages(OWNER_EMAIL)["unread_count"] == 0
     with as_assistant(CLAUDE):
         messages = box.list_inbox(OWNER_EMAIL)["messages"]

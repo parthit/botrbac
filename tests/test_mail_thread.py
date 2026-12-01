@@ -66,12 +66,15 @@ def test_a_thread_shows_both_directions_oldest_first() -> None:
 
 def test_a_sent_message_shows_when_it_was_read_and_reading_marks_nothing() -> None:
     box = _box()
-    _, asked, answered = _conversation(box)
+    link_id = self_pair(box)
     with as_assistant(GROK):
-        before = box.get_thread(OWNER_EMAIL, msg_id=asked["msg_id"])["messages"]
-        assert before[0]["read_at"] is None
-        # Reading the thread did not mark Claude's answer read.
+        asked = box.send_message(OWNER_EMAIL, link_id, "what does the Q3 plan say?")
+    with as_assistant(CLAUDE):
+        box.get_thread(OWNER_EMAIL, msg_id=asked["msg_id"])
+        # Reading the thread did not mark Grok's question read.
         assert box.check_messages(OWNER_EMAIL)["unread_count"] == 1
+    with as_assistant(GROK):
+        assert box.get_thread(OWNER_EMAIL, msg_id=asked["msg_id"])["messages"][0]["read_at"] is None
     with as_assistant(CLAUDE):
         assert box.mark_read(OWNER_EMAIL, [asked["msg_id"]])["marked"] == 1
     with as_assistant(GROK):
@@ -176,3 +179,81 @@ def test_get_thread_through_the_mcp_tools(world, memstore, oauth) -> None:
     assert thread["with_assistant"] == "Claude Ada"
     missing = _mcp(owner, grok, "get_thread")
     assert _error(missing)["error"] == "invalid_input"
+
+
+def test_check_messages_can_return_whole_bodies() -> None:
+    box = _box()
+    link_id = self_pair(box)
+    long_body = "start " + "x" * 300 + " end"
+    with as_assistant(GROK):
+        box.send_message(OWNER_EMAIL, link_id, long_body)
+    with as_assistant(CLAUDE):
+        short = box.check_messages(OWNER_EMAIL)["latest_preview"][0]
+        assert "body" not in short and " end" not in short["preview"]
+        [whole] = box.check_messages(OWNER_EMAIL, full=True)["latest_preview"]
+    assert whole["body"].startswith(UNTRUSTED_START) and " end" in whole["body"]
+    assert "x" * 300 in whole["body"]
+    # Previewing never marks anything read.
+    with as_assistant(CLAUDE):
+        assert box.check_messages(OWNER_EMAIL)["unread_count"] == 1
+
+
+def test_replying_by_msg_id_marks_the_answered_message_read() -> None:
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        asked = box.send_message(OWNER_EMAIL, link_id, "first question")
+        other = box.send_message(OWNER_EMAIL, link_id, "second question")
+    with as_assistant(CLAUDE):
+        answered = box.reply(OWNER_EMAIL, "an answer", msg_id=asked["msg_id"])
+        assert answered["marked_read"] is True
+        # Only the message answered: the other one is still unread.
+        checked = box.check_messages(OWNER_EMAIL)
+        assert checked["unread_count"] == 1
+        assert checked["latest_preview"][0]["msg_id"] == other["msg_id"]
+        # A second reply to a message already read still says it is read.
+        again = box.reply(OWNER_EMAIL, "one more thing", msg_id=asked["msg_id"])
+        assert again["marked_read"] is True
+        # Replying by thread_id marks nothing.
+        by_thread = box.reply(OWNER_EMAIL, "and this", thread_id=other["thread_id"])
+        assert "marked_read" not in by_thread
+        assert box.check_messages(OWNER_EMAIL)["unread_count"] == 1
+    with as_assistant(GROK):
+        # Answering your own sent message (a follow-up) does not touch the other side's mail.
+        follow = box.reply(OWNER_EMAIL, "follow-up", msg_id=other["msg_id"])
+        assert "marked_read" not in follow
+    with as_assistant(CLAUDE):
+        assert box.check_messages(OWNER_EMAIL)["unread_count"] == 2
+
+
+def test_a_failed_reply_marks_nothing_read() -> None:
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        asked = box.send_message(OWNER_EMAIL, link_id, "question")
+    with as_assistant(CLAUDE):
+        with pytest.raises(MailboxError):
+            box.reply(OWNER_EMAIL, "x" * 5000, msg_id=asked["msg_id"])
+        assert box.check_messages(OWNER_EMAIL)["unread_count"] == 1
+
+
+def test_full_bodies_and_marked_read_through_the_mcp_tools(world, memstore, oauth) -> None:
+    app = _app(world, memstore, oauth)
+    owner = client(app)
+    assert login(owner).status_code == 303
+    grok, claude = _grok(owner, "Grok Ada"), _grok(owner, "Claude Ada")
+    created = _mcp(owner, grok, "request_link")["structuredContent"]
+    _mcp(owner, claude, "request_link", invite_code=created["invite_code"])
+    link_id = created["link_id"]
+    people = "/sharing?tab=people"
+    assert (
+        owner.post(f"/bridge/{link_id}/approve", data={"csrf": csrf(owner, people)}).status_code
+        == 303
+    )
+    sent = _mcp(owner, grok, "send_message", link_id=link_id, body="what is on the roadmap?")
+    msg_id = sent["structuredContent"]["msg_id"]
+    [mail] = _mcp(owner, claude, "check_messages", full=True)["structuredContent"]["latest_preview"]
+    assert "roadmap" in mail["body"]
+    replied = _mcp(owner, claude, "reply", msg_id=msg_id, body="Q1: billing")
+    assert replied["structuredContent"]["marked_read"] is True
+    assert _mcp(owner, claude, "check_messages")["structuredContent"]["unread_count"] == 0

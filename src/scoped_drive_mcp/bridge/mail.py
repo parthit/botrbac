@@ -98,13 +98,19 @@ class MailMixin:
                 raise MailboxError("not_found", "No matching message for this person.")
             if thread_id and thread_id != message["thread_id"]:
                 raise MailboxError("thread_mismatch", "That message is in a different thread.")
-            return self._deliver(
+            sent = self._deliver(
                 you,
                 message["link_id"],
                 body,
                 thread_id=message["thread_id"],
                 idempotency_key=idempotency_key,
             )
+            # Answering a message means it was read. Only once the reply is queued, and only
+            # mail addressed to this caller (mark_read applies its own checks).
+            if message["to"] in self._mine(you):
+                already = bool(message.get("read_at"))
+                sent["marked_read"] = already or self.mark_read(email, [msg_id])["marked"] == 1
+            return sent
         assert thread_id is not None
         link = self._link_for_thread(you, thread_id)
         return self._deliver(
@@ -157,7 +163,9 @@ class MailMixin:
             "next_cursor": next_cursor,
         }
 
-    def check_messages(self, email: str, since: str | None = None) -> dict[str, Any]:
+    def check_messages(
+        self, email: str, since: str | None = None, full: bool = False
+    ) -> dict[str, Any]:
         you = _email(email)
         after = _parse_since(since) if since else None
         entries = self._inbox_index(you, None, unread_only=True)
@@ -179,6 +187,9 @@ class MailMixin:
                     "from": message["from"],
                     **_from_assistant(message),
                     "preview": preview_untrusted(message["body"]),
+                    # Bodies are at most MAX_BODY_BYTES, so five whole ones stay small and
+                    # save a list_inbox call to read what a preview cut short.
+                    **({"body": present_untrusted(message["body"])} if full else {}),
                     "created_at": message["created_at"],
                     "thread_id": message["thread_id"],
                     "link_status": entry["link_status"],
