@@ -124,6 +124,8 @@ def normalize_email(value: Any) -> str:
 
 # Writes one person's assistant may make into another person's share, per hour.
 GUEST_WRITES_PER_HOUR = 30
+# How far a search of one person's shared items can be paged (tools: page_token).
+MAX_SHARED_SEARCH_OFFSET = 450
 # A refusal to someone who is not paired is logged at most this often per person and tool.
 NOT_LINKED_LOG_EVERY = 3600
 
@@ -306,7 +308,11 @@ class ExternalShares:
         reported in `unavailable` instead of failing the whole search."""
         text = clean_query(query)
         limit = max(1, min(int(max_results), MAX_SEARCH_RESULTS))
-        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 450:
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not 0 <= offset <= MAX_SHARED_SEARCH_OFFSET
+        ):
             raise InvalidInputError("page_token is past the end of what can be searched")
         you = normalize_email(caller)
         owners = [normalize_email(owner)] if owner else self._sharing_peers(you)

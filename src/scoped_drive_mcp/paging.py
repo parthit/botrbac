@@ -101,29 +101,64 @@ def start_offset(tool: str, token: str | None, *scope: object) -> int:
 
 
 def add_next(
-    result: dict[str, object], tool: str, offset: int, items_key: str, *scope: object
+    result: dict[str, object],
+    tool: str,
+    offset: int,
+    items_key: str,
+    *scope: object,
+    furthest: int = MAX_OFFSET,
 ) -> dict[str, object]:
     """Put `next_page_token` on a result that says more follows. Nothing is added when
-    the listing ended, returned nothing, or would pass the furthest page."""
+    the listing ended, returned nothing, or would pass the furthest page. `furthest` is
+    the furthest offset the tool itself accepts (a search stops sooner than a folder
+    listing), so a token is never one that the next call refuses."""
     items = result.get(items_key)
     count = len(items) if isinstance(items, list) else 0
-    if result.get("truncated") and count and offset + count <= MAX_OFFSET:
-        result["next_page_token"] = next_token(tool, offset + count, *scope)
+    if result.get("truncated") and count:
+        following = offset + count
+        if following <= min(furthest, MAX_OFFSET):
+            result["next_page_token"] = next_token(tool, following, *scope)
+        else:
+            add_note(result, PAGED_TO_THE_END)
     return result
 
 
+def add_note(result: dict[str, object], text: str) -> None:
+    """Add `text` to the result's note, after any note it already has."""
+    before = result.get("note")
+    result["note"] = f"{before} {text}" if isinstance(before, str) and before else text
+
+
+# Said when a listing has more but has been paged as far as it can go.
+PAGED_TO_THE_END = (
+    "More matches exist than can be paged through. Narrow the request (a more specific "
+    "query, or a folder inside this one) to see the rest."
+)
+
+
 def window(
-    text: str, result: dict[str, object], offset: int, limit: int, *, more: bool = False
+    text: str,
+    result: dict[str, object],
+    offset: int,
+    limit: int,
+    *,
+    more: bool = False,
+    furthest: int | None = None,
 ) -> str:
     """The part of `text` from `offset`, at most `limit` characters. Marks the result
     truncated, with `next_offset`, when text follows that a later call can reach.
-    `more` says the text handed in was itself cut short of the whole."""
+    `more` says the text handed in was itself cut short of the whole. `furthest` is the
+    furthest offset the read tool accepts (`read_reach`): past it there is no
+    `next_offset`, because the next call would refuse it, only a note."""
     end = offset + limit
     if offset:
         result["offset"] = offset
     if len(text) > end:
         result["truncated"] = True
-        result["next_offset"] = end
+        if furthest is None or end <= furthest:
+            result["next_offset"] = end
+        else:
+            add_note(result, READ_TO_THE_END)
     elif more:
         result["truncated"] = True
     if offset and offset >= len(text):
@@ -138,8 +173,8 @@ def read_window(offset: object, max_chars: object, cap: int) -> tuple[int, int]:
         offset = 0
     if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
         raise InvalidInputError("offset must be a whole number, 0 or more")
-    if offset > READ_REACH * cap:
-        raise InvalidInputError(f"offset must be at most {READ_REACH * cap}")
+    if offset > read_reach(cap):
+        raise InvalidInputError(f"offset must be at most {read_reach(cap)}")
     if max_chars is None:
         return offset, cap
     if not isinstance(max_chars, int) or isinstance(max_chars, bool) or max_chars < 1:
@@ -149,3 +184,15 @@ def read_window(offset: object, max_chars: object, cap: int) -> tuple[int, int]:
 
 # How far past the first chunk a read can go, in multiples of the server's max_chars.
 READ_REACH = 10
+
+
+def read_reach(cap: int) -> int:
+    """The furthest offset a read tool accepts, for a server whose max_chars is `cap`."""
+    return READ_REACH * cap
+
+
+# Said when a file has more text than can be reached by reading it in parts.
+READ_TO_THE_END = (
+    "The rest of this file is further than it can be read in parts. Use download_file "
+    "(or export_file) for the whole file."
+)

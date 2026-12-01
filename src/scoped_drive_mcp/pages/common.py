@@ -192,6 +192,8 @@ ALLOWED_KINDS = {
     "pdf": "application/pdf",
     "other": "",
 }
+# The types the named kinds cover; "other" is everything else.
+NAMED_KINDS = frozenset(mime for kind, mime in ALLOWED_KINDS.items() if kind != "other")
 # Who can use allowed items (Files, Allowed): every assistant, chosen roles, or no role.
 AUDIENCE_ACTIONS = {
     "audience_everyone": "everyone",

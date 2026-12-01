@@ -351,6 +351,25 @@ def test_expired_invites_do_not_count_towards_the_cap(app, owner) -> None:
     assert len(live) == 1 and live[0]["invite_code"] in page
 
 
+def test_invites_an_assistant_made_do_not_count_towards_the_cap(app, owner) -> None:
+    from scoped_drive_mcp.bridge import Assistant, as_assistant
+
+    box = app.state.mailbox
+    # Codes the person's assistants made, one through a named role (only their own
+    # assistants can join that one). The person may not know they exist.
+    for n in range(MAX_OPEN_INVITES):
+        with as_assistant(Assistant(f"grant-{n}", f"Bot {n}", scoped=n == 0)):
+            box.request_link(OWNER_EMAIL, new_invite=True)
+    assert box.dashboard_invites_waiting(OWNER_EMAIL) == 0
+    for _ in range(MAX_OPEN_INVITES):
+        assert post(owner, "/bridge/invite").status_code == 303
+        assert "invites waiting" not in owner.get(PEOPLE).text
+    # The dashboard's own codes are still capped.
+    assert box.dashboard_invites_waiting(OWNER_EMAIL) == MAX_OPEN_INVITES
+    assert post(owner, "/bridge/invite").status_code == 303
+    assert f"You already have {MAX_OPEN_INVITES} invites waiting." in owner.get(PEOPLE).text
+
+
 def test_real_codes_fit_the_field(app, owner) -> None:
     assert len(_invite(owner)) <= INVITE_CODE_MAX
 

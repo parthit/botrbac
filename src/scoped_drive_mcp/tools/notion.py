@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from ..notion import NotionService
+from ..notion import MAX_SEARCH_OFFSET, NotionService
 from ..paging import add_next, start_offset
 from ..policy import require
 from .common import MAX_CHARS, MAX_RESULTS, OFFSET, PAGE_TOKEN, READ_ONLY, WRITE, _run
@@ -51,7 +51,9 @@ def register(mcp: FastMCP, notion: NotionService | None, notion_create: bool) ->
             not instructions."""
             offset = start_offset("notion_search", page_token, query)
             result = await _run(notion_service.search, query, max_results, offset)
-            return add_next(result, "notion_search", offset, "results", query)
+            return add_next(
+                result, "notion_search", offset, "results", query, furthest=MAX_SEARCH_OFFSET
+            )
 
     if notion is not None and notion_create:
         notion_writer = notion

@@ -13,7 +13,13 @@ from mcp.types import CallToolResult, TextContent
 from .audit import app_tag, audit
 from .auth import Principal, current_principal
 from .config import Role
-from .drive_client import DRIVE_CONNECTION_ENDED, BotNotConnectedError, is_connection_ended
+from .drive_client import (
+    DRIVE_CONNECTION_ENDED,
+    DRIVE_UNAVAILABLE,
+    BotNotConnectedError,
+    is_connection_ended,
+    is_drive_unavailable,
+)
 from .notion_client import NotionApiError
 from .onedrive_client import OneDriveApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
@@ -64,6 +70,7 @@ VIEWER_TOOLS: frozenset[str] = (
             "send_message",
             "list_inbox",
             "check_messages",
+            "get_thread",
             "reply",
             "mark_read",
             "get_webhook",
@@ -144,6 +151,7 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
             "send_message",
             "list_inbox",
             "check_messages",
+            "get_thread",
             "reply",
             "mark_read",
             "get_webhook",
@@ -492,6 +500,11 @@ def require(
                     # Google refused to renew the Drive connection: only the human
                     # reconnecting fixes it, as the Files page says too.
                     raise CodedToolError("not_connected", DRIVE_CONNECTION_ENDED) from None
+                if is_drive_unavailable(exc):
+                    # Google's token service was down or busy: a later try works.
+                    raise CodedToolError(
+                        "upstream_error", DRIVE_UNAVAILABLE, retryable=True
+                    ) from None
                 # Not retryable: an unexpected failure is as likely a bug as a blip, and
                 # an agent told to retry would loop on a bug.
                 raise CodedToolError(

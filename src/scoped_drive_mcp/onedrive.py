@@ -57,7 +57,7 @@ from .onedrive_client import (
     scopes_can_write,
     validate_item_name,
 )
-from .paging import read_window, window
+from .paging import read_reach, read_window, window
 from .policy import PayloadToolError
 from .scope import InvalidInputError
 from .service import DOWNLOAD_BYTE_CAP, is_text_like
@@ -78,6 +78,8 @@ SEARCH_LOOKUPS = 80
 # Allowed items one assistant search looks inside (each allowed folder is one Graph search).
 SEARCH_ROOTS = 25
 SEARCH_SECONDS = 15.0
+# How far a search can be paged (tools: page_token); tools/onedrive.py stops its tokens here.
+MAX_SEARCH_OFFSET = 150
 
 # The search time limit's clock (a name tests can replace).
 _clock = time.monotonic
@@ -482,7 +484,7 @@ class OneDriveService:
                     result["note"] = "file looks binary; content not returned"
                     return result
                 text = data.decode("utf-8", errors="replace")
-            text = window(text, result, start, limit)
+            text = window(text, result, start, limit, furthest=read_reach(self.max_chars))
             result["content"] = wrap(text, UNTRUSTED_START, UNTRUSTED_END)
             return result
 
@@ -547,7 +549,11 @@ class OneDriveService:
                 {"error": "invalid_input", "message": "query must not be empty."}
             )
         asked = max(1, min(int(max_results or 10), 50))
-        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 150:
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not 0 <= offset <= MAX_SEARCH_OFFSET
+        ):
             raise PayloadToolError(
                 {"error": "invalid_input", "message": "page_token is past what can be searched."}
             )

@@ -13,10 +13,42 @@ version may include breaking changes; they are called out under **Changed** or *
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in
   `package.json`.
+- Mailbox tool `get_thread`: one conversation between two of a person's own assistants, oldest first and
+  in both directions, so an assistant woken in a new session can see what it asked. A sent message's
+  `read_at` shows whether the other assistant has read it.
+- `check_messages(full=true)` returns each previewed message's whole body, so reading new mail takes one
+  call.
+
+### Fixed
+
+- Following `next_page_token` to the end of a long search no longer fails with `invalid_input`: each
+  search stops handing out tokens at its own limit and says so in `note`.
+- Reading a very long file in parts no longer fails near the end with `invalid_input`: past the furthest
+  read, `next_offset` is left out and the note says to download the file.
+- Changing `ENCRYPTION_KEY` no longer locks everyone out of signing in, the admin included. An address is
+  tied to its Google account again at its next sign-in ([security.md](docs/security.md)).
+- When Google's sign-in service is briefly down or busy, assistants are told to try again
+  (`upstream_error`, retryable) and the Files page shows a normal Drive error, instead of saying the
+  Google Drive connection ended and must be reconnected.
+- Invite codes your assistants made no longer count towards the dashboard's limit of 3 waiting invites,
+  so they can no longer stop you inviting someone from **Sharing → People**.
+- `list_allowed` reports Google Drive as not connected when there is no Drive sign-in, instead of
+  connected with no files; through a named role, its note no longer points to `request_access`, which a
+  role cannot call.
+- Activity describes a `list_allowed` call as "checked what it can reach", not "used a file".
+- The **Other** type filter on **Files → Allowed** includes items stored without a type.
+- Unread mail that can no longer be shown (after `ENCRYPTION_KEY` changes) no longer keeps
+  `unread_count` above zero for good: its inbox row is marked read, and nothing is deleted.
 
 ### Changed
 
 - The automated pull request review runs only for branches of this repository, not for forks.
+- The `watch_mailbox` routine summarizes whole messages, not 140-character previews, and then marks them
+  read, so the next scheduled check no longer repeats them. It reads the thread with `get_thread` (by
+  `msg_id`) when a message answers an earlier one.
+- `reply` by `msg_id` marks the message it answers as read and says so in `marked_read`.
+- [docs/roles.md](docs/roles.md#roles-that-message-each-other) no longer suggests one assistant answers
+  another on its own: each request waits for the human's yes, as the mailbox's handling rule says.
 
 ## [0.1.0] - 2026-11-30
 

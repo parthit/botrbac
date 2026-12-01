@@ -44,6 +44,7 @@ MAILBOX_TOOLS = {
     "send_message",
     "list_inbox",
     "check_messages",
+    "get_thread",
     "reply",
     "mark_read",
     "get_webhook",

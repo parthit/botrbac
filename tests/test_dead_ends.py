@@ -460,3 +460,19 @@ def test_repeated_refused_connections_fold_into_one_row(owner_c, p2_app) -> None
     assert "(12 times, newest shown)" in page
     # Nothing to act on, so they do not count as needing attention.
     assert "tried to connect" not in owner_c.get("/activity?view=attention").text
+
+
+def test_list_allowed_reads_as_a_check_not_a_file_used() -> None:
+    from scoped_drive_mcp.humanize import describe
+
+    row = describe(
+        {
+            "event": "tool_call",
+            "tool": "list_allowed",
+            "decision": "allow",
+            "reason": "ok",
+            "token_name": "oauth:Claude",
+        }
+    )
+    assert "checked what it can reach" in row.text and "file" not in row.text
+    assert row.badge.label == "Done"

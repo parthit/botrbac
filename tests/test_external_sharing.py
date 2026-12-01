@@ -565,3 +565,29 @@ def test_a_shared_page_token_is_tied_to_the_owner_and_checked_again(people, worl
     after = paged(owner=OWNER_EMAIL, folder_id="proj")
     assert after["isError"] is True and "minutes" not in str(after)
     assert _code(after) != "invalid_input"
+
+
+def test_a_shared_search_gives_no_token_it_would_refuse(people, world, monkeypatch) -> None:
+    import scoped_drive_mcp.external as external_module
+    import scoped_drive_mcp.tools.shared as shared_tools
+
+    app, owner, eve, token = people
+    _pair(app, OWNER_EMAIL, EVE)
+    assert post(owner, "/sharing/add", file_id="proj").status_code == 303
+    _shared_bulk(world)
+    monkeypatch.setattr(external_module, "MAX_SHARED_SEARCH_OFFSET", 3)
+    monkeypatch.setattr(shared_tools, "MAX_SHARED_SEARCH_OFFSET", 3)
+    sizes: list[int] = []
+    page_token = None
+    for _ in range(10):
+        extra = {"page_token": page_token} if page_token else {}
+        args = {"owner": OWNER_EMAIL, "max_results": 3, "query": "minutes", **extra}
+        out = _mcp(eve, token, "search_shared_files", **args)
+        assert out["isError"] is False, out
+        body = out["structuredContent"]
+        sizes.append(len(body["results"][0]["files"]))
+        page_token = body.get("next_page_token")
+        if not page_token:
+            break
+    assert sizes == [3, 3]
+    assert body["truncated"] is True and "Narrow the request" in body["note"]

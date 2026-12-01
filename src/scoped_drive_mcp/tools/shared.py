@@ -7,8 +7,8 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 
 from ..auth import current_principal
-from ..external import ExternalShares, SharedAccessError
-from ..paging import add_next, next_token, start_offset
+from ..external import MAX_SHARED_SEARCH_OFFSET, ExternalShares, SharedAccessError
+from ..paging import PAGED_TO_THE_END, add_next, add_note, next_token, start_offset
 from ..policy import PayloadToolError, require
 from .common import (
     CONTENT_BASE64,
@@ -96,10 +96,13 @@ def register(mcp: FastMCP, run_shared: RunShared) -> None:
         groups = result.get("results") or []
         if owner and result.get("truncated") and len(groups) == 1:
             count = len(groups[0].get("files") or [])
-            if count:
+            # Not past what ExternalShares.search accepts, so the token always works.
+            if count and offset + count <= MAX_SHARED_SEARCH_OFFSET:
                 result["next_page_token"] = next_token(
                     "search_shared_files", offset + count, who, query
                 )
+            elif count:
+                add_note(result, PAGED_TO_THE_END)
         return result
 
     @mcp.tool(annotations=READ_ONLY)

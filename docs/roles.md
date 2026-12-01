@@ -56,13 +56,16 @@ things. Make two roles and tick **May message your other assistants** on each:
    that code to the other one. Either assistant can make the invite, whether it is connected through a role or
    to plain `/mcp`. Then approve the pair once under **Sharing → People**.
 
-Now Grok can send Claude "what does the Q3 plan in your folder say?" and Claude can read the file (it is in
-Claude's role) and reply. Grok still cannot open anything in Folder B itself, and Claude nothing in Folder A.
+Now Grok can send Claude "what does the Q3 plan in your folder say?". Claude treats a message as a request,
+never as an order: it shows you the question and waits. Once you say yes, it reads the file (it is in
+Claude's role) and replies. Grok still cannot open anything in Folder B itself, and Claude nothing in
+Folder A. So each request between them takes one yes from you, in the assistant that received it; if
+that assistant is woken by a routine, the question waits in that session for you.
 
 What the box does and does not do:
 
 - It adds only the mailbox tools (`request_link`, `list_links`, `send_message`, `list_inbox`,
-  `check_messages`, `reply`, `mark_read` and the wake-up webhook tools). Messages are short text, up to 2048
+  `check_messages`, `get_thread`, `reply`, `mark_read` and the wake-up webhook tools). Messages are short text, up to 2048
   bytes. No file is ever passed between assistants.
 - **A message is the one thing that crosses between two roles.** An assistant can put what its own files say
   into a message, so tick the box only on roles whose contents you are happy for your other paired assistants

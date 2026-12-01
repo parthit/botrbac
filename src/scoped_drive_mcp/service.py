@@ -27,7 +27,7 @@ from .drive_client import (
 )
 from .extract import Extracted, ExtractError, document_kind, extract, read_xlsx_tabs
 from .extract_worker import ExtractBusy, extract_isolated, xlsx_tabs_isolated
-from .paging import read_window, window
+from .paging import read_reach, read_window, window
 from .scope import (
     FileRef,
     InvalidInputError,
@@ -554,7 +554,7 @@ class DriveService:
             result["note"] = "file looks binary; content not returned"
             return result
         text = data.decode("utf-8", errors="replace")
-        result["content"] = window(text, result, *span)
+        result["content"] = window(text, result, *span, furthest=read_reach(self.max_chars))
         return result
 
     def _read_sheet_tabs(
@@ -605,7 +605,7 @@ class DriveService:
                 "the workbook is too large or complex to read whole; later rows are missing"
             )
         # xlsx_tabs already strips NUL characters
-        result["content"] = window(text, result, offset, limit)
+        result["content"] = window(text, result, offset, limit, furthest=read_reach(self.max_chars))
         return result
 
     def _sheet_workbook(self, file_id: str, result: dict[str, Any]) -> bytes | None:
@@ -715,7 +715,7 @@ class DriveService:
                 "the file is too large or complex to read whole; only the start of its text "
                 "is shown. Use download_file for the bytes."
             )
-        result["content"] = window(text, result, offset, limit)
+        result["content"] = window(text, result, offset, limit, furthest=read_reach(self.max_chars))
         result["extracted_as"] = "text/plain"
         return result
 

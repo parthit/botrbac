@@ -24,7 +24,7 @@ this page is the detail behind those steps.
 
 It uses the same Google sign-in, store and `/mcp` connection as Drive, so there is one place that decides who
 an assistant is and what it may reach. (An earlier, separate TypeScript version of Bot Bridge has been removed.)
-With `WEBHOOK_KEK` set, the mailbox can also POST a wake-up, but the assistant cannot read its own routine URL or key. The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one card. The prompt is `watch_mailbox`.
+With `WEBHOOK_KEK` set, the mailbox can also POST a wake-up, but the assistant cannot read its own routine URL or key. The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one card. The prompt is `watch_mailbox`. The routine reads whole messages (`check_messages(full=true)`), not just previews, then marks what it summarized as read (`mark_read`) so the next run does not repeat it. When a message answers an earlier one, it reads the conversation with `get_thread` by that message's `msg_id`.
 
 **Pairing your own assistants.** Start a pairing in one assistant and join with the code from the other. Each
 assistant gets its own inbox. One approval on the Sharing page (People) turns it on, and disconnecting either
@@ -43,8 +43,8 @@ app. Mail never goes to, or comes from, another person's assistant.
 
 1. One of your assistants calls `request_link` and reads you the `invite_code`.
 2. Your other assistant calls `request_link` with that code.
-3. You approve it once on the Sharing page (People). `send_message`, `reply`, `list_inbox`, `check_messages`
-   and `mark_read` then work between the two. Turn it off there, or disconnect either app.
+3. You approve it once on the Sharing page (People). `send_message`, `reply`, `list_inbox`, `check_messages`,
+   `get_thread` and `mark_read` then work between the two. Turn it off there, or disconnect either app.
 
 The same `request_link` invite also pairs you with another person, but that pairing is for sharing documents
 only: both of you approve after checking the other Google account, and it never carries mail.
@@ -59,7 +59,7 @@ Invites and pairing states:
 - Mail between two people from before this rule existed is never shown again, and is deleted for both people the first time either inbox is read. It would have expired within 14 days anyway.
 - Mailbox and Shared-with-me tool errors are error results whose `structuredContent` is `{"error": <code>, "message": ..., ...}`. The text content is unchanged (`Error executing tool <name>: <same JSON>`).
 
-`list_inbox` and `check_messages` wrap mail as untrusted data and strip the wrapper's own markers out of the body. The assistant should summarize it and wait. Messages are text, capped at 2 KB, 30 per link per hour and 60 per account per hour, and kept for 14 days. The inbox list stores a short row per message, so a poll counts live mail in one read and loads only the bodies it shows. Expired and malformed rows are removed in that same read, and purge removes the row, so an old id cannot hide mail that is still live. A `thread_id` belongs to one link, so two pairings can reuse the same id. A retried `idempotency_key` finishes the original send if the first attempt stopped before the message was queued, and it does not count against the hourly cap a second time. When `ENCRYPTION_KEY` is set, bodies are encrypted with that key before they are stored. Invite codes expire after 7 days. The mailbox uses the same Redis or Postgres store as the rest of the server, under `bridge:` keys that are not tied to one person's Drive.
+`list_inbox` and `check_messages` wrap mail as untrusted data and strip the wrapper's own markers out of the body. The assistant should summarize it and wait. `check_messages(full=true)` also returns each previewed message's whole body, and `reply` by `msg_id` marks the message it answers as read. Every `reply` result has `marked_read`: true when the answered message is now read, false for a reply by `thread_id`, a follow-up to your own message, or if marking it failed (the reply is still sent). `get_thread` (by `thread_id` or any `msg_id` in it) returns one conversation oldest first, including what the caller sent, each message marked `direction` `sent` or `received`; on a sent message `read_at` says whether the other assistant has marked it read. It is how an assistant woken in a new session sees what it asked. It shows only messages the calling assistant sent or received, wraps every body as untrusted (its own too), marks nothing read, and pages back from the latest with `next_cursor`. Messages are in the order they were delivered. Messages are text, capped at 2 KB, 30 per link per hour and 60 per account per hour, and kept for 14 days. The inbox list stores a short row per message, so a poll counts live mail in one read and loads only the bodies it shows. Expired and malformed rows are removed in that same read, and purge removes the row, so an old id cannot hide mail that is still live. A `thread_id` belongs to one link, so two pairings can reuse the same id. A retried `idempotency_key` finishes the original send if the first attempt stopped before the message was queued, and it does not count against the hourly cap a second time. When `ENCRYPTION_KEY` is set, bodies are encrypted with that key before they are stored. Invite codes expire after 7 days. The mailbox uses the same Redis or Postgres store as the rest of the server, under `bridge:` keys that are not tied to one person's Drive.
 
 ## Sharing with paired people
 

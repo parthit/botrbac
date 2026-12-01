@@ -648,6 +648,23 @@ class PairingMixin:
                 found = link
         return found
 
+    def dashboard_invites_waiting(self, email: str) -> int:
+        """Invites this person made on the dashboard (with no assistant) that nobody has
+        joined and that have not expired. The dashboard caps these. Codes an assistant
+        made are left out: some can only be joined by the person's own assistants, and
+        the person may not even know they exist, so they must not use up the cap."""
+        you = _email(email)
+        waiting = 0
+        for link_id in self._user_link_ids(you):
+            if self._revoked(link_id) or self._peer(link_id):
+                continue
+            link = self._link(link_id)
+            if link is None or link["email_a"] != you or link.get("grant_a"):
+                continue
+            if self._invite_live(link):
+                waiting += 1
+        return waiting
+
     def _live_link_between(self, you: str, other: str) -> dict[str, Any] | None:
         """An active or pending pairing between these two people, if there is one."""
         for link_id in self._user_link_ids(you):
