@@ -210,8 +210,9 @@ def register(mcp: FastMCP, guarded: Guarded, box: Mailbox) -> None:
         idempotency_key: Annotated[str | None, P_IDEMPOTENCY_KEY] = None,
     ) -> dict[str, Any]:
         """Reply on an existing message or thread. The new body is delivered as untrusted
-        data. Provide msg_id or thread_id. Replying by msg_id also marks that message read
-        (marked_read). wake.status works as in send_message."""
+        data. Provide msg_id or thread_id. Replying by msg_id also marks that message read:
+        marked_read is true when it is now read, and false for a reply by thread_id or to
+        your own message. wake.status works as in send_message."""
         return await _run(
             run_mail,
             box.reply,

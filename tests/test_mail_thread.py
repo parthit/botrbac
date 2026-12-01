@@ -1,9 +1,17 @@
 """get_thread: one conversation in both directions, so an assistant woken in a new session
 can see what it asked before it reads the answer."""
 
+import json
+
 import pytest
 
-from scoped_drive_mcp.bridge import UNTRUSTED_START, Mailbox, MailboxError, as_assistant
+from scoped_drive_mcp.bridge import (
+    MAX_BODY_BYTES,
+    UNTRUSTED_START,
+    Mailbox,
+    MailboxError,
+    as_assistant,
+)
 from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.tools.instructions import WATCH_MAIL
 from tests.conftest import EVE, OWNER_EMAIL
@@ -297,12 +305,12 @@ def test_replying_by_msg_id_marks_the_answered_message_read() -> None:
         assert again["marked_read"] is True
         # Replying by thread_id marks nothing.
         by_thread = box.reply(OWNER_EMAIL, "and this", thread_id=other["thread_id"])
-        assert "marked_read" not in by_thread
+        assert by_thread["marked_read"] is False
         assert box.check_messages(OWNER_EMAIL)["unread_count"] == 1
     with as_assistant(GROK):
         # Answering your own sent message (a follow-up) does not touch the other side's mail.
         follow = box.reply(OWNER_EMAIL, "follow-up", msg_id=other["msg_id"])
-        assert "marked_read" not in follow
+        assert follow["marked_read"] is False
     with as_assistant(CLAUDE):
         assert box.check_messages(OWNER_EMAIL)["unread_count"] == 2
 
@@ -338,3 +346,48 @@ def test_full_bodies_and_marked_read_through_the_mcp_tools(world, memstore, oaut
     replied = _mcp(owner, claude, "reply", msg_id=msg_id, body="Q1: billing")
     assert replied["structuredContent"]["marked_read"] is True
     assert _mcp(owner, claude, "check_messages")["structuredContent"]["unread_count"] == 0
+
+
+def test_five_whole_bodies_of_the_largest_size_stay_small() -> None:
+    # check_messages(full=true) returns up to five whole bodies. Keep that well inside
+    # what an assistant's context and an MCP response comfortably hold.
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        for n in range(6):
+            box.send_message(OWNER_EMAIL, link_id, str(n) * MAX_BODY_BYTES)
+    with as_assistant(CLAUDE):
+        checked = box.check_messages(OWNER_EMAIL, full=True)
+    assert len(checked["latest_preview"]) == 5
+    # Each body is whole, not cut short: the newest five are 5, 4, 3, 2 and 1.
+    for mail, n in zip(checked["latest_preview"], "54321", strict=True):
+        assert n * MAX_BODY_BYTES in mail["body"]
+    assert len(json.dumps(checked)) < 16_000
+
+
+def test_no_cursor_when_nothing_older_can_be_shown() -> None:
+    clock = Clock()
+    box = _box(clock)
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        first = box.send_message(OWNER_EMAIL, link_id, "old")
+        clock.now += 10 * 24 * 3600
+        box.send_message(OWNER_EMAIL, link_id, "new", thread_id=first["thread_id"])
+        assert box.get_thread(OWNER_EMAIL, msg_id=first["msg_id"], limit=1)["next_cursor"]
+        # "old" expires; "new" is then the only message, so there is no next page.
+        clock.now += 5 * 24 * 3600
+        thread = box.get_thread(OWNER_EMAIL, thread_id=first["thread_id"], limit=1)
+    assert [("new" in m["body"]) for m in thread["messages"]] == [True]
+    assert thread["next_cursor"] is None
+
+
+def test_a_deleted_thread_is_not_found() -> None:
+    box = _box()
+    link_id, asked, answered = _conversation(box)
+    box.revoke(OWNER_EMAIL, link_id)
+    assert box.delete_messages(OWNER_EMAIL, link_id)["purged_messages"] == 2
+    with as_assistant(GROK):
+        for kwargs in ({"msg_id": asked["msg_id"]}, {"thread_id": asked["thread_id"]}):
+            with pytest.raises(MailboxError) as exc:
+                box.get_thread(OWNER_EMAIL, **kwargs)
+            assert exc.value.code == "not_found"

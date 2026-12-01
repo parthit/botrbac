@@ -106,21 +106,24 @@ class MailMixin:
                 idempotency_key=idempotency_key,
             )
             # Answering a message means it was read. Only once the reply is queued, and only
-            # mail addressed to this caller (mark_read applies its own checks).
-            if message["to"] in self._mine(you):
-                sent["marked_read"] = bool(message.get("read_at")) or self._mark_answered(
-                    email, msg_id
-                )
+            # mail addressed to this caller (mark_read applies its own checks). marked_read
+            # is in every reply result: true when the answered message is now read.
+            sent["marked_read"] = message["to"] in self._mine(you) and (
+                bool(message.get("read_at")) or self._mark_answered(email, msg_id)
+            )
             return sent
         assert thread_id is not None
         link = self._link_for_thread(you, thread_id)
-        return self._deliver(
+        sent = self._deliver(
             you,
             link["link_id"],
             body,
             thread_id=thread_id,
             idempotency_key=idempotency_key,
         )
+        # A reply by thread_id answers no one message, so it marks nothing.
+        sent["marked_read"] = False
+        return sent
 
     def _mark_answered(self, email: str, msg_id: str) -> bool:
         """Mark the message a reply answered as read. The reply has already gone out, so
@@ -261,15 +264,20 @@ class MailMixin:
                 )
             index = ids.index(cursor) + 1
         page: list[dict[str, Any]] = []
-        # Load only what this page shows, not the whole thread.
-        while index < len(ids) and len(page) < size:
+        # Load only what this page shows (and one more, below), not the whole thread.
+        more = False
+        while index < len(ids):
             message = self._message(ids[index])
             index += 1
             if message is None or not mine & {message["from"], message["to"]}:
                 continue
+            if len(page) == size:
+                more = True
+                break
             page.append(message)
-        # The oldest message shown: pass it back as cursor for the ones before it.
-        next_cursor = page[-1]["msg_id"] if page and index < len(ids) else None
+        # The oldest message shown: pass it back as cursor for the ones before it. Only
+        # when an older message can still be shown, so a cursor never leads to an empty page.
+        next_cursor = page[-1]["msg_id"] if page and more else None
         page.reverse()
         status = self._status(link)
         view = self._public_self_link(link, you)
