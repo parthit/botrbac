@@ -880,6 +880,19 @@ def test_browse_says_reconnect_when_google_ended_the_connection(owner_c, monkeyp
     assert "invalid_grant" not in page.text
 
 
+def test_browse_does_not_say_reconnect_when_google_is_only_busy(owner_c, monkeypatch) -> None:
+    from google.auth.exceptions import RefreshError
+
+    def busy(self, *args, **kwargs):
+        raise RefreshError("Internal Error", retryable=True)
+
+    monkeypatch.setattr(FakeDrive, "list_files", busy)
+    page = owner_c.get("/files")
+    assert page.status_code == 200
+    assert 'id="drive-ended"' not in page.text
+    assert "Google Drive did not return files" in page.text
+
+
 def test_browse_stays_up_when_drive_list_fails(owner_c, monkeypatch) -> None:
     def boom(self, q, fields, page_size, page_token=None):
         raise RuntimeError("drive list refused")

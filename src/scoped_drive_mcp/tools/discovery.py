@@ -6,7 +6,13 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from ..auth import current_principal
-from ..drive_client import DRIVE_CONNECTION_ENDED, BotNotConnectedError, is_connection_ended
+from ..drive_client import (
+    DRIVE_CONNECTION_ENDED,
+    DRIVE_UNAVAILABLE,
+    BotNotConnectedError,
+    is_connection_ended,
+    is_drive_unavailable,
+)
 from ..notion import NotionService
 from ..onedrive import OneDriveService
 from ..policy import PayloadToolError, may_call, require
@@ -48,6 +54,9 @@ def register(
         except Exception as exc:
             if is_connection_ended(exc):
                 return {"connected": False, "message": DRIVE_CONNECTION_ENDED}
+            if is_drive_unavailable(exc):
+                # Connected; Google just did not answer this time.
+                return {"connected": True, "available": False, "message": DRIVE_UNAVAILABLE}
             raise
         return {
             "connected": True,

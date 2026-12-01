@@ -107,6 +107,24 @@ def test_an_ended_drive_connection_says_reconnect_not_retry(mcp, monkeypatch) ->
     assert "invalid_grant" not in refused["content"][0]["text"]
 
 
+def test_google_down_while_renewing_says_retry_not_reconnect(mcp, monkeypatch) -> None:
+    """google-auth marks a refresh that failed on a 5xx or 429 from Google's token service
+    retryable, after its own retries. The connection is fine: try again later."""
+    from google.auth.exceptions import RefreshError
+
+    from tests.conftest import FakeDrive
+
+    def busy(self, *args, **kwargs):
+        raise RefreshError("Internal Error", retryable=True)
+
+    monkeypatch.setattr(FakeDrive, "list_files", busy)
+    refused = mcp("viewer", "tools/call", {"name": "search_files", "arguments": {"query": "x"}})
+    payload = refused["structuredContent"]
+    assert payload["error"] == "upstream_error" and payload["retryable"] is True
+    assert "reconnect" in payload["message"].lower() and "try again" in payload["message"]
+    assert "Settings" not in payload["message"]
+
+
 def test_an_unexpected_failure_is_not_marked_retryable(mcp, monkeypatch) -> None:
     from tests.conftest import FakeDrive
 
@@ -133,3 +151,10 @@ def test_a_real_refresh_error_is_recognised_and_look_alikes_are_not() -> None:
     assert is_connection_ended(Narrower("invalid_grant"))
     assert not is_connection_ended(look_alike("same name, another class"))
     assert not is_connection_ended(RuntimeError("drive list refused"))
+    # Google's token service down or busy: not ended, just unavailable for now.
+    from scoped_drive_mcp.drive_client import is_drive_unavailable
+
+    busy = RefreshError("Internal Error", retryable=True)
+    assert not is_connection_ended(busy) and is_drive_unavailable(busy)
+    assert not is_drive_unavailable(RefreshError("invalid_grant"))
+    assert not is_drive_unavailable(look_alike("x"))

@@ -167,16 +167,37 @@ DRIVE_CONNECTION_ENDED = (
 )
 
 
-def is_connection_ended(exc: BaseException) -> bool:
-    """Whether Google refused to renew this person's Drive connection, so only connecting
-    again fixes it. Google ends a connection after 7 days while the Google Cloud app is in
-    Testing, and whenever the person removes the app from their Google Account. A wrong or
-    rotated client secret (`invalid_client`) is refused the same way."""
+# What an assistant is told when Google's sign-in service did not answer while renewing
+# the connection. Nothing is wrong with the connection itself.
+DRIVE_UNAVAILABLE = (
+    "Google did not answer while renewing the Google Drive connection. Nothing needs "
+    "reconnecting: try again in a minute."
+)
+
+
+def _refresh_error(exc: BaseException) -> bool:
     # Looked up, not imported: the Google libraries load lazily to keep a cold start
     # short, and a RefreshError can only exist once google.auth.exceptions is loaded.
     module = sys.modules.get("google.auth.exceptions")
     refresh_error = getattr(module, "RefreshError", None)
     return isinstance(refresh_error, type) and isinstance(exc, refresh_error)
+
+
+def is_connection_ended(exc: BaseException) -> bool:
+    """Whether Google refused to renew this person's Drive connection, so only connecting
+    again fixes it. Google ends a connection after 7 days while the Google Cloud app is in
+    Testing, and whenever the person removes the app from their Google Account. A wrong or
+    rotated client secret (`invalid_client`) is refused the same way. A refresh that
+    failed only because Google's token service was down or busy (a 5xx or 429 that
+    google-auth retried and gave up on, marked `retryable`) is not: see
+    `is_drive_unavailable`."""
+    return _refresh_error(exc) and not getattr(exc, "retryable", False)
+
+
+def is_drive_unavailable(exc: BaseException) -> bool:
+    """Whether renewing the Drive connection failed only for now (Google's token service
+    answered 5xx or 429), so trying again later fixes it."""
+    return _refresh_error(exc) and bool(getattr(exc, "retryable", False))
 
 
 OWNER_NOT_SIGNED_IN = drive_not_connected_message()

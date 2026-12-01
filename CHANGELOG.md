@@ -27,6 +27,9 @@ version may include breaking changes; they are called out under **Changed** or *
   read, `next_offset` is left out and the note says to download the file.
 - Changing `ENCRYPTION_KEY` no longer locks everyone out of signing in, the admin included. An address is
   tied to its Google account again at its next sign-in ([security.md](docs/security.md)).
+- When Google's sign-in service is briefly down or busy, assistants are told to try again
+  (`upstream_error`, retryable) and the Files page shows a normal Drive error, instead of saying the
+  Google Drive connection ended and must be reconnected.
 
 ### Changed
 
