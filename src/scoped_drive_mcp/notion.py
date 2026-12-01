@@ -47,7 +47,7 @@ from .notion_client import (
     property_text,
     title_of,
 )
-from .paging import read_window, window
+from .paging import read_reach, read_window, window
 from .policy import PayloadToolError
 from .scope import InvalidInputError
 from .store import AllowEntry, Allowlist, TokenVault
@@ -354,7 +354,7 @@ class NotionService:
             }
             # `cut` with no text past this part means the rest cannot be reached (a
             # block or row limit, not the character cap): truncated, no next_offset.
-            part = window(text, result, start, limit, more=cut)
+            part = window(text, result, start, limit, more=cut, furthest=read_reach(self.max_chars))
             result["content"] = wrap(part, UNTRUSTED_START, UNTRUSTED_END)
             return result
 

@@ -312,3 +312,51 @@ def test_add_next_stops_at_the_tools_own_limit() -> None:
     # A listing that ended gets neither a token nor the note.
     done = paging.add_next({"files": [1]}, "t", 0, "files", furthest=0)
     assert "next_page_token" not in done and "note" not in done
+
+
+# ---- a long read stops handing out next_offset where reads stop ----------------------
+
+
+@pytest.fixture
+def roomy(settings):
+    """The test server reads at most 4,096 bytes of a file, which ends every read long
+    before the furthest offset. Production reads up to 5 MiB, so raise it here. Listed
+    before `mcp`, so the app is built with it."""
+    settings.max_bytes = 64 * 1024
+    return settings
+
+
+def test_reading_in_parts_never_gives_an_offset_the_next_read_refuses(roomy, mcp, drive) -> None:
+    # The test server's max_chars is 2,000, so a read can start at most at 20,000.
+    reach = paging.read_reach(roomy.max_chars)
+    text = "x" * (reach + 5000)
+    drive.add("huge-txt", "huge.txt", "text/plain", [FOLDER], text.encode())
+    offset, seen = 0, ""
+    for _ in range(20):
+        page = ok(mcp("viewer", "read_file", file_id="huge-txt", offset=offset, max_chars=1500))
+        seen += page["content"]
+        if "next_offset" not in page:
+            break
+        offset = page["next_offset"]
+        assert offset <= reach
+    # Every next_offset was accepted; the last page says why it stops, not "done".
+    assert page["truncated"] is True and page["note"] == paging.READ_TO_THE_END
+    assert len(seen) == ((reach // 1500) + 1) * 1500 and seen == text[: len(seen)]
+
+
+def test_window_gives_next_offset_only_up_to_the_furthest_read() -> None:
+    result: dict = {}
+    assert paging.window("abcdef", result, 0, 2, furthest=2) == "ab"
+    assert result["next_offset"] == 2
+    result = {}
+    assert paging.window("abcdef", result, 2, 2, furthest=3) == "cd"
+    assert result["truncated"] is True and "next_offset" not in result
+    assert result["note"] == paging.READ_TO_THE_END
+    # A note already there is kept.
+    result = {"note": "first"}
+    paging.window("abcdef", result, 2, 2, furthest=3)
+    assert result["note"] == f"first {paging.READ_TO_THE_END}"
+    # The end of the text is not a stop: nothing more to say.
+    result = {}
+    paging.window("abcdef", result, 4, 2, furthest=3)
+    assert "truncated" not in result and "note" not in result

@@ -57,7 +57,7 @@ from .onedrive_client import (
     scopes_can_write,
     validate_item_name,
 )
-from .paging import read_window, window
+from .paging import read_reach, read_window, window
 from .policy import PayloadToolError
 from .scope import InvalidInputError
 from .service import DOWNLOAD_BYTE_CAP, is_text_like
@@ -484,7 +484,7 @@ class OneDriveService:
                     result["note"] = "file looks binary; content not returned"
                     return result
                 text = data.decode("utf-8", errors="replace")
-            text = window(text, result, start, limit)
+            text = window(text, result, start, limit, furthest=read_reach(self.max_chars))
             result["content"] = wrap(text, UNTRUSTED_START, UNTRUSTED_END)
             return result
 
