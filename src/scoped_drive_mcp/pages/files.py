@@ -29,6 +29,7 @@ from .common import (
     COVER_CHECK_LIMIT,
     LIST_FIELDS,
     MAX_BREADCRUMBS,
+    NAMED_KINDS,
     SEARCH_PAGE,
     OwnerNotConnectedError,
     _drive_pool,
@@ -1049,7 +1050,9 @@ def file_pages(kit: Kit) -> FilePages:
         def shown(entry: Any) -> bool:
             if q and q.lower() not in (entry.name or entry.id).lower():
                 return False
-            if kind == "other" and entry.mime_type in ALLOWED_KINDS.values():
+            # "other" is every type the named kinds do not cover, an empty one included
+            # (its own value in ALLOWED_KINDS is "", which must not count as named).
+            if kind == "other" and entry.mime_type in NAMED_KINDS:
                 return False
             if kind and kind != "other" and entry.mime_type != ALLOWED_KINDS[kind]:
                 return False

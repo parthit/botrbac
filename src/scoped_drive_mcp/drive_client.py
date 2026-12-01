@@ -680,6 +680,11 @@ class LazyBotDriveClient:
             self._checked = (now + self._ttl, token)
         return token
 
+    def ensure_connected(self) -> None:
+        """Raise BotNotConnectedError when there is no sign-in to use. Calls nothing at
+        Google: whether the sign-in still works is learned on the first real call."""
+        self._inner()
+
     def _inner(self) -> DriveClient:
         token = self.current_token()
         if not token:
@@ -774,6 +779,14 @@ class RoutingDriveClient:
         inner = getattr(self._admin, "invalidate", None)
         if (email is None or email == self._admin_email) and callable(inner):
             inner()
+
+    def ensure_connected(self) -> None:
+        """Raise BotNotConnectedError when the caller has no Drive sign-in. Calls nothing
+        at Google (see LazyBotDriveClient.ensure_connected)."""
+        client = self._client()
+        check = getattr(client, "ensure_connected", None)
+        if callable(check):
+            check()
 
     def _client(self) -> DriveClient:
         from .auth import current_actor

@@ -178,6 +178,26 @@ def test_the_allowed_page_shows_who_can_use_each_item(owner_c) -> None:
     assert 'id="role-shared-folder-a"' in settings and "plus 1 for" in settings
 
 
+def test_the_other_filter_includes_an_item_with_no_type(owner_c, world, p2_app) -> None:
+    """ "Other" is every type the named filters do not cover. An item stored without a
+    type (an older record, or Drive leaving mimeType out) is one of them; before, it
+    matched no type filter at all, so no filtered list could show or select it."""
+    from tests.conftest import OWNER_EMAIL
+
+    world.add("no-type", "Mystery item", "", ["proj"], b"?", owner=OWNER_EMAIL)
+    assert post(owner_c, "/grant", file_id="no-type").status_code == 303
+    from tests.test_multi_user import as_actor
+
+    with as_actor(OWNER_EMAIL):
+        entry = p2_app.state.dashboard.allowlist.get("no-type")
+    assert entry is not None and entry.mime_type == ""
+    page = owner_c.get(f"{ALLOWED}&kind=other").text
+    assert 'value="no-type"' in page
+    assert 'value="proj"' not in page and 'value="loose-doc"' not in page
+    for named in ("folder", "doc", "sheet", "slides", "pdf"):
+        assert 'value="no-type"' not in owner_c.get(f"{ALLOWED}&kind={named}").text
+
+
 def test_search_narrows_the_list_and_the_action_keeps_the_filter(owner_c) -> None:
     save_role(owner_c, "Folder A", "viewer", "loose-doc")
     audience(owner_c, "everyone", "proj")

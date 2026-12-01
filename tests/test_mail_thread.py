@@ -391,3 +391,36 @@ def test_a_deleted_thread_is_not_found() -> None:
             with pytest.raises(MailboxError) as exc:
                 box.get_thread(OWNER_EMAIL, **kwargs)
             assert exc.value.code == "not_found"
+
+
+def test_mail_that_can_no_longer_be_read_stops_counting_as_unread() -> None:
+    from cryptography.fernet import Fernet
+
+    clock = Clock()
+    store = MemoryStore(clock=clock)
+    key = Fernet.generate_key().decode()
+
+    def box_with(encryption_key: str) -> Mailbox:
+        return Mailbox(store, clock=clock, encryption_key=encryption_key)
+
+    old = box_with(key)
+    link_id = self_pair(old)
+    with as_assistant(GROK):
+        sealed = old.send_message(OWNER_EMAIL, link_id, "sealed with the old key")
+    # ENCRYPTION_KEY is changed: the body no longer decrypts.
+    rotated = box_with(Fernet.generate_key().decode())
+    with as_assistant(GROK):
+        later = rotated.send_message(OWNER_EMAIL, link_id, "sealed with the new key")
+    with as_assistant(CLAUDE):
+        first = rotated.check_messages(OWNER_EMAIL)
+        # Only the message that can be shown counts; the other would never clear.
+        assert first["unread_count"] == 1
+        assert [p["msg_id"] for p in first["latest_preview"]] == [later["msg_id"]]
+        assert rotated.mark_read(OWNER_EMAIL, [later["msg_id"]])["marked"] == 1
+        assert rotated.check_messages(OWNER_EMAIL)["unread_count"] == 0
+    # Nothing was deleted: with the old key back, the message is there, marked read.
+    with as_assistant(CLAUDE):
+        back = box_with(key).list_inbox(OWNER_EMAIL)["messages"]
+    shown = {m["msg_id"]: m for m in back}
+    assert sealed["msg_id"] in shown
+    assert "sealed with the old key" in shown[sealed["msg_id"]]["body"]

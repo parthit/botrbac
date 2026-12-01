@@ -188,11 +188,20 @@ class MailMixin:
             visible = [entry for entry in entries if entry["created"] > after]
         previews = []
         mine = self._mine(you)
+        unloadable = 0
         for entry in visible:
             if len(previews) == 5:
                 break
             message = self._message(entry["msg_id"])
-            if message is None or message["to"] not in mine:
+            if message is None:
+                # Listed but cannot be shown: its body no longer decrypts (ENCRYPTION_KEY
+                # changed) or its record is gone. Counted as unread it would never clear,
+                # so a watching routine would report it on every run. Its row is marked
+                # read, not deleted: if the key is put back, list_inbox shows it again.
+                self._retire_unloadable(you, entry["msg_id"])
+                unloadable += 1
+                continue
+            if message["to"] not in mine:
                 continue
             previews.append(
                 {
@@ -212,9 +221,24 @@ class MailMixin:
         return {
             "content_trust": "untrusted_peer",
             "handling": HANDLING,
-            "unread_count": len(entries),
+            "unread_count": len(entries) - unloadable,
             "latest_preview": previews,
         }
+
+    def _retire_unloadable(self, you: str, msg_id: str) -> None:
+        """Mark the inbox row of a message that cannot be loaded as read."""
+        logging.getLogger(__name__).warning("mailbox_message_unloadable_marked_read")
+        for address in sorted(self._mine(you)):
+            inbox = f"bridge:inbox:{address}"
+            for raw in self.store.lrange(inbox, 0, -1):
+                parsed = parse_inbox_token(raw)
+                if parsed is None or parsed[0] != msg_id or not parsed[4]:
+                    continue
+                read = raw[: -len("1")] + "0"
+                self.store.lreplace(inbox, raw, read)
+                row = f"bridge:row:{msg_id}"
+                if self.store.get(row) == raw:
+                    self.store.set(row, read, ex=max(int(parsed[3] - self._now()), 1))
 
     def get_thread(
         self,

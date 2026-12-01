@@ -360,3 +360,38 @@ def test_window_gives_next_offset_only_up_to_the_furthest_read() -> None:
     result = {}
     paging.window("abcdef", result, 4, 2, furthest=3)
     assert "truncated" not in result and "note" not in result
+
+
+def test_list_allowed_says_drive_is_not_connected_when_there_is_no_sign_in(
+    mcp, monkeypatch
+) -> None:
+    """Listing the top level asks Google nothing when nothing is allowed, so a missing
+    sign-in is checked for first: the assistant hears 'connect Drive', not 'no files'."""
+    from scoped_drive_mcp.drive_client import BotNotConnectedError
+    from tests.conftest import FakeDrive
+
+    def no_sign_in(self) -> None:
+        raise BotNotConnectedError("not connected", "Connect Google Drive in Settings.")
+
+    monkeypatch.setattr(FakeDrive, "ensure_connected", no_sign_in, raising=False)
+    drive = ok(mcp("admin", "list_allowed"))["services"]["google_drive"]
+    assert drive == {"connected": False, "message": "Connect Google Drive in Settings."}
+
+
+def test_checking_for_a_sign_in_asks_google_nothing() -> None:
+    from scoped_drive_mcp.drive_client import BotNotConnectedError, LazyBotDriveClient
+
+    built: list[str] = []
+
+    def factory(token: str):
+        built.append(token)
+        return object()
+
+    stored: list[str | None] = [None]
+    lazy = LazyBotDriveClient(None, lambda: stored[0], factory, ttl=0)
+    with pytest.raises(BotNotConnectedError):
+        lazy.ensure_connected()
+    stored[0] = "rt-1"
+    lazy.ensure_connected()
+    # Only a client object was made; no Drive call happened.
+    assert built == ["rt-1"]

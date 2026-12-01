@@ -112,6 +112,7 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "check_access_request": ("checked on an access request", "check on an access request"),
     "request_link": ("started a pairing", "start a pairing"),
     "list_links": ("checked its pairings", "check its pairings"),
+    "list_allowed": ("checked what it can reach", "check what it can reach"),
     "send_message": ("sent a mailbox message", "send a mailbox message"),
     "reply": ("replied to a mailbox message", "reply to a mailbox message"),
     "list_inbox": ("read its mailbox", "read its mailbox"),
@@ -190,7 +191,10 @@ _BLOCKED = Badge("bad", "Blocked", "!")
 _FAILED = Badge("bad", "Failed", "!")
 _DONE = Badge("", "Done", "✓")
 _SENT = Badge("ok", "Sent", "✓")
+# Calls that never pass the Allowed list get a word for what happened instead of
+# "Allowed": mailbox and pairing calls, and list_allowed, which only reports it.
 _MAIL_BADGES: dict[str, Badge] = {
+    "list_allowed": _DONE,
     "send_message": _SENT,
     "reply": _SENT,
     "send_file": _SENT,

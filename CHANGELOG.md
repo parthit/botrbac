@@ -32,6 +32,13 @@ version may include breaking changes; they are called out under **Changed** or *
   Google Drive connection ended and must be reconnected.
 - Invite codes your assistants made no longer count towards the dashboard's limit of 3 waiting invites,
   so they can no longer stop you inviting someone from **Sharing → People**.
+- `list_allowed` reports Google Drive as not connected when there is no Drive sign-in, instead of
+  connected with no files; through a named role, its note no longer points to `request_access`, which a
+  role cannot call.
+- Activity describes a `list_allowed` call as "checked what it can reach", not "used a file".
+- The **Other** type filter on **Files → Allowed** includes items stored without a type.
+- Unread mail that can no longer be shown (after `ENCRYPTION_KEY` changes) no longer keeps
+  `unread_count` above zero for good: its inbox row is marked read, and nothing is deleted.
 
 ### Changed
 

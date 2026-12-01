@@ -46,6 +46,11 @@ def register(
 ) -> None:
     def drive_roots() -> dict[str, Any]:
         try:
+            # With nothing allowed, list_top_level calls nothing at Google, so a missing
+            # sign-in would go unnoticed and Drive would read as connected and empty.
+            check = getattr(service.drive, "ensure_connected", None)
+            if callable(check):
+                check()
             # The whole top level, sorted as list_folder shows it, then its first items:
             # the same items in the same order as that tool's first ROOTS.
             files = service.list_top_level().get("files") or []
@@ -93,7 +98,13 @@ def register(
             "note": (
                 f"roots are the first {ROOTS} allowed items of each service; when more is "
                 "true, its list_tool has the rest. Anything not under these is not reachable: "
-                "use request_access to ask for it."
+                + (
+                    "use request_access to ask for it."
+                    if may_call(principal, "request_access")
+                    # A named role cannot ask: what it reaches is set on the role.
+                    else "ask your human to add it to this connection's role on the "
+                    "dashboard (Settings, Roles)."
+                )
             ),
         }
         if principal and principal.agent_role:
