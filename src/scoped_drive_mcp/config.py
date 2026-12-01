@@ -21,6 +21,7 @@ _DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,200}$")
 # Redis glob characters are refused (see store.tenant_prefix).
 _EMAIL_CHAR = r"[^@:\s\x00-\x1f\x7f*?\[\]\\]"
 _EMAIL = re.compile(rf"^{_EMAIL_CHAR}+@{_EMAIL_CHAR}+\.{_EMAIL_CHAR}+$")
+_HOST_NAME = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
 _PROJECT_NUMBER = re.compile(r"^[0-9]{6,20}$")
 _LOCAL_HOSTS = ("localhost", "127.0.0.1")
 
@@ -157,6 +158,14 @@ class Settings(BaseSettings):
     # Wake-up pings to paired assistants are on whenever WEBHOOK_KEK is set.
     webhook_kek: SecretStr | None = None
     webhook_host_allowlist: str = "api2.cursor.sh,api.anthropic.com"
+    # Optional: email a person when an assistant files an access request (notify.py). On
+    # when SMTP_HOST and NOTIFY_FROM are both set. Port 465 uses TLS from the first byte;
+    # any other port must offer STARTTLS.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    notify_from: str | None = None
     # Optional: Notion as a second connection (a public OAuth "developer connection").
     # Notion is offered on Settings only when both are set.
     notion_oauth_client_id: SecretStr | None = None
@@ -354,7 +363,22 @@ class Settings(BaseSettings):
             return frozenset(emails)
         return value
 
-    @field_validator("owner_email", "bot_email")
+    @field_validator("smtp_host", "smtp_username", "smtp_password", "notify_from", mode="before")
+    @classmethod
+    def _blank_mail_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("smtp_host")
+    @classmethod
+    def _check_smtp_host(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().lower()
+        if not _HOST_NAME.fullmatch(value):
+            raise ValueError("must be a host name, without a scheme or port")
+        return value
+
+    @field_validator("owner_email", "bot_email", "notify_from")
     @classmethod
     def _check_email(cls, value: str | None) -> str | None:
         if value is None:
@@ -484,6 +508,12 @@ class Settings(BaseSettings):
             and _real_secret(self.notion_oauth_client_secret)
             and bool(self.app_base_url)
         )
+
+    @property
+    def notify_configured(self) -> bool:
+        """Access request emails can be sent: a mail server, a From address, and a public
+        address for the link in them."""
+        return bool(self.smtp_host and self.notify_from and self.app_base_url)
 
     @property
     def onedrive_configured(self) -> bool:

@@ -345,6 +345,20 @@
 </section>
 {% endif %}
 
+{% if notify_on %}
+<section id="notifications">
+<h2>Notifications</h2>
+<div class="card">
+  <form class="feature-form" method="post" action="/settings/notifications">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="check"><input type="checkbox" name="requests" value="on"{% if notify_requests %} checked{% endif %}> <span>Email me when an assistant asks for access <span class="muted hint">sent to {{ owner }}, with a link to approve or deny</span></span></label>
+    <button type="submit">Save<span class="sr-only"> notification settings</span></button>
+  </form>
+  <p class="muted small">The email names the app and links to the request here. It never includes the assistant’s own words or a file name. At most 6 an hour.</p>
+</div>
+</section>
+{% endif %}
+
 {% if is_admin %}
 <section id="server">
 <h2>Server</h2>

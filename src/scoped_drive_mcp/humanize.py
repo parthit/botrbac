@@ -516,6 +516,11 @@ def _owner_row(
             _DONE,
         ),
         "share_all": ("You shared your allowed items with the bot account.", _DONE),
+        "notify_requests": (
+            "You turned emails about access requests "
+            f"{'off' if record.get('state') == 'off' else 'on'}.",
+            _DONE,
+        ),
         "role_save": (f"You saved the role {record.get('name') or 'a role'}.", _DONE),
         "role_delete": (
             f"You deleted the role {record.get('name') or 'a role'}.",

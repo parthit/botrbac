@@ -46,6 +46,7 @@ class SettingsPages:
     bridge_join: FormHandler
     oauth_grant_role: FormHandler
     oauth_grant_features: FormHandler
+    notifications_save: FormHandler
     role_save: FormHandler
     role_delete: FormHandler
     oauth_grant_rename: FormHandler
@@ -195,6 +196,8 @@ def settings_pages(
                     else 0
                 ),
                 "allowed_items": sorted(entries.values(), key=lambda e: e.name.lower()),
+                "notify_on": ctx.notifier is not None,
+                "notify_requests": ctx.notifier is not None and ctx.notifier.enabled(),
             }
 
         data = await blocking(gather)
@@ -553,6 +556,21 @@ def settings_pages(
         )
         return action_done(request, "ok", "Saved. Its next call uses these settings.", back)
 
+    async def notifications_save(request: Request, form: dict[str, str]) -> Response:
+        """The person turns emails about new access requests on or off for themselves."""
+        back = "/settings#notifications"
+        if ctx.notifier is None:
+            return action_done(request, "error", "Email is not set up on this server.", back)
+        on = form.get("requests") == "on"
+        await blocking(ctx.notifier.set_enabled, on)
+        audit_owner("notify_requests", state="on" if on else "off")
+        message = (
+            "Saved. You get an email when an assistant asks for access."
+            if on
+            else "Saved. No more emails about access requests."
+        )
+        return action_done(request, "ok", message, back)
+
     async def role_save(request: Request, form: dict[str, str]) -> Response:
         """The owner creates a named role, or replaces the one with the same name."""
         back = "/settings#roles"
@@ -744,6 +762,7 @@ def settings_pages(
         bridge_join=bridge_join,
         oauth_grant_role=oauth_grant_role,
         oauth_grant_features=oauth_grant_features,
+        notifications_save=notifications_save,
         role_save=role_save,
         role_delete=role_delete,
         oauth_grant_rename=oauth_grant_rename,

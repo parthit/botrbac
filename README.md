@@ -29,7 +29,8 @@ Assistant ──▶ Bot RBAC /mcp ──▶ role check ──▶ allowlist check
   database (a folder or page includes what is inside it). Untick it and the next call is refused within
   about 2 seconds.
 - **Approval links.** When an assistant asks for something not on the list, it gets a link to show you.
-  You approve or deny it in the dashboard.
+  You approve or deny it in the dashboard. With a mail server set, the link is also emailed to you, so an
+  assistant that runs with nobody watching is not left waiting.
 - **A role for each app.** Read only, read and edit, or full. An app only sees the tools its role allows.
   There are no tools to move, share or permanently delete files.
 - **Named roles for agents and subagents.** A role is a named part of your list with its own level. An agent

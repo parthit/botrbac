@@ -78,6 +78,8 @@ from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
+from .notify import MailSettings, RequestNotifier, send_smtp
+from .notify import Sender as MailSender
 from .notion import NotionService
 from .notion_client import HttpNotionApi, NotionApi, NotionOAuth
 from .oauth import GoogleOAuthClient, OAuthClient
@@ -589,6 +591,30 @@ def body_limit_for(max_bytes: int) -> Callable[[str], int]:
     return limit
 
 
+def _request_notifier(
+    settings: Settings, actor_kv: KeyValueStore, send: MailSender | None
+) -> RequestNotifier | None:
+    # Access request emails: on only when a mail server and a From address are set.
+    if not settings.notify_configured:
+        return None
+    assert settings.smtp_host and settings.notify_from and settings.app_base_url
+    mail = MailSettings(
+        host=settings.smtp_host,
+        port=settings.smtp_port,
+        username=settings.smtp_username,
+        password=settings.smtp_password.get_secret_value() if settings.smtp_password else None,
+        sender=settings.notify_from,
+    )
+    return RequestNotifier(
+        actor_kv,
+        send or (lambda message: send_smtp(mail, message)),
+        sender=mail.sender,
+        app_base_url=settings.app_base_url,
+        # The person whose requests these are: the same account `actor_kv` writes to.
+        recipient=lambda: current_actor.get() or settings.owner_email,
+    )
+
+
 def build_app(
     settings: Settings | None = None,
     drive_client: DriveClient | None = None,
@@ -604,6 +630,7 @@ def build_app(
     onedrive_oauth: OneDriveOAuth | None = None,
     blob_api: BlobApi | None = None,
     blob_signer: BlobSigner | None = None,
+    mail_sender: MailSender | None = None,
 ) -> Starlette:
     """Build the ASGI app. Tests inject `settings`, fake Drive clients, a store and OAuth."""
     if settings is None:
@@ -660,6 +687,7 @@ def build_app(
             kv.set(f"{OWNER_INDEX}{rid}", who, ex=REQUEST_TTL)
 
     requests = AccessRequests(actor_kv, on_create=note_request_owner)
+    notifier = _request_notifier(settings, actor_kv, mail_sender)
     activity = ActivityLog(actor_kv)
     first_reads = FirstReads(actor_kv)
     hidden_files = HiddenFiles(actor_kv)
@@ -835,6 +863,7 @@ def build_app(
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,
             onedrive_allowed=onedrive.is_covered if onedrive is not None else None,
+            notify=notifier.request_created if notifier is not None else None,
         )
         if settings.app_base_url
         else None
@@ -941,6 +970,7 @@ def build_app(
         onedrive=onedrive,
         drops=drop_box,
         terminal=terminal,
+        notifier=notifier,
         folder_memo_ttl=settings.scope_cache_ttl,
     )
     dashboard = build_dashboard(ctx)
