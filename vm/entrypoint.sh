@@ -10,9 +10,14 @@ agent_uid="$(id -u agent)"
 agent_gid="$(id -g agent)"
 
 chmod 700 /srv
+# The agent's list of recent refusals: root's folder, readable by all, outside /work.
+denials=/run/botrbac/denials
+mkdir -p /run/botrbac
+chown root:root /run/botrbac
+chmod 755 /run/botrbac
 botrbac vm fs --root /srv/raw --mountpoint /work --rules "$BOTRBAC_RULES" \
   --audit /srv/audit/fs-audit.jsonl --owner "$host_uid:$host_gid" \
-  --present-as "$agent_uid:$agent_gid" 2>>/srv/audit/fs.log &
+  --present-as "$agent_uid:$agent_gid" --denials "$denials" 2>>/srv/audit/fs.log &
 fs_pid=$!
 
 # Wait for the mount (up to 10 s).
@@ -31,7 +36,7 @@ status=0
 # mount, which would otherwise let the agent unshare), no capabilities, none it could gain
 # back, and no setuid escalation. Started in /work, but this shell stays out of it so the
 # unmount below is not "busy".
-(cd /work && exec env HOME=/home/agent USER=agent LOGNAME=agent \
+(cd /work && exec env HOME=/home/agent USER=agent LOGNAME=agent BOTRBAC_DENIALS="$denials" \
   botrbac vm confine -- setpriv --reuid="$agent_uid" --regid="$agent_gid" --init-groups \
   --inh-caps=-all --bounding-set=-all --no-new-privs -- "$@") || status=$?
 

@@ -167,7 +167,26 @@ def cmd_confine(args: argparse.Namespace) -> int:
     return run(list(args.command_line))
 
 
+def cmd_why(args: argparse.Namespace) -> int:
+    from . import denials
+
+    text = denials.read(args.file)
+    if text is None:
+        where = args.file or os.environ.get(denials.ENV) or denials.DEFAULT_PATH
+        print(f"No list of refusals at {where}: this runs inside the sandbox.", file=sys.stderr)
+        return 1
+    lines = text.splitlines()
+    header = [line for line in lines if line.startswith("#")]
+    rows = [line for line in lines if not line.startswith("#")]
+    if not rows:
+        print("The sandbox has refused nothing so far.")
+        return 0
+    print("\n".join(header + rows[-args.last :]))
+    return 0
+
+
 def cmd_fs(args: argparse.Namespace) -> int:
+    from .denials import Denials
     from .policyfs import Audit, PolicyOps, RulesFile, mount
 
     def pair(text: str | None) -> tuple[int, int] | None:
@@ -182,6 +201,7 @@ def cmd_fs(args: argparse.Namespace) -> int:
         Audit(args.audit),
         owner=pair(args.owner),
         present_as=pair(args.present_as),
+        denials=Denials(args.denials),
     )
     try:
         mount(ops, args.mountpoint, foreground=True)
@@ -218,6 +238,13 @@ def add_parser(sub: Any) -> None:
     explain.add_argument("paths", nargs="+", help="paths relative to the shared folder")
     explain.set_defaults(fn=cmd_explain)
 
+    why = vm_sub.add_parser(
+        "why", help="(inside the sandbox) why recent file operations were refused"
+    )
+    why.add_argument("--last", type=int, default=20, help="how many refusals (default 20)")
+    why.add_argument("--file", help=argparse.SUPPRESS)
+    why.set_defaults(fn=cmd_why)
+
     confine = vm_sub.add_parser(
         "confine", help="(inside the sandbox) run a command with no namespaces or mounts"
     )
@@ -230,4 +257,5 @@ def add_parser(sub: Any) -> None:
     fs.add_argument("--audit", help="JSON-lines audit file")
     fs.add_argument("--owner", help="UID:GID that new files belong to on the shared disk")
     fs.add_argument("--present-as", help="UID:GID files appear to belong to")
+    fs.add_argument("--denials", help="a file (outside the mount) listing recent refusals")
     fs.set_defaults(fn=cmd_fs)

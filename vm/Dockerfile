@@ -25,6 +25,19 @@ RUN useradd --create-home --uid 2000 --shell /bin/bash agent \
  && mkdir -p /srv/raw /srv/rules /srv/audit /work \
  && chmod 700 /srv
 
+# Tell the agent where to learn why a file operation was refused: a line in interactive shells,
+# and a note in the agents' user-level instruction files.
+RUN printf '%s\n' 'echo "botrbac sandbox: a file missing or read-only? \`botrbac vm why\` says which rule."' \
+      >> /etc/bash.bashrc \
+ && for f in .claude/CLAUDE.md .codex/AGENTS.md .gemini/GEMINI.md; do \
+      mkdir -p "/home/agent/$(dirname "$f")" \
+      && printf '%s\n' "You run in a botrbac sandbox: /work shows only the files its rules allow." \
+         "If a file seems missing or a change is refused, run \`botrbac vm why\` for the rule." \
+         "Git hooks and config, .claude/, .vscode/, CI workflows and .envrc stay read-only." \
+         > "/home/agent/$f"; \
+    done \
+ && chown -R agent:agent /home/agent
+
 COPY vm/entrypoint.sh /usr/local/bin/botrbac-vm-entrypoint
 RUN chmod 755 /usr/local/bin/botrbac-vm-entrypoint
 WORKDIR /work
