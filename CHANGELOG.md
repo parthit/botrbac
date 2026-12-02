@@ -12,6 +12,11 @@ version may include breaking changes; they are called out under **Changed** or *
 - Prototype: `botrbac vm run`, an agent in a Linux sandbox (Docker or Podman) that sees a folder only
   through `fs/read`, `fs/write` and `fs/deny` rules, checked on every file operation however the path
   was built ([sandbox-vm.md](docs/sandbox-vm.md)). Not wired to roles on the website yet.
+- Prototype: `net/allow` and `net/deny` rules for `botrbac vm run`. The agent gets a network namespace
+  with only loopback and a proxy that allows listed hosts, refuses private and cloud-metadata addresses,
+  and audits every connection (`--network rules|open|none|learn`, `vm network log|lock`). `--secret
+  NAME=host` keeps a credential outside the sandbox: the agent holds a placeholder that the proxy
+  replaces in HTTPS request headers to that host only ([sandbox-vm.md](docs/sandbox-vm.md#network)).
 - Issue forms, a pull request template, a code of conduct, this changelog and a release process in
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in

@@ -26,13 +26,40 @@ until mountpoint -q /work; do
   sleep 0.1
 done
 
+# `--network rules` / `learn`: a proxy in this namespace, the agent in one holding only loopback
+# (see src/botrbac_cli/egress.py). `vm isolate` makes that namespace as root, hands its
+# listening socket to the proxy, checks there is no direct route out, then starts the agent.
+isolate=""
+net_pid=""
+case "${BOTRBAC_NETWORK:-open}" in
+  rules|learn)
+    mkdir -p /srv/egress && chmod 700 /srv/egress
+    learn=""
+    [ "$BOTRBAC_NETWORK" = learn ] && learn="--learn"
+    botrbac vm egress --rules "$BOTRBAC_RULES" --control /srv/egress/control.sock \
+      --audit /srv/audit/net-audit.jsonl --trust-dir /etc/botrbac --state-dir /srv/egress/tls \
+      ${BOTRBAC_SECRETS:+--secrets "$BOTRBAC_SECRETS"} $learn 2>>/srv/audit/net.log &
+    net_pid=$!
+    i=0
+    until [ -S /srv/egress/control.sock ]; do
+      i=$((i + 1))
+      if [ "$i" -gt 100 ] || ! kill -0 "$net_pid" 2>/dev/null; then
+        echo "botrbac: the network proxy did not start; see the audit folder's net.log" >&2
+        exit 1
+      fi
+      sleep 0.1
+    done
+    isolate="botrbac vm isolate --control /srv/egress/control.sock --audit /srv/audit/net-audit.jsonl --trust-dir /etc/botrbac --"
+    ;;
+esac
+
 status=0
 # No namespaces or mounts (a seccomp filter: the container keeps CAP_SYS_ADMIN for the FUSE
 # mount, which would otherwise let the agent unshare), no capabilities, none it could gain
 # back, and no setuid escalation. Started in /work, but this shell stays out of it so the
 # unmount below is not "busy".
 (cd /work && exec env HOME=/home/agent USER=agent LOGNAME=agent \
-  botrbac vm confine -- setpriv --reuid="$agent_uid" --regid="$agent_gid" --init-groups \
+  $isolate botrbac vm confine -- setpriv --reuid="$agent_uid" --regid="$agent_gid" --init-groups \
   --inh-caps=-all --bounding-set=-all --no-new-privs -- "$@") || status=$?
 
 # The agent may have left background processes in /work; a lazy unmount still detaches it.
@@ -42,4 +69,5 @@ i=0
 while kill -0 "$fs_pid" 2>/dev/null && [ "$i" -lt 20 ]; do i=$((i + 1)); sleep 0.1; done
 kill "$fs_pid" 2>/dev/null || true
 wait "$fs_pid" 2>/dev/null || true
+[ -n "$net_pid" ] && kill "$net_pid" 2>/dev/null || true
 exit "$status"

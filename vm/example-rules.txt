@@ -17,3 +17,12 @@ fs/deny:secrets/**
 #   fs/write:tests/**
 #   fs/read:**
 # (Order does not matter: deny beats write, write beats read.)
+
+# Network: with any net/ rule, the agent reaches only the hosts allowed here, through a proxy
+# (see docs/sandbox-vm.md, "Network"). Without one, the network is open. For example:
+#   net/allow:api.anthropic.com
+#   net/allow:pypi.org
+#   net/allow:files.pythonhosted.org
+#   net/allow:registry.npmjs.org
+#   net/allow:*.githubusercontent.com:443
+#   net/deny:gist.githubusercontent.com
