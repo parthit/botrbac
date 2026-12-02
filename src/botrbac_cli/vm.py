@@ -462,6 +462,9 @@ def cmd_confine(args: argparse.Namespace) -> int:
 def cmd_why(args: argparse.Namespace) -> int:
     from . import denials
 
+    # The filesystem writes the list at most every 0.2 s: a refusal from just now may still be
+    # waiting, so give it that long before reading.
+    time.sleep(0.25)
     text = denials.read(args.file)
     if text is None:
         where = args.file or os.environ.get(denials.ENV) or denials.DEFAULT_PATH

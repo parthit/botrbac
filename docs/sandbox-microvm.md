@@ -139,6 +139,9 @@ It writes the VM's config to `<botrbac home>/vm-lima/botrbac-<hash>.yaml` and ru
 2. in the VM, `docker build` of `vm/Dockerfile` from the source, if the image is not there yet;
 3. in the VM, the same `docker run` line as `vm run`, with the guest's paths.
 
+Not with `--backend lima` yet: `--clone`, and `--network rules` or `learn` (with them, the network
+proxy and `--secret`). `vm run` refuses those combinations; use `--network open` or `none`.
+
 The VM mounts only the folder (writable, at `/mnt/botrbac/raw`), the audit folder (writable), each
 rules folder and botrbac's source (read-only), under `/mnt/botrbac`. It never mounts your home
 folder (Lima's own templates do), forwards no SSH agent and no guest port, and runs no
