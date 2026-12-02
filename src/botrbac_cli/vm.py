@@ -18,6 +18,8 @@ go to a host folder (default: botrbac's folder, `vm-audit/`).
 """
 
 import argparse
+import csv
+import io
 import os
 import shlex
 import shutil
@@ -44,6 +46,16 @@ def _engine(name: str | None) -> str | None:
     return None
 
 
+def bind(src: Path, dst: str, *, read_only: bool = False) -> list[str]:
+    """`--mount type=bind,…` (not `-v`, which breaks on a `:` in the folder's name).
+
+    Docker reads `--mount` as one CSV record, so a field holding `,` or `"` is quoted."""
+    fields = ["type=bind", f"src={src}", f"dst={dst}"] + (["readonly"] if read_only else [])
+    out = io.StringIO()
+    csv.writer(out, lineterminator="").writerow(fields)
+    return ["--mount", out.getvalue()]
+
+
 def docker_args(
     *,
     engine: str,
@@ -67,9 +79,9 @@ def docker_args(
         "--cap-add", "SYS_ADMIN",
         # Docker's default AppArmor profile refuses the FUSE mount on Ubuntu hosts.
         "--security-opt", "apparmor=unconfined",
-        "-v", f"{folder}:{RAW_IN_SANDBOX}",
-        "-v", f"{rules.parent}:{RULES_IN_SANDBOX}:ro",
-        "-v", f"{audit_dir}:{AUDIT_IN_SANDBOX}",
+        *bind(folder, RAW_IN_SANDBOX),
+        *bind(rules.parent, RULES_IN_SANDBOX, read_only=True),
+        *bind(audit_dir, AUDIT_IN_SANDBOX),
         "-e", f"BOTRBAC_RULES={RULES_IN_SANDBOX}/{rules.name}",
         "-e", f"BOTRBAC_HOST_UID={os.getuid() if hasattr(os, 'getuid') else 1000}",
         "-e", f"BOTRBAC_HOST_GID={os.getgid() if hasattr(os, 'getgid') else 1000}",
@@ -90,15 +102,20 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"No such folder: {folder}", file=sys.stderr)
         return 2
     try:
-        FileRules.from_text(rules.read_text(encoding="utf-8"))
+        loaded = FileRules.from_text(rules.read_text(encoding="utf-8"))
     except (OSError, RuleError) as exc:
         print(f"Cannot use the rules in {rules}: {exc}", file=sys.stderr)
         return 2
-    if rules.parent == folder or folder in rules.parents:
+    if _inside(rules, folder):
         # Inside the shared folder an agent with fs/write could change its own rules.
         print("Keep the rules file outside the shared folder.", file=sys.stderr)
         return 2
-    audit_dir = Path(args.audit_dir or state.home_path() / "vm-audit").expanduser()
+    audit_dir = Path(args.audit_dir or state.home_path() / "vm-audit").expanduser().resolve()
+    if _inside(audit_dir, folder) or _inside(folder, audit_dir):
+        # The agent could change its own audit rows, or the audit folder would hold its files.
+        print("Keep the audit folder apart from the shared folder.", file=sys.stderr)
+        return 2
+    print(f"{_count(loaded)} from {rules}", file=sys.stderr)
     engine = _engine(args.engine)
     if engine is None and not args.dry_run:
         print("Needs Docker or Podman (Docker Desktop on macOS and Windows).", file=sys.stderr)
@@ -108,7 +125,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         image=args.image,
         folder=folder,
         rules=rules,
-        audit_dir=audit_dir.resolve(),
+        audit_dir=audit_dir,
         command=list(args.command_line),
         network=not args.no_network,
         tty=sys.stdin.isatty() and sys.stdout.isatty(),
@@ -127,9 +144,27 @@ def cmd_explain(args: argparse.Namespace) -> int:
     except (OSError, RuleError) as exc:
         print(f"Cannot use the rules in {args.rules}: {exc}", file=sys.stderr)
         return 2
+    print(f"{_count(rules)} from {args.rules}")
     for path in args.paths:
         print(f"{path}: {rules.explain(path)}")
     return 0
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    return path == folder or folder in path.parents
+
+
+def _count(rules: FileRules) -> str:
+    n = len(rules.rules)
+    if n == 0:
+        return "No file rules: the agent will see an empty folder"
+    return f"{n} file rule{'s' if n != 1 else ''}"
+
+
+def cmd_confine(args: argparse.Namespace) -> int:
+    from .confine import run
+
+    return run(list(args.command_line))
 
 
 def cmd_fs(args: argparse.Namespace) -> int:
@@ -182,6 +217,11 @@ def add_parser(sub: Any) -> None:
     explain.add_argument("--rules", required=True)
     explain.add_argument("paths", nargs="+", help="paths relative to the shared folder")
     explain.set_defaults(fn=cmd_explain)
+
+    confine = vm_sub.add_parser(
+        "confine", help="(inside the sandbox) run a command with no namespaces or mounts"
+    )
+    confine.set_defaults(fn=cmd_confine)
 
     fs = vm_sub.add_parser("fs", help="(inside the sandbox) serve the rules-checked filesystem")
     fs.add_argument("--root", required=True, help="the shared folder as root sees it")

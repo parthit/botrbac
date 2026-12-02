@@ -4,18 +4,28 @@ The filesystem's operations are called directly, as FUSE would call them, so the
 neither libfuse nor a container.
 """
 
+import contextlib
 import errno
 import json
 import os
+import platform
 import shlex
 import stat
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
+from botrbac_cli import confine
 from botrbac_cli.fsrules import Access, FileRules, RuleError
 from botrbac_cli.main import main
 from botrbac_cli.policyfs import Audit, PolicyOps, RulesFile
+from botrbac_cli.vm import bind
+
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="the sandbox filesystem is Linux")
 
 RULES = """
 # the project
@@ -99,6 +109,8 @@ def test_explain_names_the_rule():
 
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
+    if sys.platform != "linux":
+        pytest.skip("the sandbox filesystem is Linux")
     root = tmp_path / "raw"
     (root / "src").mkdir(parents=True)
     (root / "src" / "app.py").write_text("print('hi')\n")
@@ -290,8 +302,8 @@ def test_vm_run_dry_run(tmp_path, capsys):
     assert code == 0
     line = shlex.split(capsys.readouterr().out)
     assert line[:3] == ["docker", "run", "--rm"]
-    assert f"{folder}:/srv/raw" in line
-    assert f"{rules_dir}:/srv/rules:ro" in line
+    assert f"type=bind,src={folder},dst=/srv/raw" in line
+    assert f"type=bind,src={rules_dir},dst=/srv/rules,readonly" in line
     assert "BOTRBAC_RULES=/srv/rules/r.txt" in line
     assert line[line.index("--network") + 1] == "none"
     assert line[-3:] == ["botrbac-vm", "git", "status"]
@@ -314,3 +326,196 @@ def test_vm_run_refuses_bad_rules(tmp_path, capsys):
         ["vm", "run", "--dry-run", "--folder", str(folder), "--rules", str(tmp_path / "r.txt")]
     )
     assert code == 2
+
+
+# -- review fixes ----------------------------------------------------------------------------
+
+
+def test_misspelled_rules_are_errors_not_silence():
+    for line in ["FS/deny:**/.env", "fs:deny:**/.env", "fs\\deny:**/.env", "Fs/read:**"]:
+        with pytest.raises(RuleError):
+            FileRules.parse(["claude-code/Read", line])  # even in a role's list
+    with pytest.raises(RuleError):
+        rules("fs/read:**\nread:src/**")  # a rules file holds only file rules
+    assert len(FileRules.parse(["github/get_*", "cmd/git", "fs/read:**"]).rules) == 1
+
+
+def secret_tree(tmp_path: Path) -> Path:
+    if sys.platform != "linux":
+        pytest.skip("the sandbox filesystem is Linux")
+    root = tmp_path / "raw"
+    (root / "src" / "real").mkdir(parents=True)
+    (root / "src" / "real" / "secret.txt").write_text("fine\n")
+    (root / "secret.txt").write_text("SECRET\n")  # outside src/, so hidden
+    return root
+
+
+def test_symlinked_folder_is_never_followed(tmp_path, audit_file):
+    root = secret_tree(tmp_path)
+    (root / "src" / "d").symlink_to("..")
+    ops = PolicyOps(root, lambda: rules("fs/write:src/**"), Audit(audit_file))
+    # The kernel sends `src/d/secret.txt` only if `d` was a folder when it looked; the agent can
+    # swap it for a symlink right after. Whatever happens, `../secret.txt` is never reached.
+    assert errno_of(ops.open, "/src/d/secret.txt", os.O_RDONLY) == errno.EACCES
+    for op, args in [
+        (ops.getattr, ("/src/d/secret.txt",)),
+        (ops.unlink, ("/src/d/secret.txt",)),
+        (ops.truncate, ("/src/d/secret.txt", 0)),
+        (ops.chmod, ("/src/d/secret.txt", 0o777)),
+        (ops.rename, ("/src/d/secret.txt", "/src/stolen.txt")),
+        (ops.readdir, ("/src/d",)),
+    ]:
+        with pytest.raises(OSError):
+            op(*args)
+    assert (root / "secret.txt").read_text() == "SECRET\n"
+    assert not (root / "src" / "stolen.txt").exists()
+    assert any("symlink" in r.get("reason", "") for r in audit_rows(audit_file))
+
+
+def test_swapping_a_folder_for_a_symlink_mid_check_never_leaks(tmp_path, audit_file):
+    root = secret_tree(tmp_path)
+    ops = PolicyOps(root, lambda: rules("fs/write:src/**"), Audit(audit_file))
+    src = root / "src"
+    stop = threading.Event()
+
+    def swapper() -> None:
+        while not stop.is_set():
+            os.rename(src / "real", src / "parked")
+            (src / "real").symlink_to("..")
+            (src / "real").unlink()
+            os.rename(src / "parked", src / "real")
+
+    thread = threading.Thread(target=swapper)
+    thread.start()
+    got: set[bytes] = set()
+    try:
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            with contextlib.suppress(OSError):
+                got.add(read_all(ops, "/src/real/secret.txt"))
+    finally:
+        stop.set()
+        thread.join()
+    assert b"SECRET\n" not in got
+
+
+def test_symlinks_the_agent_makes_stay_inside_and_off_hidden_paths(ops, tree):
+    ops.symlink("/src/ok", "app.py")
+    ops.symlink("/src/up", "../README.md")
+    for target in ["/etc/passwd", "../../outside", "../.env", ".env", "x/../../..", "../secrets"]:
+        assert errno_of(ops.symlink, "/src/bad", target) == errno.EPERM, target
+    assert os.readlink(tree / "src" / "ok") == "app.py"
+    assert not (tree / "src" / "bad").exists()
+
+
+def test_no_setuid_bits_from_the_agent(ops, tree):
+    fh = ops.create("/src/tool", 0o4755)
+    ops.release("/src/tool", fh)
+    assert stat.S_IMODE((tree / "src" / "tool").stat().st_mode) == 0o755
+    ops.chmod("/src/tool", 0o6777)
+    assert stat.S_IMODE((tree / "src" / "tool").stat().st_mode) == 0o777
+    ops.mkdir("/src/dir", 0o3777)
+    assert stat.S_IMODE((tree / "src" / "dir").stat().st_mode) & 0o6000 == 0
+
+
+def test_narrowed_rules_apply_to_files_already_open(tree, audit_file):
+    current = [rules()]
+    ops = PolicyOps(tree, lambda: current[0], Audit(audit_file))
+    reader = ops.open("/README.md", os.O_RDONLY)
+    writer = ops.open("/src/app.py", os.O_RDWR)
+    ops.rename("/src/app.py", "/src/main.py")  # the open file follows its new name
+    current[0] = rules("fs/read:src/main.py")
+    assert errno_of(ops.read, "/README.md", 10, 0, reader) == errno.EACCES
+    assert errno_of(ops.write, "/src/main.py", b"x", 0, writer) == errno.EACCES
+    assert ops.read("/src/main.py", 5, 0, writer) == b"print"
+    ops.release("/README.md", reader)
+    ops.release("/src/main.py", writer)
+
+
+def test_audit_is_rate_limited_and_capped(tmp_path):
+    now = [0.0]
+    path = tmp_path / "a.jsonl"
+    audit = Audit(path, rows_per_second=10, burst=5, max_bytes=10_000, clock=lambda: now[0])
+    for i in range(50):
+        audit.write("lookup", f"x{i}", "deny")
+    assert len(audit_rows(path)) == 5
+    now[0] += 1.0
+    audit.write("lookup", "later", "deny")
+    rows = audit_rows(path)
+    assert rows[5] == {**rows[5], "op": "suppressed", "count": 45}
+    assert rows[6]["path"] == "later"
+    for i in range(1000):
+        now[0] += 1.0
+        audit.write("lookup", f"y{i}", "deny")
+    assert path.stat().st_size <= 10_200
+    assert audit_rows(path)[-1]["op"] == "audit-full"
+
+
+def test_a_failing_audit_never_breaks_file_operations(tree, tmp_path, capsys):
+    ops = PolicyOps(tree, lambda: rules(), Audit(tmp_path / "missing-folder" / "a.jsonl"))
+    assert read_all(ops, "/README.md") == b"readme\n"
+    assert errno_of(ops.open, "/.env", os.O_RDONLY) == errno.ENOENT
+    assert "audit stopped" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_seccomp_program_shape(machine):
+    insns = confine.program(machine)
+    assert insns[-3:] == [
+        (0x06, 0, 0, 0x7FFF0000),
+        (0x06, 0, 0, 0x00050000 | errno.EPERM),
+        (0x06, 0, 0, 0x00050000 | errno.ENOSYS),
+    ]
+    for i, (code, jt, jf, _) in enumerate(insns):
+        if code != 0x06:  # every jump lands on an instruction
+            assert i + 1 + jt < len(insns) and i + 1 + jf < len(insns)
+    with pytest.raises(confine.Unsupported):
+        confine.program("riscv64")
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or platform.machine() not in confine.ARCHES,
+    reason="the seccomp filter is for Linux on x86_64 and arm64",
+)
+def test_seccomp_filter_blocks_namespaces_and_mounts_only():
+    child = """
+import ctypes, os, subprocess, sys, threading
+from botrbac_cli import confine
+confine.apply()
+libc = ctypes.CDLL(None, use_errno=True)
+def call(fn, *args):
+    rc = fn(*args)
+    return 0 if rc == 0 else ctypes.get_errno()
+print("unshare", call(libc.unshare, 0x10000000))
+print("mount", call(libc.mount, b"x", b"/tmp", b"tmpfs", 0, None))
+t = threading.Thread(target=lambda: None); t.start(); t.join()
+print("thread ok")
+print("child", subprocess.run([sys.executable, "-c", "print(1)"], capture_output=True).stdout)
+"""
+    out = subprocess.run(  # noqa: S603 - our own interpreter and code
+        [sys.executable, "-c", child], capture_output=True, text=True, check=True
+    ).stdout
+    assert f"unshare {errno.EPERM}" in out
+    assert f"mount {errno.EPERM}" in out
+    assert "thread ok" in out
+    assert "child b'1\\n'" in out
+
+
+def test_bind_mount_quotes_awkward_folder_names():
+    assert bind(Path("/a/b:c"), "/srv/raw") == ["--mount", "type=bind,src=/a/b:c,dst=/srv/raw"]
+    assert bind(Path("/a/b,c"), "/srv/raw", read_only=True) == [
+        "--mount", 'type=bind,"src=/a/b,c",dst=/srv/raw,readonly'
+    ]  # fmt: skip
+
+
+def test_vm_run_refuses_audit_inside_the_shared_folder(tmp_path, capsys):
+    folder = tmp_path / "p"
+    folder.mkdir()
+    (tmp_path / "r").mkdir()
+    (tmp_path / "r" / "r.txt").write_text(RULES)
+    code = main(
+        ["vm", "run", "--dry-run", "--folder", str(folder),
+         "--rules", str(tmp_path / "r" / "r.txt"), "--audit-dir", str(folder / "audit")]
+    )  # fmt: skip
+    assert code == 2
+    assert "audit folder" in capsys.readouterr().err

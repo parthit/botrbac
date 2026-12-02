@@ -66,10 +66,14 @@ One per line, `#` for comments. Globs are relative to the shared folder.
 - `fs/deny` globs ignore case and Unicode normalization, because the folder may sit on a macOS or
   Windows disk where `.ENV` opens `.env`. Allow globs do not, which only ever refuses more.
 - The rules use the same `fs/…` form as a role's tool patterns, so a role can carry them later.
+- Every line of a rules file that is not blank or a `#` comment must be a valid rule: a typo such as
+  `FS/deny:` or `fs:deny:` is an error, never a rule quietly left out. `vm run` and `vm explain`
+  print how many rules they loaded.
 
 Keep the rules file in a folder of its own, outside the shared folder: that folder is shared into
 the sandbox read-only (only root there can open it), and `vm run` refuses rules inside the shared
-folder, where an agent with `fs/write` could change them.
+folder, where an agent with `fs/write` could change them. It refuses an audit folder inside the
+shared folder (or the other way round) for the same reason.
 
 ## What the agent sees
 
@@ -81,6 +85,10 @@ folder, where an agent with `fs/write` could change them.
 | moving a file out of the writable area, or onto a hidden name | Permission denied |
 | moving a folder that holds a hidden or read-only file | Permission denied (past 10,000 entries: "cross-device", so `mv` copies file by file, each checked) |
 | a hard link | Operation not permitted (it would give a file a second name under other rules) |
+| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
+| a folder swapped for a symlink while it works (`src/d -> ..`) | Permission denied: paths are walked one folder at a time and symlinks on the way are never followed |
+| setuid or setgid bits (`chmod u+s`, creating a file with them) | dropped |
+| `unshare`, `setns`, `mount`, or `clone` with new namespaces | Operation not permitted (a seccomp filter on the agent) |
 | the raw share, `/srv` | Permission denied |
 | `umount /work`, `mount`, `sudo`, capabilities | refused: the agent has none and cannot gain any |
 
@@ -89,8 +97,12 @@ new files belong to you.
 
 **Rule changes apply live.** The rules file is read again when it changes (checked at most once a
 second; the kernel may keep a looked-up name for another second). Editing it on your computer
-narrows a running agent from its next file operation. A file that cannot be read or parsed hides
-everything until it is fixed.
+narrows a running agent from its next file operation, including reads and writes on files it
+already has open. A file that cannot be read or parsed hides everything until it is fixed.
+
+Two things a narrower rule cannot take back: what the agent already read, and a file it has
+mapped into memory (`mmap`) or whose pages the kernel still has cached, which can keep serving
+reads without asking the filesystem.
 
 ## Audit
 
@@ -103,14 +115,24 @@ one JSON object per line:
 {"decision": "allow", "op": "create", "path": "src/new.py", "ts": …}
 ```
 
-Every refusal and every change is kept; a read and a lookup once per path for each run. The
-filesystem's own messages go to `fs.log` in the same folder.
+Every refusal and every change is kept; a read and a lookup once per path for each run. The agent
+decides how many operations it makes, so the file is limited: at most 200 rows a second (bursts of
+1,000), with a `suppressed` row counting the rest, and nothing past 50 MB but one `audit-full`
+row. A write that fails (a full disk) stops the audit with a message in `fs.log`; it never turns
+into an error on the agent's file operation. The filesystem's own messages go to `fs.log` in the
+same folder.
 
 ## What it can and cannot guarantee
 
 - **The agent cannot get out.** It runs without capabilities, cannot unmount `/work` or open
   `/srv`, and every file operation inside `/work` goes through the rules. It is not a guarantee
   against a bug in the kernel, FUSE or the container runtime.
+- **The container keeps more than the agent.** Mounting FUSE needs `--cap-add SYS_ADMIN` and, on
+  Ubuntu hosts, `apparmor=unconfined`. Docker decides its seccomp profile from the container's
+  capabilities, so that would let any process create namespaces; `botrbac vm confine` puts a
+  seccomp filter on the agent that refuses namespaces and mounts again (x86-64 and arm64 only; on
+  other machines the agent is not started). A tailored AppArmor profile instead of `unconfined`
+  is still to do.
 - **It must be started in the sandbox.** An agent started on your computer, outside it, is not
   covered. Making that pointless (model and tool credentials only inside the sandbox), easy to
   avoid (launchers) and visible (the commit trailer, `doctor`) is the next step, not built yet.
@@ -134,5 +156,6 @@ filesystem's own messages go to `fs.log` in the same folder.
 
 `src/botrbac_cli/fsrules.py` (the rules, pure Python), `src/botrbac_cli/policyfs.py` (the
 filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it directly),
-`src/botrbac_cli/vm.py` (`botrbac vm`), `vm/Dockerfile` and `vm/entrypoint.sh` (the image).
+`src/botrbac_cli/vm.py` (`botrbac vm`), `src/botrbac_cli/confine.py` (the seccomp filter),
+`vm/Dockerfile` and `vm/entrypoint.sh` (the image).
 The FUSE binding is [mfusepy](https://pypi.org/project/mfusepy/), the `vm` extra.

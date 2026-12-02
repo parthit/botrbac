@@ -22,12 +22,16 @@ Pure Python, no FUSE: `policyfs` enforces these rules on every file operation.
 import enum
 import fnmatch
 import functools
+import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 PREFIX = "fs/"
 KINDS = ("read", "write", "deny")
+# Anything that looks like it was meant as a file rule (`FS/deny:`, `fs:read`, `fs\write`)
+# must parse: a mistyped `fs/deny` dropped without a word would leave the file readable.
+_LOOKS_LIKE_RULE = re.compile(r"(?i)^fs\s*[/:\\]")
 
 
 class RuleError(ValueError):
@@ -109,15 +113,24 @@ class FileRules:
     rules: tuple[Rule, ...] = ()
 
     @classmethod
-    def parse(cls, lines: Iterable[str]) -> "FileRules":
-        """Read `fs/` rules from a list of patterns or lines; other lines are ignored.
+    def parse(cls, lines: Iterable[str], *, strict: bool = False) -> "FileRules":
+        """Read `fs/` rules from a list of patterns or lines.
 
-        Blank lines and `#` comments are skipped, so a rules file can be passed as is.
+        Blank lines and `#` comments are skipped. With `strict` (a rules file) every other line
+        must be a file rule. Without it (a role, which also holds tool patterns) other lines are
+        ignored, but one that looks like a file rule must still be a valid one.
         """
         out: list[Rule] = []
         for raw in lines:
             line = raw.strip()
-            if not line or line.startswith("#") or not line.startswith(PREFIX):
+            if not line or line.startswith("#"):
+                continue
+            if not line.startswith(PREFIX):
+                if strict or _LOOKS_LIKE_RULE.match(line):
+                    raise RuleError(
+                        f"{line!r} is not a file rule: use fs/read:<glob>, fs/write:<glob> "
+                        "or fs/deny:<glob> (lower case)"
+                    )
                 continue
             kind, sep, glob = line[len(PREFIX) :].partition(":")
             if not sep or kind not in KINDS:
@@ -132,7 +145,8 @@ class FileRules:
 
     @classmethod
     def from_text(cls, text: str) -> "FileRules":
-        return cls.parse(text.splitlines())
+        """A rules file: every line that is not blank or a comment must be a file rule."""
+        return cls.parse(text.splitlines(), strict=True)
 
     def denied(self, path: str | tuple[str, ...]) -> Rule | None:
         """The deny rule that hides `path` or a folder above it, if any."""

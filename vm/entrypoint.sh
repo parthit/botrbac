@@ -27,10 +27,12 @@ until mountpoint -q /work; do
 done
 
 status=0
-# No capabilities, none it could gain back, and no setuid escalation. Started in /work, but
-# this shell stays out of it so the unmount below is not "busy".
+# No namespaces or mounts (a seccomp filter: the container keeps CAP_SYS_ADMIN for the FUSE
+# mount, which would otherwise let the agent unshare), no capabilities, none it could gain
+# back, and no setuid escalation. Started in /work, but this shell stays out of it so the
+# unmount below is not "busy".
 (cd /work && exec env HOME=/home/agent USER=agent LOGNAME=agent \
-  setpriv --reuid="$agent_uid" --regid="$agent_gid" --init-groups \
+  botrbac vm confine -- setpriv --reuid="$agent_uid" --regid="$agent_gid" --init-groups \
   --inh-caps=-all --bounding-set=-all --no-new-privs -- "$@") || status=$?
 
 # The agent may have left background processes in /work; a lazy unmount still detaches it.
