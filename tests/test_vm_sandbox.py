@@ -1,0 +1,316 @@
+"""The sandbox VM prototype: file rules, the rules-checked filesystem, and `botrbac vm`.
+
+The filesystem's operations are called directly, as FUSE would call them, so these tests need
+neither libfuse nor a container.
+"""
+
+import errno
+import json
+import os
+import shlex
+import stat
+from pathlib import Path
+
+import pytest
+
+from botrbac_cli.fsrules import Access, FileRules, RuleError
+from botrbac_cli.main import main
+from botrbac_cli.policyfs import Audit, PolicyOps, RulesFile
+
+RULES = """
+# the project
+fs/write:src/**
+fs/read:**
+fs/deny:**/.env
+fs/deny:secrets/**
+"""
+
+
+def rules(text: str = RULES) -> FileRules:
+    return FileRules.from_text(text)
+
+
+# -- rules -----------------------------------------------------------------------------------
+
+
+def test_rules_levels_and_deny_wins():
+    r = rules()
+    assert r.access("src/app.py") is Access.WRITE
+    assert r.access("src") is Access.WRITE  # `src/**` matches the folder itself
+    assert r.access("README.md") is Access.READ
+    assert r.access("src/.env") is Access.NONE
+    assert r.access(".env") is Access.NONE
+    assert r.access("secrets") is Access.NONE
+    assert r.access("secrets/key.pem") is Access.NONE
+    assert r.access("") is Access.READ
+
+
+def test_nothing_matches_means_hidden():
+    r = rules("fs/read:docs/api/**")
+    assert not r.visible("README.md")
+    assert r.visible("docs")  # on the way to docs/api
+    assert r.access("docs") is Access.NONE
+    assert r.visible("docs/api/index.md")
+    assert not r.visible("docs/other.md")
+    assert r.visible("")
+
+
+def test_deny_ignores_case_and_unicode_form():
+    r = rules("fs/read:**\nfs/deny:**/.env\nfs/deny:café/**")
+    assert r.access("app/.ENV") is Access.NONE
+    assert r.access(".Env") is Access.NONE
+    assert r.access("café/menu.txt") is Access.NONE  # NFD spelling of café
+
+
+def test_allow_rules_are_case_sensitive():
+    r = rules("fs/write:src/**\nfs/read:**")
+    assert r.access("SRC/app.py") is Access.READ
+
+
+def test_star_stays_in_one_part():
+    r = rules("fs/read:*.md")
+    assert r.access("README.md") is Access.READ
+    assert r.access("docs/x.md") is Access.NONE
+
+
+def test_other_patterns_in_a_role_are_ignored():
+    r = FileRules.parse(["claude-code/Read", "cmd/git", "fs/read:src/**"])
+    assert len(r.rules) == 1
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["fs/read:", "fs/read:/etc/**", "fs/read:~/x", "fs/read:a/../b", "fs/exec:x", "fs/read:a**"],
+)
+def test_bad_rules_are_refused(line):
+    with pytest.raises(RuleError):
+        rules(line)
+
+
+def test_explain_names_the_rule():
+    r = rules()
+    assert r.explain("src/a.py") == "write by fs/write:src/**"
+    assert r.explain("x/.env") == "hidden by fs/deny:**/.env"
+    assert r.explain("README.md") == "read by fs/read:**"
+
+
+# -- the filesystem --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def tree(tmp_path: Path) -> Path:
+    root = tmp_path / "raw"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "app.py").write_text("print('hi')\n")
+    (root / "src" / ".env").write_text("TOKEN=src-secret\n")
+    (root / "README.md").write_text("readme\n")
+    (root / ".env").write_text("TOKEN=secret\n")
+    (root / "secrets").mkdir()
+    (root / "secrets" / "key.pem").write_text("KEY\n")
+    return root
+
+
+@pytest.fixture
+def audit_file(tmp_path: Path) -> Path:
+    return tmp_path / "audit.jsonl"
+
+
+@pytest.fixture
+def ops(tree: Path, audit_file: Path) -> PolicyOps:
+    return PolicyOps(tree, lambda: rules(), Audit(audit_file), present_as=(2000, 2000))
+
+
+def errno_of(fn, *args) -> int:
+    with pytest.raises(OSError) as info:
+        fn(*args)
+    return info.value.errno
+
+
+def read_all(ops: PolicyOps, path: str) -> bytes:
+    fh = ops.open(path, os.O_RDONLY)
+    try:
+        return ops.read(path, 1 << 16, 0, fh)
+    finally:
+        ops.release(path, fh)
+
+
+def audit_rows(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_listing_hides_denied_files(ops):
+    assert sorted(ops.readdir("/")) == [".", "..", "README.md", "src"]
+    assert sorted(ops.readdir("/src")) == [".", "..", "app.py"]
+
+
+def test_denied_files_do_not_exist(ops):
+    assert errno_of(ops.getattr, "/.env") == errno.ENOENT
+    assert errno_of(ops.getattr, "/secrets/key.pem") == errno.ENOENT
+    assert errno_of(ops.open, "/.env", os.O_RDONLY) == errno.ENOENT
+    assert errno_of(ops.open, "/src/.env", os.O_RDONLY) == errno.ENOENT
+    assert errno_of(ops.readdir, "/secrets") == errno.ENOENT
+
+
+def test_reading_allowed_files(ops):
+    assert read_all(ops, "/README.md") == b"readme\n"
+    assert read_all(ops, "/src/app.py") == b"print('hi')\n"
+
+
+def test_read_only_files_show_no_write_bits_and_cannot_change(ops, tree):
+    assert ops.getattr("/README.md")["st_mode"] & 0o222 == 0
+    assert ops.getattr("/src/app.py")["st_mode"] & 0o200
+    assert errno_of(ops.open, "/README.md", os.O_WRONLY) == errno.EACCES
+    assert errno_of(ops.open, "/README.md", os.O_RDONLY | os.O_TRUNC) == errno.EACCES
+    assert errno_of(ops.truncate, "/README.md", 0) == errno.EACCES
+    assert errno_of(ops.unlink, "/README.md") == errno.EACCES
+    assert errno_of(ops.create, "/new.txt", 0o644) == errno.EACCES
+    assert errno_of(ops.access, "/README.md", os.W_OK) == errno.EACCES
+    assert (tree / "README.md").read_text() == "readme\n"
+
+
+def test_files_appear_owned_by_the_agent(ops):
+    attrs = ops.getattr("/src/app.py")
+    assert (attrs["st_uid"], attrs["st_gid"]) == (2000, 2000)
+
+
+def test_writing_in_allowed_folder(ops, tree):
+    fh = ops.create("/src/new.py", 0o644)
+    ops.write("/src/new.py", b"x = 1\n", 0, fh)
+    ops.release("/src/new.py", fh)
+    assert (tree / "src" / "new.py").read_text() == "x = 1\n"
+    ops.mkdir("/src/pkg", 0o755)
+    ops.rename("/src/new.py", "/src/pkg/new.py")
+    ops.unlink("/src/pkg/new.py")
+    ops.rmdir("/src/pkg")
+    assert not (tree / "src" / "pkg").exists()
+
+
+def test_cannot_create_a_denied_name_even_where_writes_are_allowed(ops, tree):
+    assert errno_of(ops.create, "/src/.env", 0o644) == errno.EACCES
+    assert (tree / "src" / ".env").read_text() == "TOKEN=src-secret\n"
+
+
+def test_rename_cannot_move_files_out_of_rules(ops, tree):
+    # Out of the writable folder, or onto a hidden name.
+    assert errno_of(ops.rename, "/src/app.py", "/app.py") == errno.EACCES
+    assert errno_of(ops.rename, "/src/app.py", "/src/.env") == errno.EACCES
+    assert errno_of(ops.rename, "/README.md", "/src/README.md") == errno.EACCES
+
+
+def test_folder_rename_checks_everything_inside(tmp_path, audit_file):
+    root = tmp_path / "raw"
+    (root / "src" / "config").mkdir(parents=True)
+    (root / "src" / "config" / "token").write_text("t")
+    r = "fs/write:src/**\nfs/deny:src/config/token"
+    ops = PolicyOps(root, lambda: rules(r), Audit(audit_file))
+    # Moving the folder would bring the hidden file out as src/cfg/token.
+    assert errno_of(ops.rename, "/src/config", "/src/cfg") == errno.EACCES
+    assert (root / "src" / "config" / "token").exists()
+
+
+def test_hard_links_are_refused(ops):
+    assert errno_of(ops.link, "/src/alias", "/src/app.py") == errno.EPERM
+
+
+def test_symlinked_folder_cannot_lead_outside(tmp_path, audit_file):
+    root = tmp_path / "raw"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (outside / "secret.txt").write_text("outside\n")
+    (root / "link").symlink_to(outside)
+    ops = PolicyOps(root, lambda: rules("fs/write:**"), Audit(audit_file))
+    # The kernel resolves symlinks itself; this is the check for a path that got past it.
+    assert errno_of(ops.open, "/link/secret.txt", os.O_RDONLY) == errno.EACCES
+    assert stat.S_ISLNK(ops.getattr("/link")["st_mode"])
+
+
+def test_audit_records_refusals_and_changes(ops, audit_file):
+    read_all(ops, "/README.md")
+    read_all(ops, "/README.md")
+    errno_of(ops.open, "/.env", os.O_RDONLY)
+    fh = ops.create("/src/b.py", 0o644)
+    ops.release("/src/b.py", fh)
+    rows = audit_rows(audit_file)
+    reads = [r for r in rows if r["op"] == "read"]
+    assert len(reads) == 1  # a read is kept once per path
+    assert {"op": "open", "path": ".env", "decision": "deny"}.items() <= next(
+        r for r in rows if r["path"] == ".env"
+    ).items()
+    assert any(r["op"] == "create" and r["path"] == "src/b.py" for r in rows)
+    errno_of(ops.open, "/README.md", os.O_WRONLY)
+    assert audit_rows(audit_file)[-1]["reason"] == "read-only: read by fs/read:**"
+
+
+def test_rules_file_is_read_again_and_fails_closed(tmp_path, tree, audit_file):
+    rules_path = tmp_path / "rules.txt"
+    rules_path.write_text("fs/write:**")
+    now = [0.0]
+    source = RulesFile(rules_path, clock=lambda: now[0])
+    ops = PolicyOps(tree, source, Audit(audit_file))
+    assert ops.getattr("/README.md")
+
+    rules_path.write_text("fs/read:src/**\n")
+    os.utime(rules_path, ns=(1, 1))
+    now[0] += 2
+    assert errno_of(ops.getattr, "/README.md") == errno.ENOENT
+    assert read_all(ops, "/src/app.py")
+
+    rules_path.write_text("fs/nonsense\n")
+    os.utime(rules_path, ns=(2, 2))
+    now[0] += 2
+    assert errno_of(ops.getattr, "/src/app.py") == errno.ENOENT  # broken rules hide everything
+    assert source.error
+
+
+# -- the CLI ---------------------------------------------------------------------------------
+
+
+def test_vm_explain(tmp_path, capsys):
+    rules_path = tmp_path / "rules.txt"
+    rules_path.write_text(RULES)
+    assert main(["vm", "explain", "--rules", str(rules_path), "src/a.py", ".env", "x"]) == 0
+    out = capsys.readouterr().out
+    assert "src/a.py: write by fs/write:src/**" in out
+    assert ".env: hidden by fs/deny:**/.env" in out
+    assert "x: read by fs/read:**" in out
+
+
+def test_vm_run_dry_run(tmp_path, capsys):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    (rules_dir / "r.txt").write_text(RULES)
+    code = main(
+        ["vm", "run", "--dry-run", "--engine", "docker", "--no-network", "--folder", str(folder),
+         "--rules", str(rules_dir / "r.txt"), "--audit-dir", str(tmp_path / "audit"),
+         "--", "git", "status"]
+    )  # fmt: skip
+    assert code == 0
+    line = shlex.split(capsys.readouterr().out)
+    assert line[:3] == ["docker", "run", "--rm"]
+    assert f"{folder}:/srv/raw" in line
+    assert f"{rules_dir}:/srv/rules:ro" in line
+    assert "BOTRBAC_RULES=/srv/rules/r.txt" in line
+    assert line[line.index("--network") + 1] == "none"
+    assert line[-3:] == ["botrbac-vm", "git", "status"]
+
+
+def test_vm_run_refuses_rules_inside_the_shared_folder(tmp_path, capsys):
+    (tmp_path / "r.txt").write_text(RULES)
+    code = main(
+        ["vm", "run", "--dry-run", "--folder", str(tmp_path), "--rules", str(tmp_path / "r.txt")]
+    )
+    assert code == 2
+    assert "outside the shared folder" in capsys.readouterr().err
+
+
+def test_vm_run_refuses_bad_rules(tmp_path, capsys):
+    (tmp_path / "r.txt").write_text("fs/read:/etc/**")
+    folder = tmp_path / "p"
+    folder.mkdir()
+    code = main(
+        ["vm", "run", "--dry-run", "--folder", str(folder), "--rules", str(tmp_path / "r.txt")]
+    )
+    assert code == 2

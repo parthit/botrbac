@@ -97,6 +97,9 @@ src/botrbac_cli/              the `botrbac` CLI. The server imports patterns.py,
   session.py / shell.py       `botrbac run --role`, `shell-init`
   coverage.py / check.py / hooks.py   wrap, add-gateway, doctor, hook adapter, Claude Code hook install
   shellcmd.py                 programs in a shell command, for cmd/<program> patterns
+  fsrules.py / policyfs.py / vm.py   sandbox VM prototype: fs/ rules, the rules-checked FUSE
+                              filesystem, `botrbac vm` (docs/sandbox-vm.md)
+vm/                           the sandbox image: Dockerfile, entrypoint.sh, example-rules.txt
 tests/                        pytest suite with a fake Drive (owner and bot views) and in-memory store
 tests/node/                   node --test suite for api/blob-sign.mjs (Blob SDK faked)
 ```

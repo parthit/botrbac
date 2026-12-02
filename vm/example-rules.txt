@@ -1,0 +1,19 @@
+# Bot RBAC sandbox rules (prototype). Paths are relative to the shared folder.
+# Anything no rule matches is hidden. fs/deny wins over everything.
+
+# The project: read and change everything...
+fs/write:**
+
+# ...but these never reach the agent.
+fs/deny:**/.env
+fs/deny:**/.env.*
+fs/deny:**/*.pem
+fs/deny:**/id_rsa*
+fs/deny:**/id_ed25519*
+fs/deny:secrets/**
+
+# A read-only variant: change only src/ and tests/, read the rest.
+#   fs/write:src/**
+#   fs/write:tests/**
+#   fs/read:**
+# (Order does not matter: deny beats write, write beats read.)

@@ -43,6 +43,10 @@ dependencies = [
     "httpx>=0.27",
 ]
 
+[project.optional-dependencies]
+# `botrbac vm fs`, the sandbox's rules-checked filesystem (prototype). Needs libfuse.
+vm = ["mfusepy>=3.2,<4"]
+
 [project.urls]
 Homepage = "https://botrbac.com"
 Repository = "https://github.com/parthit/botrbac"
