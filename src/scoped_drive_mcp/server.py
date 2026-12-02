@@ -251,7 +251,7 @@ def create_mcp(
     run_shared = shared_tools.shared_runner(shares)
 
     # Clients see the tools in the order they are registered here.
-    discovery_tools.register(mcp, service, notion, onedrive)
+    discovery_tools.register(mcp, service, notion, onedrive, twitter)
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
     mailbox_tools.register(mcp, guarded, box)

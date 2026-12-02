@@ -132,9 +132,10 @@ Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not
 `list_allowed()` is the call to start with. It returns, for the connection that asks:
 
 - `role`: `viewer`, `editor` or `admin` (and `named_role` through a named role's address);
-- `services`: one entry for each service this connection can use. `google_drive`, `onedrive` and `notion`
-  each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`,
-  the tool that lists them all. `shared_with_me` is only a pointer to `list_shared_with_me`;
+- `services`: one entry for each service this connection can use. `google_drive`, `onedrive`, `notion` and
+  `x` (allowed X accounts and lists, when X is configured) each say `connected`, the first 25 allowed items as
+  `roots`, `more` when there are others, and `list_tool`, the tool that lists them all. `shared_with_me` is
+  only a pointer to `list_shared_with_me`;
 - `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
 
 It shows nothing the per-service list tools would not show the same caller: a service whose list tool the
@@ -146,7 +147,8 @@ appear only in `list_shared_with_me`.
 **Lists and searches.** When a result has `"truncated": true` and a `next_page_token`, call the same tool
 again with the same arguments plus `page_token` set to it. This works for `list_folder`, `search_files`,
 `list_shared_folder`, `search_shared_files` (when `owner` is given), `onedrive_list_folder`, `onedrive_search`
-and `notion_search`. `truncated` without a token means the listing cannot be continued further.
+and `notion_search`. `truncated` without a token means the listing cannot be continued further. The X tools
+have no further pages: `twitter_read_timeline` and `twitter_search` return up to 100 posts in one call.
 
 A page token is not a cursor from Google, Microsoft or Notion, and it is not a pass:
 

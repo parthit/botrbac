@@ -11,7 +11,15 @@ import httpx
 import pytest
 
 from scoped_drive_mcp.humanize import describe
-from scoped_drive_mcp.policy import ADMIN_TOOLS, EDITOR_TOOLS, VIEWER_TOOLS, may_call
+from scoped_drive_mcp.policy import (
+    ADMIN_TOOLS,
+    AGENT_ROLE_TOOLS,
+    EDITOR_TOOLS,
+    TWITTER_TOOLS,
+    TWITTER_WRITE_TOOLS,
+    VIEWER_TOOLS,
+    may_call,
+)
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import KEY_PREFIX, TWITTER_ALLOWLIST_KEY, TWITTER_TOKEN_KEY
 from scoped_drive_mcp.twitter_client import (
@@ -339,6 +347,12 @@ def test_only_viewers_and_up_read_and_posting_is_opt_in() -> None:
 # ---- connecting ---------------------------------------------------------------------------
 
 
+def test_named_roles_carry_no_x_tools() -> None:
+    # A named role (/mcp/role/<role>) narrows a connection to chosen Drive items; it
+    # must not open X, whose allowlist is per person, not per role.
+    assert not (TWITTER_TOOLS | TWITTER_WRITE_TOOLS) & AGENT_ROLE_TOOLS
+
+
 def test_connect_uses_pkce_and_asks_only_to_read_by_default(c, memstore, x_oauth) -> None:
     location = start_connect(c)
     query = parse_qs(urlparse(location).query)
@@ -468,6 +482,20 @@ def test_list_allowed_reads_the_stored_list_only(allowed, x) -> None:
     out = call(allowed, "twitter_list_allowed")["structuredContent"]
     assert {i["id"] for i in out["items"]} == {f"user:{BOB}", f"list:{FRIENDS}"}
     assert x.calls == []
+
+
+def test_list_allowed_includes_x_without_calling_it(allowed, x) -> None:
+    x.calls.clear()
+    part = call(allowed, "list_allowed")["structuredContent"]["services"]["x"]
+    listed_items = call(allowed, "twitter_list_allowed")["structuredContent"]["items"]
+    assert part["connected"] is True and part["roots"] == listed_items
+    assert part["more"] is False and part["list_tool"] == "twitter_list_allowed"
+    assert x.calls == []
+
+
+def test_list_allowed_says_when_x_is_not_connected(c) -> None:
+    part = call(c, "list_allowed")["structuredContent"]["services"]["x"]
+    assert part["connected"] is False and "roots" not in part
 
 
 @pytest.mark.parametrize("source", ["@bob", f"user:{BOB}", "https://x.com/bob"])
