@@ -16,7 +16,8 @@ There are two gates, both checked on every call:
    Each person connects one workspace at a time; connecting again replaces it.
 2. **Bot RBAC's Notion allowlist.** On **Files → From Notion**, the person chooses **Allow** on the pages
    and databases their assistants may read. Everything inside an allowed page (sub-pages, databases,
-   rows) is included, like a file in an allowed Drive folder.
+   rows) is included, like a file in an allowed Drive folder. Allowed pages are listed, with Drive and OneDrive
+   items, on **Files → Allowed**.
 
 To share more pages with Bot RBAC, use **Pick pages in Notion** on the same tab. That reopens Notion's
 screen.
@@ -76,6 +77,16 @@ RBAC never asks Notion for more by itself, and reading keeps working either way.
    `REPLACE` counts as unset.
 
 Notion appears on **Settings → Services** once both are set.
+
+If it doesn't work:
+
+| Symptom | Fix |
+| --- | --- |
+| No Notion card on **Settings → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
+| Notion shows an error about the redirect URI instead of its consent screen | The connection's redirect URI must be exactly `<APP_BASE_URL>/connect/notion/callback`: same scheme and host, no trailing slash |
+| "Notion connection expired" | Connecting took too long or finished in another browser. Choose **Connect Notion** again |
+| A page is missing from **Files → From Notion** | It wasn't shared on Notion's screen. Use **Pick pages in Notion** on that tab |
+| An assistant gets `not_allowed` for a page you can see there | Sharing it with Bot RBAC isn't enough: choose **Allow** on it (or on a page above it) |
 
 ### Turning page creation on
 

@@ -2,6 +2,8 @@
 
 import argparse
 import asyncio
+import contextlib
+import json
 import os
 import platform
 import socket
@@ -93,13 +95,43 @@ def cmd_status(args: argparse.Namespace) -> int:
     creds = state.read_json("credentials.json", {}) or {}
     cached = policy.load_cached()
     queue = AuditQueue()
+    as_json = bool(getattr(args, "json", False))
     if not creds:
-        print("Not logged in. Run: botrbac login")
+        if as_json:
+            print(json.dumps({"logged_in": False, "fix": "botrbac login"}))
+        else:
+            print("Not logged in. Run: botrbac login")
         return 1
     online = policy.refresh(_api(args)) is not None
     cached = policy.load_cached() or cached
     pol = (cached or {}).get("policy", {})
     age = time.time() - float((cached or {}).get("fetched_at") or 0)
+    if as_json:
+        session = policy.load_session(os.environ.get(policy.SESSION_ENV))
+        print(
+            json.dumps(
+                {
+                    "logged_in": True,
+                    "server": creds.get("server"),
+                    "account": pol.get("email"),
+                    "terminal": pol.get("terminal", {}).get("name"),
+                    "role": pol.get("role", {}).get("name"),
+                    "patterns": list(pol.get("role", {}).get("patterns") or []),
+                    "policy_version": pol.get("version"),
+                    "policy_age_seconds": int(age),
+                    "online": online,
+                    "waiting": queue.waiting(),
+                    "rejected": queue.rejected(),
+                    "session": (
+                        {"id": session.get("id"), "role": session.get("role_name")}
+                        if session
+                        else None
+                    ),
+                    "servers": sorted(load_servers()),
+                }
+            )
+        )
+        return 0
     print(f"Server:   {creds.get('server')}")
     print(
         f"Account:  {pol.get('email', '?')} · terminal {pol.get('terminal', {}).get('name', '?')}"
@@ -171,6 +203,11 @@ def cmd_roles(args: argparse.Namespace) -> int:
             print(f"  {pattern}")
         return 0
     print(f"This computer's role: {mine.get('name', '?')}")
+    session = policy.load_session(os.environ.get(policy.SESSION_ENV))
+    if session:
+        narrowed = [n for n in session.get("role_names") or [session.get("role_name")] if n]
+        if narrowed:
+            print(f"This run is narrowed to: {', then '.join(str(n) for n in narrowed)}")
     print("Roles (narrow one run with: botrbac run --role NAME -- claude):")
     width = max((len(str(r.get("name", ""))) for r in roles), default=0)
     for role in roles:
@@ -397,44 +434,88 @@ def _wrap_hint(config: Any) -> str:
     return f"botrbac wrap {config.agent} --file {config.path}"
 
 
+_DOCTOR_MARKS = {"✓": "ok", "✗": "fail", "!": "warn"}
+
+
+def _doctor_checks(lines: list[str]) -> list[dict[str, Any]]:
+    """The lines `botrbac doctor` prints, as one record per check: its status (ok, fail
+    or warn), its message, and the `fix:` commands printed under it."""
+    checks: list[dict[str, Any]] = []
+    for line in lines:
+        text = line.strip()
+        if text.startswith("fix:") and checks:
+            checks[-1]["fix"].append(text[4:].strip())
+            continue
+        mark, _, message = text.partition(" ")
+        status = _DOCTOR_MARKS.get(mark)
+        if status is None:
+            status, message = "info", text
+        checks.append({"status": status, "message": message, "fix": []})
+    return checks
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
+    """Exit code 0: nothing to fix. 1: a `fail` check, or an unguarded server."""
     from .coverage import unguarded
+
+    as_json = bool(getattr(args, "json", False))
+    lines: list[str] = []
+
+    def say(line: str) -> None:
+        if as_json:
+            lines.append(line)
+        else:
+            print(line)
 
     problems = 0
     creds = state.read_json("credentials.json")
     cached = policy.load_cached()
-    print(("✓ logged in to " + creds.get("server", "?")) if creds else "✗ not logged in")
+    say(("✓ logged in to " + creds.get("server", "?")) if creds else "✗ not logged in")
     problems += 0 if creds else 1
+    if not creds:
+        say("    fix: botrbac login")
     if cached:
         days = int(cached["policy"].get("role", {}).get("offline_days") or 7)
         age = (time.time() - float(cached.get("fetched_at") or 0)) / 86400
         ok = age <= days
-        print(f"{'✓' if ok else '✗'} policy is {age:.1f} days old (grace {days} days)")
+        say(f"{'✓' if ok else '✗'} policy is {age:.1f} days old (grace {days} days)")
         problems += 0 if ok else 1
+        if not ok:
+            say("    fix: botrbac sync (needs internet), then run doctor again")
     else:
-        print("✗ no policy cached: every tool is blocked")
+        say("✗ no policy cached: every tool is blocked")
+        if creds:
+            say("    fix: botrbac sync (needs internet)")
         problems += 1
     servers = load_servers()
-    print(f"✓ {len(servers)} server(s) behind the gateway" if servers else "! no servers yet")
+    say(f"✓ {len(servers)} server(s) behind the gateway" if servers else "! no servers yet")
     from .hooks import hook_report
 
     for agent, status in hook_report().items():
         if status == "installed":
-            print(f"✓ {agent} hook is installed")
+            say(f"✓ {agent} hook is installed")
             continue
         problems += 1
         what = "switched off (disableAllHooks)" if status == "disabled" else "missing"
-        print(f"✗ {agent} hook is {what}: its own tools are not checked")
-        print(f"    fix: botrbac hooks install {agent} --user --allow-unguarded")
+        say(f"✗ {agent} hook is {what}: its own tools are not checked")
+        say(f"    fix: botrbac hooks install {agent} --user --allow-unguarded")
     from .agents import doctor_report
 
-    doctor_report(print)
+    doctor_report(say)
     found = unguarded()
     for config, name in found:
-        print(f"✗ {config.agent}: {name} in {config.path} is not behind botrbac")
-        print(f"    fix: {_wrap_hint(config)}")
+        say(f"✗ {config.agent}: {name} in {config.path} is not behind botrbac")
+        say(f"    fix: {_wrap_hint(config)}")
     state.note_seen(unguarded=sorted({name for _, name in found}))
-    return 1 if problems or found else 0
+    failed = bool(problems or found)
+    if as_json:
+        report = {
+            "ok": not failed,
+            "checks": _doctor_checks(lines),
+            "unguarded": sorted({name for _, name in found}),
+        }
+        print(json.dumps(report, ensure_ascii=False))
+    return 1 if failed else 0
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -564,9 +645,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(fn=cmd_login)
     sub.add_parser("logout", help="forget this computer's login").set_defaults(fn=cmd_logout)
-    sub.add_parser("status", help="login, role, policy age, rows waiting").set_defaults(
-        fn=cmd_status
-    )
+    p = sub.add_parser("status", help="login, role, policy age, rows waiting")
+    p.add_argument("--json", action="store_true", help="print one JSON object instead of text")
+    p.set_defaults(fn=cmd_status)
     p = sub.add_parser("roles", help="this computer's role and the roles --role can use")
     p.add_argument("name", nargs="?", help="show every pattern of one role")
     p.set_defaults(fn=cmd_roles)
@@ -612,9 +693,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--file", help="the config file (default: the agent's file in your home)")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=cmd_add_gateway)
-    sub.add_parser("doctor", help="check login, policy and unguarded servers").set_defaults(
-        fn=cmd_doctor
-    )
+    p = sub.add_parser("doctor", help="check login, policy and unguarded servers")
+    p.add_argument("--json", action="store_true", help="print one JSON object instead of text")
+    p.set_defaults(fn=cmd_doctor)
     p = sub.add_parser("check", help="for an agent's pre-tool hook: allow or block one call")
     p.add_argument("--agent", required=True, help="the agent's name, e.g. claude-code")
     p.add_argument("--tool", help="the tool's name (default: read the hook's JSON on stdin)")
@@ -676,6 +757,12 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["BOTRBAC_HOME"] = str(state.home_path())
     try:
         return int(args.fn(args) or 0)
+    except BrokenPipeError:
+        # `botrbac roles | head`: the reader left. Not an error worth a traceback.
+        with contextlib.suppress(OSError):
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        # A hook's answer that could not be written must not read as "allow" (exit 2 blocks).
+        return 2 if args.cmd == "check" else 1
     except NotLoggedIn as exc:
         print(str(exc), file=sys.stderr)
         return 1

@@ -46,7 +46,7 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 | A second, tiny Node function | Vercel's Blob client-token signing exists only in the Node SDK. It holds no logic: it checks an HMAC from the Python app and signs a URL | Two runtimes to keep patched (dependabot covers both) |
 | Stateless MCP (JSON responses, a session manager per request) | Serverless runtimes may skip ASGI lifespan, and nothing needs a stream. Any instance can answer | No server-initiated messages; assistants poll (`check_messages`) or are woken by a webhook |
 | A key-value store, not a relational schema | The data is small, per person, and read by key. Redis and Postgres both implement the same small interface (strings, hashes, lists, counters), so a self-hoster picks either | No joins or ad-hoc queries; listing "all users" is an index hash, not a scan |
-| No queue or worker | Every job is short. Clean-up runs inside requests and from one daily cron | A job that outlives a request cannot exist; uploads are capped to fit |
+| No queue or worker | Every job is short. Clean-up runs inside requests and from one daily cron | A job that outlives a request cannot exist; uploads are capped to fit. The optional email about a new access request is sent inside the tool call that filed it |
 
 ## A tool call, step by step
 
@@ -117,21 +117,37 @@ against all three, with real servers in CI.
 
 ## Consistency and caching
 
-There are two caches, both per instance, both small on purpose:
+There are three caches, all per instance, all small on purpose. Two bear on access; the third only
+on what the Files pages show:
 
 | Cache | TTL | What a stale entry can do |
 |---|---|---|
 | The allowlist | 2 s | A revoked file stays readable for up to 2 s on another instance |
 | Drive ancestry (which folder a file is in) | 60 s | A file **moved out** of an allowed folder stays readable for up to 60 s |
+| Folder names and parents on the Files pages (`FolderMemo`, one per signed-in person and connection) | 60 s (`SCOPE_CACHE_TTL`) | A folder **renamed or moved in Drive** shows its old name or place on Files for up to 60 s. Nothing is allowed or refused from it |
 
 The file's own metadata is never cached, and there is no cache for tokens, roles or pairings:
-disconnecting an app or turning a pairing off takes effect on the next call.
+disconnecting an app or turning a pairing off takes effect on the next call. The Files pages'
+memo keeps only folders Drive returned, never "not visible", so an item shows up the moment it is
+picked.
+
+The dashboard asks Drive for several items in one request where it can (Drive's batch endpoint:
+the folders above the rows on Files, the entries on the Allowed tab, the items of one pick), and
+every response carries a `Server-Timing` header with the time the app took. A page that takes over
+a second is logged as `slow page` with its path.
 
 Counters (`incr`), claims (`set_if_absent`), single-use codes (`getdel`) and compare-and-swap are
 atomic on every backend (Lua on Redis, single statements or a transaction on Postgres). Where two store writes must
 both happen, the code orders them so that a crash in between leaves less access, not more: a revoke
 removes the allowlist entry before it touches Drive, and a marker closes the race between a revoke
 and a token being issued.
+
+Every store call is a network round trip, and every `/mcp` request makes several before the tool
+runs, so the two busiest paths are batched. `read_many` returns several strings and hash fields in
+one round trip (signatures are checked exactly as for single reads): checking a bearer token reads
+the grant and its role, name and switches that way. `log_row` writes an Activity row together with
+its once-an-hour check and its row budgets in one step. Both are one Lua script on Redis and one
+statement on Postgres. `tests/test_round_trips.py` pins how many round trips a request makes.
 
 ## When something fails
 

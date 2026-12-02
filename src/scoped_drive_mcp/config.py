@@ -21,8 +21,46 @@ _DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,200}$")
 # Redis glob characters are refused (see store.tenant_prefix).
 _EMAIL_CHAR = r"[^@:\s\x00-\x1f\x7f*?\[\]\\]"
 _EMAIL = re.compile(rf"^{_EMAIL_CHAR}+@{_EMAIL_CHAR}+\.{_EMAIL_CHAR}+$")
+_HOST_NAME = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
 _PROJECT_NUMBER = re.compile(r"^[0-9]{6,20}$")
 _LOCAL_HOSTS = ("localhost", "127.0.0.1")
+
+# Where this deployment's code lives. It is shown as a link on every page and baked into
+# the Terminal install script as `git+<url>`, so only a plain https address of a
+# repository passes: no user or password (no `@`), no query or fragment, no spaces,
+# quotes or other characters a shell or HTML would read. Used with fullmatch.
+DEFAULT_SOURCE_REPO = "https://github.com/parthit/botrbac"
+_SOURCE_REPO = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)+")
+# A git tag, branch or commit the installer may be pinned to. The same care: it follows
+# `@` in that `git+<url>`. No `..`, `@`, `~`, `^`, `:` or spaces, which git gives meaning.
+_INSTALL_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+_COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+_GIT_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
+
+
+def clean_source_repo(value: str) -> str | None:
+    """`value` as a repository address safe to bake into a script and a page, or None."""
+    value = value.strip().rstrip("/")
+    if len(value) > 200 or not _SOURCE_REPO.fullmatch(value):
+        return None
+    host = value.removeprefix("https://").split("/", 1)[0]
+    # A dot-only path segment (`/../`) is a different place than it reads as.
+    if any(part.strip(".") == "" for part in value.split("/")[3:]) or host.strip(".-") == "":
+        return None
+    return value
+
+
+def clean_install_ref(value: str) -> str | None:
+    """`value` as a git ref safe to follow `@` in a `git+https://…` address, or None."""
+    value = value.strip()
+    if not _INSTALL_REF.fullmatch(value) or ".." in value or value.endswith(("/", ".")):
+        return None
+    # Names git itself refuses (git check-ref-format): an empty path component, or one
+    # that starts with a dot or ends in ".lock". Refused here so it shows at startup,
+    # not as a failed install on someone's computer.
+    if any(not part or part.startswith(".") or part.endswith(".lock") for part in value.split("/")):
+        return None
+    return value
 
 
 class Role(StrEnum):
@@ -120,6 +158,14 @@ class Settings(BaseSettings):
     # Wake-up pings to paired assistants are on whenever WEBHOOK_KEK is set.
     webhook_kek: SecretStr | None = None
     webhook_host_allowlist: str = "api2.cursor.sh,api.anthropic.com"
+    # Optional: email a person when an assistant files an access request (notify.py). On
+    # when SMTP_HOST and NOTIFY_FROM are both set. Port 465 uses TLS from the first byte;
+    # any other port must offer STARTTLS.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    notify_from: str | None = None
     # Optional: Notion as a second connection (a public OAuth "developer connection").
     # Notion is offered on Settings only when both are set.
     notion_oauth_client_id: SecretStr | None = None
@@ -129,7 +175,8 @@ class Settings(BaseSettings):
     # content" capability on the connection in Notion. See docs/notion.md.
     notion_allow_create: bool = False
     # Optional: Microsoft OneDrive (an app registered in Microsoft Entra). Offered on
-    # Settings only when both are set. Read-only (Files.Read).
+    # Settings only when both are set. Reads, plus writes for connections that may edit
+    # (Files.ReadWrite); see docs/onedrive.md.
     onedrive_oauth_client_id: SecretStr | None = None
     onedrive_oauth_client_secret: SecretStr | None = None
     # Optional: X (Twitter), an OAuth 2.0 app in the X developer portal ("Web App",
@@ -139,6 +186,19 @@ class Settings(BaseSettings):
     # Off: X is read-only. On: connections that may edit get twitter_create_post, and
     # Connect X also asks X for permission to post. See docs/twitter.md.
     twitter_allow_post: bool = False
+
+    # The repository this deployment's code comes from: the "GitHub" links, and what the
+    # Terminal installer installs botrbac from. A fork sets it to its own repository.
+    source_repo_url: str = DEFAULT_SOURCE_REPO
+    # Optional: the git tag, branch or commit the Terminal installer installs. Unset, a
+    # Vercel deployment built from SOURCE_REPO_URL installs the commit it is running.
+    terminal_install_ref: str | None = None
+    # Set by Vercel for a deployment made from git ("Automatically expose System
+    # Environment Variables", on by default). Never set these by hand.
+    vercel_git_commit_sha: str | None = None
+    vercel_git_provider: str | None = None
+    vercel_git_repo_owner: str | None = None
+    vercel_git_repo_slug: str | None = None
 
     redis_rest_url: str | None = Field(
         default=None,
@@ -229,6 +289,46 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("source_repo_url", mode="before")
+    @classmethod
+    def _check_source_repo(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_SOURCE_REPO
+        cleaned = clean_source_repo(value) if isinstance(value, str) else None
+        if cleaned is None:
+            raise ValueError(
+                "SOURCE_REPO_URL must be a plain https repository address, such as "
+                "https://github.com/you/botrbac (no user name, token, query or spaces)"
+            )
+        return cleaned
+
+    @field_validator("terminal_install_ref", mode="before")
+    @classmethod
+    def _check_install_ref(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        cleaned = clean_install_ref(value) if isinstance(value, str) else None
+        if cleaned is None:
+            raise ValueError(
+                "TERMINAL_INSTALL_REF must be a git tag, branch or commit (letters, digits "
+                "and . _ / - only)"
+            )
+        return cleaned
+
+    @field_validator(
+        "vercel_git_commit_sha",
+        "vercel_git_provider",
+        "vercel_git_repo_owner",
+        "vercel_git_repo_slug",
+        mode="before",
+    )
+    @classmethod
+    def _vercel_git_value(cls, value: object) -> object:
+        # The host sets these, so an odd value is dropped, never a reason not to start.
+        if not isinstance(value, str) or not _GIT_NAME.fullmatch(value.strip()):
+            return None
+        return value.strip()
+
     @field_validator("contact_email")
     @classmethod
     def _plain_address(cls, value: str | None) -> str | None:
@@ -270,7 +370,22 @@ class Settings(BaseSettings):
             return frozenset(emails)
         return value
 
-    @field_validator("owner_email", "bot_email")
+    @field_validator("smtp_host", "smtp_username", "smtp_password", "notify_from", mode="before")
+    @classmethod
+    def _blank_mail_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("smtp_host")
+    @classmethod
+    def _check_smtp_host(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().lower()
+        if not _HOST_NAME.fullmatch(value):
+            raise ValueError("must be a host name, without a scheme or port")
+        return value
+
+    @field_validator("owner_email", "bot_email", "notify_from")
     @classmethod
     def _check_email(cls, value: str | None) -> str | None:
         if value is None:
@@ -402,6 +517,12 @@ class Settings(BaseSettings):
         )
 
     @property
+    def notify_configured(self) -> bool:
+        """Access request emails can be sent: a mail server, a From address, and a public
+        address for the link in them."""
+        return bool(self.smtp_host and self.notify_from and self.app_base_url)
+
+    @property
     def onedrive_configured(self) -> bool:
         """Both Microsoft OAuth values are set (not placeholders) and there is a public
         address for Microsoft to send people back to."""
@@ -420,6 +541,31 @@ class Settings(BaseSettings):
             and _real_secret(self.twitter_oauth_client_secret)
             and bool(self.app_base_url)
         )
+
+    @property
+    def deployed_commit(self) -> str | None:
+        """The commit this deployment runs, when it was built from SOURCE_REPO_URL itself.
+
+        A deployment built from another repository (a fork that left SOURCE_REPO_URL at
+        its default, or a pull request from a fork) runs a commit that repository may
+        not have, so it does not count: the installer could not fetch it."""
+        sha = self.vercel_git_commit_sha or ""
+        if not _COMMIT_SHA.fullmatch(sha):
+            return None
+        if (self.vercel_git_provider or "").lower() != "github":
+            return None
+        if not self.vercel_git_repo_owner or not self.vercel_git_repo_slug:
+            return None
+        built_from = f"https://github.com/{self.vercel_git_repo_owner}/{self.vercel_git_repo_slug}"
+        return (
+            sha if built_from.lower() == self.source_repo_url.removesuffix(".git").lower() else None
+        )
+
+    @property
+    def install_ref(self) -> str | None:
+        """What the Terminal installer is pinned to: TERMINAL_INSTALL_REF, else the
+        commit this deployment runs, else nothing (the repository's default branch)."""
+        return self.terminal_install_ref or self.deployed_commit
 
     @property
     def redis_configured(self) -> bool:

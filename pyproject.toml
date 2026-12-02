@@ -4,6 +4,21 @@ version = "0.1.0"
 description = "MCP server that gives AI assistants only the Google Drive, Notion and OneDrive items you allow"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+keywords = ["mcp", "mcp-server", "google-drive", "notion", "onedrive", "rbac", "access-control", "ai-agents"]
 dependencies = [
     "mcp>=1.30,<2",
     "google-api-python-client>=2.150",
@@ -28,17 +43,26 @@ dependencies = [
     "httpx>=0.27",
 ]
 
+[project.urls]
+Homepage = "https://botrbac.com"
+Repository = "https://github.com/parthit/botrbac"
+Documentation = "https://github.com/parthit/botrbac#documentation"
+Issues = "https://github.com/parthit/botrbac/issues"
+
 [project.scripts]
 botrbac = "botrbac_cli.main:main"
 
 [dependency-groups]
 dev = [
+    "mypy>=1.13",
     "pytest>=8.3",
+    "pytest-xdist>=3.6",
     "ruff>=0.7",
 ]
 
 [build-system]
-requires = ["hatchling"]
+# The SPDX `license` string and `license-files` (PEP 639) need hatchling 1.27 or newer.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
@@ -50,9 +74,24 @@ entrypoint = "api.index:app"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+markers = [
+    "wall_clock: asserts a wall-clock time bound, so it needs the CPU to itself (CI runs these serially, apart from the parallel run)",
+]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
+
+# Type checking covers the botrbac CLI, which is clean under these settings. The server package
+# (src/scoped_drive_mcp) is not checked yet: `uv run mypy src api` lists what is left there.
+[tool.mypy]
+python_version = "3.12"
+files = ["src/botrbac_cli"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true
 
 [tool.ruff]
 line-length = 100

@@ -41,7 +41,7 @@ files for 30 days.
 | Secret | Rotate when | Side effects |
 | --- | --- | --- |
 | `SESSION_SECRET` | A session cookie or the secret leaked | Everyone signs in again; assistants register again (their connections keep working) |
-| `ENCRYPTION_KEY` | The store **and** this key leaked | Every stored Drive/Notion/OneDrive sign-in and every signed record becomes unreadable: everyone reconnects and re-allows. Last resort |
+| `ENCRYPTION_KEY` | The store **and** this key leaked | Every stored Drive/Notion/OneDrive sign-in and every signed record becomes unreadable: everyone reconnects and re-allows. Each address is tied to a Google account again at its next sign-in, first come ([security.md](security.md)); have people sign in soon. Last resort |
 | `WEBHOOK_KEK` | Sender keys may have leaked | Saved wake-ups stop working until their keys are saved again |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | It leaked | Rotate in Google Cloud Console, then update Vercel |
 | `REDIS_URL` / `KV_*`, `BLOB_READ_WRITE_TOKEN` | Store credentials leaked | Rotate in the Vercel storage integration. Signed records stop a writer without `ENCRYPTION_KEY` from adding access |

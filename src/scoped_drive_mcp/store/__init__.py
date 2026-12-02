@@ -31,7 +31,9 @@ from .backends import (
     MemoryStore,
     PostgresStore,
     RedisStore,
+    log_row,
     parse_inbox_token,
+    read_many,
     utc_now,
 )
 from .keys import (
@@ -73,6 +75,12 @@ from .records import (
     _audience,
 )
 from .tenancy import (
+    ACCOUNT_BOUND,
+    ACCOUNT_CHANGED,
+    ACCOUNT_NO_ID,
+    ACCOUNT_NO_SIGNING,
+    ACCOUNT_SAME,
+    ACCOUNT_UNREADABLE,
     TenantDirectory,
     _session_key,
 )
@@ -102,6 +110,12 @@ from .wrappers import (
 )
 
 __all__ = [
+    "ACCOUNT_BOUND",
+    "ACCOUNT_CHANGED",
+    "ACCOUNT_NO_ID",
+    "ACCOUNT_NO_SIGNING",
+    "ACCOUNT_SAME",
+    "ACCOUNT_UNREADABLE",
     "ACCESS_EDIT",
     "ACCESS_READ",
     "ACTIVITY_CHANGES_KEY",
@@ -173,7 +187,9 @@ __all__ = [
     "_unsigned_still_read",
     "build_store",
     "import_admin_keys",
+    "log_row",
     "parse_inbox_token",
+    "read_many",
     "purpose_fernet",
     "sign_existing_records",
     "signing_key",

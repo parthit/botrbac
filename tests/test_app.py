@@ -66,7 +66,7 @@ async def _initialize(client, role: str) -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("role", "count"), [("viewer", 26), ("editor", 43), ("admin", 44)])
+@pytest.mark.parametrize(("role", "count"), [("viewer", 28), ("editor", 45), ("admin", 46)])
 async def test_initialize_and_list_tools(client, role: str, count: int) -> None:
     await _initialize(client, role)
     r = await client.post("/mcp", json=rpc("tools/list"), headers=auth(role))
@@ -103,7 +103,7 @@ async def test_tool_calls_over_http(client) -> None:
 async def test_principal_does_not_leak_between_requests(client) -> None:
     await _initialize(client, "admin")
     r = await client.post("/mcp", json=rpc("tools/list"), headers=auth("viewer"))
-    assert len(r.json()["result"]["tools"]) == 26
+    assert len(r.json()["result"]["tools"]) == 28
 
 
 def test_starlette_testclient_with_lifespan(app) -> None:
@@ -115,7 +115,7 @@ def test_starlette_testclient_with_lifespan(app) -> None:
         r = tc.post("/mcp", json=INIT, headers=auth("editor"))
         assert r.status_code == 200
         r = tc.post("/mcp", json=rpc("tools/list"), headers=auth("editor"))
-        assert len(r.json()["result"]["tools"]) == 43
+        assert len(r.json()["result"]["tools"]) == 45
 
 
 @pytest.mark.anyio
@@ -138,6 +138,11 @@ async def test_misconfigured_app_health(monkeypatch) -> None:
         assert r.json() == {"status": "unavailable"}
         assert "do-not-leak-this" not in r.text
         assert "API_TOKENS" not in r.text and "problems" not in r.text
+        # The page says where the reason is, without repeating it.
+        page = await c.get("/")
+        assert page.status_code == 503
+        assert "function logs" in page.text and "see /health" not in page.text
+        assert "API_TOKENS" not in page.text and "do-not-leak-this" not in page.text
         assert (await c.post("/mcp", json=INIT)).status_code == 503
         assert (await c.get("/files")).status_code == 503
         assert (await c.get("/terms")).status_code == 200
@@ -190,7 +195,7 @@ async def test_vercel_without_redis_refuses_to_serve(monkeypatch, no_redis_env, 
         assert r.status_code == 503 and "storage" in r.json()["error"]
         for path in ("/", "/browse", "/login"):
             page = await c.get(path)
-            assert page.status_code == 503 and "Redis is not configured" in page.text
+            assert page.status_code == 503 and "no database yet" in page.text
         for path in ("/terms", "/privacy"):
             page = await c.get(path)
             assert page.status_code == 200 and "Google Drive" in page.text

@@ -9,14 +9,17 @@ which the dashboard uses with the owner's own credentials.
 """
 
 import io
+import json
 import logging
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
 from .config import Settings
+from .request_memo import DRIVE_SIGN_IN, forget, recall
 
 # googleapiclient logs a warning with the full request URL before each retry, and a list
 # request's URL holds the search text (`q=`) and file ids. Keep the warning and the
@@ -119,14 +122,82 @@ def _http_status(exc: BaseException) -> int | None:
     return status if isinstance(status, int) else None
 
 
+# Google's reasons for a 403 that means "slow down", not "you cannot see this".
+_RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+
+
+def _rate_limited(exc: BaseException) -> bool:
+    """A 429, or a 403 whose reason is a rate limit. googleapiclient retries these on a
+    single request (num_retries), but a batch request's parts are never retried."""
+    status = _http_status(exc)
+    if status == 429:
+        return True
+    if status != 403:
+        return False
+    try:
+        data = json.loads(getattr(exc, "content", b"") or b"{}")
+        error = data.get("error") or {}
+        reasons = {str(e.get("reason")) for e in error.get("errors") or [] if isinstance(e, dict)}
+        for detail in error.get("details") or []:
+            if isinstance(detail, dict) and detail.get("reason"):
+                reasons.add(str(detail["reason"]))
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return bool(reasons & _RATE_LIMIT_REASONS) or any(
+        r.upper() == "RATE_LIMIT_EXCEEDED" for r in reasons
+    )
+
+
 def drive_not_connected_message(base_url: str | None = None) -> str:
     """What an assistant is told when its person has no Google Drive connection stored."""
     where = f" ({base_url.rstrip('/')}/connect)" if base_url else ""
     return (
         "Google Drive is not connected for this account, so there is nothing to read yet. "
-        f"Ask the user to open Connections on the Bot RBAC dashboard{where}, choose "
-        "Connect Google Drive, then try again."
+        f"Ask the user to open Settings on the Bot RBAC dashboard{where}, connect Google "
+        "Drive under Services, then try again."
     )
+
+
+# What an assistant is told when Google refuses to renew the stored connection. The same
+# thing the Files page says under "Reconnect Google Drive" (templates/browse.html).
+DRIVE_CONNECTION_ENDED = (
+    "Google ended this account's Google Drive connection, or the Google client settings "
+    "changed, so nothing can be read. Ask the user to open Settings on the Bot RBAC "
+    "dashboard, reconnect Google Drive under Services, then try again."
+)
+
+
+# What an assistant is told when Google's sign-in service did not answer while renewing
+# the connection. Nothing is wrong with the connection itself.
+DRIVE_UNAVAILABLE = (
+    "Google did not answer while renewing the Google Drive connection. Nothing needs "
+    "reconnecting: try again in a minute."
+)
+
+
+def _refresh_error(exc: BaseException) -> bool:
+    # Looked up, not imported: the Google libraries load lazily to keep a cold start
+    # short, and a RefreshError can only exist once google.auth.exceptions is loaded.
+    module = sys.modules.get("google.auth.exceptions")
+    refresh_error = getattr(module, "RefreshError", None)
+    return isinstance(refresh_error, type) and isinstance(exc, refresh_error)
+
+
+def is_connection_ended(exc: BaseException) -> bool:
+    """Whether Google refused to renew this person's Drive connection, so only connecting
+    again fixes it. Google ends a connection after 7 days while the Google Cloud app is in
+    Testing, and whenever the person removes the app from their Google Account. A wrong or
+    rotated client secret (`invalid_client`) is refused the same way. A refresh that
+    failed only because Google's token service was down or busy (a 5xx or 429 that
+    google-auth retried and gave up on, marked `retryable`) is not: see
+    `is_drive_unavailable`."""
+    return _refresh_error(exc) and not getattr(exc, "retryable", False)
+
+
+def is_drive_unavailable(exc: BaseException) -> bool:
+    """Whether renewing the Drive connection failed only for now (Google's token service
+    answered 5xx or 429), so trying again later fixes it."""
+    return _refresh_error(exc) and bool(getattr(exc, "retryable", False))
 
 
 OWNER_NOT_SIGNED_IN = drive_not_connected_message()
@@ -296,12 +367,20 @@ def build_credentials(settings: Settings) -> Any:
     return provider(settings)
 
 
+# Google's limit on the calls in one batch request.
+BATCH_GET_LIMIT = 100
+
+
 class GoogleDriveClient:
     """Drive v3 client. Builds one discovery service per thread (httplib2 is not thread-safe)."""
 
     def __init__(self, credentials: Any):
         self._credentials = credentials
         self._local = threading.local()
+        # Set once Google has refused `corpora=allDrives` for this sign-in and the same
+        # list then worked without it. A drive.file token is always refused, so asking
+        # again on every list would spend a round trip to be told the same thing.
+        self._all_drives_refused = False
 
     def _service(self) -> Any:
         service = getattr(self._local, "service", None)
@@ -346,6 +425,51 @@ class GoogleDriveClient:
                 raise DriveNotFoundError("403") from None
             raise
 
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        """`get_file` for many ids in one round trip (Drive's batch endpoint).
+
+        Each id maps to its metadata, None when this sign-in cannot see it (as `get_file`
+        raises DriveNotFoundError), or the error that one lookup got, so one failure does
+        not lose the other answers. A failure of the batch request itself is raised.
+
+        Google throttles parts of a batch (429, or 403 with a rate-limit reason) and the
+        batch is not retried, so those are errors, never "not visible": callers ask for
+        them again one at a time, where get_file retries.
+        """
+        ids = list(dict.fromkeys(file_ids))
+        out: dict[str, dict[str, Any] | None | Exception] = {}
+        if not ids:
+            return out
+        service = self._service()
+        files = service.files()
+        mask = drive_field_mask(fields)
+
+        def answered(request_id: str, response: Any, exception: Exception | None) -> None:
+            # Request ids are positions in `ids`, not the Drive ids themselves, so
+            # nothing about an id's characters can confuse the batch's part headers.
+            file_id = ids[int(request_id)]
+            if exception is None:
+                out[file_id] = response
+            elif _http_status(exception) in (403, 404) and not _rate_limited(exception):
+                out[file_id] = None
+            else:
+                # As in _execute: the error's text would include the request URL.
+                if hasattr(exception, "uri"):
+                    exception.uri = None  # type: ignore[attr-defined]
+                out[file_id] = exception
+
+        for start in range(0, len(ids), BATCH_GET_LIMIT):
+            batch = service.new_batch_http_request(callback=answered)
+            for index in range(start, min(start + BATCH_GET_LIMIT, len(ids))):
+                batch.add(
+                    files.get(fileId=ids[index], fields=mask, supportsAllDrives=True),
+                    request_id=str(index),
+                )
+            batch.execute()
+        return out
+
     def list_files(
         self,
         q: str,
@@ -375,19 +499,24 @@ class GoogleDriveClient:
         def run(extra: dict[str, Any]) -> dict[str, Any]:
             return self._execute(files.list(**common, **extra))
 
-        try:
-            return run({"corpora": "allDrives"})
-        except HttpError as exc:
-            if _http_status(exc) not in (400, 403):
-                raise
+        if not self._all_drives_refused:
             try:
-                return run({})
-            except HttpError as again:
-                if _http_status(again) in (400, 403):
-                    raise DriveAccessError(
-                        "Google Drive refused to list files for this sign-in"
-                    ) from None
-                raise
+                return run({"corpora": "allDrives"})
+            except HttpError as exc:
+                if _http_status(exc) not in (400, 403):
+                    raise
+        try:
+            listed = run({})
+        except HttpError as again:
+            if _http_status(again) in (400, 403):
+                raise DriveAccessError(
+                    "Google Drive refused to list files for this sign-in"
+                ) from None
+            raise
+        # The same list worked without allDrives, so it was the corpus Google refused
+        # (not the query). Later lists on this client skip the refused attempt.
+        self._all_drives_refused = True
+        return listed
 
     def export(self, file_id: str, mime_type: str) -> bytes:
         from googleapiclient.errors import HttpError
@@ -489,6 +618,26 @@ class GoogleOwnerDriveClient(GoogleDriveClient):
         )
 
 
+def get_files_from(
+    client: Any, file_ids: list[str], fields: str
+) -> dict[str, dict[str, Any] | None | Exception]:
+    """`client.get_files`, or one `get_file` at a time on a client that has no batch
+    (a test double). Answers as `GoogleDriveClient.get_files` does: the metadata, None
+    when this sign-in cannot see the file, or the error that one lookup got."""
+    many = getattr(client, "get_files", None)
+    if many is not None:
+        return dict(many(file_ids, fields))
+    out: dict[str, dict[str, Any] | None | Exception] = {}
+    for file_id in dict.fromkeys(file_ids):
+        try:
+            out[file_id] = client.get_file(file_id, fields)
+        except DriveNotFoundError:
+            out[file_id] = None
+        except Exception as exc:  # noqa: BLE001 - reported per id, as the batch does
+            out[file_id] = exc
+    return out
+
+
 class LazyBotDriveClient:
     """DriveClient for the signed-in user, whose refresh token is looked up on use.
 
@@ -531,6 +680,11 @@ class LazyBotDriveClient:
             self._checked = (now + self._ttl, token)
         return token
 
+    def ensure_connected(self) -> None:
+        """Raise BotNotConnectedError when there is no sign-in to use. Calls nothing at
+        Google: whether the sign-in still works is learned on the first real call."""
+        self._inner()
+
     def _inner(self) -> DriveClient:
         token = self.current_token()
         if not token:
@@ -547,6 +701,11 @@ class LazyBotDriveClient:
 
     def get_file(self, file_id: str, fields: str) -> dict[str, Any]:
         return self._inner().get_file(file_id, fields)
+
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        return get_files_from(self._inner(), file_ids, fields)
 
     def list_files(
         self,
@@ -611,6 +770,7 @@ class RoutingDriveClient:
         self._clients: dict[str, tuple[str, DriveClient]] = {}
 
     def invalidate(self, email: str | None = None) -> None:
+        forget(DRIVE_SIGN_IN)
         with self._lock:
             if email is None or email == self._admin_email:
                 self._clients.clear()
@@ -620,13 +780,24 @@ class RoutingDriveClient:
         if (email is None or email == self._admin_email) and callable(inner):
             inner()
 
+    def ensure_connected(self) -> None:
+        """Raise BotNotConnectedError when the caller has no Drive sign-in. Calls nothing
+        at Google (see LazyBotDriveClient.ensure_connected)."""
+        client = self._client()
+        check = getattr(client, "ensure_connected", None)
+        if callable(check):
+            check()
+
     def _client(self) -> DriveClient:
         from .auth import current_actor
 
         actor = current_actor.get()
         if not actor or actor == self._admin_email:
             return self._admin
-        token = self._token_for(actor)
+        # One read of the stored sign-in per request and account, not one per Drive call
+        # (request_memo.py). The next request reads it again. "Not connected" is never
+        # kept, so connecting takes effect on the very next call.
+        token = recall((DRIVE_SIGN_IN, "token", actor), lambda: self._token_for(actor), keep=bool)
         if not token:
             raise BotNotConnectedError("Google Drive is not connected", self._not_connected_message)
         with self._lock:
@@ -640,6 +811,12 @@ class RoutingDriveClient:
 
     def get_file(self, file_id: str, fields: str) -> dict[str, Any]:
         return self._client().get_file(file_id, fields)
+
+    def get_files(
+        self, file_ids: list[str], fields: str
+    ) -> dict[str, dict[str, Any] | None | Exception]:
+        """Many lookups on one resolved client: one sign-in read and one Drive request."""
+        return get_files_from(self._client(), file_ids, fields)
 
     def list_files(
         self,

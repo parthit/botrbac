@@ -22,7 +22,11 @@
   <ul>
     <li><b>Signing in</b> requests only <code>openid</code> and <code>email</code>, to read
         the account’s email address and whether Google has verified it. We use that to
-        tell signed-in people apart. No Google token is stored at this step.</li>
+        tell signed-in people apart. No Google token is stored at this step. Where this
+        site has email set up, that address also gets a short email when an assistant
+        asks for access to something, sent through the site’s mail provider. The email
+        holds a link and the app’s name, never file names or contents, and you can turn
+        it off in Settings.</li>
     <li><b>Connecting Google Drive</b>, which you choose separately after signing in,
         requests only <code>https://www.googleapis.com/auth/drive.file</code>. Google then
         lets this app see, create, edit, and trash only the files you pick in Google’s

@@ -47,7 +47,9 @@ from .notion_client import (
     property_text,
     title_of,
 )
+from .paging import read_reach, read_window, window
 from .policy import PayloadToolError
+from .scope import InvalidInputError
 from .store import AllowEntry, Allowlist, TokenVault
 from .untrusted import register, wrap
 
@@ -67,6 +69,8 @@ SEARCH_PAGES = 3
 SEARCH_LOOKUPS = 60
 # Wall-clock limit for one search, so a busy workspace cannot hold a worker for long.
 SEARCH_SECONDS = 15.0
+# How far a search can be paged (tools: page_token); tools/notion.py stops its tokens here.
+MAX_SEARCH_OFFSET = 150
 # Pages one "From Notion" listing on the dashboard may page through.
 LIST_PAGES = 5
 
@@ -307,12 +311,22 @@ class NotionService:
             ),
         }
 
-    def read_page(self, page_id: str) -> dict[str, Any]:
+    def read_page(
+        self, page_id: str, offset: int = 0, max_chars: int | None = None
+    ) -> dict[str, Any]:
+        """`offset` and `max_chars` choose which part of the text comes back. The page
+        is checked against the allowed list and read again on every call."""
         object_id = normalize_notion_id(page_id)
         if object_id is None:
             raise PayloadToolError(
                 {"error": "invalid_input", "message": "page_id must be a Notion page id or URL."}
             )
+        try:
+            start, limit = read_window(offset, max_chars, self.max_chars)
+        except InvalidInputError as exc:
+            raise PayloadToolError({"error": "invalid_input", "message": str(exc)}) from None
+        # Room for the part being read and one more, so "more follows" is known.
+        reach = start + limit + self.max_chars
         allowed = set(self.allowlist.entries())
         if not allowed:
             raise self._not_allowed(object_id)
@@ -327,24 +341,40 @@ class NotionService:
             if obj is None or access.covering(kind, object_id, obj) is None:
                 raise self._not_allowed(object_id)
             if kind == DATABASE:
-                text, truncated = self._database_text(api, obj)
+                text, cut = self._database_text(api, obj, reach)
             else:
-                text, truncated = self._page_text(api, obj, access)
-            return {
+                text, cut = self._page_text(api, obj, access, reach)
+            result: dict[str, Any] = {
                 "id": object_id,
                 "title": title_of(obj),
                 "type": kind,
                 "url": obj.get("url"),
                 "last_edited_time": obj.get("last_edited_time"),
-                "truncated": truncated,
-                "content": wrap(text, UNTRUSTED_START, UNTRUSTED_END),
+                "truncated": False,
             }
+            # `cut` with no text past this part means the rest cannot be reached (a
+            # block or row limit, not the character cap): truncated, no next_offset.
+            part = window(text, result, start, limit, more=cut, furthest=read_reach(self.max_chars))
+            result["content"] = wrap(part, UNTRUSTED_START, UNTRUSTED_END)
+            return result
 
         return self._run(read)
 
-    def search(self, query: str, max_results: int = 10) -> dict[str, Any]:
+    def search(self, query: str, max_results: int = 10, offset: int = 0) -> dict[str, Any]:
+        """`offset` skips matches a caller was already given (tools: page_token). The
+        whole search runs again, every hit through the same allowed-list check."""
         query = (query or "").strip()[:200]
-        limit = max(1, min(int(max_results or 10), 50))
+        asked = max(1, min(int(max_results or 10), 50))
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not 0 <= offset <= MAX_SEARCH_OFFSET
+        ):
+            raise PayloadToolError(
+                {"error": "invalid_input", "message": "page_token is past what can be searched."}
+            )
+        # One more than the page, to learn whether a further page exists.
+        limit = offset + asked + 1
         allowed = set(self.allowlist.entries())
         if not allowed:
             if not self._vault().notion():
@@ -389,7 +419,12 @@ class NotionService:
                 out["note"] = "Some matches could not be checked. Try a more specific query."
             return out
 
-        return self._run(run)
+        found = self._run(run)
+        hits = found.get("results") or []
+        found["results"] = hits[offset : offset + asked]
+        if len(hits) > offset + asked:
+            found["truncated"] = True
+        return found
 
     def create_page(self, parent_page_id: str, title: str, content: str = "") -> dict[str, Any]:
         """A new page under an allowed page (or a page inside one). Nothing existing is
@@ -499,8 +534,13 @@ class NotionService:
     # ---- text ----------------------------------------------------------------------
 
     def _page_text(
-        self, api: NotionApi, page: dict[str, Any], access: NotionAccess
+        self,
+        api: NotionApi,
+        page: dict[str, Any],
+        access: NotionAccess,
+        char_limit: int | None = None,
     ) -> tuple[str, bool]:
+        cap = char_limit or self.max_chars
         lines: list[str] = [f"# {title_of(page)}"]
         props = page.get("properties")
         if isinstance(props, dict):
@@ -512,7 +552,7 @@ class NotionService:
         lines.append("")
         budget = [READ_CALL_BUDGET]
         size = [sum(len(x) + 1 for x in lines)]
-        truncated = self._blocks(api, str(page["id"]), 0, lines, budget, size, access)
+        truncated = self._blocks(api, str(page["id"]), 0, lines, budget, size, access, cap)
         return "\n".join(lines), truncated
 
     def _blocks(
@@ -524,6 +564,7 @@ class NotionService:
         budget: list[int],
         size: list[int],
         access: NotionAccess,
+        char_limit: int | None = None,
     ) -> bool:
         """Append the text of `block_id`'s children. True when something was left out."""
         cursor: str | None = None
@@ -539,7 +580,7 @@ class NotionService:
                 line = block_line(block)
                 if line is not None:
                     text = indent + line.replace("\n", "\n" + indent)
-                    if size[0] + len(text) > self.max_chars:
+                    if size[0] + len(text) > (char_limit or self.max_chars):
                         return True
                     out.append(text)
                     size[0] += len(text) + 1
@@ -557,7 +598,9 @@ class NotionService:
                 ):
                     if depth + 1 >= READ_DEPTH:
                         continue
-                    if self._blocks(api, block["id"], depth + 1, out, budget, size, access):
+                    if self._blocks(
+                        api, block["id"], depth + 1, out, budget, size, access, char_limit
+                    ):
                         return True
             if not page.get("has_more") or not page.get("next_cursor"):
                 return False
@@ -575,7 +618,10 @@ class NotionService:
         source_id = normalize_notion_id(source_id) or source_id
         return access.covering(BLOCK, source_id) is not None
 
-    def _database_text(self, api: NotionApi, db: dict[str, Any]) -> tuple[str, bool]:
+    def _database_text(
+        self, api: NotionApi, db: dict[str, Any], char_limit: int | None = None
+    ) -> tuple[str, bool]:
+        cap = char_limit or self.max_chars
         lines = [f"# {title_of(db)} (database)", ""]
         rows = 0
         cursor: str | None = None
@@ -601,8 +647,8 @@ class NotionService:
         else:
             truncated = True
         text = "\n".join(lines)
-        if len(text) > self.max_chars:
-            return text[: self.max_chars], True
+        if len(text) > cap:
+            return text[:cap], True
         return text, truncated
 
     # ---- dashboard -------------------------------------------------------------------

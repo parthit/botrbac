@@ -20,6 +20,14 @@ from ..policy import FEATURES
 from .common import ROLE_LABELS, WAKE_HOME, describe_mime
 from .kit import FormHandler, Handler, Kit
 
+# Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
+# makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
+# limit on starting or joining a pairing (bridge.common) applies as well.
+MAX_OPEN_INVITES = 3
+# The longest code the Enter a code field accepts. Codes are 10 characters (`_create` in
+# bridge/pairing.py); the margin is for spaces or a dash someone typed between halves.
+INVITE_CODE_MAX = 16
+
 logger = logging.getLogger(__name__)
 
 
@@ -34,8 +42,11 @@ class SettingsPages:
     moved: Callable[..., Handler]
     bridge_webhook: FormHandler
     bridge_decide: FormHandler
+    bridge_invite: FormHandler
+    bridge_join: FormHandler
     oauth_grant_role: FormHandler
     oauth_grant_features: FormHandler
+    notifications_save: FormHandler
     role_save: FormHandler
     role_delete: FormHandler
     oauth_grant_rename: FormHandler
@@ -92,8 +103,11 @@ def settings_pages(
         entries = ctx.allowlist.entries()
         role_items: dict[str, int] = {}
         if ctx.agent_roles is not None:
+            # What a role reaches: its own items and the ones marked for every assistant.
+            shared = ctx.agent_roles.shared()
             role_items = {
-                r.slug: sum(1 for i in r.items if i in entries) for r in ctx.agent_roles.all()
+                r.slug: sum(1 for i in dict.fromkeys([*r.items, *shared]) if i in entries)
+                for r in ctx.agent_roles.all()
             }
 
         def reach(slug: str | None) -> int:
@@ -159,7 +173,7 @@ def settings_pages(
                     data["visible_to"][peer] = [e for e in ordered if e.readable_by(peer)]
         data["drops_on"] = ctx.drops is not None
         data["drops_off"] = await blocking(ctx.drops.off_list) if ctx.drops is not None else set()
-        return render(request, "bridge.html", tab="people", **data)
+        return render(request, "bridge.html", tab="people", invite_code_max=INVITE_CODE_MAX, **data)
 
     async def settings_page(request: Request) -> Response:
         email = str(request.session.get("owner") or "")
@@ -176,7 +190,15 @@ def settings_pages(
                 # Each role with the items it still reaches: one taken off the allowlist
                 # stays on the record but no longer counts.
                 "roles": [{"role": r, "live": [i for i in r.items if i in entries]} for r in roles],
+                # Marked for every assistant on Files, Allowed: each role reaches these too.
+                "shared_count": (
+                    sum(1 for i in ctx.agent_roles.shared() if i in entries)
+                    if ctx.agent_roles is not None
+                    else 0
+                ),
                 "allowed_items": sorted(entries.values(), key=lambda e: e.name.lower()),
+                "notify_on": ctx.notifier is not None,
+                "notify_requests": ctx.notifier is not None and ctx.notifier.enabled(),
             }
 
         data = await blocking(gather)
@@ -199,7 +221,7 @@ def settings_pages(
         )
 
     async def files_page(request: Request) -> Response:
-        request.state.allow_count = len(await blocking(ctx.allowlist.entries))
+        request.state.allow_count = await blocking(ctx.allowed_total)
         request.state.notion_tab = ctx.notion is not None
         request.state.onedrive_tab = ctx.onedrive is not None
         request.state.twitter_tab = ctx.twitter is not None
@@ -336,6 +358,85 @@ def settings_pages(
             flash(request, "ok", message)
         return RedirectResponse("/sharing?tab=people", status_code=303)
 
+    def _open_invites(email: str) -> int:
+        """Invites made here that someone could still join. Codes the person's assistants
+        made are not counted (see `Mailbox.dashboard_invites_waiting`)."""
+        assert ctx.mailbox is not None
+        return ctx.mailbox.dashboard_invites_waiting(email)
+
+    async def bridge_invite(request: Request, form: dict[str, str]) -> Response:
+        """Start a pairing from the dashboard. This is `Mailbox.request_link`, the function
+        behind the assistants' request_link tool, called as the signed-in person with no
+        assistant named: the same hourly limit, the same code and expiry, and the pairing
+        stays off until both people approve it on this page."""
+        if ctx.mailbox is None:
+            return render(request, "error.html", 404, message="The mailbox is not configured.")
+        email = str(request.session.get("owner") or "")
+        back = RedirectResponse("/sharing?tab=people", status_code=303)
+        try:
+            # Each press makes a new code, so the codes already waiting are capped here.
+            # The cap is soft: it is checked and then the invite is made, so two presses
+            # at the same moment can both pass. The hourly limit inside request_link is
+            # the hard one.
+            if await blocking(_open_invites, email) >= MAX_OPEN_INVITES:
+                flash(
+                    request,
+                    "error",
+                    f"You already have {MAX_OPEN_INVITES} invites waiting. Use one of the "
+                    "codes below, or cancel one first.",
+                )
+                return back
+            link = await blocking(ctx.mailbox.request_link, email, None, True)
+        except MailboxError as exc:
+            audit_owner("pairing_invite", "deny", reason=exc.code)
+            flash(request, "error", exc.message)
+            return back
+        audit_owner("pairing_invite", link=link["link_id"])
+        flash(
+            request,
+            "ok",
+            f"Invite code {link['invite_code']}. Give it to the other person. It works for "
+            "7 days, and nothing is shared until you both approve.",
+        )
+        return back
+
+    async def bridge_join(request: Request, form: dict[str, str]) -> Response:
+        """Join a pairing with a code, from the dashboard: `Mailbox.request_link` again,
+        with the code. Joining approves nothing. The person still approves on this page,
+        after seeing the other account."""
+        if ctx.mailbox is None:
+            return render(request, "error.html", 404, message="The mailbox is not configured.")
+        email = str(request.session.get("owner") or "")
+        back = RedirectResponse("/sharing?tab=people", status_code=303)
+        code = (form.get("invite_code") or "").strip()
+        if not code or len(code) > INVITE_CODE_MAX:
+            flash(request, "error", "Enter the invite code you were given.")
+            return back
+        try:
+            link = await blocking(ctx.mailbox.request_link, email, code)
+        except MailboxError as exc:
+            audit_owner("pairing_join", "deny", reason=exc.code)
+            flash(request, "error", exc.message)
+            return back
+        audit_owner("pairing_join", link=link["link_id"])
+        if link.get("created_by_you"):
+            flash(
+                request,
+                "ok",
+                "That is your own invite. Give the code to the other person. To pair two "
+                "of your own assistants, join from the second assistant instead.",
+            )
+        elif link["status"] == "active":
+            flash(request, "ok", f"You are already paired with {link['peer_email']}.")
+        else:
+            flash(
+                request,
+                "ok",
+                f"Joined. Check that {link['peer_email']} is the account you expect, then "
+                "approve below. Nothing is shared until you both approve.",
+            )
+        return back
+
     async def bridge_webhook(request: Request, form: dict[str, str]) -> Response:
         if ctx.mailbox is None:
             return render(request, "error.html", 404, message="The mailbox is not configured.")
@@ -459,6 +560,21 @@ def settings_pages(
         )
         return action_done(request, "ok", "Saved. Its next call uses these settings.", back)
 
+    async def notifications_save(request: Request, form: dict[str, str]) -> Response:
+        """The person turns emails about new access requests on or off for themselves."""
+        back = "/settings#notifications"
+        if ctx.notifier is None:
+            return action_done(request, "error", "Email is not set up on this server.", back)
+        on = form.get("requests") == "on"
+        await blocking(ctx.notifier.set_enabled, on)
+        audit_owner("notify_requests", state="on" if on else "off")
+        message = (
+            "Saved. You get an email when an assistant asks for access."
+            if on
+            else "Saved. No more emails about access requests."
+        )
+        return action_done(request, "ok", message, back)
+
     async def role_save(request: Request, form: dict[str, str]) -> Response:
         """The owner creates a named role, or replaces the one with the same name."""
         back = "/settings#roles"
@@ -475,12 +591,21 @@ def settings_pages(
                     f"You already have the role {taken.name}, and this name would get the "
                     "same address. Change that role instead, or pick another name."
                 )
+            # Only a form that showed the box changes the mailbox switch: an unticked box
+            # is absent, so without the marker a page that never offered it (loaded before
+            # the switch existed, or the mailbox is not set up) would turn it off unseen.
+            current = ctx.agent_roles.get(form.get("slug") or "")
+            if ctx.mailbox is not None and form.get("mailbox_shown"):
+                mailbox = form.get("mailbox") == "on"
+            else:
+                mailbox = current is not None and current.mailbox
             return ctx.agent_roles.save(
                 form.get("name") or "",
                 form.get("level") or "",
                 items,
                 ctx.allowlist.entries(),
                 slug=form.get("slug") or "",
+                mailbox=mailbox,
             )
 
         try:
@@ -489,7 +614,13 @@ def settings_pages(
             return action_done(request, "error", str(exc), back)
         # The scope guard caches each role's part of the list.
         ctx.on_allowlist_change()
-        audit_owner("role_save", name=role.name, level=role.level, count=str(len(role.items)))
+        audit_owner(
+            "role_save",
+            name=role.name,
+            level=role.level,
+            count=str(len(role.items)),
+            mailbox="on" if role.mailbox else "off",
+        )
         return action_done(
             request, "ok", f"Saved the role {role.name}. Its next call uses these files.", back
         )
@@ -631,8 +762,11 @@ def settings_pages(
         moved=moved,
         bridge_webhook=bridge_webhook,
         bridge_decide=bridge_decide,
+        bridge_invite=bridge_invite,
+        bridge_join=bridge_join,
         oauth_grant_role=oauth_grant_role,
         oauth_grant_features=oauth_grant_features,
+        notifications_save=notifications_save,
         role_save=role_save,
         role_delete=role_delete,
         oauth_grant_rename=oauth_grant_rename,

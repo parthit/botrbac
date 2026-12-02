@@ -1,32 +1,33 @@
 {% extends "base.html" %}
-{% block title %}Give your AI assistant only the folders you choose{% endblock %}
+{% block title %}Roles for your AI agents: the files and tools you choose, nothing else{% endblock %}
 {% block meta %}
-{%- set desc = "Connect Claude, ChatGPT, Grok or Cursor to Google Drive without handing over the whole Drive. You pick the folders; your assistant can open those and nothing else." %}
+{%- set desc = "Give AI agents only what you choose. Connect Claude, ChatGPT, Grok or Cursor to Google Drive, Notion or OneDrive and they open only the files you allow. Run Claude Code, Codex, Cursor or Gemini CLI on your computer and they use only the tools their role allows." %}
 <meta name="description" content="{{ desc }}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Bot RBAC">
-<meta property="og:title" content="Bot RBAC: your AI assistant sees only the folders you choose">
+<meta property="og:title" content="Bot RBAC: roles for your AI agents">
 <meta property="og:description" content="{{ desc }}">
 {% if site.base_url %}<meta property="og:url" content="{{ site.base_url }}/">{% endif %}
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Bot RBAC: your AI assistant sees only the folders you choose">
+<meta name="twitter:title" content="Bot RBAC: roles for your AI agents">
 <meta name="twitter:description" content="{{ desc }}">
 {% endblock %}
 {% block content %}
 <section class="hero">
   <h1>Pick what agents see.<br>Refuse the rest.</h1>
-  <p class="sub">Connect Claude, ChatGPT, Grok or Cursor to your Google Drive without handing over the whole Drive. You pick the folders. Your assistant can open those and nothing else, and you can take access back with one click.</p>
+  <p class="sub">Give each AI agent a role. Connect Claude, ChatGPT, Grok or Cursor to Google Drive, Notion or OneDrive and it opens only the files you allow. Run Claude Code, Codex, Cursor or Gemini CLI on your own computer and it uses only the tools its role allows. Take access back with one click.</p>
   <ul class="trust">
-    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the folders.</b> Bot RBAC can only see files you pick in Google’s own file picker.</span></li>
-    <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every request.</b> Anything you didn’t allow is refused.</span></li>
+    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the files and tools.</b> Nothing else is reachable.</span></li>
+    <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every call.</b> The rest is refused and logged.</span></li>
   </ul>
-  <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick.</p>
+  <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick. Each computer you add to Terminal is its own approval.</p>
   <div class="ctas">
     {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
   </div>
   <details class="disclosure exact" id="exactly">
     <summary>Exactly what Bot RBAC can see</summary>
     <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. File contents go only to the assistants you connect. They are not stored here, sold, used for advertising, or used to train a model.</p>
+    <p>Terminal is separate. The <code>botrbac</code> command on your computer checks each tool call against that computer’s role and sends the activity log to your account. A computer is added only when you approve its code in the browser.</p>
   </details>
   <p class="legal-links"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>{% if site.contact %} · Questions? <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>{% endif %}</p>
 </section>
@@ -52,6 +53,24 @@
       <p class="ask dim">nothing you did not allow</p>
     </article>
   </div>
+</section>
+
+<section class="products three" aria-label="Where it works">
+  <article class="card product" id="files">
+    <h2>Your files</h2>
+    <p>Add one URL to Claude, ChatGPT, Grok or Cursor. It can use the Drive, Notion and OneDrive items on your list. Ask for anything else and you get an approval link.</p>
+    {% if site.base_url %}<p class="proof"><code>{{ site.base_url }}/mcp</code></p>{% endif %}
+  </article>
+  <article class="card product" id="terminal">
+    <h2>Your terminal</h2>
+    <p>Claude Code, Codex, Cursor or Gemini CLI run behind a role you set on this site. Tools and shell programs outside it are blocked, and each call shows up in Activity. You can narrow one run further, and its subagents get the same role.</p>
+    <p class="proof"><code>claude --botrbac --role reviewer</code></p>
+  </article>
+  <article class="card product" id="people">
+    <h2>Between people</h2>
+    <p>Pair with someone. Their assistant can read only what you put on your Sharing list. They can send you a file or ask you for something, and only you see the request.</p>
+    <p class="proof">Your own assistants can message each other too</p>
+  </article>
 </section>
 
 <section class="products" aria-label="What you do">
@@ -80,12 +99,21 @@
 <section class="split">
   <div>
     <h2>The boundary is the product.</h2>
-    <p class="lead">Three checks. No extra Google products.</p>
+    <p class="lead">Every call checked. Nothing extra granted.</p>
     <ul class="pts">
       <li><b>Only what you allow.</b> Bot RBAC can only open the files you pick in Google’s file picker. Your assistant can only open the ones on your Allowed list. Every request is checked against that list.</li>
+      <li><b>A role for every agent.</b> An app connected here gets Read only, Read and edit, or Full, and sees only the tools that allows. A computer running Terminal gets a role you define here. The site signs it, so an agent that edits its copy gets blocked, not widened.</li>
       <li><b>Encrypted tokens.</b> The Google refresh token is encrypted before it is stored. File contents are not kept on this server.</li>
-      <li><b>Revoke anytime.</b> Untick an item, disconnect an app, disconnect a service, or remove Bot RBAC from your Google Account. New calls stop. Anything already sent is not recalled.</li>
+      <li><b>Revoke anytime.</b> Untick an item, disconnect an app, disconnect a service, change a computer’s role, or remove Bot RBAC from your Google Account. New calls stop. Anything already sent is not recalled.</li>
     </ul>
+  </div>
+</section>
+
+<section class="split open-source" aria-label="Open source">
+  <div>
+    <h2>Read the code that checks every call.</h2>
+    <p class="lead">Bot RBAC is open source. Audit the allowlist check, report an issue, or run your own copy.</p>
+    <a class="btn" href="{{ site.repo_url }}" rel="noopener">{% include "_github_icon.html" %}<span>{{ site.repo_view }}</span></a>
   </div>
 </section>
 {% endblock %}

@@ -55,6 +55,7 @@ src/scoped_drive_mcp/
   bridge/                     pairings and the mailbox between one person's own assistants
     pairing.py / mail.py / webhooks.py   the three parts of Mailbox (mailbox.py puts them together)
     common.py                   errors, limits, key names and helpers they share
+  notify.py                   the email to a person when an assistant files an access request (SMTP over TLS)
   wake.py                     the HTTPS ping that wakes a paired assistant (host allowlist, pinned address)
   external.py                 what a paired person's assistants may read or edit (the Sharing list)
   untrusted.py                markers around other people's text that the text cannot forge

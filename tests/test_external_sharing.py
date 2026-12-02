@@ -476,3 +476,118 @@ def test_files_top_lists_every_opened_item_with_share(people, world) -> None:
     # Inside a folder, only that folder's own items are listed.
     inside = owner.get("/files?folder=proj").text
     assert "notes.txt" in inside and "Loose memo" not in inside
+
+
+# ---- continuing a shared listing or search --------------------------------------------
+
+
+def _shared_bulk(world, count: int = 7) -> list[str]:
+    ids = [f"proj-bulk-{n}" for n in range(count)]
+    for n, fid in enumerate(ids):
+        world.add(fid, f"minutes {n}.txt", "text/plain", ["proj"], b"meeting", owner=OWNER_EMAIL)
+    return ids
+
+
+def test_a_shared_folder_and_search_continue_with_a_token(people, world) -> None:
+    app, owner, eve, token = people
+    _pair(app, OWNER_EMAIL, EVE)
+    assert post(owner, "/sharing/add", file_id="proj").status_code == 303
+    bulk = _shared_bulk(world)
+
+    def pages(tool: str, files_of, **args) -> list[str]:
+        seen: list[str] = []
+        page_token = None
+        for _ in range(10):
+            extra = {"page_token": page_token} if page_token else {}
+            out = _mcp(eve, token, tool, owner=OWNER_EMAIL, max_results=3, **args, **extra)
+            assert out["isError"] is False, out
+            body = out["structuredContent"]
+            seen += [f["id"] for f in files_of(body)]
+            page_token = body.get("next_page_token")
+            if not page_token:
+                return seen
+        raise AssertionError("the listing never ended")
+
+    whole = _mcp(eve, token, "list_shared_folder", owner=OWNER_EMAIL, folder_id="proj")
+    listed = pages("list_shared_folder", lambda b: b["files"], folder_id="proj")
+    assert len(listed) == len(set(listed))
+    assert set(listed) == {f["id"] for f in whole["structuredContent"]["files"]}
+
+    found = pages(
+        "search_shared_files",
+        lambda b: b["results"][0]["files"] if b["results"] else [],
+        query="minutes",
+    )
+    assert sorted(found) == sorted(bulk)
+
+
+def _code(result: dict) -> str:
+    assert result["isError"] is True, result
+    return str(result["structuredContent"]["error"])
+
+
+def test_a_shared_page_token_is_tied_to_the_owner_and_checked_again(people, world) -> None:
+    app, owner, eve, token = people
+    link = _pair(app, OWNER_EMAIL, EVE)
+    assert post(owner, "/sharing/add", file_id="proj").status_code == 303
+    _shared_bulk(world)
+    first = _mcp(
+        eve, token, "list_shared_folder", owner=OWNER_EMAIL, folder_id="proj", max_results=3
+    )
+    page_token = first["structuredContent"]["next_page_token"]
+
+    def paged(**args) -> dict:
+        return _mcp(eve, token, "list_shared_folder", page_token=page_token, **args)
+
+    # Another person's name, another folder, or an edited token: refused, nothing listed.
+    for args in (
+        {"owner": CAROL, "folder_id": "proj"},
+        {"owner": OWNER_EMAIL, "folder_id": "proj-sub"},
+        {"owner": OWNER_EMAIL},
+    ):
+        assert _code(paged(**args)) == "invalid_input"
+    edited = _mcp(
+        eve,
+        token,
+        "list_shared_folder",
+        owner=OWNER_EMAIL,
+        folder_id="proj",
+        page_token=page_token[:-2] + "zz",
+    )
+    assert _code(edited) == "invalid_input"
+    # A search without an owner cannot be continued with a token.
+    assert (
+        _code(_mcp(eve, token, "search_shared_files", query="minutes", page_token=page_token))
+        == "invalid_input"
+    )
+    # The pairing ends: a genuine token is worth nothing, as a first call would be.
+    app.state.mailbox.revoke(OWNER_EMAIL, link)
+    after = paged(owner=OWNER_EMAIL, folder_id="proj")
+    assert after["isError"] is True and "minutes" not in str(after)
+    assert _code(after) != "invalid_input"
+
+
+def test_a_shared_search_gives_no_token_it_would_refuse(people, world, monkeypatch) -> None:
+    import scoped_drive_mcp.external as external_module
+    import scoped_drive_mcp.tools.shared as shared_tools
+
+    app, owner, eve, token = people
+    _pair(app, OWNER_EMAIL, EVE)
+    assert post(owner, "/sharing/add", file_id="proj").status_code == 303
+    _shared_bulk(world)
+    monkeypatch.setattr(external_module, "MAX_SHARED_SEARCH_OFFSET", 3)
+    monkeypatch.setattr(shared_tools, "MAX_SHARED_SEARCH_OFFSET", 3)
+    sizes: list[int] = []
+    page_token = None
+    for _ in range(10):
+        extra = {"page_token": page_token} if page_token else {}
+        args = {"owner": OWNER_EMAIL, "max_results": 3, "query": "minutes", **extra}
+        out = _mcp(eve, token, "search_shared_files", **args)
+        assert out["isError"] is False, out
+        body = out["structuredContent"]
+        sizes.append(len(body["results"][0]["files"]))
+        page_token = body.get("next_page_token")
+        if not page_token:
+            break
+    assert sizes == [3, 3]
+    assert body["truncated"] is True and "Narrow the request" in body["note"]

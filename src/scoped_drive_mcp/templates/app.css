@@ -203,7 +203,19 @@ header {
 .brand:hover { color: var(--ink); }
 .mark { display: block; flex: none; }
 .nav-toggle { margin-left: auto; display: none; }
-.nav-signin { margin-left: auto; }
+.nav-signin { margin-left: 8px; }
+.nav-github {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  color: var(--ink2);
+}
+.nav-github:hover { color: var(--ink); background: var(--wash); }
+.nav-github .gh-mark { width: 20px; height: 20px; }
 #site-nav {
   display: flex;
   gap: 2px;
@@ -1018,6 +1030,24 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
 .lead { max-width: 680px; }
 .small { font-size: 14px; }
 section > h2:first-child { margin-top: 40px; }
+/* A card already has its own padding; the section rule above would double the gap. */
+section.card > h2:first-child { margin-top: 0; }
+/* The reason an assistant gave, under the item it asked for on Requests. */
+.req-why { display: block; font-size: 14px; line-height: 1.4; margin-top: 2px; max-width: 34em; }
+/* On phone and tablet cards the cell is a flex row (label left, value right). The reason
+   takes a line of its own there too, instead of sitting beside a short file name. */
+@media (max-width: 900px) { table.cards td > .req-why { flex: 1 0 100%; } }
+table.cards td.when { white-space: nowrap; }
+/* Approve, Deny and Review in a Requests row. */
+.row-decide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.row-decide a { white-space: nowrap; }
+@media (max-width: 900px) { .row-decide { justify-content: flex-end; } }
+/* Sharing > People: the two ways to start a pairing, side by side when there is room. */
+.pair-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 32px; margin-top: 14px; }
+.pair-way { margin: 0; }
+.pair-way h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+.pair-way h3 label { font: inherit; margin: 0; }
+.pair-way .copy-row input { font-family: var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 8px; }
 .card-head h2, .card-head h3 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 500; }
 .card h3 { margin: 0 0 8px; }
@@ -1117,7 +1147,9 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .trust li { position: relative; max-width: 30em; text-align: left; }
 .trust li + li::before { position: absolute; left: -21px; top: 4px; margin: 0; }
 .products { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-#signin, #pick, #revoke { --hue: var(--ink); }
+#signin, #pick, #revoke, #files, #terminal, #people { --hue: var(--ink); }
+.products.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.product .proof code { font-size: 14px; }
 .sq.ok { background: var(--ink); }
 .diagram-row { grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr) 32px minmax(0, 1fr); }
 .sticker { margin-right: 0; }
@@ -1125,6 +1157,7 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 @media (max-width: 1100px) {
   .trust { grid-template-columns: 1fr; justify-content: start; margin-left: auto; margin-right: auto; }
   .products { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .products.three { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
   .diagram-row .arrow { transform: rotate(90deg); }
@@ -1216,6 +1249,8 @@ form[role="search"] input[type="search"] { flex: 1 1 12rem; width: auto; max-wid
 .stack label.check { flex-direction: row; align-items: flex-start; gap: 10px; font-weight: 500; font-size: 15px; margin: 0 0 10px; }
 .stack label.check input { width: 18px; height: 18px; flex: 0 0 auto; margin: 2px 0 0; }
 .stack label.check.indent { margin-left: 28px; }
+/* A list of tick boxes reads down the page, one per line, not side by side. */
+.stack fieldset > label.check { display: flex; }
 .stack label.check .hint { display: block; font-weight: 400; font-size: 13px; margin-top: 4px; }
 .act-line button { min-width: 8.5rem; }
 @media (min-width: 721px) { .file-actions:has(.act-line) { align-items: flex-end; } }
@@ -1265,6 +1300,35 @@ form[role="search"] input[type="search"] { flex: 1 1 12rem; width: auto; max-wid
   box-shadow: var(--shadow);
 }
 .batch-count { margin: 0; flex: 1 1 auto; }
+/* Files, Allowed: the roles to choose from open under their button, inside the bar. */
+details.audience-roles { position: relative; margin: 0; border: 0; }
+.audience-roles > summary { list-style: none; padding: 0 18px; font-weight: 600; }
+.audience-roles > summary:hover { color: var(--ink); }
+/* Files, Allowed: find items by name, type and who can use them. */
+.allowed-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; }
+.allowed-filter input[type="search"] { flex: 1 1 260px; width: auto; }
+.allowed-filter select { width: auto; }
+.allowed-filter .shown { margin: 0 0 0 4px; }
+.audience-roles > summary::-webkit-details-marker { display: none; }
+.audience-roles fieldset {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 6;
+  display: grid;
+  gap: 4px;
+  min-width: 240px;
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--card);
+  border: 1px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: var(--menu-shadow);
+}
+.audience-roles label.check { min-height: 40px; }
+.audience-roles fieldset button { margin-top: 8px; }
 .batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .batch-actions .act-who { min-width: 0; margin-left: 6px; }
 .batch-actions button[data-batch-needs]:disabled,

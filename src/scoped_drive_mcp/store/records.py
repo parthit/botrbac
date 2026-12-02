@@ -10,10 +10,8 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from ..auth import current_actor
-from .backends import (
-    KeyValueStore,
-    utc_now,
-)
+from ..request_memo import DRIVE_SIGN_IN, forget
+from .backends import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -235,6 +233,7 @@ class TokenVault:
 
     def set_owner(self, token: str, email: str, scopes: str | None = None) -> None:
         self._put(OWNER_TOKEN_KEY, token, email, scopes)
+        forget(DRIVE_SIGN_IN)  # this request reads the new sign-in from here on
 
     def owner(self) -> dict[str, str] | None:
         """The stored Drive sign-in, only if it is limited to drive.file.
@@ -243,21 +242,35 @@ class TokenVault:
         returned: the person counts as not connected until they reconnect. Use
         `legacy_owner()` to find such a record so it can be revoked.
         """
+        return self.usable(self.stored_owner())
+
+    def legacy_owner(self) -> dict[str, str] | None:
+        """A stored sign-in this server no longer uses (full Drive or unstamped), if any."""
+        return self.unused(self.stored_owner())
+
+    @staticmethod
+    def usable(record: dict[str, str] | None) -> dict[str, str] | None:
+        """`owner()` for a record `stored_owner()` returned."""
         from ..drive_client import scopes_acceptable
 
-        record = self._owner_any()
         if record and not scopes_acceptable(record.get("scopes")):
             return None
         return record
 
-    def legacy_owner(self) -> dict[str, str] | None:
-        """A stored sign-in this server no longer uses (full Drive or unstamped), if any."""
+    @staticmethod
+    def unused(record: dict[str, str] | None) -> dict[str, str] | None:
+        """`legacy_owner()` for a record `stored_owner()` returned."""
         from ..drive_client import scopes_acceptable
 
-        record = self._owner_any()
         if record and record.get("t") and not scopes_acceptable(record.get("scopes")):
             return record
         return None
+
+    def stored_owner(self) -> dict[str, str] | None:
+        """The stored Drive sign-in whatever its scopes, read from the store. `usable`
+        and `unused` say which of `owner()` and `legacy_owner()` it is, so a caller
+        that needs both answers reads once."""
+        return self._owner_any()
 
     def _owner_any(self) -> dict[str, str] | None:
         record = self._take(OWNER_TOKEN_KEY)
@@ -411,13 +424,14 @@ class TokenVault:
 
     def clear_owner(self) -> None:
         self.store.delete(OWNER_TOKEN_KEY)
+        forget(DRIVE_SIGN_IN)
 
 
 # ---- activity log -----------------------------------------------------------
 
 
 # At most this many read or refused rows an hour, and a day, from one connected app or
-# one paired person (see ActivityLog._within_budget).
+# one paired person (see ActivityLog._checks).
 APP_ROWS_PER_HOUR = 120
 APP_ROWS_PER_DAY = 300
 _DAY = 24 * 3600
@@ -457,15 +471,6 @@ class ActivityLog:
         self.max_items = max_items
 
     def __call__(self, record: dict[str, Any]) -> None:
-        if not self._worth_keeping(record):
-            return
-        self._push(ACTIVITY_CHANGES_KEY if _is_change(record) else ACTIVITY_KEY, record)
-
-    def _push(self, key: str, record: dict[str, Any]) -> None:
-        self.store.lpush(key, json.dumps(record, separators=(",", ":")))
-        self.store.ltrim(key, 0, self.max_items - 1)
-
-    def _worth_keeping(self, record: dict[str, Any]) -> bool:
         """Rows anyone can produce in bulk must not be able to push the others out.
         Every record still goes to the server log.
 
@@ -475,11 +480,36 @@ class ActivityLog:
         says when it ran out. Changes are always kept.
 
         A chunked upload sends hundreds of pieces. Each accepted piece goes to the server
-        log only; its start, its finish and any refused piece are kept here."""
+        log only; its start, its finish and any refused piece are kept here.
+
+        Whatever applies, the checks and the write are one call to the store
+        (`log_row`), so a tool call waits for one round trip here and not five."""
         if record.get("tool") == "append_chunk" and record.get("decision") == "allow":
-            return False
+            return
+        key = ACTIVITY_CHANGES_KEY if _is_change(record) else ACTIVITY_KEY
+        row = json.dumps(record, separators=(",", ":"))
+        once, budgets, over = self._checks(record)
+        if once is None:
+            log_row(self.store, key, row, self.max_items)
+            return
+        try:
+            log_row(self.store, key, row, self.max_items, once=once, budgets=budgets, over=over)
+        except Exception:
+            # Not knowing whether it is a repeat, or within budget, is no reason to lose
+            # the record. Redis and Postgres do `log_row` in one step, so nothing was
+            # written. MemoryStore does it in several: there a failure after its push
+            # would leave the row twice, which a test store can live with.
+            logger.warning("activity checks failed; keeping the row", exc_info=True)
+            log_row(self.store, key, row, self.max_items)
+
+    def _checks(
+        self, record: dict[str, Any]
+    ) -> tuple[Once | None, tuple[Budget, ...], OverNote | None]:
+        """What limits this row: the key that folds its repeats for an hour, the budgets
+        of whoever made the call, and the row that says a budget ran out. (None, (), None)
+        for a row that is always kept."""
         if record.get("event") == "auth":
-            return self._first_this_hour(["auth", str(record.get("reason"))])
+            return self._once(["auth", str(record.get("reason"))]), (), None
         if record.get("event") == "owner" and record.get("decision") == "deny":
             if current_actor.get() is None:
                 # A refusal with nobody signed in (a sign-in by an account that is not let
@@ -494,9 +524,9 @@ class ActivityLog:
                     str(record.get("reason")),
                     str(record.get("app") or record.get("terminal") or ""),
                 ]
-            return self._first_this_hour(parts)
+            return self._once(parts), (), None
         if record.get("event") != "tool_call" or _is_change(record):
-            return True
+            return None, (), None
         who = str(record.get("guest") or record.get("app") or record.get("token_name") or "")
         target = next(
             (str(record[k]) for k in _TARGET_FIELDS if isinstance(record.get(k), str)), ""
@@ -512,46 +542,29 @@ class ActivityLog:
             str(record.get("reason")),
             target,
         ]
-        return self._first_this_hour(parts) and self._within_budget(who, record)
-
-    def _first_this_hour(self, parts: list[str]) -> bool:
-        digest = hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:32]
-        try:
-            return self.store.set_if_absent(f"activity_seen:{digest}", "1", ex=GUEST_ROW_EVERY)
-        except Exception:
-            # Not knowing whether it is a repeat is no reason to lose the record.
-            logger.warning("activity repeat check failed; keeping the row", exc_info=True)
-            return True
-
-    def _within_budget(self, who: str, record: dict[str, Any]) -> bool:
         digest = hashlib.sha256(who.encode()).hexdigest()[:32]
-        try:
-            hour = self.store.incr(f"activity_app:{digest}", ex=GUEST_ROW_EVERY)
-            day = self.store.incr(f"activity_app_day:{digest}", ex=_DAY)
-        except Exception:
-            logger.warning("activity budget check failed; keeping the row", exc_info=True)
-            return True
-        if hour <= APP_ROWS_PER_HOUR and day <= APP_ROWS_PER_DAY:
-            return True
-        first_over = (hour == APP_ROWS_PER_HOUR + 1 and day <= APP_ROWS_PER_DAY) or (
-            day == APP_ROWS_PER_DAY + 1 and hour <= APP_ROWS_PER_HOUR
+        budgets: tuple[Budget, ...] = (
+            (f"activity_app:{digest}", GUEST_ROW_EVERY, APP_ROWS_PER_HOUR),
+            (f"activity_app_day:{digest}", _DAY, APP_ROWS_PER_DAY),
         )
-        if first_over:
-            # Said once, on the changes list, so the note itself cannot be pushed out.
-            self._push(
-                ACTIVITY_CHANGES_KEY,
-                {
-                    "ts": record.get("ts"),
-                    "event": "owner",
-                    "action": "activity_limited",
-                    "token_name": record.get("token_name"),
-                    "guest": record.get("guest"),
-                    "app": record.get("app"),
-                    "decision": "deny",
-                    "reason": "too_many_calls",
-                },
-            )
-        return False
+        # Said once, on the changes list, so the note itself cannot be pushed out.
+        note = {
+            "ts": record.get("ts"),
+            "event": "owner",
+            "action": "activity_limited",
+            "token_name": record.get("token_name"),
+            "guest": record.get("guest"),
+            "app": record.get("app"),
+            "decision": "deny",
+            "reason": "too_many_calls",
+        }
+        over = (ACTIVITY_CHANGES_KEY, json.dumps(note, separators=(",", ":")))
+        return self._once(parts), budgets, over
+
+    @staticmethod
+    def _once(parts: list[str]) -> Once:
+        digest = hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:32]
+        return f"activity_seen:{digest}", GUEST_ROW_EVERY
 
     def _read(self, key: str, limit: int) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []

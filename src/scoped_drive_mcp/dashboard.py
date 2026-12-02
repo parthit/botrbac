@@ -22,6 +22,7 @@ import hmac
 import logging
 import os
 import secrets
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import partial
@@ -44,7 +45,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .access import AccessRequests
 from .audit import audit_owner
 from .auth import current_actor
-from .config import Settings
+from .config import DEFAULT_SOURCE_REPO, Settings, clean_source_repo
 from .connections import CONNECTIONS, NOTION_WITH_CREATE, TWITTER_WITH_POST
 from .drive_client import (
     BotNotConnectedError,
@@ -69,6 +70,7 @@ from .pages.common import (  # noqa: F401
     DROP_UPLOAD_LIMIT,
     ROLE_LABELS,
     SESSION_MAX_AGE,
+    FolderMemo,
     OwnerNotConnectedError,
     _end_of_day,
     attachment_disposition,
@@ -76,6 +78,7 @@ from .pages.common import (  # noqa: F401
     describe_mime,
     fetch_parents,
     icon_kind,
+    is_connection_ended,
     normalize_page_token,
     shared_href,
 )
@@ -92,6 +95,7 @@ from .pages.twitter import twitter_pages
 from .peer_request_pages import Kit as PeerRequestKit
 from .peer_request_pages import page_routes as peer_request_routes
 from .peer_requests import PeerRequestService
+from .request_memo import DRIVE_SIGN_IN, recall
 from .scope import InvalidInputError
 from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, TokenVault
 from .terminal.feature import Kit as TerminalKit
@@ -104,6 +108,27 @@ STATE_SALT = "sdm-oauth-state"
 BROWSE_PAGE_SIZE = 200
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+
+
+def source_link(repo: str) -> dict[str, str]:
+    """The link to this deployment's code (SOURCE_REPO_URL) and what to call it."""
+    repo = clean_source_repo(repo) or DEFAULT_SOURCE_REPO
+    on_github = repo.lower().startswith("https://github.com/")
+    if on_github:
+        words = {
+            "repo_name": "GitHub",
+            "repo_title": "Bot RBAC on GitHub",
+            "repo_view": "View on GitHub",
+        }
+    else:
+        words = {
+            "repo_name": "Source code",
+            "repo_title": "Bot RBAC source code",
+            "repo_view": "View the source code",
+        }
+    return {"repo_url": repo, **words}
+
+
 _env = Environment(
     loader=FileSystemLoader(str(TEMPLATES_DIR)),
     autoescape=select_autoescape(["html"]),
@@ -124,7 +149,7 @@ def observability_on() -> bool:
 
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
-_env.globals["site"] = {"base_url": "", "contact": None}
+_env.globals["site"] = {"base_url": "", "contact": None, **source_link(DEFAULT_SOURCE_REPO)}
 
 # Connect Notion posts a form that redirects to Notion's consent screen, which may pass
 # through Notion's sign-in. form-action is checked along that redirect chain.
@@ -187,6 +212,11 @@ def direct_drop_csp(store_host: str) -> str:
 # the picker is configured (render's `picker_ready`); every other response gets STRICT_CSP.
 PICKER_TEMPLATES = frozenset({"browse.html", "access.html", "request.html"})
 
+PERMISSIONS_POLICY = (
+    b"accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), "
+    b"magnetometer=(), microphone=(), midi=(), payment=(), usb=()"
+)
+
 SECURITY_HEADERS = [
     (b"x-frame-options", b"DENY"),
     (b"x-content-type-options", b"nosniff"),
@@ -198,6 +228,9 @@ SECURITY_HEADERS = [
     # form POSTs, which check_csrf rejects (Sign out would fail).
     (b"referrer-policy", b"strict-origin-when-cross-origin"),
     (b"cache-control", b"no-store"),
+    # No page here uses the camera, microphone, location or the other device features,
+    # so no script on one (or in a frame, were one ever allowed) can ask for them.
+    (b"permissions-policy", PERMISSIONS_POLICY),
     # A response that already carries a policy (a Picker page) keeps it.
     (b"content-security-policy", STRICT_CSP),
 ]
@@ -257,23 +290,45 @@ class DashboardContext:
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
     # computers. None leaves its pages out (tests that build a bare context).
     terminal: Any = None
+    # Emails about new access requests (notify.RequestNotifier). None when no mail
+    # server is set: Settings then shows nothing about them.
+    notifier: Any = None
     _owner_clients: dict[str, tuple[str, OwnerDriveClient]] = field(
         default_factory=dict, repr=False
     )
     # actor -> (refresh token, My Drive's folder id). The id never changes for an account,
     # so Files asks Drive once per connection instead of on every page load.
     _owner_roots: dict[str, tuple[str, str]] = field(default_factory=dict, repr=False)
+    # How long Files remembers a folder's name and parent (pages/common.py FolderMemo).
+    # 0 keeps nothing. server.py sets it to the scope guard's cache time, so what the
+    # pages show is never older than what the assistants' checks act on.
+    folder_memo_ttl: float = 0.0
+    # actor -> (refresh token, that person's memo). Keyed like _owner_clients, so one
+    # person's folder names never reach another, and a new connection starts empty.
+    _folder_memos: dict[str, tuple[str, FolderMemo]] = field(default_factory=dict, repr=False)
 
     def _admin_actor(self) -> bool:
         actor = current_actor.get()
         return not actor or actor == self.settings.owner_email
+
+    def _stored_sign_in(self) -> dict[str, str] | None:
+        """The signed-in person's stored Drive sign-in whatever its scopes, read once
+        per request (request_memo.py): a page asks whether Drive is connected in several
+        places. Writing or removing the sign-in drops it, and the next request reads it
+        again."""
+        actor = current_actor.get() or ""
+        return recall((DRIVE_SIGN_IN, "record", actor), self.vault.stored_owner)
+
+    def _drive_sign_in(self) -> dict[str, str] | None:
+        """`vault.owner()`: the sign-in this server uses (drive.file only)."""
+        return self.vault.usable(self._stored_sign_in())
 
     def owner_drive(self) -> OwnerDriveClient:
         return self.owner_drive_and_token()[0]
 
     def owner_drive_and_token(self) -> tuple[OwnerDriveClient, str]:
         """The signed-in person's Drive client and the refresh token it was built from."""
-        record = self.vault.owner()
+        record = self._drive_sign_in()
         if not record or not record.get("t"):
             raise OwnerNotConnectedError
         token = record["t"]
@@ -282,6 +337,25 @@ class DashboardContext:
         if cached is None or cached[0] != token:
             self._owner_clients[actor] = (token, self.owner_drive_factory(token))
         return self._owner_clients[actor][1], token
+
+    def folder_memo(self, token: str) -> FolderMemo:
+        """The signed-in person's folder memo for the connection `token` belongs to.
+        Pass the token owner_drive_and_token() returned."""
+        actor = current_actor.get() or ""
+        kept = self._folder_memos.get(actor)
+        if kept is None or kept[0] != token:
+            kept = (token, FolderMemo(self.folder_memo_ttl))
+            self._folder_memos[actor] = kept
+        return kept[1]
+
+    def forget_folders(self, email: str | None = None) -> None:
+        """Drop what Files remembers about folders: for `email`, the signed-in person, or
+        (with neither) everyone. Called when a Drive connection ends or is replaced."""
+        actor = email if email is not None else current_actor.get()
+        if actor:
+            self._folder_memos.pop(actor, None)
+        else:
+            self._folder_memos.clear()
 
     def owner_root_id(self, drive: OwnerDriveClient, token: str) -> str | None:
         """My Drive's folder id for the signed-in person, or None while drive.file cannot
@@ -332,6 +406,7 @@ class DashboardContext:
         return None
 
     def forget_drive(self, email: str | None = None) -> None:
+        self.forget_folders(email)
         if isinstance(self.bot_drive, LazyBotDriveClient) and (
             email is None or email == self.settings.owner_email
         ):
@@ -343,19 +418,19 @@ class DashboardContext:
         """Which Google account the MCP tools act as, and where its token comes from."""
         if self._admin_actor() and self.settings.env_bot_refresh_token:
             return {"connected": True, "source": "env", "email": self.settings.owner_email}
-        record = self.vault.owner() if self.vault.enabled else None
+        record = self._drive_sign_in() if self.vault.enabled else None
         if record and record.get("t"):
             return {"connected": True, "source": "owner", "email": record.get("email")}
         return {"connected": False, "source": None, "email": None}
 
     def owner_connected(self) -> bool:
-        return bool(self.vault.enabled and self.vault.owner())
+        return bool(self.vault.enabled and self._drive_sign_in())
 
     def drive_connected(self) -> bool:
         """Step 2 is done: a Google Drive refresh token is stored for this person."""
         if not self.vault.enabled:
             return False
-        record = self.vault.owner()
+        record = self._drive_sign_in()
         return bool(record and record.get("t"))
 
     def notion_record(self) -> dict[str, str] | None:
@@ -375,6 +450,15 @@ class DashboardContext:
         if self.twitter is None or not self.vault.enabled:
             return None
         return self.vault.twitter()
+
+    def allowed_total(self, drive_count: int | None = None) -> int:
+        """How many items the Allowed tab lists: Drive, plus OneDrive and Notion when offered."""
+        total = len(self.allowlist.entries()) if drive_count is None else drive_count
+        if self.onedrive is not None:
+            total += len(self.onedrive.allowlist.entries())
+        if self.notion is not None:
+            total += len(self.notion.allowlist.entries())
+        return total
 
     def connection_rows(self) -> list[dict[str, Any]]:
         """Each connection offered here and whether this person has finished it."""
@@ -462,7 +546,7 @@ class DashboardContext:
         """
         if not self.vault.enabled:
             return False
-        return self.vault.legacy_owner() is not None
+        return self.vault.unused(self._stored_sign_in()) is not None
 
 
 _GOOGLE_MODULES = ("googleapiclient", "google.auth", "google.oauth2", "httplib2")
@@ -525,6 +609,47 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+
+# A page should answer well inside a second. One that takes longer is logged (path only:
+# a query string can hold search text), so slow pages show up without being hunted for.
+SLOW_REQUEST_MS = 1000.0
+
+
+class TimingMiddleware:
+    """Says how long the app took to start answering, in a Server-Timing header (shown
+    in the browser's network panel), and logs the pages that were slow."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = time.perf_counter()
+
+        async def send_timed(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                took = (time.perf_counter() - started) * 1000
+                headers = list(message.get("headers") or [])
+                headers.append((b"server-timing", f"app;dur={took:.0f}".encode()))
+                message["headers"] = headers
+                # Pages only: a tool call on /mcp that reads a large file is not a page.
+                is_page = any(
+                    key.lower() == b"content-type" and value.startswith(b"text/html")
+                    for key, value in headers
+                )
+                if is_page and took >= SLOW_REQUEST_MS:
+                    logger.info(
+                        "slow page: %s %s took %.0f ms",
+                        scope.get("method", ""),
+                        scope.get("path", ""),
+                        took,
+                    )
+            await send(message)
+
+        await self.app(scope, receive, send_timed)
 
 
 # ---- rendering helpers ----------------------------------------------------
@@ -592,6 +717,9 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     reconsent = ctx.pop("reconsent", None)
     if reconsent is None:
         reconsent = getattr(request.state, "reconsent", False)
+    # A page that asks for one decision (the consent page): no dashboard menu, and messages
+    # left over from other pages stay in the session for the next ordinary page.
+    focused = bool(ctx.pop("focused", False))
     ctx.setdefault("mailbox_count", getattr(request.state, "mailbox_count", 0))
     ctx.setdefault("allow_count", getattr(request.state, "allow_count", None))
     ctx.setdefault("notion_tab", getattr(request.state, "notion_tab", False))
@@ -605,7 +733,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         owner=owner,
         is_admin=bool(owner and admin_email and owner == admin_email),
         csrf=_csrf_token(request) if owner else None,
-        flashes=request.session.pop("flash", []) if owner else [],
+        flashes=request.session.pop("flash", []) if owner and not focused else [],
+        focused=focused,
         nav=request.url.path,
         pending_count=pending_count,
         reconsent=reconsent,
@@ -622,7 +751,14 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
 
 def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
     html = _env.get_template(template).render(
-        owner=None, csrf=None, flashes=[], nav="", reconsent=False, pending_count=0, **ctx
+        owner=None,
+        csrf=None,
+        flashes=[],
+        focused=False,
+        nav="",
+        reconsent=False,
+        pending_count=0,
+        **ctx,
     )
     return HTMLResponse(html, status_code=status_code)
 
@@ -774,6 +910,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     _env.globals["site"] = {
         "base_url": (settings.app_base_url or "").rstrip("/"),
         "contact": settings.contact_email,
+        **source_link(settings.source_repo_url),
     }
     missing = settings.dashboard_missing()
     if missing or ctx.oauth is None:
@@ -915,13 +1052,24 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             except OwnerNotConnectedError:
                 if wants_json(request):
                     return refused(
-                        request, 409, "Google Drive is not connected. Open Connections first."
+                        request,
+                        409,
+                        "Google Drive is not connected. Connect it in Settings, under "
+                        "Services, then try again.",
                     )
                 return connect_redirect(request)
             except InvalidInputError as exc:
                 return refused(request, 400, str(exc))
             except Exception as exc:
                 report_exception(exc, where="dashboard")
+                if is_connection_ended(exc):
+                    return refused(
+                        request,
+                        502,
+                        "Google ended your Google Drive connection, so nothing changed. "
+                        "Reconnect Google Drive in Settings, under Services, then try again.",
+                        title="Reconnect Google Drive",
+                    )
                 if is_drive_failure(exc):
                     return refused(request, 502, "A Google Drive request failed. Try again.")
                 # Not Google: the store, or a bug here. Saying "Drive" would send the
@@ -996,7 +1144,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         shared_search_limit=lambda: SHARED_SEARCH_LIMIT,
         refresh_access_token=fresh_access_token,
     )
-    signin = signin_pages(kit)
+
+    async def picked(request: Request, ids: str, next_url: str, request_id: str) -> Response:
+        # The Files pages are built after the sign-in pages, which own the OAuth callback.
+        return await files.picked(request, ids, next_url, request_id)
+
+    signin = signin_pages(kit, picked)
     x_pages = twitter_pages(kit)
     conn = connection_pages(
         kit,
@@ -1058,6 +1211,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/files", owner_only(prefs.files_page), methods=["GET"]),
         Route("/browse", prefs.moved("/files"), methods=["GET"]),
         Route("/picker/session", owner_only(files.picker_session), methods=["GET"]),
+        Route("/picker/redirect", csrf_protected(signin.pick_start), methods=["POST"]),
         Route("/grant", csrf_protected(files.grant), methods=["POST"]),
         Route("/revoke", csrf_protected(files.revoke), methods=["POST"]),
         Route("/files/batch", csrf_protected(files.files_batch), methods=["POST"]),
@@ -1071,6 +1225,11 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/oauth/grants/role", csrf_protected(prefs.oauth_grant_role), methods=["POST"]),
         Route(
             "/oauth/grants/features", csrf_protected(prefs.oauth_grant_features), methods=["POST"]
+        ),
+        Route(
+            "/settings/notifications",
+            csrf_protected(prefs.notifications_save),
+            methods=["POST"],
         ),
         Route("/roles/save", csrf_protected(prefs.role_save), methods=["POST"]),
         Route("/roles/delete", csrf_protected(prefs.role_delete), methods=["POST"]),
@@ -1110,9 +1269,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/activity", owner_only(reqs.activity), methods=["GET"]),
         Route("/bridge", prefs.moved("/sharing", tab="people"), methods=["GET"]),
         Route("/bridge/webhook", csrf_protected(prefs.bridge_webhook), methods=["POST"]),
+        Route("/bridge/invite", csrf_protected(prefs.bridge_invite), methods=["POST"]),
+        Route("/bridge/join", csrf_protected(prefs.bridge_join), methods=["POST"]),
         Route("/bridge/{link_id}/{action}", csrf_protected(prefs.bridge_decide), methods=["POST"]),
         Route("/admin", safely(admin.admin_page), methods=["GET"]),
         Route("/admin/sign-records", csrf_protected(admin.admin_sign_records), methods=["POST"]),
+        Route("/admin/reset-account", csrf_protected(admin.admin_reset_account), methods=["POST"]),
         Route(
             "/admin/revoke-legacy-drive",
             csrf_protected(admin.admin_revoke_legacy),
@@ -1187,13 +1349,21 @@ def request_headline(
         name = str(req.file_name)
     elif getattr(req, "description", None):
         name = str(req.description)
-    item = name or "something in your Drive"
-    tool = str(getattr(req, "tool", "") or "")
+    onedrive = getattr(req, "source", "") == "onedrive"
+    item = name or ("something in your OneDrive" if onedrive else "something in your Drive")
+    if name and onedrive:
+        item = f"{name} in your OneDrive"
+    # OneDrive tools say what they do the way the Drive ones do.
+    tool = str(getattr(req, "tool", "") or "").removeprefix("onedrive_")
+    if tool == "update_file":
+        tool = "update_file_content"
+    elif tool == "search":
+        tool = "search_files"
     actions = {
         "read_file": f"read {item}",
         "get_metadata": f"see the details of {item}",
         "list_folder": f"list {item}",
-        "search_files": "search your Drive",
+        "search_files": "search your OneDrive" if onedrive else "search your Drive",
         "create_folder": f"create a folder in {item}",
         "create_doc": f"create a document in {item}",
         "upload_file": f"upload a file in {item}",
@@ -1244,6 +1414,15 @@ def tool_label(tool: str) -> str:
         "rename_file": "Rename a file",
         "trash_file": "Move to trash",
         "request_access": "Ask for access",
+        "onedrive_list_folder": "List a OneDrive folder",
+        "onedrive_read_file": "Read a OneDrive file",
+        "onedrive_download_file": "Download a OneDrive file",
+        "onedrive_search": "Search OneDrive",
+        "onedrive_create_folder": "Create a OneDrive folder",
+        "onedrive_upload_file": "Upload to OneDrive",
+        "onedrive_start_upload": "Upload to OneDrive",
+        "onedrive_update_file": "Edit a OneDrive file",
+        "onedrive_rename_file": "Rename a OneDrive item",
     }.get(tool, "Use a file")
 
 

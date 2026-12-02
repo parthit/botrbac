@@ -49,6 +49,11 @@ class Assistant:
 
     grant_id: str
     label: str
+    # The call came in through a named role (agent_roles.py). The mailbox then deals only
+    # in pairings between this person's own assistants that this app is a side of: it
+    # cannot join another person's invite, an invite it makes cannot be joined by another
+    # person, and it sees no other pairing, no other person's email and no account mail.
+    scoped: bool = False
 
 
 # Set per MCP call by the server. Unset for the dashboard (the human) and legacy tokens.

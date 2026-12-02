@@ -311,6 +311,7 @@ def test_preshared_api_token_is_not_an_oauth_lookup(world, p2_settings, oauth) -
     c = client(app)
     names = tool_names(c, TOKENS["viewer"])
     assert names == {
+        "list_allowed",
         "search_files",
         "list_folder",
         "get_metadata",
@@ -324,6 +325,7 @@ def test_preshared_api_token_is_not_an_oauth_lookup(world, p2_settings, oauth) -
         "send_message",
         "list_inbox",
         "check_messages",
+        "get_thread",
         "reply",
         "mark_read",
         "get_webhook",
@@ -697,7 +699,7 @@ def test_pkce_and_redirect_mismatch_fail_and_code_is_single_use(owner_c, memstor
     assert hash_in(access) in stored
 
     names = tool_names(owner_c, access)
-    assert len(names) == 44
+    assert len(names) == 46
     assert "trash_file" in names
     # A real tool call: an allowed file reads; one the owner did not allow does not.
     assert post(owner_c, "/grant", file_id="proj-notes").status_code in (200, 303)
@@ -806,12 +808,13 @@ def test_access_check_does_not_clobber_rotated_grant(owner_c) -> None:
     store.set(f"oauth:seen:{grant_id}", "2099-01-01T00:00:00+00:00", ex=3600)
     assert 'datetime="2099-01-01T00:00:00Z"' in owner_c.get("/settings").text
 
-    original = oauth._grant
+    # A token refresh lands between the access check reading the grant and finishing.
+    original = oauth._parse_grant
     issued: dict[str, str] = {}
     state = {"done": False}
 
-    def hooked(gid: str):
-        grant = original(gid)
+    def hooked(gid: str, raw: str | None):
+        grant = original(gid, raw)
         if grant is not None and not state["done"]:
             state["done"] = True
             fresh = OAuthGrant.from_json(grant.to_json())
@@ -820,13 +823,14 @@ def test_access_check_does_not_clobber_rotated_grant(owner_c) -> None:
             issued["hash"] = fresh.refresh_hash
         return grant
 
-    oauth._grant = hooked
+    oauth._parse_grant = hooked
     try:
         assert oauth.resolve_access(access) is not None
     finally:
-        oauth._grant = original
-    assert original(grant_id) is not None
-    assert original(grant_id).refresh_hash == issued["hash"]
+        del oauth._parse_grant
+    assert state["done"]
+    assert oauth._grant(grant_id) is not None
+    assert oauth._grant(grant_id).refresh_hash == issued["hash"]
     assert issued["hash"] != json.loads(before)["refresh_hash"]
 
 

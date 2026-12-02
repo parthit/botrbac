@@ -13,7 +13,13 @@ from mcp.types import CallToolResult, TextContent
 from .audit import app_tag, audit
 from .auth import Principal, current_principal
 from .config import Role
-from .drive_client import BotNotConnectedError
+from .drive_client import (
+    DRIVE_CONNECTION_ENDED,
+    DRIVE_UNAVAILABLE,
+    BotNotConnectedError,
+    is_connection_ended,
+    is_drive_unavailable,
+)
 from .notion_client import NotionApiError
 from .onedrive_client import OneDriveApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
@@ -59,6 +65,8 @@ VIEWER_TOOLS: frozenset[str] = (
     | TWITTER_TOOLS
     | frozenset(
         {
+            # What this connection can reach, in one call (tools/discovery.py).
+            "list_allowed",
             "search_files",
             "list_folder",
             "get_metadata",
@@ -72,6 +80,7 @@ VIEWER_TOOLS: frozenset[str] = (
             "send_message",
             "list_inbox",
             "check_messages",
+            "get_thread",
             "reply",
             "mark_read",
             "get_webhook",
@@ -152,6 +161,7 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
             "send_message",
             "list_inbox",
             "check_messages",
+            "get_thread",
             "reply",
             "mark_read",
             "get_webhook",
@@ -178,11 +188,12 @@ def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
 
 
 # What a call made through a named role (agent_roles.py) may use: the tools for this
-# person's own Drive files, which the role cuts down to its own items. Everything else
-# (the mailbox, pairing, webhooks, access requests, other people's shared files) is not
-# part of a role, so a role-limited agent is not offered it.
+# person's own Drive files, which the role cuts down to its own items. Access requests and
+# other people's shared files are not part of a role, so a role-limited agent is not
+# offered them. The mailbox is separate: see AGENT_ROLE_MAIL_TOOLS below.
 AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
     {
+        "list_allowed",
         "search_files",
         "list_folder",
         "get_metadata",
@@ -196,6 +207,20 @@ AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
         "trash_file",
     }
 )
+
+# What a named role adds when its owner turned on "message your other assistants" for it
+# (AgentRole.mailbox) and the caller is a connected app: the mailbox between this person's
+# own assistants. The mailbox narrows itself for such a caller (bridge: Assistant.scoped):
+# it pairs only with this person's other assistants and sees only its own pairings.
+AGENT_ROLE_MAIL_TOOLS: frozenset[str] = FEATURE_TOOLS["mailbox"]
+
+
+def outside_its_role(principal: Principal, tool: str) -> bool:
+    """A call made through a named role, for a tool that role does not carry."""
+    if principal.agent_role is None or tool in AGENT_ROLE_TOOLS:
+        return False
+    return not (principal.role_mailbox and tool in AGENT_ROLE_MAIL_TOOLS)
+
 
 # Tools that are not in the role sets above and exist only when a deployment turns them on
 # with a setting; tools/ registers them only then. Until it does, there is no such tool
@@ -240,6 +265,8 @@ _AUDITED_ID_ARGS = (
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
 ScopeDeniedHandler = Callable[[str, str, str | None], dict[str, Any]]
+# The same for a OneDrive item refused with `onedrive_not_allowed`. None keeps the refusal.
+OneDriveDeniedHandler = Callable[[str, str, str | None], dict[str, Any] | None]
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -280,7 +307,7 @@ def may_call(principal: Principal | None, tool: str) -> bool:
     """The level check, plus the shorter tool list of a call made through a named role."""
     if principal is None or off_its_role(principal):
         return False
-    if principal.agent_role is not None and tool not in AGENT_ROLE_TOOLS:
+    if outside_its_role(principal, tool):
         return False
     if tool in principal.tools_off:
         return False
@@ -292,7 +319,12 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         raise PermissionDeniedError("not authenticated")
     if off_its_role(principal):
         raise PermissionDeniedError("this connection only works through its named role")
-    if principal.agent_role is not None and tool not in AGENT_ROLE_TOOLS:
+    if outside_its_role(principal, tool):
+        if tool in AGENT_ROLE_MAIL_TOOLS and principal.grant_id is not None:
+            raise PermissionDeniedError(
+                f"'{tool}' is not available through a named role unless its owner lets the "
+                "role message their other assistants (Bot RBAC Settings, Roles)"
+            )
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
     if tool in principal.tools_off:
         raise PermissionDeniedError(
@@ -316,6 +348,30 @@ class PayloadToolError(ToolError):
         self.payload = payload
 
 
+class CodedToolError(ToolError):
+    """A plain tool error that also has a stable code (`permission_denied`, `forbidden`,
+    `invalid_input`, ...). The text is unchanged; `coded_error_result` adds the code as
+    structuredContent, so an assistant can branch on it instead of parsing prose."""
+
+    def __init__(self, code: str, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+
+    def payload(self) -> dict[str, Any]:
+        return {"error": self.code, "message": str(self), "retryable": self.retryable}
+
+
+def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
+    """The error result for a CodedToolError: the text a client always saw, plus the
+    machine-readable payload."""
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)],
+        structuredContent=exc.payload(),
+        isError=True,
+    )
+
+
 def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
     return CallToolResult(
         content=[
@@ -335,12 +391,16 @@ def access_required_result(payload: dict[str, Any]) -> CallToolResult:
 
 
 def require(
-    tool: str, *, on_scope_denied: ScopeDeniedHandler | None = None
+    tool: str,
+    *,
+    on_scope_denied: ScopeDeniedHandler | None = None,
+    on_onedrive_denied: OneDriveDeniedHandler | None = None,
 ) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
     """Wrap an async tool: check the caller's role, audit the call, and map errors.
 
     Role denials are plain errors. Scope denials (OutOfScopeError) become an
-    `access_required` tool error with an approval link when `on_scope_denied` is set.
+    `access_required` tool error with an approval link when `on_scope_denied` is set, and
+    so do OneDrive refusals (`onedrive_not_allowed`) when `on_onedrive_denied` is set.
     The wrapper keeps the original signature (via functools.wraps) so FastMCP still
     generates the right input schema.
     """
@@ -369,7 +429,7 @@ def require(
                 check_permission(principal, tool)
             except PermissionDeniedError as exc:
                 audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
-                raise ToolError(f"Permission denied: {exc}") from None
+                raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None
 
             try:
                 result = await fn(*args, **kwargs)
@@ -378,59 +438,101 @@ def require(
                 if named_role:
                     # No access request: approving one adds to the allowlist, not to the
                     # role, so the retry would be refused again. The owner edits the role.
-                    raise ToolError(
+                    raise CodedToolError(
+                        "role_scope",
                         f"Forbidden: not available to the role '{named_role}'. "
-                        "Its owner chooses the role's files in Bot RBAC Settings."
+                        "Its owner chooses the role's files in Bot RBAC Settings.",
                     ) from None
                 if on_scope_denied is None:
-                    raise ToolError(f"Forbidden: {exc}") from None
+                    raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
                 try:
                     payload = await anyio.to_thread.run_sync(
                         on_scope_denied, exc.file_id, tool, who["token_name"]
                     )
                 except Exception:
                     logger.exception("could not record an access request")
-                    raise ToolError(f"Forbidden: {exc}") from None
+                    raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
                 return access_required_result(payload)  # type: ignore[return-value]
             except ForbiddenError as exc:
                 audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
-                raise ToolError(f"Forbidden: {exc}") from None
+                raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
             except InvalidInputError as exc:
                 audit(tool=tool, decision="error", reason=str(exc), **who, **ids)
-                raise ToolError(f"Invalid input: {exc}") from None
+                raise CodedToolError("invalid_input", f"Invalid input: {exc}") from None
             except PayloadToolError as exc:
                 reason = str(exc.payload.get("error") or "error")
                 audit(tool=tool, decision="error", reason=reason, **who, **ids)
+                if reason == "onedrive_not_allowed":
+                    item_id = exc.payload.get("file_id")
+                    # A named role gets no request, as for Drive above.
+                    if on_onedrive_denied is not None and not named_role and item_id:
+                        try:
+                            payload = await anyio.to_thread.run_sync(
+                                on_onedrive_denied, str(item_id), tool, who["token_name"]
+                            )
+                        except Exception:
+                            logger.exception("could not record a OneDrive access request")
+                            payload = None
+                        if payload is not None:
+                            return access_required_result(payload)  # type: ignore[return-value]
                 return payload_error_result(tool, exc.payload)  # type: ignore[return-value]
             except ToolError as exc:
                 audit(tool=tool, decision="error", reason=str(exc), **who, **ids)
                 raise
             except BotNotConnectedError as exc:
                 audit(tool=tool, decision="error", reason="bot_not_connected", **who, **ids)
-                raise ToolError(exc.user_message) from None
+                raise CodedToolError("not_connected", exc.user_message) from None
             except NotionApiError as exc:
                 audit(tool=tool, decision="error", reason="notion_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
                 if getattr(exc, "code", "") == "validation_error":
                     # On API version 2022-06-28, a database with more than one data source
                     # answers with a validation error.
-                    raise ToolError(
+                    raise CodedToolError(
+                        "notion_unsupported",
                         "Notion refused that request. A database with more than one data "
-                        "source can't be read yet."
+                        "source can't be read yet.",
                     ) from None
-                raise ToolError("Notion request failed. Try again in a moment.") from None
+                raise CodedToolError(
+                    "upstream_error",
+                    "Notion request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
             except OneDriveApiError as exc:
                 audit(tool=tool, decision="error", reason="onedrive_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
-                raise ToolError("OneDrive request failed. Try again in a moment.") from None
+                raise CodedToolError(
+                    "upstream_error",
+                    "OneDrive request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
             except TwitterApiError as exc:
                 audit(tool=tool, decision="error", reason="twitter_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
-                raise ToolError("X request failed. Try again in a moment.") from None
+                raise CodedToolError(
+                    "upstream_error",
+                    "X request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
             except Exception as exc:
                 audit(tool=tool, decision="error", reason=type(exc).__name__, **who, **ids)
                 logger.exception("tool %s failed", tool)
-                raise ToolError("Drive request failed; see server logs") from None
+                if is_connection_ended(exc):
+                    # Google refused to renew the Drive connection: only the human
+                    # reconnecting fixes it, as the Files page says too.
+                    raise CodedToolError("not_connected", DRIVE_CONNECTION_ENDED) from None
+                if is_drive_unavailable(exc):
+                    # Google's token service was down or busy: a later try works.
+                    raise CodedToolError(
+                        "upstream_error", DRIVE_UNAVAILABLE, retryable=True
+                    ) from None
+                # Not retryable: an unexpected failure is as likely a bug as a blip, and
+                # an agent told to retry would loop on a bug.
+                raise CodedToolError(
+                    "internal_error",
+                    "The request failed on the server. Do not keep retrying: tell your "
+                    "human it failed (the server's logs have the cause).",
+                ) from None
             if tool == "request_access" and not ids.get("request_id") and isinstance(result, dict):
                 # Lets Activity name the row from the request ("asked for … budget sheet").
                 rid = result.get("request_id")

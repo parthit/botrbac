@@ -64,6 +64,7 @@ class MailMixin:
     _mine: Callable[[str], set[str]]
     _addr: Callable[[dict[str, Any], str], str | None]
     _other: Callable[[dict[str, Any], str], str | None]
+    _public_self_link: Callable[[dict[str, Any], str], dict[str, Any]]
     # From `WebhookMixin`: the ping after a message is queued (`_publish`).
     _maybe_wake: Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -97,22 +98,42 @@ class MailMixin:
                 raise MailboxError("not_found", "No matching message for this person.")
             if thread_id and thread_id != message["thread_id"]:
                 raise MailboxError("thread_mismatch", "That message is in a different thread.")
-            return self._deliver(
+            sent = self._deliver(
                 you,
                 message["link_id"],
                 body,
                 thread_id=message["thread_id"],
                 idempotency_key=idempotency_key,
             )
+            # Answering a message means it was read. Only once the reply is queued, and only
+            # mail addressed to this caller (mark_read applies its own checks). marked_read
+            # is in every reply result: true when the answered message is now read.
+            sent["marked_read"] = message["to"] in self._mine(you) and (
+                bool(message.get("read_at")) or self._mark_answered(email, msg_id)
+            )
+            return sent
         assert thread_id is not None
         link = self._link_for_thread(you, thread_id)
-        return self._deliver(
+        sent = self._deliver(
             you,
             link["link_id"],
             body,
             thread_id=thread_id,
             idempotency_key=idempotency_key,
         )
+        # A reply by thread_id answers no one message, so it marks nothing.
+        sent["marked_read"] = False
+        return sent
+
+    def _mark_answered(self, email: str, msg_id: str) -> bool:
+        """Mark the message a reply answered as read. The reply has already gone out, so
+        a failure here must not turn it into an error: a client would retry and send the
+        reply twice. The message just stays unread."""
+        try:
+            return bool(self.mark_read(email, [msg_id])["marked"] == 1)
+        except Exception:
+            logging.getLogger(__name__).warning("reply_mark_read_failed", exc_info=True)
+            return False
 
     def list_inbox(
         self,
@@ -156,7 +177,9 @@ class MailMixin:
             "next_cursor": next_cursor,
         }
 
-    def check_messages(self, email: str, since: str | None = None) -> dict[str, Any]:
+    def check_messages(
+        self, email: str, since: str | None = None, full: bool = False
+    ) -> dict[str, Any]:
         you = _email(email)
         after = _parse_since(since) if since else None
         entries = self._inbox_index(you, None, unread_only=True)
@@ -165,11 +188,20 @@ class MailMixin:
             visible = [entry for entry in entries if entry["created"] > after]
         previews = []
         mine = self._mine(you)
+        unloadable = 0
         for entry in visible:
             if len(previews) == 5:
                 break
             message = self._message(entry["msg_id"])
-            if message is None or message["to"] not in mine:
+            if message is None:
+                # Listed but cannot be shown: its body no longer decrypts (ENCRYPTION_KEY
+                # changed) or its record is gone. Counted as unread it would never clear,
+                # so a watching routine would report it on every run. Its row is marked
+                # read, not deleted: if the key is put back, list_inbox shows it again.
+                self._retire_unloadable(you, entry["msg_id"])
+                unloadable += 1
+                continue
+            if message["to"] not in mine:
                 continue
             previews.append(
                 {
@@ -178,6 +210,9 @@ class MailMixin:
                     "from": message["from"],
                     **_from_assistant(message),
                     "preview": preview_untrusted(message["body"]),
+                    # Bodies are at most MAX_BODY_BYTES, so five whole ones stay small and
+                    # save a list_inbox call to read what a preview cut short.
+                    **({"body": present_untrusted(message["body"])} if full else {}),
                     "created_at": message["created_at"],
                     "thread_id": message["thread_id"],
                     "link_status": entry["link_status"],
@@ -186,9 +221,109 @@ class MailMixin:
         return {
             "content_trust": "untrusted_peer",
             "handling": HANDLING,
-            "unread_count": len(entries),
+            "unread_count": len(entries) - unloadable,
             "latest_preview": previews,
         }
+
+    def _retire_unloadable(self, you: str, msg_id: str) -> None:
+        """Mark the inbox row of a message that cannot be loaded as read."""
+        logging.getLogger(__name__).warning("mailbox_message_unloadable_marked_read")
+        for address in sorted(self._mine(you)):
+            inbox = f"bridge:inbox:{address}"
+            for raw in self.store.lrange(inbox, 0, -1):
+                parsed = parse_inbox_token(raw)
+                if parsed is None or parsed[0] != msg_id or not parsed[4]:
+                    continue
+                read = raw[: -len("1")] + "0"
+                self.store.lreplace(inbox, raw, read)
+                row = f"bridge:row:{msg_id}"
+                if self.store.get(row) == raw:
+                    self.store.set(row, read, ex=max(int(parsed[3] - self._now()), 1))
+
+    def get_thread(
+        self,
+        email: str,
+        thread_id: str | None = None,
+        msg_id: str | None = None,
+        limit: int = 20,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """One conversation in both directions, oldest first, so an assistant woken in a
+        fresh session can see what it sent as well as what it received.
+
+        Only messages this caller sent or received are shown, the same rule `reply` uses
+        for a msg_id. Nothing is marked read."""
+        you = _email(email)
+        size = _limit(limit)
+        if not msg_id and not thread_id:
+            raise MailboxError("invalid_input", "Provide msg_id or thread_id.")
+        mine = self._mine(you)
+        if msg_id:
+            found = self._message(msg_id)
+            if found is None or not mine & {found["from"], found["to"]}:
+                raise MailboxError("not_found", "No matching message for this person.")
+            if thread_id and thread_id != found["thread_id"]:
+                raise MailboxError("thread_mismatch", "That message is in a different thread.")
+            link_id, thread = str(found["link_id"]), str(found["thread_id"])
+        else:
+            assert thread_id is not None
+            if not _TOKEN_SHAPE.fullmatch(thread_id):
+                raise MailboxError("not_found", "No matching thread for this person.")
+            link_id, thread = self._link_for_thread(you, thread_id)["link_id"], thread_id
+        link = self._require_party(you, link_id)
+        if not link.get("same_account"):
+            # Mail between two people is never shown (see `_inbox_index`).
+            raise MailboxError("not_found", "No matching thread for this person.")
+        # The thread list is in delivery order, newest first (lpush). That order is the
+        # conversation's: created_at has whole seconds only, and a send finished on retry
+        # keeps the second it was first tried. Ids stay listed after their message expires,
+        # so a cursor still works when the message it names is gone.
+        ids = list(dict.fromkeys(self.store.lrange(f"bridge:threadmsgs:{link_id}:{thread}", 0, -1)))
+        index = 0
+        if cursor:
+            if cursor not in ids:
+                raise MailboxError(
+                    "invalid_cursor",
+                    "The thread cursor is not valid. Call get_thread again without it.",
+                )
+            index = ids.index(cursor) + 1
+        page: list[dict[str, Any]] = []
+        # Load only what this page shows (and one more, below), not the whole thread.
+        more = False
+        while index < len(ids):
+            message = self._message(ids[index])
+            index += 1
+            if message is None or not mine & {message["from"], message["to"]}:
+                continue
+            if len(page) == size:
+                more = True
+                break
+            page.append(message)
+        # The oldest message shown: pass it back as cursor for the ones before it. Only
+        # when an older message can still be shown, so a cursor never leads to an empty page.
+        next_cursor = page[-1]["msg_id"] if page and more else None
+        page.reverse()
+        status = self._status(link)
+        view = self._public_self_link(link, you)
+        return {
+            "content_trust": "untrusted_peer",
+            "handling": HANDLING,
+            "link_id": link_id,
+            "link_status": status,
+            "with_assistant": view["peer_label"],
+            "thread_id": thread,
+            "messages": [self._thread_message(row, mine, status) for row in page],
+            "next_cursor": next_cursor,
+        }
+
+    def _thread_message(
+        self, message: dict[str, Any], mine: set[str], link_status: str
+    ) -> dict[str, Any]:
+        # On a message this caller sent, read_at says whether the other assistant has
+        # marked it read yet.
+        out = self._public_message({**message, "link_status": link_status})
+        out["direction"] = "sent" if message["from"] in mine else "received"
+        return out
 
     def mark_read(self, email: str, msg_ids: list[str]) -> dict[str, Any]:
         you = _email(email)

@@ -31,6 +31,7 @@ from botrbac_cli.patterns import validate_all as validate_patterns
 
 from ..audit import audit_owner
 from ..auth import current_actor, extract_token
+from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
 from ..ratelimit import allow, ip_identity
 from . import export as otlp_export
 from . import identity, present
@@ -123,10 +124,15 @@ AGENTS = (
 )
 
 
+WEBHOOK_HOST_REFUSED = (
+    "That host could not be used. Use a public https address whose name can be looked up."
+)
 WEBHOOK_ERRORS = {
     "invalid_webhook_url": "Use an https address on port 443, with no user, query or fragment.",
-    "webhook_host_unknown": "That host could not be found.",
-    "webhook_host_not_public": "That host is on a private network. Use a public https address.",
+    # One answer for a name that does not resolve and for one that resolves to a private
+    # address, so the form does not say which names exist inside this server's network.
+    "webhook_host_unknown": WEBHOOK_HOST_REFUSED,
+    "webhook_host_not_public": WEBHOOK_HOST_REFUSED,
     "webhook_disabled": "This site has no ENCRYPTION_KEY, so it cannot send audit webhooks.",
     "": "That webhook could not be saved.",
 }
@@ -141,9 +147,34 @@ def install_command(base: str, agent: str = "claude-code") -> str:
     return f"curl -fsSL {safe_site(base)}/terminal/install.sh | sh -s -- --agent {agent}"
 
 
-def install_script(base: str) -> str:
-    """/terminal/install.sh with this site's address filled in."""
-    return INSTALL_SH.read_text(encoding="utf-8").replace("{{ server }}", safe_site(base))
+def safe_repo(repo: str | None) -> str:
+    """The source repository, checked again where it is written into a script or a page
+    (Settings already refused anything else), so no caller can bake in something odd."""
+    return clean_source_repo(repo or "") or DEFAULT_SOURCE_REPO
+
+
+def safe_ref(ref: str | None) -> str:
+    """The git ref the installer is pinned to, or "" for the default branch."""
+    return clean_install_ref(ref or "") or ""
+
+
+def install_source(repo: str | None = None, ref: str | None = None) -> str:
+    """What uv and pipx are told to install: `git+<repo>`, at `@<ref>` when pinned."""
+    source = f"git+{safe_repo(repo)}"
+    pinned = safe_ref(ref)
+    return f"{source}@{pinned}" if pinned else source
+
+
+def install_script(base: str, repo: str | None = None, ref: str | None = None) -> str:
+    """/terminal/install.sh with this site's address, repository and version filled in.
+    Every value has passed a pattern with no quote, space or shell character in it, and
+    the script holds each one in single quotes."""
+    return (
+        INSTALL_SH.read_text(encoding="utf-8")
+        .replace("{{ server }}", safe_site(base))
+        .replace("{{ source }}", install_source(repo, ref))
+        .replace("{{ ref }}", safe_ref(ref))
+    )
 
 
 def login_command(base: str) -> str:
@@ -152,11 +183,23 @@ def login_command(base: str) -> str:
     return "botrbac login" if base == DEFAULT_SERVER else f"botrbac login --server {base}"
 
 
-def setup_markdown(base: str) -> str:
+def setup_markdown(base: str, repo: str | None = None, ref: str | None = None) -> str:
     """The setup steps a coding agent follows (/terminal/setup.md), for this site."""
     base = safe_site(base)
+    pinned = safe_ref(ref)
+    note = (
+        f" (`@{pinned}` is the version this site runs; keep it, so botrbac matches the site)"
+        if pinned
+        else ""
+    )
     text = SETUP_MD.read_text(encoding="utf-8")
-    return text.replace("{{ server }}", base).replace("{{ login }}", login_command(base))
+    return (
+        text.replace("{{ server }}", base)
+        .replace("{{ login }}", login_command(base))
+        .replace("{{ source }}", install_source(repo, ref))
+        .replace("{{ repo }}", safe_repo(repo))
+        .replace("{{ pin_note }}", note)
+    )
 
 
 async def _body(request: Request) -> dict[str, Any]:
@@ -220,6 +263,9 @@ class TerminalFeature:
     activity_days: int = RETENTION_DAYS
     activity_max_rows: int = RETENTION_MAX_ROWS
     activity_rows_per_day: int = ROWS_PER_DAY
+    # SOURCE_REPO_URL, and what the installer is pinned to (Settings.install_ref).
+    source_repo: str = DEFAULT_SOURCE_REPO
+    install_ref: str | None = None
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
@@ -244,6 +290,13 @@ class TerminalFeature:
 
     def site(self, request: Request) -> str:
         return safe_site(self.base_url or str(request.base_url))
+
+    def own_site(self, request: Request) -> str | None:
+        """This site's address for the install script and setup guide, or None when it
+        cannot be written into them safely. Those two send a computer's login somewhere,
+        so they are refused then, never pointed at the default site instead."""
+        base = (self.base_url or str(request.base_url)).rstrip("/")
+        return base if _SAFE_SITE.fullmatch(base) else None
 
     def policy_for(self, terminal: Terminal) -> dict[str, Any]:
         """What the CLI enforces: this terminal's role, every role it may narrow to with
@@ -506,14 +559,29 @@ class TerminalFeature:
             body = await _run(self.checkpoint_for, terminal.email, terminal.id)
             return JSONResponse({"checkpoint": body}, headers={"cache-control": "no-store"})
 
+        def no_address() -> Response:
+            return PlainTextResponse(
+                "This site's address cannot be written into the installer. Whoever runs "
+                "it: set APP_BASE_URL to a plain https://host address (letters, digits, "
+                "dots and dashes, an optional port and path).\n",
+                status_code=503,
+                headers={"cache-control": "no-store"},
+            )
+
         async def setup_md(request: Request) -> Response:
-            text = await _run(setup_markdown, self.site(request))
+            site = self.own_site(request)
+            if site is None:
+                return no_address()
+            text = await _run(setup_markdown, site, self.source_repo, self.install_ref)
             return PlainTextResponse(
                 text, media_type="text/markdown", headers={"cache-control": "no-cache"}
             )
 
         async def install_sh(request: Request) -> Response:
-            text = await _run(install_script, self.site(request))
+            site = self.own_site(request)
+            if site is None:
+                return no_address()
+            text = await _run(install_script, site, self.source_repo, self.install_ref)
             return PlainTextResponse(
                 text, media_type="text/x-shellscript", headers={"cache-control": "no-cache"}
             )
@@ -547,8 +615,9 @@ class TerminalFeature:
                 role_names=names,
                 summary=present.role_summary,
                 chains=chains,
-                site=site,
+                site_url=site,
                 login_cmd=login_command(site),
+                install_source=install_source(self.source_repo, self.install_ref),
                 agents=AGENTS,
                 install_cmds={a: install_command(site, a) for a, _ in AGENTS},
                 unhooked=unhooked,

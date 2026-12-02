@@ -1,0 +1,84 @@
+# Changelog
+
+Notable changes to Bot RBAC are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the version is below 1.0, a minor
+version may include breaking changes; they are called out under **Changed** or **Removed**.
+
+## [Unreleased]
+
+### Added
+
+- Issue forms, a pull request template, a code of conduct, this changelog and a release process in
+  [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
+- Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in
+  `package.json`.
+- Emails about access requests. With `SMTP_HOST` and `NOTIFY_FROM` set, a person is emailed the approval
+  link when an assistant files a new request, so an assistant running with nobody watching is not left
+  waiting until the request expires. Each person can turn it off under **Settings → Notifications**. The
+  email holds the link and the app's name only ([self-hosting.md](docs/self-hosting.md#emails-about-access-requests)).
+- Mailbox tool `get_thread`: one conversation between two of a person's own assistants, oldest first and
+  in both directions, so an assistant woken in a new session can see what it asked. A sent message's
+  `read_at` shows whether the other assistant has read it.
+- `check_messages(full=true)` returns each previewed message's whole body, so reading new mail takes one
+  call.
+
+### Fixed
+
+- Following `next_page_token` to the end of a long search no longer fails with `invalid_input`: each
+  search stops handing out tokens at its own limit and says so in `note`.
+- Reading a very long file in parts no longer fails near the end with `invalid_input`: past the furthest
+  read, `next_offset` is left out and the note says to download the file.
+- Changing `ENCRYPTION_KEY` no longer locks everyone out of signing in, the admin included. An address is
+  tied to its Google account again at its next sign-in ([security.md](docs/security.md)).
+- When Google's sign-in service is briefly down or busy, assistants are told to try again
+  (`upstream_error`, retryable) and the Files page shows a normal Drive error, instead of saying the
+  Google Drive connection ended and must be reconnected.
+- Invite codes your assistants made no longer count towards the dashboard's limit of 3 waiting invites,
+  so they can no longer stop you inviting someone from **Sharing → People**.
+- `list_allowed` reports Google Drive as not connected when there is no Drive sign-in, instead of
+  connected with no files; through a named role, its note no longer points to `request_access`, which a
+  role cannot call.
+- Activity describes a `list_allowed` call as "checked what it can reach", not "used a file".
+- The **Other** type filter on **Files → Allowed** includes items stored without a type.
+- Unread mail that can no longer be shown (after `ENCRYPTION_KEY` changes) no longer keeps
+  `unread_count` above zero for good: its inbox row is marked read, and nothing is deleted.
+
+### Changed
+
+- The automated pull request review runs only for branches of this repository, not for forks.
+- The `watch_mailbox` routine summarizes whole messages, not 140-character previews, and then marks them
+  read, so the next scheduled check no longer repeats them. It reads the thread with `get_thread` (by
+  `msg_id`) when a message answers an earlier one.
+- `reply` by `msg_id` marks the message it answers as read and says so in `marked_read`.
+- [docs/roles.md](docs/roles.md#roles-that-message-each-other) no longer suggests one assistant answers
+  another on its own: each request waits for the human's yes, as the mailbox's handling rule says.
+
+## [0.1.0] - 2026-11-30
+
+The state of `main` before releases were tracked. This entry summarises what the project does at that
+version.
+
+### Added
+
+- **MCP server with an allowlist.** Every tool call is checked against the files, folders and pages a
+  person allowed before anything is sent to the service; everything else is refused, with an approval
+  link for the owner. See [docs/security.md](docs/security.md) and [docs/tools.md](docs/tools.md).
+- **Google Drive** through Google's file picker (`drive.file`), with optional **Notion** and **OneDrive**
+  connections, each with its own list. See [docs/notion.md](docs/notion.md) and
+  [docs/onedrive.md](docs/onedrive.md).
+- **Roles for each connected app** (read only, read and edit, full) and **named roles** for agents and
+  subagents at `/mcp/role/<role>`. See [docs/roles.md](docs/roles.md).
+- **Web dashboard**: sign-in with Google, the allowed lists, approval requests, connected apps, settings
+  and an activity log that records calls, grants, revokes and refusals without file contents.
+- **OAuth for MCP clients** (dynamic client registration, PKCE), so Claude, ChatGPT, Grok, Cursor and
+  other clients connect to one URL.
+- **Sharing between people**: pairing, a separate Sharing list, requests between paired people, sending
+  files, and a mailbox between one person's own assistants. See [docs/sharing.md](docs/sharing.md).
+- **Terminal**: the `botrbac` CLI, which puts local coding agents behind roles defined on the website.
+  See [docs/terminal.md](docs/terminal.md).
+- **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
+  an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
+
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.1.0...main
+[0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0

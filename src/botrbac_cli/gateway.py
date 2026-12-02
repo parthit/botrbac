@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import sys
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -153,10 +154,7 @@ class Gateway:
             return _error(f"Blocked by Bot RBAC: {route.tool_id}: {guarded}.")
         if not decision.allowed:
             self.queue.add(decision="deny", reason=decision.reason, **row)
-            return _error(
-                f"Blocked by Bot RBAC: {route.tool_id} is {decision.reason}. "
-                + policy.fix_hint(route.tool_id)
-            )
+            return _error(policy.blocked_text(route.tool_id, decision))
         try:
             result = await route.upstream.session.call_tool(route.tool.name, arguments)
         except Exception as exc:  # noqa: BLE001 - report to the agent, keep the gateway up
@@ -218,7 +216,7 @@ async def _all_tools(session: ClientSession) -> list[types.Tool]:
 
 
 @contextlib.asynccontextmanager
-async def _open(spec: dict[str, Any]):
+async def _open(spec: dict[str, Any]) -> AsyncIterator[ClientSession]:
     """A client session to one upstream: {command, args, env} or {url, headers}."""
     if spec.get("url"):
         async with (

@@ -32,6 +32,58 @@
   and a same-origin check. Addresses that contain `:`, whitespace, control characters or `*?[]\` are
   refused at sign-in (and in `OWNER_EMAIL`, `ALLOWED_EMAILS` and pairing addresses), because each
   person's records are stored under `u:{email}:`.
+- **An address belongs to one Google account.** Sign-in goes by the verified address, and also by
+  Google's own account id (`sub`), which never changes and is never given to another account. The first
+  sign-in with an address ties it to that account; for accounts from before this existed, that is their
+  next sign-in, and nothing has to be migrated. After that, a different Google account presenting the
+  same address (a Workspace address handed to someone else, a domain that changed hands) is refused at
+  sign-in and at Connect, the token Google just issued to it is revoked, and the refusal is written to
+  the admin's Activity. The address is lower-cased first, so its spelling does not matter, and an address
+  `ALLOWED_EMAILS` does not let in is never tied. Approving an assistant, a terminal or a pairing all go
+  by the dashboard session, so they follow from this. The record is signed like the other records that
+  decide access and holds a hash of the id, never the id; the id is not logged.
+  - A record that is there but fails its signature refuses sign-in for that address instead of being
+    taken as "none yet". The same goes for one with no signature at all, also while
+    `REQUIRE_SIGNED_RECORDS=0` lets older kinds of record through: there are no bindings from before
+    signing. The check only runs against a store that verifies signatures, which is every store a
+    running dashboard has (it does not start without `ENCRYPTION_KEY`); given any other, it ties
+    nothing and refuses the sign-in. If Google does not confirm that the refused account's token was
+    revoked, the sign-in is still refused and the server log says so.
+  - **After `ENCRYPTION_KEY` changes.** Every binding then fails its signature, which would otherwise
+    lock everyone out, the admin included. So a binding also records a short id of the key that signed
+    it (derived from the key; it reveals nothing about it). One that fails and names an earlier key is
+    treated like a reset: the next sign-in with that address binds it again, first come, and from then on
+    only that account. One that fails and names the current key is tampering and still refuses sign-in.
+    A binding from before the id was recorded gets it at its next verified sign-in; one that fails before
+    then is refused, except the admin's (`OWNER_EMAIL`), so the admin can always sign in and reset the
+    others on `/admin`. Forging an earlier key's id gains nothing a store writer could not already do by
+    deleting the record (below).
+  - The admin can reset one address on `/admin` (**Google accounts**), with a confirmation, when it
+    really did move to a new Google account. A reset first ends that address's open dashboard
+    sessions, disconnects its assistants and its terminals, removes its stored Google Drive sign-in
+    (and asks Google to revoke it) and its Notion and OneDrive connections (Notion's tokens are
+    revoked; Microsoft has no call for that, so they are deleted here), and only then unties the
+    address. Each step runs whatever happened to the one before, the address is untied in any case,
+    and one row on the admin's Activity says how many of each were ended and which steps failed
+    (never the address or a token). **The next Google account to sign in with that address takes
+    over what is still stored for it**: allowed files, sharing, pairings with other people and
+    activity. It has to connect its own services.
+  - Open sessions are found through a list kept per address at sign-in and trimmed at sign-out
+    (at most 50 at once; past that the ones ending soonest are ended), so nothing is read for it
+    when a page loads. A session opened before this version is not on the list and lasts until it
+    expires (8 hours at most).
+  - **The window this cannot close.** Tying happens at the first sign-in, so it is first come: an
+    address that had *already* passed to a different Google account before the upgrade is tied to
+    whichever of the two accounts signs in first afterwards, and until a person has signed in once
+    their address is tied to nobody. `/admin` lists the addresses not tied yet. Have people sign in
+    soon after upgrading, and reset an address if the wrong account got there first.
+  - The record does not expire (it is written once more without an expiry after the first write
+    claims it).
+  - What it does not stop: someone who can delete records from the store can remove a binding, which
+    unties the address without the clean-up a reset does. That alone gives nothing; they would also need to hold a Google account with
+    that verified address. Google's full-page file picker returns a token that cannot be asked for
+    `sub`, so a pick is still matched by address only; nothing from it is stored, and what was picked
+    is opened with the connection the person already has.
 - **Security headers.** Every response gets a strict Content-Security-Policy: scripts, images and
   connections from this site only, no `unsafe-eval`, no frames, `frame-ancestors 'none'`, `base-uri
   'none'`, `object-src 'none'`, plus `X-Frame-Options: DENY`, `nosniff`, `no-store` and HSTS. Only the
@@ -39,6 +91,20 @@
   the Picker is configured, get the looser policy the Picker needs (Google's script hosts with
   `unsafe-eval`, Google frames and `googleapis.com` connections). The MCP bearer
   tokens don't work on the dashboard, and the dashboard cookie doesn't work on `/mcp`.
+- **Request bodies are capped.** Every path has a limit on the request body it reads (1 MB for
+  dashboard forms, 64 KB for the terminal sign-in endpoints, room for one `MAX_BYTES` file on `/mcp`,
+  and each upload route's own size). More than that is answered `413`, by its `Content-Length` before
+  anything is read, or as soon as a body without one passes the limit. This holds under plain uvicorn
+  too, where no platform caps bodies. The `/mcp` limit is `6 × MAX_BYTES + 1 MB`, which is above
+  Vercel's own 4.5 MB cap even at the default `MAX_BYTES` and grows when it is raised; on Vercel the
+  platform's cap is reached first and this one is the backstop. Under plain uvicorn it is the only
+  cap: one authenticated `/mcp` request of up to `6 × MAX_BYTES + 1 MB` is held in memory while it is
+  parsed (about 31 MB at the default 5 MB, about 301 MB at the 50 MB maximum), so raising `MAX_BYTES`
+  raises that too.
+- **The Picker token is not handed to other sites' requests.** `/picker/session` answers only this
+  site's own page: a request a browser marks as coming from another site is refused before Google is
+  asked for a token. Every answer also sends a `Permissions-Policy` that switches off camera,
+  microphone, location and similar device features.
 - **Stored secrets:** the Drive refresh token is encrypted with `ENCRYPTION_KEY` (Fernet) before it goes into
   the store. Anyone with `ENCRYPTION_KEY` *and* store access could use it, so keep both private. Because the
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
@@ -57,6 +123,14 @@
   refused on plain `/mcp` and on every other role, and it refreshes only for that address. A connection made
   on plain `/mcp` is refused on a role's address. Pre-shared `API_TOKENS` are not connections and cannot be
   bound: a role's address narrows them, and they still work on `/mcp`.
+  Items the owner marks for every assistant (Files, Allowed) are reached by every role at that role's level.
+  That list is signed with the roles, holds only allowlist entries, and adds nothing if it is missing or
+  unreadable.
+  A role offers the mailbox only when its owner ticks **May message your other assistants** on it, and only to
+  a connected app. Through a role the mailbox is narrowed as well: the assistant joins only its own person's
+  invites, an invite it makes cannot be joined by another person, and it sees only the pairings it is a side
+  of. Text in a message is the one deliberate path between two roles: an assistant can repeat what its own
+  files say, so the switch is off by default and the owner can read every message.
 - **Parent ids:** tool results only list parent folders that are themselves shared (or inside something shared),
   so an assistant never learns the ids of your other folders.
 - **`/mcp` only accepts POST.** The server is stateless, so `GET` (an SSE stream) and `DELETE` (ending a
@@ -64,6 +138,14 @@
 - **Access requests** have 192-bit random IDs, expire after 7 days, and only the person they belong to can open them. A pending
   request for the same file is reused rather than duplicated. One connected app can have 50 requests waiting
   (`MAX_PENDING_REQUESTS`). Past that it is told to ask you to answer some, and nothing new is filed.
+- **Emails about access requests hold a link and nothing an assistant wrote.** With `SMTP_HOST` and
+  `NOTIFY_FROM` set, a new request is emailed to the person it belongs to. The email is a place people trust
+  a link, and a request's description, reason and file name can be written by whoever steers the assistant
+  or by a document it read. So the email holds only the link to the request on this site and the app's
+  name, and the name only when it is plain text (letters, digits, spaces and `,'()&+-`, at most 60
+  characters: nothing a mail program turns into a link). The rest is read on the request page, signed in.
+  A person gets at most 6 an hour and can turn them off; the mail server is reached only over TLS, and its
+  errors are logged by type, not text.
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
   visible to the assistant. Moving a file *out* removes access: immediately for the file itself, and within
   `SCOPE_CACHE_TTL` seconds (default 60) for files under a moved subfolder.
@@ -392,7 +474,9 @@ gate: Microsoft's `Files.ReadWrite` reaches the person's whole drive, so the per
 call fetches the requested item (or, for a new item, the target folder) fresh from `/me/drive` (so another
 person's drive is never addressed) and walks its `parentReference` chain, capped in depth, until it reaches
 an allowed item or the top of the drive; anything else, including items that do not exist, gets the same
-`onedrive_not_allowed` answer, and no write is sent. The top of the drive can't be allowed, shortcuts to
+answer (`access_required` with an approval link, filed without a further OneDrive call, or
+`onedrive_not_allowed` where requests are off), and no write is sent. Approving a request adds only the
+requested item or its folder, checked again against the drive when the person approves. The top of the drive can't be allowed, shortcuts to
 other people's items (`remoteItem`) are never followed or written to, and a deleted allowed folder does not
 keep its contents reachable. An assistant's search asks Microsoft to look inside each allowed folder only
 (at most 25 allowed items per search), never the whole drive, and matches an allowed single file by its
@@ -543,9 +627,12 @@ agent there did not write the rows, any more than before.
 
 **Audit webhook** (off until the owner sets a URL). The URL must be https on port 443 with no user, query
 or fragment, and not an IP address; every address the name resolves to must be public (no private,
-loopback, link-local, multicast, reserved or carrier-grade NAT ranges), checked at save and again at each
+loopback, link-local, site-local, multicast, reserved, documentation or carrier-grade NAT ranges, and
+no NAT64, 6to4 or Teredo address, which carries an IPv4 address inside it), checked at save and again at each
 delivery, and the connection goes to the address that was checked, with the certificate checked against
-the name (`src/scoped_drive_mcp/wake.py`). The form is CSRF-checked and the setting is signed in the store.
+the name (`src/scoped_drive_mcp/wake.py`). A host that is refused gets one answer on the form and
+on the page, whether its name did not resolve or resolved to a private address; only the server log
+says which. The form is CSRF-checked and the setting is signed in the store.
 The secret is random, shown once (on a `no-store` page), and stored encrypted with a key derived from
 `ENCRYPTION_KEY`. Each POST is signed with HMAC-SHA256 over `<timestamp>.<body>`. Recorded commands and
 other sealed text are left out unless the owner ticks "Include recorded commands", and then only while
@@ -595,8 +682,27 @@ as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `tim
 script) runs what it runs. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
 shell tool all or nothing, as before.
 
-`/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. The site address baked into
-them must match a plain `http(s)://host[:port][/path]` shape, else `https://botrbac.com` is used, so a
-forged Host header cannot put shell syntax into the script. The install script never uses sudo, prints each
-command before running it, and is wrapped in a function so a download cut short runs nothing.
+`/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. Three values are baked into
+them, and each is checked twice: when the settings load, and again where the text is written.
+
+- **The site address** must match a plain `http(s)://host[:port][/path]` shape, so a forged Host header
+  cannot put shell syntax into the script. An address that does not match is refused with a 503: the two
+  documents are never served pointing at another site.
+- **The source repository** (`SOURCE_REPO_URL`) must be a plain `https://host/path` address: no user name
+  or token, no query or fragment, no quotes, spaces or shell characters. Anything else stops the server
+  from starting.
+- **The version** (`TERMINAL_INSTALL_REF`, or the commit Vercel reports) may hold only letters, digits and
+  `. _ / -`. A commit from the host that is not 40 hex characters is ignored.
+
+The script holds each value in single quotes. It never uses sudo, prints each command before running it,
+and is wrapped in a function so a download cut short runs nothing.
+
+**What the installer trusts.** It installs `botrbac` from the source repository at the pinned version, so a
+computer runs the code of one known commit (normally the one the site runs) instead of whatever the default
+branch holds that day ([terminal.md](terminal.md#which-version-gets-installed)). A full commit id cannot be
+moved; a tag or branch in `TERMINAL_INSTALL_REF` can be, by anyone who can push to the repository. The pin
+covers `botrbac` itself, not its dependencies, which uv or pipx resolve from PyPI at install time. Anyone
+who controls the site controls the script it serves, as with any `curl … | sh` installer: read it first at
+the same address. With no pin (a deployment that names no version) the installer says so and installs the
+default branch.
 

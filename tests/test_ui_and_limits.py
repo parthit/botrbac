@@ -142,7 +142,8 @@ def test_picker_button_keeps_folder_and_request(owner_c) -> None:
     script = UI_JS.read_text()
     assert 'getAttribute("data-next")' in script
     assert 'getAttribute("data-request")' in script
-    assert script.index('postForm("/grant"') < script.index('"/approve"')
+    # Everything picked is allowed (one request for all of it) before the approval.
+    assert script.index('postForm("/files/batch"') < script.index('"/approve"')
     assert "response.status >= 400" in script
 
 
@@ -226,6 +227,33 @@ def test_picker_session_returns_access_token_not_refresh(owner_c, monkeypatch) -
     assert "rt-" not in body.text
 
 
+@with_picker
+@pytest.mark.parametrize("site", ["cross-site", "same-site", "Cross-Site"])
+def test_picker_session_refuses_a_request_another_site_made(owner_c, monkeypatch, site) -> None:
+    asked = []
+    monkeypatch.setattr(
+        "scoped_drive_mcp.dashboard.refresh_access_token",
+        lambda *_args, **_kwargs: asked.append(1) or "ya29-test-token",
+    )
+    denied = owner_c.get("/picker/session", headers={"sec-fetch-site": site})
+    assert denied.status_code == 403
+    assert "access_token" not in denied.text
+    # Refused before Google is asked for a token.
+    assert asked == []
+
+
+@with_picker
+@pytest.mark.parametrize("site", ["same-origin", "none"])
+def test_picker_session_serves_this_sites_own_requests(owner_c, monkeypatch, site) -> None:
+    monkeypatch.setattr(
+        "scoped_drive_mcp.dashboard.refresh_access_token",
+        lambda *_args, **_kwargs: "ya29-test-token",
+    )
+    body = owner_c.get("/picker/session", headers={"sec-fetch-site": site})
+    assert body.status_code == 200
+    assert body.json()["access_token"] == "ya29-test-token"
+
+
 @pytest.mark.parametrize(
     "p2_settings", [_settings(login_rate_limit=2, login_rate_window_seconds=600)]
 )
@@ -260,8 +288,8 @@ def test_allowed_item_google_has_not_opened_offers_pick_again(owner_c, world) ->
     "p2_settings", [_settings(**PICKER_KEYS), _settings()], ids=["picker", "no-picker"]
 )
 def test_safari_picker_note_only_with_the_picker(owner_c, p2_settings) -> None:
-    # Safari blocks Google's cookies in the picker frame; the note says which setting to
-    # change. It belongs next to a picker button, so it is only there when one is.
+    # Safari blocks Google's cookies in the picker frame; the note offers the picker as a
+    # full page instead. It belongs next to a picker button, so it is only there when one is.
     picker = p2_settings.google_picker_api_key is not None
     denied = mcp_call(owner_c, "get_metadata", file_id="stray-shared")
     request_id = denied["structuredContent"]["request_id"]
@@ -270,11 +298,38 @@ def test_safari_picker_note_only_with_the_picker(owner_c, p2_settings) -> None:
         assert page.status_code == 200
         assert ("data-safari-note" in page.text) is picker, path
         if picker:
-            note = re.search(r"<p[^>]*data-safari-note[^>]*>", page.text).group(0)
-            assert "hidden" in note  # ui.js reveals it in Safari only
+            note = re.search(r"<div[^>]*data-safari-note[^>]*>", page.text).group(0)
+            assert "hidden" in note  # ui.js reveals it: its buttons need the script
+            assert "data-fullpage-pick" in page.text
 
 
-def test_safari_note_check_counts_every_ios_browser() -> None:
+def test_ios_pick_buttons_open_the_full_page_picker() -> None:
     script = UI_JS.read_text()
-    # Edge on iOS (EdgiOS) runs on WebKit and hits the same cookie block as Safari.
-    assert "Edg(?!iOS)" in script
+    # Every iPhone and iPad browser runs on WebKit and blocks Google's cookies in the
+    # picker frame, so the check is the device, not the browser's name.
+    assert "/iPhone|iPad|iPod/" in script
+    assert "if (fullPageFirst()) { openFullPage(); return; }" in script
+    assert "data-fullpage-failed" in script
+    assert 'form.action = "/picker/redirect"' in script
+
+
+def test_ios_remembers_the_in_page_picker_on_this_device() -> None:
+    script = UI_JS.read_text()
+    # Chosen once with "Use the in-page picker instead", kept until the full page is chosen.
+    assert 'savePickerPref("inpage")' in script
+    assert 'savePickerPref("")' in script
+    assert "return ios && !fullPageFailed && !preferInPage;" in script
+    # Storage can be missing or blocked: both helpers guard every access.
+    for helper in ("function readPickerPref()", "function savePickerPref(mode)"):
+        body = script.split(helper, 1)[1].split("\n  }", 1)[0]
+        assert "try {" in body and "catch (e)" in body, helper
+
+
+def test_only_drive_pick_buttons_carry_data_pick() -> None:
+    # ui.js treats every [data-pick] element as a Google Drive pick button. Anything else
+    # carrying it (the role editor's All / Read-only / None did) opens Google's picker.
+    templates = UI_JS.parent
+    for path in templates.glob("*.html"):
+        for tag in re.findall(r"<[^>]*\bdata-pick\b[^>]*>", path.read_text()):
+            assert "data-pick=" not in tag, (path.name, tag)
+    assert 'closest("[data-preset]")' in UI_JS.read_text()

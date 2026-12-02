@@ -112,10 +112,12 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "check_access_request": ("checked on an access request", "check on an access request"),
     "request_link": ("started a pairing", "start a pairing"),
     "list_links": ("checked its pairings", "check its pairings"),
+    "list_allowed": ("checked what it can reach", "check what it can reach"),
     "send_message": ("sent a mailbox message", "send a mailbox message"),
     "reply": ("replied to a mailbox message", "reply to a mailbox message"),
     "list_inbox": ("read its mailbox", "read its mailbox"),
     "check_messages": ("checked for new mailbox messages", "check for new messages"),
+    "get_thread": ("read a mailbox conversation", "read a mailbox conversation"),
     "mark_read": ("marked mailbox messages as read", "mark messages as read"),
     "get_webhook": ("checked its wake-up setting", "check its wake-up setting"),
     "set_webhook": ("changed its wake-up setting", "change its wake-up setting"),
@@ -194,7 +196,10 @@ _BLOCKED = Badge("bad", "Blocked", "!")
 _FAILED = Badge("bad", "Failed", "!")
 _DONE = Badge("", "Done", "✓")
 _SENT = Badge("ok", "Sent", "✓")
+# Calls that never pass the Allowed list get a word for what happened instead of
+# "Allowed": mailbox and pairing calls, and list_allowed, which only reports it.
 _MAIL_BADGES: dict[str, Badge] = {
+    "list_allowed": _DONE,
     "send_message": _SENT,
     "reply": _SENT,
     "send_file": _SENT,
@@ -202,6 +207,7 @@ _MAIL_BADGES: dict[str, Badge] = {
     "list_links": _DONE,
     "list_inbox": _DONE,
     "check_messages": _DONE,
+    "get_thread": _DONE,
     "mark_read": _DONE,
     "get_webhook": _DONE,
     "set_webhook": _DONE,
@@ -509,6 +515,8 @@ def _owner_row(
         "pairing_approve": ("You approved a pairing.", Badge("ok", "Approved", "✓")),
         "pairing_deny": ("You declined a pairing.", Badge("bad", "Declined", "✕")),
         "pairing_revoke": ("You turned off a pairing.", Badge("", "Turned off", "–")),
+        "pairing_invite": ("You made a pairing invite.", _DONE),
+        "pairing_join": ("You joined a pairing with an invite code.", _DONE),
         "pairing_cancel": ("You cancelled a pairing invite.", _DONE),
         "pairing_dismiss": ("You removed an ended pairing from your list.", _DONE),
         "pairing_purge": ("You deleted the stored messages of a pairing.", _DONE),
@@ -522,6 +530,11 @@ def _owner_row(
             _DONE,
         ),
         "share_all": ("You shared your allowed items with the bot account.", _DONE),
+        "notify_requests": (
+            "You turned emails about access requests "
+            f"{'off' if record.get('state') == 'off' else 'on'}.",
+            _DONE,
+        ),
         "role_save": (f"You saved the role {record.get('name') or 'a role'}.", _DONE),
         "role_delete": (
             f"You deleted the role {record.get('name') or 'a role'}.",

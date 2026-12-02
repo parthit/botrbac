@@ -3,14 +3,17 @@ the Google Picker session, and allow/remove for one item or a batch.
 """
 
 from collections.abc import Awaitable, Callable
+from concurrent.futures import wait as wait_for
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from ..access import PENDING
+from ..agent_roles import AgentRoleError
+from ..audit import audit_owner
 from ..auth import current_actor
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
 from ..errors import report_exception
@@ -18,18 +21,26 @@ from ..grants import OWNER_FIELDS, GrantError, GrantService
 from ..oauth import OAuthError
 from ..scope import InvalidInputError, clean_search_text, parents_clause, validate_drive_id
 from .common import (
+    ALLOWED_KINDS,
+    AUDIENCE_ACTIONS,
+    AUDIENCE_LIMIT,
     BATCH_ACTIONS,
     BATCH_LIMIT,
     COVER_CHECK_LIMIT,
     LIST_FIELDS,
     MAX_BREADCRUMBS,
+    NAMED_KINDS,
     SEARCH_PAGE,
     OwnerNotConnectedError,
+    _drive_pool,
     _dupes,
     browse_pager,
     describe_mime,
+    fetch_metas,
     fetch_parents,
     icon_kind,
+    is_connection_ended,
+    lookup_folders,
     normalize_page_token,
 )
 from .kit import FormHandler, Handler, Kit
@@ -47,7 +58,12 @@ class FilePages:
     grant: FormHandler
     revoke: FormHandler
     files_batch: FormHandler
+    picked: Callable[[Request, str, str, str], Awaitable[Response]]
     still_covered: Callable[..., Awaitable[str | None]]
+
+
+# Items taken from one visit to Google's full-page picker.
+PICK_LIMIT = 100
 
 
 def file_pages(kit: Kit) -> FilePages:
@@ -59,6 +75,7 @@ def file_pages(kit: Kit) -> FilePages:
     remember_pending = kit.remember_pending
     render = kit.render
     render_plain = kit.render_plain
+    flash = kit.flash
     action_done = kit.action_done
     wants_json = kit.wants_json
     blocking = kit.blocking
@@ -88,7 +105,8 @@ def file_pages(kit: Kit) -> FilePages:
                 # when the deployment's own bot token (bot.connected) is set.
                 "drive_connected": ctx.drive_connected(),
                 "connections": ctx.connection_rows(),
-                "allow_count": len(entries),
+                "allow_count": ctx.allowed_total(len(entries)),
+                "drive_allow_count": len(entries),
                 "grants": (ctx.mcp_oauth.list_grants(current_actor.get()) if ctx.mcp_oauth else []),
                 "missing_wakeups": (
                     ctx.mailbox.missing_wakeups(str(current_actor.get() or ""))
@@ -136,12 +154,51 @@ def file_pages(kit: Kit) -> FilePages:
 
     def browse_data(folder: str, q: str | None, page_token: str | None) -> dict[str, Any]:
         drive, token = ctx.owner_drive_and_token()
-        # drive.file cannot files.get("root") until the app has opened My Drive.
-        # The alias still works in a parents query, which is enough to list files
-        # this app created or the user picked.
-        root_id = ctx.owner_root_id(drive, token)
-        entries = ctx.allowlist.entries()
-        shared = ctx.ext_ids()
+        # Folders this person's Files pages looked up a moment ago (names and parents).
+        memo = ctx.folder_memo(token)
+
+        def folder_meta(fid: str) -> dict[str, Any] | None:
+            """One folder above the page being shown, from the memo when it is fresh."""
+            meta = memo.get(fid)
+            if meta is None:
+                try:
+                    meta = drive.get_file(fid, fields=OWNER_FIELDS)
+                except DriveNotFoundError:
+                    return None
+                memo.put(fid, meta)
+            return meta
+
+        at_top = not q and folder == "root"
+        # The list needs nothing else this page looks up, so it is sent first and the
+        # rest (My Drive's id, the breadcrumb's folders, the store) happens beside it.
+        if q:
+            term = clean_search_text(q)
+            listing = _drive_pool.submit(
+                drive.list_files,
+                f"trashed=false and name contains '{term}'",
+                fields=LIST_FIELDS,
+                page_size=SEARCH_PAGE,
+            )
+        else:
+            if at_top:
+                # Google opens a file to this app only once it is picked (drive.file), and
+                # picked files can sit anywhere in the Drive, not just in My Drive's top
+                # level. So the top of Files lists everything the app can open: the
+                # picked items and the files it created, each with Allow and Share.
+                # That "everything" is bounded by the OAuth scope, which is always
+                # drive.file: a wider token is refused at connect and on every refresh.
+                query = "trashed=false"
+            else:
+                query = f"{parents_clause([validate_drive_id(folder, 'folder')])} and trashed=false"
+            listing = _drive_pool.submit(
+                drive.list_files,
+                query,
+                fields=LIST_FIELDS,
+                page_size=kit.browse_page_size(),
+                page_token=page_token,
+                # Folders first, then by name, across every page (not just within one).
+                order_by="folder,name",
+            )
         crumbs: list[dict[str, str]] = []
         # The nearest allowed folder at or above the one being browsed, and its id so
         # the breadcrumb can offer to remove that folder's own entry.
@@ -154,72 +211,66 @@ def file_pages(kit: Kit) -> FilePages:
         next_token: str | None = None
         more_matches = False
         current: dict[str, Any] | None = None
-        at_top = not q and folder == "root"
+        folder_id = "root"
+        try:
+            # drive.file cannot files.get("root") until the app has opened My Drive.
+            # The alias still works in a parents query, which is enough to list files
+            # this app created or the user picked.
+            root_id = ctx.owner_root_id(drive, token)
+            entries = ctx.allowlist.entries()
+            shared = ctx.ext_ids()
+            if not q:
+                if folder == "root":
+                    folder_id = root_id or "root"
+                else:
+                    folder_id = validate_drive_id(folder, "folder")
+                if folder_id == "root" or folder_id == root_id:
+                    # My Drive itself: its name and place are known, so no lookup.
+                    current = {
+                        "id": folder_id,
+                        "name": "My Drive",
+                        "mimeType": FOLDER_MIME,
+                        "parents": [],
+                    }
+                else:
+                    try:
+                        current = drive.get_file(folder_id, fields=OWNER_FIELDS)
+                    except DriveNotFoundError:
+                        raise InvalidInputError("folder not found in your Drive") from None
+                    if current.get("mimeType") != FOLDER_MIME:
+                        raise InvalidInputError("that is not a folder")
+                    memo.put(folder_id, current)
+                node: dict[str, Any] | None = current
+                seen: set[str] = set()
+                while node is not None and len(crumbs) < MAX_BREADCRUMBS:
+                    nid = str(node["id"])
+                    if nid in seen:
+                        break
+                    seen.add(nid)
+                    name = (
+                        "My Drive" if nid == root_id or nid == "root" else str(node.get("name", ""))
+                    )
+                    crumbs.insert(0, {"id": "root" if nid == root_id else nid, "name": name})
+                    if covered_by is None and nid in entries:
+                        covered_by, covered_id = name, nid
+                    if shared_by is None and nid in shared:
+                        shared_by, shared_id = name, nid
+                    parents = node.get("parents") or []
+                    if nid == root_id or nid == "root" or not parents:
+                        break
+                    above = str(parents[0])
+                    # My Drive is known by its id: its crumb needs no lookup.
+                    node = {"id": above} if above == root_id else folder_meta(above)
+        except BaseException:
+            # Let the list finish before leaving, so nothing is still talking to Drive
+            # for this request once its answer has gone out.
+            wait_for([listing])
+            raise
+        resp = listing.result()
+        items = resp.get("files", [])
         if q:
-            term = clean_search_text(q)
-            query = f"trashed=false and name contains '{term}'"
-            resp = drive.list_files(query, fields=LIST_FIELDS, page_size=SEARCH_PAGE)
-            items = resp.get("files", [])
             more_matches = bool(resp.get("nextPageToken"))
         else:
-            if folder == "root":
-                folder_id = root_id or "root"
-            else:
-                folder_id = validate_drive_id(folder, "folder")
-            if folder_id == "root" or folder_id == root_id:
-                # My Drive itself: its name and place are known, so no lookup.
-                current = {
-                    "id": folder_id,
-                    "name": "My Drive",
-                    "mimeType": FOLDER_MIME,
-                    "parents": [],
-                }
-            else:
-                try:
-                    current = drive.get_file(folder_id, fields=OWNER_FIELDS)
-                except DriveNotFoundError:
-                    raise InvalidInputError("folder not found in your Drive") from None
-                if current.get("mimeType") != FOLDER_MIME:
-                    raise InvalidInputError("that is not a folder")
-            node: dict[str, Any] | None = current
-            seen: set[str] = set()
-            while node is not None and len(crumbs) < MAX_BREADCRUMBS:
-                nid = str(node["id"])
-                if nid in seen:
-                    break
-                seen.add(nid)
-                name = "My Drive" if nid == root_id or nid == "root" else str(node.get("name", ""))
-                crumbs.insert(0, {"id": "root" if nid == root_id else nid, "name": name})
-                if covered_by is None and nid in entries:
-                    covered_by, covered_id = name, nid
-                if shared_by is None and nid in shared:
-                    shared_by, shared_id = name, nid
-                parents = node.get("parents") or []
-                if nid == root_id or nid == "root" or not parents:
-                    break
-                try:
-                    node = drive.get_file(str(parents[0]), fields=OWNER_FIELDS)
-                except DriveNotFoundError:
-                    node = None
-            if at_top:
-                # Google opens a file to this app only once it is picked (drive.file), and
-                # picked files can sit anywhere in the Drive, not just in My Drive's top
-                # level. So the top of Files lists everything the app can open: the
-                # picked items and the files it created, each with Allow and Share.
-                # That "everything" is bounded by the OAuth scope, which is always
-                # drive.file: a wider token is refused at connect and on every refresh.
-                query = "trashed=false"
-            else:
-                query = f"{parents_clause([folder_id])} and trashed=false"
-            resp = drive.list_files(
-                query,
-                fields=LIST_FIELDS,
-                page_size=kit.browse_page_size(),
-                page_token=page_token,
-                # Folders first, then by name, across every page (not just within one).
-                order_by="folder,name",
-            )
-            items = resp.get("files", [])
             # Drive's parents filter can echo a file that merely mentions the folder.
             # The alias "root" is not the id Drive returns on a file, so it cannot be
             # used for that check.
@@ -241,14 +292,67 @@ def file_pages(kit: Kit) -> FilePages:
 
         def meta_of(fid: str) -> dict[str, Any] | None:
             if fid not in metas:
-                if lookups[0] >= kit.search_lookups():
-                    raise _OutOfLookups
-                lookups[0] += 1
-                try:
-                    metas[fid] = drive.get_file(fid, fields=OWNER_FIELDS)
-                except DriveNotFoundError:
-                    metas[fid] = None
+                meta = memo.get(fid)
+                if meta is None:
+                    if lookups[0] >= kit.search_lookups():
+                        raise _OutOfLookups
+                    lookups[0] += 1
+                    try:
+                        meta = drive.get_file(fid, fields=OWNER_FIELDS)
+                    except DriveNotFoundError:
+                        meta = None
+                    else:
+                        memo.put(fid, meta)
+                metas[fid] = meta
             return metas[fid]
+
+        def is_top(fid: str) -> bool:
+            return fid == root_id or fid == "root"
+
+        def preload_folders(shown: list[dict[str, Any]]) -> None:
+            """Look up the folders the rows need, a level at a time: every row's folder
+            together, then those folders' own folders, and so on up to My Drive. Each
+            level is one Drive round trip (none when the memo still has it) instead of
+            one lookup per folder, one after another. Stays inside the page's lookup
+            budget; whatever is left out, meta_of asks for (or reports as unsure)."""
+            frontier: list[str] = []
+            for item in shown:
+                if item.get("mimeType") == SHORTCUT_MIME:
+                    # The row shows the target's state, wherever the shortcut is listed.
+                    frontier.append(str((item.get("shortcutDetails") or {}).get("targetId") or ""))
+                if q or at_top:
+                    frontier.extend(str(p) for p in (item.get("parents") or [])[:1])
+            for _ in range(MAX_BREADCRUMBS + 1):
+                want = [
+                    fid
+                    for fid in dict.fromkeys(frontier)
+                    if fid and fid not in metas and not is_top(fid)
+                ]
+                if not want:
+                    return
+                ask: list[str] = []
+                for fid in want:
+                    kept = memo.get(fid)
+                    if kept is not None:
+                        metas[fid] = kept
+                    else:
+                        ask.append(fid)
+                ask = ask[: max(0, kit.search_lookups() - lookups[0])]
+                if ask:
+                    lookups[0] += len(ask)
+                    for fid, meta in fetch_metas(drive, ask, OWNER_FIELDS).items():
+                        if isinstance(meta, Exception):
+                            # Not kept: meta_of asks again, and a second failure is the
+                            # page's Drive error, as it was.
+                            continue
+                        metas[fid] = meta
+                        if meta is not None:
+                            memo.put(fid, meta)
+                frontier = []
+                for fid in want:
+                    meta = metas.get(fid)
+                    if isinstance(meta, dict):
+                        frontier.extend(str(p) for p in (meta.get("parents") or [])[:1])
 
         def lineage(item: dict[str, Any]) -> list[tuple[str, str]] | None:
             """(id, name) of the folders above `item`, nearest first, up to My Drive.
@@ -283,6 +387,7 @@ def file_pages(kit: Kit) -> FilePages:
         # picked item shows up on its own. Inside a folder everything is still listed.
         hidden = ctx.hidden.ids() if ctx.hidden is not None and (q or folder == "root") else set()
         hidden_count = sum(1 for item in items if str(item["id"]) in hidden)
+        preload_folders([item for item in items if str(item["id"]) not in hidden])
         rows = []
         for item in items:
             iid = str(item["id"])
@@ -440,6 +545,7 @@ def file_pages(kit: Kit) -> FilePages:
                 "is_root": True,
                 "next_token": None,
                 "drive_error": True,
+                "drive_ended": is_connection_ended(exc),
             }
         here = request.url.path + ("?" + request.url.query if request.url.query else "")
         pager = browse_pager(
@@ -476,6 +582,16 @@ def file_pages(kit: Kit) -> FilePages:
     async def picker_session(request: Request) -> Response:
         if not settings.picker_configured:
             return JSONResponse({"error": "picker_not_configured"}, status_code=404)
+        # The answer holds a Google access token and only this site's own page script
+        # asks for it. A browser says where a request came from; one another site made
+        # it send is refused before Google is asked for anything. (Browsers that send no
+        # such header are served as before.)
+        if request.headers.get("sec-fetch-site", "same-origin").strip().lower() not in (
+            "same-origin",
+            "none",
+        ):
+            audit_owner("csrf", "deny", path=request.url.path)
+            return JSONResponse({"error": "cross_site_request"}, status_code=403)
         record = await blocking(ctx.vault.owner)
         if not record or not record.get("t"):
             return JSONResponse({"error": "sign_in_required"}, status_code=401)
@@ -559,8 +675,100 @@ def file_pages(kit: Kit) -> FilePages:
             for fid in set(file_ids):
                 await blocking(ctx.hidden.unhide, fid)
 
+    async def picked(request: Request, picked_ids: str, next_url: str, request_id: str) -> Response:
+        """Allow what came back from Google's full-page picker (pages/signin.py), the same
+        way ui.js does after the in-page picker: each item through GrantService.grant,
+        then the request it was picked for, if any. `current_actor` is already set."""
+        try:
+            ids = list(
+                dict.fromkeys(
+                    validate_drive_id(part.strip())
+                    for part in picked_ids.split(",")
+                    if part.strip()
+                )
+            )
+        except InvalidInputError:
+            flash(request, "error", "Google returned something that is not a Drive item.")
+            return RedirectResponse(next_url, status_code=303)
+        if not ids:
+            flash(
+                request,
+                "error",
+                "Nothing came back from Google’s file picker, so nothing changed. "
+                "Use the in-page picker instead.",
+            )
+            return RedirectResponse(next_url, status_code=303)
+        skipped = len(ids) - PICK_LIMIT
+        names: list[str] = []
+        granted: list[str] = []
+        errors: list[str] = []
+        # Every picked item in one Drive round trip, then each through grant() in turn.
+        grants = ctx.grants()
+        await blocking(grants.preload, ids[:PICK_LIMIT])
+        for file_id in ids[:PICK_LIMIT]:
+            try:
+                entry = await blocking(grants.grant, file_id)
+            except GrantError as exc:
+                errors.append(str(exc))
+                continue
+            await unhide(file_id, entry.id)
+            granted.append(file_id)
+            names.append(entry.name or entry.id)
+        if len(names) == 1:
+            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for the assistant.")
+        elif names:
+            flash(request, "ok", f"Allowed {len(names)} items for the assistant.")
+        if errors:
+            flash(request, "error", errors[0])
+        if skipped > 0:
+            flash(request, "error", f"Only the first {PICK_LIMIT} items were added. Pick the rest.")
+        if request_id and granted:
+            req = await blocking(ctx.requests.get, request_id)
+            if req is not None:
+                try:
+                    # The first item that was actually allowed, as ui.js approves docs[0].
+                    entry = await blocking(ctx.grants().approve, req, granted[0])
+                    flash(
+                        request,
+                        "ok",
+                        f"Approved: shared \u201c{entry.name}\u201d with the assistant.",
+                    )
+                except GrantError as exc:
+                    flash(request, "error", str(exc))
+                return RedirectResponse(f"/requests/{quote(req.id)}", status_code=303)
+        return RedirectResponse(next_url, status_code=303)
+
     def plural(n: int, one: str = "item", many: str = "items") -> str:
         return f"{n} {one if n == 1 else many}"
+
+    async def set_audience(
+        request: Request, audience: str, ids: list[str], slugs: list[str], next_url: str
+    ) -> Response:
+        """Who can use the ticked allowed items: every assistant, chosen roles, or no role.
+        Only assistants connected through a role are affected; the allowlist is unchanged."""
+        roles = ctx.agent_roles
+        if roles is None:
+            return action_done(request, "error", "Roles are not set up on this server.", next_url)
+
+        def run() -> tuple[int, list[str]]:
+            n = roles.set_audience(ids, audience, ctx.allowlist.entries(), slugs)
+            return n, [r.name for r in roles.all() if r.slug in slugs]
+
+        try:
+            n, names = await blocking(run)
+        except AgentRoleError as exc:
+            return action_done(request, "error", str(exc), next_url)
+        # The scope guard caches each role's part of the list.
+        ctx.on_allowlist_change()
+        audit_owner("audience_set", audience=audience, count=str(n), roles=",".join(slugs) or "-")
+        if audience == "everyone":
+            done = f"Every assistant can now use {plural(n)}, whatever its role."
+        elif audience == "roles":
+            who = names[0] if len(names) == 1 else f"{len(names)} roles"
+            done = f"Only {who} can now use {plural(n)}, next to assistants with no role."
+        else:
+            done = f"No role can use {plural(n)} now. Assistants with no role still can."
+        return action_done(request, "ok", done, next_url)
 
     async def files_batch(request: Request, form: dict[str, str]) -> Response:
         """One action on several ticked items: the action bar on Files and Sharing.
@@ -584,10 +792,14 @@ def file_pages(kit: Kit) -> FilePages:
             )
         if not ids:
             return action_done(request, "error", "Tick at least one item first.", next_url)
-        if len(ids) > BATCH_LIMIT:
+        limit = AUDIENCE_LIMIT if action in AUDIENCE_ACTIONS else BATCH_LIMIT
+        if len(ids) > limit:
             return action_done(
-                request, "error", f"Choose at most {BATCH_LIMIT} items at a time.", next_url
+                request, "error", f"Choose at most {limit} items at a time.", next_url
             )
+        if action in AUDIENCE_ACTIONS:
+            slugs = [str(v) for v in (await request.form()).getlist("role")]
+            return await set_audience(request, AUDIENCE_ACTIONS[action], ids, slugs, next_url)
         if action in ("share", "unshare") and ctx.ext_allowlist is None:
             return action_done(request, "error", "Sharing is not set up on this server.", next_url)
         own = ctx.grants()
@@ -607,6 +819,11 @@ def file_pages(kit: Kit) -> FilePages:
                     for one in set(fids):
                         hidden.unhide(one)
 
+            # Allow and Share look each item up in Drive: all of them in one round trip.
+            if action == "allow":
+                own.preload(ids)
+            elif action == "share" and ext is not None:
+                ext.preload(ids)
             for fid in ids:
                 try:
                     if action == "allow":
@@ -731,7 +948,7 @@ def file_pages(kit: Kit) -> FilePages:
         """The new number for the Allowed tab, so ui.js can update it without a reload."""
         if not wants_json(request):
             return None
-        return {"allow_count": len(await blocking(ctx.allowlist.entries))}
+        return {"allow_count": await blocking(ctx.allowed_total)}
 
     async def still_covered(
         grants: GrantService, file_id: str, extra: dict[str, str] | None = None
@@ -755,6 +972,19 @@ def file_pages(kit: Kit) -> FilePages:
                 "entries": ctx.allowlist.entries(),
                 "bot": ctx.bot_status(),
                 "drive_connected": ctx.drive_connected(),
+                "roles": ctx.agent_roles.all() if ctx.agent_roles is not None else [],
+                "shared": set(ctx.agent_roles.shared()) if ctx.agent_roles is not None else set(),
+                # The other sources' lists, so every allowed item is on one tab.
+                "onedrive_allowed": (
+                    sorted(ctx.onedrive.allowlist.entries().values(), key=lambda e: e.name.lower())
+                    if ctx.onedrive is not None
+                    else None
+                ),
+                "notion_allowed": (
+                    sorted(ctx.notion.allowlist.entries().values(), key=lambda e: e.name.lower())
+                    if ctx.notion is not None
+                    else None
+                ),
             }
 
         data = await blocking(gather)
@@ -770,14 +1000,23 @@ def file_pages(kit: Kit) -> FilePages:
             if not data["drive_connected"] or not rows:
                 return {}, set()
             try:
-                drive = ctx.owner_drive()
+                drive, token = ctx.owner_drive_and_token()
             except Exception:
                 return {}, set()
+            memo = ctx.folder_memo(token)
             ids = [entry.id for entry in rows[:COVER_CHECK_LIMIT]]
             failed = [0]
+            asked = [0]
 
             def fetch(batch: list[str]) -> dict[str, dict[str, Any] | None | Exception]:
-                found = fetch_parents(drive, batch)
+                asked[0] += 1
+                if asked[0] == 1:
+                    # The entries themselves, always from Drive and all in one round
+                    # trip: this is also how one that Drive no longer opens is found.
+                    found = fetch_parents(drive, batch)
+                else:
+                    # The folders above them, which Files may have looked up already.
+                    found = lookup_folders(drive, memo, batch)
                 failed[0] += sum(isinstance(v, Exception) for v in found.values())
                 return found
 
@@ -797,6 +1036,45 @@ def file_pages(kit: Kit) -> FilePages:
             return {fid: c[1] for fid, c in covers.items() if c[0] != fid}, not_found
 
         covered, needs_pick = await blocking(entry_status)
+        # Finding items in a long list: by name, type and who can use them. The bar's
+        # Select all then ticks what is shown, so one action covers everything that matches.
+        params = request.query_params
+        q = " ".join((params.get("q") or "").split())[:200]
+        kind = params.get("kind") if params.get("kind") in ALLOWED_KINDS else ""
+        who = params.get("who") or ""
+        shared, own_roles = data["shared"], {r.slug: set(r.items) for r in data["roles"]}
+        if who not in ("everyone", "none") and who not in own_roles:
+            who = ""
+        total = len(rows)
+
+        def shown(entry: Any) -> bool:
+            if q and q.lower() not in (entry.name or entry.id).lower():
+                return False
+            # "other" is every type the named kinds do not cover, an empty one included
+            # (its own value in ALLOWED_KINDS is "", which must not count as named).
+            if kind == "other" and entry.mime_type in NAMED_KINDS:
+                return False
+            if kind and kind != "other" and entry.mime_type != ALLOWED_KINDS[kind]:
+                return False
+            if who == "everyone":
+                return entry.id in shared
+            if who == "none":
+                return entry.id not in shared and not any(
+                    entry.id in items for items in own_roles.values()
+                )
+            return not who or entry.id in own_roles[who]
+
+        filtered = bool(q or kind or who)
+        if filtered:
+            rows = [entry for entry in rows if shown(entry)]
+        here = "/files?" + urlencode(
+            {"tab": "allowed", **{k: v for k, v in (("q", q), ("kind", kind), ("who", who)) if v}}
+        )
+        # Who can use each item, shown once there is a role to tell apart from "everyone".
+        in_roles: dict[str, list[str]] = {}
+        for role in data["roles"]:
+            for item in role.items:
+                in_roles.setdefault(item, []).append(role.name)
         return render(
             request,
             "access.html",
@@ -804,10 +1082,21 @@ def file_pages(kit: Kit) -> FilePages:
             needs_pick=needs_pick,
             picker_ready=settings.picker_configured,
             rows=rows,
+            total=total,
+            filtered=filtered,
+            q=q,
+            kind=kind,
+            who=who,
+            here=here,
+            roles=data["roles"],
+            for_everyone=data["shared"],
+            in_roles=in_roles,
             root_folder_id=ctx.visible_root_folder_id(),
             describe_mime=describe_mime,
             bot=data["bot"],
             drive_connected=data["drive_connected"],
+            onedrive_allowed=data["onedrive_allowed"],
+            notion_allowed=data["notion_allowed"],
         )
 
     return FilePages(
@@ -818,5 +1107,6 @@ def file_pages(kit: Kit) -> FilePages:
         grant=grant,
         revoke=revoke,
         files_batch=files_batch,
+        picked=picked,
         still_covered=still_covered,
     )

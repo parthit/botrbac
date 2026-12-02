@@ -5,7 +5,8 @@
 #   curl -fsSL {{ server }}/terminal/install.sh | sh -s -- --agent claude-code
 #
 # Agents: claude-code (default), cursor, codex, gemini. Never uses sudo. Safe to run
-# again: it upgrades botrbac and skips steps that are already done.
+# again: it moves botrbac to the version this site names (PINNED below) and skips steps
+# that are already done.
 #
 # It installs botrbac with uv or pipx. If neither is there, it first installs uv with
 # Astral's installer (curl -LsSf https://astral.sh/uv/install.sh | sh) and says so first.
@@ -16,7 +17,11 @@
 set -eu
 
 SERVER='{{ server }}'
-SOURCE='git+https://github.com/parthit/botrbac'
+# What gets installed. PINNED is the exact version (a git commit or tag) this site asks
+# for, normally the one it runs itself. Empty: the site named none, and the newest code on
+# the repository's default branch is installed.
+SOURCE='{{ source }}'
+PINNED='{{ ref }}'
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
@@ -51,6 +56,13 @@ main() {
   step "Install botrbac"
   say "Installs the botrbac command from $SOURCE"
   say "into your user account (~/.local/bin), using uv or pipx."
+  if [ -n "$PINNED" ]; then
+    say "Version: $PINNED, the one $SERVER asks for. Running this again later moves"
+    say "botrbac to whatever version the site asks for then."
+  else
+    say "Note: $SERVER does not name a version, so this installs the newest code on that"
+    say "repository's default branch, whatever it is right now."
+  fi
   if have uv; then
     run uv tool install --upgrade "$SOURCE" || fail "uv could not install botrbac"
   elif have pipx; then

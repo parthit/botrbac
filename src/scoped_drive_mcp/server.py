@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
@@ -31,6 +32,7 @@ from starlette.routing import Mount, Route
 from starlette.types import Receive, Scope, Send
 
 from . import audit as audit_module
+from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequests, AccessService
 from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
 from .audit import audit_owner
@@ -41,11 +43,13 @@ from .auth import (
     current_principal,
     guest_partition,
 )
+from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
 from .config import Settings
 from .dashboard import (
     DashboardContext,
     SecurityHeadersMiddleware,
+    TimingMiddleware,
     build_dashboard,
     legal_routes,
     render_plain,
@@ -72,15 +76,20 @@ from .drop_storage import (
 )
 from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
+from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
+from .notify import MailSettings, RequestNotifier, send_smtp
+from .notify import Sender as MailSender
 from .notion import NotionService
 from .notion_client import HttpNotionApi, NotionApi, NotionOAuth
 from .oauth import GoogleOAuthClient, OAuthClient
 from .onedrive import OneDriveService
 from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .ops import readiness_route, sweep_route, usable_cron_secret
-from .policy import guarded_tool, may_call, require
+from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
+from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
+from .request_memo import RequestMemoMiddleware
 from .scope import ScopeGuard
 from .service import DriveService
 from .shared_sources import DriveSharedSource, SharedWithMe
@@ -105,7 +114,9 @@ from .store import (
     signing_key,
 )
 from .terminal import TerminalFeature
+from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
 from .tools import access as access_tools
+from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
 from .tools import mailbox as mailbox_tools
@@ -179,6 +190,28 @@ class ScopedFastMCP(FastMCP):
             raise ToolError(f"Permission denied: '{name}' is not available")
         return await super().call_tool(name, arguments)
 
+    def _setup_handlers(self) -> None:
+        super()._setup_handlers()
+        # What an MCP client's tools/call reaches. `call_tool` itself still raises, for
+        # code that calls it directly.
+        # This leans on two FastMCP internals: `_setup_handlers` registering tools/call on
+        # `self._mcp_server` (registered again here, which replaces it), and `Tool.run`
+        # wrapping what a tool raised with `raise ToolError(...) from e`, so the original
+        # is on `exc.__cause__`. If an SDK upgrade changes either, refusals lose their
+        # structuredContent; tests/test_instructions.py fails when that happens.
+        self._mcp_server.call_tool(validate_input=False)(self._call_tool_for_client)
+
+    async def _call_tool_for_client(self, name: str, arguments: dict[str, Any]) -> Any:
+        try:
+            return await self.call_tool(name, arguments)
+        except ToolError as exc:
+            # FastMCP wraps what a tool raised ("Error executing tool <name>: ..."). Keep
+            # that text and add the stable code for clients that read structuredContent.
+            cause = exc.__cause__
+            if isinstance(cause, CodedToolError):
+                return coded_error_result(str(exc), cause)
+            raise
+
 
 def create_mcp(
     service: DriveService,
@@ -211,12 +244,14 @@ def create_mcp(
     )
 
     handler = access.handle_denial if access is not None else None
-    guarded = partial(require, on_scope_denied=handler)
+    onedrive_handler = access.onedrive_denial if access is not None else None
+    guarded = partial(require, on_scope_denied=handler, on_onedrive_denied=onedrive_handler)
     box = mailbox or Mailbox(MemoryStore())
     sessions = uploads or UploadSessions(MemoryStore(), service.max_bytes)
     run_shared = shared_tools.shared_runner(shares)
 
     # Clients see the tools in the order they are registered here.
+    discovery_tools.register(mcp, service, notion, onedrive)
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
     mailbox_tools.register(mcp, guarded, box)
@@ -224,7 +259,7 @@ def create_mcp(
     upload_tools.register(mcp, guarded, service, sessions, run_shared, onedrive)
     drop_tools.register(mcp, drops)
     notion_tools.register(mcp, notion, notion_create)
-    onedrive_tools.register(mcp, onedrive)
+    onedrive_tools.register(mcp, guarded, onedrive)
     twitter_tools.register(mcp, twitter, twitter_post)
 
     return mcp
@@ -272,7 +307,15 @@ def _misconfigured_app(exc: ValidationError) -> Starlette:
         return JSONResponse({"error": "server misconfigured"}, status_code=503)
 
     async def dashboard_unavailable(_: Request) -> Response:
-        return Response("Server misconfigured; see /health.", status_code=503)
+        # Names and messages stay in the log (see health above), so say where to look.
+        return Response(
+            "This server can't start because one of its settings has a value it can't use. "
+            "If you run it, open the function logs where it is hosted (on Vercel: the "
+            'project\'s Logs tab) and look for "misconfigured": the line names the setting '
+            'and what is wrong with it. Fix it, redeploy, then see "Troubleshooting" in '
+            "docs/self-hosting.md if it still fails.",
+            status_code=503,
+        )
 
     return Starlette(
         routes=[
@@ -289,11 +332,11 @@ def running_on_vercel() -> bool:
 
 
 STORAGE_MISSING = (
-    "Redis is not configured. On Vercel, memory does not survive between requests, so grants, "
-    "requests and stored sign-ins would be lost. Connect an Upstash Redis database (it sets "
-    "KV_REST_API_URL and KV_REST_API_TOKEN) or set UPSTASH_REDIS_REST_URL and "
-    "UPSTASH_REDIS_REST_TOKEN, or connect Neon (it sets DATABASE_URL or POSTGRES_URL), "
-    "then redeploy."
+    "This site has no database yet. In the Vercel project, open Storage, create or connect "
+    "Upstash for Redis (the free plan is enough) or Neon Postgres, connect it to this "
+    "project, then redeploy. Vercel adds the settings for you (KV_REST_API_URL and "
+    "KV_REST_API_TOKEN, or DATABASE_URL). Without a database, allowed files, requests and "
+    "sign-ins would be lost between requests."
 )
 
 
@@ -558,6 +601,62 @@ def _mcp_endpoint(
     )
 
 
+_DROP_PIECE_PATH = re.compile(r"^/shared/send/[^/]+/piece/[^/]+$")
+# One megabyte of JSON-RPC around a tool call's arguments.
+_MCP_OVERHEAD = 1024 * 1024
+
+
+def body_limit_for(max_bytes: int) -> Callable[[str], int]:
+    """The largest request body each path is read up to (bodylimit.py).
+
+    Routes that already refuse a large body with an answer of their own (held files,
+    terminal audit batches, the OAuth endpoints) get twice their own limit here, so a
+    body a little over still gets that answer and only a far larger one is cut off."""
+
+    def limit(path: str) -> int:
+        if path == MCP_PATH or path.startswith(MCP_PATH + "/"):
+            # upload_file carries up to MAX_BYTES of content. As base64 that is 4/3 the
+            # size; as text, JSON may escape one byte into six characters.
+            return 6 * max_bytes + _MCP_OVERHEAD
+        if path == "/shared/send":
+            return 2 * (DROP_UPLOAD_LIMIT + DROP_FORM_OVERHEAD)
+        if _DROP_PIECE_PATH.fullmatch(path):
+            return 2 * (DROP_PIECE_LIMIT + DROP_FORM_OVERHEAD)
+        if path == "/api/terminal/audit":
+            return 2 * TERMINAL_AUDIT_MAX_BODY
+        if path in ("/api/terminal/device", "/api/terminal/token"):
+            return SMALL_LIMIT
+        if path in ("/oauth/register", "/oauth/token"):
+            return 2 * OAUTH_MAX_BODY
+        return DEFAULT_LIMIT
+
+    return limit
+
+
+def _request_notifier(
+    settings: Settings, actor_kv: KeyValueStore, send: MailSender | None
+) -> RequestNotifier | None:
+    # Access request emails: on only when a mail server and a From address are set.
+    if not settings.notify_configured:
+        return None
+    assert settings.smtp_host and settings.notify_from and settings.app_base_url
+    mail = MailSettings(
+        host=settings.smtp_host,
+        port=settings.smtp_port,
+        username=settings.smtp_username,
+        password=settings.smtp_password.get_secret_value() if settings.smtp_password else None,
+        sender=settings.notify_from,
+    )
+    return RequestNotifier(
+        actor_kv,
+        send or (lambda message: send_smtp(mail, message)),
+        sender=mail.sender,
+        app_base_url=settings.app_base_url,
+        # The person whose requests these are: the same account `actor_kv` writes to.
+        recipient=lambda: current_actor.get() or settings.owner_email,
+    )
+
+
 def build_app(
     settings: Settings | None = None,
     drive_client: DriveClient | None = None,
@@ -575,6 +674,7 @@ def build_app(
     twitter_oauth: TwitterOAuth | None = None,
     blob_api: BlobApi | None = None,
     blob_signer: BlobSigner | None = None,
+    mail_sender: MailSender | None = None,
 ) -> Starlette:
     """Build the ASGI app. Tests inject `settings`, fake Drive clients, a store and OAuth."""
     if settings is None:
@@ -631,6 +731,7 @@ def build_app(
             kv.set(f"{OWNER_INDEX}{rid}", who, ex=REQUEST_TTL)
 
     requests = AccessRequests(actor_kv, on_create=note_request_owner)
+    notifier = _request_notifier(settings, actor_kv, mail_sender)
     activity = ActivityLog(actor_kv)
     first_reads = FirstReads(actor_kv)
     hidden_files = HiddenFiles(actor_kv)
@@ -794,6 +895,7 @@ def build_app(
         # exist, so the approval page offers to pick it.
         return True
 
+    onedrive = _onedrive_service(settings, vault, actor_kv, onedrive_api_factory, onedrive_oauth)
     access = (
         AccessService(
             requests,
@@ -804,12 +906,13 @@ def build_app(
             sharer_of=sharer_of,
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,
+            onedrive_allowed=onedrive.is_covered if onedrive is not None else None,
+            notify=notifier.request_created if notifier is not None else None,
         )
         if settings.app_base_url
         else None
     )
     notion = _notion_service(settings, vault, actor_kv, notion_api_factory, notion_oauth)
-    onedrive = _onedrive_service(settings, vault, actor_kv, onedrive_api_factory, onedrive_oauth)
     twitter = _twitter_service(settings, vault, actor_kv, twitter_api_factory, twitter_oauth)
     # Upload links (start_upload with direct): the same Blob store and signer as held
     # files, inside the same free-tier budget.
@@ -819,6 +922,10 @@ def build_app(
         else None
     )
     uploads = UploadSessions(kv, settings.max_bytes, direct=direct_uploads)
+    # Page tokens are signed. With a server secret they work across instances; without
+    # one (a token-only setup) each process signs with a key of its own.
+    page_secret = settings.session_secret or settings.encryption_key
+    paging.configure(page_secret.get_secret_value() if page_secret else None)
     mcp = create_mcp(
         service,
         access,
@@ -880,6 +987,8 @@ def build_app(
         activity_days=settings.terminal_activity_days,
         activity_max_rows=settings.terminal_activity_max_rows,
         activity_rows_per_day=settings.terminal_activity_rows_per_day,
+        source_repo=settings.source_repo_url,
+        install_ref=settings.install_ref,
     )
     ctx = DashboardContext(
         settings=settings,
@@ -910,6 +1019,8 @@ def build_app(
         twitter_post=twitter is not None and settings.twitter_allow_post,
         drops=drop_box,
         terminal=terminal,
+        notifier=notifier,
+        folder_memo_ttl=settings.scope_cache_ttl,
     )
     dashboard = build_dashboard(ctx)
 
@@ -946,7 +1057,14 @@ def build_app(
     # the discovery documents sit outside it and get the same headers here.
     app = Starlette(
         routes=routes,
-        middleware=[Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies)],
+        middleware=[
+            # Outermost: every request, on every route, starts with an empty memo.
+            Middleware(RequestMemoMiddleware),
+            Middleware(TimingMiddleware),
+            Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies),
+            # Innermost, so its 413 carries the security headers like any other answer.
+            Middleware(BodyLimitMiddleware, limit_for=body_limit_for(settings.max_bytes)),
+        ],
     )
     app.state.mcp = mcp
     app.state.mailbox = mailbox

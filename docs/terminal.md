@@ -46,11 +46,13 @@ browser.
   A new computer starts as Read-only, so with the hook the agent can read but not edit or run commands
   until you give it a wider role. Before installing anything it prints what and from where. If this computer is already logged in to a
   different site, it logs in again to this one. It never uses sudo and can be run again. Read it first at the
-  same address: `https://botrbac.com/terminal/install.sh`.
+  same address: `https://botrbac.com/terminal/install.sh`. It installs the exact version the site names
+  ([below](#which-version-gets-installed)).
 - **Paste into your agent:** `Set up Bot RBAC Terminal for me by following https://botrbac.com/terminal/setup.md`.
   The agent follows [terminal-agent-setup.md](terminal-agent-setup.md) (the same text the site serves).
 - **Step by step:**
-  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`).
+  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`). The **Terminal**
+     page shows this command with the site's version added (`…@<commit>`); copy it from there.
   2. `botrbac login`. Open the link it prints, check the code matches, pick a role and approve. It connects
      to `https://botrbac.com` unless you give `--server URL` or set `BOTRBAC_SERVER`; the page shows the
      right command for the site you are on.
@@ -69,8 +71,47 @@ Then put MCP servers behind the gateway so their tools follow the role:
 
 `botrbac doctor` lists anything that still bypasses Bot RBAC.
 
+### Which version gets installed
+
+`botrbac` holds this computer's login, so the installer does not take whatever is newest. The site puts an
+exact version into `/terminal/install.sh`, `/terminal/setup.md` and the install command on the **Terminal**
+page: `git+<repository>@<version>`. The script prints it (`Version: …`) before it installs anything.
+
+- **On Vercel** the version is the commit the site itself is running, so the CLI always matches the server.
+  This applies when the deployment was built from the repository named in `SOURCE_REPO_URL`
+  (by default `https://github.com/parthit/botrbac`).
+- **`TERMINAL_INSTALL_REF`** names a tag, branch or commit instead, and wins when set. Use a tag or a full
+  commit: a branch name moves, which is what pinning is meant to avoid.
+- **Neither** (running locally, a deployment not made from git, or a fork that left `SOURCE_REPO_URL`
+  unset): the repository's default branch is installed, and the script says so
+  (`Note: … does not name a version`).
+
+**Upgrading.** Run the site's install command again. It installs the version the site names now, moving an
+existing install forward (or back) to it, and skips the steps that are already done. `uv tool upgrade` and
+`pipx upgrade` do not move a pinned install: it stays on its commit until the installer runs again.
+
+The version has to be something the computer can fetch: the repository must be readable without signing
+in, and the commit must still be in it. If the site runs a commit that was since removed from the
+repository (a force-push), the install fails and leaves the botrbac already there untouched.
+
 Tools appear to the agent as `<server>__<tool>`. Tools the role does not allow are not listed, and calling
 one anyway returns an error that names the role.
+
+### What a blocked agent is told
+
+Every refusal starts with `Blocked by Bot RBAC:` and names the one fix that would work, so the agent
+asks you for the right thing:
+
+| The message says | Why | What helps |
+| --- | --- | --- |
+| `github/create_issue is not in role 'Dev'` … "add github/create_issue to this computer's role" | The computer's role does not list the tool. | Add the pattern, or use the "To allow it" link on **Activity**. |
+| `… is not in role 'Reviewer', a role this run was narrowed to with botrbac run --role` | The computer's role allows it; a `--role` does not. The message names the role that refused, not just the innermost one. | Start the run with a wider `--role`, or add the pattern to that role. |
+| `running cmd/head is not in role …` "The shell here runs only: git, ls." | A role with `cmd/` patterns does not list that program. | Add `cmd/head`, or the agent runs only listed programs. |
+| `botrbac does not check …` / `could not read this command` … "no role change is needed" | The command uses `$(…)`, a loop, a heredoc or similar, which a role with `cmd/` patterns cannot check. | Nothing on the site: the agent runs it again as plain commands. |
+| `not logged in` / `offline for more than N days` / `this session was revoked` … "Every tool is blocked until that is fixed" | No usable login, policy or session. | `botrbac login`, `botrbac sync`, or a new run. A wider role changes nothing. |
+| `… does not go through the botrbac gateway` | An unguarded server, with the hook's `--block-unguarded`. | You run `botrbac wrap` (an agent may not change its own MCP settings). |
+
+The audit row's reason, which **Activity** reads, is unchanged.
 
 ## Roles
 
@@ -136,7 +177,8 @@ to wrap.
 
 - The session id travels in `BOTRBAC_SESSION`, which every process the agent starts inherits: subagents,
   `codex exec`, scripts and gateways. A session started inside another one gets the intersection again, so
-  it can only **narrow**; asking for a wider role changes nothing.
+  it can only **narrow**; asking for a wider role changes nothing. `botrbac run` says so when it starts inside
+  another session, and `botrbac roles` shows the roles the current run is narrowed to.
 - Subagents running inside the agent's own process share its connection and so its role.
 - This relies on the agent keeping `BOTRBAC_SESSION`. An agent that can run shell commands could start
   `botrbac gateway` without it and get the terminal's own role (never more). If that matters, make the
@@ -513,18 +555,51 @@ changes nothing, and an amend does not add a second trailer. An existing hook is
 fails a commit. `botrbac trailer remove` takes the hook out and puts the old one back. The link opens only
 for you; anyone who reads the commit sees the site's address and the session id.
 
+## When something isn't working
+
+Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with the command to run.
+
+| What you see | What to do |
+| --- | --- |
+| `botrbac: command not found` after installing | Open a new terminal window, or run `uv tool update-shell` (uv) or `pipx ensurepath` (pipx), so `~/.local/bin` is on your `PATH` |
+| `✗ not logged in`, or every tool is blocked with `not logged in` | `botrbac login`, then approve the code in the browser |
+| "The code expired before it was approved" | The code is good for 10 minutes. Run `botrbac login` again and approve straight away |
+| `✗ no policy cached`, or `offline for more than N days` | `botrbac sync` while online. The role's offline grace sets N ([Offline](#offline)) |
+| The agent can read but not edit or run commands | New computers start as **Read-only**. Pick a wider role for the computer on **Terminal → Terminals** |
+| One tool you want is blocked | Open **Terminal → Activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
+| `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
+| `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded`. In Codex, also run `/hooks` once to trust it |
+| Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user` again, then `botrbac doctor` |
+| Changed the role on the website, nothing changed here | An online terminal checks in about once a minute. `botrbac sync` fetches it now; `botrbac status` shows the role in force |
+
+## Uninstall
+
+Each step undoes one thing set-up did. Do them in this order so the agent is never left pointing at a
+missing program.
+
+1. Take out the hooks: `botrbac hooks remove <agent> --user` for each agent you set up (and without
+   `--user` in any project where you installed one).
+2. Put your MCP servers back: `botrbac wrap` and `botrbac add-gateway` left the original file next to the
+   changed one as `<name>.botrbac-backup-<time>`. Copy the newest backup over the file, or delete the
+   `botrbac` server from the agent's MCP settings and add your own servers again. For Claude Code,
+   `claude mcp remove botrbac --scope user` removes the gateway.
+3. If you added `eval "$(botrbac shell-init)"` to your shell's startup file, delete that line.
+4. `botrbac logout`, then **Disconnect** the computer on **Terminal → Terminals** on the website.
+5. Remove the program: `uv tool uninstall scoped-drive-mcp` (or `pipx uninstall scoped-drive-mcp`). Delete
+   `~/.config/botrbac` if you no longer want the local activity log.
+
 ## Commands
 
 | Command | |
 | --- | --- |
 | `botrbac login [--server URL]` | Connect this computer (device code approved on the website; default `https://botrbac.com`) |
 | `botrbac add-gateway --agent A` | Add the gateway to Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
-| `botrbac status` | Account, role, policy age, rows waiting, current session |
+| `botrbac status` | Account, role, policy age, rows waiting, current session. `--json` prints one JSON object; exit code 1 when not logged in |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns |
 | `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
-| `botrbac doctor` | Login, policy age, each agent's hook and gateway, servers that bypass Bot RBAC |
+| `botrbac doctor` | Login, policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor` |
@@ -544,8 +619,8 @@ Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json
 
 | Endpoint | Auth | |
 | --- | --- | --- |
-| `GET /terminal/setup.md` | none | Setup steps for a coding agent, with this site's address |
-| `GET /terminal/install.sh` | none | The install script, with this site's address |
+| `GET /terminal/setup.md` | none | Setup steps for a coding agent, with this site's address, repository and version |
+| `GET /terminal/install.sh` | none | The install script, with this site's address, repository (`SOURCE_REPO_URL`) and version |
 | `POST /api/terminal/device` | none, rate-limited per address | Start a device login (RFC 8628) |
 | `POST /api/terminal/token` | device code or refresh token | Tokens: `brt_at_…` (1 hour), `brt_rt_…` (90 days, rotated); optional `public_key` registers the terminal's signing key once |
 | `GET /api/terminal/policy` | terminal access token | Role, roles, revoked sessions, version |

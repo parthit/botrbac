@@ -124,6 +124,8 @@ def normalize_email(value: Any) -> str:
 
 # Writes one person's assistant may make into another person's share, per hour.
 GUEST_WRITES_PER_HOUR = 30
+# How far a search of one person's shared items can be paged (tools: page_token).
+MAX_SHARED_SEARCH_OFFSET = 450
 # A refusal to someone who is not paired is logged at most this often per person and tool.
 NOT_LINKED_LOG_EVERY = 3600
 
@@ -296,6 +298,7 @@ class ExternalShares:
         query: str,
         owner: str | None = None,
         max_results: int = 10,
+        offset: int = 0,
     ) -> dict[str, Any]:
         """Search names and text across what paired people share with `caller`.
 
@@ -305,8 +308,18 @@ class ExternalShares:
         reported in `unavailable` instead of failing the whole search."""
         text = clean_query(query)
         limit = max(1, min(int(max_results), MAX_SEARCH_RESULTS))
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not 0 <= offset <= MAX_SHARED_SEARCH_OFFSET
+        ):
+            raise InvalidInputError("page_token is past the end of what can be searched")
         you = normalize_email(caller)
         owners = [normalize_email(owner)] if owner else self._sharing_peers(you)
+        if offset and not owner:
+            # Results from several people have no one order to continue from.
+            raise InvalidInputError("page_token needs the same owner the first page named")
+        more = False
         results: list[dict[str, Any]] = []
         unavailable: list[str] = []
         for them in owners:
@@ -316,7 +329,8 @@ class ExternalShares:
                     them,
                     "search_shared_files",
                     None,
-                    lambda: self.search_as_owner(text, limit),
+                    # One more than asked for, to learn whether a further page exists.
+                    lambda: self.search_as_owner(text, offset + limit + 1),
                 )
             except SharedAccessError as exc:
                 # Searching everyone: one owner who is down, or whose pairing ended a
@@ -326,9 +340,11 @@ class ExternalShares:
                 if exc.code == "owner_unavailable":
                     unavailable.append(them)
                 continue
+            more = more or len(files) > offset + limit
+            files = files[offset : offset + limit]
             if files:
                 results.append({"owner": them, "files": files})
-        return {
+        out: dict[str, Any] = {
             "query": text,
             "results": results,
             "unavailable": unavailable,
@@ -339,6 +355,11 @@ class ExternalShares:
                 "Only people with an active pairing are searched."
             ),
         }
+        if more:
+            # More matches exist than max_results. Only a search of one owner can be
+            # continued (the tool adds next_page_token then).
+            out["truncated"] = True
+        return out
 
     def _sharing_peers(self, you: str) -> list[str]:
         """Active peers whose external list is not empty. Searching everyone skips the rest,
@@ -396,25 +417,47 @@ class ExternalShares:
                 continue
             hits.append(meta)
         seen = {str(m.get("id")) for m in hits}
-        for meta in self.service.search_files(text, limit).get("files") or []:
+        # search_files gives at most 50; a later page of a search asks for more.
+        found = (
+            self.service.search_files(text, limit).get("files") or []
+            if limit <= 50
+            else self.service.search_items(text, limit)
+        )
+        for meta in found:
             if str(meta.get("id")) not in seen:
                 seen.add(str(meta.get("id")))
                 hits.append(meta)
         return hits[:limit]
 
     def list_folder(
-        self, caller: str, owner: str, folder_id: str | None = None, max_results: int = 100
+        self,
+        caller: str,
+        owner: str,
+        folder_id: str | None = None,
+        max_results: int = 100,
+        offset: int = 0,
     ) -> dict[str, Any]:
         def run() -> dict[str, Any]:
-            return self.service.list_folder(folder_id, max_results)
+            return self.service.list_folder(folder_id, max_results, offset)
 
         result = self._as_guest(caller, owner, "list_shared_folder", folder_id, run)
         result["content_trust"] = "untrusted_peer"
         return {"owner": normalize_email(owner), **result}
 
-    def read_file(self, caller: str, owner: str, file_id: str) -> dict[str, Any]:
+    def read_file(
+        self,
+        caller: str,
+        owner: str,
+        file_id: str,
+        offset: int = 0,
+        max_chars: int | None = None,
+    ) -> dict[str, Any]:
         result = self._as_guest(
-            caller, owner, "read_shared_file", file_id, lambda: self.service.read_file(file_id)
+            caller,
+            owner,
+            "read_shared_file",
+            file_id,
+            lambda: self.service.read_file(file_id, offset=offset, max_chars=max_chars),
         )
         if isinstance(result.get("content"), str):
             result["content"] = wrap_untrusted(result["content"])

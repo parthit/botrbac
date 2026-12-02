@@ -2,7 +2,7 @@
 {% block title %}People{% endblock %}
 {% block content %}
 <h1>People</h1>
-<p class="muted"><span class="pill">Admin</span> Only the person running this server sees this page. Everyone who has signed in. This page lists accounts only: not their files, requests, or activity.</p>
+<p class="muted"><span class="pill">Admin</span> Everyone who has signed in to this server. Only you, the person running it, can open this page. It lists accounts only: not their files, requests or activity.</p>
 {% if people %}
 <table class="cards">
   <thead>
@@ -40,6 +40,29 @@
   <p>When someone signs in with Google, their address shows up here. Their files do not.</p>
 </div>
 {% endif %}
+{% set bound_people = people | selectattr("bound") | list %}
+<section class="card" id="account-ids">
+  <h2>Google accounts</h2>
+  <p>Each address is tied to the Google account that first signed in with it. If that address later belongs to a different Google account, sign-in is refused. Reset an address only when you know it really moved to a new Google account. A reset signs that address out everywhere and disconnects its assistants, its terminals and its Google Drive, Notion and OneDrive connections. <b>The next Google account to sign in with it then takes over what is still stored for it</b> (allowed files, sharing, pairings, activity) and connects its own services.</p>
+  {% set unbound_people = people | rejectattr("bound") | list %}
+  {% if unbound_people %}
+  <p id="unbound-accounts"><b>Not tied yet</b> (no sign-in since this was introduced): {% for person in unbound_people %}{{ person.email }}{% if not loop.last %}, {% endif %}{% endfor %}. Whichever Google account signs in first with one of these addresses is the one it is tied to, so ask these people to sign in soon.</p>
+  {% endif %}
+  {% if bound_people %}
+  <form class="stack" method="post" action="/admin/reset-account" data-confirm="Reset this address? It is signed out and its assistants, terminals and connected services are disconnected. The next Google account to sign in with it takes over what is still stored for it.">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Address
+      <select name="email" required>
+        {% for person in bound_people %}<option value="{{ person.email }}">{{ person.email }}</option>{% endfor %}
+      </select>
+    </label>
+    <label><input type="checkbox" name="confirm" value="yes" required> I know this address now belongs to a different Google account</label>
+    <div class="actions"><button class="danger" type="submit">Reset Google account</button></div>
+  </form>
+  {% else %}
+  <p class="muted">No address is tied to a Google account yet. Each one is tied the next time its person signs in.</p>
+  {% endif %}
+</section>
 <section class="card">
   <h2>Old full-Drive connections</h2>
   {% if legacy %}

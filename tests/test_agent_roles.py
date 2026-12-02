@@ -159,7 +159,8 @@ def test_a_role_reaches_only_its_own_files(owner_c) -> None:
         text = error_text(refused)
         assert "role 'researcher'" in text
         # No approval link: approving would not add the file to the role.
-        assert "structuredContent" not in refused or not refused["structuredContent"]
+        payload = refused.get("structuredContent") or {}
+        assert payload.get("error") == "role_scope" and "approval_url" not in payload
     # Not allowlisted at all: the same refusal, and nothing waiting for the owner.
     error_text(role_call(owner_c, "researcher", "read_file", file_id="priv-secret"))
     # The same token without the role still reaches the whole allowlist.
@@ -458,3 +459,36 @@ def test_the_tool_check_refuses_a_bound_connection_off_its_role() -> None:
     )
     assert may_call(on_role, "read_file") is True
     assert may_call(Principal(token_name="app", role=Role.VIEWER), "read_file") is True
+
+
+def test_list_allowed_through_a_role_shows_only_the_roles_files(owner_c) -> None:
+    assert save_role(owner_c, "Researcher", "viewer", "loose-doc").status_code == 303
+    out = role_call(owner_c, "researcher", "list_allowed")
+    assert out["isError"] is False
+    seen = out["structuredContent"]
+    assert seen["role"] == "viewer" and seen["named_role"] == "researcher"
+    # Only the Drive part, and in it only what the role holds: nothing the role's own
+    # list_folder would not show, and no pointer to tools a role is not offered.
+    assert set(seen["services"]) == {"google_drive"}
+    roots = seen["services"]["google_drive"]["roots"]
+    assert [r["id"] for r in roots] == ["loose-doc"]
+    listed = role_call(owner_c, "researcher", "list_folder")["structuredContent"]["files"]
+    assert roots == listed
+    assert "proj" not in str(seen) and "loose-two" not in str(seen)
+    # A role cannot call request_access, so the note does not send it there.
+    assert "request_access" not in seen["note"] and "Roles" in seen["note"]
+
+
+def test_list_allowed_roots_are_the_first_of_what_list_folder_shows(owner_c, world) -> None:
+    """With more allowed items than list_allowed shows, its roots are the first ones of
+    list_folder's sorted listing, in the same order, not an arbitrary 25."""
+    for n in range(30):
+        # Names that sort before, between and after the three already allowed.
+        name = f"{'azm'[n % 3]} file {29 - n:02d}"
+        world.add(f"extra-{n:02d}", name, "text/plain", ["owner-root"], b"x", owner=OWNER_EMAIL)
+        assert post(owner_c, "/grant", file_id=f"extra-{n:02d}").status_code == 303
+    listed = mcp_call(owner_c, "list_folder")["structuredContent"]["files"]
+    assert len(listed) == 33
+    part = mcp_call(owner_c, "list_allowed")["structuredContent"]["services"]["google_drive"]
+    assert part["more"] is True and len(part["roots"]) == 25
+    assert part["roots"] == listed[:25]

@@ -428,6 +428,19 @@ def test_files_tab_lists_what_notion_shows_and_allows_one(c, memstore) -> None:
     assert raw[TOP].startswith("s1.")
 
 
+def test_allowed_pages_are_listed_on_the_allowed_tab(c, memstore) -> None:
+    connect_notion(c)
+    allow(c, TOP)
+    assert 'action="/notion/remove"' not in c.get("/files?tab=notion").text
+    page = c.get("/files?tab=allowed").text
+    section = page.split('id="allowed-notion"')[1]
+    assert "Team wiki" in section and 'action="/notion/remove"' in section
+    token = csrf(c, "/files?tab=allowed")
+    r = c.post("/notion/remove", data={"csrf": token, "page_id": TOP, "next": "/files?tab=allowed"})
+    assert r.headers["location"] == "/files?tab=allowed"
+    assert memstore.hgetall(f"{KEY_PREFIX}{NOTION_ALLOWLIST_KEY}") == {}
+
+
 def test_pages_inside_an_allowed_page_say_so(c) -> None:
     connect_notion(c)
     allow(c, TOP)
@@ -1494,3 +1507,87 @@ def test_page_text_cannot_close_its_untrusted_block(allowed, notion) -> None:
     content = result(allowed, "notion_read_page", page_id=TOP)["structuredContent"]["content"]
     assert content.count(UNTRUSTED_END) == 1 and content.count(UNTRUSTED_START) == 1
     assert content.startswith(UNTRUSTED_START) and content.endswith(UNTRUSTED_END)
+
+
+# ---- continuing a search and a long read ----------------------------------------------
+
+
+def test_a_notion_search_continues_with_a_token(allowed, notion) -> None:
+    whole = result(allowed, "notion_search", query="")["structuredContent"]["results"]
+    assert len(whole) >= 5
+    seen: list[str] = []
+    token = None
+    for _ in range(10):
+        extra = {"page_token": token} if token else {}
+        out = result(allowed, "notion_search", query="", max_results=2, **extra)
+        page = out["structuredContent"]
+        seen += [h["id"] for h in page["results"]]
+        token = page.get("next_page_token")
+        if not token:
+            break
+    assert len(seen) == len(set(seen)) and set(seen) == {h["id"] for h in whole}
+    assert OTHER not in seen and HIDDEN not in seen  # every page is checked, on every page
+
+
+def test_a_notion_page_token_is_refused_when_forged_or_borrowed(allowed) -> None:
+    first = result(allowed, "notion_search", query="", max_results=2)["structuredContent"]
+    token = first["next_page_token"]
+    for args in (
+        {"query": "", "page_token": "a-notion-cursor"},
+        {"query": "", "page_token": token[:-2] + "zz"},
+        {"query": "wiki", "page_token": token},
+    ):
+        out = result(allowed, "notion_search", **args)
+        assert out["isError"] is True and out["structuredContent"]["error"] == "invalid_input"
+        assert "results" not in out["structuredContent"]
+
+
+def test_a_long_notion_page_is_read_in_parts(allowed, notion) -> None:
+    lines = [f"paragraph number {n:03d} of the long page" for n in range(120)]
+    notion.children[CHILD] = [para(line, f"p{n}") for n, line in enumerate(lines)]
+    first = result(allowed, "notion_read_page", page_id=CHILD)["structuredContent"]
+    assert first["truncated"] is True and first["next_offset"] == 2000
+    text = ""
+    offset = 0
+    for _ in range(10):
+        out = result(allowed, "notion_read_page", page_id=CHILD, offset=offset)
+        part = out["structuredContent"]
+        text += part["content"]
+        if "next_offset" not in part:
+            break
+        offset = part["next_offset"]
+    assert lines[0] in text and lines[-1] in text
+    bad = result(allowed, "notion_read_page", page_id=CHILD, offset=-1)
+    assert bad["structuredContent"]["error"] == "invalid_input"
+    # An offset does not open a page that is not allowed.
+    out = result(allowed, "notion_read_page", page_id=OTHER, offset=1)
+    assert out["structuredContent"]["error"] == "not_allowed" and "dear diary" not in str(out)
+
+
+def test_list_allowed_includes_notion_when_it_is_connected(allowed) -> None:
+    seen = result(allowed, "list_allowed")["structuredContent"]
+    part = seen["services"]["notion"]
+    listed = result(allowed, "notion_list_pages")["structuredContent"]["items"]
+    assert part["connected"] is True and part["roots"] == listed
+    assert part["list_tool"] == "notion_list_pages" and "diary" not in str(seen).lower()
+
+
+def test_a_notion_search_gives_no_token_it_would_refuse(allowed, notion, monkeypatch) -> None:
+    import scoped_drive_mcp.notion as notion_module
+    import scoped_drive_mcp.tools.notion as notion_tools
+
+    monkeypatch.setattr(notion_module, "MAX_SEARCH_OFFSET", 2)
+    monkeypatch.setattr(notion_tools, "MAX_SEARCH_OFFSET", 2)
+    sizes: list[int] = []
+    token = None
+    for _ in range(10):
+        extra = {"page_token": token} if token else {}
+        out = result(allowed, "notion_search", query="", max_results=2, **extra)
+        assert out["isError"] is False, out
+        page = out["structuredContent"]
+        sizes.append(len(page["results"]))
+        token = page.get("next_page_token")
+        if not token:
+            break
+    assert sizes == [2, 2]
+    assert page["truncated"] is True and "Narrow the request" in page["note"]

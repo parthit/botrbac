@@ -208,6 +208,27 @@ def test_wrap_json_and_doctor(home) -> None:
     assert state.read_json("state.json")["unguarded"] == ["legacy"]
 
 
+def test_doctor_json_names_each_check_and_its_fix(home, capsys) -> None:
+    """`doctor --json`: one object, so an agent reads statuses and fix commands as fields."""
+    (home / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"legacy": {"command": "npx", "args": ["-y", "old"]}}})
+    )
+    capsys.readouterr()
+    assert main(["doctor", "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)  # nothing but the object is printed
+    assert report["ok"] is False and report["unguarded"] == ["legacy"]
+    by_status = {c["status"] for c in report["checks"]}
+    assert "fail" in by_status and by_status <= {"ok", "fail", "warn", "info"}
+    assert report["checks"][0] == {
+        "status": "fail",
+        "message": "not logged in",
+        "fix": ["botrbac login"],
+    }
+    unguarded_check = next(c for c in report["checks"] if "legacy" in c["message"])
+    assert unguarded_check["status"] == "fail"
+    assert unguarded_check["fix"] and unguarded_check["fix"][0].startswith("botrbac wrap ")
+
+
 def test_wrap_codex(home) -> None:
     config = home / "home" / ".codex" / "config.toml"
     config.parent.mkdir()

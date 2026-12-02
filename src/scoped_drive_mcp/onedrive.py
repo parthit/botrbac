@@ -57,7 +57,9 @@ from .onedrive_client import (
     scopes_can_write,
     validate_item_name,
 )
+from .paging import read_reach, read_window, window
 from .policy import PayloadToolError
+from .scope import InvalidInputError
 from .service import DOWNLOAD_BYTE_CAP, is_text_like
 from .store import AllowEntry, Allowlist, TokenVault
 from .untrusted import register, wrap
@@ -76,6 +78,8 @@ SEARCH_LOOKUPS = 80
 # Allowed items one assistant search looks inside (each allowed folder is one Graph search).
 SEARCH_ROOTS = 25
 SEARCH_SECONDS = 15.0
+# How far a search can be paged (tools: page_token); tools/onedrive.py stops its tokens here.
+MAX_SEARCH_OFFSET = 150
 
 # The search time limit's clock (a name tests can replace).
 _clock = time.monotonic
@@ -352,9 +356,19 @@ class OneDriveService:
 
     # ---- tools -------------------------------------------------------------------
 
-    def list_folder(self, folder_id: str | None = None) -> dict[str, Any]:
+    def list_folder(
+        self, folder_id: str | None = None, max_results: int = LIST_LIMIT, offset: int = 0
+    ) -> dict[str, Any]:
         """No folder: what the person allowed (from the stored list; Graph is not called).
-        A folder: its contents, when it is allowed or inside an allowed folder."""
+        A folder: its contents, when it is allowed or inside an allowed folder.
+        `offset` skips children a caller was already given (tools: page_token): the
+        folder is checked and listed from its start on every call, and no Microsoft
+        page link ever comes from a caller."""
+        limit = max(1, min(int(max_results or LIST_LIMIT), LIST_LIMIT))
+        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 5000:
+            raise PayloadToolError(
+                {"error": "invalid_input", "message": "page_token is past what can be listed."}
+            )
         if not folder_id:
             if not self._vault().onedrive():
                 raise self._not_connected()
@@ -386,12 +400,17 @@ class OneDriveService:
             items: list[dict[str, Any]] = []
             cursor: str | None = None
             truncated = False
-            for _ in range(LIST_PAGES):
+            skipped = 0
+            # A later page reads the pages before it again, so it may read that many more.
+            for _ in range(LIST_PAGES + offset // 200 + 1):
                 page = api.children(item_id, cursor)
                 for child in page.get("value") or []:
                     if not isinstance(child, dict) or "remoteItem" in child:
                         continue
-                    if len(items) >= LIST_LIMIT:
+                    if skipped < offset:
+                        skipped += 1
+                        continue
+                    if len(items) >= limit:
                         truncated = True
                         break
                     items.append(public_item(child))
@@ -403,14 +422,27 @@ class OneDriveService:
             out: dict[str, Any] = {"folder": public_item(folder), "items": items}
             if truncated:
                 out["truncated"] = True
-                out["note"] = f"Only the first {len(items)} items are listed."
+                out["note"] = (
+                    f"Only the first {len(items)} items are listed."
+                    if not offset
+                    else f"{len(items)} more items are listed; others follow."
+                )
             return out
 
         return self._run(run)
 
-    def read_file(self, file_id: str) -> dict[str, Any]:
+    def read_file(
+        self, file_id: str, offset: int = 0, max_chars: int | None = None
+    ) -> dict[str, Any]:
+        """`offset` and `max_chars` choose which part of the text comes back. The item
+        is checked against the allowed list and read again on every call."""
         item_id = self._id(file_id)
         self._require_allowed_list(item_id)
+        try:
+            start, limit = read_window(offset, max_chars, self.max_chars)
+        except InvalidInputError as exc:
+            raise PayloadToolError({"error": "invalid_input", "message": str(exc)}) from None
+        end = start + limit
 
         def run(api: OneDriveApi) -> dict[str, Any]:
             item = self._allowed_item(api, item_id)
@@ -444,7 +476,7 @@ class OneDriveService:
                 data = data[: self.max_bytes]
                 result["truncated"] = True
             if doc_kind is not None:
-                text = self._extracted(data, doc_kind, result)
+                text = self._extracted(data, doc_kind, result, end)
                 if text is None:
                     return result
             else:
@@ -452,22 +484,24 @@ class OneDriveService:
                     result["note"] = "file looks binary; content not returned"
                     return result
                 text = data.decode("utf-8", errors="replace")
-            if len(text) > self.max_chars:
-                text = text[: self.max_chars]
-                result["truncated"] = True
+            text = window(text, result, start, limit, furthest=read_reach(self.max_chars))
             result["content"] = wrap(text, UNTRUSTED_START, UNTRUSTED_END)
             return result
 
         return self._run(run)
 
-    def _extracted(self, data: bytes, kind: str, result: dict[str, Any]) -> str | None:
+    def _extracted(
+        self, data: bytes, kind: str, result: dict[str, Any], char_limit: int | None = None
+    ) -> str | None:
+        """`char_limit` is where the text may stop: the end of the part being read."""
+        cap = char_limit or self.max_chars
         try:
             if self.extract_isolation:
                 extracted: Extracted = extract_isolated(
-                    data, kind, char_limit=self.max_chars, memory_mb=self.extract_memory_mb
+                    data, kind, char_limit=cap, memory_mb=self.extract_memory_mb
                 )
             else:
-                extracted = extract(data, kind, char_limit=self.max_chars)
+                extracted = extract(data, kind, char_limit=cap)
         except ExtractBusy as exc:
             result["note"] = str(exc)
             return None
@@ -506,13 +540,25 @@ class OneDriveService:
 
         return self._run(run)
 
-    def search(self, query: str, max_results: int = 10) -> dict[str, Any]:
+    def search(self, query: str, max_results: int = 10, offset: int = 0) -> dict[str, Any]:
+        """`offset` skips matches a caller was already given (tools: page_token). The
+        whole search runs again, every hit through the same allowed-list check."""
         query = (query or "").strip()[:200]
         if not query:
             raise PayloadToolError(
                 {"error": "invalid_input", "message": "query must not be empty."}
             )
-        limit = max(1, min(int(max_results or 10), 50))
+        asked = max(1, min(int(max_results or 10), 50))
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not 0 <= offset <= MAX_SEARCH_OFFSET
+        ):
+            raise PayloadToolError(
+                {"error": "invalid_input", "message": "page_token is past what can be searched."}
+            )
+        # One more than the page, to learn whether a further page exists.
+        limit = offset + asked + 1
         allowed = set(self.allowlist.entries())
         if not allowed:
             if not self._vault().onedrive():
@@ -592,7 +638,12 @@ class OneDriveService:
                 out["note"] = "Some matches could not be checked. Try a more specific query."
             return out
 
-        return self._run(run)
+        found = self._run(run)
+        hits = found.get("results") or []
+        found["results"] = hits[offset : offset + asked]
+        if len(hits) > offset + asked:
+            found["truncated"] = True
+        return found
 
     # ---- write tools (editor and admin roles) ---------------------------------------
 
@@ -971,6 +1022,88 @@ class OneDriveService:
         )
         self.allowlist.add(entry)
         return entry
+
+    # ---- access requests ----------------------------------------------------------
+
+    def covered_item(self, item_id: str) -> dict[str, str] | None:
+        """{"id", "name"} when assistants may already use this item: it is on the list, or
+        inside an allowed folder (the same parent-chain check as the tools). None when it
+        isn't, is missing, OneDrive isn't connected, or the lookup failed."""
+        clean = normalize_item_id(item_id)
+        if clean is None or not self._vault().onedrive():
+            return None
+        entries = self.allowlist.entries()
+        if not entries:
+            return None
+        listed = entries.get(clean)
+        if listed is not None:
+            return {"id": listed.id, "name": listed.name or "Untitled"}
+
+        def run(api: OneDriveApi) -> dict[str, str] | None:
+            access = OneDriveAccess(api, set(entries))
+            item = access.fetch(clean)
+            if item is None or access.covering(clean, item) is None:
+                return None
+            return {"id": str(item["id"]), "name": str(item.get("name") or "Untitled")[:300]}
+
+        try:
+            return self._run(run)
+        except (PayloadToolError, OneDriveApiError):
+            logger.warning("OneDrive coverage check failed", exc_info=True)
+            return None
+
+    def is_covered(self, item_id: str) -> bool:
+        """Whether assistants may already use this item (see covered_item). False on a
+        failed lookup, so the caller files a request rather than claiming access."""
+        return self.covered_item(item_id) is not None
+
+    def _allowable(self, api: OneDriveApi, item_id: str) -> dict[str, Any] | None:
+        """The item, when it exists and could be allowed (not the top, not a shortcut)."""
+        try:
+            item = api.get_item(item_id)
+        except (OneDriveNotFoundError, OneDriveForbiddenError):
+            return None
+        except OneDriveApiError as exc:
+            if exc.status != 400:
+                raise
+            return None
+        if item.get("deleted") or "root" in item or "remoteItem" in item:
+            return None
+        return item
+
+    def approval_options(self, item_id: str) -> list[dict[str, str]]:
+        """What a request for `item_id` may approve: the item, and its folder unless that
+        is the top of the drive. Empty when the item can't be found."""
+        clean = normalize_item_id(item_id)
+        if clean is None:
+            return []
+
+        def run(api: OneDriveApi) -> list[dict[str, str]]:
+            item = self._allowable(api, clean)
+            if item is None:
+                return []
+            options = [
+                {
+                    "id": str(item["id"]),
+                    "name": str(item.get("name") or "Untitled"),
+                    "mime_type": mime_of(item),
+                    "label": "Allow just this item",
+                }
+            ]
+            parent_id = parent_id_of(item)
+            parent = self._allowable(api, parent_id) if parent_id else None
+            if parent is not None and mime_of(parent) == FOLDER_MIME:
+                options.append(
+                    {
+                        "id": str(parent["id"]),
+                        "name": str(parent.get("name") or "Untitled"),
+                        "mime_type": FOLDER_MIME,
+                        "label": "Allow the folder it is in",
+                    }
+                )
+            return options
+
+        return self._run(run)
 
     def remove(self, item_id: str) -> AllowEntry | None:
         clean = normalize_item_id(item_id)

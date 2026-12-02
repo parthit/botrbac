@@ -8,10 +8,12 @@ on create (see drive_client.check_create_metadata / check_update_metadata).
 
 import base64
 import binascii
+import contextlib
+import contextvars
 import logging
 import posixpath
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from .config import Settings
@@ -25,6 +27,7 @@ from .drive_client import (
 )
 from .extract import Extracted, ExtractError, document_kind, extract, read_xlsx_tabs
 from .extract_worker import ExtractBusy, extract_isolated, xlsx_tabs_isolated
+from .paging import read_reach, read_window, window
 from .scope import (
     FileRef,
     InvalidInputError,
@@ -185,6 +188,40 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 MAX_NAME_LEN = 255
 MAX_QUERY_LEN = 200
 MAX_TOP_LEVEL = 500
+# How far a folder listing and a search can be paged (see paging.py). Each page reads
+# from the start again, so these bound the work one call can ask for.
+MAX_LIST_OFFSET = 5000
+MAX_SEARCH_OFFSET = 450
+
+
+# Where the part of the text being read ends, for the extractors: they stop there
+# instead of at max_chars, so a later part of a long document can be reached. Unset
+# (0) outside a read with an offset, which is every read there was before.
+_read_end: contextvars.ContextVar[int] = contextvars.ContextVar("read_end", default=0)
+
+
+@contextlib.contextmanager
+def _reading_to(end: int) -> Iterator[None]:
+    token = _read_end.set(end)
+    try:
+        yield
+    finally:
+        _read_end.reset(token)
+
+
+def _page_offset(offset: object, furthest: int, what: str) -> int:
+    """`what` names the thing being paged ("this folder's items", "matches of a search"),
+    so the refusal fits whichever tool reached it."""
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise InvalidInputError("the starting position must be a whole number, 0 or more")
+    if offset > furthest:
+        raise InvalidInputError(
+            f"{what} can be continued only as far as {furthest}; narrow the request "
+            "(a more specific query, or a folder inside this one) instead"
+        )
+    return offset
+
+
 TOP_LEVEL_NOTE = (
     "These are the items the user allowed you to use. Call list_folder with a folder's id "
     "to see inside it."
@@ -195,6 +232,9 @@ TOP_LEVEL_NOTE = (
 DOWNLOAD_BYTE_CAP = 1024 * 1024
 
 logger = logging.getLogger(__name__)
+
+# No answer for an id (as opposed to None: not visible).
+_UNANSWERED: Any = object()
 
 
 def public_meta(data: dict[str, Any]) -> dict[str, Any]:
@@ -326,23 +366,63 @@ class DriveService:
 
     # ---- viewer tools ----------------------------------------------------
 
-    def search_files(self, query: str, max_results: int = 10) -> dict[str, Any]:
+    def search_items(self, query: str, want: int) -> list[dict[str, Any]]:
+        """Up to `want` in-scope matches, as public metadata. Every hit passes the
+        guard's scope check (ScopeGuard.search), whatever `want` is."""
         if not isinstance(query, str) or not query.strip():
             raise InvalidInputError("query must be a non-empty string")
         if len(query) > MAX_QUERY_LEN:
             raise InvalidInputError(f"query must be at most {MAX_QUERY_LEN} characters")
-        max_results = max(1, min(int(max_results), 50))
-        items = self.guard.search(query, max_results, fields=META_FIELDS)
+        items = self.guard.search(query, max(1, int(want)), fields=META_FIELDS)
         memo: dict[str, bool] = {}
-        return {"files": [self._public(i, memo) for i in items], "count": len(items)}
+        return [self._public(i, memo) for i in items]
+
+    def search_files(self, query: str, max_results: int = 10, offset: int = 0) -> dict[str, Any]:
+        """`offset` skips matches a caller was already given (tools: page_token). The
+        search runs again from the start each time, through the same scope check."""
+        max_results = max(1, min(int(max_results), 50))
+        offset = _page_offset(offset, MAX_SEARCH_OFFSET, "matches of a search")
+        found = self.search_items(query, offset + max_results + 1)
+        files = found[offset : offset + max_results]
+        result: dict[str, Any] = {"files": files, "count": len(files)}
+        if len(found) > offset + max_results:
+            result["truncated"] = True
+        return result
+
+    def _fetch_metas(self, file_ids: list[str]) -> dict[str, dict[str, Any] | None]:
+        """`get_file(META_FIELDS)` for each id: None for one this sign-in cannot see.
+
+        One batch request per 100 ids when the Drive client has `get_files`, instead of
+        one request per id. A batch's parts are not retried and Google throttles some of
+        a large batch, so an id the batch failed on (or a batch that failed whole) is
+        asked for again on its own, where an error is raised as it always was.
+        """
+        ids = list(dict.fromkeys(file_ids))
+        found: dict[str, Any] = {}
+        many = getattr(self.drive, "get_files", None)
+        if many is not None and len(ids) > 1:
+            try:
+                found = dict(many(ids, META_FIELDS))
+            except Exception as exc:  # noqa: BLE001 - the single lookups below decide
+                logger.warning("Drive batch lookup failed (%s)", type(exc).__name__)
+                found = {}
+        out: dict[str, dict[str, Any] | None] = {}
+        for file_id in ids:
+            meta = found.get(file_id, _UNANSWERED)
+            if meta is _UNANSWERED or isinstance(meta, Exception):
+                try:
+                    meta = self.drive.get_file(file_id, fields=META_FIELDS)
+                except DriveNotFoundError:
+                    meta = None
+            out[file_id] = meta
+        return out
 
     def list_top_level(self) -> dict[str, Any]:
         items: list[dict[str, Any]] = []
         memo: dict[str, bool] = {}
-        for file_id in list(self.guard.allowed())[:MAX_TOP_LEVEL]:
-            try:
-                meta = self.drive.get_file(file_id, fields=META_FIELDS)
-            except DriveNotFoundError:
+        allowed = list(self.guard.allowed())[:MAX_TOP_LEVEL]
+        for file_id, meta in self._fetch_metas(allowed).items():
+            if meta is None:
                 continue
             if meta.get("trashed") or meta.get("id") != file_id:
                 continue
@@ -351,20 +431,27 @@ class DriveService:
         items.sort(key=lambda m: (m.get("mimeType") != FOLDER_MIME, str(m.get("name", "")).lower()))
         return {"folder": None, "files": items, "truncated": False, "note": TOP_LEVEL_NOTE}
 
-    def list_folder(self, folder_id: str | None = None, max_results: int = 100) -> dict[str, Any]:
+    def list_folder(
+        self, folder_id: str | None = None, max_results: int = 100, offset: int = 0
+    ) -> dict[str, Any]:
+        """`offset` skips children a caller was already given (tools: page_token). The
+        folder is checked against the allowlist and listed from its start on every
+        call; no Drive page token ever comes from a caller."""
         if not folder_id:
             return self.list_top_level()
         meta = self._get_in_scope(folder_id)
         if meta.get("mimeType") != FOLDER_MIME:
             raise InvalidInputError("folder_id is not a folder")
         max_results = max(1, min(int(max_results), 500))
+        offset = _page_offset(offset, MAX_LIST_OFFSET, "the items of a folder")
+        wanted = offset + max_results
         q = f"'{escape_query_value(folder_id)}' in parents and trashed=false"
         items: list[dict[str, Any]] = []
         memo: dict[str, bool] = {folder_id: True}
         page_token: str | None = None
-        while len(items) <= max_results:
+        while len(items) <= wanted:
             resp = self.drive.list_files(
-                q, fields=META_FIELDS, page_size=min(max_results + 1, 200), page_token=page_token
+                q, fields=META_FIELDS, page_size=min(wanted + 1, 200), page_token=page_token
             )
             for item in resp.get("files", []):
                 ref = FileRef.from_api(item)
@@ -375,19 +462,29 @@ class DriveService:
             page_token = resp.get("nextPageToken")
             if not page_token:
                 break
-        truncated = len(items) > max_results or bool(page_token)
+        truncated = len(items) > wanted or bool(page_token)
         return {
             "folder": self._public(meta, memo),
-            "files": items[:max_results],
+            "files": items[offset:wanted],
             "truncated": truncated,
         }
 
     def get_metadata(self, file_id: str) -> dict[str, Any]:
         return self._public(self._get_in_scope(file_id))
 
-    def read_file(self, file_id: str, *, all_tabs: bool = True) -> dict[str, Any]:
-        """`all_tabs=False` reads a Google Sheet as Drive's CSV of its first tab."""
-        result = self._read_file(file_id, all_tabs=all_tabs)
+    def read_file(
+        self,
+        file_id: str,
+        *,
+        all_tabs: bool = True,
+        offset: int = 0,
+        max_chars: int | None = None,
+    ) -> dict[str, Any]:
+        """`all_tabs=False` reads a Google Sheet as Drive's CSV of its first tab.
+        `offset` and `max_chars` choose which part of the text comes back; the file is
+        checked against the allowlist and read again on every call."""
+        span = read_window(offset, max_chars, self.max_chars)
+        result = self._read_file(file_id, all_tabs=all_tabs, span=span)
         if result.get("written_by") and isinstance(result.get("content"), str):
             from .external import wrap_untrusted  # imports this module
 
@@ -399,7 +496,10 @@ class DriveService:
             result.setdefault("content_trust", "untrusted")
         return result
 
-    def _read_file(self, file_id: str, *, all_tabs: bool = True) -> dict[str, Any]:
+    def _read_file(
+        self, file_id: str, *, all_tabs: bool = True, span: tuple[int, int] | None = None
+    ) -> dict[str, Any]:
+        span = span or (0, self.max_chars)
         meta = self._get_in_scope(file_id)
         mime = meta.get("mimeType", "")
         result: dict[str, Any] = {"file": self._public(meta), "content": None, "truncated": False}
@@ -419,7 +519,7 @@ class DriveService:
         name = str(meta.get("name", ""))
         kind = document_kind(mime, name)
         if mime == SHEET_MIME and all_tabs:
-            tabs = self._read_sheet_tabs(file_id, result)
+            tabs = self._read_sheet_tabs(file_id, result, span)
             if tabs is not None:
                 return tabs
         if mime in EXPORT_FORMATS:
@@ -437,7 +537,7 @@ class DriveService:
             result["note"] = f"{mime} cannot be exported as text"
             return result
         elif kind is not None:
-            return self._read_extracted(file_id, result, kind)
+            return self._read_extracted(file_id, result, kind, span)
         elif is_text_like(mime, name):
             data = self.drive.download(file_id, self.max_bytes + 1)
         else:
@@ -454,23 +554,25 @@ class DriveService:
             result["note"] = "file looks binary; content not returned"
             return result
         text = data.decode("utf-8", errors="replace")
-        if len(text) > self.max_chars:
-            text = text[: self.max_chars]
-            result["truncated"] = True
-        result["content"] = text
+        result["content"] = window(text, result, *span, furthest=read_reach(self.max_chars))
         return result
 
-    def _read_sheet_tabs(self, file_id: str, result: dict[str, Any]) -> dict[str, Any] | None:
+    def _read_sheet_tabs(
+        self, file_id: str, result: dict[str, Any], span: tuple[int, int] | None = None
+    ) -> dict[str, Any] | None:
         """Every tab of a Google Sheet, via its .xlsx export. None means use the CSV export.
 
         A workbook too big to read here costs a second export (CSV of the first tab), so a
         huge Sheet is fetched twice; that is the price of not guessing its size up front.
         """
+        offset, limit = span or (0, self.max_chars)
+        end = offset + limit
         data = self._sheet_workbook(file_id, result)
         if data is None:
             return None
         try:
-            tabs, partial = self._workbook_tabs(data)
+            with _reading_to(end):
+                tabs, partial = self._workbook_tabs(data)
         except ExtractBusy as exc:
             # Nothing is wrong with the Sheet; reading it again shortly should work, and a
             # first-tab fallback would hide that.
@@ -492,19 +594,18 @@ class DriveService:
             if text:
                 text += "\n"
             text += tab_text
-            if len(text) > self.max_chars:
+            if len(text) > end:
                 cut_in = title
                 break
         if cut_in is not None:
-            text = text[: self.max_chars]
-            result["truncated"] = True
             result["note"] = f"text cut off in tab {cut_in!r}; later tabs are not shown"
         elif partial:
             result["truncated"] = True
             result["note"] = (
                 "the workbook is too large or complex to read whole; later rows are missing"
             )
-        result["content"] = text  # xlsx_tabs already strips NUL characters
+        # xlsx_tabs already strips NUL characters
+        result["content"] = window(text, result, offset, limit, furthest=read_reach(self.max_chars))
         return result
 
     def _sheet_workbook(self, file_id: str, result: dict[str, Any]) -> bytes | None:
@@ -533,9 +634,15 @@ class DriveService:
             return None
         return data
 
-    def _read_extracted(self, file_id: str, result: dict[str, Any], kind: str) -> dict[str, Any]:
+    def _read_extracted(
+        self,
+        file_id: str,
+        result: dict[str, Any],
+        kind: str,
+        span: tuple[int, int] | None = None,
+    ) -> dict[str, Any]:
         data = self.drive.download(file_id, self.max_bytes + 1)
-        return self._extracted_text(data, kind, result)
+        return self._extracted_text(data, kind, result, span)
 
     def text_from_bytes(self, data: bytes, mime: str, name: str) -> dict[str, Any]:
         """read_file's text for bytes that are not in Drive (a file someone sent and that
@@ -560,13 +667,22 @@ class DriveService:
         result["content"] = text
         return result
 
-    def _extracted_text(self, data: bytes, kind: str, result: dict[str, Any]) -> dict[str, Any]:
+    def _extracted_text(
+        self,
+        data: bytes,
+        kind: str,
+        result: dict[str, Any],
+        span: tuple[int, int] | None = None,
+    ) -> dict[str, Any]:
+        offset, limit = span or (0, self.max_chars)
+        end = offset + limit
         source_truncated = len(data) > self.max_bytes
         if source_truncated:
             data = data[: self.max_bytes]
             result["truncated"] = True
         try:
-            extracted = self._extract(data, kind)
+            with _reading_to(end):
+                extracted = self._extract(data, kind)
         except ExtractBusy as exc:
             # Nothing is wrong with the file; reading it again shortly should work.
             logger.info("text extraction of a %s waited too long for a slot", kind)
@@ -593,32 +709,27 @@ class DriveService:
                 "Use download_file for the bytes."
             )
             return result
-        if len(text) > self.max_chars:
-            text = text[: self.max_chars]
-            result["truncated"] = True
-        elif extracted.truncated:
+        if len(text) <= end and extracted.truncated:
             result["truncated"] = True
             result["note"] = (
                 "the file is too large or complex to read whole; only the start of its text "
                 "is shown. Use download_file for the bytes."
             )
-        result["content"] = text
+        result["content"] = window(text, result, offset, limit, furthest=read_reach(self.max_chars))
         result["extracted_as"] = "text/plain"
         return result
 
     def _extract(self, data: bytes, kind: str) -> Extracted:
+        limit = _read_end.get() or self.max_chars
         if self.extract_isolation:
-            return extract_isolated(
-                data, kind, char_limit=self.max_chars, memory_mb=self.extract_memory_mb
-            )
-        return extract(data, kind, char_limit=self.max_chars)
+            return extract_isolated(data, kind, char_limit=limit, memory_mb=self.extract_memory_mb)
+        return extract(data, kind, char_limit=limit)
 
     def _workbook_tabs(self, data: bytes) -> tuple[list[tuple[str, str]], bool]:
+        limit = _read_end.get() or self.max_chars
         if self.extract_isolation:
-            return xlsx_tabs_isolated(
-                data, char_limit=self.max_chars, memory_mb=self.extract_memory_mb
-            )
-        return read_xlsx_tabs(data, self.max_chars)
+            return xlsx_tabs_isolated(data, char_limit=limit, memory_mb=self.extract_memory_mb)
+        return read_xlsx_tabs(data, limit)
 
     def download_file(self, file_id: str) -> dict[str, Any]:
         """Raw bytes for a file inside the share. Google Workspace files have no media body."""

@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import anyio.to_thread
@@ -45,7 +45,7 @@ from .auth import (
 from .config import Role
 from .policy import FEATURES, tools_off
 from .ratelimit import allow, ip_identity
-from .store import KeyValueStore, purpose_fernet, utc_now
+from .store import KeyValueStore, purpose_fernet, read_many, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -490,6 +490,19 @@ def _features_json(features: dict[str, bool]) -> str:
     return json.dumps({name: bool(features.get(name, True)) for name in FEATURES}, sort_keys=True)
 
 
+def _features_from(raw: str | None) -> dict[str, bool]:
+    """The saved switches as `features_of` reads them: missing is all on, unreadable all off."""
+    if raw is None:
+        return {name: True for name in FEATURES}
+    try:
+        saved = json.loads(raw)
+    except (TypeError, ValueError):
+        saved = None
+    if not isinstance(saved, dict):
+        return {name: False for name in FEATURES}
+    return {name: saved.get(name) is not False for name in FEATURES}
+
+
 def _label_key(grant_id: str) -> str:
     """The owner's own name for a connection. A side key, like the role, so a token refresh
     rewriting the grant record never loses it."""
@@ -498,6 +511,39 @@ def _label_key(grant_id: str) -> str:
 
 def _seen_key(grant_id: str) -> str:
     return f"oauth:seen:{grant_id}"
+
+
+class _SideValues(NamedTuple):
+    """What `McpOAuth.list_grants` reads beside each grant. The fields are read by name,
+    and `_side_reads` builds its keys from the same names, so the two cannot drift."""
+
+    label: str | None
+    seen: str | None
+    role: str | None
+    chosen: str | None
+    pinned: str | None
+    features: str | None
+
+
+_SIDE_KEYS: dict[str, Callable[[str], str]] = {
+    "label": _label_key,
+    "seen": _seen_key,
+    "role": _role_key,
+    "chosen": _chosen_key,
+    "pinned": _pinned_key,
+    "features": _features_key,
+}
+if tuple(_SIDE_KEYS) != _SideValues._fields:  # checked once, at import
+    raise RuntimeError("_SIDE_KEYS must name exactly the fields of _SideValues")
+
+
+def _side_reads(grant_id: str) -> list[tuple[str, str | None]]:
+    """The store reads for one grant's side keys, in `_SideValues` field order."""
+    return [(_SIDE_KEYS[name](grant_id), None) for name in _SideValues._fields]
+
+
+# How many grants `list_grants` reads per round trip.
+_LIST_BATCH = 25
 
 
 def _bounce_key(digest: str) -> str:
@@ -1262,9 +1308,25 @@ class McpOAuth:
             return None
         try:
             saved = json.loads(raw)
-            grant = self._grant(str(saved.get("grant_id", "")))
-        except (ValueError, TypeError):
+            grant_id = str(saved.get("grant_id", ""))
+        except (ValueError, TypeError, AttributeError):
             return None
+        if not grant_id:
+            return None
+        # Every call pays for this, so the grant and its side keys are one round trip.
+        # Nothing read here is used unless the grant below is the one the token names.
+        grant_raw, role, chosen, seen, label, features = read_many(
+            self.store,
+            [
+                (GRANTS_KEY, grant_id),
+                (_role_key(grant_id), None),
+                (_chosen_key(grant_id), None),
+                (_seen_key(grant_id), None),
+                (_label_key(grant_id), None),
+                (_features_key(grant_id), None),
+            ],
+        )
+        grant = self._parse_grant(grant_id, grant_raw)
         if (
             grant is None
             or not self._may_act(grant.email)
@@ -1275,23 +1337,23 @@ class McpOAuth:
             return None
         # Last-use is a side key. Rewriting the grant here races _issue_tokens and can
         # drop a refresh hash or access hash that was saved in between.
-        self._note_use(grant.id)
+        self._note_use(grant.id, seen)
         return Principal(
             # From the registered name, which never changes, so the activity log keeps
             # matching this app after the owner renames it.
             token_name=_principal_name(grant.client_name),
-            role=Role(self.role_of(grant)),
+            role=Role(self._role_from(grant, role, chosen is not None)),
             email=grant.email,
             grant_id=grant.id,
-            client_name=self.display_name(grant),
+            client_name=clean_label(label) or grant.client_name,
             bound_role=grant.agent_role,
-            tools_off=tools_off(self.features_of(grant.id)),
+            tools_off=tools_off(_features_from(features)),
         )
 
     def list_grants(self, email: str | None) -> list[GrantView]:
         if not email:
             return []
-        views: list[GrantView] = []
+        grants: list[OAuthGrant] = []
         for raw in self.store.hgetall(GRANTS_KEY).values():
             try:
                 grant = OAuthGrant.from_json(raw)
@@ -1299,19 +1361,38 @@ class McpOAuth:
                 continue
             # A grant with no tokens is an approval whose code was never redeemed.
             if grant.email == email and (grant.refresh_hash or grant.access_hashes):
-                label = self._label(grant.id)
+                grants.append(grant)
+        views: list[GrantView] = []
+        # Each grant's side keys, a batch of grants per round trip. Several dashboard
+        # pages list the connections, and one read per key was six round trips per app.
+        for start in range(0, len(grants), _LIST_BATCH):
+            chunk = grants[start : start + _LIST_BATCH]
+            values = read_many(self.store, [r for grant in chunk for r in _side_reads(grant.id)])
+            width = len(_SideValues._fields)
+            for index, grant in enumerate(chunk):
+                side = _SideValues(*values[index * width : (index + 1) * width])
+                label = clean_label(side.label)
+                seen, role, chosen = side.seen, side.role, side.chosen
+                if chosen is not None:
+                    legacy_full = False
+                elif side.pinned is not None:
+                    legacy_full = role == Role.ADMIN.value
+                else:
+                    legacy_full = not grant.roles and role is None
                 views.append(
                     GrantView(
                         id=grant.id,
                         client_name=label or grant.client_name,
                         created_at=grant.created_at,
-                        last_used=self._displayed_last_used(grant),
-                        role=self.role_of(grant),
-                        legacy_full=self._legacy_full(grant),
+                        last_used=seen
+                        if seen and (grant.last_used or "") < seen
+                        else grant.last_used,
+                        role=self._role_from(grant, role, chosen is not None),
+                        legacy_full=legacy_full,
                         app_name=grant.client_name,
                         renamed=label is not None,
                         agent_role=grant.agent_role,
-                        features=self.features_of(grant.id),
+                        features=_features_from(side.features),
                     )
                 )
         views.sort(key=lambda item: item.created_at, reverse=True)
@@ -1406,7 +1487,15 @@ class McpOAuth:
         stored = self.store.get(_role_key(grant.id))
         if stored in APP_ROLES:
             return str(stored)
-        if grant.roles or self.strict or self.store.get(_chosen_key(grant.id)) is not None:
+        if grant.roles or self.strict:
+            return Role.VIEWER.value
+        return self._role_from(grant, stored, self.store.get(_chosen_key(grant.id)) is not None)
+
+    def _role_from(self, grant: "OAuthGrant", stored: str | None, chosen: bool) -> str:
+        """`role_of`, from the role record and whether the owner has chosen a role."""
+        if stored in APP_ROLES:
+            return str(stored)
+        if grant.roles or self.strict or chosen:
             return Role.VIEWER.value
         return Role.ADMIN.value
 
@@ -1483,16 +1572,7 @@ class McpOAuth:
         """Which switchable parts (policy.FEATURES) this app may use. A part with no saved
         choice is on, as it was before the switches existed. An unreadable record turns
         every part off, so a damaged key never widens what an app can do."""
-        raw = self.store.get(_features_key(grant_id))
-        if raw is None:
-            return {name: True for name in FEATURES}
-        try:
-            saved = json.loads(raw)
-        except (TypeError, ValueError):
-            saved = None
-        if not isinstance(saved, dict):
-            return {name: False for name in FEATURES}
-        return {name: saved.get(name) is not False for name in FEATURES}
+        return _features_from(self.store.get(_features_key(grant_id)))
 
     def set_features(self, grant_id: str, email: str, features: dict[str, bool]) -> bool:
         """The owner switches parts of one of their apps on or off. Applies on its next call."""
@@ -1526,13 +1606,12 @@ class McpOAuth:
         self.store.set(_label_key(grant.id), cleaned)
         return cleaned
 
-    def _note_use(self, grant_id: str) -> None:
+    def _note_use(self, grant_id: str, current: str | None) -> None:
+        """Write down the last use, at most once a minute. `current` is what is stored."""
         now = utc_now()
-        key = _seen_key(grant_id)
-        current = self.store.get(key)
         if current is not None and current[:16] == now[:16]:
             return
-        self.store.set(key, now, ex=REFRESH_TTL)
+        self.store.set(_seen_key(grant_id), now, ex=REFRESH_TTL)
 
     def _displayed_last_used(self, grant: OAuthGrant) -> str | None:
         seen = self.store.get(_seen_key(grant.id))
@@ -1543,7 +1622,11 @@ class McpOAuth:
     def _grant(self, grant_id: str) -> OAuthGrant | None:
         if not grant_id:
             return None
-        raw = self.store.hget(GRANTS_KEY, grant_id)
+        return self._parse_grant(grant_id, self.store.hget(GRANTS_KEY, grant_id))
+
+    @staticmethod
+    def _parse_grant(grant_id: str, raw: str | None) -> OAuthGrant | None:
+        """The stored grant, only if it is readable and is the one that was asked for."""
         if not raw:
             return None
         try:
