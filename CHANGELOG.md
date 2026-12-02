@@ -13,6 +13,10 @@ version may include breaking changes; they are called out under **Changed** or *
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in
   `package.json`.
+- Emails about access requests. With `SMTP_HOST` and `NOTIFY_FROM` set, a person is emailed the approval
+  link when an assistant files a new request, so an assistant running with nobody watching is not left
+  waiting until the request expires. Each person can turn it off under **Settings → Notifications**. The
+  email holds the link and the app's name only ([self-hosting.md](docs/self-hosting.md#emails-about-access-requests)).
 - Mailbox tool `get_thread`: one conversation between two of a person's own assistants, oldest first and
   in both directions, so an assistant woken in a new session can see what it asked. A sent message's
   `read_at` shows whether the other assistant has read it.

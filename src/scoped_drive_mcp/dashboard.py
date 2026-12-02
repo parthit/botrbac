@@ -280,6 +280,9 @@ class DashboardContext:
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
     # computers. None leaves its pages out (tests that build a bare context).
     terminal: Any = None
+    # Emails about new access requests (notify.RequestNotifier). None when no mail
+    # server is set: Settings then shows nothing about them.
+    notifier: Any = None
     _owner_clients: dict[str, tuple[str, OwnerDriveClient]] = field(
         default_factory=dict, repr=False
     )
@@ -1184,6 +1187,11 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/oauth/grants/role", csrf_protected(prefs.oauth_grant_role), methods=["POST"]),
         Route(
             "/oauth/grants/features", csrf_protected(prefs.oauth_grant_features), methods=["POST"]
+        ),
+        Route(
+            "/settings/notifications",
+            csrf_protected(prefs.notifications_save),
+            methods=["POST"],
         ),
         Route("/roles/save", csrf_protected(prefs.role_save), methods=["POST"]),
         Route("/roles/delete", csrf_protected(prefs.role_delete), methods=["POST"]),

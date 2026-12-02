@@ -368,7 +368,11 @@ class AccessService:
         limited_sign_in: Callable[[], bool] | None = None,
         max_pending: int | None = MAX_PENDING_PER_APP,
         onedrive_allowed: Callable[[str], bool] | None = None,
+        notify: Callable[[AccessRequest], Any] | None = None,
     ):
+        # Told each request this service files (never one that was already waiting), so
+        # the person can be emailed its link (notify.py).
+        self.notify = notify
         # OneDrive, when offered: whether an item is allowed or inside an allowed folder.
         # It asks OneDrive, so only request_access with an id calls it; a refused tool call
         # (onedrive_denial) files its request without any OneDrive call.
@@ -387,6 +391,17 @@ class AccessService:
         # True when the stored sign-in only covers some files (drive.file): a file this
         # app cannot see may still exist, and the approval page can pick it.
         self.limited_sign_in = limited_sign_in
+
+    def _file(self, **fields: Any) -> AccessRequest:
+        """File a request, or return the one already waiting for that item. Only a new
+        one is passed to `notify`, so asking twice does not email the person twice."""
+        req, created = self.requests.create(max_pending=self.max_pending, **fields)
+        if created and self.notify is not None:
+            try:
+                self.notify(req)
+            except Exception:  # the request is saved and its link is in the answer
+                logger.warning("access request notification failed", exc_info=True)
+        return req
 
     def approval_url(self, request_id: str) -> str:
         return f"{self.app_base_url}/requests/{request_id}"
@@ -478,13 +493,12 @@ class AccessService:
         if unreachable is not None:
             return unreachable
         try:
-            req, _created = self.requests.create(
+            req = self._file(
                 tool=tool,
                 token_name=token_name,
                 reason=f"{tool} was refused because the item is not shared with the assistant",
                 file_id=file_id,
                 file_name=name,
-                max_pending=self.max_pending,
             )
         except TooManyPending as exc:
             return self._too_many(exc.limit, file_id)
@@ -505,12 +519,11 @@ class AccessService:
         if denied is not None:
             return self._denied_payload(denied)
         try:
-            req, _created = self.requests.create(
+            req = self._file(
                 tool=tool,
                 token_name=token_name,
                 reason=f"{tool} was refused because the item is not shared with the assistant",
                 file_id=clean,
-                max_pending=self.max_pending,
                 source=SOURCE_ONEDRIVE,
             )
         except TooManyPending as exc:
@@ -564,14 +577,13 @@ class AccessService:
             if unreachable is not None:
                 return {"status": unreachable.pop("error"), **unreachable}
         try:
-            req, _created = self.requests.create(
+            req = self._file(
                 tool="request_access",
                 token_name=token_name,
                 reason=reason_clean,
                 file_id=file_id,
                 file_name=name,
                 description=description_clean,
-                max_pending=self.max_pending,
             )
         except TooManyPending as exc:
             refused = self._too_many(exc.limit, file_id)
@@ -613,13 +625,12 @@ class AccessService:
             if denied is not None:
                 return self._denied_payload(denied)
         try:
-            req, _created = self.requests.create(
+            req = self._file(
                 tool="request_access",
                 token_name=token_name,
                 reason=reason,
                 file_id=clean,
                 description=description,
-                max_pending=self.max_pending,
                 source=SOURCE_ONEDRIVE,
             )
         except TooManyPending as exc:
