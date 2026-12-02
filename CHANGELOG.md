@@ -12,6 +12,12 @@ version may include breaking changes; they are called out under **Changed** or *
 - Prototype: `botrbac vm run`, an agent in a Linux sandbox (Docker or Podman) that sees a folder only
   through `fs/read`, `fs/write` and `fs/deny` rules, checked on every file operation however the path
   was built ([sandbox-vm.md](docs/sandbox-vm.md)). Not wired to roles on the website yet.
+- Sandbox: built-in rules no rules file can switch off. Paths that make code run later on your
+  computer (`.git/hooks`, `.git/config`, `.git` itself, `.claude/`, `.mcp.json`, `.vscode/`,
+  `.github/workflows/`, `.envrc`, ...) are read-only at any depth, renames included; common secret
+  files (`.env`, private keys, `.netrc`, `.ssh/`, ...) are hidden unless `fs/allow-secret:<glob>`
+  lifts them. Inside the sandbox, `botrbac vm why` tells the agent which rule refused a file
+  operation, listing only paths it asked for ([sandbox-vm.md](docs/sandbox-vm.md#built-in-rules)).
 - Issue forms, a pull request template, a code of conduct, this changelog and a release process in
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in

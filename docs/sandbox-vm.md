@@ -56,6 +56,7 @@ One per line, `#` for comments. Globs are relative to the shared folder.
 | `fs/read:<glob>` | see, list and read matching paths |
 | `fs/write:<glob>` | also create, change, rename and delete them |
 | `fs/deny:<glob>` | nothing: the path does not exist for it, whatever else matches |
+| `fs/allow-secret:<glob>` | nothing by itself; lifts the built-in secrets rule (below) for matching paths |
 
 - Anything no rule matches is hidden. `fs/deny` beats `fs/write`, which beats `fs/read`; order does
   not matter.
@@ -70,6 +71,7 @@ One per line, `#` for comments. Globs are relative to the shared folder.
 - `fs/deny` globs ignore case and Unicode normalization, because the folder may sit on a macOS or
   Windows disk where `.ENV` opens `.env`. Allow globs do not, which only ever refuses more.
 - The rules use the same `fs/…` form as a role's tool patterns, so a role can carry them later.
+- Two more sets of built-in rules apply on top of the file; see [Built-in rules](#built-in-rules).
 - Every line of a rules file that is not blank or a `#` comment must be a valid rule: a typo such as
   `FS/deny:` or `fs:deny:` is an error, never a rule quietly left out. `vm run` and `vm explain`
   print how many rules they loaded.
@@ -79,6 +81,61 @@ the sandbox read-only (only root there can open it), and `vm run` refuses rules 
 folder, where an agent with `fs/write` could change them. It refuses an audit folder inside the
 shared folder (or the other way round) for the same reason.
 
+## Built-in rules
+
+Some paths are treated the same way whatever the rules file says. `botrbac vm explain` names the
+built-in rule when one decides, for example
+`.git/hooks/pre-commit: protected by the built-in rule for files that run code later
+(**/.git/hooks/**); fs/write:** does not apply`. Like `fs/deny`, they ignore case and Unicode
+normalization, and they apply at any depth (in a nested project or a submodule too).
+
+**Read-only: files that make code run later.** The agent can read them when a rule allows it,
+but cannot change, create, delete or rename them, even under `fs/write`, and no rule switches
+this off. Each of them makes something run on your computer, outside the sandbox, the next time
+you use git, open the folder in an editor or agent, push, or `cd` into it:
+
+| Paths (at any depth) | Why |
+| --- | --- |
+| `.git/hooks/**`, `.git/config`, `.git/config.worktree`; the same under `.git/modules/**` (submodules) and `.git/worktrees/*/config.worktree` | hooks, and config settings such as `core.hooksPath`, `core.fsmonitor`, filter and diff drivers |
+| `.git` itself | a `.git` *file* (`gitdir: elsewhere`) points git at a config the agent wrote. Inside a `.git` folder, ordinary git work (objects, refs, the index, commits) is allowed |
+| `.gitmodules`, `.gitattributes` | submodule `update = !command`; filter and diff drivers |
+| `.claude/**`, `.mcp.json` | agent settings, hooks and MCP servers |
+| `.vscode/**`, `.idea/**`, `.devcontainer/**` | editor tasks, launch and settings, dev containers |
+| `.github/workflows/**` | CI that runs when you push |
+| `.envrc`, `.husky/**`, `.pre-commit-config.yaml` | direnv, and git hook managers |
+
+A rename cannot get around this: moving a file onto one of these names, or moving a folder that
+holds one (or would hold one where it lands), is refused like any other move of a read-only
+file.
+
+What this costs inside the sandbox: `git config …`, `git remote add`, `git push -u` and anything
+else that writes `.git/config` fail, and so do `git init`, `git clone` and `git submodule update`
+inside `/work` (they create a `.git`). Commits, branches, `git add`, `git stash` and the like
+work. Set up remotes and clones outside the sandbox, or clone into `/tmp` inside it.
+
+Not in the list, on purpose: `package.json` scripts, `Makefile`, `pyproject.toml`, `setup.py`,
+`Cargo.toml` build scripts, `conftest.py`, and the code itself. They also run code when you build
+or test, but they are the project's ordinary files, which an agent is there to change; making them
+read-only would stop most work. Review the diff before you run what the agent wrote, as with any
+change. Two gaps remain in git itself: a folder the agent fills with `HEAD`, `config`, `objects/`
+and `refs/` is a bare repository, and git run *inside that folder* reads its config. Setting
+`git config --global safe.bareRepository explicit` on your computer closes that.
+
+**Hidden: common secret files.** These are hidden as if an `fs/deny` rule named them, so the agent
+cannot see, read or create them, and everything inside the folders is hidden too:
+
+- `.env` and `.env.*` (but not `.env.example`, `.env.sample` or `.env.template`)
+- private keys: `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`
+- `.netrc`, `.npmrc`, `.pypirc`, and the folders `.aws`, `.ssh` and `.gnupg`
+
+When the agent really needs one of them (a test `.env.test`, Keynote files, which end in `.key`),
+lift the rule for those paths only with `fs/allow-secret:<glob>`, for example
+`fs/allow-secret:.env.test` or `fs/allow-secret:slides/*.key`. It grants nothing by itself: the
+path still needs an `fs/read` or `fs/write` rule, and an `fs/deny` rule still hides it. It names
+the hidden path itself, so to show a file in `.ssh` both `fs/allow-secret:.ssh` and the file's own
+name (if it is a key) must be lifted. Only this secrets rule can be lifted; the read-only rule and
+the Windows names rule cannot.
+
 ## What the agent sees
 
 | The agent tries | It gets |
@@ -86,6 +143,7 @@ shared folder (or the other way round) for the same reason.
 | a hidden path, however built (`cat .env`, `open("/work/.env")`, `cat ${f}nv`) | No such file or directory; it is left out of listings |
 | writing a read-only path | Permission denied; `ls -l` already shows it without write bits |
 | creating a hidden name where writes are allowed (`src/.env`) | Permission denied |
+| changing, creating or renaming onto a [built-in read-only path](#built-in-rules) (`.git/hooks/pre-commit`, `.envrc`, `.claude/settings.json`) | Permission denied |
 | moving a file out of the writable area, or onto a hidden name | Permission denied |
 | moving a folder that holds a hidden or read-only file | Permission denied (past 10,000 entries: "cross-device", so `mv` copies file by file, each checked) |
 | a FIFO, socket or device already in the folder | Permission denied: only regular files are opened |
@@ -99,6 +157,41 @@ shared folder (or the other way round) for the same reason.
 
 Files appear to belong to the agent, so `git` works without `safe.directory`; on the shared disk,
 new files belong to you.
+
+### Why was that refused?
+
+The agent only gets an error number ("No such file or directory", "Permission denied"), which does
+not say a rule is behind it. So the filesystem also keeps its last 50 refusals in
+`/run/botrbac/denials` (named in the agent's `BOTRBAC_DENIALS` variable), and `botrbac vm why`
+prints the last 20 (`--last N` for more):
+
+```
+$ botrbac vm why
+# botrbac: the file operations the sandbox refused lately, newest last.
+# Paths are relative to /work. The rules are the person's; ask them to change one.
+22:53:40Z  ENOENT  lookup      ".env": hidden by the built-in rule for secrets (**/.env)
+22:53:40Z  EACCES  open        "README.md": read-only: read by fs/read:**
+22:53:40Z  EACCES  rename      "box -> box2": something inside the folder is hidden or read-only; move the files one by one
+```
+
+The image tells the agent about it: interactive shells print a one-line hint, and the agents'
+user-level instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`
+in the agent's home, not in your folder) say to run `botrbac vm why`.
+
+- **It names only paths the agent asked for.** Each row is the path of an operation the agent
+  made, so it already knows the name. Where the reason would name another path (a folder move
+  refused because of a hidden file inside), the row says "something inside" instead; your audit
+  file keeps the full reason. A row for a hidden path reads the same whether the file exists or
+  not, so the list is no way to find out. It does show the rule's text, so the agent learns the
+  shape of the rule that matched (`fs/deny:**/*merger*`), not only that one did.
+- **It is outside `/work` and not on your disk.** It sits in a folder of the sandbox that root
+  owns: the agent can read it but not change, rename or delete it, and no file in your folder
+  (a `.botrbac` of your own, say) is shadowed or hidden by it. A file in `/work` served by the
+  filesystem itself would have needed a reserved name in your folder and an exception in every
+  operation; a plain root-owned file is simpler and has nothing to get wrong.
+- It is written at most five times a second; a refusal shows up within 0.2 s. git's own attempts
+  at hard links inside `.git` (it falls back to renaming) are left out, so they do not crowd out
+  the rest. If the file cannot be written, the list stops; file operations are never affected.
 
 **Rule changes apply live.** The rules file is read again when it changes (checked at most once a
 second; the kernel may keep a looked-up name for another second). Editing it on your computer
@@ -163,5 +256,7 @@ same folder.
 `src/botrbac_cli/fsrules.py` (the rules, pure Python), `src/botrbac_cli/policyfs.py` (the
 filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it directly),
 `src/botrbac_cli/vm.py` (`botrbac vm`), `src/botrbac_cli/confine.py` (the seccomp filter),
+`src/botrbac_cli/denials.py` (the agent's list of refusals; `tests/test_vm_guard.py` with the
+built-in rules),
 `vm/Dockerfile` and `vm/entrypoint.sh` (the image).
 The FUSE binding is [mfusepy](https://pypi.org/project/mfusepy/), the `vm` extra.
