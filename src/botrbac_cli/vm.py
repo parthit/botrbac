@@ -21,17 +21,20 @@ import argparse
 import contextlib
 import csv
 import io
+import json
 import os
 import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+import tempfile
+import time
+from collections.abc import Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import fslayers, state, vmsafe
+from . import fslayers, netrules, state, vmsafe
 from .fsrules import FileRules, RuleError
 
 DEFAULT_IMAGE = "botrbac-vm"
@@ -40,6 +43,9 @@ DEFAULT_IMAGE = "botrbac-vm"
 RULES_IN_SANDBOX = "/srv/rules"
 AUDIT_IN_SANDBOX = "/srv/audit"
 RAW_IN_SANDBOX = "/srv/raw"
+SECRETS_IN_SANDBOX = "/srv/secrets"
+UPSTREAM_CA_IN_SANDBOX = "/srv/upstream-ca.pem"
+NETWORK_MODES = ("rules", "open", "none", "learn")
 # Clone mode: where the patch goes (a host folder, root's only in the sandbox).
 CLONE_OUT_IN_SANDBOX = "/srv/clone-out"
 # Each further layer of rules (fslayers): its folder, read-only, at /srv/rules-<layer>.
@@ -76,6 +82,7 @@ def docker_args(
     env: list[str],
     clone_out: Path | None = None,
     layers: dict[str, Path] | None = None,
+    extra: Sequence[str] = (),
 ) -> list[str]:
     """The `docker run` line for one sandboxed agent. Pure, so tests can read it.
 
@@ -109,10 +116,61 @@ def docker_args(
         args += ["-e", item]
     if not network:
         args += ["--network", "none"]
+    args += extra
     vmsafe.check_docker_args(args)
     args.append(image)
     args += command or ["bash"]
     return args
+
+
+def _read_rules(path: Path) -> tuple[FileRules, netrules.NetRules]:
+    text = path.read_text(encoding="utf-8")
+    return FileRules.from_text(text), netrules.NetRules.from_text(text)
+
+
+def _network_mode(args: argparse.Namespace, net: netrules.NetRules) -> str:
+    if args.no_network:
+        if args.network not in (None, "none"):
+            raise ValueError("--no-network and --network disagree")
+        return "none"
+    if args.network:
+        return str(args.network)
+    return "rules" if net.rules or args.secret else "open"
+
+
+def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
+    """[{name, hosts, value, placeholder}] from --secret NAME=HOSTS and --secret-file NAME=PATH."""
+    from .egress import check_secret_value, new_placeholder, parse_secret_hosts
+
+    files: dict[str, str] = {}
+    for item in args.secret_file or []:
+        name, sep, path = item.partition("=")
+        if not sep or not path:
+            raise ValueError(f"--secret-file {item!r}: use NAME=PATH")
+        files[name] = path
+    out: list[dict[str, Any]] = []
+    for item in args.secret or []:
+        name, sep, hosts = item.partition("=")
+        if not sep or not hosts:
+            raise ValueError(f"--secret {item!r}: use NAME=host[,host…]")
+        bound = parse_secret_hosts(name, hosts)
+        if name in files:
+            value = Path(files.pop(name)).expanduser().read_text(encoding="utf-8").rstrip("\r\n")
+        elif name in os.environ:
+            value = os.environ[name]
+        else:
+            raise ValueError(f"--secret {name}: set ${name} or give --secret-file {name}=PATH")
+        check_secret_value(name, value)
+        if any(s["name"] == name for s in out):
+            raise ValueError(f"--secret {name} is given twice")
+        out.append({"name": name, "hosts": list(bound), "value": value,
+                    "placeholder": new_placeholder()})  # fmt: skip
+    if files:
+        raise ValueError(f"--secret-file for {', '.join(files)} without --secret NAME=HOSTS")
+    for item in args.env or []:
+        if item.partition("=")[0] in {s["name"] for s in out}:
+            raise ValueError(f"-e {item.partition('=')[0]}: that name is a --secret")
+    return out
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -122,8 +180,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"No such folder: {folder}", file=sys.stderr)
         return 2
     try:
-        loaded = FileRules.from_text(rules.read_text(encoding="utf-8"))
-    except (OSError, RuleError) as exc:
+        loaded, net = _read_rules(rules)
+    except (OSError, RuleError, netrules.RuleError) as exc:
         print(f"Cannot use the rules in {rules}: {exc}", file=sys.stderr)
         return 2
     if _inside(rules, folder):
@@ -141,7 +199,24 @@ def cmd_run(args: argparse.Namespace) -> int:
         if _inside(clone_out, folder) or _inside(folder, clone_out):
             print("Keep the clone output folder apart from the shared folder.", file=sys.stderr)
             return 2
+    try:
+        mode = _network_mode(args, net)
+        secrets = _secrets(args)
+    except (OSError, ValueError, netrules.RuleError) as exc:
+        print(f"Cannot start: {exc}", file=sys.stderr)
+        return 2
+    if secrets and mode not in ("rules", "learn"):
+        print("--secret needs --network rules (the proxy keeps the value).", file=sys.stderr)
+        return 2
     print(f"{_count(loaded)} from {rules}", file=sys.stderr)
+    print(_network_line(mode, net), file=sys.stderr)
+    for secret in secrets:
+        hosts = ", ".join(secret["hosts"])
+        print(f"Secret {secret['name']}: the agent sees a placeholder; the proxy puts the value "
+              f"in for {hosts}", file=sys.stderr)  # fmt: skip
+        for host in secret["hosts"]:
+            if mode == "rules" and not net.decide(host, 443).allowed:
+                print(f"  note: no net/allow rule lets the agent reach {host}", file=sys.stderr)
     layers = _layers_for_run(args, folder, rules, audit_dir)
     if layers is None:
         return 2
@@ -149,11 +224,45 @@ def cmd_run(args: argparse.Namespace) -> int:
         if clone_out is not None:
             print("--clone does not work with --backend lima yet.", file=sys.stderr)
             return 2
+        if mode in ("rules", "learn"):
+            print("--backend lima has no network proxy yet: use --network open or none.",
+                  file=sys.stderr)  # fmt: skip
+            return 2
         return _run_lima(args, folder, rules, audit_dir, layers)
     engine = _engine(args.engine)
     if engine is None and not args.dry_run:
         print("Needs Docker or Podman (Docker Desktop on macOS and Windows).", file=sys.stderr)
         return 2
+    secret_dir: Path | None = None
+    extra: list[str] = []
+    env = list(args.env or [])
+    if mode in ("rules", "learn"):
+        # Root in the sandbox brings up loopback in the agent's own network namespace;
+        # the agent never holds this capability.
+        extra += ["--cap-add", "NET_ADMIN", "-e", f"BOTRBAC_NETWORK={mode}"]
+        if args.upstream_proxy:
+            extra += ["-e", f"BOTRBAC_UPSTREAM_PROXY={args.upstream_proxy}"]
+        if args.upstream_ca:
+            ca = Path(args.upstream_ca).expanduser().resolve()
+            if not ca.is_file():
+                print(f"No such file: {ca}", file=sys.stderr)
+                return 2
+            extra += [*bind(ca, UPSTREAM_CA_IN_SANDBOX, read_only=True),
+                      "-e", f"BOTRBAC_UPSTREAM_CA={UPSTREAM_CA_IN_SANDBOX}"]  # fmt: skip
+        if secrets:
+            if args.dry_run:
+                secret_dir = Path("/a-private-folder-made-when-the-sandbox-starts")
+            else:
+                base = state.home_path() / "vm-secrets"
+                base.mkdir(parents=True, exist_ok=True, mode=0o700)
+                secret_dir = Path(tempfile.mkdtemp(prefix="run-", dir=base))
+                path = secret_dir / "secrets.json"
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(secrets, fh)
+            extra += [*bind(secret_dir, SECRETS_IN_SANDBOX, read_only=True),
+                      "-e", f"BOTRBAC_SECRETS={SECRETS_IN_SANDBOX}/secrets.json"]  # fmt: skip
+            env += [f"{s['name']}={s['placeholder']}" for s in secrets]
     try:
         line = docker_args(
             engine=engine or "docker",
@@ -162,13 +271,16 @@ def cmd_run(args: argparse.Namespace) -> int:
             rules=rules,
             audit_dir=audit_dir,
             command=list(args.command_line),
-            network=not args.no_network,
+            network=mode != "none",
             tty=sys.stdin.isatty() and sys.stdout.isatty(),
-            env=args.env or [],
+            env=env,
             clone_out=clone_out,
             layers=layers,
+            extra=extra,
         )
     except vmsafe.UnsafeArgs as exc:
+        if secret_dir is not None and not args.dry_run:
+            shutil.rmtree(secret_dir, ignore_errors=True)
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
     if args.dry_run:
@@ -177,8 +289,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     audit_dir.mkdir(parents=True, exist_ok=True)
     if clone_out is not None:
         clone_out.mkdir(parents=True, exist_ok=True)
-    with _role_file(args, layers):
-        status = subprocess.call(line)  # noqa: S603 - our own argument list, no shell
+    try:
+        with _role_file(args, layers):
+            status = subprocess.call(line)  # noqa: S603 - our own argument list, no shell
+    finally:
+        if secret_dir is not None:
+            shutil.rmtree(secret_dir, ignore_errors=True)
     if clone_out is not None:
         _report_clone(clone_out, folder)
     return status
@@ -224,11 +340,25 @@ def _report_clone(out: Path, folder: Path) -> None:
         print(f"Some files could not go into the patch: see {out / SKIPPED}", file=sys.stderr)
 
 
+def _network_line(mode: str, net: netrules.NetRules) -> str:
+    n = len(net.rules)
+    rules = f"{n} network rule{'s' if n != 1 else ''}"
+    return {
+        "rules": f"Network: only through the proxy, {rules} (anything not allowed is refused)",
+        "learn": f"Network: learn mode, every public host allowed and recorded ({rules})",
+        "open": "Network: open (no net/ rules; the agent can reach any host)",
+        "none": "Network: none",
+    }[mode]
+
+
 def cmd_explain(args: argparse.Namespace) -> int:
     try:
-        rules = FileRules.from_text(Path(args.rules).read_text(encoding="utf-8"))
-    except (OSError, RuleError) as exc:
+        rules, net = _read_rules(Path(args.rules))
+    except (OSError, RuleError, netrules.RuleError) as exc:
         print(f"Cannot use the rules in {args.rules}: {exc}", file=sys.stderr)
+        return 2
+    if not args.paths and not args.host:
+        print("Give paths, or --host HOST[:PORT]", file=sys.stderr)
         return 2
     print(f"{_count(rules)} from {args.rules}")
     found = _outer_layers(args)
@@ -239,6 +369,76 @@ def cmd_explain(args: argparse.Namespace) -> int:
         rules = fslayers.combine([*named, ("local", rules)])
     for path in args.paths:
         print(f"{path}: {rules.explain(path)}")
+    for host in args.host or []:
+        try:
+            print(f"{host}: {net.explain(host)}")
+        except netrules.RuleError as exc:
+            print(f"{host}: {exc}")
+    return 0
+
+
+def cmd_egress(args: argparse.Namespace) -> int:
+    from .egress import run_proxy
+
+    return run_proxy(args)
+
+
+def cmd_isolate(args: argparse.Namespace) -> int:
+    from .egress import run_isolate
+
+    return run_isolate(args)
+
+
+def _net_rows(audit_dir: str | None) -> list[dict[str, Any]]:
+    folder = Path(audit_dir or state.home_path() / "vm-audit").expanduser()
+    try:
+        lines = (folder / "net-audit.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("op") == "net":
+            rows.append(row)
+    return rows
+
+
+def cmd_network_log(args: argparse.Namespace) -> int:
+    for row in _net_rows(args.audit_dir):
+        if args.blocked and row.get("decision") != "deny":
+            continue
+        when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(row.get("ts", 0))))
+        print(f"{when}  {row.get('decision', '?'):5}  {row.get('path', '?')}  "
+              f"{row.get('reason', '')}")  # fmt: skip
+    return 0
+
+
+def cmd_network_lock(args: argparse.Namespace) -> int:
+    """net/allow lines for every host the audit shows allowed (after a `--network learn` run)."""
+    seen: dict[str, None] = {}
+    for row in _net_rows(args.audit_dir):
+        target = str(row.get("path", ""))
+        if row.get("decision") != "allow" or target in ("", "-"):
+            continue
+        try:
+            host, port = netrules.split_host_port(target)
+        except netrules.RuleError:
+            continue
+        text = f"[{host}]" if ":" in host else host
+        line = f"net/allow:{text}" + (f":{port}" if port and not args.any_port else "")
+        try:
+            netrules.parse_rule(line)
+        except netrules.RuleError:
+            continue
+        seen[line] = None
+    if not seen:
+        print("No allowed connections in the audit yet.", file=sys.stderr)
+        return 1
+    for line in sorted(seen):
+        print(line)
     return 0
 
 
@@ -401,7 +601,26 @@ def add_parser(sub: Any) -> None:
     run.add_argument("--image", default=DEFAULT_IMAGE, help=f"default: {DEFAULT_IMAGE}")
     run.add_argument("--engine", help="docker or podman (default: whichever is installed)")
     run.add_argument("--audit-dir", help="where audit rows go (default: <botrbac home>/vm-audit)")
-    run.add_argument("--no-network", action="store_true", help="no network in the sandbox")
+    run.add_argument("--no-network", action="store_true", help="no network (--network none)")
+    run.add_argument(
+        "--network",
+        choices=NETWORK_MODES,
+        help="rules: only hosts net/ rules allow, through a proxy (the default when the rules "
+        "file has net/ rules); open: any host; none: no network; learn: every public host, "
+        "recorded for `vm network lock`",
+    )
+    run.add_argument(
+        "--secret",
+        action="append",
+        metavar="NAME=HOST[,HOST…]",
+        help="keep $NAME out of the sandbox: the agent gets a placeholder, the proxy puts the "
+        "value in request headers to these hosts (HTTPS only)",
+    )
+    run.add_argument(
+        "--secret-file", action="append", metavar="NAME=PATH", help="read --secret NAME from a file"
+    )
+    run.add_argument("--upstream-proxy", metavar="URL", help="the proxy's own way out (http://)")
+    run.add_argument("--upstream-ca", metavar="FILE", help="trust this CA for the upstream proxy")
     run.add_argument(
         "-e", "--env", action="append", metavar="NAME[=VALUE]", help="pass a variable in"
     )
@@ -440,7 +659,10 @@ def add_parser(sub: Any) -> None:
 
     explain = vm_sub.add_parser("explain", help="what the rules let the agent do with paths")
     explain.add_argument("--rules", required=True)
-    explain.add_argument("paths", nargs="+", help="paths relative to the shared folder")
+    explain.add_argument("paths", nargs="*", help="paths relative to the shared folder")
+    explain.add_argument(
+        "--host", action="append", metavar="HOST[:PORT]", help="what net/ rules say about a host"
+    )
     _add_layer_options(explain)
     explain.set_defaults(fn=cmd_explain)
 
@@ -455,6 +677,40 @@ def add_parser(sub: Any) -> None:
         "confine", help="(inside the sandbox) run a command with no namespaces or mounts"
     )
     confine.set_defaults(fn=cmd_confine)
+
+    network = vm_sub.add_parser("network", help="the network audit: what the agent reached")
+    net_sub = network.add_subparsers(dest="network_cmd", required=True)
+    log = net_sub.add_parser("log", help="print the proxy's decisions")
+    log.add_argument("--audit-dir", help="default: <botrbac home>/vm-audit")
+    log.add_argument("--blocked", action="store_true", help="only refusals")
+    log.set_defaults(fn=cmd_network_log)
+    lock = net_sub.add_parser("lock", help="print net/allow rules for every host reached so far")
+    lock.add_argument("--audit-dir", help="default: <botrbac home>/vm-audit")
+    lock.add_argument("--any-port", action="store_true", help="leave the ports out")
+    lock.set_defaults(fn=cmd_network_lock)
+
+    egress = vm_sub.add_parser("egress", help="(inside the sandbox) the network proxy")
+    egress.add_argument("--rules", required=True)
+    egress.add_argument("--control", help="Unix socket that receives listening sockets")
+    egress.add_argument("--listen", help="also listen on HOST:PORT (for tests)")
+    egress.add_argument("--audit", help="JSON-lines audit file")
+    egress.add_argument("--secrets", help="the root-only secrets file")
+    egress.add_argument("--trust-dir", help="where to write the run's CA for the agent")
+    egress.add_argument("--state-dir", help="root-only folder for certificate keys")
+    egress.add_argument("--upstream-proxy", help="default: $BOTRBAC_UPSTREAM_PROXY, $HTTPS_PROXY")
+    egress.add_argument("--upstream-ca", help="default: $BOTRBAC_UPSTREAM_CA")
+    egress.add_argument("--learn", action="store_true", help="allow every public host")
+    egress.set_defaults(fn=cmd_egress)
+
+    isolate = vm_sub.add_parser(
+        "isolate",
+        help="(inside the sandbox, root) run a command in a namespace with only the proxy",
+    )
+    isolate.add_argument("--control", required=True, help="the proxy's Unix socket")
+    isolate.add_argument("--port", type=int, default=3128)
+    isolate.add_argument("--audit", help="JSON-lines audit file")
+    isolate.add_argument("--trust-dir", help="where the proxy wrote the run's CA")
+    isolate.set_defaults(fn=cmd_isolate)
 
     fs = vm_sub.add_parser("fs", help="(inside the sandbox) serve the rules-checked filesystem")
     fs.add_argument("--root", required=True, help="the shared folder as root sees it")

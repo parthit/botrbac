@@ -42,12 +42,15 @@ The command after `--` runs as user `agent` in `/work` (default `bash`). Build w
 `botrbac vm run --rules … -e ANTHROPIC_API_KEY -- claude`.
 
 - `--folder DIR` shares another folder (default: the current one).
-- `--no-network` gives the sandbox no network.
+- `--network rules|open|none|learn`: only the hosts `net/` rules allow, through a proxy (the
+  default when the rules file has `net/` rules; see [Network](#network)); any host (the default
+  otherwise); none (`--no-network` does the same); or every public host, recorded.
+- `--secret NAME=host[,host…]` keeps a credential out of the sandbox ([Secrets](#secrets-the-agent-never-holds)).
 - `--dry-run` prints the `docker run` line without running it.
 - `--clone` lets the agent work on a copy and gives you a patch to review; see
   [Clone mode](#clone-mode).
 - `botrbac vm explain --rules FILE PATH…` says what the rules let the agent do with each path,
-  and which rule decides.
+  and which rule decides (`--host HOST[:PORT]` does the same for the network).
 
 ## Rules
 
@@ -188,6 +191,117 @@ Only role patterns of the form `fs/<read|write|deny>:<glob>` count, so a tool pa
 patterns as tool patterns, which allow one path part and a trailing `*` (`fs/read:*`,
 `fs/deny:.env`) but not `fs/read:src/**`. Fuller rules in roles need the website to accept them;
 until then, put them in an org or local file.
+
+## Network
+
+Put `net/` rules in the same rules file and the agent reaches only the hosts they allow:
+
+```
+net/allow:api.anthropic.com
+net/allow:pypi.org
+net/allow:*.githubusercontent.com:443
+net/deny:gist.githubusercontent.com
+```
+
+| Rule | The agent may |
+| --- | --- |
+| `net/allow:<host>[:<port>]` | connect to matching hosts (any port when none is given) |
+| `net/deny:<host>[:<port>]` | never connect, whatever else matches |
+
+- `<host>` is a name (`pypi.org`), `*.<domain>` (any name under it, not the domain itself), `*`
+  (every name), an IP address (`[2001:db8::1]:443` with a port) or a network (`10.1.0.0/16`).
+  Names ignore case and a trailing dot.
+- Anything no rule allows is refused. `net/deny` beats `net/allow`; order does not matter.
+- The same strict parsing as `fs/` rules: `NET/allow:` or `net:allow:` is an error, never a rule
+  left out. An unreadable or broken file refuses every connection until it is fixed.
+- Rule changes apply live, from the next connection (checked at most once a second). A connection
+  already open stays open.
+
+### How it works
+
+With `net/` rules in the file, `vm run` picks `--network rules`. The agent then runs in a network
+namespace of its own that holds only loopback: no route out, no DNS. Root creates it in the
+sandbox (`botrbac vm isolate`) before it drops every privilege, opens a listening socket on
+`127.0.0.1:3128` inside it, and hands that socket over a root-only Unix socket to the proxy
+(`botrbac vm egress`), which runs in the sandbox's ordinary namespace. So the proxy accepts the
+agent's connections on one side and makes its own on the other; there is no relay process for
+the agent to change. Before the agent starts, `vm isolate` tries a direct connection to
+`1.1.1.1:443` from the agent's namespace and refuses to start the agent if it works (an audit row,
+op `net-self-check`, either way). The agent cannot leave its namespace: the seccomp filter refuses
+`setns` and `unshare`, and it has no capabilities.
+
+The agent gets `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (and the lower-case forms) set to
+`http://127.0.0.1:3128`, and `NO_PROXY=localhost,127.0.0.1,::1`. The proxy speaks HTTP CONNECT
+(HTTPS and any other TCP), plain HTTP requests (`GET http://…`), and SOCKS5 CONNECT on the same
+port (`socks5h://127.0.0.1:3128`). A tool that ignores the proxy variables, or resolves names
+itself first, gets no network.
+
+For each connection the proxy:
+
+1. checks the host against the rules: the CONNECT or SOCKS host; for plain HTTP, the URL's host,
+   and the `Host` header must name the same one; for TLS, the server name in the ClientHello (SNI)
+   must be the CONNECT host too, so an allowed name cannot front for another on the same CDN;
+2. resolves the name itself and refuses it if any answer is not a public address: loopback,
+   private (10/8, 172.16/12, 192.168/16, fc00::/7), link-local (169.254/16, fe80::/10), CGNAT
+   (100.64/10), the cloud metadata addresses (169.254.169.254, fd00:ec2::254), multicast, and
+   IPv4 hidden in IPv6 forms of these. A `net/allow` rule naming the address or a network holding
+   it lets it through (`net/allow:10.0.0.0/8:5432`);
+3. connects to an address it checked, never to the name again, so a second DNS answer cannot swap
+   in another address;
+4. writes an audit row (below).
+
+**Upstream proxy.** Where the sandbox itself must go out through a proxy, give
+`--upstream-proxy http://host:port` (and `--upstream-ca FILE` if it intercepts TLS); the proxy
+also honours `HTTPS_PROXY` passed with `-e`. The upstream then resolves names itself: botrbac
+still refuses a name that resolves to a non-public address in the sandbox, but cannot pin the
+address the upstream connects to, and a name the sandbox cannot resolve is left to the upstream.
+
+**Learn mode.** `--network learn` allows every public name (still refusing non-public addresses
+and `net/deny` rules) and records each one. `botrbac vm network lock` then prints `net/allow`
+lines for every host the audit shows reached, to review and paste into the rules file.
+
+`botrbac vm explain --rules FILE --host api.github.com` says what the rules do with a host (port
+443 and 80 unless you give one), and which rule decides.
+
+### Secrets the agent never holds
+
+```
+export ANTHROPIC_API_KEY=sk-…
+botrbac vm run --rules rules.txt --secret ANTHROPIC_API_KEY=api.anthropic.com -- claude
+```
+
+`--secret NAME=host[,host…]` takes the value from `$NAME` on your computer (or
+`--secret-file NAME=PATH`). The agent's `$NAME` is a placeholder such as
+`botrbac-placeholder-3f9c…`; the value goes only to the proxy, in a file under `/srv` that only
+root in the sandbox can open, written to a private folder under botrbac's folder and removed when
+the sandbox ends. It is never on the `docker run` line or in the agent's environment.
+
+For a host a secret is bound to (exact names only, no wildcards), the proxy ends the agent's TLS
+itself, with a certificate from a CA made for this run: its key stays in the proxy's memory, it
+can only sign for the bound names (X.509 name constraints) and it expires after a week. The
+agent trusts it through `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`,
+`PIP_CERT`, `AWS_CA_BUNDLE`, `CARGO_HTTP_CAINFO` (the system CAs plus this one) and
+`NODE_EXTRA_CA_CERTS`. The proxy then:
+
+- replaces the placeholder in request headers only, and only in these shapes: the whole value
+  (`x-api-key: <placeholder>`), `Bearer <placeholder>` or `Token <placeholder>`, and
+  `Basic base64(user:<placeholder>)` (how git sends `x-access-token:<token>`). Anything else keeps
+  the placeholder;
+- requires the `Host` header to name the bound host;
+- opens TLS to the real host and checks its certificate against the system CAs (plus the upstream
+  proxy's CA, if given). A host it cannot verify gets nothing;
+- replaces the value with the placeholder if it shows up in a response header.
+
+The secret is used only over HTTPS. A placeholder sent anywhere else closes the connection, with
+an audit row naming the secret: in a plain-HTTP request (to any host, the bound one too), in
+clear text inside any tunnel, or another secret's placeholder inside a bound host's TLS session.
+Inside a TLS session to a host no secret is bound to, the proxy cannot see a placeholder; it is
+not the value, so nothing leaks.
+
+Known gaps: a bound host that echoes request headers back in a response *body* (or a header in
+another encoding) hands the value to the agent; bind secrets only to the API hosts that need
+them. Requests go over HTTP/1.1 to bound hosts (the proxy offers no HTTP/2 there). Secrets
+cannot yet be limited to a path or method.
 
 ## What the agent sees
 
@@ -360,6 +474,19 @@ The sandbox gets nothing from your computer but the folder, the rules and the au
   that server can do, outside the sandbox and its rules. Configure MCP servers inside the sandbox
   (they then see `/work` through the rules), or put them behind `botrbac gateway` with a role.
 
+The proxy writes the same kind of rows, op `net`, to `net-audit.jsonl` next to it (its own
+messages to `net.log`), one per connection and one per request to a host with a secret, with the
+same limits. Secret values are never written; a row names the secret.
+
+```
+{"decision": "allow", "op": "net", "path": "pypi.org:443", "reason": "allowed by net/allow:pypi.org, 151.101.0.223", "ts": …}
+{"decision": "deny", "op": "net", "path": "169.254.169.254:80", "reason": "169.254.169.254 is not a public address (no net/allow rule names it)", "ts": …}
+{"decision": "allow", "op": "net", "path": "api.anthropic.com:443", "reason": "POST: secret ANTHROPIC_API_KEY put in", "ts": …}
+```
+
+`botrbac vm network log [--blocked]` prints them; `botrbac vm network lock` turns the allowed ones
+into `net/allow` rules.
+
 ## What it can and cannot guarantee
 
 - **The agent cannot get out.** It runs without capabilities, cannot unmount `/work` or open
@@ -376,8 +503,13 @@ The sandbox gets nothing from your computer but the folder, the rules and the au
   avoid (launchers) and visible (the commit trailer, `doctor`) is the next step, not built yet.
 - **The person who owns the computer** can still change the rules or skip the sandbox, as with the
   rest of Terminal.
-- **Network.** Without `--no-network`, the agent can send what it is allowed to read anywhere.
-  An allowlist proxy is a next step.
+- **Network.** With `net/` rules, the agent reaches only allowed hosts, and only through the
+  proxy; an allowed host can still receive what the agent can read. Without `net/` rules (or with
+  `--network open`) it can send it anywhere. The proxy runs as root in the sandbox and both parses
+  the agent's bytes and holds the secrets; splitting it into an unprivileged parser and a small
+  broker that holds secrets and opens connections is still to do. In `rules` mode the container
+  also gets `--cap-add NET_ADMIN`, for root to bring up loopback in the agent's namespace; the
+  agent never holds it.
 - **Within the rules, it is passthrough:** an allowed script can still be run, an allowed file can
   still hold a secret.
 
@@ -453,4 +585,7 @@ built-in rules), `src/botrbac_cli/vmclone.py` (clone mode),
 `src/botrbac_cli/fslayers.py` (layers), `src/botrbac_cli/vmsafe.py` (safe defaults),
 `src/botrbac_cli/vmlog.py` (`vm policy log`), `src/botrbac_cli/vmlima.py` and
 `vm/lima/botrbac.yaml` (the Lima prototype), `vm/Dockerfile` and `vm/entrypoint.sh` (the image).
+`src/botrbac_cli/netrules.py` (the `net/` rules, pure Python) and `src/botrbac_cli/egress.py` (the
+proxy, the run's CA and `vm isolate`); `tests/test_vm_egress.py` runs the proxy in-process
+against local servers, with a fake resolver.
 The FUSE binding is [mfusepy](https://pypi.org/project/mfusepy/), the `vm` extra.

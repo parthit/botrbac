@@ -27,6 +27,11 @@ version may include breaking changes; they are called out under **Changed** or *
   denials. `vm run` refuses the SSH agent, host sockets and unsafe shared folders (home, botrbac's
   folder; `--unsafe-folder` overrides). A VM-per-sandbox design ([sandbox-microvm.md](docs/sandbox-microvm.md))
   with an untested `--backend lima` prototype.
+- Prototype: `net/allow` and `net/deny` rules for `botrbac vm run`. The agent gets a network namespace
+  with only loopback and a proxy that allows listed hosts, refuses private and cloud-metadata addresses,
+  and audits every connection (`--network rules|open|none|learn`, `vm network log|lock`). `--secret
+  NAME=host` keeps a credential outside the sandbox: the agent holds a placeholder that the proxy
+  replaces in HTTPS request headers to that host only ([sandbox-vm.md](docs/sandbox-vm.md#network)).
 - Issue forms, a pull request template, a code of conduct, this changelog and a release process in
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in

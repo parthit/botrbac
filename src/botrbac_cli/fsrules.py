@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 PREFIX = "fs/"
+NET_PREFIX = "net/"  # network rules share the rules file
 KINDS = ("read", "write", "deny", "allow-secret")
 _FOLDED_KINDS = ("deny", "allow-secret")
 # Anything that looks like it was meant as a file rule (`FS/deny:`, `fs:read`, `fs\write`)
@@ -259,6 +260,8 @@ class FileRules:
             if not line or line.startswith("#"):
                 continue
             if not line.startswith(PREFIX):
+                if line.startswith(NET_PREFIX):
+                    continue  # a network rule: `netrules` reads (and checks) those
                 if strict or _LOOKS_LIKE_RULE.match(line):
                     raise RuleError(
                         f"{line!r} is not a file rule: use fs/read:<glob>, fs/write:<glob> "
