@@ -18,6 +18,7 @@ go to a host folder (default: botrbac's folder, `vm-audit/`).
 """
 
 import argparse
+import contextlib
 import csv
 import io
 import os
@@ -25,11 +26,12 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import state
+from . import fslayers, state, vmsafe
 from .fsrules import FileRules, RuleError
 
 DEFAULT_IMAGE = "botrbac-vm"
@@ -40,6 +42,8 @@ AUDIT_IN_SANDBOX = "/srv/audit"
 RAW_IN_SANDBOX = "/srv/raw"
 # Clone mode: where the patch goes (a host folder, root's only in the sandbox).
 CLONE_OUT_IN_SANDBOX = "/srv/clone-out"
+# Each further layer of rules (fslayers): its folder, read-only, at /srv/rules-<layer>.
+LAYER_IN_SANDBOX = "/srv/rules-{}"
 
 
 def _engine(name: str | None) -> str | None:
@@ -71,8 +75,12 @@ def docker_args(
     tty: bool,
     env: list[str],
     clone_out: Path | None = None,
+    layers: dict[str, Path] | None = None,
 ) -> list[str]:
-    """The `docker run` line for one sandboxed agent. Pure, so tests can read it."""
+    """The `docker run` line for one sandboxed agent. Pure, so tests can read it.
+
+    `layers` are further rules files (`org`, `role`: fslayers), each shared read-only.
+    Raises `vmsafe.UnsafeArgs` for a line that would share a host socket or namespace."""
     args = [engine, "run", "--rm", "-i"]
     if tty:
         args.append("-t")
@@ -93,10 +101,15 @@ def docker_args(
     ]  # fmt: skip
     if clone_out is not None:
         args += [*bind(clone_out, CLONE_OUT_IN_SANDBOX), "-e", "BOTRBAC_CLONE=1"]
+    for layer, path in (layers or {}).items():
+        where = LAYER_IN_SANDBOX.format(layer)
+        args += [*bind(path.parent, where, read_only=True)]
+        args += ["-e", f"BOTRBAC_{layer.upper()}_RULES={where}/{path.name}"]
     for item in env:
         args += ["-e", item]
     if not network:
         args += ["--network", "none"]
+    vmsafe.check_docker_args(args)
     args.append(image)
     args += command or ["bash"]
     return args
@@ -129,29 +142,43 @@ def cmd_run(args: argparse.Namespace) -> int:
             print("Keep the clone output folder apart from the shared folder.", file=sys.stderr)
             return 2
     print(f"{_count(loaded)} from {rules}", file=sys.stderr)
+    layers = _layers_for_run(args, folder, rules, audit_dir)
+    if layers is None:
+        return 2
+    if args.backend == "lima":
+        if clone_out is not None:
+            print("--clone does not work with --backend lima yet.", file=sys.stderr)
+            return 2
+        return _run_lima(args, folder, rules, audit_dir, layers)
     engine = _engine(args.engine)
     if engine is None and not args.dry_run:
         print("Needs Docker or Podman (Docker Desktop on macOS and Windows).", file=sys.stderr)
         return 2
-    line = docker_args(
-        engine=engine or "docker",
-        image=args.image,
-        folder=folder,
-        rules=rules,
-        audit_dir=audit_dir,
-        command=list(args.command_line),
-        network=not args.no_network,
-        tty=sys.stdin.isatty() and sys.stdout.isatty(),
-        env=args.env or [],
-        clone_out=clone_out,
-    )
+    try:
+        line = docker_args(
+            engine=engine or "docker",
+            image=args.image,
+            folder=folder,
+            rules=rules,
+            audit_dir=audit_dir,
+            command=list(args.command_line),
+            network=not args.no_network,
+            tty=sys.stdin.isatty() and sys.stdout.isatty(),
+            env=args.env or [],
+            clone_out=clone_out,
+            layers=layers,
+        )
+    except vmsafe.UnsafeArgs as exc:
+        print(f"Refused: {exc}", file=sys.stderr)
+        return 2
     if args.dry_run:
         print(shlex.join(line))
         return 0
     audit_dir.mkdir(parents=True, exist_ok=True)
     if clone_out is not None:
         clone_out.mkdir(parents=True, exist_ok=True)
-    status = subprocess.call(line)  # noqa: S603 - our own argument list, no shell
+    with _role_file(args, layers):
+        status = subprocess.call(line)  # noqa: S603 - our own argument list, no shell
     if clone_out is not None:
         _report_clone(clone_out, folder)
     return status
@@ -204,6 +231,12 @@ def cmd_explain(args: argparse.Namespace) -> int:
         print(f"Cannot use the rules in {args.rules}: {exc}", file=sys.stderr)
         return 2
     print(f"{_count(rules)} from {args.rules}")
+    found = _outer_layers(args)
+    if found is None:
+        return 2
+    if found:
+        named = [(name, layer) for name, layer, _path in found]
+        rules = fslayers.combine([*named, ("local", rules)])
     for path in args.paths:
         print(f"{path}: {rules.explain(path)}")
     return 0
@@ -254,9 +287,15 @@ def cmd_fs(args: argparse.Namespace) -> int:
         uid, _, gid = text.partition(":")
         return int(uid), int(gid or uid)
 
+    # Further layers (fslayers): from the options, else from what `vm run` passed in.
+    org = args.org_rules or os.environ.get("BOTRBAC_ORG_RULES")
+    role = args.role_rules or os.environ.get("BOTRBAC_ROLE_RULES")
+    source: Any = RulesFile(args.rules)
+    if org or role:
+        source = fslayers.sources(args.rules, org=org, role=role).current
     ops = PolicyOps(
         args.root,
-        RulesFile(args.rules),
+        source,
         Audit(args.audit),
         owner=pair(args.owner),
         present_as=pair(args.present_as),
@@ -283,6 +322,13 @@ def cmd_clone_prepare(args: argparse.Namespace) -> int:
 
     try:
         rules = FileRules.from_text(Path(args.rules).read_text(encoding="utf-8"))
+        # The org and role layers `vm fs` will apply (fslayers): copy only what they all show.
+        org, role = os.environ.get("BOTRBAC_ORG_RULES"), os.environ.get("BOTRBAC_ROLE_RULES")
+        if org or role:
+            layered = fslayers.sources(args.rules, org=org, role=role)
+            rules = layered.current()
+            if layered.error:
+                raise RuntimeError(f"the rules layers could not be read: {layered.error}")
         stats = prepare(Path(args.src), Path(args.work), Path(args.state), rules)
     except (OSError, RuleError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f"botrbac: cannot make the copy for clone mode: {exc}", file=sys.stderr)
@@ -369,6 +415,18 @@ def add_parser(sub: Any) -> None:
         "--clone-out",
         help="where the patch goes (implies --clone; default: <botrbac home>/vm-clones/<time>)",
     )
+    _add_layer_options(run)
+    run.add_argument(
+        "--unsafe-folder",
+        action="store_true",
+        help="share a folder that is or holds your home folder or botrbac's anyway",
+    )
+    run.add_argument(
+        "--backend",
+        choices=["docker", "lima"],
+        default="docker",
+        help="docker (default), or lima: a Linux VM of its own (prototype, untested)",
+    )
     run.set_defaults(fn=cmd_run)
 
     apply = vm_sub.add_parser(
@@ -383,6 +441,7 @@ def add_parser(sub: Any) -> None:
     explain = vm_sub.add_parser("explain", help="what the rules let the agent do with paths")
     explain.add_argument("--rules", required=True)
     explain.add_argument("paths", nargs="+", help="paths relative to the shared folder")
+    _add_layer_options(explain)
     explain.set_defaults(fn=cmd_explain)
 
     why = vm_sub.add_parser(
@@ -405,6 +464,8 @@ def add_parser(sub: Any) -> None:
     fs.add_argument("--owner", help="UID:GID that new files belong to on the shared disk")
     fs.add_argument("--present-as", help="UID:GID files appear to belong to")
     fs.add_argument("--denials", help="a file (outside the mount) listing recent refusals")
+    fs.add_argument("--org-rules", help="org layer (default: $BOTRBAC_ORG_RULES)")
+    fs.add_argument("--role-rules", help="role layer file (default: $BOTRBAC_ROLE_RULES)")
     fs.set_defaults(fn=cmd_fs)
 
     for name, fn, text in [
@@ -426,3 +487,184 @@ def add_parser(sub: Any) -> None:
         if name == "clone-bundle":
             c.add_argument("--agent", required=True, help="UID:GID to run git as")
         c.set_defaults(fn=fn)
+
+    from .vmlog import add_parser as add_policy_parser
+
+    add_policy_parser(vm_sub)
+
+
+# -- layers of rules, safe defaults and the Lima backend (fslayers, vmsafe, vmlima) ----------
+
+
+def _add_layer_options(p: Any) -> None:
+    p.add_argument(
+        "--org-rules",
+        help="organisation rules the local ones cannot widen "
+        "(default: <botrbac home>/vm-rules/org.txt if it exists)",
+    )
+    p.add_argument(
+        "--role", help="also apply the fs/ rules of this role and of the computer's signed role"
+    )
+    p.add_argument(
+        "--use-role",
+        action="store_true",
+        help="apply the fs/ rules of the computer's signed role (automatic inside botrbac run)",
+    )
+
+
+def _org_path(args: argparse.Namespace) -> Path | None:
+    if args.org_rules:
+        return Path(args.org_rules).expanduser().resolve()
+    default = state.home_path() / "vm-rules" / "org.txt"
+    return default.resolve() if default.is_file() else None
+
+
+def _wants_role(args: argparse.Namespace) -> bool:
+    from .policy import SESSION_ENV
+
+    return bool(args.role or args.use_role or os.environ.get(SESSION_ENV))
+
+
+def _outer_layers(args: argparse.Namespace) -> list[tuple[str, FileRules, Path | None]] | None:
+    """The org and role layers as (name, rules, file), outermost first; None after an error."""
+    out: list[tuple[str, FileRules, Path | None]] = []
+    org = _org_path(args)
+    if org is not None:
+        try:
+            rules = FileRules.from_text(org.read_text(encoding="utf-8"))
+        except (OSError, RuleError) as exc:
+            print(f"Cannot use the org rules in {org}: {exc}", file=sys.stderr)
+            return None
+        print(f"{_count(rules)} from {org} (org: local rules cannot widen these)", file=sys.stderr)
+        out.append(("org", rules, org))
+    if _wants_role(args):
+        try:
+            roles = fslayers.role_layers(args.role)
+            for name, lines in roles:
+                if lines:
+                    out.append((f"role {name!r}", FileRules.parse(lines, strict=True), None))
+        except (fslayers.LayerError, RuleError) as exc:
+            print(f"Cannot use the role's file rules: {exc}", file=sys.stderr)
+            return None
+        with_rules = [repr(name) for name, lines in roles if lines]
+        print(
+            f"File rules from role {', '.join(with_rules)}"
+            if with_rules
+            else "The role in force has no fs/ rules, so it does not limit files",
+            file=sys.stderr,
+        )
+    return out
+
+
+def _layers_for_run(
+    args: argparse.Namespace, folder: Path, rules: Path, audit_dir: Path
+) -> dict[str, Path] | None:
+    """The further rules files to share, after the safety checks; None when refused."""
+    found = _outer_layers(args)
+    if found is None:
+        return None
+    layers: dict[str, Path] = {}
+    org = next((path for name, _r, path in found if name == "org"), None)
+    if org is not None:
+        layers["org"] = org
+    if _wants_role(args):
+        # A folder of its own, written when the run starts and kept in step (_role_file).
+        layers["role"] = state.home_path() / "vm-role" / f"run-{os.getpid()}" / "role.txt"
+    botrbac_home = state.home_path().resolve()
+    for name, path in layers.items():
+        if path.parent == botrbac_home:
+            print(
+                f"Keep the {name} rules in a folder of their own, not in {botrbac_home}: "
+                "the folder is shared into the sandbox.",
+                file=sys.stderr,
+            )
+            return None
+        if _inside(path, folder):
+            print(f"Keep the {name} rules outside the shared folder.", file=sys.stderr)
+            return None
+    hard, soft, warn = vmsafe.folder_problems(
+        folder,
+        botrbac_home=botrbac_home,
+        rules_dirs=[rules.parent, *(p.parent for p in layers.values())],
+        audit_dir=audit_dir,
+    )
+    for text in warn:
+        print(f"Warning: {text}.", file=sys.stderr)
+    if hard:
+        print(f"Refused: {hard[0]}.", file=sys.stderr)
+        return None
+    if soft and not args.unsafe_folder:
+        print(f"Refused: {soft[0]}. --unsafe-folder shares it anyway.", file=sys.stderr)
+        return None
+    for text in soft:
+        print(f"Sharing anyway (--unsafe-folder): {text}.", file=sys.stderr)
+    refused, warned = vmsafe.env_problems(args.env or [])
+    for text in warned:
+        print(f"Warning: {text}", file=sys.stderr)
+    if refused:
+        print(f"Refused: {refused[0]}", file=sys.stderr)
+        return None
+    return layers
+
+
+@contextlib.contextmanager
+def _role_file(args: argparse.Namespace, layers: dict[str, Path]) -> Iterator[None]:
+    """Write the role file and keep it in step with the cached role while the agent runs."""
+    path = layers.get("role")
+    if path is None:
+        yield
+        return
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    writer = fslayers.RoleFileWriter(path, args.role)
+    writer.write_once()
+    writer.start()
+    try:
+        yield
+    finally:
+        writer.stop()
+        shutil.rmtree(path.parent, ignore_errors=True)
+
+
+def _run_lima(
+    args: argparse.Namespace, folder: Path, rules: Path, audit_dir: Path, layers: dict[str, Path]
+) -> int:
+    from . import vmlima
+
+    def guest(kind: str, path: Path) -> Path:
+        return Path(vmlima.guest_path(kind)) / path.name
+
+    # `-e NAME` would take NAME from the VM's environment there; take it from this one
+    # (not for --dry-run, which would print the value).
+    env = [
+        item if "=" in item or args.dry_run else f"{item}={os.environ[item]}"
+        for item in args.env or []
+        if "=" in item or args.dry_run or item in os.environ
+    ]
+
+    try:
+        line = docker_args(
+            engine="docker",
+            image=args.image,
+            folder=Path(vmlima.guest_path("raw")),
+            rules=guest("rules-local", rules),
+            audit_dir=Path(vmlima.guest_path("audit")),
+            command=list(args.command_line),
+            network=not args.no_network,
+            tty=sys.stdin.isatty() and sys.stdout.isatty(),
+            env=env,
+            layers={name: guest(f"rules-{name}", path) for name, path in layers.items()},
+        )
+    except vmsafe.UnsafeArgs as exc:
+        print(f"Refused: {exc}", file=sys.stderr)
+        return 2
+    rules_dirs = {"local": rules.parent, **{n: p.parent for n, p in layers.items()}}
+    with _role_file(args, {} if args.dry_run else layers):
+        return vmlima.run(
+            folder=folder,
+            rules_dirs=rules_dirs,
+            audit_dir=audit_dir,
+            image=args.image,
+            docker_line=line,
+            dry_run=args.dry_run,
+            source=vmlima.source_dir(),
+        )

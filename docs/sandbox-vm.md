@@ -138,6 +138,57 @@ the hidden path itself, so to show a file in `.ssh` both `fs/allow-secret:.ssh` 
 name (if it is a key) must be lifted. Only this secrets rule can be lifted; the read-only rule and
 the Windows names rule cannot.
 
+## Layers: organisation rules the local ones cannot widen
+
+`vm run` and `vm explain` can take more than one rules file. Each is a **layer**:
+
+| Layer | Where it comes from |
+| --- | --- |
+| org | `--org-rules FILE`, else `<botrbac home>/vm-rules/org.txt` when that file exists |
+| role | the `fs/` rules of the signed role in force (below), one layer per role |
+| local | `--rules FILE`, as before |
+
+- An `fs/deny` in any layer hides the path.
+- Otherwise the agent gets the **least** any layer gives: writable only if every layer allows
+  writing, readable only if every layer allows reading. Each layer is an **allowlist ceiling**:
+  what the org file does not allow is hidden, however wide the local rules are. An org that only
+  wants to forbid a few paths writes `fs/write:**` and its `fs/deny` rules.
+- A layer that is **absent restricts nothing**: no org file, or a role without `fs/` rules. A layer
+  that is there but cannot be read or parsed hides everything, as a single file does.
+- A folder is listed only when every layer would list it.
+
+```
+$ botrbac vm explain --rules rules.txt --org-rules org.txt docs/a.md Makefile src/.env
+docs/a.md: read by fs/read:docs/** (org rules); local allows write
+Makefile: hidden: no fs/read or fs/write rule in the org rules matches
+src/.env: hidden by fs/deny:**/.env (local rules)
+```
+
+Every layer's folder is shared read-only at `/srv/rules-<layer>` (beside `/srv/rules`, all under
+root-only `/srv`) and read again when it changes, so each one narrows a running agent. Audit rows
+name the layer that refused. The same placement rules apply as for the local file (outside the
+shared folder), and a layer file may not sit directly in botrbac's own folder, which holds your
+login. "Org" is a convention: on a computer you administer you can change the file, as with the
+rest of Terminal. To make it binding, have device management install it where you cannot write
+and pass `--org-rules`.
+
+### Rules from the signed role
+
+With `--role NAME`, `--use-role`, or inside a `botrbac run --role` session, the role layer holds
+the `fs/` rules of each role in force: the computer's role, each `--role` the session was narrowed
+to, and `NAME`. They come from the policy Terminal already caches and checks (the site's signature,
+this terminal, no older than the newest one seen, the offline grace); nothing new is read from the
+website. When that policy cannot be used (not logged in, offline too long, edited), `vm run`
+refuses to start, and a running sandbox hides everything. `vm run` writes the rules to
+`<botrbac home>/vm-role/run-<pid>/role.txt` and rewrites it every 5 seconds while the agent runs,
+so a narrower role fetched by `botrbac sync` or the gateway narrows the agent.
+
+Only role patterns of the form `fs/<read|write|deny>:<glob>` count, so a tool pattern such as
+`fs/read_file` for an MCP server called `fs` is left alone. **Limit:** the website checks role
+patterns as tool patterns, which allow one path part and a trailing `*` (`fs/read:*`,
+`fs/deny:.env`) but not `fs/read:src/**`. Fuller rules in roles need the website to accept them;
+until then, put them in an org or local file.
+
 ## What the agent sees
 
 | The agent tries | It gets |
@@ -270,6 +321,45 @@ row. A write that fails (a full disk) stops the audit with a message in `fs.log`
 into an error on the agent's file operation. The filesystem's own messages go to `fs.log` in the
 same folder.
 
+`botrbac vm policy log` reads the audit folder on your computer and prints the latest denials:
+
+```
+$ botrbac vm policy log --since 1h
+2026-12-02 23:00:01  deny   open    docs/g.md   read-only: read by fs/read:docs/** (org rules); local allows write
+2026-12-02 23:00:01  deny   lookup  .env        hidden by fs/deny:**/.env (local rules)
+2 denials. From /home/me/.config/botrbac/vm-audit
+```
+
+`--since 10m|2h|3d|1w|<date>`, `--op lookup,open`, `--decision deny|allow|any` (default `deny`),
+`--path GLOB`, `-n N` (default the latest 50, `0` for all), `--json` (JSON lines as in the file),
+`--audit-dir DIR`. It reads every `*.jsonl` file in the folder and never prints control characters
+from a path.
+
+## Safe defaults
+
+The sandbox gets nothing from your computer but the folder, the rules and the audit folder:
+
+- **No SSH agent, no Docker or Podman socket, no other host socket.** `vm run` never shares
+  `SSH_AUTH_SOCK` and refuses `-e SSH_AUTH_SOCK`: it would let the agent sign in to servers as
+  you. Give it a deploy key or token of its own. Every `docker run` line `vm run` builds is
+  checked, and one that would share a socket (`/var/run/docker.sock`, Docker Desktop's, Colima's,
+  OrbStack's, the SSH agent's), a folder holding one, `--privileged`, the host's network (where
+  abstract Unix sockets live), PID, IPC or user namespace, or an `--env-file`, is refused.
+- **No environment** but what `-e` names. Naming a variable that only points at a host socket
+  (`DOCKER_HOST`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`, ...) gets a warning: the socket is
+  not there.
+- **Only the project folder.** `vm run` refuses a shared folder that is or holds your home folder
+  or botrbac's folder, or is inside botrbac's folder; `--unsafe-folder` shares it anyway and says
+  so. It always refuses one that holds a rules folder or the audit folder. Folders are compared by
+  path and by device and inode, so another spelling of the same folder (a disk that ignores case,
+  a bind mount, a symlink) is caught. A folder that overlaps a coding agent's settings (`~/.claude`,
+  `~/.codex`, `~/.gemini`, `~/.cursor`, `~/.config/opencode`, ...) gets a warning but runs: with
+  `fs/write` there, the agent could change hooks that run on your computer.
+- **MCP servers on your computer are not covered.** An agent in the sandbox that is configured
+  with a stdio MCP server started on your computer, or an HTTP one it reaches there, gets whatever
+  that server can do, outside the sandbox and its rules. Configure MCP servers inside the sandbox
+  (they then see `/work` through the rules), or put them behind `botrbac gateway` with a role.
+
 ## What it can and cannot guarantee
 
 - **The agent cannot get out.** It runs without capabilities, cannot unmount `/work` or open
@@ -293,8 +383,10 @@ same folder.
 
 ## Not built yet
 
-- Rules from the signed role (and `--role` narrowing, which already works the same way for tools)
-  instead of a local file; audit rows into `audit.db` and the website's Activity page.
+- Roles holding full file rules: the role layer works, but the website accepts only one path part
+  per pattern (above). Audit rows into `audit.db` and the website's Activity page.
+- A VM per sandbox instead of a container in a shared VM: designed in
+  [sandbox-microvm.md](sandbox-microvm.md), with an untested `--backend lima` prototype.
 - The gateway on the host, outside the agent's reach, with tool credentials only issued to it.
 - An image published per release, instead of building it from the repository.
 - Speed: see [Speed](#speed). Commands that touch many files are still 2-20 times slower than
@@ -358,5 +450,7 @@ filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it 
 `src/botrbac_cli/vm.py` (`botrbac vm`), `src/botrbac_cli/confine.py` (the seccomp filter),
 `src/botrbac_cli/denials.py` (the agent's list of refusals; `tests/test_vm_guard.py` with the
 built-in rules), `src/botrbac_cli/vmclone.py` (clone mode),
-`vm/Dockerfile` and `vm/entrypoint.sh` (the image).
+`src/botrbac_cli/fslayers.py` (layers), `src/botrbac_cli/vmsafe.py` (safe defaults),
+`src/botrbac_cli/vmlog.py` (`vm policy log`), `src/botrbac_cli/vmlima.py` and
+`vm/lima/botrbac.yaml` (the Lima prototype), `vm/Dockerfile` and `vm/entrypoint.sh` (the image).
 The FUSE binding is [mfusepy](https://pypi.org/project/mfusepy/), the `vm` extra.

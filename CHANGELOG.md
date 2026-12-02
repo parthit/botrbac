@@ -21,6 +21,12 @@ version may include breaking changes; they are called out under **Changed** or *
 - `botrbac vm run --clone`: the agent works on a copy of the folder (shared read-only) and you get a
   patch of everything it changed, plus a bundle of its commits; `botrbac vm apply` checks, shows and
   applies the patch ([sandbox-vm.md](docs/sandbox-vm.md#clone-mode)).
+- Sandbox prototype: layers of file rules (`--org-rules`, `<botrbac home>/vm-rules/org.txt`, and the
+  signed role's `fs/` rules with `--role`), where a deny in any layer wins and local rules can only
+  narrow; `botrbac vm explain` names the deciding layer. `botrbac vm policy log` prints recent
+  denials. `vm run` refuses the SSH agent, host sockets and unsafe shared folders (home, botrbac's
+  folder; `--unsafe-folder` overrides). A VM-per-sandbox design ([sandbox-microvm.md](docs/sandbox-microvm.md))
+  with an untested `--backend lima` prototype.
 - Issue forms, a pull request template, a code of conduct, this changelog and a release process in
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in
