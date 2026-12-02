@@ -1,0 +1,32 @@
+# Bot RBAC sandbox (prototype): an agent that sees the shared folder only through file rules.
+# Build from the repository root:  docker build -f vm/Dockerfile -t botrbac-vm .
+# Then:                          botrbac vm run --rules ~/.config/botrbac/vm-rules/rules.txt -- bash
+FROM python:3.12-slim
+
+# fuse3: the FUSE library and fusermount3. git: what agents mostly run. util-linux: setpriv.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fuse3 git util-linux ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && echo user_allow_other >> /etc/fuse.conf
+
+# Optional: the agents themselves. Off by default so the image builds without npm.
+ARG INSTALL_AGENTS=0
+RUN if [ "$INSTALL_AGENTS" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends nodejs npm \
+      && npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli \
+      && rm -rf /var/lib/apt/lists/* /root/.npm; \
+    fi
+
+COPY . /opt/botrbac
+RUN pip install --no-cache-dir "/opt/botrbac[vm]" && rm -rf /opt/botrbac
+
+# The agent: an ordinary user. /srv (the raw share, the rules, the audit rows) is root's only.
+RUN useradd --create-home --uid 2000 --shell /bin/bash agent \
+ && mkdir -p /srv/raw /srv/rules /srv/audit /work \
+ && chmod 700 /srv
+
+COPY vm/entrypoint.sh /usr/local/bin/botrbac-vm-entrypoint
+RUN chmod 755 /usr/local/bin/botrbac-vm-entrypoint
+WORKDIR /work
+ENTRYPOINT ["/usr/local/bin/botrbac-vm-entrypoint"]
+CMD ["bash"]

@@ -384,6 +384,10 @@ cover that, from strongest to weakest:
   "Coverage 2/3 agents hooked, 0 unguarded servers", and names the command that hooks the rest. It is
   what the computer says about itself: a hint for you, never used to allow anything.
 
+For a limit on files that does not depend on reading the call's text, see the
+[sandbox VM prototype](sandbox-vm.md): the agent runs in a Linux sandbox and every file operation
+is checked against file rules.
+
 Extras for stricter setups, outside botrbac: put the hook and gateway in Claude Code's **managed settings**
 (an administrator's file the user and agent cannot override, including `disableAllHooks`); add
 `permissions.deny` rules for `Edit(~/.claude/**)` and `Edit(~/.config/botrbac/**)`; and run the agent in
@@ -608,6 +612,7 @@ missing program.
 | `botrbac sync [--retry-rejected]` / `botrbac log [-n N]` | Send waiting rows now (`--retry-rejected` also resends rows the site refused) / show the last N rows (20) |
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |
 | `botrbac trailer install [--repo P] [--site URL]` / `remove` | Opt-in git hook: `Botrbac-Session:` trailer on commits made in a session |
+| `botrbac vm run --rules F [--folder D] [--no-network] -- cmd …` / `vm explain` | Prototype: run an agent in a sandbox that sees files only through rules ([sandbox-vm.md](sandbox-vm.md)) |
 | `botrbac --home PATH …` | Use this folder instead of `BOTRBAC_HOME` (installed hooks and the gateway carry it) |
 | `botrbac logout` | Forget this computer's login and key (disconnect it on the website too) |
 
