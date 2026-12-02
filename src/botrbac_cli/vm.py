@@ -25,6 +25,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,8 @@ DEFAULT_IMAGE = "botrbac-vm"
 RULES_IN_SANDBOX = "/srv/rules"
 AUDIT_IN_SANDBOX = "/srv/audit"
 RAW_IN_SANDBOX = "/srv/raw"
+# Clone mode: where the patch goes (a host folder, root's only in the sandbox).
+CLONE_OUT_IN_SANDBOX = "/srv/clone-out"
 
 
 def _engine(name: str | None) -> str | None:
@@ -67,6 +70,7 @@ def docker_args(
     network: bool,
     tty: bool,
     env: list[str],
+    clone_out: Path | None = None,
 ) -> list[str]:
     """The `docker run` line for one sandboxed agent. Pure, so tests can read it."""
     args = [engine, "run", "--rm", "-i"]
@@ -79,13 +83,16 @@ def docker_args(
         "--cap-add", "SYS_ADMIN",
         # Docker's default AppArmor profile refuses the FUSE mount on Ubuntu hosts.
         "--security-opt", "apparmor=unconfined",
-        *bind(folder, RAW_IN_SANDBOX),
+        # In clone mode the agent works on a copy, so the folder itself is never written.
+        *bind(folder, RAW_IN_SANDBOX, read_only=clone_out is not None),
         *bind(rules.parent, RULES_IN_SANDBOX, read_only=True),
         *bind(audit_dir, AUDIT_IN_SANDBOX),
         "-e", f"BOTRBAC_RULES={RULES_IN_SANDBOX}/{rules.name}",
         "-e", f"BOTRBAC_HOST_UID={os.getuid() if hasattr(os, 'getuid') else 1000}",
         "-e", f"BOTRBAC_HOST_GID={os.getgid() if hasattr(os, 'getgid') else 1000}",
     ]  # fmt: skip
+    if clone_out is not None:
+        args += [*bind(clone_out, CLONE_OUT_IN_SANDBOX), "-e", "BOTRBAC_CLONE=1"]
     for item in env:
         args += ["-e", item]
     if not network:
@@ -115,6 +122,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         # The agent could change its own audit rows, or the audit folder would hold its files.
         print("Keep the audit folder apart from the shared folder.", file=sys.stderr)
         return 2
+    clone_out = None
+    if args.clone or args.clone_out:
+        clone_out = _clone_out(args.clone_out)
+        if _inside(clone_out, folder) or _inside(folder, clone_out):
+            print("Keep the clone output folder apart from the shared folder.", file=sys.stderr)
+            return 2
     print(f"{_count(loaded)} from {rules}", file=sys.stderr)
     engine = _engine(args.engine)
     if engine is None and not args.dry_run:
@@ -130,12 +143,58 @@ def cmd_run(args: argparse.Namespace) -> int:
         network=not args.no_network,
         tty=sys.stdin.isatty() and sys.stdout.isatty(),
         env=args.env or [],
+        clone_out=clone_out,
     )
     if args.dry_run:
         print(shlex.join(line))
         return 0
     audit_dir.mkdir(parents=True, exist_ok=True)
-    return subprocess.call(line)  # noqa: S603 - our own argument list, no shell
+    if clone_out is not None:
+        clone_out.mkdir(parents=True, exist_ok=True)
+    status = subprocess.call(line)  # noqa: S603 - our own argument list, no shell
+    if clone_out is not None:
+        _report_clone(clone_out, folder)
+    return status
+
+
+def _clone_out(given: str | None) -> Path:
+    if given:
+        return Path(given).expanduser().resolve()
+    base = state.home_path() / "vm-clones" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out, n = base, 1
+    while out.exists():
+        n += 1
+        out = base.with_name(f"{base.name}-{n}")
+    return out.resolve()
+
+
+def _report_clone(out: Path, folder: Path) -> None:
+    """After a clone-mode run: what the agent changed, and how to take it."""
+    from .vmclone import BUNDLE, FILES, PATCH, SKIPPED, printable
+
+    patch, files = out / PATCH, out / FILES
+    if not patch.exists() or not files.exists():
+        print(f"botrbac: no patch was written to {out}; your folder is unchanged.", file=sys.stderr)
+        return
+    rows = [r for r in files.read_text(errors="replace").splitlines() if r]
+    if not rows:
+        print(f"botrbac: the agent changed no files. Your folder is unchanged ({out}).")
+    else:
+        print(f"botrbac: the agent changed {len(rows)} file{'s' if len(rows) != 1 else ''}:")
+        for row in rows[:50]:
+            print("  " + printable(row.replace("\t", " ", 1)))
+        if len(rows) > 50:
+            print(f"  … and {len(rows) - 50} more (see {files})")
+        print(f"Patch: {patch}")
+        print(f"Review and apply: botrbac vm apply {shlex.quote(str(patch))} "
+              f"--folder {shlex.quote(str(folder))}")  # fmt: skip
+        print(f"  or with git, in that folder: git apply {shlex.quote(str(patch))}"
+              " (at the top of a repository; in a subfolder git skips the patch)")  # fmt: skip
+    if (out / BUNDLE).exists():
+        print(f"The agent's commits: git fetch {shlex.quote(str(out / BUNDLE))} "
+              "'refs/heads/*:refs/remotes/botrbac-vm/*'")  # fmt: skip
+    if (out / SKIPPED).exists():
+        print(f"Some files could not go into the patch: see {out / SKIPPED}", file=sys.stderr)
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
@@ -192,6 +251,76 @@ def cmd_fs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pair(text: str | None) -> tuple[int, int] | None:
+    if not text:
+        return None
+    uid, _, gid = text.partition(":")
+    return int(uid), int(gid or uid)
+
+
+def cmd_clone_prepare(args: argparse.Namespace) -> int:
+    from .vmclone import prepare
+
+    try:
+        rules = FileRules.from_text(Path(args.rules).read_text(encoding="utf-8"))
+        stats = prepare(Path(args.src), Path(args.work), Path(args.state), rules)
+    except (OSError, RuleError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"botrbac: cannot make the copy for clone mode: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"botrbac: clone mode: the agent works on a copy ({stats.files} files, "
+        f"{stats.bytes / 1e6:.1f} MB; {stats.skipped} hidden paths left out)",
+        file=sys.stderr,
+    )
+    for line in stats.errors[:20]:
+        print(f"botrbac: not copied: {line}", file=sys.stderr)
+    return 0
+
+
+def cmd_clone_bundle(args: argparse.Namespace) -> int:
+    from .vmclone import write_bundle
+
+    agent = _pair(args.agent)
+    assert agent is not None
+    try:
+        write_bundle(agent, Path(args.state), Path(args.work), Path(args.out), _pair(args.owner))
+    except OSError as exc:
+        print(f"botrbac: no bundle of the agent's commits: {exc}", file=sys.stderr)
+    return 0  # the patch is what counts; the bundle is extra
+
+
+def cmd_clone_finish(args: argparse.Namespace) -> int:
+    from .vmclone import finish
+
+    try:
+        result = finish(Path(args.work), Path(args.state), Path(args.out), _pair(args.owner))
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        detail = getattr(exc, "stderr", None) or b""
+        print(f"botrbac: could not write the patch: {exc} {detail.decode(errors='replace')}",
+              file=sys.stderr)  # fmt: skip
+        return 1
+    n = len(result.files)
+    print(f"botrbac: {n} changed file{'s' if n != 1 else ''} written to the patch", file=sys.stderr)
+    return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    from .vmclone import apply
+
+    folder = Path(args.folder).expanduser().resolve()
+    if not folder.is_dir():
+        print(f"No such folder: {folder}", file=sys.stderr)
+        return 2
+    rules = None
+    if args.rules:
+        try:
+            rules = FileRules.from_text(Path(args.rules).read_text(encoding="utf-8"))
+        except (OSError, RuleError) as exc:
+            print(f"Cannot use the rules in {args.rules}: {exc}", file=sys.stderr)
+            return 2
+    return apply(Path(args.patch).expanduser(), folder, yes=args.yes, rules=rules)
+
+
 def add_parser(sub: Any) -> None:
     p = sub.add_parser("vm", help="run an agent in a sandbox that sees files only through rules")
     vm_sub = p.add_subparsers(dest="vm_cmd", required=True)
@@ -211,7 +340,25 @@ def add_parser(sub: Any) -> None:
         "-e", "--env", action="append", metavar="NAME[=VALUE]", help="pass a variable in"
     )
     run.add_argument("--dry-run", action="store_true", help="print the command, run nothing")
+    run.add_argument(
+        "--clone",
+        action="store_true",
+        help="the agent works on a copy; your folder is shared read-only and you get a patch",
+    )
+    run.add_argument(
+        "--clone-out",
+        help="where the patch goes (implies --clone; default: <botrbac home>/vm-clones/<time>)",
+    )
     run.set_defaults(fn=cmd_run)
+
+    apply = vm_sub.add_parser(
+        "apply", help="check, show and apply a patch from a --clone run to the folder"
+    )
+    apply.add_argument("patch", help="changes.patch from the clone output folder")
+    apply.add_argument("--folder", default=".", help="the folder to change (default: here)")
+    apply.add_argument("--rules", help="also refuse paths these rules do not let the agent write")
+    apply.add_argument("--yes", action="store_true", help="apply without asking")
+    apply.set_defaults(fn=cmd_apply)
 
     explain = vm_sub.add_parser("explain", help="what the rules let the agent do with paths")
     explain.add_argument("--rules", required=True)
@@ -231,3 +378,23 @@ def add_parser(sub: Any) -> None:
     fs.add_argument("--owner", help="UID:GID that new files belong to on the shared disk")
     fs.add_argument("--present-as", help="UID:GID files appear to belong to")
     fs.set_defaults(fn=cmd_fs)
+
+    for name, fn, text in [
+        ("clone-prepare", cmd_clone_prepare, "copy the folder for the agent and snapshot it"),
+        ("clone-bundle", cmd_clone_bundle, "bundle the agent's new commits, as the agent"),
+        ("clone-finish", cmd_clone_finish, "write the patch of what the agent changed"),
+    ]:
+        c = vm_sub.add_parser(name, help=f"(inside the sandbox) clone mode: {text}")
+        c.add_argument("--state", required=True, help="root's folder for the snapshots")
+        c.add_argument(
+            "--work", required=True, help="the copy (clone-bundle: as the agent sees it)"
+        )
+        if name == "clone-prepare":
+            c.add_argument("--src", required=True, help="the shared folder, read-only")
+            c.add_argument("--rules", required=True)
+        else:
+            c.add_argument("--out", required=True, help="the output folder")
+            c.add_argument("--owner", help="UID:GID the output files belong to")
+        if name == "clone-bundle":
+            c.add_argument("--agent", required=True, help="UID:GID to run git as")
+        c.set_defaults(fn=fn)

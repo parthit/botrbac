@@ -12,6 +12,9 @@ version may include breaking changes; they are called out under **Changed** or *
 - Prototype: `botrbac vm run`, an agent in a Linux sandbox (Docker or Podman) that sees a folder only
   through `fs/read`, `fs/write` and `fs/deny` rules, checked on every file operation however the path
   was built ([sandbox-vm.md](docs/sandbox-vm.md)). Not wired to roles on the website yet.
+- `botrbac vm run --clone`: the agent works on a copy of the folder (shared read-only) and you get a
+  patch of everything it changed, plus a bundle of its commits; `botrbac vm apply` checks, shows and
+  applies the patch ([sandbox-vm.md](docs/sandbox-vm.md#clone-mode)).
 - Issue forms, a pull request template, a code of conduct, this changelog and a release process in
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in

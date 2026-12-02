@@ -10,7 +10,22 @@ agent_uid="$(id -u agent)"
 agent_gid="$(id -g agent)"
 
 chmod 700 /srv
-botrbac vm fs --root /srv/raw --mountpoint /work --rules "$BOTRBAC_RULES" \
+
+# --- clone mode (botrbac vm run --clone): the agent works on a copy -------------------------
+# /srv/raw is read-only; root copies what the rules show into /srv/work and serves that.
+fs_root=/srv/raw
+if [ "${BOTRBAC_CLONE:-}" = "1" ]; then
+  botrbac vm clone-prepare --src /srv/raw --work /srv/work --state /srv/clone \
+    --rules "$BOTRBAC_RULES" || exit 1
+  fs_root=/srv/work
+  # Ctrl-C (from the terminal, to every process here) is for the agent. Without a trap this
+  # shell would exit after it and never write the patch; a trap that runs a command is reset
+  # to the default in the agent, so the agent still gets it.
+  trap ':' INT
+fi
+# --- end clone mode ---------------------------------------------------------------------------
+
+botrbac vm fs --root "$fs_root" --mountpoint /work --rules "$BOTRBAC_RULES" \
   --audit /srv/audit/fs-audit.jsonl --owner "$host_uid:$host_gid" \
   --present-as "$agent_uid:$agent_gid" 2>>/srv/audit/fs.log &
 fs_pid=$!
@@ -35,6 +50,13 @@ status=0
   botrbac vm confine -- setpriv --reuid="$agent_uid" --regid="$agent_gid" --init-groups \
   --inh-caps=-all --bounding-set=-all --no-new-privs -- "$@") || status=$?
 
+# --- clone mode: the agent's new commits, read as the agent through /work --------------------
+if [ "${BOTRBAC_CLONE:-}" = "1" ]; then
+  botrbac vm clone-bundle --work /work --state /srv/clone --out /srv/clone-out \
+    --agent "$agent_uid:$agent_gid" --owner "$host_uid:$host_gid" 2>/dev/null || true
+fi
+# --- end clone mode ---------------------------------------------------------------------------
+
 # The agent may have left background processes in /work; a lazy unmount still detaches it.
 fusermount3 -u /work 2>/dev/null || umount -l /work 2>/dev/null || true
 # The filesystem ends by itself once unmounted; stop it if it has not after 2 s.
@@ -42,4 +64,11 @@ i=0
 while kill -0 "$fs_pid" 2>/dev/null && [ "$i" -lt 20 ]; do i=$((i + 1)); sleep 0.1; done
 kill "$fs_pid" 2>/dev/null || true
 wait "$fs_pid" 2>/dev/null || true
+
+# --- clone mode: write the patch, now that nothing changes the copy any more ------------------
+if [ "${BOTRBAC_CLONE:-}" = "1" ]; then
+  botrbac vm clone-finish --work /srv/work --state /srv/clone --out /srv/clone-out \
+    --owner "$host_uid:$host_gid" || { [ "$status" -ne 0 ] || status=1; }
+fi
+# --- end clone mode ---------------------------------------------------------------------------
 exit "$status"
