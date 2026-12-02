@@ -102,7 +102,8 @@ already has open. A file that cannot be read or parsed hides everything until it
 
 Two things a narrower rule cannot take back: what the agent already read, and a file it has
 mapped into memory (`mmap`) or whose pages the kernel still has cached, which can keep serving
-reads without asking the filesystem.
+reads without asking the filesystem. An open file is checked against its path at the last
+rename the agent made; a rename you make on your own computer meanwhile is not seen.
 
 ## Audit
 
