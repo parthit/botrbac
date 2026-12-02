@@ -328,7 +328,12 @@ class PolicyOps:
     def _still(self, fh: int, level: Access, op: str) -> None:
         """A file opened earlier: do the rules (perhaps narrowed since) still allow this?"""
         with self._open_lock:
-            rel = self._open.get(fh, ("", Access.NONE))[0]
+            known = self._open.get(fh)
+        if known is None:
+            # Not a handle this filesystem gave out: refuse rather than guess a path.
+            self.audit.write(op, "", "deny", f"unknown file handle {fh}")
+            raise _err(errno.EBADF)
+        rel = known[0]
         if self._rules().access(split(rel)) < level:
             self.audit.write(op, rel, "deny", "the rules changed after the file was opened")
             raise _err(errno.EACCES)

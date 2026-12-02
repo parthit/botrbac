@@ -432,6 +432,16 @@ def test_narrowed_rules_apply_to_files_already_open(tree, audit_file):
     ops.release("/src/main.py", writer)
 
 
+def test_reads_and_writes_on_unknown_handles_are_refused(ops, tree):
+    stray = os.open(tree / "README.md", os.O_RDWR)  # not opened through the filesystem
+    try:
+        assert errno_of(ops.read, "/README.md", 10, 0, stray) == errno.EBADF
+        assert errno_of(ops.write, "/README.md", b"x", 0, stray) == errno.EBADF
+    finally:
+        os.close(stray)
+    assert (tree / "README.md").read_text() == "readme\n"
+
+
 def test_audit_is_rate_limited_and_capped(tmp_path):
     now = [0.0]
     path = tmp_path / "a.jsonl"
