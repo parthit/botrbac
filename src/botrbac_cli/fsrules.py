@@ -32,6 +32,10 @@ KINDS = ("read", "write", "deny")
 # Anything that looks like it was meant as a file rule (`FS/deny:`, `fs:read`, `fs\write`)
 # must parse: a mistyped `fs/deny` dropped without a word would leave the file readable.
 _LOOKS_LIKE_RULE = re.compile(r"(?i)^fs\s*[/:\\]")
+# A name a Windows disk can resolve to another file: a trailing dot or space (`.env.`), an
+# 8.3 short name (`ENV~1`), or a `:` stream (`.env:$DATA`). The folder may live on such a disk,
+# so these names are always hidden: otherwise they could open a file an fs/deny rule hides.
+_WINDOWS_ALIAS = re.compile(r"(?i)(?:[. ]$|:|^[^.~]{0,6}~\d{1,6}(?:\.[^.]{0,3})?$)")
 
 
 class RuleError(ValueError):
@@ -102,10 +106,21 @@ def _could_contain(pattern: tuple[str, ...], path: tuple[str, ...]) -> bool:
 class Rule:
     kind: str
     glob: tuple[str, ...]
+    note: str = ""  # set on the built-in rule below, which no rules file holds
 
     @property
     def text(self) -> str:
-        return f"{PREFIX}{self.kind}:{'/'.join(self.glob)}"
+        return self.note or f"{PREFIX}{self.kind}:{'/'.join(self.glob)}"
+
+
+WINDOWS_ALIAS = Rule(
+    "deny", (), "the built-in rule for names a Windows disk can read as another file"
+)
+
+
+def windows_alias(name: str) -> bool:
+    """Could a Windows disk open another file under this name?"""
+    return name not in (".", "..") and bool(_WINDOWS_ALIAS.search(name))
 
 
 @dataclass(frozen=True)
@@ -151,6 +166,8 @@ class FileRules:
     def denied(self, path: str | tuple[str, ...]) -> Rule | None:
         """The deny rule that hides `path` or a folder above it, if any."""
         parts = split(path) if isinstance(path, str) else path
+        if any(windows_alias(p) for p in parts):
+            return WINDOWS_ALIAS
         folded = tuple(_fold(p) for p in parts)
         for rule in self.rules:
             if rule.kind != "deny":

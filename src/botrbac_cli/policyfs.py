@@ -27,6 +27,7 @@ only: it needs `O_PATH` and `/proc/self/fd`.
 
 import contextlib
 import errno
+import fcntl
 import importlib
 import json
 import os
@@ -343,7 +344,16 @@ class PolicyOps:
         level = Access.WRITE if writes else Access.READ
         rel = self._need(path, level, "open")
         with self._at(rel, "open") as (dir_fd, name):
-            fd = os.open(name, (flags & ~os.O_CREAT) | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+            # O_NONBLOCK so a FIFO already in the share cannot hold this thread; only regular
+            # files are served (no FIFOs, sockets or devices, which would be opened as root).
+            want = (flags & ~os.O_CREAT) | os.O_NOFOLLOW | os.O_CLOEXEC
+            fd = os.open(name, want | os.O_NONBLOCK, dir_fd=dir_fd)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            self.audit.write("open", rel, "deny", "not a regular file")
+            raise _err(errno.EACCES)
+        if not flags & os.O_NONBLOCK:
+            fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
         if writes:
             self._changed("open-write", rel)
         else:
@@ -370,6 +380,7 @@ class PolicyOps:
     def truncate(self, path: str, length: int, fh: int | None = None) -> int:
         rel = self._need(path, Access.WRITE, "truncate")
         if fh is not None:
+            self._still(fh, Access.WRITE, "truncate")
             os.ftruncate(fh, length)
         else:
             with self._at(rel, "truncate") as (dir_fd, name):
@@ -528,6 +539,7 @@ class PolicyOps:
                 os.utime(name, dir_fd=dir_fd, follow_symlinks=False)
             else:
                 os.utime(name, ns=times, dir_fd=dir_fd, follow_symlinks=False)
+        self._changed("utimens", rel)
         return 0
 
 

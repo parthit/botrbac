@@ -63,6 +63,9 @@ One per line, `#` for comments. Globs are relative to the shared folder.
   one part. There is no "at any depth" for a bare name: write `**/.env`, not `.env`.
 - A folder no rule matches is still listed when a rule could match something in it
   (`fs/read:docs/api/**` shows `docs`, holding only `api`).
+- Names a Windows disk can read as another file are always hidden: a trailing dot or space
+  (`.env.`), an 8.3 short name (`ENV~1`) or a `:` stream (`.env:$DATA`). They could otherwise open
+  a file an `fs/deny` rule hides.
 - `fs/deny` globs ignore case and Unicode normalization, because the folder may sit on a macOS or
   Windows disk where `.ENV` opens `.env`. Allow globs do not, which only ever refuses more.
 - The rules use the same `fs/…` form as a role's tool patterns, so a role can carry them later.
@@ -84,6 +87,7 @@ shared folder (or the other way round) for the same reason.
 | creating a hidden name where writes are allowed (`src/.env`) | Permission denied |
 | moving a file out of the writable area, or onto a hidden name | Permission denied |
 | moving a folder that holds a hidden or read-only file | Permission denied (past 10,000 entries: "cross-device", so `mv` copies file by file, each checked) |
+| a FIFO, socket or device already in the folder | Permission denied: only regular files are opened |
 | a hard link | Operation not permitted (it would give a file a second name under other rules) |
 | a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
 | a folder swapped for a symlink while it works (`src/d -> ..`) | Permission denied: paths are walked one folder at a time and symlinks on the way are never followed |

@@ -6,6 +6,7 @@ neither libfuse nor a container.
 
 import contextlib
 import errno
+import fcntl
 import json
 import os
 import platform
@@ -529,3 +530,43 @@ def test_vm_run_refuses_audit_inside_the_shared_folder(tmp_path, capsys):
     )  # fmt: skip
     assert code == 2
     assert "audit folder" in capsys.readouterr().err
+
+
+# -- second review -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name", [".env.", ".env ", "ENV~1", "secret~12.txt", ".env:$DATA", "dir./x", "a b./c"]
+)
+def test_windows_aliases_are_hidden(name):
+    r = rules("fs/write:**\nfs/deny:**/.env")
+    assert r.access(name) is Access.NONE
+    assert not r.visible(name)
+    assert "Windows" in r.explain(name)
+
+
+@pytest.mark.parametrize("name", ["notes.txt", "a.b.c", "~backup", "file~", "x~y", ".", "my file"])
+def test_ordinary_names_are_not_windows_aliases(name):
+    assert rules("fs/read:**").access(name) is Access.READ
+
+
+def test_only_regular_files_are_opened(ops, tree):
+    os.mkfifo(tree / "src" / "pipe")
+    started = time.monotonic()
+    assert errno_of(ops.open, "/src/pipe", os.O_RDONLY) == errno.EACCES
+    assert time.monotonic() - started < 2  # did not wait for a writer
+    fh = ops.open("/src/app.py", os.O_RDONLY)
+    assert not fcntl.fcntl(fh, fcntl.F_GETFL) & os.O_NONBLOCK
+    ops.release("/src/app.py", fh)
+
+
+def test_truncate_through_a_handle_rechecks_and_utimens_is_audited(tree, audit_file):
+    ops = PolicyOps(tree, lambda: rules(), Audit(audit_file))
+    fh = ops.open("/src/app.py", os.O_RDWR)
+    ops.utimens("/src/app.py", (1, 1))
+    assert any(r["op"] == "utimens" for r in audit_rows(audit_file))
+    # The handle's own path is checked too, not only the path the kernel sends: here the
+    # handle stands for a read-only file (as after a rename on the host the agent cannot see).
+    ops._open[fh] = ("README.md", Access.WRITE)
+    assert errno_of(ops.truncate, "/src/app.py", 0, fh) == errno.EACCES
+    ops.release("/src/app.py", fh)
