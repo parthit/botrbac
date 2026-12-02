@@ -65,7 +65,8 @@ One per line, `#` for comments. Globs are relative to the shared folder.
   (`fs/read:docs/api/**` shows `docs`, holding only `api`).
 - Names a Windows disk can read as another file are always hidden: a trailing dot or space
   (`.env.`), an 8.3 short name (`ENV~1`) or a `:` stream (`.env:$DATA`). They could otherwise open
-  a file an `fs/deny` rule hides.
+  a file an `fs/deny` rule hides. This applies on every disk, Linux included, so ordinary files
+  named like `draft~3` or `10:30.log` are hidden too; `botrbac vm explain` names this rule.
 - `fs/deny` globs ignore case and Unicode normalization, because the folder may sit on a macOS or
   Windows disk where `.ENV` opens `.env`. Allow globs do not, which only ever refuses more.
 - The rules use the same `fs/…` form as a role's tool patterns, so a role can carry them later.

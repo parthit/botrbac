@@ -27,7 +27,6 @@ only: it needs `O_PATH` and `/proc/self/fd`.
 
 import contextlib
 import errno
-import fcntl
 import importlib
 import json
 import os
@@ -343,17 +342,20 @@ class PolicyOps:
         writes = (flags & os.O_ACCMODE) != os.O_RDONLY or flags & (os.O_TRUNC | os.O_APPEND)
         level = Access.WRITE if writes else Access.READ
         rel = self._need(path, level, "open")
+        # Only regular files are served: a FIFO, socket or device already in the share would be
+        # opened as root, and opening a device can have effects of its own. So the type is
+        # checked on an O_PATH handle, which opens nothing, and that same file is then reopened
+        # through /proc/self/fd: no moment where the name could point at something else.
         with self._at(rel, "open") as (dir_fd, name):
-            # O_NONBLOCK so a FIFO already in the share cannot hold this thread; only regular
-            # files are served (no FIFOs, sockets or devices, which would be opened as root).
-            want = (flags & ~os.O_CREAT) | os.O_NOFOLLOW | os.O_CLOEXEC
-            fd = os.open(name, want | os.O_NONBLOCK, dir_fd=dir_fd)
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            os.close(fd)
-            self.audit.write("open", rel, "deny", "not a regular file")
-            raise _err(errno.EACCES)
-        if not flags & os.O_NONBLOCK:
-            fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
+            handle = os.open(name, _O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+        try:
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                self.audit.write("open", rel, "deny", "not a regular file")
+                raise _err(errno.EACCES)
+            want = (flags & ~(os.O_CREAT | os.O_NOFOLLOW)) | os.O_CLOEXEC
+            fd = os.open(f"/proc/self/fd/{handle}", want)
+        finally:
+            os.close(handle)
         if writes:
             self._changed("open-write", rel)
         else:

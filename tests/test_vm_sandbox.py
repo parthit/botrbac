@@ -555,6 +555,12 @@ def test_only_regular_files_are_opened(ops, tree):
     started = time.monotonic()
     assert errno_of(ops.open, "/src/pipe", os.O_RDONLY) == errno.EACCES
     assert time.monotonic() - started < 2  # did not wait for a writer
+    try:  # a device node, like /dev/null (needs root, as the sandbox's filesystem runs)
+        os.mknod(tree / "src" / "null", stat.S_IFCHR | 0o666, os.makedev(1, 3))
+    except PermissionError:
+        pass
+    else:
+        assert errno_of(ops.open, "/src/null", os.O_WRONLY) == errno.EACCES
     fh = ops.open("/src/app.py", os.O_RDONLY)
     assert not fcntl.fcntl(fh, fcntl.F_GETFL) & os.O_NONBLOCK
     ops.release("/src/app.py", fh)
