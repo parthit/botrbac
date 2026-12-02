@@ -177,6 +177,18 @@ def _err(code: int) -> OSError:
     return OSError(code, os.strerror(code))
 
 
+def _kind(entry: os.DirEntry[str]) -> int:
+    """The type bits of a folder entry, as the folder itself records them (0: unknown)."""
+    with contextlib.suppress(OSError):
+        if entry.is_symlink():
+            return stat.S_IFLNK
+        if entry.is_dir(follow_symlinks=False):
+            return stat.S_IFDIR
+        if entry.is_file(follow_symlinks=False):
+            return stat.S_IFREG
+    return 0
+
+
 class PolicyOps:
     """The FUSE operations, as plain methods. Paths arrive as '/a/b' relative to the mount."""
 
@@ -284,6 +296,10 @@ class PolicyOps:
         return attrs
 
     def readdir(self, path: str, fh: int = 0) -> list[str]:
+        return [".", "..", *(name for name, _, _ in self.listing(path))]
+
+    def listing(self, path: str) -> list[tuple[str, int, int]]:
+        """The names the agent may see in the folder `path`: (name, file type bits, inode)."""
         rel = self._need(path, Access.NONE, "list")
         with self._at(rel, "list") as (dir_fd, name):
             try:
@@ -293,14 +309,19 @@ class PolicyOps:
                     raise _err(errno.ENOTDIR) from None
                 raise
             try:
-                entries = os.listdir(fd)
+                with os.scandir(fd) as scan:
+                    entries = list(scan)
             finally:
                 os.close(fd)
         rules = self._rules()
         base = split(rel)
-        names = [entry for entry in entries if rules.visible((*base, entry))]
+        out = [
+            (entry.name, _kind(entry), entry.inode())
+            for entry in entries
+            if rules.visible((*base, entry.name))
+        ]
         self.audit.write("list", rel, "allow", once=True)
-        return [".", "..", *names]
+        return out
 
     def readlink(self, path: str) -> str:
         rel = self._need(path, Access.READ, "readlink")
@@ -545,21 +566,41 @@ class PolicyOps:
         return 0
 
 
+def _typed_readdir(self: PolicyOps, path: str, fh: int = 0) -> list[Any]:
+    """readdir for mfusepy: each name with its type and inode, so the kernel knows them."""
+    entries = [
+        (name, {"st_mode": kind, "st_ino": ino}, 0) for name, kind, ino in self.listing(path)
+    ]
+    return [".", "..", *entries]
+
+
+# How long the kernel may reuse an answer without asking again: a looked-up name, its
+# attributes, or "no such file". The rules file is read again at most once a second, so a
+# narrowed rule reaches every path within about 2 s. Keep these at 1 s or less: mfusepy offers
+# no way to tell the kernel to forget its answers when the rules change.
+KERNEL_CACHE_SECONDS = 1.0
+
+MOUNT_OPTIONS: dict[str, Any] = {
+    "allow_other": True,  # the agent runs as another user than this process
+    "fsname": "botrbac",
+    "attr_timeout": KERNEL_CACHE_SECONDS,
+    "entry_timeout": KERNEL_CACHE_SECONDS,
+    "negative_timeout": KERNEL_CACHE_SECONDS,
+    # The real inode numbers (in stat and listings), as the person's own disk shows them: `git`
+    # keeps them in its index and re-reads every file whose number changed.
+    "use_ino": True,
+    # One thread: the work is Python, which runs one thread at a time anyway, and handing
+    # requests between libfuse's threads made every workload measured 2-3 times slower.
+    "nothreads": True,
+}
+
+
 def mount(ops: PolicyOps, mountpoint: str, *, foreground: bool = True) -> None:
     """Mount `ops` at `mountpoint` and serve until unmounted. Needs the `vm` extra and libfuse."""
     mfusepy: Any = importlib.import_module("mfusepy")
 
     # mfusepy sets up only the operations a subclass of its Operations overrides.
-    fs_class: Any = type("BotrbacFS", (PolicyOps, mfusepy.Operations), {})
+    fs_class: Any = type("BotrbacFS", (PolicyOps, mfusepy.Operations), {"readdir": _typed_readdir})
     fs = object.__new__(fs_class)
     fs.__dict__.update(ops.__dict__)
-    mfusepy.FUSE(
-        fs,
-        mountpoint,
-        foreground=foreground,
-        allow_other=True,  # the agent runs as another user than this process
-        fsname="botrbac",
-        attr_timeout=1.0,
-        entry_timeout=1.0,
-        negative_timeout=1.0,
-    )
+    mfusepy.FUSE(fs, mountpoint, foreground=foreground, **MOUNT_OPTIONS)

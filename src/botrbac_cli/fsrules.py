@@ -24,8 +24,9 @@ import fnmatch
 import functools
 import re
 import unicodedata
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Any
 
 PREFIX = "fs/"
 KINDS = ("read", "write", "deny")
@@ -123,9 +124,46 @@ def windows_alias(name: str) -> bool:
     return name not in (".", "..") and bool(_WINDOWS_ALIAS.search(name))
 
 
+# Decisions remembered per FileRules object (about 400 bytes each); past this many the memory
+# starts again.
+DECISION_CACHE_LIMIT = 100_000
+_UNKNOWN = object()
+
+
+def _decision[R](method: Callable[["FileRules", Any], R]) -> Callable[["FileRules", Any], R]:
+    """Remember what `method` said for each path, on this FileRules object only.
+
+    The filesystem asks the same questions about the same paths over and over (`git status`
+    looks up every file, a listing checks every name). A FileRules object never changes, and a
+    changed rules file makes a new one, so the memory is keyed by (rules object, method, path
+    parts) and a narrowed rule can never be answered from an older decision.
+    """
+    name = method.__name__
+
+    @functools.wraps(method)
+    def cached(self: "FileRules", path: Any) -> R:
+        key = (name, split(path) if isinstance(path, str) else tuple(path))
+        memo = self._memo
+        try:
+            return memo[key]
+        except KeyError:
+            pass
+        result = method(self, path)
+        if len(memo) >= DECISION_CACHE_LIMIT:
+            memo.clear()
+        memo[key] = result
+        return result
+
+    return cached
+
+
 @dataclass(frozen=True)
 class FileRules:
     rules: tuple[Rule, ...] = ()
+    # The decisions `_decision` remembers; not part of what the rules are.
+    _memo: dict[tuple[str, tuple[str, ...]], Any] = field(
+        default_factory=dict, init=False, repr=False, compare=False, hash=False
+    )
 
     @classmethod
     def parse(cls, lines: Iterable[str], *, strict: bool = False) -> "FileRules":
@@ -163,20 +201,27 @@ class FileRules:
         """A rules file: every line that is not blank or a comment must be a file rule."""
         return cls.parse(text.splitlines(), strict=True)
 
+    @_decision
     def denied(self, path: str | tuple[str, ...]) -> Rule | None:
-        """The deny rule that hides `path` or a folder above it, if any."""
+        """The deny rule that hides `path` or a folder above it (the highest one), if any."""
         parts = split(path) if isinstance(path, str) else path
-        if any(windows_alias(p) for p in parts):
-            return WINDOWS_ALIAS
+        # The kernel looks up the folder above first, so its answer is usually remembered
+        # (`_decision`): then only the full path is left to match. Otherwise every level is.
+        if not parts:
+            return None
+        above = self._memo.get(("denied", parts[:-1]), _UNKNOWN)
+        if above is not _UNKNOWN and above is not None:
+            return above
         folded = tuple(_fold(p) for p in parts)
-        for rule in self.rules:
-            if rule.kind != "deny":
-                continue
-            for end in range(1, len(folded) + 1):
-                if _match(rule.glob, folded[:end]):
+        for end in range(len(parts) if above is None else 1, len(parts) + 1):
+            if windows_alias(parts[end - 1]):
+                return WINDOWS_ALIAS
+            for rule in self.rules:
+                if rule.kind == "deny" and _match(rule.glob, folded[:end]):
                     return rule
         return None
 
+    @_decision
     def access(self, path: str | tuple[str, ...]) -> Access:
         """What the agent may do with `path` itself (a folder's contents are checked one by one)."""
         parts = split(path) if isinstance(path, str) else path
@@ -192,6 +237,7 @@ class FileRules:
             best = Access.READ
         return best
 
+    @_decision
     def visible(self, path: str | tuple[str, ...]) -> bool:
         """Is `path` shown at all: readable itself, or a folder on the way to something readable?"""
         parts = split(path) if isinstance(path, str) else path
@@ -207,6 +253,7 @@ class FileRules:
         normed = tuple(_norm(p) for p in parts)
         return any(rule.kind != "deny" and _could_contain(rule.glob, normed) for rule in self.rules)
 
+    @_decision
     def explain(self, path: str) -> str:
         """One line for people: what the agent may do with `path`, and which rule says so."""
         parts = split(path)

@@ -49,6 +49,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Sandbox filesystem (`botrbac vm fs`) about 2-3 times faster: rule decisions are remembered per path for
+  each version of the rules, listings carry file types, real inode numbers are passed through (so
+  `git` does not re-read every file), and it runs on one thread. The kernel still keeps an answer for
+  at most 1 s ([sandbox-vm.md](docs/sandbox-vm.md#speed)).
 - The automated pull request review runs only for branches of this repository, not for forks.
 - The `watch_mailbox` routine summarizes whole messages, not 140-character previews, and then marks them
   read, so the next scheduled check no longer repeats them. It reads the thread with `get_thread` (by

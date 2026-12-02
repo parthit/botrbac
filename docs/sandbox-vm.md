@@ -155,8 +155,59 @@ same folder.
   instead of a local file; audit rows into `audit.db` and the website's Activity page.
 - The gateway on the host, outside the agent's reach, with tool credentials only issued to it.
 - An image published per release, instead of building it from the repository.
-- Speed: the filesystem is Python. `git status` on this repository takes about 0.3 s inside the
-  sandbox against 0.04 s outside; caching decisions per path and rules version is the first fix.
+- Speed: see [Speed](#speed). Commands that touch many files are still 2-20 times slower than
+  outside the sandbox (they were 7-45 times).
+
+## Speed
+
+The filesystem is Python ([mfusepy](https://pypi.org/project/mfusepy/)), so each file operation the
+agent makes costs a round trip into a Python process. What keeps that cheap, and what it costs:
+
+- **Decisions are remembered per path, for one version of the rules.** `access`, `denied`, `visible`
+  and `explain` remember their answer for each path on the rules object that gave it. A changed rules
+  file makes a new rules object with an empty memory, so a narrowed rule is never answered from an
+  older decision (`tests/test_vm_speed.py`). At most 100,000 answers are kept (about 40 MB), then the
+  memory starts again. New rule kinds added inside these methods are remembered the same way.
+- **The kernel keeps answers for 1 s, as before.** A looked-up name, its attributes and "no such file"
+  are kept for at most `KERNEL_CACHE_SECONDS` (1 s), and the rules file is checked at most once a
+  second, so a narrowed rule reaches every path within about 2 s; measured in the sandbox, a file kept
+  open in a loop was refused 0.75 s after the rules file changed. mfusepy has no way to tell the
+  kernel to forget its answers when the rules change, so these stay short. Creating a file through
+  the filesystem replaces a remembered "no such file". The page-cache options (`kernel_cache`,
+  `auto_cache`, `writeback_cache`) stay off: they would let reads on a file opened before a narrowing
+  skip the check for longer.
+- **Listings carry each name's type and inode number**, read from the folder itself, so `find -type f`
+  does not look up every name. Hidden names are left out as before.
+- **Real inode numbers** (`use_ino`): `git` keeps them in its index and re-reads every file whose
+  number changed. Files still appear to belong to the agent, so the first `git status` after you ran
+  `git` on your computer still re-reads files once (the owner in the index differs).
+- **One thread** (`nothreads`): Python runs one thread at a time anyway, and handing each request
+  between libfuse's threads made every workload measured 2-3 times slower.
+- **Not cached:** the walk to each file, one folder at a time without following symlinks, is still
+  done on every operation. It is the defence against a folder swapped for a symlink, and keeping
+  folder handles open would tie them to folders that may since have been moved or replaced. It costs
+  a tenth to a sixth of the Python time. Audit rows for reads are deduplicated in memory (a set lookup).
+
+Measured on a copy of this repository (770 files, 150 folders) on a 4-core Linux machine that other
+work was also using, so single numbers vary by up to 2x; each is the median of 7 runs after one
+warm-up, and the table gives the median of 3 rounds (ms):
+
+| Command | outside | sandbox before | sandbox now |
+| --- | --- | --- | --- |
+| `git status` | 4 | 31 | 14 |
+| `git status`, index last written outside the sandbox (`GIT_OPTIONAL_LOCKS=0`) | 3 | 138 | 66 |
+| `find . -type f \| wc -l` | 6 | 68 | 20 |
+| `grep -rI -c def .` | 5 | 143 | 76 |
+| `cat` of all 240 `.py` files | 10 | 137 | 57 |
+| 1,000 small files: mkdir, create, write, chmod, rename, then `rm -r` | 386 | 2,692 | 918 |
+
+Rewriting the filesystem in Rust or Go was left out. After the changes above, the Python rules work
+and system calls in `PolicyOps` take about a quarter to a third of the time an operation takes (a
+profile of the same workloads calling it directly); the rest is mfusepy's ctypes layer, the Python
+interpreter and the kernel round trip. A compiled, multi-threaded filesystem would likely bring
+these to 1.5-3 times the time outside (an estimate, not measured), mostly helping package installs and builds; for an agent
+that mostly reads and searches, the gain is smaller than the cost of keeping two implementations
+of the rules in step.
 
 ## Code
 
