@@ -44,6 +44,8 @@ The command after `--` runs as user `agent` in `/work` (default `bash`). Build w
 - `--folder DIR` shares another folder (default: the current one).
 - `--no-network` gives the sandbox no network.
 - `--dry-run` prints the `docker run` line without running it.
+- `--clone` lets the agent work on a copy and gives you a patch to review; see
+  [Clone mode](#clone-mode).
 - `botrbac vm explain --rules FILE PATH…` says what the rules let the agent do with each path,
   and which rule decides.
 
@@ -203,6 +205,53 @@ mapped into memory (`mmap`) or whose pages the kernel still has cached, which ca
 reads without asking the filesystem. An open file is checked against its path at the last
 rename the agent made; a rename you make on your own computer meanwhile is not seen.
 
+## Clone mode
+
+`botrbac vm run --clone --rules FILE -- claude` keeps the agent's changes off your folder until
+you have read them:
+
+1. Your folder is shared read-only (at `/srv/raw`, root's only). Before the agent starts, root
+   copies into the sandbox (`/srv/work`, root's only) what the rules let the agent see. Hidden
+   paths (`fs/deny`, or no rule) are not copied at all: the filesystem would hide them anyway, but
+   a file that is not there cannot leak through a bug in it, nor end up in the patch. Symlinks are
+   copied as links, never followed; FIFOs, sockets and devices are left out; setuid bits dropped.
+   `.git` is copied like any other folder (when the rules show it), so `git` works on the copy.
+2. Root takes a snapshot of the copy in a git folder of its own (never the copy's `.git`).
+3. The agent works in `/work` as usual: `botrbac vm fs` serves the copy, with every rule applied.
+4. When the agent exits (Ctrl-C included), the filesystem stops and root snapshots the copy again
+   and writes the difference to the output folder, `--clone-out DIR` (default
+   `~/.config/botrbac/vm-clones/<date-time>/`):
+   - `changes.patch`: every file the agent created, changed (mode included) or deleted, binary
+     files too, as a `git apply` patch. Ignored files count; `.git` never does, so the agent's
+     commits come back as the file changes they made.
+   - `files.txt`: one line per file, `A`, `M` or `D` and the path. `vm run` prints it.
+   - `commits.bundle`, when the folder is a git repository and the agent committed: its new
+     branches and commits. `git fetch DIR/commits.bundle 'refs/heads/*:refs/remotes/botrbac-vm/*'`
+     shows them as `botrbac-vm/<branch>`. The bundle is made as the agent, through `/work`: the
+     copy's `.git` is the agent's to change, so root never runs git on it after the agent.
+   - `not-in-patch.txt`, if git refused a name the agent created (such as `.GIT/config`).
+
+Then:
+
+```
+botrbac vm apply ~/.config/botrbac/vm-clones/20261202-101500/changes.patch --folder ~/code/myproject
+```
+
+prints the patch and its summary (control characters shown as `\x1b`, so the agent's text cannot
+drive your terminal) and applies it after you answer `y` (or with `--yes`). It refuses a patch
+that touches a path outside the folder, anything in `.git` (in any case: hooks and config there
+run code), a name a Windows disk reads as another file, or a symlink, and runs `git apply --check`
+first. `--rules FILE` also refuses paths those rules do not let the agent write. It applies to the
+folder as a plain folder, so it works in a repository's subfolder too; plain `git apply` from a
+subfolder skips the patch without a word (run it at the top with `--directory=<subfolder>`).
+
+Limits: the copy is made when the sandbox starts, from the rules then (a rule widened later does
+not bring a file in); it costs disk in the container and time on a large folder (this repository
+with its `.venv`, 7,500 files and 300 MB: about 2 s to copy and 2 s to snapshot). Changes inside
+a nested repository or submodule are not in the patch. If the container is killed (`docker kill`,
+or `docker stop` past its 10 seconds), the copy is lost and no patch is written; your folder is
+unchanged either way.
+
 ## Audit
 
 `botrbac vm run --audit-dir DIR` (default `~/.config/botrbac/vm-audit/`) gets `fs-audit.jsonl`,
@@ -257,6 +306,6 @@ same folder.
 filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it directly),
 `src/botrbac_cli/vm.py` (`botrbac vm`), `src/botrbac_cli/confine.py` (the seccomp filter),
 `src/botrbac_cli/denials.py` (the agent's list of refusals; `tests/test_vm_guard.py` with the
-built-in rules),
+built-in rules), `src/botrbac_cli/vmclone.py` (clone mode),
 `vm/Dockerfile` and `vm/entrypoint.sh` (the image).
 The FUSE binding is [mfusepy](https://pypi.org/project/mfusepy/), the `vm` extra.
