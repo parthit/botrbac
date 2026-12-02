@@ -46,7 +46,7 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 | A second, tiny Node function | Vercel's Blob client-token signing exists only in the Node SDK. It holds no logic: it checks an HMAC from the Python app and signs a URL | Two runtimes to keep patched (dependabot covers both) |
 | Stateless MCP (JSON responses, a session manager per request) | Serverless runtimes may skip ASGI lifespan, and nothing needs a stream. Any instance can answer | No server-initiated messages; assistants poll (`check_messages`) or are woken by a webhook |
 | A key-value store, not a relational schema | The data is small, per person, and read by key. Redis and Postgres both implement the same small interface (strings, hashes, lists, counters), so a self-hoster picks either | No joins or ad-hoc queries; listing "all users" is an index hash, not a scan |
-| No queue or worker | Every job is short. Clean-up runs inside requests and from one daily cron | A job that outlives a request cannot exist; uploads are capped to fit |
+| No queue or worker | Every job is short. Clean-up runs inside requests and from one daily cron | A job that outlives a request cannot exist; uploads are capped to fit. The optional email about a new access request is sent inside the tool call that filed it |
 
 ## A tool call, step by step
 

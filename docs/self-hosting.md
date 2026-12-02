@@ -285,6 +285,28 @@ project, and what to do about each:
 | Assistants allowed to connect | `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py` | Only if you add an assistant that is not listed ([step 6](#6-connect-an-assistant)) |
 | Links in the docs and README | the `docs/` folder | They point at the original repository. Change them only if your docs differ |
 
+## Emails about access requests
+
+Optional. When an assistant asks for something that is not on a person's list, the request waits on their
+**Requests** page. The assistant is told to show them the link, but an assistant that runs on a schedule or
+was woken by another has nobody to show it to. With a mail server set, the person also gets an email with
+the link.
+
+Set `SMTP_HOST` and `NOTIFY_FROM`, and for most providers `SMTP_USERNAME` and `SMTP_PASSWORD`. Any provider
+with SMTP works (Resend, Postmark, Amazon SES, Mailgun, a Google Workspace relay). Use port 587 or 465: the
+connection is always encrypted, and a server that offers neither STARTTLS nor TLS is not used. `NOTIFY_FROM`
+must be an address your provider lets you send from, written plainly (`botrbac@example.com`).
+
+- Each person gets the emails at the address they sign in with, and can turn them off under
+  **Settings → Notifications**. That section is only shown when the two settings are set.
+- One email per new request, at most 6 an hour per person. A request for an item that already has one
+  waiting sends nothing.
+- The email names the app and links to the request. It never holds the assistant's description or reason,
+  or a file name ([security.md](security.md)).
+- The email is sent during the assistant's call, so a slow mail server slows that one call (each step
+  gives up after 4 seconds). If sending fails, the call answers as usual and the server logs
+  `access request email not sent`.
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -366,6 +388,8 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `SCOPE_CACHE_TTL` | 60 | seconds folder ancestry is cached, and how long the Files pages remember a folder's name and parent |
 | `ALLOWLIST_CACHE_TTL` | 2 | seconds the allowlist is cached; bounds how fast a revoke takes effect |
 | `MAX_PENDING_REQUESTS` | 50 | access requests one app may have waiting |
+| `SMTP_HOST`, `NOTIFY_FROM` | unset | both set turns on [emails about access requests](#emails-about-access-requests): the mail server's host name, and the plain address the emails come from |
+| `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | 587 / unset / unset | the mail server's port and login. Port 465 uses TLS from the start; any other port must offer STARTTLS |
 | `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS` | 30 / 600 | sign-in attempts per IP |
 | `MCP_RATE_LIMIT`, `MCP_RATE_WINDOW_SECONDS` | 300 / 60 | `/mcp` calls per token |
 | `REQUIRE_SIGNED_RECORDS` | on | Unsigned allowlist, app and pairing records are ignored. A deployment from before records were signed sets `0`, runs **Sign existing records** on `/admin`, then removes it. See [security.md](security.md) |

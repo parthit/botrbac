@@ -138,6 +138,14 @@
 - **Access requests** have 192-bit random IDs, expire after 7 days, and only the person they belong to can open them. A pending
   request for the same file is reused rather than duplicated. One connected app can have 50 requests waiting
   (`MAX_PENDING_REQUESTS`). Past that it is told to ask you to answer some, and nothing new is filed.
+- **Emails about access requests hold a link and nothing an assistant wrote.** With `SMTP_HOST` and
+  `NOTIFY_FROM` set, a new request is emailed to the person it belongs to. The email is a place people trust
+  a link, and a request's description, reason and file name can be written by whoever steers the assistant
+  or by a document it read. So the email holds only the link to the request on this site and the app's
+  name, and the name only when it is plain text (letters, digits, spaces and `,'()&+-`, at most 60
+  characters: nothing a mail program turns into a link). The rest is read on the request page, signed in.
+  A person gets at most 6 an hour and can turn them off; the mail server is reached only over TLS, and its
+  errors are logged by type, not text.
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
   visible to the assistant. Moving a file *out* removes access: immediately for the file itself, and within
   `SCOPE_CACHE_TTL` seconds (default 60) for files under a moved subfolder.
