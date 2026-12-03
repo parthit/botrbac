@@ -9,6 +9,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- X: each person chooses what assistants may do on X (read, search, post, reply, like, repost) on
+  **Files → From X**, and per assistant whether it reaches X at all and whether it may act there (**X
+  (Twitter)** and **Act on X for you**, on the consent page and under **Settings → Assistants**). New
+  `TWITTER_ALLOW_ENGAGE` adds `twitter_like` and `twitter_repost` ([twitter.md](docs/twitter.md#what-assistants-may-do)).
 - Prototype: `botrbac vm run`, an agent in a Linux sandbox (Docker or Podman) that sees a folder only
   through `fs/read`, `fs/write` and `fs/deny` rules, checked on every file operation however the path
   was built ([sandbox-vm.md](docs/sandbox-vm.md)). Not wired to roles on the website yet.
@@ -49,6 +53,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- X: posting now also needs the person to tick **Post** (or **Reply**) on Files → From X, and each app to
+  have **Act on X for you** ticked; both start off, including for existing connections.
 - The automated pull request review runs only for branches of this repository, not for forks.
 - The `watch_mailbox` routine summarizes whole messages, not 140-character previews, and then marks them
   read, so the next scheduled check no longer repeats them. It reads the thread with `get_thread` (by
