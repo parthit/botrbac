@@ -5,7 +5,7 @@ bridge), the wake webhook, and the /files and /sharing hubs that pick a tab's pa
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -39,9 +39,11 @@ def _sent_at(message: dict[str, Any]) -> float:
     """When a message was sent, to the microsecond. The inbox index keeps whole seconds
     only, so messages sent in the same second need this to stay in order."""
     try:
-        return datetime.fromisoformat(str(message["created_at"])).timestamp()
-    except (KeyError, ValueError):
+        at = datetime.fromisoformat(str(message.get("created_at") or ""))
+    except ValueError:
         return 0.0
+    # Stored times are UTC; never let a naive one be read as the server's local time.
+    return (at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp()
 
 
 def group_conversations(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -58,7 +60,7 @@ def group_conversations(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "id": f"{key[0]}-{key[1]}",
                 "messages": [],
                 "people": [],
-                "last_at": m["created_at"],
+                "last_at": m.get("created_at"),
                 "unread": 0,
                 "link_status": m.get("link_status"),
             }
