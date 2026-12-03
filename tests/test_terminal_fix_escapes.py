@@ -311,3 +311,19 @@ def test_any_spelling_of_botrbac_login_is_refused(command) -> None:
 
 def test_login_named_in_another_command_passes() -> None:
     assert refusal("Bash", {"command": "botrbac status && echo login"}) is None
+
+
+def test_a_pty_spawned_login_is_refused() -> None:
+    command = "python -c \"import pty; pty.spawn(['botrbac','login','--new-key'])\""
+    assert refusal("Bash", {"command": command})
+
+
+def test_a_key_change_at_refresh_keeps_the_cached_role_offline() -> None:
+    from botrbac_cli.api import pinned_keys
+
+    _expired("https://botrbac.com", "REAL")
+    # Another server answering a refresh (as Api(server) would): refused, nothing saved,
+    # and policy.refresh reports offline instead of raising or allowing.
+    assert policy.refresh(Api("http://127.0.0.1:9999", client=_server("EVIL"))) is None
+    assert pinned_keys() == {"REAL"}
+    assert state.read_json("credentials.json")["refresh_token"] == "r0"

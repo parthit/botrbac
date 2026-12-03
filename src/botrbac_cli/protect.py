@@ -157,7 +157,8 @@ _VALUE_OPTIONS = frozenset(
 )  # fmt: skip
 # Logging in again (to another server or account) or out changes whose role applies
 # here: only the person does that. `botrbac [global options] login`, any spelling.
-_LOGIN_COMMAND = re.compile(r"\bbotrbac(?:_cli)?\b[^;&|\n]*?\s(?:login|logout)\b")
+# Words may be split by spaces, quotes or commas (`pty.spawn(['botrbac','login'])`).
+_LOGIN_COMMAND = re.compile(r"\bbotrbac(?:_cli)?\b[^;&|\n]*?\b(?:login|logout)\b")
 _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
 _COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "install"})

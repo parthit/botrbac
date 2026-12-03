@@ -680,7 +680,11 @@ public key comes with the tokens and is pinned in the login file (and in `state.
 nothing, so an agent cannot log the computer in to a server it runs and sign itself a role: only
 `botrbac login --new-key`, typed by a person at a terminal (not inside `botrbac run`) and confirmed, takes
 it. A token refresh may bring a new key only from the server the computer logged in to, and
-`BOTRBAC_SERVER` steers only `botrbac login`, never where saved tokens are sent. Once pinned, a cached policy that does
+`BOTRBAC_SERVER` steers only `botrbac login`, never where saved tokens are sent. `--new-key` is only as
+strong as the hook: it checks for a terminal, which an agent that can open a pseudo-terminal (`script`,
+`pty.spawn`) and run `botrbac login` past the hook's text check could provide. The hook's protected-file
+and sweep checks read the command's text, so a role that lets the agent run a program that runs others
+(`python`, a script, `xargs` fed a file list) can get past them. Once pinned, a cached policy that does
 not verify blocks every tool, and the offline grace is measured from the signed `issued_at` (allowing a day
 of clock difference) as well as the local fetch time. A replayed older signed policy is still accepted
 until its own grace runs out. A cached policy with a signature but no pinned key blocks;
