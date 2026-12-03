@@ -372,7 +372,9 @@ cover that, from strongest to weakest:
   (`.claude/settings.json`, `.claude/settings.local.json`), `~/.claude.json`, the other agents' hook and MCP
   files (`.codex/hooks.json`, `.codex/config.toml`, `.gemini/settings.json`, `.cursor/hooks.json`,
   `.cursor/mcp.json`) or botrbac's own folder is refused, as is one that mentions `disableAllHooks`,
-  `botrbac hooks remove`, `botrbac login` or `botrbac logout` (only you switch this computer's login).
+  `botrbac hooks remove`, `botrbac login` or `botrbac logout` (only you switch this computer's login;
+  any command that names `botrbac` and then `login` or `logout` is refused, so a commit message such as
+  `-m "document botrbac login"` is too).
   Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
   working folder. Reading those files is allowed, except botrbac's login file and the terminal's signing
   key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
