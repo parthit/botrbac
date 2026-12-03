@@ -822,6 +822,15 @@ def test_turning_reading_off_refuses_before_calling_x(allowed, x) -> None:
     }
 
 
+def test_list_allowed_still_names_what_is_allowed_with_reading_off(allowed, x) -> None:
+    set_actions(allowed)  # nothing ticked
+    body = call(allowed, "twitter_list_allowed")["structuredContent"]
+    assert {i["id"] for i in body["items"]} == {f"user:{BOB}", f"list:{FRIENDS}"}
+    assert body["actions"] == {"read": False, "search": False}
+    out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}")["structuredContent"]
+    assert out["error"] == "twitter_action_off"
+
+
 def test_actions_form_needs_csrf_and_a_connection(c, allowed) -> None:
     r = allowed.post("/twitter/actions", data={"csrf": "forged", "action_read": "on"})
     assert r.status_code in (400, 403)

@@ -38,6 +38,10 @@ assistants may take. Only actions this deployment offers are shown.
   An app without **X (Twitter)** has no `twitter_` tools; one without **Act on X for you** has no
   write tools. **Act on X for you** always starts unticked, also for apps connected before it existed.
   Pre-shared `API_TOKENS` have no switches: only their role and this list apply.
+- **The allowed accounts and lists stay visible.** `twitter_list_allowed` lists them even with Read and
+  Search off, so an assistant can tell the person what it could reach; it can't read any post.
+- **A choice outlives the setting.** If the operator turns `TWITTER_ALLOW_POST` or `TWITTER_ALLOW_ENGAGE`
+  off, the tools disappear but each person's ticks are kept; turning the setting on again brings them back.
 - **Reset** to reading and searching only when X is disconnected, a different X account is connected, or an
   admin resets the account. Each change is on Activity.
 

@@ -852,7 +852,7 @@ class TwitterService:
                 raise PayloadToolError(
                     {
                         "error": "twitter_post_refused",
-                        "message": f"X refused to {action.verb.split()[0]} that post.",
+                        "message": f"X refused to {key} that post. Nothing changed.",
                     }
                 ) from None
             except (TwitterUnauthorizedError, TwitterRateLimitedError):
@@ -862,7 +862,7 @@ class TwitterService:
                     raise PayloadToolError(
                         {
                             "error": "twitter_post_refused",
-                            "message": f"X refused to {action.verb.split()[0]} that post.",
+                            "message": f"X refused to {key} that post. Nothing changed.",
                         }
                     ) from None
                 # Liking or reposting twice changes nothing at X, but say it is unclear.
@@ -871,7 +871,8 @@ class TwitterService:
                         "error": "twitter_unavailable",
                         "message": (
                             "X didn’t give a clear answer, so it may or may not have been "
-                            "done. Ask the person to check before trying again."
+                            f"done. Doing it again changes nothing at X, so one more {key} "
+                            "is safe."
                         ),
                     }
                 ) from None
