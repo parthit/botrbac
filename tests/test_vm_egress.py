@@ -226,6 +226,23 @@ def test_substitution_shapes():
     assert substitute("Basic !!notbase64", SECRET) is None
 
 
+def test_keys_go_only_into_credential_headers():
+    headers = [
+        ("Host", "api.test"),
+        ("Authorization", f"Bearer {PH}"),
+        ("X-Api-Key", PH),
+        ("X-Debug-Echo", PH),
+        ("User-Agent", PH),
+    ]
+    out, used = egress.inject(headers, [SECRET])
+    assert used == [SECRET]
+    assert dict(out)["Authorization"] == "Bearer sk-real-value-123"
+    assert dict(out)["X-Api-Key"] == "sk-real-value-123"
+    # A header a host might echo back keeps the placeholder.
+    assert dict(out)["X-Debug-Echo"] == PH
+    assert dict(out)["User-Agent"] == PH
+
+
 def test_secret_never_shows_its_value():
     assert "sk-real" not in repr(SECRET) and "sk-real" not in str(SECRET)
 

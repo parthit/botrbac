@@ -259,6 +259,11 @@ def test_protected_files_cannot_be_changed_or_created(ops, tree):
     assert errno_of(ops.mkdir, "/.github/workflows", 0o755) == errno.EACCES
     assert errno_of(ops.symlink, "/.mcp.json", "src/app.py") == errno.EACCES
     assert errno_of(ops.chmod, "/pkg/.envrc", 0o755) == errno.EACCES
+    # A link left on the person's disk would let their own tools write there.
+    assert errno_of(ops.symlink, "/notes", ".git/hooks/pre-commit.sample") == errno.EPERM
+    assert errno_of(ops.symlink, "/cfg", ".git/config") == errno.EPERM
+    assert errno_of(ops.symlink, "/pkg/env", "../.envrc") == errno.EPERM
+    assert not (tree / "notes").is_symlink()
     assert not (tree / ".envrc").exists()
     assert not (tree / ".claude").exists()
     assert not ops.getattr("/.git/config")["st_mode"] & 0o222

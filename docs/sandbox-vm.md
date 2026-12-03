@@ -298,10 +298,26 @@ clear text inside any tunnel, or another secret's placeholder inside a bound hos
 Inside a TLS session to a host no secret is bound to, the proxy cannot see a placeholder; it is
 not the value, so nothing leaks.
 
-Known gaps: a bound host that echoes request headers back in a response *body* (or a header in
-another encoding) hands the value to the agent; bind secrets only to the API hosts that need
-them. Requests go over HTTP/1.1 to bound hosts (the proxy offers no HTTP/2 there). Secrets
-cannot yet be limited to a path or method.
+The value goes only into the headers APIs read keys from: `Authorization`, `X-Api-Key`,
+`Api-Key`, `X-Auth-Token`, `Private-Token` and `X-Goog-Api-Key`. A placeholder in any other header
+is sent as it is, so a host that reflects its request headers cannot hand the value back through
+a header of the agent's choosing.
+
+Known gaps:
+
+- A bound host that echoes its `Authorization` (or other key) header back in a response *body*,
+  such as a debug or echo endpoint, hands the value to the agent. Bind secrets only to the API
+  hosts that need them, never to an echo service.
+- A bound host is also a way out: the agent can use the key for anything the key allows there
+  (create a gist with what it read, for example). Give it a key limited to what it needs.
+- An allowed host on a shared CDN can be asked, inside TLS the proxy does not open, for another
+  site the CDN serves (domain fronting): the proxy checks the TLS name, not the `Host` header
+  inside the encrypted stream.
+- Requests go over HTTP/1.1 to bound hosts (the proxy offers no HTTP/2 there). After a protocol
+  upgrade (WebSocket), the rest of the connection is passed through unchecked and unmasked.
+- Through an upstream proxy, the name is looked up again by that proxy, so a name that changes to
+  a private address between the two lookups is not caught there.
+- Secrets cannot yet be limited to a path or method.
 
 ## What the agent sees
 
@@ -315,7 +331,7 @@ cannot yet be limited to a path or method.
 | moving a folder that holds a hidden or read-only file | Permission denied (past 10,000 entries: "cross-device", so `mv` copies file by file, each checked) |
 | a FIFO, socket or device already in the folder | Permission denied: only regular files are opened |
 | a hard link | Operation not permitted (it would give a file a second name under other rules) |
-| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
+| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, at a file that runs code later (`.git/hooks`, `.envrc`, ...), or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
 | a folder swapped for a symlink while it works (`src/d -> ..`) | Permission denied: paths are walked one folder at a time and symlinks on the way are never followed |
 | setuid or setgid bits (`chmod u+s`, creating a file with them) | dropped |
 | `unshare`, `setns`, `mount`, or `clone` with new namespaces | Operation not permitted (a seccomp filter on the agent) |
@@ -373,7 +389,9 @@ rename the agent made; a rename you make on your own computer meanwhile is not s
 ## Clone mode
 
 `botrbac vm run --clone --rules FILE -- claude` keeps the agent's changes off your folder until
-you have read them:
+you have read them. (As without `--clone`, the agent cannot run `git init`, `git clone`,
+`git config` or `git remote add` in `/work`: `.git` and `.git/config` are protected; commits,
+branches and stash work. See [Built-in rules](#built-in-rules).)
 
 1. Your folder is shared read-only (at `/srv/raw`, root's only). Before the agent starts, root
    copies into the sandbox (`/srv/work`, root's only) what the rules let the agent see. Hidden

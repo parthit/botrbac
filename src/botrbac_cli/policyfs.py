@@ -493,8 +493,12 @@ class PolicyOps:
         lands = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target))
         if lands == ".." or lands.startswith("../"):
             return "a symlink must point inside the shared folder"
-        if self._rules().denied(split(lands)):
+        rules = self._rules()
+        if rules.denied(split(lands)):
             return "a symlink may not point at a hidden path"
+        if rules.protected(split(lands)):
+            # Your editor or formatter, following the link on your disk, would write there.
+            return "a symlink may not point at a file that runs code later (git hooks, .envrc, ...)"
         return None
 
     def symlink(self, target: str, source: str) -> int:

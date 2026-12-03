@@ -1045,9 +1045,27 @@ class EgressProxy:
         await asyncio.gather(*(s.serve_forever() for s in servers))
 
 
+# The request headers a key is put into: the ones APIs read credentials from. A placeholder in
+# any other header (a custom one a host might echo back, `Cookie`, `User-Agent`) stays as it is,
+# so a bound host that reflects request headers cannot hand the agent the real value through them.
+CREDENTIAL_HEADERS = frozenset(
+    {
+        "authorization",
+        "x-api-key",
+        "api-key",
+        "x-auth-token",
+        "private-token",
+        "x-goog-api-key",
+    }
+)
+
+
 def inject(headers: Headers, bound: Sequence[Secret]) -> tuple[Headers, list[Secret]]:
     out, used = [], []
     for key, value in headers:
+        if key.strip().lower() not in CREDENTIAL_HEADERS:
+            out.append((key, value))
+            continue
         for secret in bound:
             # (a Basic value holds the placeholder base64-encoded, so every value is tried)
             new = substitute(value, secret)
