@@ -7,11 +7,38 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Security
+
+- Terminal: `botrbac login` no longer replaces the pinned role-signing key. A server that sends a
+  different key is refused and nothing is saved; `botrbac login --new-key` accepts it after a person
+  confirms at a terminal (it refuses to run through an agent). Before this, an agent able to start a
+  local server could log the computer in to it and sign itself any role. The hook also refuses
+  `botrbac login` and `botrbac logout` from an agent, and `BOTRBAC_SERVER` now steers only `login`:
+  `sync`, `status` and the rest always use the server the computer logged in to.
+- Terminal: `cmd/` roles block every expansion that can evaluate a variable as code (`${x@P}`,
+  `${x:y}`, `${a[i]}`, `${!x}`, `$[…]`, `$x[…]`, zsh `${(e)x}`) and words that hold `$(` once
+  unescaped. `x=\$\(rm …\); echo ${x@P}` previously passed a role that allowed only `echo`.
+- Terminal: the signing key (`terminal_key.json`) is protected like the login, and searches or copies
+  that sweep a folder holding them (the Grep tool, `grep -r`, `rg`, `git grep`, `find`, `cp -r`, `tar`,
+  `zip`, … over `~` or `~/.config`) are refused. The Read-only role could read the tokens with Grep.
+- Terminal: protected paths are resolved against the agent's working folder from the hook's payload,
+  and a `.claude/settings.json` (or another agent's hook file) is recognised under any folder.
+- Apps: a missing switches record no longer turns an app's parts back on. Every approval writes the
+  switches down and marks the signed grant; a marked grant with no record has every part off. Older
+  grants are marked when their owner changes a switch or the admin signs existing records. The same for
+  X: a connection made since this version records that its choices were written down, so deleting them
+  turns reading and search off instead of on.
+- Wake-ups: a saved sender key is reused only for the same host **and path**, whatever the scheme
+  (before, only Claude routines pinned the path), and `set_webhook` no longer returns the URL or the
+  key's last four characters to the assistant.
+
 ### Added
 
 - **Settings → Roles** explains how to give a role to an assistant. It lists three steps, and each role
   card shows which assistants use the role and how to add its address in Claude, ChatGPT, Grok and Claude
   Code. A plain connection says it can't be moved onto a role, and creating a role takes you to its card.
+- Mailbox: **Sharing → Mailbox** groups messages by conversation. Each thread is one card showing who
+  is talking, how many messages, the latest time and how many are unread, with the messages oldest first.
 - X: each person chooses what assistants may do on X (read, search, post, reply, like, repost) on
   **Files → From X**, and per assistant whether it reaches X at all and whether it may act there (**X
   (Twitter)** and **Act on X for you**, on the consent page and under **Settings → Assistants**). New

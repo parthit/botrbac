@@ -116,6 +116,10 @@
   is still read for its 14 days, except a body that turns out to be a vault record. A wake-up's sender key
   (`WEBHOOK_KEK`) is sealed for the slot it was saved in, so a record copied to another person's or app's
   slot does not open. A key saved before that is sealed again for its slot the next time it is read.
+  A saved key is used only for the URL it was saved with: changing the host or the path (any scheme)
+  needs the key again, so an assistant cannot point a wake-up at another path on an allowed host and
+  have your key sent there. Neither `get_webhook` nor `set_webhook` shows an assistant the URL or the
+  key's last characters.
 - **Named roles** (`/mcp/role/<role>`, [roles.md](roles.md)) only narrow a call: the files are the allowlist
   entries the role lists, the level is the lower of the connection's and the role's, and only the tools for
   your own Drive files are offered. Role records are signed like the allowlist, and a role that is missing or
@@ -272,7 +276,13 @@
     until the variable is on, which is one more reason to sign and turn it on soon. A pairing that
     was turned off says so in its signed record and loses both approvals (the admin action does the same
     for ones turned off earlier).
-    An app whose role record is missing is read only. An access token carries its own end time.
+    An app whose role record is missing is read only. An app whose switches record (Mailbox, Shared
+    with me, X …) is missing has every part off: its signed grant says the switches were written down,
+    which every approval does. An app from before the switches gets that mark when its owner next
+    changes a switch, or for all apps at once with the admin's **Sign existing records** step. X's
+    choices of what assistants may do work the same way: a connection made or remade since this
+    version says they were written down, and a missing choice then counts as off. An access token
+    carries its own end time.
   - **What signing does not stop.** Someone who copied signed records earlier and can still write to the
     store can put them back: an app you disconnected can be restored that way until its tokens end (an
     hour for access, 30 days from connection for refresh). Someone who can read the store can see open
@@ -665,7 +675,16 @@ Enforcement happens on the person's computer, so it protects against the agent, 
 owner, who can remove the gateway, the hook or the cached policy. The CLI fails closed: no cached policy,
 a policy older than the role's offline grace, an unknown session or a revoked session all block every tool.
 Policies are signed with Ed25519 (a key derived from `ENCRYPTION_KEY`; `src/botrbac_cli/signing.py`). The
-public key comes with the tokens and is pinned in the login file; once pinned, a cached policy that does
+public key comes with the tokens and is pinned in the login file (and in `state.json` and
+`terminal_key.json`, which logging out keeps). A later login whose server sends a different key saves
+nothing, so an agent cannot log the computer in to a server it runs and sign itself a role: only
+`botrbac login --new-key`, typed by a person at a terminal (not inside `botrbac run`) and confirmed, takes
+it. A token refresh may bring a new key only from the server the computer logged in to, and
+`BOTRBAC_SERVER` steers only `botrbac login`, never where saved tokens are sent. `--new-key` is only as
+strong as the hook: it checks for a terminal, which an agent that can open a pseudo-terminal (`script`,
+`pty.spawn`) and run `botrbac login` past the hook's text check could provide. The hook's protected-file
+and sweep checks read the command's text, so a role that lets the agent run a program that runs others
+(`python`, a script, `xargs` fed a file list) can get past them. Once pinned, a cached policy that does
 not verify blocks every tool, and the offline grace is measured from the signed `issued_at` (allowing a day
 of clock difference) as well as the local fetch time. A replayed older signed policy is still accepted
 until its own grace runs out. A cached policy with a signature but no pinned key blocks;

@@ -17,13 +17,16 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import __version__, policy, state, vm
-from .api import DEFAULT_SERVER, Api, ApiError, NotLoggedIn
+from .api import DEFAULT_SERVER, Api, ApiError, KeyChanged, NotLoggedIn
 from .patterns import COMMAND_SERVER, normalize_server
 from .queue import KEEP_SENT, AuditQueue
 
 
-def _api(args: argparse.Namespace) -> Api:
-    return Api(getattr(args, "server", None) or os.environ.get("BOTRBAC_SERVER"))
+def _api(_args: argparse.Namespace) -> Api:
+    """The server this computer logged in to. BOTRBAC_SERVER only picks where `botrbac
+    login` goes: honouring it here would send the saved tokens to whatever an agent
+    sets it to."""
+    return Api()
 
 
 def _say(*lines: str) -> None:
@@ -41,12 +44,50 @@ def _safe_server(server: str) -> bool:
     return parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1", "::1")
 
 
+def _interactive() -> bool:
+    """A person at a terminal, not an agent's shell tool or a `botrbac run` session."""
+    try:
+        tty = sys.stdin.isatty() and sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        tty = False
+    return tty and not os.environ.get(policy.SESSION_ENV)
+
+
+def _confirm_new_key(server: str) -> Any:
+    if not _interactive():
+        return None
+
+    def confirm(key: str) -> bool:
+        import hashlib
+
+        print(
+            f"{server} signs roles with a key this computer has not trusted before "
+            f"(fingerprint {hashlib.sha256(key.encode()).hexdigest()[:16]}).\n"
+            "Accept it only if you switched servers or the website told you its key "
+            "changed. Whoever holds this key decides what agents may do here.",
+            flush=True,
+        )
+        try:
+            return input("Type 'trust' to accept it: ").strip().lower() == "trust"
+        except EOFError:
+            return False
+
+    return confirm
+
+
 def cmd_login(args: argparse.Namespace) -> int:
     server = args.server or os.environ.get("BOTRBAC_SERVER") or DEFAULT_SERVER
     if not _safe_server(server):
         _say(
             f"Refusing to sign in to {server}: it is not https.",
             "This computer's sign-in would travel unencrypted. Use the https address.",
+        )
+        return 1
+    confirm = _confirm_new_key(server) if getattr(args, "new_key", False) else None
+    if getattr(args, "new_key", False) and confirm is None:
+        _say(
+            "--new-key needs a person at the keyboard: run it yourself in a terminal,",
+            "not through an agent (botrbac refuses it without one, or inside a botrbac run).",
         )
         return 1
     api = Api(server)
@@ -61,7 +102,15 @@ def cmd_login(args: argparse.Namespace) -> int:
     deadline = time.time() + int(started.get("expires_in") or 600)
     while time.time() < deadline:
         time.sleep(interval)
-        result = api.poll_login(started["device_code"])
+        try:
+            result = api.poll_login(started["device_code"], confirm)
+        except KeyChanged as exc:
+            print(str(exc), file=sys.stderr)
+            print(
+                "The website still lists this login: disconnect it there if you did not start it.",
+                file=sys.stderr,
+            )
+            return 1
         if isinstance(result, dict):
             fresh = policy.refresh(api) or {}
             role = fresh.get("role", {}).get("name", "?")
@@ -642,6 +691,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--server",
         help=f"the website's address (default: BOTRBAC_SERVER, else {DEFAULT_SERVER})",
+    )
+    p.add_argument(
+        "--new-key",
+        action="store_true",
+        help="accept a server whose role-signing key differs from the one this computer "
+        "trusts (switching servers, or a key change the website announced); asks you "
+        "to confirm, and refuses to run through an agent",
     )
     p.set_defaults(fn=cmd_login)
     sub.add_parser("logout", help="forget this computer's login").set_defaults(fn=cmd_logout)

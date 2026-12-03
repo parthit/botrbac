@@ -332,17 +332,19 @@ def _retry(now: float, bucket: int) -> int:
 
 
 def _key_carries(current: dict[str, Any], host: str, path: str, scheme: str) -> bool:
-    """Whether the saved key may be reused for the new host, path and scheme."""
+    """Whether the saved key may be reused for the new URL: only the same host and the
+    same path, whatever the scheme. A key is for one endpoint: carried to another path
+    on a shared host (a webhook relay) it would reach whoever owns that path, and an
+    assistant could steer it there (`scheme` is kept for callers; any scheme pins)."""
+    del scheme
     saved_url = str(current.get("url") or "")
     if _host(saved_url) != host:
         return False
-    if "claude_routine" in (scheme, current.get("scheme")):
-        try:
-            saved_path = urlsplit(saved_url.strip()).path or "/"
-        except ValueError:
-            return False
-        return saved_path == path
-    return True
+    try:
+        saved_path = urlsplit(saved_url.strip()).path or "/"
+    except ValueError:
+        return False
+    return saved_path == path
 
 
 def _host(url: str) -> str:

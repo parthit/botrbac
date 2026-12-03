@@ -1609,6 +1609,13 @@ details.exact > summary { cursor: pointer; min-height: 44px; display: inline-fle
 .mail-list .card { margin: 0; }
 .mail-head { margin: 0 0 8px; }
 .mail-body { margin: 0; white-space: pre-wrap; word-break: break-word; font: 400 14px/1.5 var(--mono); background: var(--wash); border-radius: 8px; padding: 10px 12px; max-height: 24em; overflow: auto; }
+.convo details { margin: 0; border-top: 0; }
+.convo summary { padding: 0; font-weight: 400; display: grid; gap: 4px; }
+.convo summary:hover { color: inherit; }
+.convo summary:hover .convo-head b { color: var(--accent); }
+.convo-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.convo details[open] .convo-preview { display: none; }
+.convo-msgs { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
 #next-step > h2 { margin-top: 0; }
 details.explain > summary, details.exact > summary { list-style: none; gap: 8px; }
 details.explain > summary::-webkit-details-marker, details.exact > summary::-webkit-details-marker { display: none; }
