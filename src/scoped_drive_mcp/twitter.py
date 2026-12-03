@@ -25,7 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .policy import PayloadToolError
-from .store import AllowEntry, Allowlist, TokenVault
+from .store import TWITTER_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from .twitter_client import (
     BY_HANDLE,
     BY_ID,
@@ -84,16 +84,23 @@ def _invalid(message: str) -> PayloadToolError:
 
 def _balanced(query: str) -> bool:
     """Parentheses that close in order and quotes that pair up, so the query stays one
-    group once Bot RBAC wraps it in (...) and adds the allowed accounts."""
+    group once Bot RBAC wraps it in (...) and adds the allowed accounts. Parentheses
+    inside a quoted phrase are text to X and are not counted; one outside a phrase
+    must be matched outside a phrase too, so `"(" x) OR (y ")"` is refused."""
     depth = 0
+    quoted = False
     for ch in query:
-        if ch == "(":
+        if ch == '"':
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif ch == "(":
             depth += 1
         elif ch == ")":
             depth -= 1
             if depth < 0:
                 return False
-    return depth == 0 and query.count('"') % 2 == 0
+    return depth == 0 and not quoted
 
 
 class TwitterService:
@@ -187,6 +194,16 @@ class TwitterService:
                 raise self._reconnect() from None
 
     def _refreshed(self, vault: TokenVault, record: dict[str, str]) -> str:
+        # The epoch is read before the record: a disconnect (or a new connection) that
+        # lands from here on changes it, and the refreshed token is then not written.
+        epoch = vault.connection_epoch(TWITTER_EPOCH_KEY)
+        current = vault.twitter()
+        if not current:
+            raise self._not_connected()
+        if current.get("t") != record.get("t"):
+            # Another call refreshed (or the person reconnected) since this one read it.
+            return current["t"]
+        record = current
         refresh = record.get("r")
         if not refresh or self.oauth is None:
             raise self._reconnect()
@@ -206,7 +223,7 @@ class TwitterService:
             if latest and latest.get("t") and latest.get("t") != record.get("t"):
                 return latest["t"]
             raise self._reconnect() from None
-        vault.set_twitter(
+        kept = vault.set_twitter(
             tokens.access_token,
             tokens.refresh_token or refresh,
             record.get("email", ""),
@@ -215,7 +232,21 @@ class TwitterService:
             record.get("username", ""),
             # A refresh never adds scopes; keep the ones chosen when connecting.
             record.get("scp", ""),
+            epoch=epoch,
         )
+        if not kept:
+            # Disconnected (or replaced) while X answered: the new tokens are not used,
+            # and X is asked to end them.
+            for token, hint in (
+                (tokens.access_token, "access_token"),
+                (tokens.refresh_token, "refresh_token"),
+            ):
+                if token:
+                    try:
+                        self.oauth.revoke(token, hint)
+                    except Exception:  # noqa: BLE001 - best effort; never stored
+                        logger.warning("could not revoke an X token from an ended connection")
+            raise self._not_connected()
         return tokens.access_token
 
     def _call[T](self, fn: Callable[[TwitterApi], T], token: str) -> T:

@@ -31,6 +31,12 @@ BOT_TOKEN_KEY = "vault:bot_refresh_token"  # noqa: S105 - a key name
 NOTION_TOKEN_KEY = "vault:notion_token"  # noqa: S105 - a key name
 ONEDRIVE_TOKEN_KEY = "vault:onedrive_token"  # noqa: S105 - a key name
 TWITTER_TOKEN_KEY = "vault:twitter_token"  # noqa: S105 - a key name
+# A random value that changes whenever a OneDrive or X connection is made or ended. A token
+# refresh reads it before calling the service and checks it again around its write, so a
+# refresh that finishes after a disconnect (or a new connection) cannot bring the old
+# connection back (TokenVault.set_onedrive / set_twitter with `epoch`).
+ONEDRIVE_EPOCH_KEY = "vault:onedrive_epoch"
+TWITTER_EPOCH_KEY = "vault:twitter_epoch"
 USERS_INDEX = "users:index"
 REDIS_IMPORT_FLAG = "sdm:meta:redis_admin_imported"  # on the raw store, not the sdm: view
 REDIS_IMPORT_LOCK = "sdm:meta:redis_admin_import_lock"  # same raw store; expires if a copy dies

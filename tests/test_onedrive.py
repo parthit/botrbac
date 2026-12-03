@@ -722,6 +722,26 @@ def test_a_rejected_token_is_refreshed_once(allowed, drive, ms_oauth) -> None:
     assert ms_oauth.refreshed == ["ms-refresh-1"]
 
 
+def test_a_disconnect_during_a_refresh_is_not_undone(allowed, drive, ms_oauth) -> None:
+    from tests.test_multi_user import as_actor
+
+    ctx = allowed.app.state.dashboard
+    drive.tokens.clear()  # ms-access-1 has expired
+    real = ms_oauth.refresh
+
+    def refresh_while_disconnecting(token, scopes=SCOPES):
+        # The person clicks Disconnect while Microsoft is answering the refresh.
+        with as_actor(OWNER_EMAIL):
+            ctx.vault.clear_onedrive()
+        return real(token, scopes)
+
+    ms_oauth.refresh = refresh_while_disconnecting
+    out = result(allowed, "onedrive_read_file", file_id=ESSAY)["structuredContent"]
+    assert out["error"] == "onedrive_not_connected"
+    with as_actor(OWNER_EMAIL):
+        assert ctx.vault.onedrive() is None
+
+
 def test_a_revoked_connection_asks_to_reconnect(allowed, drive, ms_oauth) -> None:
     drive.tokens.clear()
 

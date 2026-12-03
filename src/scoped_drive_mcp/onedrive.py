@@ -61,7 +61,7 @@ from .paging import read_reach, read_window, window
 from .policy import PayloadToolError
 from .scope import InvalidInputError
 from .service import DOWNLOAD_BYTE_CAP, is_text_like
-from .store import AllowEntry, Allowlist, TokenVault
+from .store import ONEDRIVE_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from .untrusted import register, wrap
 
 logger = logging.getLogger(__name__)
@@ -247,7 +247,7 @@ class OneDriveService:
             }
         )
 
-    def _store(self, vault: TokenVault, record: dict[str, str], tokens: Any) -> str:
+    def _store(self, vault: TokenVault, record: dict[str, str], tokens: Any, epoch: str) -> str:
         # A refresh answer with no scope list is taken as unchanged. A refresh never turns
         # writing on: only connecting with editing chosen and granted does. (Microsoft may
         # list Files.ReadWrite on a token for someone who approved it once and later chose
@@ -259,7 +259,7 @@ class OneDriveService:
             scopes = " ".join(sorted(granted))
         else:
             scopes = record.get("scp", "")
-        vault.set_onedrive(
+        if not vault.set_onedrive(
             tokens.access_token,
             tokens.refresh_token or record.get("r"),
             record.get("email", ""),
@@ -268,11 +268,25 @@ class OneDriveService:
             record.get("account", ""),
             record.get("drive_type", ""),
             scopes,
-        )
+            epoch=epoch,
+        ):
+            # Disconnected (or replaced) while Microsoft answered: not written back.
+            # Microsoft has no revoke call; the new tokens are dropped here.
+            raise self._not_connected()
         return tokens.access_token
 
     def _refreshed(self, vault: TokenVault, record: dict[str, str]) -> str:
         """A new access token from the stored refresh token, saved. Raises reconnect."""
+        # The epoch is read before the record: a disconnect (or a new connection) that
+        # lands from here on changes it, and the refreshed token is then not written.
+        epoch = vault.connection_epoch(ONEDRIVE_EPOCH_KEY)
+        current = vault.onedrive()
+        if not current:
+            raise self._not_connected()
+        if current.get("t") != record.get("t"):
+            # Another call refreshed (or the person reconnected) since this one read it.
+            return current["t"]
+        record = current
         refresh = record.get("r")
         if not refresh or self.oauth is None:
             raise self._reconnect()
@@ -298,7 +312,7 @@ class OneDriveService:
             vault.clear_onedrive()
             self.clear()
             raise self._reconnect()
-        return self._store(vault, record, tokens)
+        return self._store(vault, record, tokens, epoch)
 
     def _run[T](self, fn: Callable[[OneDriveApi], T]) -> T:
         """Call Graph with the stored token, refreshing it when it has expired or Graph

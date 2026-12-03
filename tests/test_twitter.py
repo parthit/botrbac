@@ -40,6 +40,7 @@ from scoped_drive_mcp.twitter_client import (
 )
 from tests.conftest import OWNER_EMAIL, TOKENS, make_settings
 from tests.dash import MCP_HEADERS, client, csrf, login, mcp_call
+from tests.test_multi_user import as_actor
 
 ME, BOB, CAROL, DAVE = "1", "2", "3", "4"
 FRIENDS = "100"  # a list owned by ME, with DAVE in it
@@ -541,11 +542,21 @@ def test_search_is_limited_to_allowed_accounts_and_filtered_again(allowed, x) ->
     assert "carol secret" not in out["content"] and "dave in a list" not in out["content"]
 
 
-@pytest.mark.parametrize("query", ["hi) OR (carol", 'say "hi', "a)(", "", "x" * 201])
+@pytest.mark.parametrize(
+    "query",
+    ["hi) OR (carol", 'say "hi', "a)(", "", "x" * 201, '"(" x) OR (y ")"'],
+)
 def test_search_refuses_queries_that_could_escape_the_group(allowed, x, query) -> None:
     out = call(allowed, "twitter_search", query=query)["structuredContent"]
     assert out["error"] == "invalid_input"
     assert x.searches == []
+
+
+@pytest.mark.parametrize("query", ['"a (quoted) phrase"', '"x)" hello', "(a OR b) c"])
+def test_search_takes_parentheses_inside_a_phrase_as_text(allowed, x, query) -> None:
+    out = call(allowed, "twitter_search", query=query)["structuredContent"]
+    assert "error" not in out
+    assert x.searches and x.searches[-1].startswith(f"({query}) (from:")
 
 
 def test_search_without_allowed_accounts_never_calls_x(c, x) -> None:
@@ -768,3 +779,60 @@ def test_the_token_exchange_sends_the_verifier_and_basic_auth(monkeypatch) -> No
     assert sent["headers"]["Authorization"] == "Basic " + base64.b64encode(b"cid:sec").decode()
     assert tokens.refresh_token == "r" and tokens.scopes == READ
     assert tokens.expires_at > time.time() + 7000
+
+
+# ---- a disconnect while a token refresh is under way ------------------------------------
+
+
+def test_a_disconnect_during_a_refresh_is_not_undone(allowed, x, x_oauth) -> None:
+    ctx = allowed.app.state.dashboard
+    x.tokens = set()  # x-access-1 has expired at X
+    real = x_oauth.refresh
+
+    def refresh_while_disconnecting(token: str) -> TwitterTokens:
+        # The person clicks Disconnect while X is answering the refresh.
+        with as_actor(OWNER_EMAIL):
+            ctx.vault.clear_twitter()
+        return real(token)
+
+    x_oauth.refresh = refresh_while_disconnecting  # type: ignore[method-assign]
+    out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}")["structuredContent"]
+    assert out["error"] == "twitter_not_connected"
+    with as_actor(OWNER_EMAIL):
+        assert ctx.vault.twitter() is None
+    # The tokens X gave for the ended connection are ended at X too.
+    assert ("x-access-2", "access_token") in x_oauth.revoked
+    assert ("x-refresh-2", "refresh_token") in x_oauth.revoked
+
+
+def test_a_disconnect_during_the_write_removes_what_the_refresh_wrote(memstore) -> None:
+    from scoped_drive_mcp.store import TWITTER_EPOCH_KEY, TokenVault
+    from tests.conftest import ENCRYPTION_KEY
+
+    vault = TokenVault(memstore, ENCRYPTION_KEY)
+    vault.set_twitter("old", "r", OWNER_EMAIL, 1.0, "1", "owner")
+    epoch = vault.connection_epoch(TWITTER_EPOCH_KEY)
+    real_set = memstore.set
+
+    def set_then_disconnect(key: str, value: str, *args, **kwargs):
+        real_set(key, value, *args, **kwargs)
+        if key.endswith("twitter_token"):
+            memstore.set = real_set  # once
+            vault._new_epoch(TWITTER_EPOCH_KEY)  # disconnect, step 1 (step 2 not yet run)
+
+    memstore.set = set_then_disconnect
+    kept = vault.set_twitter("new", "r2", OWNER_EMAIL, 2.0, "1", "owner", epoch=epoch)
+    assert kept is False and vault.twitter() is None
+
+
+def test_a_refresh_after_a_reconnect_keeps_the_new_connection(memstore) -> None:
+    from scoped_drive_mcp.store import TWITTER_EPOCH_KEY, TokenVault
+    from tests.conftest import ENCRYPTION_KEY
+
+    vault = TokenVault(memstore, ENCRYPTION_KEY)
+    vault.set_twitter("old", "r", OWNER_EMAIL, 1.0, "1", "owner")
+    epoch = vault.connection_epoch(TWITTER_EPOCH_KEY)
+    vault.set_twitter("someone-else", "r9", OWNER_EMAIL, 9.0, "2", "other")  # reconnect
+    kept = vault.set_twitter("old-refreshed", "r2", OWNER_EMAIL, 2.0, "1", "owner", epoch=epoch)
+    assert kept is False
+    assert (vault.twitter() or {}).get("t") == "someone-else"
