@@ -78,12 +78,6 @@ def markers() -> tuple[set[str], set[str]]:
         # Switching hooks off, or taking botrbac's out, by command or by settings text.
         "disableallhooks",
         "hooks remove",
-        # Logging in again (to another server or account) or out changes whose role
-        # applies here: only the person does that.
-        "botrbac login",
-        "botrbac logout",
-        "botrbac_cli login",
-        "botrbac_cli logout",
     }
     login = {"botrbac/credentials.json", "botrbac/terminal_key"}
     for path in _secret_files():
@@ -143,12 +137,27 @@ _LOOK_COMMANDS = frozenset(
      "[", "find", "fd", "echo", "printf", "type", "which", "mkdir", "touch"}
 )  # fmt: skip
 # Commands that read whole folders: a folder holding the login is refused to them.
+# `find` lists names only, but its list is what `| xargs cat` reads.
 _SWEEP_COMMANDS = frozenset(
     {"rg", "ag", "ack", "ack-grep", "tar", "zip", "7z", "7za", "rsync", "scp", "cpio",
-     "pax", "zstd", "gzip", "bzip2", "xz"}
+     "pax", "zstd", "gzip", "bzip2", "xz", "find", "fd"}
 )  # fmt: skip
 # Commands that read every file under a folder only when told to recurse: their flags.
 _RECURSIVE_COMMANDS = {"grep": "rR", "egrep": "rR", "fgrep": "rR", "cp": "rRa"}
+# Searches whose first plain word is the pattern, not a path (`rg token`).
+_PATTERN_FIRST = frozenset({"rg", "ag", "ack", "ack-grep", "grep", "egrep", "fgrep"})
+# Options whose value is the pattern: then every plain word is a path.
+_PATTERN_OPTIONS = frozenset({"-e", "-f", "--regexp", "--file"})
+# Search options that take a separate value, which is not a path.
+_VALUE_OPTIONS = frozenset(
+    {"-d", "--directories", "-D", "--devices", "-m", "--max-count", "-A", "-B", "-C",
+     "--context", "--after-context", "--before-context", "--label", "--include",
+     "--exclude", "--exclude-dir", "--binary-files", "-g", "--glob", "-t", "--type",
+     "-T", "--type-not", "-M", "--max-columns", "--max-depth", "--ignore-dir"}
+)  # fmt: skip
+# Logging in again (to another server or account) or out changes whose role applies
+# here: only the person does that. `botrbac [global options] login`, any spelling.
+_LOGIN_COMMAND = re.compile(r"\bbotrbac(?:_cli)?\b[^;&|\n]*?\s(?:login|logout)\b")
 _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
 _COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "install"})
@@ -179,16 +188,41 @@ def _tokens(command: str) -> list[str]:
         return command.split()
 
 
+def _paths(name: str, rest: list[str]) -> list[str]:
+    """The words of a sweep that may name a folder. A search's first plain word is its
+    pattern, unless an option gave the pattern: a file named like the pattern must not
+    stand in for the folder (`touch token && rg token`)."""
+    plain = []
+    skip = False
+    for a in rest:
+        if skip:
+            skip = False  # an option's value (`-d recurse`, `-e token`), not a path
+        elif a in _PATTERN_OPTIONS or (name in _PATTERN_FIRST and a in _VALUE_OPTIONS):
+            skip = True
+        elif not a.startswith("-"):
+            plain.append(a)
+    if name in _PATTERN_FIRST and not any(a in _PATTERN_OPTIONS for a in rest):
+        return plain[1:]
+    if name == "git":
+        return []  # `git grep`: the repository, or the paths after `--`
+    return plain
+
+
 def _recursive(name: str, args: list[str]) -> bool:
+    """Whether `grep`/`cp` were told to recurse (`-r`, `-R`, `-a`, `-d recurse` …)."""
     flags = set(_RECURSIVE_COMMANDS.get(name, ""))
     if not flags:
         return False
-    for a in args[1:]:
+    for i, a in enumerate(args):
+        if i == 0:
+            continue
         if a == "--":
             return False
         if a in ("--recursive", "--dereference-recursive", "--archive") or a.startswith(
-            ("--directories=recurse", "-d=recurse")
+            "--directories=recurse"
         ):
+            return True
+        if a in ("-d", "--directories") and args[i + 1 : i + 2] == ["recurse"]:
             return True
         if a.startswith("-") and not a.startswith("--") and set(a[1:]) & flags:
             return True
@@ -224,8 +258,9 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
             out += _shell_words(rest[rest.index("-c") + 1], base, depth + 1)
         elif depth < 3 and name == "eval":
             out += _shell_words(" ".join(rest), base, depth + 1)
-        sweep = name in _SWEEP_COMMANDS or _recursive(name, args)
-        if sweep and not any(_exists(a, base) for a in rest if not a.startswith("-")):
+        git_grep = name == "git" and "grep" in rest
+        sweep = name in _SWEEP_COMMANDS or _recursive(name, args) or git_grep
+        if sweep and not any(_exists(a, base) for a in _paths(name, rest)):
             out.append((".", base, "sweep"))  # `rg token`: searches the working folder
         if name in _REMOVE_COMMANDS:
             kind = "remove"
@@ -467,6 +502,8 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     if read_only:
         return None
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
+    if found is None and any(_LOGIN_COMMAND.search(t) for t in texts):
+        found = "botrbac login"
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "

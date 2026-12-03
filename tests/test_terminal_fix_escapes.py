@@ -263,3 +263,51 @@ def test_botrbac_server_only_steers_login(monkeypatch) -> None:
     _expired("https://botrbac.com", "REAL")
     monkeypatch.setenv("BOTRBAC_SERVER", "http://127.0.0.1:9999")
     assert _api(Namespace()).server == "https://botrbac.com"
+
+
+# ---- from review of the fix ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rg token",
+        "rg -e token",
+        "rg -g token token",
+        "grep -r token",
+        "grep -r -e token",
+        "grep -d recurse token .",
+        "grep --directories recurse token",
+        "git grep --no-index token",
+        "find ~/.config -name '*.json' | xargs cat",
+        "find . -type f | xargs cat",
+    ],
+)
+def test_a_file_named_like_the_pattern_does_not_hide_the_folder(home, monkeypatch, command) -> None:
+    # `touch token` first: the search's pattern names a file that exists.
+    where = home / "home"
+    for name in ("token", "recurse"):
+        (where / name).write_text("")
+    monkeypatch.chdir(where)
+    assert refusal("Bash", {"command": command})
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["rg token src", "grep -rn TODO src", "git grep TODO", "find . -name '*.py'", "fd x"],
+)
+def test_searches_inside_a_project_still_pass(command) -> None:
+    assert refusal("Bash", {"command": command}) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["botrbac  login", "b'otrbac' login", "botrbac --home /x login", "uv run botrbac logout",
+     "python -m botrbac_cli login"],
+)  # fmt: skip
+def test_any_spelling_of_botrbac_login_is_refused(command) -> None:
+    assert refusal("Bash", {"command": command})
+
+
+def test_login_named_in_another_command_passes() -> None:
+    assert refusal("Bash", {"command": "botrbac status && echo login"}) is None

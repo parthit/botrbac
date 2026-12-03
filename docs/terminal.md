@@ -376,8 +376,10 @@ cover that, from strongest to weakest:
   Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
   working folder. Reading those files is allowed, except botrbac's login file and the terminal's signing
   key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
-  refused too: the Grep tool, `grep -r`, `rg`, `ag`, `cp -r`, `rsync`, `tar` or `zip` over `~`, `~/.config`
-  or botrbac's folder (a search with no folder counts as the working folder).
+  refused too: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`, `find`, `fd`, `cp -r`, `rsync`, `tar` or
+  `zip` over `~`, `~/.config` or botrbac's folder (a search with no folder counts as the working folder).
+  Like the rest of this check it reads the command's text: a script, or a path built at run time, still
+  gets past it.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, split quotes, `cd DIR && …` and `sh -c` are followed; looking (`ls`, `find`,

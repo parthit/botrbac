@@ -19,8 +19,8 @@ version may include breaking changes; they are called out under **Changed** or *
   `${x:y}`, `${a[i]}`, `${!x}`, `$[…]`, `$x[…]`, zsh `${(e)x}`) and words that hold `$(` once
   unescaped. `x=\$\(rm …\); echo ${x@P}` previously passed a role that allowed only `echo`.
 - Terminal: the signing key (`terminal_key.json`) is protected like the login, and searches or copies
-  that sweep a folder holding them (the Grep tool, `grep -r`, `rg`, `cp -r`, `tar`, `zip`, … over `~` or
-  `~/.config`) are refused. The Read-only role could read the tokens with Grep.
+  that sweep a folder holding them (the Grep tool, `grep -r`, `rg`, `git grep`, `find`, `cp -r`, `tar`,
+  `zip`, … over `~` or `~/.config`) are refused. The Read-only role could read the tokens with Grep.
 - Terminal: protected paths are resolved against the agent's working folder from the hook's payload,
   and a `.claude/settings.json` (or another agent's hook file) is recognised under any folder.
 - Apps: a missing switches record no longer turns an app's parts back on. Every approval writes the
