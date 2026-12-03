@@ -492,3 +492,38 @@ def test_list_allowed_roots_are_the_first_of_what_list_folder_shows(owner_c, wor
     part = mcp_call(owner_c, "list_allowed")["structuredContent"]["services"]["google_drive"]
     assert part["more"] is True and len(part["roots"]) == 25
     assert part["roots"] == listed[:25]
+
+
+def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c) -> None:
+    created = post(
+        owner_c, "/roles/save", name="Researcher", level="viewer", item="loose-doc", new="1"
+    )
+    assert created.status_code == 303
+    assert created.headers["location"].endswith("/settings#role-researcher")
+    page = owner_c.get("/settings").text
+    # The steps, the role's own address in each client's instructions, and no user yet.
+    assert 'id="role-steps"' in page
+    assert 'id="connect-role-researcher" open' in page
+    assert "/mcp/role/researcher" in page
+    assert "claude mcp add --transport http drive-researcher" in page
+    assert "No assistant uses this role yet" in page
+
+    role_connect(owner_c, "researcher", role="viewer")
+    page = owner_c.get("/settings").text
+    assert 'Used by <a href="#app-' in page
+    # Once something uses it, the steps fold away.
+    assert 'id="connect-role-researcher" open' not in page
+    assert 'id="connect-role-researcher"' in page
+
+
+def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
+    save_role(owner_c, "Researcher", "viewer", "loose-doc")
+    client_id = register(owner_c, GROK).json()["client_id"]
+    verifier, params = auth_params(client_id, GROK, resource=RESOURCE)
+    assert owner_c.get("/oauth/authorize", params=params).status_code == 200
+    allowed = post(owner_c, "/oauth/authorize", decision="allow", role="viewer")
+    code = code_from(posted_redirect(owner_c, allowed))
+    assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
+    page = owner_c.get("/settings").text
+    assert "Not limited to a role" in page
+    assert "can’t be moved onto a role" in page

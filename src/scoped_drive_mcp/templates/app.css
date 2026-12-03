@@ -1674,3 +1674,8 @@ details.term-how-fold > summary h2 { display: inline; margin: 0; }
 details.term-how-fold > summary::before { content: "›"; display: inline-block; margin-right: 8px; transition: transform 0.15s; font-weight: 600; }
 details.term-how-fold[open] > summary::before { transform: rotate(90deg); }
 details.term-how-fold[open] > summary { margin-bottom: 10px; }
+.role-steps { margin: 8px 0 12px; padding-left: 1.4em; }
+.role-steps li { margin: 4px 0; }
+.role-clients { margin: 8px 0; padding-left: 1.2em; }
+.role-clients li { margin: 6px 0; overflow-wrap: anywhere; }
+.role-clients code { overflow-wrap: anywhere; }
