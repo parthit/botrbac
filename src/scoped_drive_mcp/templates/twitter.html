@@ -7,7 +7,7 @@
 {% if not twitter_connected %}
 <div class="card empty" id="twitter-connect">
   <h2>X isn’t connected</h2>
-  <p>Connect X, then come back here and <b>Allow</b> the X accounts and lists your assistants may read. {% if twitter_post %}Only assistants you let edit can post for you. Bot RBAC never likes, reposts, follows or sends messages.{% else %}Bot RBAC never posts, likes, reposts, follows or sends messages.{% endif %}</p>
+  <p>Connect X, then come back here and <b>Allow</b> the X accounts and lists your assistants may read, and choose what they may do there. {% if twitter_post or twitter_engage %}Only assistants you let edit can {% if twitter_post and twitter_engage %}post, like or repost{% elif twitter_post %}post{% else %}like or repost{% endif %} for you, and only once you turn it on. Bot RBAC never follows, sends messages or deletes posts.{% else %}Bot RBAC never posts, likes, reposts, follows or sends messages.{% endif %}</p>
   <form method="post" action="/connect/twitter">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="/files?tab=twitter">
@@ -15,7 +15,20 @@
   </form>
 </div>
 {% else %}
-<p class="muted lead">Your assistants can read recent posts from the X accounts and lists you <b>Allow</b> here, and search posts by the allowed accounts. {% if twitter_can_post %}Assistants you let edit can also post for you, in public.{% elif twitter_post %}They can’t post: X didn’t grant posting. Choose <b>Connect X</b> again on Settings to approve it.{% else %}They can’t post.{% endif %}{% if account %} Account: <b>@{{ account }}</b>.{% endif %}</p>
+<p class="muted lead">Your assistants can reach only the X accounts and lists you <b>Allow</b> here, and do only what you turn on below.{% if account %} Account: <b>@{{ account }}</b>.{% endif %}</p>
+
+<h2 id="x-actions">What your assistants may do on X</h2>
+<form class="stack" method="post" action="/twitter/actions" id="twitter-actions">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset>
+    <legend class="sr-only">Allow your assistants to</legend>
+    {% for a in actions %}
+    <label class="check"><input type="checkbox" name="action_{{ a.key }}" value="on"{% if a.on %} checked{% endif %}> <span>{{ a.label }} <span class="muted hint">{{ a.detail }}{% if not a.granted %} · X didn’t grant this: choose <b>Connect X</b> again on Settings to approve it{% endif %}</span></span></label>
+    {% endfor %}
+  </fieldset>
+  <button type="submit">Save<span class="sr-only"> what your assistants may do on X</span></button>
+</form>
+<p class="muted small" id="twitter-actions-note">{% if twitter_post or twitter_engage %}Posting, replying, liking and reposting are public and in your name. Only assistants you let edit (Read and edit, or Full) can do them, and only what is ticked here. {% endif %}Bot RBAC never {% if not twitter_post %}posts, {% endif %}{% if not twitter_engage %}likes, reposts, {% endif %}follows, sends messages or deletes posts.</p>
 
 <h2>Allowed <span class="count neutral">{{ allowed | length }}</span></h2>
 {% if allowed %}

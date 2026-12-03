@@ -1,5 +1,6 @@
 """X (Twitter) pages: connecting (X's OAuth 2.0 with PKCE), disconnecting, and
-Files → From X, where the person allows the accounts and lists assistants may read.
+Files → From X, where the person allows the accounts and lists assistants may read, and
+chooses what assistants may do on X (twitter.ACTIONS).
 
 /connect/twitter and /connect/twitter/disconnect are routed through pages/connections.py
 like every other service; it calls `start` and `disconnect` here.
@@ -17,9 +18,8 @@ from starlette.responses import RedirectResponse, Response
 from ..audit import audit_owner
 from ..auth import current_actor
 from ..policy import PayloadToolError
+from ..twitter import ACTION_BY_KEY
 from ..twitter_client import (
-    POST_SCOPES,
-    READ_SCOPES,
     WRITE_SCOPE,
     TwitterApiError,
     TwitterOAuthError,
@@ -27,6 +27,9 @@ from ..twitter_client import (
     normalize_scopes,
     pkce_pair,
     scopes_acceptable,
+)
+from ..twitter_client import (
+    requested_scopes as scopes_for,
 )
 from .common import STATE_MAX_AGE
 from .kit import FormHandler, Handler, Kit
@@ -42,6 +45,7 @@ class TwitterPages:
     twitter_files: Handler
     twitter_allow: FormHandler
     twitter_remove: FormHandler
+    twitter_actions: FormHandler
 
 
 def twitter_pages(kit: Kit) -> TwitterPages:
@@ -54,7 +58,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
     blocking = kit.blocking
 
     def requested_scopes() -> tuple[str, ...]:
-        return POST_SCOPES if ctx.twitter_post else READ_SCOPES
+        return scopes_for(ctx.twitter_post, ctx.twitter_engage)
 
     async def start(request: Request) -> Response:
         """Send the signed-in person to X's consent screen. The state is signed, expires,
@@ -180,8 +184,8 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         audit_owner("twitter_connect", connection="twitter")
         if WRITE_SCOPE in granted:
             done = (
-                "X is connected. Now allow the accounts and lists your assistants may read. "
-                "Assistants you let edit can post for you."
+                "X is connected. Now allow the accounts and lists your assistants may read, "
+                "and choose what they may do on X."
             )
         else:
             done = "X is connected. Now allow the accounts and lists your assistants may read."
@@ -223,6 +227,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                 "twitter_can_post": ctx.twitter_post and can_post(record),
                 "account": (record or {}).get("username") or "",
                 "allowed": allowed,
+                "actions": ctx.twitter.action_states(record) if record else [],
                 "own_lists": [],
                 "twitter_error": None,
             }
@@ -272,6 +277,21 @@ def twitter_pages(kit: Kit) -> TwitterPages:
             request, "ok", f"Removed “{entry.name}”. Assistants can no longer read it.", BACK
         )
 
+    async def twitter_actions(request: Request, form: dict[str, str]) -> Response:
+        """What assistants may do on X: one checkbox per action this server offers."""
+        if ctx.twitter is None:
+            return refused(request, 404, "X is not set up on this server.")
+        if await blocking(ctx.twitter_record) is None:
+            return action_done(request, "error", "Connect X first.", BACK, changed=False)
+        requested = {key: form.get(f"action_{key}") == "on" for key in ACTION_BY_KEY}
+        changed = await blocking(ctx.twitter.set_actions, requested)
+        if not changed:
+            return action_done(request, "ok", "Nothing changed.", BACK, changed=False)
+        on = [k for k, v in changed.items() if v]
+        off = [k for k, v in changed.items() if not v]
+        audit_owner("twitter_actions", on=",".join(on) or "-", off=",".join(off) or "-")
+        return action_done(request, "ok", "Saved what your assistants may do on X.", BACK)
+
     return TwitterPages(
         start=start,
         disconnect=disconnect,
@@ -279,4 +299,5 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         twitter_files=twitter_files,
         twitter_allow=twitter_allow,
         twitter_remove=twitter_remove,
+        twitter_actions=twitter_actions,
     )

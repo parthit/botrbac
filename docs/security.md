@@ -535,11 +535,20 @@ granted scopes are stored with the token, a refresh keeps them unchanged, and X'
 are handled like Notion's. The tokens are encrypted with `ENCRYPTION_KEY` and name the account they belong
 to. Connecting a different X account clears the list.
 
-Posting (`twitter_create_post`) exists only with `TWITTER_ALLOW_POST=1`, only for editor and admin
-connections, and only when the stored token was granted `tweet.write`. A reply must target a post that
-passes the read check. One call is one request with no retry. The client has no like, repost, follow,
-message or delete call. A prompt-injected assistant with an editing role could still post something
-unwanted, in public, as the person; each post shows on Activity.
+Each person also chooses what assistants may do on X (read, search, post, reply, like, repost) on Files →
+From X. The choice is a signed hash per person (`twitter_actions`) and is checked on every call before X is
+called; a refused call answers `twitter_action_off`. Reading and searching start on and every write starts
+off, and a missing or unreadable field counts as its default, so deleting the record can never turn a
+write on. Disconnecting X, connecting a different X account or an admin reset sets it back to the defaults.
+
+Posting (`twitter_create_post`) exists only with `TWITTER_ALLOW_POST=1`; liking and reposting
+(`twitter_like`, `twitter_repost`) only with `TWITTER_ALLOW_ENGAGE=1`. Each is only for editor and admin
+connections, only when the stored token was granted the scope it needs (`tweet.write` for posting,
+replying and reposting, `like.write` for liking), and only when the person turned that action on. A reply,
+like or repost must target a post that passes the read check. One call is one request with no retry. The
+client has no follow, message or delete call. A prompt-injected assistant with an editing role could still
+post, like or repost something unwanted, in public, as the person, among the actions they turned on; each
+shows on Activity.
 
 ## Terminal
 

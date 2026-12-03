@@ -8,9 +8,11 @@ are held to.
 
 The reads are: the connected account, an account by id or handle, a list, an account's
 or a list's recent posts, one post, the connected account's own lists, and recent
-search. The one write is creating a post (`create_post`), only with the `tweet.write`
-scope, which is asked for only when the deployment turns posting on. Nothing here likes,
-reposts, follows, sends messages, or deletes anything.
+search. The writes are creating a post (`create_post`, the `tweet.write` scope), and
+liking and reposting a post (`like`, `like.write`; `repost`, `tweet.write`). Their scopes
+are asked for only when the deployment turns posting (TWITTER_ALLOW_POST) or liking and
+reposting (TWITTER_ALLOW_ENGAGE) on. Nothing here follows, sends messages, or deletes
+anything.
 """
 
 import base64
@@ -33,9 +35,13 @@ REVOKE_URL = f"{API_BASE}/oauth2/revoke"
 # Reading: posts, accounts and lists. offline.access is what gives a refresh token (an
 # access token lasts two hours).
 READ_SCOPES: tuple[str, ...] = ("tweet.read", "users.read", "list.read", "offline.access")
-# Posting, asked for only when the deployment sets TWITTER_ALLOW_POST.
+# Posting and reposting, asked for only when the deployment sets TWITTER_ALLOW_POST or
+# TWITTER_ALLOW_ENGAGE.
 WRITE_SCOPE = "tweet.write"
+# Liking, asked for only when the deployment sets TWITTER_ALLOW_ENGAGE.
+LIKE_SCOPE = "like.write"
 POST_SCOPES: tuple[str, ...] = (*READ_SCOPES, WRITE_SCOPE)
+ENGAGE_SCOPES: tuple[str, ...] = (*POST_SCOPES, LIKE_SCOPE)
 # A token without these is refused: nothing works without them.
 REQUIRED_SCOPES: frozenset[str] = frozenset({"tweet.read", "users.read"})
 
@@ -106,9 +112,21 @@ def scopes_acceptable(granted: set[str], requested: tuple[str, ...]) -> bool:
     return REQUIRED_SCOPES <= granted and granted <= set(requested)
 
 
+def requested_scopes(allow_post: bool, allow_engage: bool) -> tuple[str, ...]:
+    """What Connect X asks X for on a deployment with these settings."""
+    if allow_engage:
+        return ENGAGE_SCOPES
+    return POST_SCOPES if allow_post else READ_SCOPES
+
+
+def has_scope(record: dict[str, str] | None, scope: str) -> bool:
+    """Whether a stored connection was granted `scope`."""
+    return bool(record) and scope in normalize_scopes((record or {}).get("scp"))
+
+
 def can_post(record: dict[str, str] | None) -> bool:
-    """Whether a stored connection was granted posting."""
-    return bool(record) and WRITE_SCOPE in normalize_scopes((record or {}).get("scp"))
+    """Whether a stored connection was granted posting (and reposting)."""
+    return has_scope(record, WRITE_SCOPE)
 
 
 def parse_source(raw: object) -> tuple[str, str] | None:
@@ -298,6 +316,8 @@ class TwitterApi(Protocol):
     def get_post(self, post_id: str) -> dict[str, Any]: ...
     def search_recent(self, query: str, max_results: int) -> dict[str, Any]: ...
     def create_post(self, text: str, reply_to: str | None = None) -> dict[str, Any]: ...
+    def like(self, user_id: str, post_id: str) -> dict[str, Any]: ...
+    def repost(self, user_id: str, post_id: str) -> dict[str, Any]: ...
 
 
 class HttpTwitterApi:
@@ -397,6 +417,14 @@ class HttpTwitterApi:
         if reply_to:
             body["reply"] = {"in_reply_to_tweet_id": reply_to}
         return self._call("POST", "/tweets", json=body)
+
+    def like(self, user_id: str, post_id: str) -> dict[str, Any]:
+        """`user_id` (the connected account) likes the post."""
+        return self._call("POST", f"/users/{user_id}/likes", json={"tweet_id": post_id})
+
+    def repost(self, user_id: str, post_id: str) -> dict[str, Any]:
+        """`user_id` (the connected account) reposts the post."""
+        return self._call("POST", f"/users/{user_id}/retweets", json={"tweet_id": post_id})
 
 
 def _error_code(data: dict[str, Any]) -> str:

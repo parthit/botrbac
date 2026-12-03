@@ -46,7 +46,7 @@ from .access import AccessRequests
 from .audit import audit_owner
 from .auth import current_actor
 from .config import DEFAULT_SOURCE_REPO, Settings, clean_source_repo
-from .connections import CONNECTIONS, NOTION_WITH_CREATE, TWITTER_WITH_POST
+from .connections import CONNECTIONS, NOTION_WITH_CREATE, twitter_connection
 from .drive_client import (
     BotNotConnectedError,
     DriveAccessError,
@@ -285,6 +285,9 @@ class DashboardContext:
     # TWITTER_ALLOW_POST: assistants that may edit can post. Changes what the pages say
     # about X and which scopes Connect X asks for; the tool is registered in tools/.
     twitter_post: bool = False
+    # TWITTER_ALLOW_ENGAGE: assistants that may edit can like and repost. Like
+    # twitter_post, it changes the pages and the scopes Connect X asks for.
+    twitter_engage: bool = False
     # Files paired people send this person (drops.DropBox). None hides sending.
     drops: Any = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
@@ -491,8 +494,7 @@ class DashboardContext:
                 if record and record.get("username"):
                     detail = f"Account: @{record['username']}"
                 needs_upgrade = False
-                if self.twitter_post:
-                    conn = TWITTER_WITH_POST
+                conn = twitter_connection(self.twitter_post, self.twitter_engage)
             else:
                 connected = self.drive_connected()
                 # An older full-Drive (or unstamped) token is no longer used: the person
@@ -726,6 +728,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
     ctx.setdefault("twitter_tab", getattr(request.state, "twitter_tab", False))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
+    ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
     ctx.setdefault("terminal_tab", getattr(request.app.state, "terminal_tab", False))
     ctx.setdefault("notion_create", getattr(request.app.state, "notion_create", False))
     html = _env.get_template(template).render(
@@ -772,6 +775,7 @@ async def privacy_page(request: Request) -> Response:
         "privacy.html",
         notion_create=getattr(request.app.state, "notion_create", False),
         twitter_post=getattr(request.app.state, "twitter_post", False),
+        twitter_engage=getattr(request.app.state, "twitter_engage", False),
     )
 
 
@@ -1206,6 +1210,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/connect/twitter/callback", owner_only(x_pages.twitter_callback), methods=["GET"]),
         Route("/twitter/allow", csrf_protected(x_pages.twitter_allow), methods=["POST"]),
         Route("/twitter/remove", csrf_protected(x_pages.twitter_remove), methods=["POST"]),
+        Route("/twitter/actions", csrf_protected(x_pages.twitter_actions), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
         Route("/files", owner_only(prefs.files_page), methods=["GET"]),
@@ -1321,6 +1326,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     app.state.terminal_tab = ctx.terminal is not None
     app.state.notion_create = ctx.notion_create
     app.state.twitter_post = ctx.twitter_post
+    app.state.twitter_engage = ctx.twitter_engage
     # Mount("/") serves this app, so request.app is this app, not the outer one.
     app.state.dashboard = ctx
     return app

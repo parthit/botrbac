@@ -3,9 +3,40 @@
 X is an optional connection, next to Google Drive. Assistants can **read** recent posts from the X accounts
 and lists a person allows, and search recent posts by those accounts.
 
-A deployment can opt in to one write: with `TWITTER_ALLOW_POST=1`, assistants allowed to edit can also
-**post** on the person's account ([Posting](#posting)). It is off by default. Nothing ever likes, reposts,
-follows, unfollows, sends a direct message or deletes a post.
+A deployment can opt in to writes: with `TWITTER_ALLOW_POST=1`, assistants allowed to edit can also
+**post** and **reply** on the person's account ([Posting](#posting)); with `TWITTER_ALLOW_ENGAGE=1`, they can
+**like** and **repost** posts by allowed accounts ([Liking and reposting](#liking-and-reposting)). Both are
+off by default. Each person then chooses which of these their assistants may do
+([What assistants may do](#what-assistants-may-do)). Nothing ever follows, unfollows, sends a direct message
+or deletes a post.
+
+## What assistants may do
+
+On **Files → From X**, under **What your assistants may do on X**, the person ticks the actions their
+assistants may take. Only actions this deployment offers are shown.
+
+| Action | Tools | Starts | Needs |
+|---|---|---|---|
+| Read posts | `twitter_read_timeline`, `twitter_read_post` | on | |
+| Search | `twitter_search` | on | |
+| Post | `twitter_create_post` without `reply_to` | off | `TWITTER_ALLOW_POST=1`, `tweet.write` |
+| Reply | `twitter_create_post` with `reply_to` | off | `TWITTER_ALLOW_POST=1`, `tweet.write` |
+| Like | `twitter_like` | off | `TWITTER_ALLOW_ENGAGE=1`, `like.write` |
+| Repost | `twitter_repost` | off | `TWITTER_ALLOW_ENGAGE=1`, `tweet.write` |
+
+- **Checked on every call**, before X is called. An action that is off answers `twitter_action_off` with
+  the action's name, and the assistant is told to ask the person rather than try another way.
+- **Assistants can see the list.** `twitter_list_allowed` (and `list_allowed` under `services.x`) returns
+  `actions`, e.g. `{"read": true, "search": true, "post": false, "reply": true}`. An action is `true` only
+  when it is ticked and the X connection was granted what it needs.
+- **It adds to roles, never replaces them.** Writes still need an editing connection (**Read and edit** or
+  **Full**). A ticked write does nothing for a read-only assistant.
+- **Same for all of the person's assistants.** The choice is per person, like the allowlist.
+- **Reset** to reading and searching only when X is disconnected, a different X account is connected, or an
+  admin resets the account. Each change is on Activity.
+
+If X did not grant what an action needs (the person connected before the deployment offered it, or
+unticked it on X's screen), the page says so next to the action; they choose **Connect X** again.
 
 ## How access works
 
@@ -64,6 +95,8 @@ page say Bot RBAC never posts.
 
 - **Who.** With the setting on, only `editor` and `admin` connections (**Read and edit** and **Full**) have
   this tool. Read-only connections do not see it and are refused if they call it.
+- **The person ticks it.** **Post** and **Reply** start off on Files → From X; a call for one that is off
+  answers `twitter_action_off`.
 - **The person approves too.** X's screen asks the person to allow posting. If they did not (or connected
   before posting was turned on), the tool answers `twitter_cannot_post` and they choose **Connect X** again.
 - **What.** Up to 280 characters of plain text. X counts some characters and links differently and may
@@ -83,6 +116,25 @@ although X itself sends at least 5 (timelines) or 10 (search).
 A prompt-injected assistant with an editing role could still post something unwanted on the person's
 account. Leave posting off unless you need it, and give editing roles only to assistants you trust.
 
+## Liking and reposting
+
+Off by default. They exist only on a server with `TWITTER_ALLOW_ENGAGE=1`; Connect X then also asks X for
+`tweet.write` and `like.write`.
+
+| Tool | What it does |
+|---|---|
+| `twitter_like(post_id)` | Likes a post by an allowed account, as the person |
+| `twitter_repost(post_id)` | Reposts a post by an allowed account to the person's followers |
+
+- **Who.** `editor` and `admin` connections only, and only once the person ticks **Like** or **Repost**.
+- **What.** `post_id` (an id or an x.com post link) must pass the same check as `twitter_read_post`: a post
+  by an allowed account. Anything else answers `twitter_not_allowed`.
+- **Granted.** If the stored connection lacks the scope (`like.write` for liking, `tweet.write` for
+  reposting), the tool answers `twitter_cannot_engage` and the person chooses **Connect X** again.
+- **Activity.** Every like and repost is a change on Activity, with the post's id.
+
+There is no unlike or undo-repost tool; the person does that on X.
+
 ## Set it up (operator)
 
 1. In the [X developer portal](https://developer.x.com/), create a project and app. Under **User
@@ -100,19 +152,27 @@ Reading posts and lists needs a paid X API plan (or pay-per-use credits); X's fr
 more than posting and looking up the connected account. When X refuses or rate-limits a call, the tool
 answers `twitter_rate_limited` or `twitter_not_allowed` and nothing else changes.
 
+### Turning liking and reposting on
+
+1. Set the app's permissions to **Read and write** in the X developer portal.
+2. Set `TWITTER_ALLOW_ENGAGE=1` and redeploy. This registers `twitter_like` and `twitter_repost` for `editor`
+   and `admin` connections, and Connect X then asks for `tweet.write` and `like.write`.
+3. Each person chooses **Connect X** again and approves, then ticks **Like** or **Repost** on Files → From X.
+
 ### Turning posting on
 
 1. Set the app's permissions to **Read and write** in the X developer portal.
 2. Set `TWITTER_ALLOW_POST=1` and redeploy. This registers `twitter_create_post` for `editor` and `admin`
    connections, and Connect X then asks for `tweet.write`.
 3. Each person who already connected chooses **Connect X** again on **Settings → Services** and approves
-   posting.
+   posting, then ticks **Post** or **Reply** on Files → From X.
 
 To turn it off again, unset `TWITTER_ALLOW_POST` (the tool disappears). Existing connections keep a token
 that X would accept for posting, but nothing on the server can use it; reconnecting drops the permission.
 
 ## Disconnecting
 
-Disconnecting X deletes the stored tokens, asks X to revoke both, and clears the list of allowed accounts and
-lists. Connecting a different X account clears the list too. If X doesn't confirm the revoke, remove Bot RBAC
+Disconnecting X deletes the stored tokens, asks X to revoke both, clears the list of allowed accounts and
+lists, and sets what assistants may do back to reading and searching. Connecting a different X account does
+the same. If X doesn't confirm the revoke, remove Bot RBAC
 on X under **Settings → Security and account access → Apps and sessions → Connected apps**.

@@ -19,6 +19,7 @@ from .onedrive_client import REQUIRED_SCOPE as ONEDRIVE_REQUIRED_SCOPE
 from .onedrive_client import SCOPES as ONEDRIVE_SCOPES
 from .twitter_client import POST_SCOPES as TWITTER_POST_SCOPES
 from .twitter_client import READ_SCOPES as TWITTER_READ_SCOPES
+from .twitter_client import requested_scopes as twitter_scopes
 
 
 @dataclass(frozen=True)
@@ -136,10 +137,33 @@ TWITTER_WITH_POST = replace(
         "X will ask you to let Bot RBAC read posts, accounts and lists your X account can "
         "see, and post for you. X can't limit reading to some accounts, so Bot RBAC holds "
         "assistants to the accounts and lists you allow on Files. Only assistants you let "
-        "edit can post, as you, in public. Bot RBAC never likes, reposts, follows, sends "
-        "messages or deletes posts."
+        "edit can post, as you, in public, and only once you turn posting on for them on "
+        "Files. Bot RBAC never likes, reposts, follows, sends messages or deletes posts."
     ),
 )
+
+
+def twitter_connection(allow_post: bool, allow_engage: bool) -> Connection:
+    """X's card for a deployment with these settings (TWITTER_ALLOW_POST,
+    TWITTER_ALLOW_ENGAGE)."""
+    if not allow_engage:
+        return TWITTER_WITH_POST if allow_post else TWITTER
+    scopes = twitter_scopes(allow_post, allow_engage)
+    can = "post, like and repost" if allow_post else "like and repost"
+    return replace(
+        TWITTER,
+        scopes=scopes,
+        allowed_scopes=frozenset(scopes),
+        summary=f"Only the X accounts and lists you allow: to read, and to {can} for you.",
+        disclosure=(
+            "X will ask you to let Bot RBAC read posts, accounts and lists your X account "
+            "can see, post, and like posts. X can't limit reading to some accounts, so Bot "
+            "RBAC holds assistants to the accounts and lists you allow on Files. Only "
+            f"assistants you let edit can {can}, as you, and only what you turn on for "
+            "them on Files. Bot RBAC never follows, sends messages or deletes posts."
+        ),
+    )
+
 
 CONNECTIONS: dict[str, Connection] = {c.key: c for c in (GOOGLE_DRIVE, NOTION, ONEDRIVE, TWITTER)}
 
