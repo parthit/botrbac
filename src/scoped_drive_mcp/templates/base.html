@@ -30,16 +30,16 @@
       {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
       <a href="/" {{ current(nav == '/') }}>Overview</a>
       <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
-      <a href="/settings#assistants" {{ current(nav.startswith('/settings') or nav.startswith('/connect')) }}>Settings</a>
       <a href="/requests" {{ current(nav.startswith('/requests')) }}>Requests{% if pending_count %} <span class="count" aria-label="{{ pending_count }} waiting">{{ pending_count }}</span>{% endif %}</a>
       <a href="/sharing" {{ current(nav.startswith('/shar')) }}>Sharing{% if mailbox_count %} <span class="count" aria-label="{{ mailbox_count }} waiting for your approval">{{ mailbox_count }}</span>{% endif %}</a>
       <a href="/activity" {{ current(nav == '/activity') }}>Activity{% if own_pair_count %} <span class="count" aria-label="{{ own_pair_count }} waiting for your approval">{{ own_pair_count }}</span>{% endif %}</a>
       {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>Terminal</a>{% endif %}
       {% endif %}
-      <details class="account">
+      <details class="account{{ ' on' if nav.startswith('/settings') or nav.startswith('/connect') }}">
         <summary aria-label="Account menu for {{ owner }}"><span class="avatar" aria-hidden="true">{{ owner[:1] | upper }}</span><span class="summary-email">{{ owner }}</span></summary>
         <div class="account-menu">
           <span class="nav-user">{{ owner }}</span>
+          <a href="/settings" {{ current(nav.startswith('/settings') or nav.startswith('/connect')) }}>Settings</a>
           {% if is_admin %}
           <a href="/admin" {{ current(nav == '/admin') }}>People <span class="muted">(admin)</span></a>
           {% endif %}

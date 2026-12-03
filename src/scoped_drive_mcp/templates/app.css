@@ -261,6 +261,8 @@ header {
 }
 .account summary::-webkit-details-marker { display: none; }
 .account summary:hover, .account[open] summary { background: var(--wash); color: inherit; }
+/* On Settings (now in this menu) the avatar marks where you are. */
+.account.on .avatar { background: var(--ink); color: var(--card); }
 .avatar {
   display: grid;
   place-items: center;

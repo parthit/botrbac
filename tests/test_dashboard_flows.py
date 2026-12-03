@@ -193,11 +193,17 @@ def test_consent_can_still_be_answered(owner) -> None:
 def test_settings_nav_label_heading_and_current_page_agree(owner) -> None:
     page = owner.get("/settings").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
-    assert '<a href="/settings#assistants" class="on" aria-current="page">Settings</a>' in nav
+    # Settings is in the account menu, not a top-level link.
+    menu = nav.split('class="account-menu"')[1]
+    top = nav.split('<details class="account')[0]
+    assert '<a href="/settings" class="on" aria-current="page">Settings</a>' in menu
+    assert 'href="/settings' not in top
+    assert '<details class="account on">' in nav
     assert ">Assistants</a>" not in nav
     assert "<h1>Settings</h1>" in page and "<title>Settings · Bot RBAC</title>" in page
     other = owner.get("/files").text.split('id="site-nav"')[1].split("</nav>")[0]
-    assert '<a href="/settings#assistants" >Settings</a>' in other
+    assert '<a href="/settings" >Settings</a>' in other.split('class="account-menu"')[1]
+    assert '<details class="account">' in other
 
 
 # ---- Sharing › People: invite and join from the dashboard -----------------------------------
