@@ -61,8 +61,9 @@
   - The admin can reset one address on `/admin` (**Google accounts**), with a confirmation, when it
     really did move to a new Google account. A reset first ends that address's open dashboard
     sessions, disconnects its assistants and its terminals, removes its stored Google Drive sign-in
-    (and asks Google to revoke it) and its Notion and OneDrive connections (Notion's tokens are
-    revoked; Microsoft has no call for that, so they are deleted here), and only then unties the
+    (and asks Google to revoke it) and its Notion, OneDrive and X connections (Notion's and X's
+    tokens are revoked; Microsoft has no call for that, so they are deleted here; X's allowed
+    accounts and lists are cleared with its connection), and only then unties the
     address. Each step runs whatever happened to the one before, the address is untied in any case,
     and one row on the admin's Activity says how many of each were ended and which steps failed
     (never the address or a token). **The next Google account to sign in with that address takes

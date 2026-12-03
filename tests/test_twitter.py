@@ -28,9 +28,11 @@ from scoped_drive_mcp.twitter_client import (
     BY_ID,
     LIST,
     HttpTwitterApi,
+    TwitterApiError,
     TwitterNotFoundError,
     TwitterOAuth,
     TwitterOAuthError,
+    TwitterOAuthUnavailableError,
     TwitterTokens,
     TwitterUnauthorizedError,
     normalize_tweet_id,
@@ -577,6 +579,39 @@ def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth) -> None:
     assert out["error"] == "twitter_reconnect"
 
 
+def test_x_down_during_a_refresh_does_not_ask_to_reconnect(allowed, x, x_oauth) -> None:
+    x.tokens = set()
+
+    def down(token: str) -> TwitterTokens:
+        raise TwitterOAuthUnavailableError("X is not answering right now")
+
+    x_oauth.refresh = down  # type: ignore[method-assign]
+    out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}")["structuredContent"]
+    assert out["error"] == "twitter_unavailable"
+
+
+@pytest.mark.parametrize(("status", "unavailable"), [(503, True), (429, True), (400, False)])
+def test_the_token_endpoint_tells_an_outage_from_a_refusal(monkeypatch, status, unavailable):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(status, json={}))
+    with pytest.raises(TwitterOAuthError) as info:
+        TwitterOAuth("cid", "sec", "https://app/cb").refresh("r")
+    assert isinstance(info.value, TwitterOAuthUnavailableError) is unavailable
+
+
+def test_a_timeline_returns_no_more_posts_than_asked(allowed, x, monkeypatch) -> None:
+    # X sends at least 5 posts whatever is asked; only max_results come back.
+    monkeypatch.setattr(
+        FakeTwitterApi,
+        "user_posts",
+        lambda self, uid, n: self._page(
+            [p for p in self.world.posts.values() if p["author_id"] == uid]
+        ),
+    )
+    out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}", max_results=1)
+    body = out["structuredContent"]
+    assert len(body["posts"]) == 1 and body["content"].count("[post ") == 1
+
+
 # ---- posting ------------------------------------------------------------------------------
 
 
@@ -631,6 +666,21 @@ def test_a_connection_without_posting_cannot_post(c, x, x_oauth) -> None:
     assert out["structuredContent"]["error"] == "twitter_cannot_post"
     assert x.created == []
     assert "X didn’t grant posting" in c.get("/files?tab=twitter").text
+
+
+@with_post
+@pytest.mark.parametrize("error", [TwitterApiError(503, "x"), TwitterApiError(200, "bad_response")])
+def test_an_unclear_answer_to_a_post_is_never_retryable(c, x, x_oauth, monkeypatch, error):
+    x_oauth.grant = WITH_POST
+    connect(c)
+
+    def fails(self, text, reply_to=None):
+        raise error
+
+    monkeypatch.setattr(FakeTwitterApi, "create_post", fails)
+    body = call(c, "twitter_create_post", role="editor", text="hello")["structuredContent"]
+    assert body["error"] == "twitter_unavailable" and not body.get("retryable")
+    assert "may or may not" in body["message"]
 
 
 @with_post

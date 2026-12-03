@@ -38,6 +38,7 @@ from .twitter_client import (
     TwitterNotFoundError,
     TwitterOAuth,
     TwitterOAuthError,
+    TwitterOAuthUnavailableError,
     TwitterRateLimitedError,
     TwitterUnauthorizedError,
     can_post,
@@ -191,6 +192,15 @@ class TwitterService:
             raise self._reconnect()
         try:
             tokens = self.oauth.refresh(refresh)
+        except TwitterOAuthUnavailableError:
+            # X is down or unreachable: the connection may be fine. Say so instead of
+            # asking the person to reconnect.
+            raise PayloadToolError(
+                {
+                    "error": "twitter_unavailable",
+                    "message": "X isn’t answering right now. Try again in a minute.",
+                }
+            ) from None
         except TwitterOAuthError:
             latest = vault.twitter()
             if latest and latest.get("t") and latest.get("t") != record.get("t"):
@@ -283,9 +293,13 @@ class TwitterService:
     # ---- text ----------------------------------------------------------------------
 
     def _posts(
-        self, page: dict[str, Any], keep: Callable[[dict[str, Any]], bool] = lambda p: True
+        self,
+        page: dict[str, Any],
+        keep: Callable[[dict[str, Any]], bool] = lambda p: True,
+        limit: int | None = None,
     ) -> tuple[list[dict[str, Any]], str, bool]:
-        """(metadata per post, their text as one wrapped block, truncated)."""
+        """(metadata per post, their text as one wrapped block, truncated). At most
+        `limit` posts: X returns at least 5 (timelines) or 10 (search) whatever is asked."""
         users = users_by_id(page)
         posts: list[dict[str, Any]] = []
         lines: list[str] = []
@@ -297,6 +311,8 @@ class TwitterService:
                 continue
             if not keep(post):
                 continue
+            if limit is not None and len(posts) >= limit:
+                break
             author = users.get(str(post.get("author_id") or "")) or {}
             username = author.get("username") if isinstance(author.get("username"), str) else None
             text = post_text(post)
@@ -372,7 +388,7 @@ class TwitterService:
             except (TwitterNotFoundError, TwitterForbiddenError):
                 # Gone, suspended, protected or private now: the same as not allowed.
                 raise self._not_allowed(str(source)) from None
-            posts, content, truncated = self._posts(page)
+            posts, content, truncated = self._posts(page, limit=limit)
             return {
                 "source": entry.id,
                 "name": entry.name,
@@ -469,7 +485,7 @@ class TwitterService:
                 raise
             # Checked again: only posts whose author is one of the allowed accounts.
             posts, content, truncated = self._posts(
-                page, keep=lambda p: str(p.get("author_id") or "") in permitted
+                page, keep=lambda p: str(p.get("author_id") or "") in permitted, limit=limit
             )
             out: dict[str, Any] = {"posts": posts[:limit], "content": content}
             notes = []
@@ -525,21 +541,9 @@ class TwitterService:
                 ) from None
             except TwitterUnauthorizedError:
                 raise  # _run refreshes the token, or asks to reconnect
+            except TwitterRateLimitedError:
+                raise  # refused before posting; _call answers twitter_rate_limited
             except TwitterApiError as exc:
-                if exc.status == 0 and exc.code == "unreachable":
-                    # No answer is not "nothing happened": the post may exist. A blind
-                    # retry could post it twice.
-                    raise PayloadToolError(
-                        {
-                            "error": "twitter_unavailable",
-                            "message": (
-                                "X didn’t answer, so the post may or may not have been "
-                                "made. Read the account with twitter_read_timeline (if it "
-                                "is allowed), or ask the person to check, before trying "
-                                "again."
-                            ),
-                        }
-                    ) from None
                 if exc.status == 400:
                     raise PayloadToolError(
                         {
@@ -547,7 +551,20 @@ class TwitterService:
                             "message": "X refused the post. Nothing was posted.",
                         }
                     ) from None
-                raise
+                # No answer, a 5xx, or an answer that could not be read is not "nothing
+                # happened": X may have made the post. It is never marked retryable, as a
+                # blind retry could post it twice.
+                raise PayloadToolError(
+                    {
+                        "error": "twitter_unavailable",
+                        "message": (
+                            "X didn’t give a clear answer, so the post may or may not "
+                            "have been made. Read the account with twitter_read_timeline (if it "
+                            "is allowed), or ask the person to check, before trying "
+                            "again."
+                        ),
+                    }
+                ) from None
             data = made.get("data") if isinstance(made.get("data"), dict) else {}
             post_id = str(data.get("id") or "")
             return {

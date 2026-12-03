@@ -65,6 +65,10 @@ class TwitterOAuthError(Exception):
     """The OAuth exchange with X failed; the message is safe to show."""
 
 
+class TwitterOAuthUnavailableError(TwitterOAuthError):
+    """X's token endpoint did not answer, or answered 429/5xx: the connection may be fine."""
+
+
 class TwitterApiError(Exception):
     """An X API call failed."""
 
@@ -228,7 +232,9 @@ class TwitterOAuth:
                 timeout=self.timeout,
             )
         except httpx.HTTPError:
-            raise TwitterOAuthError("could not reach X") from None
+            raise TwitterOAuthUnavailableError("could not reach X") from None
+        if resp.status_code >= 500 or resp.status_code == 429:
+            raise TwitterOAuthUnavailableError("X is not answering right now")
         if resp.status_code != 200:
             raise TwitterOAuthError("X rejected the connection code")
         try:

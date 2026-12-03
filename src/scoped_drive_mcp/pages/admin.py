@@ -219,6 +219,23 @@ def admin_pages(kit: Kit) -> AdminPages:
             # Microsoft offers no revoke call; the tokens are deleted here.
             return "cleared" if had else "none"
 
+        def end_twitter() -> str:
+            if ctx.twitter is None:
+                return "off"
+            record = ctx.twitter_record()
+            ctx.vault.clear_twitter()
+            # The list belongs to that X account, like the token.
+            ctx.twitter.clear()
+            if not record:
+                return "none"
+            if ctx.twitter.oauth is None:
+                return "cleared"
+            confirmed = True
+            for key, hint in (("t", "access_token"), ("r", "refresh_token")):
+                if record.get(key):
+                    confirmed = ctx.twitter.oauth.revoke(record[key], hint) and confirmed
+            return "revoked" if confirmed else "unconfirmed"
+
         def run() -> tuple[bool, dict[str, str], list[str]] | None:
             assert ctx.directory is not None
             if email not in ctx.directory.known_users():
@@ -234,6 +251,7 @@ def admin_pages(kit: Kit) -> AdminPages:
                 step("drive", done, failed, end_drive)
                 step("notion", done, failed, end_notion)
                 step("onedrive", done, failed, end_onedrive)
+                step("twitter", done, failed, end_twitter)
             finally:
                 current_actor.reset(as_them)
             # Last, and whatever happened above: the address is free to be tied again.
@@ -262,7 +280,9 @@ def admin_pages(kit: Kit) -> AdminPages:
             failed=",".join(failed) or "-",
             **done,
         )
-        unconfirmed = [name for name in ("drive", "notion") if done.get(name) == "unconfirmed"]
+        unconfirmed = [
+            name for name in ("drive", "notion", "twitter") if done.get(name) == "unconfirmed"
+        ]
         summary = (
             f"{email} is no longer tied to a Google account. Its signed-in sessions were "
             "ended (one from before this update lasts until it expires, 8 hours at most) and "

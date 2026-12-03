@@ -69,8 +69,14 @@ page say Bot RBAC never posts.
 - **What.** Up to 280 characters of plain text. X counts some characters and links differently and may
   still refuse a post as too long, or as a duplicate of a recent post (`twitter_post_refused`).
 - **Replies.** `reply_to` must pass the same check as `twitter_read_post`: a post by an allowed account.
-- **No retry.** One call is one request to X. If X doesn't answer, the post may or may not exist
-  (`twitter_unavailable`), and the assistant is told to check before trying again.
+- **No retry.** One call is one request to X. If X doesn't answer, answers with a server error, or
+  sends an answer Bot RBAC can't read, the post may or may not exist (`twitter_unavailable`, never
+  marked retryable), and the assistant is told to check before trying again. A rate limit (429) is
+  refused before anything is posted.
+
+When X's sign-in service is down while a token needs refreshing, tools answer `twitter_unavailable`
+(try again later), not `twitter_reconnect`. Timelines and search return at most `max_results` posts,
+although X itself sends at least 5 (timelines) or 10 (search).
 - **Activity.** Every post is a change on Activity, with the new post's id (and the post it replied to),
   never the text.
 
