@@ -1,6 +1,7 @@
 """Named roles: `/mcp/role/<slug>` narrows a call to part of the allowlist and a level."""
 
 import json
+import re
 
 import pytest
 
@@ -277,7 +278,7 @@ def test_settings_shows_each_role_and_its_address(owner_c) -> None:
     assert 'id="roles"' in page and 'id="new-role"' in page
     save_role(owner_c, "Research Reader", "viewer", "loose-doc")
     page = owner_c.get("/settings").text
-    assert 'id="role-research-reader"' in page
+    assert 'id="role-card-research-reader"' in page
     assert "https://drive-test.example.com/mcp/role/research-reader" in page
 
 
@@ -492,3 +493,53 @@ def test_list_allowed_roots_are_the_first_of_what_list_folder_shows(owner_c, wor
     part = mcp_call(owner_c, "list_allowed")["structuredContent"]["services"]["google_drive"]
     assert part["more"] is True and len(part["roots"]) == 25
     assert part["roots"] == listed[:25]
+
+
+def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> None:
+    created = post(
+        owner_c, "/roles/save", name="Researcher", level="viewer", item="loose-doc", new="1"
+    )
+    assert created.status_code == 303
+    assert created.headers["location"].endswith("/settings#role-card-researcher")
+    page = owner_c.get("/settings").text
+    # The steps, the role's own address in each client's instructions, and no user yet.
+    assert 'id="roles-steps"' in page
+    assert 'id="connect-role-researcher" open' in page
+    assert "/mcp/role/researcher" in page
+    assert "claude mcp add --transport http drive-researcher" in page
+    assert "No assistant uses this role yet" in page
+
+    role_connect(owner_c, "researcher", role="viewer")
+    page = owner_c.get("/settings").text
+    grant = p2_app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)[0]
+    assert f'Used by <a href="#app-{grant.id}">{grant.client_name}</a>' in page
+    # Connected through a role, so it is not told to move onto one.
+    assert "Not limited to a role" not in page
+    # Once something uses it, the steps fold away.
+    assert 'id="connect-role-researcher" open' not in page
+    assert 'id="connect-role-researcher"' in page
+
+
+def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
+    save_role(owner_c, "Researcher", "viewer", "loose-doc")
+    client_id = register(owner_c, GROK).json()["client_id"]
+    verifier, params = auth_params(client_id, GROK, resource=RESOURCE)
+    assert owner_c.get("/oauth/authorize", params=params).status_code == 200
+    allowed = post(owner_c, "/oauth/authorize", decision="allow", role="viewer")
+    code = code_from(posted_redirect(owner_c, allowed))
+    assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
+    page = owner_c.get("/settings").text
+    assert "Not limited to a role" in page
+    assert "can’t be moved onto a role" in page
+
+
+def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
+    # A role whose name matches another id on the page keeps its card unique: "url x"
+    # against the address field of role "x", "Steps" against the steps list.
+    for name in ("X", "Url x", "Steps", "Not dropdown", "Users x"):
+        post(owner_c, "/roles/save", name=name, level="viewer", item="loose-doc", new="1")
+    page = owner_c.get("/settings").text
+    for slug in ("x", "url-x", "steps", "not-dropdown", "users-x"):
+        assert page.count(f'id="role-card-{slug}"') == 1
+    ids = re.findall(r'id="([^"]+)"', page)
+    assert len(ids) == len(set(ids))

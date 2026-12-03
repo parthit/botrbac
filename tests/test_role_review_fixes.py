@@ -311,7 +311,9 @@ def test_activity_links_a_blocked_role_call_to_the_role(owner_c, p2_app) -> None
     assert role_call(owner_c, "researcher", "read_file", file_id="loose-two")["isError"]
     page = owner_c.get("/activity").text
     assert "Blocked: it isn’t in the role researcher." in page
-    assert 'href="/settings#role-researcher">Change the files in the role researcher</a>' in page
+    assert (
+        'href="/settings#role-card-researcher">Change the files in the role researcher</a>' in page
+    )
 
 
 def test_route_list_follows_the_running_gateways(tmp_path, monkeypatch) -> None:

@@ -134,7 +134,7 @@
   <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
   <button type="button" data-copy="{{ mcp_url }}">Copy MCP URL</button>
 </div>
-<p class="muted small">Add this address to an assistant as a custom connector or MCP server, sign in when the browser opens, and choose Allow.</p>
+<p class="muted small">Add this address to an assistant as a custom connector or MCP server, sign in when the browser opens, and choose Allow.{% if roles_on and roles %} It reaches your whole Allowed list. To limit an assistant to a role, use that role’s own address from <a href="#roles">Roles</a> instead.{% endif %}</p>
 
 {% if missing_wakeups %}
 <div class="warn" role="status" id="missing-wakeups">
@@ -172,7 +172,7 @@
     </label>
     <button type="submit">Save<span class="sr-only"> what {{ a.name }} can do</span></button>
   </form>
-  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones in its role <b>{{ a.agent_role }}</b> · <a href="/settings#role-{{ a.agent_role }}">View role</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
+  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones in its role <b>{{ a.agent_role }}</b> · <a href="/settings#role-card-{{ a.agent_role }}">View role</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
   {% if not a.agent_role and (mailbox_feature or shared_feature or x_feature) %}
   <form class="feature-form" method="post" action="/oauth/grants/features" id="features-{{ a.id }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -188,7 +188,8 @@
     <button type="submit">Save<span class="sr-only"> what else {{ a.name }} can use</span></button>
   </form>
   {% endif %}
-  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Connected through the role <b>{{ a.agent_role }}</b>. It only works at that role’s address, on that role’s files.</p>{% endif %}
+  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Connected through the role <b>{{ a.agent_role }}</b>. It only works at that role’s address, on that role’s files.</p>
+  {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a role. A connection can’t be moved onto a role: to limit {{ a.name }}, add a role’s address to it as a new connector (see <a href="#roles">Roles</a>), then disconnect this one.</p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -269,11 +270,17 @@
 {% if roles_on %}
 <section id="roles">
 <h2>Roles</h2>
-<p class="muted lead">A role is a named part of your allowed files. An agent that connects to a role’s address reaches only that role’s files, at most at the role’s level, and never more than its own connection allows. Use one address per agent or subagent. To give many files to a role, or to every assistant at once, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</p>
+<p class="muted lead">A role is a named part of your allowed files. An agent that connects to a role’s address reaches only that role’s files, at most at the role’s level, and never more than its own connection allows.</p>
+<ol class="role-steps" id="roles-steps">
+  <li><b>Create a role</b> below and tick the files it may use. To give many files at once, or to every assistant, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
+  <li><b>Copy the role’s address</b> from its card. Each role has its own, ending in <code>/mcp/role/&lt;name&gt;</code>.</li>
+  <li><b>Add that address to the assistant</b> as a new custom connector, sign in, and choose Allow. The assistant then shows up under <a href="#assistants">Assistants</a> marked with the role.</li>
+</ol>
+<p class="muted small" id="roles-not-dropdown">You don’t pick a role on an assistant’s card: the “Can” setting there is the connection’s level. An assistant already added with the plain MCP URL keeps your whole Allowed list until you remove that connector from it.</p>
 {% if terminal_tab %}<p class="muted small" id="roles-other">These roles choose <b>files</b>. To choose which <b>tools and shell commands</b> the agents on your computer may use, go to <a href="/terminal/roles">Terminal → Roles</a>.</p>{% endif %}
 {% for r in roles %}
 {% set role = r.role %}
-<article class="card" id="role-{{ role.slug }}">
+<article class="card" id="role-card-{{ role.slug }}">
   <div class="card-head"><h3>{{ role.name }}</h3><span class="pill">{{ role_labels[role.level] }}</span></div>
   <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if shared_count %} · <span id="role-shared-{{ role.slug }}">plus {{ shared_count }} for <a href="/files?tab=allowed">every assistant</a></span>{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% endif %}</p>
   <div class="copy-row">
@@ -281,6 +288,17 @@
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">
     <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy role URL</button>
   </div>
+  {% set users = assistants | selectattr("agent_role", "equalto", role.slug) | list %}
+  <p class="small" id="users-of-role-{{ role.slug }}">{% if users %}Used by {% for u in users %}<a href="#app-{{ u.id }}">{{ u.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="muted">No assistant uses this role yet. Add the address above to one.</span>{% endif %}</p>
+  <details class="disclosure-form" id="connect-role-{{ role.slug }}"{% if not users %} open{% endif %}><summary>How to give this role to an assistant</summary>
+    <ul class="role-clients small">
+      <li><b>Claude</b> (web, desktop, mobile): Settings → Connectors → Add custom connector. Paste the address and leave the client id and secret empty.</li>
+      <li><b>ChatGPT</b>: turn on developer mode, then Settings → Apps → Create, choose OAuth, and paste the address.</li>
+      <li><b>Grok</b>: on grok.com, Connectors → New Connector → Custom. In Grok Bot, say “Add this MCP server: {{ role_url_base }}{{ role.slug }}”.</li>
+      <li><b>Claude Code</b>: <code>claude mcp add --transport http drive-{{ role.slug }} {{ role_url_base }}{{ role.slug }}</code>, then <code>/mcp</code> to sign in.</li>
+    </ul>
+    <p class="muted small">Sign in when the browser opens. The consent page names the role <b>{{ role.name }}</b>; choose Allow. If the assistant also has the plain MCP URL or its own Google Drive connector, remove those, or it can still reach files outside this role.</p>
+  </details>
   <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary>Change name, level, files or mailbox</summary>
     <form class="stack" method="post" action="/roles/save">
       <input type="hidden" name="csrf" value="{{ csrf }}">

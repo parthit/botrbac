@@ -8,6 +8,11 @@ edit, or full). A **named role** is narrower: a named part of that list with its
 https://botrbac.com/mcp/role/<role>
 ```
 
+Each role's card in **Settings → Roles** shows its address, which assistants use it, and the steps to add
+it in Claude, ChatGPT, Grok and Claude Code. You don't pick a role on an assistant's card: the **Can** setting
+there is the connection's level. An assistant already added with plain `/mcp` must be added again with the
+role's address.
+
 The role's address is the normal `/mcp` endpoint with one more check in front of it. Sign-in, tokens and the
 tools work the same way.
 
