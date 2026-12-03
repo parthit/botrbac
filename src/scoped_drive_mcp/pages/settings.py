@@ -87,6 +87,7 @@ class SettingsPages:
 
     files_page: Handler
     sharing_hub: Handler
+    activity_hub: Handler
     settings_page: Handler
     moved: Callable[..., Handler]
     bridge_webhook: FormHandler
@@ -114,6 +115,7 @@ def settings_pages(
     twitter_files: Handler,
     sharing: Handler,
     shared_overview: Handler,
+    activity: Handler,
 ) -> SettingsPages:
     ctx = kit.ctx
     settings = kit.settings
@@ -308,8 +310,14 @@ def settings_pages(
         if tab == "with-me":
             return await shared_overview(request)
         if tab == "mailbox":
-            return await mailbox_page(request)
+            # The Mailbox moved to Activity: it is a record of what assistants did.
+            return RedirectResponse("/activity?tab=mailbox", status_code=308)
         return await bridge_page(request)
+
+    async def activity_hub(request: Request) -> Response:
+        if request.query_params.get("tab") == "mailbox" and ctx.mailbox is not None:
+            return await mailbox_page(request)
+        return await activity(request)
 
     async def mailbox_page(request: Request) -> Response:
         """What your own assistants sent each other. Read-only: nothing is marked read."""
@@ -321,6 +329,7 @@ def settings_pages(
             request,
             "mailbox.html",
             tab="mailbox",
+            mailbox_tab=True,
             messages=messages,
             conversations=group_conversations(messages),
         )
@@ -839,6 +848,7 @@ def settings_pages(
     return SettingsPages(
         files_page=files_page,
         sharing_hub=sharing_hub,
+        activity_hub=activity_hub,
         settings_page=settings_page,
         moved=moved,
         bridge_webhook=bridge_webhook,

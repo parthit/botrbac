@@ -1686,3 +1686,5 @@ details.term-how-fold[open] > summary { margin-bottom: 10px; }
 .role-clients { margin: 8px 0; padding-left: 1.2em; }
 .role-clients li { margin: 6px 0; overflow-wrap: anywhere; }
 .role-clients code { overflow-wrap: anywhere; }
+ol.sharing-steps { padding-left: 1.3em; margin-bottom: 6px; }
+ol.sharing-steps li { margin: 2px 0; }

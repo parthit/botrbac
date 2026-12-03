@@ -198,7 +198,7 @@
   approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
   gets only when its owner ticks it. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Settings. The owner can read mail between their own assistants on
-  Sharing › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
+  Activity › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
   names the app by the service its redirect belongs to; the name the app registered with is shown only as
   a secondary line, because any app can choose any name. `http://localhost:8787/callback` and

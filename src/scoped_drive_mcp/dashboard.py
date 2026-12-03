@@ -1177,6 +1177,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         twitter_files=x_pages.twitter_files,
         sharing=share.sharing,
         shared_overview=drops.shared_overview,
+        activity=reqs.activity,
     )
 
     async def not_found(request: Request) -> Response:
@@ -1271,7 +1272,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/requests/{rid}", owner_only(reqs.request_detail), methods=["GET"]),
         Route("/requests/{rid}/approve", csrf_protected(reqs.request_approve), methods=["POST"]),
         Route("/requests/{rid}/deny", csrf_protected(reqs.request_deny), methods=["POST"]),
-        Route("/activity", owner_only(reqs.activity), methods=["GET"]),
+        Route("/activity", owner_only(prefs.activity_hub), methods=["GET"]),
         Route("/bridge", prefs.moved("/sharing", tab="people"), methods=["GET"]),
         Route("/bridge/webhook", csrf_protected(prefs.bridge_webhook), methods=["POST"]),
         Route("/bridge/invite", csrf_protected(prefs.bridge_invite), methods=["POST"]),

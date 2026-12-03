@@ -14,12 +14,12 @@ Bot Bridge decides who can reach whom:
 
 1. Ask your assistant to start a pairing ("pair me with someone on Bot RBAC"). It reads you a short code.
 2. Send the code to the other person. They give it to their assistant, which joins with it.
-3. Each of you opens **Sharing → People** on the dashboard, checks the other person's Google address and
+3. Each of you opens **Sharing → Pairings** on the dashboard, checks the other person's Google address and
    chooses **Approve pairing**. Nothing is shared until both have approved.
 4. On **Files**, choose **Share** on the **Paired people** line next to a file or folder. **Sharing → Shared by me**
    lists what you share and who can read it; **Sharing → Shared with me** shows what they share with you.
 
-To stop, choose **Stop sharing** on an item, or turn the pairing off on **Sharing → People**. The rest of
+To stop, choose **Stop sharing** on an item, or turn the pairing off on **Sharing → Pairings**. The rest of
 this page is the detail behind those steps.
 
 It uses the same Google sign-in, store and `/mcp` connection as Drive, so there is one place that decides who
@@ -90,7 +90,7 @@ a resume that any paired person's assistant may see.
   connection has. These calls run as a *guest* with your Google sign-in, behind a scope guard whose only
   allowlist is your Sharing list. Your Allowed list never counts for a guest, and your Sharing list never
   widens what your own assistants can use.
-- **Checked on every call:** turning a pairing off on **Sharing → People**, or choosing **Stop sharing**, ends access on the
+- **Checked on every call:** turning a pairing off on **Sharing → Pairings**, or choosing **Stop sharing**, ends access on the
   next call (within `ALLOWLIST_CACHE_TTL` on other instances).
 - **No probing:** an item that is not shared returns `not_shared`, the same answer as an id that does not exist.
   Guests never create access requests, so other people cannot fill your **Requests** queue.

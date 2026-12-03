@@ -40,7 +40,6 @@
         <summary aria-label="Account menu for {{ owner }}"><span class="avatar" aria-hidden="true">{{ owner[:1] | upper }}</span><span class="summary-email">{{ owner }}</span></summary>
         <div class="account-menu">
           <span class="nav-user">{{ owner }}</span>
-          <a href="/settings" {{ current(nav.startswith('/settings') or nav.startswith('/connect')) }}>Settings</a>
           {% if is_admin %}
           <a href="/admin" {{ current(nav == '/admin') }}>People <span class="muted">(admin)</span></a>
           {% endif %}

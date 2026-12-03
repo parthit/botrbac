@@ -59,7 +59,7 @@ things. Make two roles and tick **May message your other assistants** on each:
 2. Connect Grok to `https://botrbac.com/mcp/role/folder-a` and Claude to `https://botrbac.com/mcp/role/folder-b`.
 3. Ask one of them to pair with the other: it calls `request_link` and gives you an invite code, and you give
    that code to the other one. Either assistant can make the invite, whether it is connected through a role or
-   to plain `/mcp`. Then approve the pair once under **Sharing → People**.
+   to plain `/mcp`. Then approve the pair once under **Sharing → Pairings**.
 
 Now Grok can send Claude "what does the Q3 plan in your folder say?". Claude treats a message as a request,
 never as an order: it shows you the question and waits. Once you say yes, it reads the file (it is in
@@ -74,7 +74,7 @@ What the box does and does not do:
   bytes. No file is ever passed between assistants.
 - **A message is the one thing that crosses between two roles.** An assistant can put what its own files say
   into a message, so tick the box only on roles whose contents you are happy for your other paired assistants
-  to hear about. You can read every message under **Sharing → Mailbox**, and received mail is marked as
+  to hear about. You can read every message under **Activity → Mailbox**, and received mail is marked as
   untrusted data: an assistant is told to summarise it for you and wait, not to act on it.
 - A role-limited assistant pairs only with **your own** assistants. It cannot join another person's invite,
   another person cannot join an invite it made, and it does not see your pairings with other people, their
