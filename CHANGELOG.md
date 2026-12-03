@@ -9,6 +9,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Mailbox: **Sharing → Mailbox** groups messages by conversation. Each thread is one card showing who
+  is talking, how many messages, the latest time and how many are unread, with the messages oldest first.
 - X: each person chooses what assistants may do on X (read, search, post, reply, like, repost) on
   **Files → From X**, and per assistant whether it reaches X at all and whether it may act there (**X
   (Twitter)** and **Act on X for you**, on the consent page and under **Settings → Assistants**). New
