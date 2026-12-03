@@ -172,7 +172,7 @@
     </label>
     <button type="submit">Save<span class="sr-only"> what {{ a.name }} can do</span></button>
   </form>
-  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones in its role <b>{{ a.agent_role }}</b> · <a href="/settings#role-{{ a.agent_role }}">View role</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
+  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones in its role <b>{{ a.agent_role }}</b> · <a href="/settings#role-card-{{ a.agent_role }}">View role</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
   {% if not a.agent_role and (mailbox_feature or shared_feature or x_feature) %}
   <form class="feature-form" method="post" action="/oauth/grants/features" id="features-{{ a.id }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -280,7 +280,7 @@
 {% if terminal_tab %}<p class="muted small" id="roles-other">These roles choose <b>files</b>. To choose which <b>tools and shell commands</b> the agents on your computer may use, go to <a href="/terminal/roles">Terminal → Roles</a>.</p>{% endif %}
 {% for r in roles %}
 {% set role = r.role %}
-<article class="card" id="role-{{ role.slug }}">
+<article class="card" id="role-card-{{ role.slug }}">
   <div class="card-head"><h3>{{ role.name }}</h3><span class="pill">{{ role_labels[role.level] }}</span></div>
   <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if shared_count %} · <span id="role-shared-{{ role.slug }}">plus {{ shared_count }} for <a href="/files?tab=allowed">every assistant</a></span>{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% endif %}</p>
   <div class="copy-row">

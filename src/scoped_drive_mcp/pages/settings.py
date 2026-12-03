@@ -700,7 +700,7 @@ def settings_pages(
                 "ok",
                 f"Created the role {role.name}. Next, add its address to an assistant: "
                 "the steps are on its card.",
-                f"/settings#role-{role.slug}",
+                f"/settings#role-card-{role.slug}",
             )
         return action_done(
             request, "ok", f"Saved the role {role.name}. Its next call uses these files.", back

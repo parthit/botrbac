@@ -1,6 +1,7 @@
 """Named roles: `/mcp/role/<slug>` narrows a call to part of the allowlist and a level."""
 
 import json
+import re
 
 import pytest
 
@@ -277,7 +278,7 @@ def test_settings_shows_each_role_and_its_address(owner_c) -> None:
     assert 'id="roles"' in page and 'id="new-role"' in page
     save_role(owner_c, "Research Reader", "viewer", "loose-doc")
     page = owner_c.get("/settings").text
-    assert 'id="role-research-reader"' in page
+    assert 'id="role-card-research-reader"' in page
     assert "https://drive-test.example.com/mcp/role/research-reader" in page
 
 
@@ -499,7 +500,7 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
         owner_c, "/roles/save", name="Researcher", level="viewer", item="loose-doc", new="1"
     )
     assert created.status_code == 303
-    assert created.headers["location"].endswith("/settings#role-researcher")
+    assert created.headers["location"].endswith("/settings#role-card-researcher")
     page = owner_c.get("/settings").text
     # The steps, the role's own address in each client's instructions, and no user yet.
     assert 'id="roles-steps"' in page
@@ -533,9 +534,12 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
 
 
 def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
-    # A role whose name matches one of the page's own ids keeps its #role-<slug> card unique.
-    for name in ("Steps", "Not dropdown", "Users x"):
+    # A role whose name matches another id on the page keeps its card unique: "url x"
+    # against the address field of role "x", "Steps" against the steps list.
+    for name in ("X", "Url x", "Steps", "Not dropdown", "Users x"):
         post(owner_c, "/roles/save", name=name, level="viewer", item="loose-doc", new="1")
     page = owner_c.get("/settings").text
-    for slug in ("steps", "not-dropdown", "users-x"):
-        assert page.count(f'id="role-{slug}"') == 1
+    for slug in ("x", "url-x", "steps", "not-dropdown", "users-x"):
+        assert page.count(f'id="role-card-{slug}"') == 1
+    ids = re.findall(r'id="([^"]+)"', page)
+    assert len(ids) == len(set(ids))
