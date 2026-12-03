@@ -135,6 +135,7 @@ The full list is in [docs/security.md](docs/security.md). Found a vulnerability?
 | [docs/onedrive.md](docs/onedrive.md) | Optional: let assistants read (and, if they may edit, add and change) the OneDrive files and folders you allow |
 | [docs/twitter.md](docs/twitter.md) | Optional: let assistants read posts from the X (Twitter) accounts and lists you allow, and, if you turn it on, post for you |
 | [docs/terminal.md](docs/terminal.md) | Bot RBAC Terminal: the `botrbac` CLI, roles for local agents, `--role` sessions, hooks |
+| [docs/sandbox-vm.md](docs/sandbox-vm.md) | Prototype: agents in a Linux sandbox that sees files only through rules |
 | [docs/sharing.md](docs/sharing.md) | Pairing assistants, the mailbox between your own assistants, sharing with other people |
 | [docs/security.md](docs/security.md) | Security notes and how the allowlist check works |
 | [docs/incident-response.md](docs/incident-response.md) | What to do when an assistant misbehaves or a key leaks |

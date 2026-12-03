@@ -1,0 +1,565 @@
+"""A filesystem that checks every file operation against the file rules (sandbox VM prototype).
+
+Inside the sandbox, the person's folder is shared in at a path only root can open (`/srv/raw`).
+This filesystem shows it to the agent at `/work`, and checks each lookup, listing, open,
+create, rename and delete against `fsrules`, however the agent built the path (`cat`, a script,
+`git`, a compiled program): the kernel sends every one of them here.
+
+- A path no rule allows, or a `fs/deny` one, does not exist for the agent (ENOENT); changing it
+  is refused (EACCES).
+- Read-only paths show without write bits, so tools say "read-only" before trying.
+- The rules file is read again when it changes, so a narrower role applies to the next
+  operation, including reads and writes on files already open. A file that cannot be read or
+  parsed hides everything (fails closed).
+- Every refusal and every change is written to a JSON-lines audit file (a read once per path),
+  with a size cap and a rate limit, since the agent chooses how many operations it makes.
+
+Paths are never handed back to the kernel as strings. The rules are checked on the path the
+kernel sent; the file is then reached from a handle on the shared folder's root, one folder at
+a time, refusing symlinks (`O_NOFOLLOW`), and changed with the `*at` calls on that folder's
+handle. So an agent that swaps a folder for a symlink between the check and the use (or
+leaves one for this process to follow) gets an error, not the file the symlink points at.
+
+`PolicyOps` holds the logic and does not import FUSE, so tests call it directly. `mount()`
+loads mfusepy (the `vm` extra) and libfuse only when the filesystem is really mounted. Linux
+only: it needs `O_PATH` and `/proc/self/fd`.
+"""
+
+import contextlib
+import errno
+import importlib
+import json
+import os
+import posixpath
+import stat
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import IO, Any
+
+from .fsrules import Access, FileRules, RuleError, split
+
+# A folder rename is checked file by file; past this many entries `mv` is told to copy instead.
+RENAME_WALK_LIMIT = 10_000
+_SEEN_LIMIT = 100_000
+# Linux only; 0 elsewhere so the module still imports (the CLI imports it lazily anyway).
+_O_PATH = getattr(os, "O_PATH", 0)
+_DIR = _O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+# No setuid or setgid bits on what the agent creates; the sticky bit only on folders.
+_FILE_MODE = 0o777
+_DIR_MODE = 0o1777
+
+
+class RulesFile:
+    """The rules, read from a file and read again (at most once a second) when it changes."""
+
+    def __init__(self, path: str | Path, clock: Callable[[], float] = time.monotonic) -> None:
+        self.path = Path(path)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._checked = float("-inf")
+        self._stamp: tuple[int, int, int] | None = None
+        self._rules = FileRules()
+        self.error: str | None = None
+        self.version = 0
+
+    def current(self) -> FileRules:
+        with self._lock:
+            now = self._clock()
+            if now - self._checked >= 1.0:
+                self._checked = now
+                self._reload()
+            return self._rules
+
+    def _reload(self) -> None:
+        try:
+            st = self.path.stat()
+            stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+            if stamp == self._stamp:
+                return
+            rules = FileRules.from_text(self.path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, RuleError) as exc:
+            if self.error is None or self._stamp is not None:
+                print(f"botrbac fs: rules unusable, hiding everything: {exc}", file=sys.stderr)
+            self._rules, self._stamp, self.error = FileRules(), None, str(exc)
+            self.version += 1
+            return
+        self._rules, self._stamp, self.error = rules, stamp, None
+        self.version += 1
+
+
+class Audit:
+    """JSON lines, one per decision worth keeping.
+
+    The agent decides how many operations it makes, and the file is on the person's disk, so:
+    at most `rows_per_second` rows (a burst of `burst`), with a `suppressed` row counting the
+    rest; nothing past `max_bytes` but one `audit-full` row; and a failing write (disk full)
+    is reported once on stderr and never turns into an error on the agent's file operation.
+    """
+
+    def __init__(
+        self,
+        path: str | Path | None,
+        *,
+        max_bytes: int = 50 * 1024 * 1024,
+        rows_per_second: float = 200.0,
+        burst: int = 1000,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.path = Path(path) if path else None
+        self.max_bytes = max_bytes
+        self.rate = rows_per_second
+        self.burst = burst
+        self._clock = clock
+        self._tokens = float(burst)
+        self._last = clock()
+        self._lock = threading.Lock()
+        self._seen: set[tuple[str, str, str]] = set()
+        self._fh: IO[str] | None = None
+        self._size = 0
+        self._full = False
+        self._broken = False
+        self.suppressed = 0
+
+    def write(
+        self, op: str, path: str, decision: str, reason: str = "", once: bool = False
+    ) -> None:
+        if self.path is None:
+            return
+        with self._lock:
+            if self._full or self._broken:
+                return
+            if once:
+                key = (op, path, decision)
+                if key in self._seen:
+                    return
+                if len(self._seen) >= _SEEN_LIMIT:
+                    self._seen.clear()
+                self._seen.add(key)
+            now = self._clock()
+            self._tokens = min(self.burst, self._tokens + (now - self._last) * self.rate)
+            self._last = now
+            if self._tokens < 1:
+                self.suppressed += 1
+                return
+            self._tokens -= 1
+            if self.suppressed:
+                self._emit({"op": "suppressed", "count": self.suppressed, "decision": "-"})
+                self.suppressed = 0
+            row: dict[str, Any] = {"op": op, "path": path, "decision": decision}
+            if reason:
+                row["reason"] = reason
+            self._emit(row)
+
+    def _emit(self, row: dict[str, Any]) -> None:
+        row["ts"] = round(time.time(), 3)
+        line = json.dumps(row, sort_keys=True) + "\n"
+        try:
+            if self._fh is None:
+                assert self.path is not None
+                self._fh = self.path.open("a", encoding="utf-8", buffering=1)
+                self._size = self._fh.tell()
+            if self._size + len(line) > self.max_bytes:
+                end = {"op": "audit-full", "decision": "-", "ts": row["ts"]}
+                self._fh.write(json.dumps(end, sort_keys=True) + "\n")
+                self._full = True
+                return
+            self._fh.write(line)
+            self._size += len(line)
+        except OSError as exc:
+            self._broken = True
+            print(f"botrbac fs: audit stopped, cannot write {self.path}: {exc}", file=sys.stderr)
+
+
+def _err(code: int) -> OSError:
+    return OSError(code, os.strerror(code))
+
+
+class PolicyOps:
+    """The FUSE operations, as plain methods. Paths arrive as '/a/b' relative to the mount."""
+
+    use_ns = True
+
+    def __init__(
+        self,
+        root: str | Path,
+        rules: RulesFile | Callable[[], FileRules],
+        audit: Audit | None = None,
+        owner: tuple[int, int] | None = None,
+        present_as: tuple[int, int] | None = None,
+    ) -> None:
+        self.root = os.path.realpath(root)
+        self._root_fd = os.open(self.root, _DIR & ~os.O_NOFOLLOW)
+        self._rules = rules.current if isinstance(rules, RulesFile) else rules
+        self.audit = audit or Audit(None)
+        self.owner = owner  # who new files belong to on the shared disk
+        self.present_as = present_as  # who files appear to belong to, for the agent
+        # Open files: handle -> (path, what it was opened for), to check again on each use.
+        self._open: dict[int, tuple[str, Access]] = {}
+        self._open_lock = threading.Lock()
+
+    # -- checks ---------------------------------------------------------------------------
+
+    def _need(self, path: str, level: Access, op: str) -> str:
+        """Allow `op` on `path` at `level`, or raise. Returns the relative path."""
+        parts = split(path)
+        rel = "/".join(parts)
+        rules = self._rules()
+        if level is Access.NONE:
+            if not rules.visible(parts):
+                self.audit.write(op, rel, "deny", rules.explain(rel), once=True)
+                raise _err(errno.ENOENT)
+        else:
+            have = rules.access(parts)
+            if have < level:
+                why = rules.explain(rel)
+                self.audit.write(op, rel, "deny", f"read-only: {why}" if have else why)
+                if level is Access.READ and not rules.visible(parts):
+                    raise _err(errno.ENOENT)
+                raise _err(errno.EACCES)
+        return rel
+
+    @contextlib.contextmanager
+    def _at(self, rel: str, op: str) -> Iterator[tuple[int, str]]:
+        """(a handle on the folder holding `rel`, its last name), reached without symlinks."""
+        parts = split(rel)
+        if not parts:
+            yield self._root_fd, "."
+            return
+        fd = self._root_fd
+        try:
+            for part in parts[:-1]:
+                try:
+                    nxt = os.open(part, _DIR, dir_fd=fd)
+                except OSError as exc:
+                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                        self.audit.write(op, rel, "deny", "a folder on the way is a symlink")
+                        raise _err(errno.EACCES) from None
+                    raise
+                if fd != self._root_fd:
+                    os.close(fd)
+                fd = nxt
+            yield fd, parts[-1]
+        finally:
+            if fd != self._root_fd:
+                os.close(fd)
+
+    def _changed(self, op: str, rel: str) -> None:
+        self.audit.write(op, rel, "allow")
+
+    def _own(self, name: str, dir_fd: int) -> None:
+        if self.owner is not None:
+            # Some shared disks (macOS, Windows) keep their own owner.
+            with contextlib.suppress(OSError):
+                os.chown(name, *self.owner, dir_fd=dir_fd, follow_symlinks=False)
+
+    # -- looking -------------------------------------------------------------------------
+
+    def getattr(self, path: str, fh: int | None = None) -> dict[str, Any]:
+        rel = self._need(path, Access.NONE, "lookup")
+        if fh is not None:
+            st = os.fstat(fh)
+        else:
+            with self._at(rel, "lookup") as (dir_fd, name):
+                st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+        attrs = {
+            key: getattr(st, key)
+            for key in (
+                "st_mode", "st_nlink", "st_uid", "st_gid", "st_size",
+                "st_atime_ns", "st_mtime_ns", "st_ctime_ns", "st_ino",
+            )
+        }  # fmt: skip
+        # mfusepy wants the times under their plain names, in nanoseconds with use_ns.
+        for key in ("st_atime", "st_mtime", "st_ctime"):
+            attrs[key] = attrs.pop(key + "_ns")
+        level = self._rules().access(split(rel))
+        if level < Access.WRITE:
+            attrs["st_mode"] &= ~0o222
+        if level is Access.NONE and stat.S_ISDIR(st.st_mode):
+            attrs["st_mode"] = stat.S_IFDIR | 0o555
+        if self.present_as is not None:
+            attrs["st_uid"], attrs["st_gid"] = self.present_as
+        return attrs
+
+    def readdir(self, path: str, fh: int = 0) -> list[str]:
+        rel = self._need(path, Access.NONE, "list")
+        with self._at(rel, "list") as (dir_fd, name):
+            try:
+                fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise _err(errno.ENOTDIR) from None
+                raise
+            try:
+                entries = os.listdir(fd)
+            finally:
+                os.close(fd)
+        rules = self._rules()
+        base = split(rel)
+        names = [entry for entry in entries if rules.visible((*base, entry))]
+        self.audit.write("list", rel, "allow", once=True)
+        return [".", "..", *names]
+
+    def readlink(self, path: str) -> str:
+        rel = self._need(path, Access.READ, "readlink")
+        with self._at(rel, "readlink") as (dir_fd, name):
+            return os.readlink(name, dir_fd=dir_fd)
+
+    def access(self, path: str, amode: int) -> int:
+        level = Access.WRITE if amode & os.W_OK else Access.NONE
+        self._need(path, level, "access")
+        return 0
+
+    def statfs(self, path: str) -> dict[str, int]:
+        sv = os.statvfs(self.root)
+        keys = ("f_bavail", "f_bfree", "f_blocks", "f_bsize", "f_favail", "f_ffree", "f_files",
+                "f_flag", "f_frsize", "f_namemax")  # fmt: skip
+        return {key: getattr(sv, key) for key in keys}
+
+    # -- files ---------------------------------------------------------------------------
+
+    def _remember(self, fd: int, rel: str, level: Access) -> int:
+        with self._open_lock:
+            self._open[fd] = (rel, level)
+        return fd
+
+    def _still(self, fh: int, level: Access, op: str) -> None:
+        """A file opened earlier: do the rules (perhaps narrowed since) still allow this?"""
+        with self._open_lock:
+            known = self._open.get(fh)
+        if known is None:
+            # Not a handle this filesystem gave out: refuse rather than guess a path.
+            self.audit.write(op, "", "deny", f"unknown file handle {fh}")
+            raise _err(errno.EBADF)
+        rel = known[0]
+        if self._rules().access(split(rel)) < level:
+            self.audit.write(op, rel, "deny", "the rules changed after the file was opened")
+            raise _err(errno.EACCES)
+
+    def open(self, path: str, flags: int) -> int:
+        writes = (flags & os.O_ACCMODE) != os.O_RDONLY or flags & (os.O_TRUNC | os.O_APPEND)
+        level = Access.WRITE if writes else Access.READ
+        rel = self._need(path, level, "open")
+        # Only regular files are served: a FIFO, socket or device already in the share would be
+        # opened as root, and opening a device can have effects of its own. So the type is
+        # checked on an O_PATH handle, which opens nothing, and that same file is then reopened
+        # through /proc/self/fd: no moment where the name could point at something else.
+        with self._at(rel, "open") as (dir_fd, name):
+            handle = os.open(name, _O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+        try:
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                self.audit.write("open", rel, "deny", "not a regular file")
+                raise _err(errno.EACCES)
+            want = (flags & ~(os.O_CREAT | os.O_NOFOLLOW)) | os.O_CLOEXEC
+            fd = os.open(f"/proc/self/fd/{handle}", want)
+        finally:
+            os.close(handle)
+        if writes:
+            self._changed("open-write", rel)
+        else:
+            self.audit.write("read", rel, "allow", once=True)
+        return self._remember(fd, rel, level)
+
+    def create(self, path: str, mode: int, fi: Any = None) -> int:
+        rel = self._need(path, Access.WRITE, "create")
+        with self._at(rel, "create") as (dir_fd, name):
+            flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+            fd = os.open(name, flags, mode & _FILE_MODE, dir_fd=dir_fd)
+            self._own(name, dir_fd)
+        self._changed("create", rel)
+        return self._remember(fd, rel, Access.WRITE)
+
+    def read(self, path: str, size: int, offset: int, fh: int) -> bytes:
+        self._still(fh, Access.READ, "read")
+        return os.pread(fh, size, offset)
+
+    def write(self, path: str, data: bytes, offset: int, fh: int) -> int:
+        self._still(fh, Access.WRITE, "write")
+        return os.pwrite(fh, data, offset)
+
+    def truncate(self, path: str, length: int, fh: int | None = None) -> int:
+        rel = self._need(path, Access.WRITE, "truncate")
+        if fh is not None:
+            self._still(fh, Access.WRITE, "truncate")
+            os.ftruncate(fh, length)
+        else:
+            with self._at(rel, "truncate") as (dir_fd, name):
+                fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+            try:
+                os.ftruncate(fd, length)
+            finally:
+                os.close(fd)
+        self._changed("truncate", rel)
+        return 0
+
+    def flush(self, path: str, fh: int) -> int:
+        return 0
+
+    def fsync(self, path: str, datasync: int, fh: int) -> int:
+        if datasync:
+            os.fdatasync(fh)
+        else:
+            os.fsync(fh)
+        return 0
+
+    def release(self, path: str, fh: int) -> int:
+        with self._open_lock:
+            self._open.pop(fh, None)
+        os.close(fh)
+        return 0
+
+    # -- changing names ------------------------------------------------------------------
+
+    def unlink(self, path: str) -> int:
+        rel = self._need(path, Access.WRITE, "unlink")
+        with self._at(rel, "unlink") as (dir_fd, name):
+            os.unlink(name, dir_fd=dir_fd)
+        self._changed("unlink", rel)
+        return 0
+
+    def mkdir(self, path: str, mode: int) -> int:
+        rel = self._need(path, Access.WRITE, "mkdir")
+        with self._at(rel, "mkdir") as (dir_fd, name):
+            os.mkdir(name, mode & _DIR_MODE, dir_fd=dir_fd)
+            self._own(name, dir_fd)
+        self._changed("mkdir", rel)
+        return 0
+
+    def rmdir(self, path: str) -> int:
+        rel = self._need(path, Access.WRITE, "rmdir")
+        with self._at(rel, "rmdir") as (dir_fd, name):
+            os.rmdir(name, dir_fd=dir_fd)
+        self._changed("rmdir", rel)
+        return 0
+
+    def _link_target_ok(self, rel: str, target: str) -> str | None:
+        """Why a symlink at `rel` pointing at `target` is refused, or None.
+
+        The sandbox's kernel applies the rules when it follows a link, but the link is left on
+        the person's disk, where their own tools follow it. So it must stay inside the shared
+        folder and not point at a hidden path: relative, `..` only at the start (so no symlink
+        on the way can turn a `..` into somewhere else), and not landing outside.
+        """
+        if not target or target.startswith("/"):
+            return "a symlink must point inside the shared folder (no absolute paths)"
+        parts = target.split("/")
+        ups = 0
+        while ups < len(parts) and parts[ups] == "..":
+            ups += 1
+        if ".." in parts[ups:]:
+            return "a symlink may use '..' only at the start of its target"
+        lands = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target))
+        if lands == ".." or lands.startswith("../"):
+            return "a symlink must point inside the shared folder"
+        if self._rules().denied(split(lands)):
+            return "a symlink may not point at a hidden path"
+        return None
+
+    def symlink(self, target: str, source: str) -> int:
+        """Make `target` a symlink to `source`."""
+        rel = self._need(target, Access.WRITE, "symlink")
+        why = self._link_target_ok(rel, source)
+        if why:
+            self.audit.write("symlink", rel, "deny", why)
+            raise _err(errno.EPERM)
+        with self._at(rel, "symlink") as (dir_fd, name):
+            os.symlink(source, name, dir_fd=dir_fd)
+            self._own(name, dir_fd)
+        self._changed("symlink", rel)
+        return 0
+
+    def link(self, target: str, source: str) -> int:
+        # A hard link would give a second name to the same file, possibly under other rules.
+        self.audit.write("link", "/".join(split(target)), "deny", "hard links are not allowed")
+        raise _err(errno.EPERM)
+
+    def rename(self, old: str, new: str) -> int:
+        old_rel = self._need(old, Access.WRITE, "rename")
+        new_rel = self._need(new, Access.WRITE, "rename")
+        with (
+            self._at(old_rel, "rename") as (old_dir, old_name),
+            self._at(new_rel, "rename") as (new_dir, new_name),
+        ):
+            st = os.stat(old_name, dir_fd=old_dir, follow_symlinks=False)
+            if stat.S_ISDIR(st.st_mode):
+                self._check_folder_move(old_rel, new_rel, old_dir, old_name)
+            os.rename(old_name, new_name, src_dir_fd=old_dir, dst_dir_fd=new_dir)
+        with self._open_lock:
+            for fh, (rel, level) in list(self._open.items()):
+                if rel == old_rel or rel.startswith(old_rel + "/"):
+                    self._open[fh] = (new_rel + rel[len(old_rel) :], level)
+        self._changed("rename", f"{old_rel} -> {new_rel}")
+        return 0
+
+    def _check_folder_move(self, old_rel: str, new_rel: str, dir_fd: int, name: str) -> None:
+        """Moving a folder moves everything in it: each entry must be changeable where it is
+        and where it lands, or a hidden or read-only file could come out under another name."""
+        rules = self._rules()
+        seen = 0
+        for folder, dirs, files, _ in os.fwalk(name, dir_fd=dir_fd, follow_symlinks=False):
+            for entry in (*dirs, *files):
+                seen += 1
+                if seen > RENAME_WALK_LIMIT:
+                    raise _err(errno.EXDEV)  # `mv` then copies file by file, each one checked
+                inner = posixpath.relpath(posixpath.join(folder, entry), name)
+                for base in (old_rel, new_rel):
+                    if rules.access(f"{base}/{inner}") < Access.WRITE:
+                        self.audit.write(
+                            "rename", f"{old_rel} -> {new_rel}", "deny",
+                            f"{base}/{inner} may not be changed",
+                        )  # fmt: skip
+                        raise _err(errno.EACCES)
+
+    # -- attributes ----------------------------------------------------------------------
+
+    def chmod(self, path: str, mode: int) -> int:
+        rel = self._need(path, Access.WRITE, "chmod")
+        with self._at(rel, "chmod") as (dir_fd, name):
+            fd = os.open(name, _O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISLNK(st.st_mode):
+                raise _err(errno.EOPNOTSUPP)
+            keep = _DIR_MODE if stat.S_ISDIR(st.st_mode) else _FILE_MODE
+            # The file this handle holds, not whatever the name means by now.
+            os.chmod(f"/proc/self/fd/{fd}", mode & keep)
+        finally:
+            os.close(fd)
+        self._changed("chmod", rel)
+        return 0
+
+    def chown(self, path: str, uid: int, gid: int) -> int:
+        self._need(path, Access.WRITE, "chown")
+        raise _err(errno.EPERM)
+
+    def utimens(self, path: str, times: tuple[int, int] | None = None) -> int:
+        rel = self._need(path, Access.WRITE, "utimens")
+        with self._at(rel, "utimens") as (dir_fd, name):
+            if times is None:
+                os.utime(name, dir_fd=dir_fd, follow_symlinks=False)
+            else:
+                os.utime(name, ns=times, dir_fd=dir_fd, follow_symlinks=False)
+        self._changed("utimens", rel)
+        return 0
+
+
+def mount(ops: PolicyOps, mountpoint: str, *, foreground: bool = True) -> None:
+    """Mount `ops` at `mountpoint` and serve until unmounted. Needs the `vm` extra and libfuse."""
+    mfusepy: Any = importlib.import_module("mfusepy")
+
+    # mfusepy sets up only the operations a subclass of its Operations overrides.
+    fs_class: Any = type("BotrbacFS", (PolicyOps, mfusepy.Operations), {})
+    fs = object.__new__(fs_class)
+    fs.__dict__.update(ops.__dict__)
+    mfusepy.FUSE(
+        fs,
+        mountpoint,
+        foreground=foreground,
+        allow_other=True,  # the agent runs as another user than this process
+        fsname="botrbac",
+        attr_timeout=1.0,
+        entry_timeout=1.0,
+        negative_timeout=1.0,
+    )

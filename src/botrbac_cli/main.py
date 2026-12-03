@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__, policy, state
+from . import __version__, policy, state, vm
 from .api import DEFAULT_SERVER, Api, ApiError, NotLoggedIn
 from .patterns import COMMAND_SERVER, normalize_server
 from .queue import KEEP_SENT, AuditQueue
@@ -739,6 +739,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("name", nargs="?")
     p.add_argument("--url", help="a streamable HTTP MCP server")
     p.set_defaults(fn=cmd_servers)
+    vm.add_parser(sub)
     return parser
 
 

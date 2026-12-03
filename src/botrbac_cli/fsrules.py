@@ -1,0 +1,224 @@
+"""File rules for the sandbox VM (prototype): which paths an agent may see, read and change.
+
+A rule is one line, in the same list as a role's tool patterns:
+
+- `fs/read:<glob>`   read and list matching paths
+- `fs/write:<glob>`  read and change them (create, edit, rename, delete)
+- `fs/deny:<glob>`   hidden, whatever else matches: the agent is told the path does not exist
+
+Globs are relative to the shared folder, with `/` between parts: `**` is any number of parts
+(none included, so `src/**` matches `src` too), `*` and `?` stay inside one part. There is no
+implicit "at any depth": write `**/.env`, not `.env`. Anything no rule matches is hidden.
+
+A path under a denied folder is denied. A folder no rule matches is still listed when a rule
+could match something inside it (`fs/read:docs/api/**` shows `docs`, holding only `api`).
+
+`fs/deny` globs ignore case and Unicode normalization, because the shared folder may live on a
+macOS or Windows disk where `.ENV` opens `.env`. Allow globs do not, which only ever refuses more.
+
+Pure Python, no FUSE: `policyfs` enforces these rules on every file operation.
+"""
+
+import enum
+import fnmatch
+import functools
+import re
+import unicodedata
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+PREFIX = "fs/"
+KINDS = ("read", "write", "deny")
+# Anything that looks like it was meant as a file rule (`FS/deny:`, `fs:read`, `fs\write`)
+# must parse: a mistyped `fs/deny` dropped without a word would leave the file readable.
+_LOOKS_LIKE_RULE = re.compile(r"(?i)^fs\s*[/:\\]")
+# A name a Windows disk can resolve to another file: a trailing dot or space (`.env.`), an
+# 8.3 short name (`ENV~1`), or a `:` stream (`.env:$DATA`). The folder may live on such a disk,
+# so these names are always hidden: otherwise they could open a file an fs/deny rule hides.
+_WINDOWS_ALIAS = re.compile(r"(?i)(?:[. ]$|:|^[^.~]{0,6}~\d{1,6}(?:\.[^.]{0,3})?$)")
+
+
+class RuleError(ValueError):
+    """A file rule that does not follow the grammar above."""
+
+
+class Access(enum.IntEnum):
+    NONE = 0
+    READ = 1
+    WRITE = 2
+
+
+def _norm(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
+def _fold(text: str) -> str:
+    return _norm(text).casefold()
+
+
+def split(path: str) -> tuple[str, ...]:
+    """'a/b/c' -> ('a', 'b', 'c'); '' and '/' are the shared folder itself."""
+    return tuple(part for part in path.strip("/").split("/") if part and part != ".")
+
+
+def _parse_glob(glob: str) -> tuple[str, ...]:
+    text = glob.strip()
+    if text.startswith("./"):
+        text = text[2:]
+    if not text:
+        raise RuleError("a file rule needs a path, e.g. fs/read:src/**")
+    if text.startswith("/") or text.startswith("~"):
+        raise RuleError(f"{glob!r}: paths are relative to the shared folder (no leading / or ~)")
+    parts = split(text)
+    if any(part == ".." for part in parts):
+        raise RuleError(f"{glob!r}: '..' is not allowed in a file rule")
+    for part in parts:
+        if "**" in part and part != "**":
+            raise RuleError(f"{glob!r}: '**' must be a whole path part, as in src/**/test")
+    return parts
+
+
+@functools.lru_cache(maxsize=65536)
+def _match(pattern: tuple[str, ...], path: tuple[str, ...]) -> bool:
+    """Does the whole of `path` match `pattern`?"""
+    if not pattern:
+        return not path
+    head, rest = pattern[0], pattern[1:]
+    if head == "**":
+        return any(_match(rest, path[i:]) for i in range(len(path) + 1))
+    return bool(path) and fnmatch.fnmatchcase(path[0], head) and _match(rest, path[1:])
+
+
+@functools.lru_cache(maxsize=65536)
+def _could_contain(pattern: tuple[str, ...], path: tuple[str, ...]) -> bool:
+    """Could `pattern` match something strictly inside the folder `path`?"""
+    if not pattern:
+        return False
+    head, rest = pattern[0], pattern[1:]
+    if head == "**":
+        return True
+    if not path:
+        return True
+    return fnmatch.fnmatchcase(path[0], head) and _could_contain(rest, path[1:])
+
+
+@dataclass(frozen=True)
+class Rule:
+    kind: str
+    glob: tuple[str, ...]
+    note: str = ""  # set on the built-in rule below, which no rules file holds
+
+    @property
+    def text(self) -> str:
+        return self.note or f"{PREFIX}{self.kind}:{'/'.join(self.glob)}"
+
+
+WINDOWS_ALIAS = Rule(
+    "deny", (), "the built-in rule for names a Windows disk can read as another file"
+)
+
+
+def windows_alias(name: str) -> bool:
+    """Could a Windows disk open another file under this name?"""
+    return name not in (".", "..") and bool(_WINDOWS_ALIAS.search(name))
+
+
+@dataclass(frozen=True)
+class FileRules:
+    rules: tuple[Rule, ...] = ()
+
+    @classmethod
+    def parse(cls, lines: Iterable[str], *, strict: bool = False) -> "FileRules":
+        """Read `fs/` rules from a list of patterns or lines.
+
+        Blank lines and `#` comments are skipped. With `strict` (a rules file) every other line
+        must be a file rule. Without it (a role, which also holds tool patterns) other lines are
+        ignored, but one that looks like a file rule must still be a valid one.
+        """
+        out: list[Rule] = []
+        for raw in lines:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if not line.startswith(PREFIX):
+                if strict or _LOOKS_LIKE_RULE.match(line):
+                    raise RuleError(
+                        f"{line!r} is not a file rule: use fs/read:<glob>, fs/write:<glob> "
+                        "or fs/deny:<glob> (lower case)"
+                    )
+                continue
+            kind, sep, glob = line[len(PREFIX) :].partition(":")
+            if not sep or kind not in KINDS:
+                raise RuleError(f"{line!r}: use fs/read:<glob>, fs/write:<glob> or fs/deny:<glob>")
+            parts = _parse_glob(glob)
+            if kind == "deny":
+                parts = tuple(_fold(p) for p in parts)
+            else:
+                parts = tuple(_norm(p) for p in parts)
+            out.append(Rule(kind, parts))
+        return cls(tuple(out))
+
+    @classmethod
+    def from_text(cls, text: str) -> "FileRules":
+        """A rules file: every line that is not blank or a comment must be a file rule."""
+        return cls.parse(text.splitlines(), strict=True)
+
+    def denied(self, path: str | tuple[str, ...]) -> Rule | None:
+        """The deny rule that hides `path` or a folder above it, if any."""
+        parts = split(path) if isinstance(path, str) else path
+        if any(windows_alias(p) for p in parts):
+            return WINDOWS_ALIAS
+        folded = tuple(_fold(p) for p in parts)
+        for rule in self.rules:
+            if rule.kind != "deny":
+                continue
+            for end in range(1, len(folded) + 1):
+                if _match(rule.glob, folded[:end]):
+                    return rule
+        return None
+
+    def access(self, path: str | tuple[str, ...]) -> Access:
+        """What the agent may do with `path` itself (a folder's contents are checked one by one)."""
+        parts = split(path) if isinstance(path, str) else path
+        if self.denied(parts):
+            return Access.NONE
+        normed = tuple(_norm(p) for p in parts)
+        best = Access.NONE
+        for rule in self.rules:
+            if rule.kind == "deny" or not _match(rule.glob, normed):
+                continue
+            if rule.kind == "write":
+                return Access.WRITE
+            best = Access.READ
+        return best
+
+    def visible(self, path: str | tuple[str, ...]) -> bool:
+        """Is `path` shown at all: readable itself, or a folder on the way to something readable?"""
+        parts = split(path) if isinstance(path, str) else path
+        if not parts:
+            return True
+        if self.denied(parts):
+            return False
+        if self.access(parts) > Access.NONE:
+            return True
+        return self.leads_somewhere(parts)
+
+    def leads_somewhere(self, parts: tuple[str, ...]) -> bool:
+        normed = tuple(_norm(p) for p in parts)
+        return any(rule.kind != "deny" and _could_contain(rule.glob, normed) for rule in self.rules)
+
+    def explain(self, path: str) -> str:
+        """One line for people: what the agent may do with `path`, and which rule says so."""
+        parts = split(path)
+        rule = self.denied(parts)
+        if rule:
+            return f"hidden by {rule.text}"
+        level = self.access(parts)
+        if level is Access.NONE:
+            if parts and self.leads_somewhere(parts):
+                return "listed (a folder on the way to allowed paths), not readable itself"
+            return "hidden: no fs/read or fs/write rule matches" if parts else "the shared folder"
+        normed = tuple(_norm(p) for p in parts)
+        kind = "write" if level is Access.WRITE else "read"
+        match = next(r for r in self.rules if r.kind == kind and _match(r.glob, normed))
+        return f"{kind} by {match.text}"
