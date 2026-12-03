@@ -277,14 +277,17 @@ def settings_pages(
             }
 
         data = await blocking(gather)
+        page = (
+            "connections.html" if request.url.path.startswith("/connections") else "settings.html"
+        )
         return render(
             request,
-            "settings.html",
+            page,
             mcp_url=f"{settings.app_base_url}/mcp",
             role_url_base=f"{settings.app_base_url}/mcp/role/",
             describe_mime=describe_mime,
             drive_connected=drive_row_connected(data["rows"]),
-            next="/settings",
+            next="/connections",
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
             root_folder_id=ctx.visible_root_folder_id(),
@@ -613,7 +616,7 @@ def settings_pages(
         email = str(request.session.get("owner") or "")
         grant_id = form.get("grant_id") or ""
         role = form.get("role") or ""
-        back = "/settings#assistants"
+        back = "/connections#assistants"
         if ctx.mcp_oauth is None or role not in APP_ROLES:
             return action_done(request, "error", "Choose what this app may do.", back)
         if not await blocking(ctx.mcp_oauth.set_role, grant_id, email, role):
@@ -630,7 +633,7 @@ def settings_pages(
         """The owner switches the Mailbox or Shared with me on or off for one app."""
         email = str(request.session.get("owner") or "")
         grant_id = form.get("grant_id") or ""
-        back = "/settings#assistants"
+        back = "/connections#assistants"
         if ctx.mcp_oauth is None:
             return action_done(request, "error", "That app is not connected.", back)
         # Only the parts the form showed change; one it didn't show (that part isn't
@@ -669,7 +672,7 @@ def settings_pages(
 
     async def role_save(request: Request, form: dict[str, str]) -> Response:
         """The owner creates a named role, or replaces the one with the same name."""
-        back = "/settings#roles"
+        back = "/connections#roles"
         if ctx.agent_roles is None:
             return action_done(request, "error", "Roles are not set up on this server.", back)
         items = [str(v) for v in (await request.form()).getlist("item")]
@@ -721,14 +724,14 @@ def settings_pages(
                 "ok",
                 f"Created the role {role.name}. Next, add its address to an assistant: "
                 "the steps are on its card.",
-                f"/settings#role-card-{role.slug}",
+                f"/connections#role-card-{role.slug}",
             )
         return action_done(
             request, "ok", f"Saved the role {role.name}. Its next call uses these files.", back
         )
 
     async def role_delete(request: Request, form: dict[str, str]) -> Response:
-        back = "/settings#roles"
+        back = "/connections#roles"
         slug = form.get("slug") or ""
         role = None if ctx.agent_roles is None else await blocking(ctx.agent_roles.get, slug)
         if role is None:
@@ -774,7 +777,7 @@ def settings_pages(
         instead of the "Cursor" it registered as). Empty goes back to the app's name."""
         email = str(request.session.get("owner") or "")
         grant_id = form.get("grant_id") or ""
-        back = f"/settings#app-{grant_id}" if grant_id else "/settings#assistants"
+        back = f"/connections#app-{grant_id}" if grant_id else "/connections#assistants"
         if ctx.mcp_oauth is None:
             return action_done(request, "error", "That app is not connected.", back)
         before = {g.id: g.client_name for g in await blocking(ctx.mcp_oauth.list_grants, email)}
@@ -797,14 +800,14 @@ def settings_pages(
             ctx.mcp_oauth.revoke, grant_id, email=str(request.session.get("owner") or "")
         ):
             return action_done(
-                request, "error", "That connection was not found.", "/settings#assistants"
+                request, "error", "That connection was not found.", "/connections#assistants"
             )
         audit_owner("oauth_revoke", app=app_tag(grant_id))
         return action_done(
             request,
             "ok",
             "Disconnected the assistant. Its tokens no longer work.",
-            "/settings#assistants",
+            "/connections#assistants",
         )
 
     def _revoke_everything(email: str) -> tuple[int, int, int]:
@@ -847,14 +850,14 @@ def settings_pages(
                 "error",
                 f"Disconnected {' and '.join(parts)}, but {failed} could not be disconnected "
                 "right now. Try again in a moment.",
-                "/settings#assistants",
+                "/connections#assistants",
             )
         return action_done(
             request,
             "ok",
             f"Disconnected {' and '.join(parts)}. Their tokens no longer work; "
             "each one has to sign in and be allowed again.",
-            "/settings#assistants",
+            "/connections#assistants",
         )
 
     return SettingsPages(

@@ -124,7 +124,7 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | `role_scope` | a named role does not include this item | tell the human; the owner edits the role, there is no approval link |
 | `forbidden` | the action is not allowed on this item (e.g. renaming an item granted directly), or the item is outside the Allowed list on a deployment without access requests | do not retry |
 | `invalid_input` | an argument is wrong | fix the argument and call again |
-| `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Settings**, under **Services** |
+| `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Connections**, under **Services** |
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
 | `upstream_error` | Notion or OneDrive failed (`retryable: true`) | try again in a moment |
 | `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |

@@ -59,7 +59,7 @@ def test_two_people_pair_share_a_folder_and_withdraw_it(people) -> None:
         )
         assert approved.status_code == 303
     # A pairing with another person never makes Eve's assistant "talk to" anyone.
-    eve_settings = eve.get("/settings").text
+    eve_settings = eve.get("/connections").text
     assert "Disconnect Grok Eve" in eve_settings and "its pairing with" not in eve_settings
     assert post(owner, "/sharing/add", file_id="proj").status_code == 303
 

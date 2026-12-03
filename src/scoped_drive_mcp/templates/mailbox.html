@@ -17,7 +17,7 @@
   {% if link.status == "active" %}
   {{ head("ok", "✓", "On", pair) }}
   {% for m in missing_wakeups if m.link_id == link.link_id %}
-  <p class="warn">Messages from {{ m.sender }} won’t start {{ m.assistant }}: {{ m.assistant }} {{ "has its wake-up paused" if m.paused else "has no wake-up" }}. It only sees them when it next checks. <a href="/settings#assistants">Fix in Settings</a></p>
+  <p class="warn">Messages from {{ m.sender }} won’t start {{ m.assistant }}: {{ m.assistant }} {{ "has its wake-up paused" if m.paused else "has no wake-up" }}. It only sees them when it next checks. <a href="/connections#assistants">Fix in Connections</a></p>
   {% endfor %}
   <form method="post" action="/bridge/{{ link.link_id }}/revoke" data-confirm="Disconnect this pairing? Your two assistants will not be able to message each other.">
     {{ back() }}

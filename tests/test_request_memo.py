@@ -82,7 +82,7 @@ def test_a_dashboard_page_reads_the_stored_sign_in_once(world, memstore, oauth) 
     admin = client(app)
     assert login(admin).status_code == 303
     admin.get("/")  # drop flashes
-    for page in ("/", "/files", "/activity", "/settings"):
+    for page in ("/", "/files", "/activity", "/connections", "/settings"):
         memstore.trips.clear()
         assert admin.get(page).status_code == 200
         assert _reads(memstore, ADMIN_VAULT) == 1, (page, memstore.trips)
@@ -94,7 +94,7 @@ def test_a_dashboard_page_reads_the_stored_sign_in_once(world, memstore, oauth) 
 def test_a_disconnect_is_seen_by_the_next_request_on_the_same_app(world, memstore, oauth) -> None:
     app, eve, token, file_id = _eve_with_an_app(world, memstore, oauth)
     assert _mcp(eve, token, "read_file", file_id=file_id)["isError"] is False
-    gone = eve.post("/connect/google_drive/disconnect", data={"csrf": csrf(eve, "/settings")})
+    gone = eve.post("/connect/google_drive/disconnect", data={"csrf": csrf(eve, "/connections")})
     assert gone.status_code == 303
     body = {
         "jsonrpc": "2.0",

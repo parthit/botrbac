@@ -44,7 +44,7 @@
 <div class="card">
   {% if req.is_onedrive and not onedrive_connected %}
     <h2 id="onedrive-not-connected">OneDrive isn’t connected</h2>
-    <p>Connect OneDrive in <a href="/settings#services">Settings</a>, then come back to approve this request, or deny it.</p>
+    <p>Connect OneDrive in <a href="/connections#services">Connections</a>, then come back to approve this request, or deny it.</p>
   {% elif req.is_onedrive and not req.file_id %}
     <p>Find the item the assistant asked for in your OneDrive and allow it.</p>
     <p><a class="btn primary" href="/files?tab=onedrive&amp;request={{ req.id }}">Pick an item</a></p>
@@ -81,7 +81,7 @@
     <p>Google only lets Bot RBAC open files you pick. If this file is yours, choose it in Google’s file picker to approve the request. If it isn’t yours or doesn’t exist, deny the request so the assistant stops waiting.</p>
     {% if picker_ready %}
     <p><button type="button" class="primary" id="pick-drive" data-next="/requests/{{ req.id }}" data-request="{{ req.id }}">Choose the file to approve</button></p>
-    <p id="pick-error" class="flash error" hidden role="alert">Google’s file picker didn’t open. Allow pop-ups for this site and try again. If it still fails, reload the page or reconnect Google Drive in <a href="/settings#services">Settings</a>.</p>
+    <p id="pick-error" class="flash error" hidden role="alert">Google’s file picker didn’t open. Allow pop-ups for this site and try again. If it still fails, reload the page or reconnect Google Drive in <a href="/connections#services">Connections</a>.</p>
     {% include "_safari_note.html" %}
     {% else %}
     <p class="muted">Google’s file picker isn’t set up on this server, so the file can’t be chosen here. Ask whoever runs it to set <code>GOOGLE_PICKER_API_KEY</code> and <code>GOOGLE_CLOUD_PROJECT_NUMBER</code>.</p>

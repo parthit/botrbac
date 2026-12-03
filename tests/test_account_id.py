@@ -30,7 +30,7 @@ def _key(email: str) -> str:
 
 
 def _signed_in(c) -> bool:
-    return c.get("/settings").status_code == 200
+    return c.get("/connections").status_code == 200
 
 
 def _login_rows(app) -> list[tuple[str, str, str]]:
@@ -324,7 +324,7 @@ def test_reset_needs_the_admin_a_csrf_token_and_the_confirmation(world, memstore
     assert bound is not None
 
     # Someone who is not the admin.
-    token = csrf(eve, "/settings")
+    token = csrf(eve, "/connections")
     answer = eve.post(
         "/admin/reset-account", data={"csrf": token, "email": OWNER_EMAIL, "confirm": "yes"}
     )
@@ -534,7 +534,7 @@ def test_reset_signs_the_address_out_and_disconnects_everything(world, memstore,
 
     # (a) Every session that address had open is over: no dashboard page loads.
     for browser in (eve, eve_phone):
-        answer = browser.get("/settings")
+        answer = browser.get("/connections")
         assert answer.status_code == 303 and answer.headers["location"].startswith("/login")
     # (b) Its assistants are disconnected.
     assert _mcp_status(eve, app_token) == 401
@@ -691,7 +691,7 @@ def test_a_session_opened_while_a_reset_runs_is_ended_too(
     page = _reset(admin, EVE)
     assert "Its signed-in sessions were ended" in page and "8 hours at most" in page
     for browser in (eve, late):
-        assert browser.get("/settings").headers["location"].startswith("/login")
+        assert browser.get("/connections").headers["location"].startswith("/login")
     with as_actor(OWNER_EMAIL):
         (row,) = [r for r in ctx.activity.recent() if r.get("action") == "reset_account_id"]
     assert row["sessions"] == "2"

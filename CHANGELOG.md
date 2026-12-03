@@ -103,6 +103,11 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Dashboard navigation: **Connections** (Services, Assistants, Roles) is a top-level page, and a
+  smaller **Settings** (Notifications, Server) moved into the account menu. Old `/settings#…`
+  links forward to Connections. The Mailbox moved from Sharing to **Activity › Mailbox**, together
+  with pairing two of your own assistants; **Sharing › Pairings** (was People) is for other people
+  only, and each page has its own "waiting for your approval" count.
 - X: posting now also needs the person to tick **Post** (or **Reply**) on Files → From X, and each app to
   have **Act on X for you** ticked; both start off, including for existing connections.
 - Sandbox filesystem (`botrbac vm fs`) about 2-3 times faster: rule decisions are remembered per path for

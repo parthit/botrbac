@@ -82,7 +82,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         verifier = request.session.pop("twitter_verifier", None)
         request.session.pop("oauth_next", None)
         retry_actions = [
-            {"label": "Back to Settings", "href": "/settings#services", "primary": True},
+            {"label": "Back to Connections", "href": "/connections#services", "primary": True},
         ]
         if params.get("error"):
             cancelled = params.get("error") == "access_denied"
@@ -219,7 +219,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                 "X, open Settings → Security and account access → Apps and sessions → "
                 "Connected apps, and remove Bot RBAC to be sure.",
             )
-        return RedirectResponse("/settings#services", status_code=303)
+        return RedirectResponse("/connections#services", status_code=303)
 
     async def twitter_files(request: Request) -> Response:
         """Files → From X: what assistants may read, and the account's own lists."""

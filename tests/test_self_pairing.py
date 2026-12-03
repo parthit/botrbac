@@ -106,7 +106,7 @@ def test_own_assistants_pair_and_message_through_the_mcp_tools(world, memstore, 
 
     # Disconnecting Claude on Settings warns that, and does, end its pairing.
     grok_grant, claude_grant = app.state.mailbox.list_links(OWNER_EMAIL)["links"][0]["grant_ids"]
-    settings = owner.get("/settings").text
+    settings = owner.get("/connections").text
     assert f"its pairing with Grok Ada …{grok_grant[-5:]} ends" in settings
     assert f"its pairing with Claude Ada …{claude_grant[-5:]} ends" in settings
     assert post(owner, "/oauth/grants/revoke", grant_id=claude_grant).status_code == 303

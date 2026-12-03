@@ -1,4 +1,11 @@
 (function () {
+  // Services, Assistants and Roles moved from Settings to Connections. A browser never
+  // sends the #part of a link, so old links such as /settings#assistants are moved here.
+  if (location.pathname === "/settings" &&
+      /^#(services|assistants|roles|role-card-|app-|connection-|other-people|missing-wakeups|new-role|disconnect-all|rename-|role-|edit-|add-|move-|features-|reach-|bound-|no-role-)/.test(location.hash)) {
+    location.replace("/connections" + location.hash);
+    return;
+  }
   var navBtn = document.querySelector(".nav-toggle");
   var nav = document.getElementById("site-nav");
   if (navBtn && nav) {

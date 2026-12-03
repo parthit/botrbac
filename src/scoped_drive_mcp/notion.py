@@ -203,7 +203,7 @@ class NotionService:
     # ---- connection --------------------------------------------------------------
 
     def _settings_url(self) -> str:
-        return f"{self.base_url}/settings#services" if self.base_url else "Settings"
+        return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(

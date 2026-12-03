@@ -67,11 +67,11 @@ def test_deleting_a_role_ends_its_connections(owner_c, p2_app) -> None:  # noqa:
     token = tokens["access_token"]
     assert _status(owner_c, "researcher", token) == 200
     assert post(owner_c, "/roles/delete", slug="researcher").status_code == 303
-    assert "disconnected the 1 assistant" in owner_c.get("/settings").text
+    assert "disconnected the 1 assistant" in owner_c.get("/connections").text
     # A new role with the old name does not hand the old connection its files and level.
     save_role(owner_c, "researcher", "admin", "proj", "loose-two")
     assert _status(owner_c, "researcher", token) == 401
-    assert "Connected through the role" not in owner_c.get("/settings").text
+    assert "Connected through the role" not in owner_c.get("/connections").text
 
 
 def test_new_role_form_does_not_replace_a_role_with_the_same_address(owner_c, p2_app) -> None:  # noqa: F811
@@ -80,11 +80,11 @@ def test_new_role_form_does_not_replace_a_role_with_the_same_address(owner_c, p2
     roles = p2_app.state.dashboard.agent_roles
     kept = roles.get("research-reader")
     assert kept.level == "viewer" and kept.items == ("loose-doc",)
-    assert "would get the same address" in owner_c.get("/settings").text
+    assert "would get the same address" in owner_c.get("/connections").text
     # The role's own form (no `new`) still changes it.
     save_role(owner_c, "Research Reader", "editor", "loose-doc")
     assert roles.get("research-reader").level == "editor"
-    assert 'name="new" value="1"' in owner_c.get("/settings").text
+    assert 'name="new" value="1"' in owner_c.get("/connections").text
 
 
 def _cli(tmp_path, monkeypatch, allowed: list[str]) -> None:
@@ -301,8 +301,8 @@ def test_a_named_role_can_be_renamed_without_moving_it(owner_c, p2_app) -> None:
     post(owner_c, "/roles/save", slug="researcher", name="writer", level="viewer",
          item=["loose-doc"])  # fmt: skip
     assert roles.get("researcher").name == "Lab reader"
-    assert "already have a role called Writer" in owner_c.get("/settings").text
-    page = owner_c.get("/settings").text
+    assert "already have a role called Writer" in owner_c.get("/connections").text
+    page = owner_c.get("/connections").text
     assert 'name="slug" value="researcher"' in page and "Its address stays" in page
 
 
@@ -312,7 +312,8 @@ def test_activity_links_a_blocked_role_call_to_the_role(owner_c, p2_app) -> None
     page = owner_c.get("/activity").text
     assert "Blocked: it isn’t in the role researcher." in page
     assert (
-        'href="/settings#role-card-researcher">Change the files in the role researcher</a>' in page
+        'href="/connections#role-card-researcher">Change the files in the role researcher</a>'
+        in page
     )
 
 
@@ -344,4 +345,4 @@ def test_a_role_stays_when_its_connections_cannot_be_ended(owner_c, p2_app, monk
     monkeypatch.setattr(oauth, "revoke", broken)
     post(owner_c, "/roles/delete", slug="researcher")
     assert p2_app.state.dashboard.agent_roles.get("researcher") is not None
-    assert "The role was not deleted" in owner_c.get("/settings").text
+    assert "The role was not deleted" in owner_c.get("/connections").text

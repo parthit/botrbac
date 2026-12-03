@@ -191,7 +191,7 @@ def test_old_full_drive_token_is_never_used(owner_c, p2_app) -> None:
         assert vault.owner() is None and vault.legacy_owner()["t"] == record["t"]
         page = owner_c.get("/").text
         assert 'id="reconsent"' in page
-        assert 'href="/settings#connection-google_drive"' in page
+        assert 'href="/connections#connection-google_drive"' in page
         # Not connected: Drive pages send the person to reconnect, and tools get nothing.
         assert owner_c.get("/files").headers["location"].startswith("/connect")
         listed = mcp_call(owner_c, "list_folder", folder_id="proj")

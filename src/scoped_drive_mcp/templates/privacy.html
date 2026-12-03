@@ -26,7 +26,7 @@
         site has email set up, that address also gets a short email when an assistant
         asks for access to something, sent through the site’s mail provider. The email
         holds a link and the app’s name, never file names or contents, and you can turn
-        it off in Settings.</li>
+        it off in Settings (account menu).</li>
     <li><b>Connecting Google Drive</b>, which you choose separately after signing in,
         requests only <code>https://www.googleapis.com/auth/drive.file</code>. Google then
         lets this app see, create, edit, and trash only the files you pick in Google’s
@@ -48,7 +48,7 @@
      deployment also lets an assistant you allow to edit add a new page under one of those
      pages; it never changes or deletes a page that already exists.{% endif %} The Notion access
      token is stored encrypted, like the Google refresh token. Page text is read only to
-     answer an assistant’s request and is not stored. Disconnect Notion in Settings to
+     answer an assistant’s request and is not stored. Disconnect Notion in Connections to
      delete the token and ask Notion to revoke it, or remove Bot RBAC in Notion under
      Settings → Connections.</p>
 
@@ -62,7 +62,7 @@
      Your name or address is used only to show which account is connected. The OneDrive
      tokens are stored encrypted, like the Google refresh token. File contents are read
      or written only to carry out an assistant’s request and are not stored.
-     Disconnect OneDrive in Settings to delete the tokens, and remove Bot RBAC at
+     Disconnect OneDrive in Connections to delete the tokens, and remove Bot RBAC at
      account.live.com/consent/Manage (personal account) or myapps.microsoft.com (work or
      school account) to end the permission at Microsoft.</p>
 
@@ -77,7 +77,7 @@
      sends messages.{% endif %} Your X handle is used only to show which account is
      connected. The X tokens are stored encrypted, like the Google refresh token. Posts are
      read only to answer an assistant’s request and are not stored. Disconnect X in
-     Settings to delete the tokens and ask X to revoke them, or remove Bot RBAC on X under
+     Connections to delete the tokens and ask X to revoke them, or remove Bot RBAC on X under
      Settings → Security and account access → Apps and sessions.</p>
 
   <h2>How we use it</h2>
@@ -157,7 +157,7 @@
         shared with an older assistant account, the share is removed too.</li>
     <li>Disconnect an assistant on the dashboard overview. That deletes the tokens stored
         for that connection.</li>
-    <li>Disconnect Google Drive in Settings. That deletes the stored refresh
+    <li>Disconnect Google Drive in Connections. That deletes the stored refresh
         token and asks Google to revoke it.</li>
     <li>Remove Bot RBAC at
         <a href="https://myaccount.google.com/permissions">Google Account permissions</a>.

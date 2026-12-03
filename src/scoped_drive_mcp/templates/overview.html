@@ -39,7 +39,7 @@
 {% if missing_wakeups %}
 <div class="warn" role="status" id="missing-wakeups">
   {% for m in missing_wakeups %}<p>Messages from {{ m.sender }} won’t start {{ m.assistant }}: it {{ "has its wake-up paused" if m.paused else "has no wake-up" }}.</p>{% endfor %}
-  <p><a href="/settings#assistants">Fix in Settings</a></p>
+  <p><a href="/connections#assistants">Fix in Connections</a></p>
 </div>
 {% endif %}
 {% if first_reads %}
@@ -83,7 +83,7 @@
     <span class="muted">Assistants</span>
     <b>{{ grants | length }}</b>
     <span class="muted">connected{% set unwoken = missing_wakeups | map(attribute="grant_id") | unique | list %}{% if unwoken %} · {{ unwoken | length }} can’t be woken{% endif %}</span>
-    <a href="/settings#assistants">View assistants</a>
+    <a href="/connections#assistants">View assistants</a>
   </div>
 </div>
 
@@ -104,6 +104,6 @@
     <li><b>Dots</b> <span class="muted">(dots inside ChatGPT) Add the connector in ChatGPT first. Your dots can then use it.</span></li>
     <li><b>Muse</b> <span class="muted">Add a custom connector with this address.</span></li>
   </ul>
-  <p class="muted">Connected assistants, their wake-ups and Disconnect are in <a href="/settings#assistants">Settings</a>.</p>
+  <p class="muted">Connected assistants, their wake-ups and Disconnect are in <a href="/connections#assistants">Connections</a>.</p>
 </div>
 {% endblock %}

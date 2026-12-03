@@ -108,7 +108,7 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
 def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
     connect(owner_c)
     post(owner_c, "/grant", file_id="proj")
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert "Can open <b>1 allowed item</b>" in page
     assert "the same for every assistant" in page
     assert 'action="/oauth/grants/features"' in page
@@ -308,7 +308,7 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
     post(owner_c, "/oauth/grants/features", grant_id=gid)
     assert oauth.features_of(gid) == {"mailbox": False, "shared": True, "x": True, "x_write": False}
     # The Settings form says which parts it shows.
-    assert 'name="features_shown" value="mailbox,shared"' in owner_c.get("/settings").text
+    assert 'name="features_shown" value="mailbox,shared"' in owner_c.get("/connections").text
 
 
 def test_mailbox_lives_under_activity_and_old_address_redirects(owner_c) -> None:

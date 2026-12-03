@@ -296,8 +296,8 @@ def c(app):
 
 
 def start_connect(c, access: str | None = None) -> str:
-    token = csrf(c, "/settings")
-    data = {"csrf": token, "next": "/settings"}
+    token = csrf(c, "/connections")
+    data = {"csrf": token, "next": "/connections"}
     if access:
         data["access"] = access
     r = c.post("/connect/onedrive", data=data)
@@ -356,9 +356,9 @@ def test_onedrive_is_hidden_when_not_configured(world, p2_settings, memstore, oa
     )
     c = client(app)
     login(c)
-    assert 'id="connection-onedrive"' not in c.get("/settings").text
+    assert 'id="connection-onedrive"' not in c.get("/connections").text
     assert "From OneDrive" not in c.get("/files").text
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     assert c.post("/connect/onedrive", data={"csrf": token}).status_code == 404
     listed = c.post(
         "/mcp",
@@ -423,7 +423,7 @@ def test_connect_stores_an_encrypted_token_and_shows_the_account(c, memstore) ->
     assert r.headers["location"] == "/files?tab=onedrive"
     raw = memstore.get(f"{KEY_PREFIX}{ONEDRIVE_TOKEN_KEY}") or ""
     assert raw and "ms-access-1" not in raw and "ms-refresh-1" not in raw
-    page = c.get("/settings").text
+    page = c.get("/connections").text
     assert 'id="connection-onedrive"' in page
     assert "Account: student@outlook.com" in page
 
@@ -484,7 +484,7 @@ def test_disconnect_removes_the_token_and_the_list(c, memstore) -> None:
     connect(c)
     allow(c, SCHOOL)
     assert stored_allowlist(memstore)
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     r = c.post("/connect/onedrive/disconnect", data={"csrf": token})
     assert r.status_code == 303
     assert memstore.get(f"{KEY_PREFIX}{ONEDRIVE_TOKEN_KEY}") is None
@@ -1563,7 +1563,7 @@ def test_the_choice_cannot_be_swapped_in_the_state(c, ms_oauth) -> None:
 
 def test_read_only_buttons_are_offered(c) -> None:
     assert 'id="onedrive-connect-read-only"' in c.get("/files?tab=onedrive").text
-    settings = c.get("/settings").text
+    settings = c.get("/connections").text
     assert 'name="access" value="read"' in settings
     assert "Connect for reading only" in settings
 

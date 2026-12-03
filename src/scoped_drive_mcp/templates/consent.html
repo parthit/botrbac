@@ -36,7 +36,7 @@
     never does more than the role allows, whatever you choose below. It does not work at any other address.</p>
   {% if role_mailbox %}
   <p id="consent-role-mailbox">This role may <b>message your other assistants</b>: short text only, once you approve
-    each pair under Activity › Mailbox. It can pass on what the role’s files say that way. You can turn this off for the role in Settings.</p>
+    each pair under Activity › Mailbox. It can pass on what the role’s files say that way. You can turn this off for the role in Connections.</p>
   {% endif %}
   {% endif %}
   <ul class="consent-can">
@@ -66,7 +66,7 @@
     </fieldset>
     {% if mailbox_on or shared_on or x_on %}
     <fieldset class="features" id="consent-features">
-      <legend>Anything else? <span class="muted">You can change these later in Settings.</span></legend>
+      <legend>Anything else? <span class="muted">You can change these later in Connections.</span></legend>
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
       {% if mailbox_on %}
       <label class="role"><input type="checkbox" name="feature_mailbox" value="on"{% if mailbox_default %} checked{% endif %}>
@@ -96,7 +96,7 @@
       <button class="danger" type="submit" name="decision" value="deny">Deny</button>
     </div>
     <p class="muted small consent-after">After you choose, you go back to <b>{{ return_host }}</b>.
-      You can change what it may do, or disconnect it, later in Settings.</p>
+      You can change what it may do, or disconnect it, later in Connections.</p>
   </form>
 </div>
 {% endblock %}

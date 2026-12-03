@@ -23,7 +23,7 @@
   <fieldset>
     <legend class="sr-only">Allow your assistants to</legend>
     {% for a in actions %}
-    <label class="check"><input type="checkbox" name="action_{{ a.key }}" value="on"{% if a.on %} checked{% endif %}> <span>{{ a.label }} <span class="muted hint">{{ a.detail }}{% if not a.granted %} · X didn’t grant this: choose <b>Connect X</b> again on Settings to approve it{% endif %}</span></span></label>
+    <label class="check"><input type="checkbox" name="action_{{ a.key }}" value="on"{% if a.on %} checked{% endif %}> <span>{{ a.label }} <span class="muted hint">{{ a.detail }}{% if not a.granted %} · X didn’t grant this: choose <b>Connect X</b> again on Connections to approve it{% endif %}</span></span></label>
     {% endfor %}
   </fieldset>
   <button type="submit">Save<span class="sr-only"> what your assistants may do on X</span></button>

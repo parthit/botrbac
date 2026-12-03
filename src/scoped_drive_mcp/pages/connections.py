@@ -97,8 +97,8 @@ def connection_pages(
             next_url = "/"
         client_name = await blocking(waiting_client, next_url)
         if drive_row_connected(rows) and next_url == "/" and not client_name:
-            # Set up already: the services list lives in Settings now.
-            return RedirectResponse("/settings#services", status_code=303)
+            # Set up already: the services list lives in Connections now.
+            return RedirectResponse("/connections#services", status_code=303)
         return render(
             request,
             "connect.html",
@@ -178,7 +178,7 @@ def connection_pages(
                 "Google didn\u2019t confirm that your old Drive connection was ended, so it "
                 "is kept (and still unused). Choose Disconnect again in a minute.",
             )
-            return RedirectResponse("/settings#services", status_code=303)
+            return RedirectResponse("/connections#services", status_code=303)
         # A current per-file token is removed here at once, as asked, then revoked.
         token = await blocking(ctx.disconnect_drive)
         confirmed = True
@@ -224,7 +224,7 @@ def connection_pages(
         nonce = request.session.pop("notion_nonce", None)
         request.session.pop("oauth_next", None)
         retry_actions = [
-            {"label": "Back to Settings", "href": "/settings#services", "primary": True},
+            {"label": "Back to Connections", "href": "/connections#services", "primary": True},
         ]
         if params.get("error"):
             cancelled = params.get("error") == "access_denied"
@@ -316,7 +316,7 @@ def connection_pages(
                 "connection. In Notion, open Settings → Connections and remove Bot RBAC "
                 "to be sure.",
             )
-        return RedirectResponse("/settings#services", status_code=303)
+        return RedirectResponse("/connections#services", status_code=303)
 
     async def notion_files(request: Request) -> Response:
         """Files → From Notion: what assistants may read, and what Notion shows Bot RBAC."""
@@ -409,7 +409,7 @@ def connection_pages(
         nonce = request.session.pop("onedrive_nonce", None)
         request.session.pop("oauth_next", None)
         retry_actions = [
-            {"label": "Back to Settings", "href": "/settings#services", "primary": True},
+            {"label": "Back to Connections", "href": "/connections#services", "primary": True},
         ]
         error = params.get("error")
         if error:
@@ -433,7 +433,7 @@ def connection_pages(
                         "href": "/files?tab=onedrive#onedrive-connect",
                         "primary": True,
                     },
-                    {"label": "Back to Settings", "href": "/settings#services"},
+                    {"label": "Back to Connections", "href": "/connections#services"},
                 ]
             elif error == "access_denied":
                 title = "You didn’t connect OneDrive"
@@ -572,7 +572,7 @@ def connection_pages(
             "RBAC’s permission at Microsoft too, open account.live.com/consent/Manage "
             "(personal account) or myapps.microsoft.com (work or school account).",
         )
-        return RedirectResponse("/settings#services", status_code=303)
+        return RedirectResponse("/connections#services", status_code=303)
 
     async def onedrive_files(request: Request) -> Response:
         """Files → From OneDrive: what assistants may read, and the person's drive."""

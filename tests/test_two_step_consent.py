@@ -19,7 +19,7 @@ def c(p2_app):
 
 
 def _disconnect(c):
-    return c.post("/connect/google_drive/disconnect", data={"csrf": csrf(c, "/settings")})
+    return c.post("/connect/google_drive/disconnect", data={"csrf": csrf(c, "/connections")})
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_connect_asks_for_drive_offline_for_the_signed_in_account(
     assert raw and "rt-owner" not in raw
     assert p2_app.state.dashboard.vault.owner()["t"] == f"rt-{OWNER_EMAIL}"
     assert signed_in.get("/files").status_code == 200
-    page = signed_in.get("/settings").text
+    page = signed_in.get("/connections").text
     assert "Allow Bot RBAC to access Google Drive" not in page
     assert "Disconnect" in page
 
@@ -107,7 +107,7 @@ def test_connect_needs_csrf_and_a_session(c, signed_in) -> None:
 
 
 def test_unknown_connection_is_404(signed_in) -> None:
-    token = csrf(signed_in, "/settings")
+    token = csrf(signed_in, "/connections")
     assert signed_in.post("/connect/dropbox", data={"csrf": token}).status_code == 404
 
 
@@ -144,7 +144,7 @@ def _plant_old_full_drive_token(p2_app) -> str:
 def test_old_full_drive_token_is_revoked_before_reconnecting(signed_in, oauth, p2_app) -> None:
     old = _plant_old_full_drive_token(p2_app)
     vault = p2_app.state.dashboard.vault
-    page = signed_in.get("/settings").text
+    page = signed_in.get("/connections").text
     assert "Reconnect Google Drive" in page
     assert 'action="/connect/google_drive"' in page
     oauth.revoked.clear()
@@ -155,7 +155,7 @@ def test_old_full_drive_token_is_revoked_before_reconnecting(signed_in, oauth, p
     assert vault.legacy_owner() is None
     assert vault.owner()["scopes"].split() == sorted(["openid", "email", DRIVE_SCOPE])
     assert "https://www.googleapis.com/auth/drive" not in vault.owner()["scopes"].split()
-    page = signed_in.get("/settings").text
+    page = signed_in.get("/connections").text
     assert "Reconnect Google Drive" not in page
 
 
@@ -197,7 +197,7 @@ def test_assistant_consent_waits_for_a_drive_connection(signed_in) -> None:
 def test_old_connection_shows_reconnect_with_explanation(signed_in, oauth, p2_app) -> None:
     connect_drive(signed_in)
     _plant_old_full_drive_token(p2_app)
-    page = signed_in.get("/settings").text
+    page = signed_in.get("/connections").text
     card = page[page.index('id="connection-google_drive"') :].split("</article>", 1)[0]
     assert "Not connected" in card and 'id="old-connection"' in card
     assert ">Reconnect Google Drive</button>" in card
@@ -209,7 +209,7 @@ def test_old_token_is_kept_when_google_does_not_confirm_the_revoke(
 ) -> None:
     old = _plant_old_full_drive_token(p2_app)
     oauth.revoke_fails = True
-    r = signed_in.post("/connect/google_drive", data={"csrf": csrf(signed_in, "/settings")})
+    r = signed_in.post("/connect/google_drive", data={"csrf": csrf(signed_in, "/connections")})
     assert r.status_code == 503 and "nothing was changed" in r.text
     vault = p2_app.state.dashboard.vault
     # Still stored so it can be revoked later, and still never used.
@@ -228,7 +228,7 @@ def test_disconnect_revokes_an_old_full_drive_token_once_google_confirms(
     assert _disconnect(signed_in).status_code == 303
     # Not confirmed gone: kept so it can be revoked later, and still never used.
     assert vault.legacy_owner()["t"] == old and vault.owner() is None
-    assert "Choose Disconnect again" in signed_in.get("/settings").text
+    assert "Choose Disconnect again" in signed_in.get("/connections").text
     oauth.revoke_fails = False
     oauth.revoked.clear()
     assert _disconnect(signed_in).status_code == 303

@@ -265,8 +265,8 @@ def c(app):
 
 
 def connect_notion(c, code: str = "notion-code"):
-    token = csrf(c, "/settings")
-    r = c.post("/connect/notion", data={"csrf": token, "next": "/settings"})
+    token = csrf(c, "/connections")
+    r = c.post("/connect/notion", data={"csrf": token, "next": "/connections"})
     assert r.status_code == 303, r.text
     assert r.headers["location"].startswith("https://api.notion.com/v1/oauth/authorize")
     state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
@@ -295,10 +295,10 @@ def test_notion_is_hidden_when_not_configured(world, p2_settings, memstore, oaut
     )
     c = client(app)
     login(c)
-    page = c.get("/settings")
+    page = c.get("/connections")
     assert 'id="connection-notion"' not in page.text
     assert "From Notion" not in c.get("/files").text
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     assert c.post("/connect/notion", data={"csrf": token}).status_code == 404
     listed = c.post(
         "/mcp",
@@ -346,13 +346,13 @@ def test_connect_stores_an_encrypted_token_and_shows_the_workspace(c, memstore) 
     assert r.headers["location"] == "/files?tab=notion"
     raw = memstore.get(f"{KEY_PREFIX}{NOTION_TOKEN_KEY}") or ""
     assert raw and "notion-access-1" not in raw
-    settings_page = c.get("/settings").text
+    settings_page = c.get("/connections").text
     assert 'id="connection-notion"' in settings_page
     assert "Workspace: Acme HQ" in settings_page
 
 
 def test_connect_needs_a_matching_state(c, notion_oauth) -> None:
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     c.post("/connect/notion", data={"csrf": token})
     r = c.get("/connect/notion/callback", params={"code": "notion-code", "state": "forged"})
     assert r.status_code == 400
@@ -367,7 +367,7 @@ def test_state_from_another_account_is_refused(app, c, notion_oauth) -> None:
     connect_notion(c)
     other = client(app)
     login(other, "eve-code")
-    token = csrf(other, "/settings")
+    token = csrf(other, "/connections")
     other.post("/connect/notion", data={"csrf": token})
     # Eve's browser receives a state minted for the owner.
     owner_state = notion_oauth.states[0]
@@ -376,7 +376,7 @@ def test_state_from_another_account_is_refused(app, c, notion_oauth) -> None:
 
 
 def test_cancel_on_notions_screen_changes_nothing(c) -> None:
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     c.post("/connect/notion", data={"csrf": token})
     r = c.get("/connect/notion/callback", params={"error": "access_denied", "state": "x"})
     assert r.status_code == 400
@@ -401,7 +401,7 @@ def test_disconnect_removes_and_revokes_the_token_and_clears_the_list(
 ) -> None:
     connect_notion(c)
     allow(c, TOP)
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     r = c.post("/connect/notion/disconnect", data={"csrf": token})
     assert r.status_code == 303
     assert memstore.get(f"{KEY_PREFIX}{NOTION_TOKEN_KEY}") is None
@@ -1144,7 +1144,7 @@ def test_a_connection_without_insert_content_says_what_to_change(allowed, notion
     payload = out["structuredContent"]
     assert payload["error"] == "notion_cannot_create"
     assert "Insert content" in payload["message"]
-    assert "Connect Notion" in payload["message"] and "/settings#services" in payload["message"]
+    assert "Connect Notion" in payload["message"] and "/connections#services" in payload["message"]
     assert notion.created == []
     # Asked once, not retried, and no reconnect or refresh was started on its own.
     assert [call for call in notion.calls if call[0] == "create"] == [("create", TOP)]
@@ -1440,7 +1440,7 @@ def test_by_default_the_pages_still_say_notion_is_never_edited(app, allowed) -> 
     assert "add a new page" not in privacy
     tab = allowed.get("/files?tab=notion").text
     assert "They can’t edit Notion." in tab and "add new pages" not in tab
-    settings = allowed.get("/settings").text
+    settings = allowed.get("/connections").text
     assert "Only the Notion pages you pick, and only to read." in settings
     assert "add a new page" not in settings
 
@@ -1460,7 +1460,7 @@ def test_with_creation_on_the_pages_say_what_assistants_can_add(allowed) -> None
     tab = allowed.get("/files?tab=notion").text
     assert "Assistants you let edit can also add new pages under them." in tab
     assert "They can’t edit Notion." not in tab
-    settings = allowed.get("/settings").text
+    settings = allowed.get("/connections").text
     assert "to read, and to add new pages under them." in settings
     assert "only to read." not in settings
 

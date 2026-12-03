@@ -283,11 +283,11 @@ def test_dr6_disconnect_all_ends_every_app(owner_c) -> None:
     tokens = [connect(owner_c, DONE, name=n)[1]["access_token"] for n in ("Claude", "Grok")]
     for t in tokens:
         assert call_tool(owner_c, t, "list_folder")["isError"] is False
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert "Disconnect all assistants" in page
     r = owner_c.post(
         "/oauth/grants/revoke-all",
-        data={"csrf": csrf(owner_c, "/settings")},
+        data={"csrf": csrf(owner_c, "/connections")},
         follow_redirects=False,
     )
     assert r.status_code == 303
@@ -391,7 +391,7 @@ def test_rt4_disconnect_all_also_ends_an_approval_not_yet_exchanged(owner_c) -> 
     code, verifier = approved(owner_c, client_id, DONE)
     owner_c.post(
         "/oauth/grants/revoke-all",
-        data={"csrf": csrf(owner_c, "/settings")},
+        data={"csrf": csrf(owner_c, "/connections")},
         follow_redirects=False,
     )
     assert exchange(owner_c, client_id, code, verifier, DONE).status_code == 400
@@ -424,7 +424,7 @@ def test_rt6_activity_can_still_show_a_disconnected_app(owner_c) -> None:
     call_tool(owner_c, grok["access_token"], "read_file", file_id="loose-two")
     owner_c.post(
         "/oauth/grants/revoke-all",
-        data={"csrf": csrf(owner_c, "/settings")},
+        data={"csrf": csrf(owner_c, "/connections")},
         follow_redirects=False,
     )
     page = owner_c.get("/activity").text

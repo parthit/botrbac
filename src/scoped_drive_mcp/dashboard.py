@@ -1061,7 +1061,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     return refused(
                         request,
                         409,
-                        "Google Drive is not connected. Connect it in Settings, under "
+                        "Google Drive is not connected. Connect it on Connections, under "
                         "Services, then try again.",
                     )
                 return connect_redirect(request)
@@ -1074,7 +1074,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                         request,
                         502,
                         "Google ended your Google Drive connection, so nothing changed. "
-                        "Reconnect Google Drive in Settings, under Services, then try again.",
+                        "Reconnect Google Drive on Connections, under Services, then try again.",
                         title="Reconnect Google Drive",
                     )
                 if is_drive_failure(exc):
@@ -1227,6 +1227,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/access", prefs.moved("/files", tab="allowed"), methods=["GET"]),
         Route("/sharing", owner_only(prefs.sharing_hub), methods=["GET"]),
         Route("/settings", owner_only(prefs.settings_page), methods=["GET"]),
+        Route("/connections", owner_only(prefs.settings_page), methods=["GET"]),
         Route("/sharing/add", csrf_protected(share.share_add), methods=["POST"]),
         Route("/sharing/remove", csrf_protected(share.share_remove), methods=["POST"]),
         Route("/sharing/audience", csrf_protected(share.share_audience), methods=["POST"]),

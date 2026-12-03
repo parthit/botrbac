@@ -174,7 +174,7 @@ def test_the_allowed_page_shows_who_can_use_each_item(owner_c) -> None:
     assert page.count(">Every assistant</span>") == 1
     assert '<span class="pill">Folder A</span>' in page
     assert '<span class="muted">No role</span>' in page
-    settings = owner_c.get("/settings").text
+    settings = owner_c.get("/connections").text
     assert 'id="role-shared-folder-a"' in settings and "plus 1 for" in settings
 
 

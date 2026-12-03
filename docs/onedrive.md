@@ -102,17 +102,17 @@ only Deny when it can't be found. A named assistant role gets no request (as for
 4. Set `ONEDRIVE_OAUTH_CLIENT_ID` and `ONEDRIVE_OAUTH_CLIENT_SECRET` and redeploy. A value starting with
    `REPLACE` counts as unset.
 
-OneDrive appears on **Settings → Services** once both are set.
+OneDrive appears on **Connections → Services** once both are set.
 
 If it doesn't work:
 
 | Symptom | Fix |
 | --- | --- |
-| No OneDrive card on **Settings → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
+| No OneDrive card on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
 | Microsoft says the redirect URI doesn't match (`AADSTS50011`) | The app registration's **Web** redirect URI must be exactly `<APP_BASE_URL>/connect/onedrive/callback` |
 | Connecting worked for months, then fails for everyone, and connected people lose OneDrive | The client secret from step 3 expired. Create a new one in **Certificates & secrets**, set `ONEDRIVE_OAUTH_CLIENT_SECRET` and redeploy. People may need to connect again |
 | "Your organization has to approve Bot RBAC" | See [School and work accounts](#school-and-work-accounts), or try **Connect for reading only** |
-| "OneDrive connection expired" | Connecting took too long or finished in another browser. Start again from **Settings → Services** |
+| "OneDrive connection expired" | Connecting took too long or finished in another browser. Start again from **Connections → Services** |
 
 ### School and work accounts
 

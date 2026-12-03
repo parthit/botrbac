@@ -226,7 +226,7 @@ def test_a_role_assistant_can_message_one_on_plain_mcp(owner_c) -> None:
 
 def test_the_mailbox_stays_off_for_a_role_until_its_owner_turns_it_on(owner_c) -> None:
     save_role(owner_c, "Quiet", "loose-doc", mailbox=False)
-    assert "No mailbox" in owner_c.get("/settings").text
+    assert "No mailbox" in owner_c.get("/connections").text
     assert 'id="audience-mail-note"' not in owner_c.get("/files?tab=allowed").text
     _c, tokens = role_connect(owner_c, "quiet")
     token = tokens["access_token"]
@@ -251,7 +251,7 @@ def test_the_mailbox_stays_off_for_a_role_until_its_owner_turns_it_on(owner_c) -
         mailbox="on",
         mailbox_shown="1",
     )
-    assert "Can message your other assistants" in owner_c.get("/settings").text
+    assert "Can message your other assistants" in owner_c.get("/connections").text
     assert 'id="audience-mail-note"' in owner_c.get("/files?tab=allowed").text
     assert call_at(owner_c, "quiet", token, "check_messages")["isError"] is False
     # A form that never showed the box leaves the switch as it was.
