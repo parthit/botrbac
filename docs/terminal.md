@@ -131,6 +131,28 @@ may run only: git, gh." When an agent is blocked, **Activity** shows the call wi
 opens the role with that tool or program already added; for a built-in role it starts a new role from it
 with the blocked computer ticked, so one Save does both.
 
+### Test a role before saving it
+
+**Test against past activity**, next to **Save**, replays the calls in Activity from the last 7, 30 or 90
+days against the role as it is on the page, saved or not, and saves nothing. It tests the computers ticked
+under "Use on", or every computer when none is ticked. It says how many calls would be blocked that were
+allowed, and how many would be allowed that were blocked, and lists each tool (or shell program) with how
+many calls, when it was last used and on which computers.
+
+It goes by what each row recorded, and puts a call under **Can't tell** when that is not enough:
+
+- **Shell programs** are known when the role in force at the time listed programs (the row says
+  "ok: runs git, ls"), or when Record commands was on (the recorded command is read again). A block names
+  only the programs it refused, so whether a wider role would let that command run is known only from a
+  recorded command.
+- **Inside `botrbac run --role`**, that run's own role also limited each call, and it is not kept with the
+  row: a call it blocked that the new role allows can't be told.
+- **Blocks no role decides** (protected files, unguarded servers, logged out or offline, commands botrbac
+  could not read) are counted apart and never change.
+
+It covers only what Activity still holds (`TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS`, below), and
+says so when that is less than the days asked for. `src/scoped_drive_mcp/terminal/backtest.py` has the rules.
+
 Underneath, a role is a list of tool patterns. You only need them (under "Patterns and offline use") for
 tools that are not listed yet or for wider rules:
 

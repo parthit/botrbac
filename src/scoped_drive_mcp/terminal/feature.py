@@ -33,8 +33,8 @@ from ..audit import audit_owner
 from ..auth import current_actor, extract_token
 from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
 from ..ratelimit import allow, ip_identity
+from . import backtest, identity, present
 from . import export as otlp_export
-from . import identity, present
 from .coverage import clean_coverage, unhooked
 from .device import DeviceError, Terminal, Terminals, normalize_user_code
 from .ingest import (
@@ -96,6 +96,8 @@ TOKEN_LIMIT = 600
 APPROVE_LIMIT = 30
 # ... and looking codes up on /device (a hit shows the other computer's name).
 LOOKUP_LIMIT = 60
+# ... and testing a role against past activity (each test reads the whole log).
+BACKTEST_LIMIT = 60
 # Calls by one signed-in terminal (policy checks and audit batches).
 TERMINAL_LIMIT = 240
 # Refreshes by one terminal, per 10 minutes: it refreshes about once an hour, and once
@@ -352,6 +354,41 @@ class TerminalFeature:
                 row = {**row, name: text, f"{name}_unreadable": text is None}
             out.append(row)
         return out
+
+    def backtest(
+        self,
+        email: str,
+        patterns: list[str],
+        days: int,
+        terminal_ids: list[str],
+    ) -> backtest.Backtest:
+        """Replay this person's kept activity against `patterns` (backtest.py). Only the
+        computers in `terminal_ids` (their own), or every one of theirs when empty."""
+        mine = self.terminals.for_person(email)
+        picked = [t for t in mine if t.id in set(terminal_ids)] or mine
+        rows = list(self.activity.everything(email))
+        key = self.command_key_for(email)
+
+        def command_of(row: Any) -> str | None:
+            sealed = row.get("command")
+            if key is None or not isinstance(sealed, str) or not sealed:
+                return None
+            try:
+                return sealing.open_sealed(key, str(row.get("event_id") or ""), sealed)
+            except sealing.SealError:
+                return None
+
+        return backtest.run(
+            rows,
+            patterns,
+            now=time.time(),
+            days=days,
+            terminals={t.id for t in picked},
+            computer_names=[t.name for t in picked],
+            retention_days=self.activity.retention_days,
+            command_of=command_of,
+            log_full=len(rows) >= self.activity.max_rows,
+        )
 
     def open_tree(self, tree: dict[str, Any]) -> dict[str, Any]:
         """A session tree (TerminalActivity.session) with each start row opened."""
@@ -762,9 +799,12 @@ class TerminalFeature:
             error: str = "",
             typed: dict[str, Any] | None = None,
             adding: list[str] | None = None,
+            tested: dict[str, Any] | None = None,
+            test_days: int = backtest.DEFAULT_WINDOW,
         ) -> Response:
             """The role page. After a refused save it shows the error next to the field
-            and keeps everything the person typed and ticked."""
+            and keeps everything the person typed and ticked; after a test, the test's
+            result above the form, with the form as it was."""
             seen = await _run(self.roles.seen_tools, email)
             terminals = await _run(self.terminals.for_person, email)
             if typed is not None:
@@ -788,20 +828,91 @@ class TerminalFeature:
                 error=error,
                 typed=typed,
                 adding=adding or [],
+                tested=tested,
+                test_days=test_days,
+                test_windows=backtest.WINDOWS,
+                max_listed=backtest.MAX_LISTED,
+                when=epoch_iso,
+            )
+
+        def role_fields(form: Any) -> dict[str, Any]:
+            """The role form as sent: shared by Save and Test."""
+            role_id = str(form.get("role_id") or "") or None
+            typed = str(form.get("patterns") or "")[:20_000].splitlines()
+            ticked = [str(v) for v in form.getlist("tool")][:1000]
+            programs = present.program_patterns(str(form.get("programs") or "")[:4000])
+            try:
+                days = int(str(form.get("offline_days") or DEFAULT_OFFLINE_DAYS))
+            except ValueError:
+                days = 0
+            return {
+                "role_id": role_id,
+                "name": str(form.get("name") or ""),
+                "patterns": ticked + programs + typed,
+                "programs": programs,
+                "terminals": [str(v) for v in form.getlist("terminal")][:50],
+                "offline_days": days,
+                "offline_days_typed": str(form.get("offline_days") or "")[:4],
+            }
+
+        async def role_test(request: Request, _form: Any) -> Response:
+            """Test the role as it is on the page against past activity. Saves nothing."""
+            email = _me()
+            form = await request.form()
+            fields = role_fields(form)
+            role_id = fields["role_id"]
+            existing = await _run(self.roles.get, email, role_id) if role_id else None
+            if role_id and existing is None:
+                kit.flash(request, "error", "That role no longer exists.")
+                return RedirectResponse("/terminal/roles", status_code=303)
+            try:
+                window = int(str(form.get("test_days") or backtest.DEFAULT_WINDOW))
+            except ValueError:
+                window = backtest.DEFAULT_WINDOW
+            if window not in backtest.WINDOWS:
+                window = backtest.DEFAULT_WINDOW
+            typed_form = {
+                "name": fields["name"][:200],
+                "patterns": fields["patterns"],
+                "offline_days": fields["offline_days_typed"],
+                "terminals": fields["terminals"],
+                "field": "",
+            }
+            try:
+                try:
+                    validate_patterns(fields["programs"])
+                except ValueError as exc:
+                    raise RoleError(str(exc), "programs") from None
+                try:
+                    checked = validate_patterns(fields["patterns"])
+                except ValueError as exc:
+                    raise RoleError(str(exc), "patterns") from None
+            except RoleError as exc:
+                typed_form["field"] = exc.field
+                return await role_form(
+                    request, email, existing, f"Not tested. {exc}", typed_form, test_days=window
+                )
+            if not allow(self.store, "termbacktest", email, BACKTEST_LIMIT, API_WINDOW):
+                kit.flash(request, "error", "Too many tests in a row. Wait a minute.")
+                return await role_form(request, email, existing, typed=typed_form)
+            result = await _run(self.backtest, email, checked, window, fields["terminals"])
+            return await role_form(
+                request,
+                email,
+                existing,
+                typed=typed_form,
+                tested=result.as_dict(),
+                test_days=window,
             )
 
         async def role_save(request: Request, _form: Any) -> Response:
             email = _me()
             form = await request.form()
-            role_id = str(form.get("role_id") or "") or None
-            typed = str(form.get("patterns") or "")[:20_000].splitlines()
-            ticked = [str(v) for v in form.getlist("tool")][:1000]
-            programs = present.program_patterns(str(form.get("programs") or "")[:4000])
-            wanted_on = [str(v) for v in form.getlist("terminal")][:50]
-            try:
-                days = int(str(form.get("offline_days") or DEFAULT_OFFLINE_DAYS))
-            except ValueError:
-                days = 0
+            fields = role_fields(form)
+            role_id = fields["role_id"]
+            programs = fields["programs"]
+            wanted_on = fields["terminals"]
+            days = fields["offline_days"]
             try:
                 try:
                     validate_patterns(programs)
@@ -812,7 +923,7 @@ class TerminalFeature:
                     email,
                     role_id,
                     str(form.get("name") or ""),
-                    ticked + programs + typed,
+                    fields["patterns"],
                     days,
                 )
             except RoleError as exc:
@@ -822,8 +933,8 @@ class TerminalFeature:
                     return RedirectResponse("/terminal/roles", status_code=303)
                 typed_form = {
                     "name": str(form.get("name") or "")[:200],
-                    "patterns": ticked + programs + typed,
-                    "offline_days": str(form.get("offline_days") or "")[:4],
+                    "patterns": fields["patterns"],
+                    "offline_days": fields["offline_days_typed"],
                     "terminals": wanted_on,
                     "field": exc.field or "form",
                 }
@@ -1126,6 +1237,7 @@ class TerminalFeature:
             Route("/terminal/sessions/{session_id}/revoke", csrf(session_revoke), methods=["POST"]),
             Route("/terminal/roles/new", own(role_edit), methods=["GET"]),
             Route("/terminal/roles/save", csrf(role_save), methods=["POST"]),
+            Route("/terminal/roles/test", csrf(role_test), methods=["POST"]),
             Route("/terminal/roles/{role_id}", own(role_edit), methods=["GET"]),
             Route("/terminal/roles/{role_id}/delete", csrf(role_delete), methods=["POST"]),
         ]
