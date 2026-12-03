@@ -271,12 +271,12 @@
 <section id="roles">
 <h2>Roles</h2>
 <p class="muted lead">A role is a named part of your allowed files. An agent that connects to a role’s address reaches only that role’s files, at most at the role’s level, and never more than its own connection allows.</p>
-<ol class="role-steps" id="role-steps">
+<ol class="role-steps" id="roles-steps">
   <li><b>Create a role</b> below and tick the files it may use. To give many files at once, or to every assistant, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
   <li><b>Copy the role’s address</b> from its card. Each role has its own, ending in <code>/mcp/role/&lt;name&gt;</code>.</li>
   <li><b>Add that address to the assistant</b> as a new custom connector, sign in, and choose Allow. The assistant then shows up under <a href="#assistants">Assistants</a> marked with the role.</li>
 </ol>
-<p class="muted small" id="role-not-dropdown">You don’t pick a role on an assistant’s card: the “Can” setting there is the connection’s level. An assistant already added with the plain MCP URL keeps your whole Allowed list until you remove that connector from it.</p>
+<p class="muted small" id="roles-not-dropdown">You don’t pick a role on an assistant’s card: the “Can” setting there is the connection’s level. An assistant already added with the plain MCP URL keeps your whole Allowed list until you remove that connector from it.</p>
 {% if terminal_tab %}<p class="muted small" id="roles-other">These roles choose <b>files</b>. To choose which <b>tools and shell commands</b> the agents on your computer may use, go to <a href="/terminal/roles">Terminal → Roles</a>.</p>{% endif %}
 {% for r in roles %}
 {% set role = r.role %}
@@ -289,7 +289,7 @@
     <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy role URL</button>
   </div>
   {% set users = assistants | selectattr("agent_role", "equalto", role.slug) | list %}
-  <p class="small" id="role-users-{{ role.slug }}">{% if users %}Used by {% for u in users %}<a href="#app-{{ u.id }}">{{ u.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="muted">No assistant uses this role yet. Add the address above to one.</span>{% endif %}</p>
+  <p class="small" id="users-of-role-{{ role.slug }}">{% if users %}Used by {% for u in users %}<a href="#app-{{ u.id }}">{{ u.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="muted">No assistant uses this role yet. Add the address above to one.</span>{% endif %}</p>
   <details class="disclosure-form" id="connect-role-{{ role.slug }}"{% if not users %} open{% endif %}><summary>How to give this role to an assistant</summary>
     <ul class="role-clients small">
       <li><b>Claude</b> (web, desktop, mobile): Settings → Connectors → Add custom connector. Paste the address and leave the client id and secret empty.</li>

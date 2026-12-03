@@ -494,7 +494,7 @@ def test_list_allowed_roots_are_the_first_of_what_list_folder_shows(owner_c, wor
     assert part["roots"] == listed[:25]
 
 
-def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c) -> None:
+def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> None:
     created = post(
         owner_c, "/roles/save", name="Researcher", level="viewer", item="loose-doc", new="1"
     )
@@ -502,7 +502,7 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c) -> None:
     assert created.headers["location"].endswith("/settings#role-researcher")
     page = owner_c.get("/settings").text
     # The steps, the role's own address in each client's instructions, and no user yet.
-    assert 'id="role-steps"' in page
+    assert 'id="roles-steps"' in page
     assert 'id="connect-role-researcher" open' in page
     assert "/mcp/role/researcher" in page
     assert "claude mcp add --transport http drive-researcher" in page
@@ -510,7 +510,10 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c) -> None:
 
     role_connect(owner_c, "researcher", role="viewer")
     page = owner_c.get("/settings").text
-    assert 'Used by <a href="#app-' in page
+    grant = p2_app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)[0]
+    assert f'Used by <a href="#app-{grant.id}">{grant.client_name}</a>' in page
+    # Connected through a role, so it is not told to move onto one.
+    assert "Not limited to a role" not in page
     # Once something uses it, the steps fold away.
     assert 'id="connect-role-researcher" open' not in page
     assert 'id="connect-role-researcher"' in page
@@ -527,3 +530,12 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
     page = owner_c.get("/settings").text
     assert "Not limited to a role" in page
     assert "can’t be moved onto a role" in page
+
+
+def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
+    # A role whose name matches one of the page's own ids keeps its #role-<slug> card unique.
+    for name in ("Steps", "Not dropdown", "Users x"):
+        post(owner_c, "/roles/save", name=name, level="viewer", item="loose-doc", new="1")
+    page = owner_c.get("/settings").text
+    for slug in ("steps", "not-dropdown", "users-x"):
+        assert page.count(f'id="role-{slug}"') == 1
