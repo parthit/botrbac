@@ -64,10 +64,10 @@
         <span><b>Full</b>
           <span class="muted">Also move items to Drive trash (recoverable for 30 days).</span></span></label>
     </fieldset>
-    {% if mailbox_on or shared_on %}
+    {% if mailbox_on or shared_on or x_on %}
     <fieldset class="features" id="consent-features">
       <legend>Anything else? <span class="muted">You can change these later in Settings.</span></legend>
-      <input type="hidden" name="features_shown" value="{{ ((['mailbox'] if mailbox_on else []) + (['shared'] if shared_on else [])) | join(',') }}">
+      <input type="hidden" name="features_shown" value="{{ features_shown }}">
       {% if mailbox_on %}
       <label class="role"><input type="checkbox" name="feature_mailbox" value="on"{% if mailbox_default %} checked{% endif %}>
         <span><b>Message your other assistants</b>
@@ -78,6 +78,16 @@
       <label class="role"><input type="checkbox" name="feature_shared" value="on"{% if shared_default %} checked{% endif %}>
         <span><b>Shared with me</b>
           <span class="muted">Read what people you’re paired with share with you, and files they send you. Your own Sharing list doesn’t change.</span></span></label>
+      {% endif %}
+      {% if x_on %}
+      <label class="role"><input type="checkbox" name="feature_x" value="on"{% if x_default %} checked{% endif %}>
+        <span><b>X (Twitter)</b>
+          <span class="muted">Read and search the X accounts and lists you allow on Files › From X, if you’ve turned that on there.</span></span></label>
+      {% endif %}
+      {% if x_write_on %}
+      <label class="role"><input type="checkbox" name="feature_x_write" value="on">
+        <span><b>Act on X for you</b>
+          <span class="muted">Post, reply, like or repost, in public and in your name: only what you’ve turned on under Files › From X, and only if you let it edit above.</span></span></label>
       {% endif %}
     </fieldset>
     {% endif %}

@@ -60,6 +60,7 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `twitter_read_post(post_id)` | ✓ | ✓ | ✓ |
 | `twitter_search(query, max_results?)` | ✓ | ✓ | ✓ |
 | `twitter_create_post(text, reply_to?)` (only with `TWITTER_ALLOW_POST=1`; a public post on the person's X account, [twitter.md](twitter.md#posting)) |  | ✓ | ✓ |
+| `twitter_like(post_id)`, `twitter_repost(post_id)` (only with `TWITTER_ALLOW_ENGAGE=1`; a post by an allowed account, [twitter.md](twitter.md#liking-and-reposting)) |  | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
@@ -74,6 +75,10 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `send_file(to, name, mime_type, content_text \| content_base64)` |  | ✓ | ✓ |
 | `save_drop(drop_id)` |  | ✓ | ✓ |
 | `trash_file(file_id)` (recoverable from Drive's trash for 30 days) |  |  | ✓ |
+
+On top of the role, every X tool except `twitter_list_allowed` also needs the person to have turned that
+action on for their assistants ([twitter.md](twitter.md#what-assistants-may-do)); otherwise it answers
+`twitter_action_off`.
 
 `read_file` returns text for files inside the owner's share, including files nested in a shared folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive

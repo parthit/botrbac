@@ -98,6 +98,7 @@ from .store import (
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
+    TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
     ActivityLog,
     Allowlist,
@@ -134,7 +135,7 @@ from .tools.instructions import (
     TWITTER_POST_INSTRUCTIONS,
 )
 from .tools.instructions import WATCH_MAIL as WATCH_MAIL  # imported from here by tests
-from .twitter import TwitterService
+from .twitter import TwitterActions, TwitterService
 from .twitter_client import HttpTwitterApi, TwitterApi, TwitterOAuth
 from .uploads import DirectUploads, UploadSessions
 from .wake import DEFAULT_ALLOWLIST, WakeSettings, decode_kek
@@ -225,6 +226,7 @@ def create_mcp(
     notion_create: bool = False,
     twitter: TwitterService | None = None,
     twitter_post: bool = False,
+    twitter_engage: bool = False,
 ) -> ScopedFastMCP:
     mcp = ScopedFastMCP(
         "scoped-drive",
@@ -233,7 +235,11 @@ def create_mcp(
         + (NOTION_CREATE_INSTRUCTIONS if notion is not None and notion_create else "")
         + (ONEDRIVE_INSTRUCTIONS if onedrive is not None else "")
         + (TWITTER_INSTRUCTIONS if twitter is not None else "")
-        + (TWITTER_POST_INSTRUCTIONS if twitter is not None and twitter_post else ""),
+        + (
+            TWITTER_POST_INSTRUCTIONS
+            if twitter is not None and (twitter_post or twitter_engage)
+            else ""
+        ),
         stateless_http=True,
         json_response=True,
         streamable_http_path=MCP_PATH,
@@ -260,7 +266,7 @@ def create_mcp(
     drop_tools.register(mcp, drops)
     notion_tools.register(mcp, notion, notion_create)
     onedrive_tools.register(mcp, guarded, onedrive)
-    twitter_tools.register(mcp, twitter, twitter_post)
+    twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
 
     return mcp
 
@@ -524,8 +530,10 @@ def _twitter_service(
             Allowlist(actor_kv, TWITTER_ALLOWLIST_KEY),
             api_factory or HttpTwitterApi,
             twitter_oauth,
+            actions=TwitterActions(actor_kv, TWITTER_ACTIONS_KEY),
             base_url=settings.app_base_url,
             allow_post=settings.twitter_allow_post,
+            allow_engage=settings.twitter_allow_engage,
             max_chars=settings.max_chars,
         )
         if twitter_oauth is not None
@@ -938,6 +946,7 @@ def build_app(
         notion_create=settings.notion_allow_create,
         twitter=twitter,
         twitter_post=settings.twitter_allow_post,
+        twitter_engage=settings.twitter_allow_engage,
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
@@ -1017,6 +1026,7 @@ def build_app(
         onedrive=onedrive,
         twitter=twitter,
         twitter_post=twitter is not None and settings.twitter_allow_post,
+        twitter_engage=twitter is not None and settings.twitter_allow_engage,
         drops=drop_box,
         terminal=terminal,
         notifier=notifier,

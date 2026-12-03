@@ -20,6 +20,9 @@ NOTION_ALLOWLIST_KEY = "notion_allowlist"
 ONEDRIVE_ALLOWLIST_KEY = "onedrive_allowlist"
 # The X accounts and lists this person's assistants may read (chosen on Files, "From X").
 TWITTER_ALLOWLIST_KEY = "twitter_allowlist"
+# What this person's assistants may do on X (read, search, post, reply, like, repost),
+# one field per action: "on" or "off". Chosen on Files, "From X".
+TWITTER_ACTIONS_KEY = "twitter_actions"
 ACTIVITY_KEY = "activity"
 # Changes (writes, dashboard actions, messages): kept apart so reads cannot push them out.
 ACTIVITY_CHANGES_KEY = "activity:changes"

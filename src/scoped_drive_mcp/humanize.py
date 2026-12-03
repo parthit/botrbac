@@ -148,6 +148,8 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "twitter_read_post": ("read a post on X", "read a post on X"),
     "twitter_search": ("searched your allowed X accounts", "search your X accounts"),
     "twitter_create_post": ("posted on X for you", "post on X for you"),
+    "twitter_like": ("liked a post on X for you", "like a post on X for you"),
+    "twitter_repost": ("reposted a post on X for you", "repost a post on X for you"),
     "create_shared_doc": ("created a doc in {item}", "create a doc in {item}"),
     "create_shared_folder": ("created a folder in {item}", "create a folder in {item}"),
     "upload_shared_file": ("uploaded a file to {item}", "upload a file to {item}"),
@@ -350,6 +352,8 @@ _REFUSALS = {
     "twitter_rate_limited": "X was limiting calls",
     "twitter_search_unavailable": "X search isn’t available to this app",
     "twitter_cannot_post": "the X connection isn’t allowed to post",
+    "twitter_cannot_engage": "the X connection isn’t allowed to like or repost",
+    "twitter_action_off": "you haven’t turned that on for assistants on X",
     "twitter_post_refused": "X refused the post",
     "twitter_unavailable": "X didn’t answer; the post may or may not exist",
 }
@@ -444,6 +448,16 @@ _ROLE_WORDS = {
     "editor": "read and edit",
     "admin": "full access",
 }
+
+
+def _x_actions_changed(on: Any, off: Any) -> str:
+    """ ": turned on post, reply; turned off search" from a twitter_actions record."""
+    parts = []
+    for word, raw in (("turned on", on), ("turned off", off)):
+        names = [n for n in str(raw or "").split(",") if n and n != "-"]
+        if names:
+            parts.append(f"{word} {', '.join(names)}")
+    return ": " + "; ".join(parts) if parts else ""
 
 
 def _owner_row(
@@ -569,6 +583,12 @@ def _owner_row(
         "twitter_remove": (
             f"You removed the X account or list {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
+        ),
+        "twitter_actions": (
+            "You changed what assistants may do on X"
+            + _x_actions_changed(record.get("on"), record.get("off"))
+            + ".",
+            Badge("", "Changed", "✎"),
         ),
     }
     group = "you"

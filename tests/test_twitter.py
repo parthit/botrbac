@@ -52,6 +52,7 @@ ME, BOB, CAROL, DAVE = "1", "2", "3", "4"
 FRIENDS = "100"  # a list owned by ME, with DAVE in it
 READ = "tweet.read users.read list.read offline.access"
 WITH_POST = READ + " tweet.write"
+WITH_ENGAGE = WITH_POST + " like.write"
 
 
 class FakeTwitter:
@@ -80,6 +81,7 @@ class FakeTwitter:
         self.tokens = {"x-access-1"}
         self.calls: list[tuple] = []
         self.created: list[dict] = []
+        self.engaged: list[tuple] = []
         self.searches: list[str] = []
         self.search_forbidden = False
 
@@ -161,6 +163,16 @@ class FakeTwitterApi:
         # Answers as if the query were ignored: every post. Bot RBAC must filter.
         return self._page(list(self.world.posts.values())[:max_results])
 
+    def like(self, user_id: str, post_id: str) -> dict:
+        self._check("like", user_id, post_id)
+        self.world.engaged.append(("like", user_id, post_id))
+        return {"data": {"liked": True}}
+
+    def repost(self, user_id: str, post_id: str) -> dict:
+        self._check("repost", user_id, post_id)
+        self.world.engaged.append(("repost", user_id, post_id))
+        return {"data": {"retweeted": True}}
+
     def create_post(self, text: str, reply_to: str | None = None) -> dict:
         self._check("create", text, reply_to)
         new_id = str(5000 + len(self.world.created))
@@ -235,6 +247,23 @@ with_post = pytest.mark.parametrize(
     [make_settings(root_folder_id=None, allowlist_cache_ttl=0, twitter_allow_post=True)],
     ids=["post-on"],
 )
+with_engage = pytest.mark.parametrize(
+    "p2_settings",
+    [make_settings(root_folder_id=None, allowlist_cache_ttl=0, twitter_allow_engage=True)],
+    ids=["engage-on"],
+)
+with_all = pytest.mark.parametrize(
+    "p2_settings",
+    [
+        make_settings(
+            root_folder_id=None,
+            allowlist_cache_ttl=0,
+            twitter_allow_post=True,
+            twitter_allow_engage=True,
+        )
+    ],
+    ids=["post-and-engage-on"],
+)
 
 
 def start_connect(c) -> str:
@@ -254,6 +283,13 @@ def connect(c, code: str = "x-code"):
 def allow(c, source: str):
     token = csrf(c, "/files?tab=twitter")
     return c.post("/twitter/allow", data={"csrf": token, "source": source})
+
+
+def set_actions(c, *on: str):
+    """Tick exactly these actions on Files → From X."""
+    token = csrf(c, "/files?tab=twitter")
+    data = {"csrf": token, **{f"action_{key}": "on" for key in on}}
+    return c.post("/twitter/actions", data=data)
 
 
 def call(c, tool: str, role: str = "viewer", **args) -> dict:
@@ -677,6 +713,7 @@ def test_posting_on_asks_x_for_it_and_editors_can_post(c, x, x_oauth, capsys) ->
     assert query["scope"] == [WITH_POST]
     connect(c)
     allow(c, "@bob")
+    set_actions(c, "read", "search", "post")
     assert "twitter_create_post" in listed(c, "editor")
     assert "twitter_create_post" not in listed(c, "viewer")
     capsys.readouterr()
@@ -696,6 +733,7 @@ def test_replies_only_to_posts_by_allowed_accounts(c, x, x_oauth) -> None:
     x_oauth.grant = WITH_POST
     connect(c)
     allow(c, "@bob")
+    set_actions(c, "read", "reply")
     ok = call(c, "twitter_create_post", role="editor", text="re", reply_to="1001")
     assert ok["structuredContent"]["reply_to"] == "1001"
     refused = call(c, "twitter_create_post", role="editor", text="re", reply_to="1002")
@@ -710,7 +748,7 @@ def test_a_connection_without_posting_cannot_post(c, x, x_oauth) -> None:
     out = call(c, "twitter_create_post", role="editor", text="hello")
     assert out["structuredContent"]["error"] == "twitter_cannot_post"
     assert x.created == []
-    assert "X didn’t grant posting" in c.get("/files?tab=twitter").text
+    assert "X didn’t grant this" in c.get("/files?tab=twitter").text
 
 
 @with_post
@@ -722,6 +760,7 @@ def test_an_unclear_answer_to_a_post_is_never_retryable(c, x, x_oauth, monkeypat
     def fails(self, text, reply_to=None):
         raise error
 
+    set_actions(c, "post")
     monkeypatch.setattr(FakeTwitterApi, "create_post", fails)
     body = call(c, "twitter_create_post", role="editor", text="hello")["structuredContent"]
     assert body["error"] == "twitter_unavailable" and not body.get("retryable")
@@ -733,6 +772,7 @@ def test_an_unclear_answer_to_a_post_is_never_retryable(c, x, x_oauth, monkeypat
 def test_create_post_bounds_its_text(c, x, x_oauth, text, word) -> None:
     x_oauth.grant = WITH_POST
     connect(c)
+    set_actions(c, "post")
     out = call(c, "twitter_create_post", role="editor", text=text)["structuredContent"]
     assert out["error"] == "invalid_input" and word in out["message"]
     assert x.created == []
@@ -746,6 +786,192 @@ def test_activity_names_x_actions() -> None:
     assert refused.text.endswith("the X connection isn’t allowed to post.")
     owner = describe({"event": "owner", "action": "twitter_allow", "name": "@bob (Bob)"})
     assert owner.text == "You allowed the X account or list “@bob (Bob)” for your assistants."
+
+
+# ---- what assistants may do ---------------------------------------------------------------
+
+
+def test_by_default_assistants_may_read_and_search_only(allowed, x) -> None:
+    body = call(allowed, "twitter_list_allowed")["structuredContent"]
+    # Writes this deployment does not offer are not listed at all.
+    assert body["actions"] == {"read": True, "search": True}
+    page = allowed.get("/files?tab=twitter").text
+    assert 'id="twitter-actions"' in page and 'name="action_read" value="on" checked' in page
+    assert 'name="action_post"' not in page
+    assert "never posts, likes, reposts, follows" in page
+
+
+def test_turning_reading_off_refuses_before_calling_x(allowed, x) -> None:
+    assert set_actions(allowed, "search").status_code == 303
+    x.calls.clear()
+    for tool, args in (
+        ("twitter_read_timeline", {"source": f"user:{BOB}"}),
+        ("twitter_read_post", {"post_id": "1001"}),
+    ):
+        body = call(allowed, tool, **args)["structuredContent"]
+        assert body["error"] == "twitter_action_off" and body["action"] == "read"
+        assert "Read posts" in body["message"]
+    assert x.calls == []
+    assert call(allowed, "twitter_search", query="hi")["structuredContent"]["posts"]
+    set_actions(allowed, "read")
+    body = call(allowed, "twitter_search", query="hi")["structuredContent"]
+    assert body["error"] == "twitter_action_off" and body["action"] == "search"
+    assert call(allowed, "twitter_list_allowed")["structuredContent"]["actions"] == {
+        "read": True,
+        "search": False,
+    }
+
+
+def test_list_allowed_still_names_what_is_allowed_with_reading_off(allowed, x) -> None:
+    set_actions(allowed)  # nothing ticked
+    body = call(allowed, "twitter_list_allowed")["structuredContent"]
+    assert {i["id"] for i in body["items"]} == {f"user:{BOB}", f"list:{FRIENDS}"}
+    assert body["actions"] == {"read": False, "search": False}
+    out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}")["structuredContent"]
+    assert out["error"] == "twitter_action_off"
+
+
+def test_actions_form_needs_csrf_and_a_connection(c, allowed) -> None:
+    r = allowed.post("/twitter/actions", data={"csrf": "forged", "action_read": "on"})
+    assert r.status_code in (400, 403)
+    assert call(allowed, "twitter_list_allowed")["structuredContent"]["actions"]["search"]
+
+
+def test_actions_record_is_signed_and_changes_are_on_activity(allowed, capsys) -> None:
+    from scoped_drive_mcp.store.wrappers import signs
+
+    assert signs("twitter_actions") and signs("u:a@b.example:twitter_actions")
+    capsys.readouterr()
+    set_actions(allowed, "read")
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line[:1] == "{"]
+    row = next(r for r in rows if r.get("action") == "twitter_actions")
+    assert row["on"] == "-" and row["off"] == "search"
+    text = describe({"event": "owner", **row}).text
+    assert text == "You changed what assistants may do on X: turned off search."
+
+
+def test_disconnect_sets_actions_back_to_reading(allowed, memstore) -> None:
+    set_actions(allowed, "read")
+    token = csrf(allowed, "/settings")
+    allowed.post("/connect/twitter/disconnect", data={"csrf": token})
+    assert connect(allowed).status_code == 303
+    assert call(allowed, "twitter_list_allowed")["structuredContent"]["actions"]["search"]
+
+
+@with_post
+def test_posting_and_replying_are_separate_choices(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_POST
+    connect(c)
+    allow(c, "@bob")
+    out = call(c, "twitter_create_post", role="editor", text="hello")["structuredContent"]
+    assert out["error"] == "twitter_action_off" and out["action"] == "post"
+    set_actions(c, "read", "reply")
+    out = call(c, "twitter_create_post", role="editor", text="hello")["structuredContent"]
+    assert out["error"] == "twitter_action_off"
+    ok = call(c, "twitter_create_post", role="editor", text="re", reply_to="1001")
+    assert ok["structuredContent"]["reply_to"] == "1001"
+    set_actions(c, "read", "post")
+    out = call(c, "twitter_create_post", role="editor", text="re", reply_to="1001")
+    assert out["structuredContent"]["action"] == "reply"
+    assert call(c, "twitter_create_post", role="editor", text="new")["structuredContent"]["id"]
+    assert [p["reply_to"] for p in x.created] == ["1001", None]
+    assert "twitter_like" not in listed(c, "admin")
+
+
+@with_engage
+def test_engage_asks_x_for_liking_and_offers_like_and_repost(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    query = parse_qs(urlparse(start_connect(c)).query)
+    assert query["scope"] == [WITH_ENGAGE]
+    connect(c)
+    allow(c, "@bob")
+    for role in ("editor", "admin"):
+        assert {"twitter_like", "twitter_repost"} <= listed(c, role)
+    assert not {"twitter_like", "twitter_repost"} & listed(c, "viewer")
+    # Posting is not offered by this deployment.
+    assert "twitter_create_post" not in listed(c, "admin")
+    assert call(c, "twitter_list_allowed")["structuredContent"]["actions"] == {
+        "read": True,
+        "search": True,
+        "like": False,
+        "repost": False,
+    }
+    out = call(c, "twitter_like", role="editor", post_id="1001")["structuredContent"]
+    assert out["error"] == "twitter_action_off" and x.engaged == []
+    set_actions(c, "read", "like")
+    out = call(c, "twitter_like", role="editor", post_id="https://x.com/bob/status/1001")
+    assert out["structuredContent"]["done"] == "liked"
+    assert out["structuredContent"]["url"] == "https://x.com/bob/status/1001"
+    assert (
+        call(c, "twitter_repost", role="editor", post_id="1001")["structuredContent"]["error"]
+        == "twitter_action_off"
+    )
+    set_actions(c, "like", "repost")
+    assert (
+        call(c, "twitter_repost", role="editor", post_id="1001")["structuredContent"]["done"]
+        == "reposted"
+    )
+    assert x.engaged == [("like", ME, "1001"), ("repost", ME, "1001")]
+    viewer = call(c, "twitter_like", role="viewer", post_id="1001")
+    assert viewer["isError"] is True and len(x.engaged) == 2
+
+
+@with_engage
+def test_likes_and_reposts_only_posts_by_allowed_accounts(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    allow(c, "@bob")
+    allow(c, f"list:{FRIENDS}")
+    set_actions(c, "like", "repost")
+    for tool in ("twitter_like", "twitter_repost"):
+        for post in ("1002", "1003", "9999"):
+            out = call(c, tool, role="editor", post_id=post)["structuredContent"]
+            assert out["error"] == "twitter_not_allowed"
+        bad = call(c, tool, role="editor", post_id="not a post")["structuredContent"]
+        assert bad["error"] == "invalid_input"
+    assert x.engaged == []
+
+
+@with_engage
+def test_a_connection_without_liking_cannot_like(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_POST  # the person connected before liking was offered
+    # The deployment asks for like.write, so a token without it is still acceptable only
+    # if it is a subset of what was asked for.
+    connect(c)
+    allow(c, "@bob")
+    set_actions(c, "like", "repost")
+    out = call(c, "twitter_like", role="editor", post_id="1001")["structuredContent"]
+    assert out["error"] == "twitter_cannot_engage"
+    ok = call(c, "twitter_repost", role="editor", post_id="1001")["structuredContent"]
+    assert ok["done"] == "reposted"
+    assert call(c, "twitter_list_allowed")["structuredContent"]["actions"]["like"] is False
+    assert "X didn’t grant this" in c.get("/files?tab=twitter").text
+
+
+@with_all
+def test_every_action_is_on_the_page_and_the_card(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    page = c.get("/files?tab=twitter").text
+    for key in ("read", "search", "post", "reply", "like", "repost"):
+        assert f'name="action_{key}"' in page
+    assert "never follows, sends messages or deletes posts" in page
+    assert "to post, like and repost for you" in c.get("/settings").text
+    privacy = c.get("/privacy").text
+    assert "like and repost" in privacy and "never follows" in privacy
+
+
+def test_activity_names_likes_and_reposts() -> None:
+    base = {"event": "tool_call", "token_name": "editor-tok", "decision": "allow"}
+    assert describe({**base, "tool": "twitter_like", "reason": "ok"}).text.endswith(
+        "liked a post on X for you."
+    )
+    assert describe({**base, "tool": "twitter_repost", "reason": "ok"}).text.endswith(
+        "reposted a post on X for you."
+    )
+    off = describe({**base, "tool": "twitter_like", "decision": "error",
+                    "reason": "twitter_action_off"})  # fmt: skip
+    assert off.text.endswith("you haven’t turned that on for assistants on X.")
 
 
 # ---- the HTTP client ----------------------------------------------------------------------
@@ -774,6 +1000,8 @@ def test_the_http_client_sends_what_x_documents() -> None:
     api.user_posts("2", 1)
     api.search_recent("(a) (from:2)", 3)
     api.create_post("hi", "1001")
+    api.like("1", "1001")
+    api.repost("1", "1001")
     assert seen[0].url.path == "/2/users/2/tweets"
     assert seen[0].url.params["max_results"] == "5"  # X's minimum here
     assert "note_tweet" in seen[0].url.params["tweet.fields"]
@@ -781,6 +1009,8 @@ def test_the_http_client_sends_what_x_documents() -> None:
     assert seen[1].url.params["max_results"] == "10"
     assert json.loads(seen[2].content) == {"text": "hi", "reply": {"in_reply_to_tweet_id": "1001"}}
     assert seen[0].headers["authorization"] == "Bearer tok"
+    assert seen[3].url.path == "/2/users/1/likes" and seen[4].url.path == "/2/users/1/retweets"
+    assert json.loads(seen[3].content) == json.loads(seen[4].content) == {"tweet_id": "1001"}
 
 
 def test_the_http_client_reads_a_200_with_errors_as_not_found() -> None:
@@ -922,3 +1152,136 @@ def test_a_refresh_that_reads_between_the_steps_of_a_change_is_refused(change) -
         assert stored is None
     else:
         assert stored is not None and stored["t"] == "b-new"
+
+
+# ---- which assistant gets X ---------------------------------------------------------------
+
+
+def _oauth_app(c, name: str = "Grok Bot", **decision) -> tuple[str, str]:
+    """Connect an assistant through OAuth: (grant id, access token)."""
+    from tests.test_mcp_oauth import GROK
+    from tests.test_mcp_oauth import connect as oauth_connect
+
+    _client_id, token = oauth_connect(c, GROK, name=name, **decision)
+    grants = c.app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)
+    grant = next(g for g in grants if g.client_name == name)
+    return grant.id, token["access_token"]
+
+
+def _x_tools(c, token: str) -> set[str]:
+    from tests.test_mcp_oauth import tool_names
+
+    return {n for n in tool_names(c, token) if n.startswith("twitter_")}
+
+
+def _x_call(c, token: str, tool: str, **args) -> dict:
+    from tests.test_mcp_oauth import call_tool
+
+    return call_tool(c, token, tool, **args)
+
+
+ALL_X = "mailbox,shared,x,x_write"
+
+
+@with_all
+def test_consent_offers_x_ticked_when_connected_and_acting_unticked(c, x, x_oauth) -> None:
+    from tests.test_mcp_oauth import GROK, auth_params, register
+
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    client_id = register(c, GROK).json()["client_id"]
+    page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
+    assert 'name="features_shown" value="mailbox,shared,x,x_write"' in page
+    assert 'name="feature_x" value="on" checked' in page
+    assert 'name="feature_x_write" value="on">' in page
+    assert "Act on X for you" in page
+
+
+def test_consent_leaves_x_unticked_before_x_is_connected(c) -> None:
+    from tests.test_mcp_oauth import GROK, auth_params, register
+
+    client_id = register(c, GROK).json()["client_id"]
+    page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
+    assert 'name="features_shown" value="mailbox,shared,x"' in page
+    assert 'name="feature_x" value="on">' in page
+    assert "feature_x_write" not in page  # this deployment offers no X writes
+
+
+@with_all
+def test_each_assistant_gets_only_the_x_access_its_owner_chose(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    allow(c, "@bob")
+    set_actions(c, "read", "search", "post", "reply", "like", "repost")
+    # Claude: X and acting on it. Grok: X to read only. Cursor: no X at all.
+    _, claude = _oauth_app(c, "Claude", role="editor", features_shown=ALL_X,
+                           feature_x="on", feature_x_write="on")  # fmt: skip
+    _, grok = _oauth_app(c, "Grok", role="editor", features_shown=ALL_X, feature_x="on")
+    _, cursor = _oauth_app(c, "Cursor", role="editor", features_shown=ALL_X)
+
+    assert {"twitter_create_post", "twitter_like", "twitter_repost"} <= _x_tools(c, claude)
+    assert _x_tools(c, grok) == {
+        "twitter_list_allowed", "twitter_read_timeline", "twitter_read_post", "twitter_search",
+    }  # fmt: skip
+    assert _x_tools(c, cursor) == set()
+
+    ok = _x_call(c, claude, "twitter_like", post_id="1001")
+    assert ok["structuredContent"]["done"] == "liked"
+    refused = _x_call(c, grok, "twitter_like", post_id="1001")
+    assert (
+        refused["isError"] is True and "switched off for this app" in refused["content"][0]["text"]
+    )
+    assert _x_call(c, grok, "twitter_read_post", post_id="1001")["structuredContent"]["id"]
+    blocked = _x_call(c, cursor, "twitter_read_post", post_id="1001")
+    assert blocked["isError"] is True
+    assert x.engaged == [("like", ME, "1001")]
+
+    # Each assistant is told what it, itself, may do.
+    mine = _x_call(c, claude, "twitter_list_allowed")["structuredContent"]["actions"]
+    assert all(mine.values())
+    grok_actions = _x_call(c, grok, "twitter_list_allowed")["structuredContent"]["actions"]
+    assert grok_actions == {"read": True, "search": True, "post": False, "reply": False,
+                            "like": False, "repost": False}  # fmt: skip
+
+
+@with_all
+def test_x_switches_change_in_settings_on_the_next_call(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    allow(c, "@bob")
+    set_actions(c, "read", "like")
+    gid, token = _oauth_app(c, "Claude", role="editor", features_shown=ALL_X, feature_x="on")
+    page = c.get("/settings").text
+    assert 'name="feature_x" value="on" checked' in page
+    assert 'name="feature_x_write" value="on">' in page
+    assert "twitter_like" not in _x_tools(c, token)
+
+    token_csrf = csrf(c, "/settings")
+    r = c.post("/oauth/grants/features", data={"csrf": token_csrf, "grant_id": gid,
+               "features_shown": ALL_X, "feature_x": "on", "feature_x_write": "on"})  # fmt: skip
+    assert r.status_code == 303
+    assert _x_call(c, token, "twitter_like", post_id="1001")["structuredContent"]["done"]
+
+    token_csrf = csrf(c, "/settings")
+    c.post("/oauth/grants/features", data={"csrf": token_csrf, "grant_id": gid,
+           "features_shown": ALL_X})  # fmt: skip
+    assert _x_tools(c, token) == set()
+
+
+@with_all
+def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    allow(c, "@bob")
+    set_actions(c, "read", "like")
+    # A consent page from before the X switches: features_shown names only the old parts.
+    gid, token = _oauth_app(c, "Claude", role="editor", features_shown="mailbox,shared",
+                            feature_mailbox="on", feature_shared="on")  # fmt: skip
+    oauth = c.app.state.dashboard.mcp_oauth
+    assert oauth.features_of(gid)["x"] is True and oauth.features_of(gid)["x_write"] is False
+    # A record saved before X existed (no x keys) reads the same way.
+    oauth.store.set(f"oauth:features:{gid}", '{"mailbox": true, "shared": true}')
+    assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
+                                      "x_write": False}  # fmt: skip
+    assert "twitter_read_timeline" in _x_tools(c, token)
+    assert "twitter_like" not in _x_tools(c, token)

@@ -9,6 +9,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- X: each person chooses what assistants may do on X (read, search, post, reply, like, repost) on
+  **Files → From X**, and per assistant whether it reaches X at all and whether it may act there (**X
+  (Twitter)** and **Act on X for you**, on the consent page and under **Settings → Assistants**). New
+  `TWITTER_ALLOW_ENGAGE` adds `twitter_like` and `twitter_repost` ([twitter.md](docs/twitter.md#what-assistants-may-do)).
 - Prototype: `botrbac vm run`, an agent in a Linux sandbox (Docker or Podman) that sees a folder only
   through `fs/read`, `fs/write` and `fs/deny` rules, checked on every file operation however the path
   was built ([sandbox-vm.md](docs/sandbox-vm.md)). Not wired to roles on the website yet.
@@ -69,6 +73,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- X: posting now also needs the person to tick **Post** (or **Reply**) on Files → From X, and each app to
+  have **Act on X for you** ticked; both start off, including for existing connections.
 - Sandbox filesystem (`botrbac vm fs`) about 2-3 times faster: rule decisions are remembered per path for
   each version of the rules, listings carry file types, real inode numbers are passed through (so
   `git` does not re-read every file), and it runs on one thread. The kernel still keeps an answer for

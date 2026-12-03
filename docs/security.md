@@ -188,8 +188,11 @@
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`). Messaging starts ticked, and two
   assistants still exchange nothing until both have it and you approve their pairing; Shared with me starts
-  ticked only when someone already shares with you. Both can be changed per app in Settings. Apps approved before the
-  boxes keep both parts. A damaged switch record turns both parts off rather than on.
+  ticked only when someone already shares with you. Where X is set up there are two more: **X (Twitter)**
+  (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
+  replying, liking and reposting; always starts unticked). All can be changed per app in Settings. Apps
+  approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
+  gets only when its owner ticks it. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Settings. The owner can read mail between their own assistants on
   Sharing › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
@@ -535,11 +538,22 @@ granted scopes are stored with the token, a refresh keeps them unchanged, and X'
 are handled like Notion's. The tokens are encrypted with `ENCRYPTION_KEY` and name the account they belong
 to. Connecting a different X account clears the list.
 
-Posting (`twitter_create_post`) exists only with `TWITTER_ALLOW_POST=1`, only for editor and admin
-connections, and only when the stored token was granted `tweet.write`. A reply must target a post that
-passes the read check. One call is one request with no retry. The client has no like, repost, follow,
-message or delete call. A prompt-injected assistant with an editing role could still post something
-unwanted, in public, as the person; each post shows on Activity.
+Each person also chooses what assistants may do on X (read, search, post, reply, like, repost) on Files →
+From X. The choice is a signed hash per person (`twitter_actions`) and is checked on every call before X is
+called; a refused call answers `twitter_action_off`. Reading and searching start on and every write starts
+off, and a missing or unreadable field counts as its default, so deleting the record can never turn a
+write on. Disconnecting X, connecting a different X account or an admin reset sets it back to the defaults.
+On top of that, each connected app has its own X switches (above, under OAuth for assistants): a write
+needs the action ticked for the person, **Act on X for you** ticked for that app, and an editing role.
+
+Posting (`twitter_create_post`) exists only with `TWITTER_ALLOW_POST=1`; liking and reposting
+(`twitter_like`, `twitter_repost`) only with `TWITTER_ALLOW_ENGAGE=1`. Each is only for editor and admin
+connections, only when the stored token was granted the scope it needs (`tweet.write` for posting,
+replying and reposting, `like.write` for liking), and only when the person turned that action on. A reply,
+like or repost must target a post that passes the read check. One call is one request with no retry. The
+client has no follow, message or delete call. A prompt-injected assistant with an editing role could still
+post, like or repost something unwanted, in public, as the person, among the actions they turned on; each
+shows on Activity.
 
 ## Terminal
 
