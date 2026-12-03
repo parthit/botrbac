@@ -435,11 +435,14 @@ class TokenVault:
         scopes: str = "",
         *,
         epoch: str | None = None,
+        actions_saved: bool = False,
     ) -> bool:
         """This person's X connection. Encrypted like the Drive token, and naming the
         account it belongs to, so a record copied into another person's slot is refused.
         `scopes` is what X granted (space-separated); posting needs tweet.write in it.
-        `epoch` works as for set_onedrive."""
+        `epoch` works as for set_onedrive. `actions_saved` says the person's choices of
+        what assistants may do on X were written down with this connection, so a choices
+        record that later goes missing turns every action off (TwitterActions.chosen)."""
         if self._fernet is None:
             raise RuntimeError("ENCRYPTION_KEY is not set")
         payload = {
@@ -453,6 +456,8 @@ class TokenVault:
         }
         if refresh_token:
             payload["r"] = refresh_token
+        if actions_saved:
+            payload["acts"] = "1"
         blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
         if epoch is not None:
             return self._put_refreshed(

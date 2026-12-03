@@ -116,6 +116,10 @@
   is still read for its 14 days, except a body that turns out to be a vault record. A wake-up's sender key
   (`WEBHOOK_KEK`) is sealed for the slot it was saved in, so a record copied to another person's or app's
   slot does not open. A key saved before that is sealed again for its slot the next time it is read.
+  A saved key is used only for the URL it was saved with: changing the host or the path (any scheme)
+  needs the key again, so an assistant cannot point a wake-up at another path on an allowed host and
+  have your key sent there. Neither `get_webhook` nor `set_webhook` shows an assistant the URL or the
+  key's last characters.
 - **Named roles** (`/mcp/role/<role>`, [roles.md](roles.md)) only narrow a call: the files are the allowlist
   entries the role lists, the level is the lower of the connection's and the role's, and only the tools for
   your own Drive files are offered. Role records are signed like the allowlist, and a role that is missing or
@@ -272,7 +276,13 @@
     until the variable is on, which is one more reason to sign and turn it on soon. A pairing that
     was turned off says so in its signed record and loses both approvals (the admin action does the same
     for ones turned off earlier).
-    An app whose role record is missing is read only. An access token carries its own end time.
+    An app whose role record is missing is read only. An app whose switches record (Mailbox, Shared
+    with me, X …) is missing has every part off: its signed grant says the switches were written down,
+    which every approval does. An app from before the switches gets that mark when its owner next
+    changes a switch, or for all apps at once with the admin's **Sign existing records** step. X's
+    choices of what assistants may do work the same way: a connection made or remade since this
+    version says they were written down, and a missing choice then counts as off. An access token
+    carries its own end time.
   - **What signing does not stop.** Someone who copied signed records earlier and can still write to the
     store can put them back: an app you disconnected can be restored that way until its tokens end (an
     hour for access, 30 days from connection for refresh). Someone who can read the store can see open

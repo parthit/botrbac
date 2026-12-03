@@ -23,6 +23,14 @@ version may include breaking changes; they are called out under **Changed** or *
   `~/.config`) are refused. The Read-only role could read the tokens with Grep.
 - Terminal: protected paths are resolved against the agent's working folder from the hook's payload,
   and a `.claude/settings.json` (or another agent's hook file) is recognised under any folder.
+- Apps: a missing switches record no longer turns an app's parts back on. Every approval writes the
+  switches down and marks the signed grant; a marked grant with no record has every part off. Older
+  grants are marked when their owner changes a switch or the admin signs existing records. The same for
+  X: a connection made since this version records that its choices were written down, so deleting them
+  turns reading and search off instead of on.
+- Wake-ups: a saved sender key is reused only for the same host **and path**, whatever the scheme
+  (before, only Claude routines pinned the path), and `set_webhook` no longer returns the URL or the
+  key's last four characters to the assistant.
 
 ### Added
 
