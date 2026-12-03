@@ -77,7 +77,7 @@ a resume that any paired person's assistant may see.
 - **Who can see each item:** a new item is shared with everyone you are paired with. On **Sharing**, choose
   **Change** next to an item to share it only with the people you pick (from your active pairings), and
   optionally until a date (the last second of that day, UTC). Everyone else gets `not_shared` for it, in the
-  tools and on their *Shared with me* page, exactly as if it did not exist. Each pairing card on **People**
+  tools and on their *Shared with me* page, exactly as if it did not exist. Each pairing card on **Pairings**
   lists what that person's assistant can read. When a pairing ends, that person is taken off every item that
   named them, so pairing again later starts from what is shared with everyone; an item that named only them
   then shows **No one**. A new pairing's approval card counts only the items shared with everyone. Changes and
@@ -200,7 +200,7 @@ needs nothing on the recipient's Sharing list, and the sender gets no access to 
 - **Untrusted:** the recipient's assistants see sent files with `list_drops`, `read_drop` and `download_drop`.
   Each is marked `untrusted_peer` and `read_drop` wraps its text in the same markers as `read_shared_file`.
   A saved copy is stamped with the sender as its writer, so it keeps that mark in Drive.
-- **Turning it off:** each active pairing card on **People** has **Stop files from &lt;person&gt;**. Their
+- **Turning it off:** each active pairing card on **Pairings** has **Stop files from &lt;person&gt;**. Their
   sends then return `drops_off`; the pairing itself stays on. Ending the pairing also stops sending.
 - **Activity:** each send is on the recipient's Activity page as `guest:<sender>` and on the sender's own.
 

@@ -399,3 +399,17 @@ def test_invite_card_says_the_other_person_can_enter_the_code_only_when_they_can
     assert link["invite_code"] not in owner.get(PEOPLE).text
     page = owner.get("/activity?tab=mailbox").text
     assert hint not in page and link["invite_code"] in page
+
+
+def test_an_approval_badge_is_on_the_page_that_lists_its_card(app, owner, eve) -> None:
+    box = app.state.mailbox
+    code = _invite(owner)
+    post(eve, "/bridge/join", invite_code=code)
+    [link] = box.list_links(OWNER_EMAIL)["links"]
+    assert box.needs_approval_counts(OWNER_EMAIL) == (1, 0)
+    # Marked own-only (as an invite made through a role is): the card moves to
+    # Activity › Mailbox, and so does its badge.
+    _edit_link(box, link["link_id"], own_only=True)
+    assert box.needs_approval_counts(OWNER_EMAIL) == (0, 1)
+    assert link["link_id"] in owner.get("/activity?tab=mailbox").text
+    assert link["link_id"] not in owner.get(PEOPLE).text

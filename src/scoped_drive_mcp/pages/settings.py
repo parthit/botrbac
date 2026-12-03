@@ -287,7 +287,7 @@ def settings_pages(
             role_url_base=f"{settings.app_base_url}/mcp/role/",
             describe_mime=describe_mime,
             drive_connected=drive_row_connected(data["rows"]),
-            next="/connections",
+            next=request.url.path,
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
             root_folder_id=ctx.visible_root_folder_id(),

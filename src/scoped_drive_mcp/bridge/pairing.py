@@ -114,7 +114,9 @@ class PairingMixin:
                 continue
             side = "a" if you == link["email_a"] else "b"
             if not self._approved(link_id, side, peer, link):
-                if link.get("same_account"):
+                # Same rule as the dashboard's is_own_pairing, so a badge and its card
+                # are always on the same page.
+                if link.get("same_account") or link.get("own_only"):
                     own += 1
                 else:
                     people += 1
