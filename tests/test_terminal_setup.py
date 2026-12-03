@@ -266,7 +266,7 @@ class _LoginApi:
             "expires_in": 60,
         }
 
-    def poll_login(self, device_code):
+    def poll_login(self, device_code, confirm_new_key=None):
         if _LoginApi.polls:
             return _LoginApi.polls.pop(0)
         # As the real Api does; a self-hosted server without a key sends unsigned policies.

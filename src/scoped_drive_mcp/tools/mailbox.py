@@ -260,14 +260,17 @@ def register(mcp: FastMCP, guarded: Guarded, box: Mailbox) -> None:
         text. Read the mail with check_messages. auth_scheme is bearer (Grok Bot routine),
         bearer_and_x_automation_key, or claude_routine (a Claude Code routine's API trigger
         URL on api.anthropic.com)."""
-        return await _run(
-            run_mail,
-            box.set_webhook,
-            url,
-            sender_key=sender_key,
-            auth_scheme=auth_scheme,
-            enabled=enabled,
-        )
+
+        def saved(email: str) -> dict[str, Any]:
+            # As get_webhook: the URL and the key's last characters stay on the dashboard.
+            out = box.set_webhook(
+                email, url, sender_key=sender_key, auth_scheme=auth_scheme, enabled=enabled
+            )
+            out.pop("url", None)
+            out.pop("secret_hint", None)
+            return out
+
+        return await _run(run_mail, saved)
 
     @mcp.tool(annotations=WRITE)
     @guarded("clear_webhook")

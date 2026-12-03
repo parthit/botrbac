@@ -171,15 +171,20 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         if previous is None or previous.get("user_id") != account.user_id:
             # The list is kept only when the same X account reconnects.
             await blocking(ctx.twitter.clear)
+        # The choices of what assistants may do on X first, every one as a field, so the
+        # connection can say they were written down: deleting them later turns X off.
+        await blocking(ctx.twitter.actions.write_down)
         await blocking(
-            ctx.vault.set_twitter,
-            tokens.access_token,
-            tokens.refresh_token,
-            email,
-            tokens.expires_at,
-            account.user_id,
-            account.username,
-            " ".join(sorted(granted)),
+            lambda: ctx.vault.set_twitter(
+                tokens.access_token,
+                tokens.refresh_token,
+                email,
+                tokens.expires_at,
+                account.user_id,
+                account.username,
+                " ".join(sorted(granted)),
+                actions_saved=True,
+            )
         )
         audit_owner("twitter_connect", connection="twitter")
         if WRITE_SCOPE in granted:

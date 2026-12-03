@@ -112,6 +112,19 @@ _UNCHECKABLE = (
     ("`", "command substitution with backticks"),
     ("<(", "process substitution <(…)"),
     (">(", "process substitution >(…)"),
+    ("$[", "arithmetic expansion $[…]"),
+)
+# `$x[…]`: zsh subscripts an unbraced name, and a subscript is arithmetic, which runs any
+# `$(…)` hidden in a variable's value.
+_SUBSCRIPT = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])\[")
+# What `${…}` may hold: a name (or `#name`, its length), optionally one operator that
+# only substitutes or trims text. Refused: `${x:1}` and `${a[i]}` (arithmetic, which
+# evaluates a variable's value as an expression and so runs a `$(…)` stored in it),
+# `${x@P}` (prompt expansion, which runs it too), `${!x}` (indirection, whose name can
+# carry a subscript) and zsh's `${(e)x}` flags.
+_SAFE_PARAMETER = re.compile(
+    r"#?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])"
+    r"(?:(?::?[-=+?]|\#\#?|%%?|//?|\^\^?|,,?)[^\[\]()@!]*)?"
 )
 
 
@@ -177,6 +190,11 @@ def _parameter(command: str, i: int) -> int:
     inner = command[i + 2 : close]
     if any(c in inner for c in "'\"\\$`{\n"):
         raise CommandError("botrbac does not read quotes or nesting inside ${…}")
+    if not _SAFE_PARAMETER.fullmatch(inner):
+        raise CommandError(
+            "botrbac reads only ${NAME} and its plain forms (${NAME:-text}, ${#NAME}): "
+            "not offsets, subscripts, ${!…} or @ operators"
+        )
     return close + 1
 
 
@@ -278,6 +296,8 @@ def programs(command: str) -> list[str]:
     for needle, what in _UNCHECKABLE:
         if needle in command:
             raise CommandError(f"botrbac does not run commands that use {what}")
+    if _SUBSCRIPT.search(command):
+        raise CommandError("botrbac does not run commands that subscript a variable ($x[…])")
     found: list[str] = []
     expect_program = True
     skip_next = False  # the word after a redirect is a file name
@@ -285,6 +305,14 @@ def programs(command: str) -> list[str]:
     wrapper_skip = 0  # option values still to skip
     shell_running: str | None = None
     tokens = _tokens(command)
+    # Escaping hides `$(` from the check above (`x=\$\(rm …\)`), and the value can be
+    # run later. Look at every word as the shell leaves it, too.
+    for token in tokens:
+        if token.is_op:
+            continue
+        for needle, what in _UNCHECKABLE:
+            if needle in token.text:
+                raise CommandError(f"botrbac does not run commands that use {what}")
     for index, (word, is_op, quoted_or_glued) in enumerate(tokens):
         # An option's value (`xargs -n 1 >f rm`) is consumed below, never read as an fd.
         if not is_op and not quoted_or_glued and not wrapper_skip and word.isdigit():

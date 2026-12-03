@@ -166,19 +166,29 @@ OFF = "off"
 class TwitterActions:
     """The person's choice of what assistants may do on X: one field per action, "on" or
     "off", in a signed hash. An action with no field (or an unreadable one) has its
-    default, so a write is never on unless the person turned it on."""
+    default, so a write is never on unless the person turned it on. Once the choices
+    were written down with the connection (`saved`, from the encrypted X record), a
+    missing field is off instead: deleting the hash cannot turn reading back on."""
 
     def __init__(self, store: KeyValueStore, key: str) -> None:
         self.store = store
         self.key = key
 
-    def chosen(self) -> dict[str, bool]:
-        saved = self.store.hgetall(self.key)
+    def chosen(self, saved: bool = False) -> dict[str, bool]:
+        stored = self.store.hgetall(self.key)
         out: dict[str, bool] = {}
         for action in ACTIONS:
-            value = saved.get(action.key)
-            out[action.key] = action.default if value not in (ON, OFF) else value == ON
+            value = stored.get(action.key)
+            if value in (ON, OFF):
+                out[action.key] = value == ON
+            else:
+                out[action.key] = False if saved else action.default
         return out
+
+    def write_down(self) -> None:
+        """Every action's current choice as a field, before a connection is saved that
+        says they were written down."""
+        self.set(self.chosen())
 
     def set(self, choices: dict[str, bool]) -> None:
         for key, on in choices.items():
@@ -259,6 +269,11 @@ class TwitterService:
             return self.allow_engage
         return True
 
+    def _chosen(self, record: dict[str, str] | None = None) -> dict[str, bool]:
+        if record is None:
+            record = self._vault().twitter()
+        return self.actions.chosen(saved=bool(record and record.get("acts")))
+
     def granted(self, action: XAction, record: dict[str, str] | None) -> bool:
         """Whether the person's X connection carries the scope the action needs."""
         return not action.needs_scope or has_scope(record, action.needs_scope)
@@ -268,7 +283,7 @@ class TwitterService:
         whether it works now (on, and the connection was granted what it needs)."""
         if record is None:
             record = self._vault().twitter()
-        chosen = self.actions.chosen()
+        chosen = self._chosen(record)
         out = []
         for action in ACTIONS:
             if not self.offered(action):
@@ -289,7 +304,7 @@ class TwitterService:
     def set_actions(self, requested: dict[str, bool]) -> dict[str, bool]:
         """Save the person's choices for the actions this deployment offers. Returns
         what changed."""
-        before = self.actions.chosen()
+        before = self._chosen()
         choices = {a.key: bool(requested.get(a.key)) for a in ACTIONS if self.offered(a)}
         self.actions.set(choices)
         return {k: v for k, v in choices.items() if before.get(k) != v}
@@ -297,7 +312,7 @@ class TwitterService:
     def _require_action(self, key: str) -> None:
         """Refuse, before X is called, an action the person has not turned on."""
         action = ACTION_BY_KEY[key]
-        if self.actions.chosen().get(key):
+        if self._chosen().get(key):
             return
         raise PayloadToolError(
             {
@@ -424,6 +439,7 @@ class TwitterService:
             # A refresh never adds scopes; keep the ones chosen when connecting.
             record.get("scp", ""),
             epoch=epoch,
+            actions_saved=bool(record.get("acts")),
         )
         if not kept:
             # Disconnected (or replaced) while X answered: the new tokens are not used,

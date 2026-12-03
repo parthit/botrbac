@@ -127,8 +127,9 @@ class WebhookMixin:
         key = (sender_key or "").strip()
         if not key and current and not _key_carries(current, host, path, scheme):
             # Never carry a saved key to a different host (a Grok key must not reach
-            # Anthropic, or the other way around), nor to a different Claude routine:
-            # a routine's token only starts that one routine.
+            # Anthropic, or the other way around), nor to another path on the same host:
+            # a routine's token only starts that one routine, and a relay host serves
+            # other people's paths too.
             current = {}
         if key:
             ciphertext, nonce = seal(key, self.wake.kek or b"", owner)

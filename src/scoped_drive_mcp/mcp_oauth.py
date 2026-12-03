@@ -243,6 +243,10 @@ class OAuthGrant:
     # The named role (agent_roles.py) this connection was approved for, when the app
     # signed in through `/mcp/role/<slug>`. None is a connection to plain `/mcp`.
     agent_role: str | None = None
+    # Set once the app's switches (policy.FEATURES) are written down, which every approval
+    # since does. The grant is signed, so from then on a switches record that goes
+    # missing turns every part off instead of back on.
+    features_saved: bool = False
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), separators=(",", ":"))
@@ -266,6 +270,7 @@ class OAuthGrant:
             refresh_until=int(data.get("refresh_until") or 0),
             roles=bool(data.get("roles", False)),
             agent_role=str(data["agent_role"]) if data.get("agent_role") else None,
+            features_saved=bool(data.get("features_saved", False)),
         )
 
 
@@ -493,10 +498,15 @@ def _features_json(features: dict[str, bool]) -> str:
     )
 
 
-def _features_from(raw: str | None) -> dict[str, bool]:
-    """The saved switches as `features_of` reads them: a missing record or part has its
-    default (policy.FEATURE_DEFAULTS: on, except acting on X), unreadable is all off."""
+def _features_from(raw: str | None, saved_before: bool = False) -> dict[str, bool]:
+    """The saved switches as `features_of` reads them: a missing part has its default
+    (policy.FEATURE_DEFAULTS: on, except acting on X), unreadable is all off. A missing
+    record has the defaults only for an app whose switches were never written down
+    (`saved_before` False, from before the switches existed); for any other it was
+    deleted, and every part is off."""
     if raw is None:
+        if saved_before:
+            return {name: False for name in FEATURES}
         return {name: feature_default(name) for name in FEATURES}
     try:
         saved = json.loads(raw)
@@ -1107,6 +1117,7 @@ class McpOAuth:
             roles=True,
             # Signing in through a role's address binds the connection to that role.
             agent_role=self.bound_role(pending.resource) or None,
+            features_saved=True,
         )
         code = secrets.token_urlsafe(32)
         digest = hash_token(code)
@@ -1125,8 +1136,9 @@ class McpOAuth:
         # The role first, so the grant is never visible without it. The same for the parts
         # the owner switched off: a grant is never usable before they apply.
         self.store.set(_role_key(grant.id), role)
-        if features is not None:
-            self.store.set(_features_key(grant.id), _features_json(features))
+        # Always written (the defaults when the page sent none): the grant says it was,
+        # so deleting the record later cannot switch a part back on.
+        self.store.set(_features_key(grant.id), _features_json(features or {}))
         self._save_grant(grant)
         self.store.set(_code_key(digest), payload, ex=CODE_TTL)
         # Approvals whose app never came back for its code are cleared here.
@@ -1353,7 +1365,7 @@ class McpOAuth:
             grant_id=grant.id,
             client_name=clean_label(label) or grant.client_name,
             bound_role=grant.agent_role,
-            tools_off=tools_off(_features_from(features)),
+            tools_off=tools_off(_features_from(features, grant.features_saved)),
         )
 
     def list_grants(self, email: str | None) -> list[GrantView]:
@@ -1398,7 +1410,7 @@ class McpOAuth:
                         app_name=grant.client_name,
                         renamed=label is not None,
                         agent_role=grant.agent_role,
-                        features=_features_from(side.features),
+                        features=_features_from(side.features, grant.features_saved),
                     )
                 )
         views.sort(key=lambda item: item.created_at, reverse=True)
@@ -1516,14 +1528,33 @@ class McpOAuth:
 
     def pin_legacy_roles(self) -> tuple[int, int]:
         """Write down the role of every app from before apps had roles, and mark its
-        grant as having one. Afterwards a role record that goes missing means read only
-        for these apps too, as it already does for newer ones. Returns (changed, could not
-        be changed): a grant a token refresh rewrote at that moment is left for the next
-        run. Run before REQUIRE_SIGNED_RECORDS is turned on (the admin page does)."""
+        grant as having one (the same for its switches, policy.FEATURES). Afterwards a
+        role record that goes missing means read only for these apps too, as it already
+        does for newer ones. Returns (changed, could not be changed): a grant a token
+        refresh rewrote at that moment is left for the next run. Run before
+        REQUIRE_SIGNED_RECORDS is turned on (the admin page does)."""
         changed = failed = 0
         for grant_id in list(self.store.hgetall(GRANTS_KEY)):
             grant = self._grant(grant_id)
-            if grant is None or grant.roles:
+            if grant is None:
+                continue
+            if not grant.features_saved:
+                # The same for the parts the owner can switch off: written down as they
+                # stand, so a switches record that goes missing turns them all off.
+                current = self.store.get(_features_key(grant.id))
+                self.store.set_if_absent(
+                    _features_key(grant.id),
+                    _features_json(_features_from(current)),
+                    ex=_FOR_GOOD,
+                )
+                if not self._mark(grant, "features_saved"):
+                    failed += 1
+                    continue
+                grant = self._grant(grant_id) or grant
+                if grant.roles:
+                    changed += 1
+                    continue
+            if grant.roles:
                 continue
             if self.store.get(_role_key(grant.id)) not in APP_ROLES:
                 # Only if there is still none: a role the owner picks at this moment wins.
@@ -1537,8 +1568,12 @@ class McpOAuth:
         return changed, failed
 
     def _mark_roles(self, grant: "OAuthGrant") -> bool:
-        """Set `roles` on the stored grant, only if nothing else changed it meanwhile (a
-        token refresh rewrites the same record). False when it lost that race."""
+        return self._mark(grant, "roles")
+
+    def _mark(self, grant: "OAuthGrant", flag: str) -> bool:
+        """Set a flag (`roles`, `features_saved`) on the stored grant, only if nothing
+        else changed it meanwhile (a token refresh rewrites the same record). False when
+        it lost that race."""
         replace = getattr(self.store, "hreplace", None)
         if replace is None:
             return False
@@ -1548,13 +1583,13 @@ class McpOAuth:
             before = self.store.hget(GRANTS_KEY, grant.id)
             if not before:
                 return False
-            after = json.dumps({**json.loads(before), "roles": True}, separators=(",", ":"))
+            after = json.dumps({**json.loads(before), flag: True}, separators=(",", ":"))
             if not replace(GRANTS_KEY, grant.id, before, after):
                 return False
-            grant.roles = True
+            setattr(grant, flag, True)
             return True
         except Exception:
-            logger.warning("could not mark a grant as having a role", exc_info=True)
+            logger.warning("could not mark a grant (%s)", flag, exc_info=True)
             return False
 
     def set_role(self, grant_id: str, email: str, role: str) -> bool:
@@ -1576,9 +1611,12 @@ class McpOAuth:
 
     def features_of(self, grant_id: str) -> dict[str, bool]:
         """Which switchable parts (policy.FEATURES) this app may use. A part with no saved
-        choice is on, as it was before the switches existed. An unreadable record turns
-        every part off, so a damaged key never widens what an app can do."""
-        return _features_from(self.store.get(_features_key(grant_id)))
+        choice is on, as it was before the switches existed. An unreadable record, or a
+        missing one for an app whose switches were written down, turns every part off,
+        so a damaged or deleted key never widens what an app can do."""
+        grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id) else None
+        saved_before = grant.features_saved if grant is not None else True
+        return _features_from(self.store.get(_features_key(grant_id)), saved_before)
 
     def set_features(self, grant_id: str, email: str, features: dict[str, bool]) -> bool:
         """The owner switches parts of one of their apps on or off. Applies on its next call."""
@@ -1588,6 +1626,9 @@ class McpOAuth:
         if grant is None or grant.email != email:
             return False
         self.store.set(_features_key(grant.id), _features_json(features))
+        if not grant.features_saved:
+            # Best effort, as for roles: an app from before the switches is marked now.
+            self._mark(grant, "features_saved")
         return True
 
     def display_name(self, grant: "OAuthGrant") -> str:
