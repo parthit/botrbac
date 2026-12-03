@@ -15,7 +15,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from ..audit import audit_owner
 from ..auth import current_actor
 from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE, SCOPE, AuthorizeError, QueryMapping
-from ..policy import FEATURES
+from ..policy import FEATURES, feature_default
 from .kit import FormHandler, Handler, Kit
 
 logger = logging.getLogger(__name__)
@@ -134,6 +134,11 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         # Only the box's starting state depends on this: leave it unticked.
                         logger.exception("shared with me lookup failed on the consent page")
                         shared_default = False
+            # X starts ticked when the person has connected it; posting, liking and
+            # reposting for this app always start unticked: a deliberate choice per app.
+            x_on = ctx.twitter is not None and agent_role is None
+            x_write_on = x_on and (ctx.twitter_post or ctx.twitter_engage)
+            x_default = x_on and (await blocking(ctx.twitter_record)) is not None
             consent_id = secrets.token_urlsafe(16)
             request.session["mcp_auth"] = {**pending.to_dict(), "consent_id": consent_id}
             await remember_pending(request)
@@ -165,6 +170,19 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 shared_on=ctx.shared_with_me is not None and agent_role is None,
                 mailbox_default=mailbox_default,
                 shared_default=shared_default,
+                x_on=x_on,
+                x_write_on=x_write_on,
+                x_default=x_default,
+                features_shown=",".join(
+                    name
+                    for name, shown in (
+                        ("mailbox", ctx.mailbox is not None and agent_role is None),
+                        ("shared", ctx.shared_with_me is not None and agent_role is None),
+                        ("x", x_on),
+                        ("x_write", x_write_on),
+                    )
+                    if shown
+                ),
             )
         finally:
             current_actor.reset(reset)
@@ -216,7 +234,9 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 # before they existed leaves every part on, as it promised.
                 shown = set((form.get("features_shown") or "").split(","))
                 features = {
-                    name: form.get(f"feature_{name}") == "on" if name in shown else True
+                    name: form.get(f"feature_{name}") == "on"
+                    if name in shown
+                    else feature_default(name)
                     for name in FEATURES
                 }
                 audit_owner(

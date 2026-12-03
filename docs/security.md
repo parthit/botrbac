@@ -188,8 +188,11 @@
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`). Messaging starts ticked, and two
   assistants still exchange nothing until both have it and you approve their pairing; Shared with me starts
-  ticked only when someone already shares with you. Both can be changed per app in Settings. Apps approved before the
-  boxes keep both parts. A damaged switch record turns both parts off rather than on.
+  ticked only when someone already shares with you. Where X is set up there are two more: **X (Twitter)**
+  (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
+  replying, liking and reposting; always starts unticked). All can be changed per app in Settings. Apps
+  approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
+  gets only when its owner ticks it. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Settings. The owner can read mail between their own assistants on
   Sharing › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
@@ -540,6 +543,8 @@ From X. The choice is a signed hash per person (`twitter_actions`) and is checke
 called; a refused call answers `twitter_action_off`. Reading and searching start on and every write starts
 off, and a missing or unreadable field counts as its default, so deleting the record can never turn a
 write on. Disconnecting X, connecting a different X account or an admin reset sets it back to the defaults.
+On top of that, each connected app has its own X switches (above, under OAuth for assistants): a write
+needs the action ticked for the person, **Act on X for you** ticked for that app, and an editing role.
 
 Posting (`twitter_create_post`) exists only with `TWITTER_ALLOW_POST=1`; liking and reposting
 (`twitter_like`, `twitter_repost`) only with `TWITTER_ALLOW_ENGAGE=1`. Each is only for editor and admin

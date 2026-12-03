@@ -187,6 +187,22 @@ def settings_pages(
                 "roles_on": ctx.agent_roles is not None,
                 "mailbox_feature": ctx.mailbox is not None,
                 "shared_feature": ctx.shared_with_me is not None,
+                "x_feature": ctx.twitter is not None,
+                "x_write_feature": ctx.twitter is not None
+                and (ctx.twitter_post or ctx.twitter_engage),
+                "features_shown": ",".join(
+                    name
+                    for name, shown in (
+                        ("mailbox", ctx.mailbox is not None),
+                        ("shared", ctx.shared_with_me is not None),
+                        ("x", ctx.twitter is not None),
+                        (
+                            "x_write",
+                            ctx.twitter is not None and (ctx.twitter_post or ctx.twitter_engage),
+                        ),
+                    )
+                    if shown
+                ),
                 # Each role with the items it still reaches: one taken off the allowlist
                 # stays on the record but no longer counts.
                 "roles": [{"role": r, "live": [i for i in r.items if i in entries]} for r in roles],

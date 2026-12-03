@@ -159,6 +159,7 @@ ALL_TOOLS = ADMIN_TOOLS
 # Parts of a connection the owner can switch off for one app (consent page, Settings).
 # "mailbox": messages and pairings between the owner's own assistants, and wake-ups.
 # "shared": what paired people share with the owner, and files they send.
+# "x", "x_write": the owner's X, and writing on it (see below).
 FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "mailbox": frozenset(
         {
@@ -178,8 +179,19 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "shared": GUEST_TOOLS
     | GUEST_WRITE_TOOLS
     | frozenset({"list_drops", "read_drop", "download_drop", "send_file", "save_drop"}),
+    # "x": the person's X at all, for this app. "x_write": posting, replying, liking and
+    # reposting on X for this app (what the person also turned on on Files → From X).
+    "x": TWITTER_TOOLS | TWITTER_WRITE_TOOLS,
+    "x_write": TWITTER_WRITE_TOOLS,
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
+# A part with no saved choice for an app is on, as for every app connected before the
+# switches existed, except these: acting on X in the person's name is chosen per app.
+FEATURE_DEFAULTS: dict[str, bool] = {"x_write": False}
+
+
+def feature_default(name: str) -> bool:
+    return FEATURE_DEFAULTS.get(name, True)
 
 
 def tools_off(features: dict[str, bool] | None) -> frozenset[str]:

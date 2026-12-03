@@ -1143,3 +1143,136 @@ def test_a_refresh_that_reads_between_the_steps_of_a_change_is_refused(change) -
         assert stored is None
     else:
         assert stored is not None and stored["t"] == "b-new"
+
+
+# ---- which assistant gets X ---------------------------------------------------------------
+
+
+def _oauth_app(c, name: str = "Grok Bot", **decision) -> tuple[str, str]:
+    """Connect an assistant through OAuth: (grant id, access token)."""
+    from tests.test_mcp_oauth import GROK
+    from tests.test_mcp_oauth import connect as oauth_connect
+
+    _client_id, token = oauth_connect(c, GROK, name=name, **decision)
+    grants = c.app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)
+    grant = next(g for g in grants if g.client_name == name)
+    return grant.id, token["access_token"]
+
+
+def _x_tools(c, token: str) -> set[str]:
+    from tests.test_mcp_oauth import tool_names
+
+    return {n for n in tool_names(c, token) if n.startswith("twitter_")}
+
+
+def _x_call(c, token: str, tool: str, **args) -> dict:
+    from tests.test_mcp_oauth import call_tool
+
+    return call_tool(c, token, tool, **args)
+
+
+ALL_X = "mailbox,shared,x,x_write"
+
+
+@with_all
+def test_consent_offers_x_ticked_when_connected_and_acting_unticked(c, x, x_oauth) -> None:
+    from tests.test_mcp_oauth import GROK, auth_params, register
+
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    client_id = register(c, GROK).json()["client_id"]
+    page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
+    assert 'name="features_shown" value="mailbox,shared,x,x_write"' in page
+    assert 'name="feature_x" value="on" checked' in page
+    assert 'name="feature_x_write" value="on">' in page
+    assert "Act on X for you" in page
+
+
+def test_consent_leaves_x_unticked_before_x_is_connected(c) -> None:
+    from tests.test_mcp_oauth import GROK, auth_params, register
+
+    client_id = register(c, GROK).json()["client_id"]
+    page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
+    assert 'name="features_shown" value="mailbox,shared,x"' in page
+    assert 'name="feature_x" value="on">' in page
+    assert "feature_x_write" not in page  # this deployment offers no X writes
+
+
+@with_all
+def test_each_assistant_gets_only_the_x_access_its_owner_chose(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    allow(c, "@bob")
+    set_actions(c, "read", "search", "post", "reply", "like", "repost")
+    # Claude: X and acting on it. Grok: X to read only. Cursor: no X at all.
+    _, claude = _oauth_app(c, "Claude", role="editor", features_shown=ALL_X,
+                           feature_x="on", feature_x_write="on")  # fmt: skip
+    _, grok = _oauth_app(c, "Grok", role="editor", features_shown=ALL_X, feature_x="on")
+    _, cursor = _oauth_app(c, "Cursor", role="editor", features_shown=ALL_X)
+
+    assert {"twitter_create_post", "twitter_like", "twitter_repost"} <= _x_tools(c, claude)
+    assert _x_tools(c, grok) == {
+        "twitter_list_allowed", "twitter_read_timeline", "twitter_read_post", "twitter_search",
+    }  # fmt: skip
+    assert _x_tools(c, cursor) == set()
+
+    ok = _x_call(c, claude, "twitter_like", post_id="1001")
+    assert ok["structuredContent"]["done"] == "liked"
+    refused = _x_call(c, grok, "twitter_like", post_id="1001")
+    assert (
+        refused["isError"] is True and "switched off for this app" in refused["content"][0]["text"]
+    )
+    assert _x_call(c, grok, "twitter_read_post", post_id="1001")["structuredContent"]["id"]
+    blocked = _x_call(c, cursor, "twitter_read_post", post_id="1001")
+    assert blocked["isError"] is True
+    assert x.engaged == [("like", ME, "1001")]
+
+    # Each assistant is told what it, itself, may do.
+    mine = _x_call(c, claude, "twitter_list_allowed")["structuredContent"]["actions"]
+    assert all(mine.values())
+    grok_actions = _x_call(c, grok, "twitter_list_allowed")["structuredContent"]["actions"]
+    assert grok_actions == {"read": True, "search": True, "post": False, "reply": False,
+                            "like": False, "repost": False}  # fmt: skip
+
+
+@with_all
+def test_x_switches_change_in_settings_on_the_next_call(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    allow(c, "@bob")
+    set_actions(c, "read", "like")
+    gid, token = _oauth_app(c, "Claude", role="editor", features_shown=ALL_X, feature_x="on")
+    page = c.get("/settings").text
+    assert 'name="feature_x" value="on" checked' in page
+    assert 'name="feature_x_write" value="on">' in page
+    assert "twitter_like" not in _x_tools(c, token)
+
+    token_csrf = csrf(c, "/settings")
+    r = c.post("/oauth/grants/features", data={"csrf": token_csrf, "grant_id": gid,
+               "features_shown": ALL_X, "feature_x": "on", "feature_x_write": "on"})  # fmt: skip
+    assert r.status_code == 303
+    assert _x_call(c, token, "twitter_like", post_id="1001")["structuredContent"]["done"]
+
+    token_csrf = csrf(c, "/settings")
+    c.post("/oauth/grants/features", data={"csrf": token_csrf, "grant_id": gid,
+           "features_shown": ALL_X})  # fmt: skip
+    assert _x_tools(c, token) == set()
+
+
+@with_all
+def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_oauth) -> None:
+    x_oauth.grant = WITH_ENGAGE
+    connect(c)
+    allow(c, "@bob")
+    set_actions(c, "read", "like")
+    # A consent page from before the X switches: features_shown names only the old parts.
+    gid, token = _oauth_app(c, "Claude", role="editor", features_shown="mailbox,shared",
+                            feature_mailbox="on", feature_shared="on")  # fmt: skip
+    oauth = c.app.state.dashboard.mcp_oauth
+    assert oauth.features_of(gid)["x"] is True and oauth.features_of(gid)["x_write"] is False
+    # A record saved before X existed (no x keys) reads the same way.
+    oauth.store.set(f"oauth:features:{gid}", '{"mailbox": true, "shared": true}')
+    assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
+                                      "x_write": False}  # fmt: skip
+    assert "twitter_read_timeline" in _x_tools(c, token)
+    assert "twitter_like" not in _x_tools(c, token)

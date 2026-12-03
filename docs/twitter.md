@@ -28,10 +28,16 @@ assistants may take. Only actions this deployment offers are shown.
   the action's name, and the assistant is told to ask the person rather than try another way.
 - **Assistants can see the list.** `twitter_list_allowed` (and `list_allowed` under `services.x`) returns
   `actions`, e.g. `{"read": true, "search": true, "post": false, "reply": true}`. An action is `true` only
-  when it is ticked and the X connection was granted what it needs.
+  when it is ticked, the X connection was granted what it needs, and the calling assistant's role and own
+  switches allow it.
 - **It adds to roles, never replaces them.** Writes still need an editing connection (**Read and edit** or
   **Full**). A ticked write does nothing for a read-only assistant.
-- **Same for all of the person's assistants.** The choice is per person, like the allowlist.
+- **Then per assistant.** Under **Settings → Assistants**, each connected app has two switches (also on
+  its consent page): **X (Twitter)**, whether it reaches X at all, and **Act on X for you**, whether it may
+  use the write actions ticked here. So Claude can post while Cursor only reads and Grok can't see X.
+  An app without **X (Twitter)** has no `twitter_` tools; one without **Act on X for you** has no
+  write tools. **Act on X for you** always starts unticked, also for apps connected before it existed.
+  Pre-shared `API_TOKENS` have no switches: only their role and this list apply.
 - **Reset** to reading and searching only when X is disconnected, a different X account is connected, or an
   admin resets the account. Each change is on Activity.
 

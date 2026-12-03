@@ -43,7 +43,7 @@ from .auth import (
     role_metadata_url,
 )
 from .config import Role
-from .policy import FEATURES, tools_off
+from .policy import FEATURES, feature_default, tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
 
@@ -487,20 +487,26 @@ def _features_key(grant_id: str) -> str:
 
 
 def _features_json(features: dict[str, bool]) -> str:
-    return json.dumps({name: bool(features.get(name, True)) for name in FEATURES}, sort_keys=True)
+    return json.dumps(
+        {name: bool(features.get(name, feature_default(name))) for name in FEATURES},
+        sort_keys=True,
+    )
 
 
 def _features_from(raw: str | None) -> dict[str, bool]:
-    """The saved switches as `features_of` reads them: missing is all on, unreadable all off."""
+    """The saved switches as `features_of` reads them: a missing record or part has its
+    default (policy.FEATURE_DEFAULTS: on, except acting on X), unreadable is all off."""
     if raw is None:
-        return {name: True for name in FEATURES}
+        return {name: feature_default(name) for name in FEATURES}
     try:
         saved = json.loads(raw)
     except (TypeError, ValueError):
         saved = None
     if not isinstance(saved, dict):
         return {name: False for name in FEATURES}
-    return {name: saved.get(name) is not False for name in FEATURES}
+    return {
+        name: saved[name] is True if name in saved else feature_default(name) for name in FEATURES
+    }
 
 
 def _label_key(grant_id: str) -> str:

@@ -95,7 +95,12 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
     connect(owner_c)
     gid = _grant_id(p2_app)
     assert p2_app.state.dashboard.mcp_oauth.set_features(gid, "eve@example.com", {}) is False
-    assert p2_app.state.dashboard.mcp_oauth.features_of(gid) == {"mailbox": True, "shared": True}
+    assert p2_app.state.dashboard.mcp_oauth.features_of(gid) == {
+        "mailbox": True,
+        "shared": True,
+        "x": True,
+        "x_write": False,
+    }
 
 
 def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
@@ -237,9 +242,9 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
     # was unticked: the Mailbox goes off, Shared with me keeps its saved value.
     r = post(owner_c, "/oauth/grants/features", grant_id=gid, features_shown="mailbox")
     assert r.status_code == 303
-    assert oauth.features_of(gid) == {"mailbox": False, "shared": True}
+    assert oauth.features_of(gid) == {"mailbox": False, "shared": True, "x": True, "x_write": False}
     # A form that showed nothing changes nothing.
     post(owner_c, "/oauth/grants/features", grant_id=gid)
-    assert oauth.features_of(gid) == {"mailbox": False, "shared": True}
+    assert oauth.features_of(gid) == {"mailbox": False, "shared": True, "x": True, "x_write": False}
     # The Settings form says which parts it shows.
     assert 'name="features_shown" value="mailbox,shared"' in owner_c.get("/settings").text

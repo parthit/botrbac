@@ -32,7 +32,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .policy import PayloadToolError
+from .auth import current_principal
+from .policy import PayloadToolError, may_call
 from .store import TWITTER_EPOCH_KEY, AllowEntry, Allowlist, KeyValueStore, TokenVault
 from .twitter_client import (
     BY_HANDLE,
@@ -148,6 +149,16 @@ ACTIONS: tuple[XAction, ...] = (
     ),
 )
 ACTION_BY_KEY: dict[str, XAction] = {a.key: a for a in ACTIONS}
+# The tool each action is carried out with, so an assistant is told only what it can do:
+# its role and its own switches (policy.FEATURE_TOOLS "x", "x_write") also apply.
+ACTION_TOOLS: dict[str, str] = {
+    "read": "twitter_read_timeline",
+    "search": "twitter_search",
+    "post": "twitter_create_post",
+    "reply": "twitter_create_post",
+    "like": "twitter_like",
+    "repost": "twitter_repost",
+}
 ON = "on"
 OFF = "off"
 
@@ -573,7 +584,13 @@ class TwitterService:
             }
             for e in sorted(self.allowlist.entries().values(), key=lambda e: e.name.lower())
         ]
-        actions = {a["key"]: a["works"] for a in self.action_states()}
+        principal = current_principal.get()
+        actions = {
+            a["key"]: a["works"]
+            # For the calling assistant: its role and its own X switches too.
+            and (principal is None or may_call(principal, ACTION_TOOLS[a["key"]]))
+            for a in self.action_states()
+        }
         return {
             "items": items,
             # What the person lets assistants do on X. A false one is refused.
