@@ -786,6 +786,27 @@ def test_a_refresh_with_wider_scopes_drops_token_and_list(allowed, drive, ms_oau
     assert stored_allowlist(memstore) == {}
 
 
+def test_a_widened_refresh_does_not_end_a_newer_connection(allowed, drive, ms_oauth, memstore):
+    from tests.test_multi_user import as_actor
+
+    ctx = allowed.app.state.dashboard
+    drive.tokens.clear()
+    ms_oauth.scopes = ("Files.Read", "Files.Read.All", "offline_access")
+    real = ms_oauth.refresh
+
+    def refresh_while_reconnecting(token, scopes=SCOPES):
+        # The person connects OneDrive again while the old refresh is under way.
+        with as_actor(OWNER_EMAIL):
+            ctx.vault.set_onedrive("ms-new", "ms-new-r", OWNER_EMAIL, 4102444800.0, "d", "a")
+        return real(token, scopes)
+
+    ms_oauth.refresh = refresh_while_reconnecting
+    result(allowed, "onedrive_read_file", file_id=ESSAY)
+    with as_actor(OWNER_EMAIL):
+        assert (ctx.vault.onedrive() or {}).get("t") == "ms-new"
+    assert stored_allowlist(memstore)
+
+
 def test_a_list_without_a_usable_connection_is_not_inherited(allowed, memstore) -> None:
     assert stored_allowlist(memstore)
     memstore.delete(f"{KEY_PREFIX}{ONEDRIVE_TOKEN_KEY}")  # e.g. ignored as another account's

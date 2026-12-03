@@ -335,6 +335,16 @@ class TokenVault:
     def _new_epoch(self, key: str) -> None:
         self.store.set(key, secrets.token_hex(16))
 
+    def _change(self, epoch_key: str, change: Callable[[], None]) -> None:
+        """Make or end a connection: a new epoch, the change, a new epoch, the change
+        again. A refresh reads the epoch and then the record. One that read a stale
+        record holds an epoch from before the second change, so its write is refused,
+        or lands before the second change and is replaced or removed by it."""
+        self._new_epoch(epoch_key)
+        change()
+        self._new_epoch(epoch_key)
+        change()
+
     def _put_refreshed(
         self, token_key: str, epoch_key: str, epoch: str, access_token: str, blob: str
     ) -> bool:
@@ -395,8 +405,7 @@ class TokenVault:
             return self._put_refreshed(
                 ONEDRIVE_TOKEN_KEY, ONEDRIVE_EPOCH_KEY, epoch, access_token, blob
             )
-        self._new_epoch(ONEDRIVE_EPOCH_KEY)
-        self.store.set(ONEDRIVE_TOKEN_KEY, blob)
+        self._change(ONEDRIVE_EPOCH_KEY, lambda: self.store.set(ONEDRIVE_TOKEN_KEY, blob))
         return True
 
     def onedrive(self) -> dict[str, str] | None:
@@ -412,9 +421,8 @@ class TokenVault:
         return record
 
     def clear_onedrive(self) -> None:
-        # The epoch first: a refresh still running sees it and does not write back.
-        self._new_epoch(ONEDRIVE_EPOCH_KEY)
-        self.store.delete(ONEDRIVE_TOKEN_KEY)
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(ONEDRIVE_EPOCH_KEY, lambda: self.store.delete(ONEDRIVE_TOKEN_KEY))
 
     def set_twitter(
         self,
@@ -450,8 +458,7 @@ class TokenVault:
             return self._put_refreshed(
                 TWITTER_TOKEN_KEY, TWITTER_EPOCH_KEY, epoch, access_token, blob
             )
-        self._new_epoch(TWITTER_EPOCH_KEY)
-        self.store.set(TWITTER_TOKEN_KEY, blob)
+        self._change(TWITTER_EPOCH_KEY, lambda: self.store.set(TWITTER_TOKEN_KEY, blob))
         return True
 
     def twitter(self) -> dict[str, str] | None:
@@ -467,9 +474,8 @@ class TokenVault:
         return record
 
     def clear_twitter(self) -> None:
-        # The epoch first: a refresh still running sees it and does not write back.
-        self._new_epoch(TWITTER_EPOCH_KEY)
-        self.store.delete(TWITTER_TOKEN_KEY)
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(TWITTER_EPOCH_KEY, lambda: self.store.delete(TWITTER_TOKEN_KEY))
 
     def bot(self) -> dict[str, str] | None:
         """A bot-account token from before sign-in became per person. Nothing writes

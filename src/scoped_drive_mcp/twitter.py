@@ -52,6 +52,10 @@ from .untrusted import register, wrap
 
 logger = logging.getLogger(__name__)
 
+# After X refuses a refresh: look for a token another call stored now, then after each
+# of these pauses (seconds). A real refusal costs about one second before "reconnect".
+REFRESH_RACE_WAITS = (0.25, 0.75, 0)
+
 USER_MIME = "twitter/user"
 LIST_MIME = "twitter/list"
 
@@ -219,9 +223,14 @@ class TwitterService:
                 }
             ) from None
         except TwitterOAuthError:
-            latest = vault.twitter()
-            if latest and latest.get("t") and latest.get("t") != record.get("t"):
-                return latest["t"]
+            # X rotates refresh tokens: when two calls refresh at once, X refuses the
+            # second. Give the call that won a moment to store its new token, and use it.
+            for wait in REFRESH_RACE_WAITS:
+                latest = vault.twitter()
+                if latest and latest.get("t") and latest.get("t") != record.get("t"):
+                    return latest["t"]
+                if wait:
+                    time.sleep(wait)
             raise self._reconnect() from None
         kept = vault.set_twitter(
             tokens.access_token,

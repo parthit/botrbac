@@ -21,7 +21,13 @@ from scoped_drive_mcp.policy import (
     may_call,
 )
 from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import KEY_PREFIX, TWITTER_ALLOWLIST_KEY, TWITTER_TOKEN_KEY
+from scoped_drive_mcp.store import (
+    KEY_PREFIX,
+    TWITTER_ALLOWLIST_KEY,
+    TWITTER_EPOCH_KEY,
+    TWITTER_TOKEN_KEY,
+    MemoryStore,
+)
 from scoped_drive_mcp.twitter_client import (
     API_BASE,
     BY_HANDLE,
@@ -579,7 +585,10 @@ def test_an_expired_token_is_refreshed(allowed, x, x_oauth, memstore) -> None:
     assert x_oauth.refreshed == ["x-refresh-1"]
 
 
-def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth) -> None:
+def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth, monkeypatch) -> None:
+    import scoped_drive_mcp.twitter as twitter_module
+
+    monkeypatch.setattr(twitter_module, "REFRESH_RACE_WAITS", (0,))
     x.tokens = set()
 
     def refuse(token: str) -> TwitterTokens:
@@ -588,6 +597,31 @@ def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth) -> None:
     x_oauth.refresh = refuse  # type: ignore[method-assign]
     out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}")["structuredContent"]
     assert out["error"] == "twitter_reconnect"
+
+
+def test_a_refresh_that_loses_a_race_uses_the_winners_token(allowed, x, x_oauth, monkeypatch):
+    import scoped_drive_mcp.twitter as twitter_module
+
+    ctx = allowed.app.state.dashboard
+    x.tokens = {"x-access-won"}
+
+    def refuse(token: str) -> TwitterTokens:
+        raise TwitterOAuthError("X rejected the connection code")
+
+    def winner_stores_its_token(_seconds: float) -> None:
+        # The parallel call that won the refresh stores its token a moment later.
+        with as_actor(OWNER_EMAIL):
+            record = ctx.vault.twitter()
+            epoch = ctx.vault.connection_epoch(TWITTER_EPOCH_KEY)
+            ctx.vault.set_twitter(
+                "x-access-won", "x-refresh-won", OWNER_EMAIL, time.time() + 7000,
+                record["user_id"], record["username"], record.get("scp", ""), epoch=epoch,
+            )  # fmt: skip
+
+    x_oauth.refresh = refuse  # type: ignore[method-assign]
+    monkeypatch.setattr(twitter_module.time, "sleep", winner_stores_its_token)
+    out = call(allowed, "twitter_read_timeline", source=f"user:{BOB}")["structuredContent"]
+    assert "posts" in out
 
 
 def test_x_down_during_a_refresh_does_not_ask_to_reconnect(allowed, x, x_oauth) -> None:
@@ -836,3 +870,55 @@ def test_a_refresh_after_a_reconnect_keeps_the_new_connection(memstore) -> None:
     kept = vault.set_twitter("old-refreshed", "r2", OWNER_EMAIL, 2.0, "1", "owner", epoch=epoch)
     assert kept is False
     assert (vault.twitter() or {}).get("t") == "someone-else"
+
+
+class _Interleave(MemoryStore):
+    """Runs `hook` once, right after the first write or delete of the X token key."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hook = None
+
+    def _after(self, key: str) -> None:
+        if self.hook is not None and key.endswith("twitter_token"):
+            hook, self.hook = self.hook, None
+            hook()
+
+    def set(self, key, value, *args, **kwargs):
+        super().set(key, value, *args, **kwargs)
+        self._after(key)
+
+    def delete(self, key):
+        result = super().delete(key)
+        self._after(key)
+        return result
+
+
+@pytest.mark.parametrize("change", ["disconnect", "reconnect"])
+def test_a_refresh_that_reads_between_the_steps_of_a_change_is_refused(change) -> None:
+    from scoped_drive_mcp.store import TokenVault
+    from tests.conftest import ENCRYPTION_KEY
+
+    store = _Interleave()
+    vault = TokenVault(store, ENCRYPTION_KEY)
+    vault.set_twitter("a-old", "a-r", OWNER_EMAIL, 1.0, "1", "a", "tweet.write")
+    seen: dict = {}
+
+    def another_instance_reads() -> None:
+        # Another server reads the epoch and then the record, as _refreshed does.
+        seen["epoch"] = vault.connection_epoch(TWITTER_EPOCH_KEY)
+        seen["record"] = vault.twitter()
+
+    store.hook = another_instance_reads
+    if change == "disconnect":
+        vault.clear_twitter()
+    else:
+        vault.set_twitter("b-new", "b-r", OWNER_EMAIL, 9.0, "2", "b")
+    # Its refresh at X then finishes, however long that took, and it writes back.
+    kept = vault.set_twitter("a-refreshed", "a-r2", OWNER_EMAIL, 2.0, "1", "a", epoch=seen["epoch"])
+    assert kept is False
+    stored = vault.twitter()
+    if change == "disconnect":
+        assert stored is None
+    else:
+        assert stored is not None and stored["t"] == "b-new"

@@ -309,6 +309,12 @@ class OneDriveService:
             # RBAC asks for. A refresh answer with no scope list is taken as unchanged. An
             # organization admin widened what the app may do: refuse the token. The
             # list goes with it, so it can't carry over to whichever account connects next.
+            # Unless the person connected again meanwhile: that connection is not this one.
+            if vault.connection_epoch(ONEDRIVE_EPOCH_KEY) != epoch:
+                latest = vault.onedrive()
+                if latest and latest.get("t"):
+                    return latest["t"]
+                raise self._not_connected()
             vault.clear_onedrive()
             self.clear()
             raise self._reconnect()
