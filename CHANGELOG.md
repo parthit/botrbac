@@ -9,6 +9,9 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Settings → Roles** explains how to give a role to an assistant. It lists three steps, and each role
+  card shows which assistants use the role and how to add its address in Claude, ChatGPT, Grok and Claude
+  Code. A plain connection says it can't be moved onto a role, and creating a role takes you to its card.
 - X: each person chooses what assistants may do on X (read, search, post, reply, like, repost) on
   **Files → From X**, and per assistant whether it reaches X at all and whether it may act there (**X
   (Twitter)** and **Act on X for you**, on the consent page and under **Settings → Assistants**). New
