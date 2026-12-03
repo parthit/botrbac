@@ -16,6 +16,26 @@ version may include breaking changes; they are called out under **Changed** or *
 - Prototype: `botrbac vm run`, an agent in a Linux sandbox (Docker or Podman) that sees a folder only
   through `fs/read`, `fs/write` and `fs/deny` rules, checked on every file operation however the path
   was built ([sandbox-vm.md](docs/sandbox-vm.md)). Not wired to roles on the website yet.
+- Sandbox: built-in rules no rules file can switch off. Paths that make code run later on your
+  computer (`.git/hooks`, `.git/config`, `.git` itself, `.claude/`, `.mcp.json`, `.vscode/`,
+  `.github/workflows/`, `.envrc`, ...) are read-only at any depth, renames included; common secret
+  files (`.env`, private keys, `.netrc`, `.ssh/`, ...) are hidden unless `fs/allow-secret:<glob>`
+  lifts them. Inside the sandbox, `botrbac vm why` tells the agent which rule refused a file
+  operation, listing only paths it asked for ([sandbox-vm.md](docs/sandbox-vm.md#built-in-rules)).
+- `botrbac vm run --clone`: the agent works on a copy of the folder (shared read-only) and you get a
+  patch of everything it changed, plus a bundle of its commits; `botrbac vm apply` checks, shows and
+  applies the patch ([sandbox-vm.md](docs/sandbox-vm.md#clone-mode)).
+- Sandbox prototype: layers of file rules (`--org-rules`, `<botrbac home>/vm-rules/org.txt`, and the
+  signed role's `fs/` rules with `--role`), where a deny in any layer wins and local rules can only
+  narrow; `botrbac vm explain` names the deciding layer. `botrbac vm policy log` prints recent
+  denials. `vm run` refuses the SSH agent, host sockets and unsafe shared folders (home, botrbac's
+  folder; `--unsafe-folder` overrides). A VM-per-sandbox design ([sandbox-microvm.md](docs/sandbox-microvm.md))
+  with an untested `--backend lima` prototype.
+- Prototype: `net/allow` and `net/deny` rules for `botrbac vm run`. The agent gets a network namespace
+  with only loopback and a proxy that allows listed hosts, refuses private and cloud-metadata addresses,
+  and audits every connection (`--network rules|open|none|learn`, `vm network log|lock`). `--secret
+  NAME=host` keeps a credential outside the sandbox: the agent holds a placeholder that the proxy
+  replaces in HTTPS request headers to that host only ([sandbox-vm.md](docs/sandbox-vm.md#network)).
 - Issue forms, a pull request template, a code of conduct, this changelog and a release process in
   [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Licence metadata (MIT), project URLs, keywords and classifiers in `pyproject.toml`; the licence in
@@ -55,6 +75,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 - X: posting now also needs the person to tick **Post** (or **Reply**) on Files → From X, and each app to
   have **Act on X for you** ticked; both start off, including for existing connections.
+- Sandbox filesystem (`botrbac vm fs`) about 2-3 times faster: rule decisions are remembered per path for
+  each version of the rules, listings carry file types, real inode numbers are passed through (so
+  `git` does not re-read every file), and it runs on one thread. The kernel still keeps an answer for
+  at most 1 s ([sandbox-vm.md](docs/sandbox-vm.md#speed)).
 - The automated pull request review runs only for branches of this repository, not for forks.
 - The `watch_mailbox` routine summarizes whole messages, not 140-character previews, and then marks them
   read, so the next scheduled check no longer repeats them. It reads the thread with `get_thread` (by

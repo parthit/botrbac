@@ -42,10 +42,15 @@ The command after `--` runs as user `agent` in `/work` (default `bash`). Build w
 `botrbac vm run --rules … -e ANTHROPIC_API_KEY -- claude`.
 
 - `--folder DIR` shares another folder (default: the current one).
-- `--no-network` gives the sandbox no network.
+- `--network rules|open|none|learn`: only the hosts `net/` rules allow, through a proxy (the
+  default when the rules file has `net/` rules; see [Network](#network)); any host (the default
+  otherwise); none (`--no-network` does the same); or every public host, recorded.
+- `--secret NAME=host[,host…]` keeps a credential out of the sandbox ([Secrets](#secrets-the-agent-never-holds)).
 - `--dry-run` prints the `docker run` line without running it.
+- `--clone` lets the agent work on a copy and gives you a patch to review; see
+  [Clone mode](#clone-mode).
 - `botrbac vm explain --rules FILE PATH…` says what the rules let the agent do with each path,
-  and which rule decides.
+  and which rule decides (`--host HOST[:PORT]` does the same for the network).
 
 ## Rules
 
@@ -56,6 +61,7 @@ One per line, `#` for comments. Globs are relative to the shared folder.
 | `fs/read:<glob>` | see, list and read matching paths |
 | `fs/write:<glob>` | also create, change, rename and delete them |
 | `fs/deny:<glob>` | nothing: the path does not exist for it, whatever else matches |
+| `fs/allow-secret:<glob>` | nothing by itself; lifts the built-in secrets rule (below) for matching paths |
 
 - Anything no rule matches is hidden. `fs/deny` beats `fs/write`, which beats `fs/read`; order does
   not matter.
@@ -70,6 +76,7 @@ One per line, `#` for comments. Globs are relative to the shared folder.
 - `fs/deny` globs ignore case and Unicode normalization, because the folder may sit on a macOS or
   Windows disk where `.ENV` opens `.env`. Allow globs do not, which only ever refuses more.
 - The rules use the same `fs/…` form as a role's tool patterns, so a role can carry them later.
+- Two more sets of built-in rules apply on top of the file; see [Built-in rules](#built-in-rules).
 - Every line of a rules file that is not blank or a `#` comment must be a valid rule: a typo such as
   `FS/deny:` or `fs:deny:` is an error, never a rule quietly left out. `vm run` and `vm explain`
   print how many rules they loaded.
@@ -79,6 +86,239 @@ the sandbox read-only (only root there can open it), and `vm run` refuses rules 
 folder, where an agent with `fs/write` could change them. It refuses an audit folder inside the
 shared folder (or the other way round) for the same reason.
 
+## Built-in rules
+
+Some paths are treated the same way whatever the rules file says. `botrbac vm explain` names the
+built-in rule when one decides, for example
+`.git/hooks/pre-commit: protected by the built-in rule for files that run code later
+(**/.git/hooks/**); fs/write:** does not apply`. Like `fs/deny`, they ignore case and Unicode
+normalization, and they apply at any depth (in a nested project or a submodule too).
+
+**Read-only: files that make code run later.** The agent can read them when a rule allows it,
+but cannot change, create, delete or rename them, even under `fs/write`, and no rule switches
+this off. Each of them makes something run on your computer, outside the sandbox, the next time
+you use git, open the folder in an editor or agent, push, or `cd` into it:
+
+| Paths (at any depth) | Why |
+| --- | --- |
+| `.git/hooks/**`, `.git/config`, `.git/config.worktree`; the same under `.git/modules/**` (submodules) and `.git/worktrees/*/config.worktree` | hooks, and config settings such as `core.hooksPath`, `core.fsmonitor`, filter and diff drivers |
+| `.git` itself | a `.git` *file* (`gitdir: elsewhere`) points git at a config the agent wrote. Inside a `.git` folder, ordinary git work (objects, refs, the index, commits) is allowed |
+| `.gitmodules`, `.gitattributes` | submodule `update = !command`; filter and diff drivers |
+| `.claude/**`, `.mcp.json` | agent settings, hooks and MCP servers |
+| `.vscode/**`, `.idea/**`, `.devcontainer/**` | editor tasks, launch and settings, dev containers |
+| `.github/workflows/**` | CI that runs when you push |
+| `.envrc`, `.husky/**`, `.pre-commit-config.yaml` | direnv, and git hook managers |
+
+A rename cannot get around this: moving a file onto one of these names, or moving a folder that
+holds one (or would hold one where it lands), is refused like any other move of a read-only
+file.
+
+What this costs inside the sandbox: `git config …`, `git remote add`, `git push -u` and anything
+else that writes `.git/config` fail, and so do `git init`, `git clone` and `git submodule update`
+inside `/work` (they create a `.git`). Commits, branches, `git add`, `git stash` and the like
+work. Set up remotes and clones outside the sandbox, or clone into `/tmp` inside it.
+
+Not in the list, on purpose: `package.json` scripts, `Makefile`, `pyproject.toml`, `setup.py`,
+`Cargo.toml` build scripts, `conftest.py`, and the code itself. They also run code when you build
+or test, but they are the project's ordinary files, which an agent is there to change; making them
+read-only would stop most work. Review the diff before you run what the agent wrote, as with any
+change. Two gaps remain in git itself: a folder the agent fills with `HEAD`, `config`, `objects/`
+and `refs/` is a bare repository, and git run *inside that folder* reads its config. Setting
+`git config --global safe.bareRepository explicit` on your computer closes that.
+
+**Hidden: common secret files.** These are hidden as if an `fs/deny` rule named them, so the agent
+cannot see, read or create them, and everything inside the folders is hidden too:
+
+- `.env` and `.env.*` (but not `.env.example`, `.env.sample` or `.env.template`)
+- private keys: `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`
+- `.netrc`, `.npmrc`, `.pypirc`, and the folders `.aws`, `.ssh` and `.gnupg`
+
+When the agent really needs one of them (a test `.env.test`, Keynote files, which end in `.key`),
+lift the rule for those paths only with `fs/allow-secret:<glob>`, for example
+`fs/allow-secret:.env.test` or `fs/allow-secret:slides/*.key`. It grants nothing by itself: the
+path still needs an `fs/read` or `fs/write` rule, and an `fs/deny` rule still hides it. It names
+the hidden path itself, so to show a file in `.ssh` both `fs/allow-secret:.ssh` and the file's own
+name (if it is a key) must be lifted. Only this secrets rule can be lifted; the read-only rule and
+the Windows names rule cannot.
+
+## Layers: organisation rules the local ones cannot widen
+
+`vm run` and `vm explain` can take more than one rules file. Each is a **layer**:
+
+| Layer | Where it comes from |
+| --- | --- |
+| org | `--org-rules FILE`, else `<botrbac home>/vm-rules/org.txt` when that file exists |
+| role | the `fs/` rules of the signed role in force (below), one layer per role |
+| local | `--rules FILE`, as before |
+
+- An `fs/deny` in any layer hides the path.
+- Otherwise the agent gets the **least** any layer gives: writable only if every layer allows
+  writing, readable only if every layer allows reading. Each layer is an **allowlist ceiling**:
+  what the org file does not allow is hidden, however wide the local rules are. An org that only
+  wants to forbid a few paths writes `fs/write:**` and its `fs/deny` rules.
+- A layer that is **absent restricts nothing**: no org file, or a role without `fs/` rules. A layer
+  that is there but cannot be read or parsed hides everything, as a single file does.
+- A folder is listed only when every layer would list it.
+
+```
+$ botrbac vm explain --rules rules.txt --org-rules org.txt docs/a.md Makefile src/.env
+docs/a.md: read by fs/read:docs/** (org rules); local allows write
+Makefile: hidden: no fs/read or fs/write rule in the org rules matches
+src/.env: hidden by fs/deny:**/.env (local rules)
+```
+
+Every layer's folder is shared read-only at `/srv/rules-<layer>` (beside `/srv/rules`, all under
+root-only `/srv`) and read again when it changes, so each one narrows a running agent. Audit rows
+name the layer that refused. The same placement rules apply as for the local file (outside the
+shared folder), and a layer file may not sit directly in botrbac's own folder, which holds your
+login. "Org" is a convention: on a computer you administer you can change the file, as with the
+rest of Terminal. To make it binding, have device management install it where you cannot write
+and pass `--org-rules`.
+
+### Rules from the signed role
+
+With `--role NAME`, `--use-role`, or inside a `botrbac run --role` session, the role layer holds
+the `fs/` rules of each role in force: the computer's role, each `--role` the session was narrowed
+to, and `NAME`. They come from the policy Terminal already caches and checks (the site's signature,
+this terminal, no older than the newest one seen, the offline grace); nothing new is read from the
+website. When that policy cannot be used (not logged in, offline too long, edited), `vm run`
+refuses to start, and a running sandbox hides everything. `vm run` writes the rules to
+`<botrbac home>/vm-role/run-<pid>/role.txt` and rewrites it every 5 seconds while the agent runs,
+so a narrower role fetched by `botrbac sync` or the gateway narrows the agent.
+
+Only role patterns of the form `fs/<read|write|deny>:<glob>` count, so a tool pattern such as
+`fs/read_file` for an MCP server called `fs` is left alone. **Limit:** the website checks role
+patterns as tool patterns, which allow one path part and a trailing `*` (`fs/read:*`,
+`fs/deny:.env`) but not `fs/read:src/**`. Fuller rules in roles need the website to accept them;
+until then, put them in an org or local file.
+
+## Network
+
+Put `net/` rules in the same rules file and the agent reaches only the hosts they allow:
+
+```
+net/allow:api.anthropic.com
+net/allow:pypi.org
+net/allow:*.githubusercontent.com:443
+net/deny:gist.githubusercontent.com
+```
+
+| Rule | The agent may |
+| --- | --- |
+| `net/allow:<host>[:<port>]` | connect to matching hosts (any port when none is given) |
+| `net/deny:<host>[:<port>]` | never connect, whatever else matches |
+
+- `<host>` is a name (`pypi.org`), `*.<domain>` (any name under it, not the domain itself), `*`
+  (every name), an IP address (`[2001:db8::1]:443` with a port) or a network (`10.1.0.0/16`).
+  Names ignore case and a trailing dot.
+- Anything no rule allows is refused. `net/deny` beats `net/allow`; order does not matter.
+- The same strict parsing as `fs/` rules: `NET/allow:` or `net:allow:` is an error, never a rule
+  left out. An unreadable or broken file refuses every connection until it is fixed.
+- Rule changes apply live, from the next connection (checked at most once a second). A connection
+  already open stays open.
+
+### How it works
+
+With `net/` rules in the file, `vm run` picks `--network rules`. The agent then runs in a network
+namespace of its own that holds only loopback: no route out, no DNS. Root creates it in the
+sandbox (`botrbac vm isolate`) before it drops every privilege, opens a listening socket on
+`127.0.0.1:3128` inside it, and hands that socket over a root-only Unix socket to the proxy
+(`botrbac vm egress`), which runs in the sandbox's ordinary namespace. So the proxy accepts the
+agent's connections on one side and makes its own on the other; there is no relay process for
+the agent to change. Before the agent starts, `vm isolate` tries a direct connection to
+`1.1.1.1:443` from the agent's namespace and refuses to start the agent if it works (an audit row,
+op `net-self-check`, either way). The agent cannot leave its namespace: the seccomp filter refuses
+`setns` and `unshare`, and it has no capabilities.
+
+The agent gets `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (and the lower-case forms) set to
+`http://127.0.0.1:3128`, and `NO_PROXY=localhost,127.0.0.1,::1`. The proxy speaks HTTP CONNECT
+(HTTPS and any other TCP), plain HTTP requests (`GET http://…`), and SOCKS5 CONNECT on the same
+port (`socks5h://127.0.0.1:3128`). A tool that ignores the proxy variables, or resolves names
+itself first, gets no network.
+
+For each connection the proxy:
+
+1. checks the host against the rules: the CONNECT or SOCKS host; for plain HTTP, the URL's host,
+   and the `Host` header must name the same one; for TLS, the server name in the ClientHello (SNI)
+   must be the CONNECT host too, so an allowed name cannot front for another on the same CDN;
+2. resolves the name itself and refuses it if any answer is not a public address: loopback,
+   private (10/8, 172.16/12, 192.168/16, fc00::/7), link-local (169.254/16, fe80::/10), CGNAT
+   (100.64/10), the cloud metadata addresses (169.254.169.254, fd00:ec2::254), multicast, and
+   IPv4 hidden in IPv6 forms of these. A `net/allow` rule naming the address or a network holding
+   it lets it through (`net/allow:10.0.0.0/8:5432`);
+3. connects to an address it checked, never to the name again, so a second DNS answer cannot swap
+   in another address;
+4. writes an audit row (below).
+
+**Upstream proxy.** Where the sandbox itself must go out through a proxy, give
+`--upstream-proxy http://host:port` (and `--upstream-ca FILE` if it intercepts TLS); the proxy
+also honours `HTTPS_PROXY` passed with `-e`. The upstream then resolves names itself: botrbac
+still refuses a name that resolves to a non-public address in the sandbox, but cannot pin the
+address the upstream connects to, and a name the sandbox cannot resolve is left to the upstream.
+
+**Learn mode.** `--network learn` allows every public name (still refusing non-public addresses
+and `net/deny` rules) and records each one. `botrbac vm network lock` then prints `net/allow`
+lines for every host the audit shows reached, to review and paste into the rules file.
+
+`botrbac vm explain --rules FILE --host api.github.com` says what the rules do with a host (port
+443 and 80 unless you give one), and which rule decides.
+
+### Secrets the agent never holds
+
+```
+export ANTHROPIC_API_KEY=sk-…
+botrbac vm run --rules rules.txt --secret ANTHROPIC_API_KEY=api.anthropic.com -- claude
+```
+
+`--secret NAME=host[,host…]` takes the value from `$NAME` on your computer (or
+`--secret-file NAME=PATH`). The agent's `$NAME` is a placeholder such as
+`botrbac-placeholder-3f9c…`; the value goes only to the proxy, in a file under `/srv` that only
+root in the sandbox can open, written to a private folder under botrbac's folder and removed when
+the sandbox ends. It is never on the `docker run` line or in the agent's environment.
+
+For a host a secret is bound to (exact names only, no wildcards), the proxy ends the agent's TLS
+itself, with a certificate from a CA made for this run: its key stays in the proxy's memory, it
+can only sign for the bound names (X.509 name constraints) and it expires after a week. The
+agent trusts it through `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`,
+`PIP_CERT`, `AWS_CA_BUNDLE`, `CARGO_HTTP_CAINFO` (the system CAs plus this one) and
+`NODE_EXTRA_CA_CERTS`. The proxy then:
+
+- replaces the placeholder in request headers only, and only in these shapes: the whole value
+  (`x-api-key: <placeholder>`), `Bearer <placeholder>` or `Token <placeholder>`, and
+  `Basic base64(user:<placeholder>)` (how git sends `x-access-token:<token>`). Anything else keeps
+  the placeholder;
+- requires the `Host` header to name the bound host;
+- opens TLS to the real host and checks its certificate against the system CAs (plus the upstream
+  proxy's CA, if given). A host it cannot verify gets nothing;
+- replaces the value with the placeholder if it shows up in a response header.
+
+The secret is used only over HTTPS. A placeholder sent anywhere else closes the connection, with
+an audit row naming the secret: in a plain-HTTP request (to any host, the bound one too), in
+clear text inside any tunnel, or another secret's placeholder inside a bound host's TLS session.
+Inside a TLS session to a host no secret is bound to, the proxy cannot see a placeholder; it is
+not the value, so nothing leaks.
+
+The value goes only into the headers APIs read keys from: `Authorization`, `X-Api-Key`,
+`Api-Key`, `X-Auth-Token`, `Private-Token` and `X-Goog-Api-Key`. A placeholder in any other header
+is sent as it is, so a host that reflects its request headers cannot hand the value back through
+a header of the agent's choosing.
+
+Known gaps:
+
+- A bound host that echoes its `Authorization` (or other key) header back in a response *body*,
+  such as a debug or echo endpoint, hands the value to the agent. Bind secrets only to the API
+  hosts that need them, never to an echo service.
+- A bound host is also a way out: the agent can use the key for anything the key allows there
+  (create a gist with what it read, for example). Give it a key limited to what it needs.
+- An allowed host on a shared CDN can be asked, inside TLS the proxy does not open, for another
+  site the CDN serves (domain fronting): the proxy checks the TLS name, not the `Host` header
+  inside the encrypted stream.
+- Requests go over HTTP/1.1 to bound hosts (the proxy offers no HTTP/2 there). After a protocol
+  upgrade (WebSocket), the rest of the connection is passed through unchecked and unmasked.
+- Through an upstream proxy, the name is looked up again by that proxy, so a name that changes to
+  a private address between the two lookups is not caught there.
+- Secrets cannot yet be limited to a path or method.
+
 ## What the agent sees
 
 | The agent tries | It gets |
@@ -86,11 +326,12 @@ shared folder (or the other way round) for the same reason.
 | a hidden path, however built (`cat .env`, `open("/work/.env")`, `cat ${f}nv`) | No such file or directory; it is left out of listings |
 | writing a read-only path | Permission denied; `ls -l` already shows it without write bits |
 | creating a hidden name where writes are allowed (`src/.env`) | Permission denied |
+| changing, creating or renaming onto a [built-in read-only path](#built-in-rules) (`.git/hooks/pre-commit`, `.envrc`, `.claude/settings.json`) | Permission denied |
 | moving a file out of the writable area, or onto a hidden name | Permission denied |
 | moving a folder that holds a hidden or read-only file | Permission denied (past 10,000 entries: "cross-device", so `mv` copies file by file, each checked) |
 | a FIFO, socket or device already in the folder | Permission denied: only regular files are opened |
 | a hard link | Operation not permitted (it would give a file a second name under other rules) |
-| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
+| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, at a file that runs code later (`.git/hooks`, `.envrc`, ...), or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
 | a folder swapped for a symlink while it works (`src/d -> ..`) | Permission denied: paths are walked one folder at a time and symlinks on the way are never followed |
 | setuid or setgid bits (`chmod u+s`, creating a file with them) | dropped |
 | `unshare`, `setns`, `mount`, or `clone` with new namespaces | Operation not permitted (a seccomp filter on the agent) |
@@ -99,6 +340,41 @@ shared folder (or the other way round) for the same reason.
 
 Files appear to belong to the agent, so `git` works without `safe.directory`; on the shared disk,
 new files belong to you.
+
+### Why was that refused?
+
+The agent only gets an error number ("No such file or directory", "Permission denied"), which does
+not say a rule is behind it. So the filesystem also keeps its last 50 refusals in
+`/run/botrbac/denials` (named in the agent's `BOTRBAC_DENIALS` variable), and `botrbac vm why`
+prints the last 20 (`--last N` for more):
+
+```
+$ botrbac vm why
+# botrbac: the file operations the sandbox refused lately, newest last.
+# Paths are relative to /work. The rules are the person's; ask them to change one.
+22:53:40Z  ENOENT  lookup      ".env": hidden by the built-in rule for secrets (**/.env)
+22:53:40Z  EACCES  open        "README.md": read-only: read by fs/read:**
+22:53:40Z  EACCES  rename      "box -> box2": something inside the folder is hidden or read-only; move the files one by one
+```
+
+The image tells the agent about it: interactive shells print a one-line hint, and the agents'
+user-level instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`
+in the agent's home, not in your folder) say to run `botrbac vm why`.
+
+- **It names only paths the agent asked for.** Each row is the path of an operation the agent
+  made, so it already knows the name. Where the reason would name another path (a folder move
+  refused because of a hidden file inside), the row says "something inside" instead; your audit
+  file keeps the full reason. A row for a hidden path reads the same whether the file exists or
+  not, so the list is no way to find out. It does show the rule's text, so the agent learns the
+  shape of the rule that matched (`fs/deny:**/*merger*`), not only that one did.
+- **It is outside `/work` and not on your disk.** It sits in a folder of the sandbox that root
+  owns: the agent can read it but not change, rename or delete it, and no file in your folder
+  (a `.botrbac` of your own, say) is shadowed or hidden by it. A file in `/work` served by the
+  filesystem itself would have needed a reserved name in your folder and an exception in every
+  operation; a plain root-owned file is simpler and has nothing to get wrong.
+- It is written at most five times a second; a refusal shows up within 0.2 s. git's own attempts
+  at hard links inside `.git` (it falls back to renaming) are left out, so they do not crowd out
+  the rest. If the file cannot be written, the list stops; file operations are never affected.
 
 **Rule changes apply live.** The rules file is read again when it changes (checked at most once a
 second; the kernel may keep a looked-up name for another second). Editing it on your computer
@@ -109,6 +385,55 @@ Two things a narrower rule cannot take back: what the agent already read, and a 
 mapped into memory (`mmap`) or whose pages the kernel still has cached, which can keep serving
 reads without asking the filesystem. An open file is checked against its path at the last
 rename the agent made; a rename you make on your own computer meanwhile is not seen.
+
+## Clone mode
+
+`botrbac vm run --clone --rules FILE -- claude` keeps the agent's changes off your folder until
+you have read them. (As without `--clone`, the agent cannot run `git init`, `git clone`,
+`git config` or `git remote add` in `/work`: `.git` and `.git/config` are protected; commits,
+branches and stash work. See [Built-in rules](#built-in-rules).)
+
+1. Your folder is shared read-only (at `/srv/raw`, root's only). Before the agent starts, root
+   copies into the sandbox (`/srv/work`, root's only) what the rules let the agent see. Hidden
+   paths (`fs/deny`, or no rule) are not copied at all: the filesystem would hide them anyway, but
+   a file that is not there cannot leak through a bug in it, nor end up in the patch. Symlinks are
+   copied as links, never followed; FIFOs, sockets and devices are left out; setuid bits dropped.
+   `.git` is copied like any other folder (when the rules show it), so `git` works on the copy.
+2. Root takes a snapshot of the copy in a git folder of its own (never the copy's `.git`).
+3. The agent works in `/work` as usual: `botrbac vm fs` serves the copy, with every rule applied.
+4. When the agent exits (Ctrl-C included), the filesystem stops and root snapshots the copy again
+   and writes the difference to the output folder, `--clone-out DIR` (default
+   `~/.config/botrbac/vm-clones/<date-time>/`):
+   - `changes.patch`: every file the agent created, changed (mode included) or deleted, binary
+     files too, as a `git apply` patch. Ignored files count; `.git` never does, so the agent's
+     commits come back as the file changes they made.
+   - `files.txt`: one line per file, `A`, `M` or `D` and the path. `vm run` prints it.
+   - `commits.bundle`, when the folder is a git repository and the agent committed: its new
+     branches and commits. `git fetch DIR/commits.bundle 'refs/heads/*:refs/remotes/botrbac-vm/*'`
+     shows them as `botrbac-vm/<branch>`. The bundle is made as the agent, through `/work`: the
+     copy's `.git` is the agent's to change, so root never runs git on it after the agent.
+   - `not-in-patch.txt`, if git refused a name the agent created (such as `.GIT/config`).
+
+Then:
+
+```
+botrbac vm apply ~/.config/botrbac/vm-clones/20261202-101500/changes.patch --folder ~/code/myproject
+```
+
+prints the patch and its summary (control characters shown as `\x1b`, so the agent's text cannot
+drive your terminal) and applies it after you answer `y` (or with `--yes`). It refuses a patch
+that touches a path outside the folder, anything in `.git` (in any case: hooks and config there
+run code), a name a Windows disk reads as another file, or a symlink, and runs `git apply --check`
+first. `--rules FILE` also refuses paths those rules do not let the agent write. It applies to the
+folder as a plain folder, so it works in a repository's subfolder too; plain `git apply` from a
+subfolder skips the patch without a word (run it at the top with `--directory=<subfolder>`).
+
+Limits: the copy is made when the sandbox starts, from the rules then (a rule widened later does
+not bring a file in); it costs disk in the container and time on a large folder (this repository
+with its `.venv`, 7,500 files and 300 MB: about 2 s to copy and 2 s to snapshot). Changes inside
+a nested repository or submodule are not in the patch. If the container is killed (`docker kill`,
+or `docker stop` past its 10 seconds), the copy is lost and no patch is written; your folder is
+unchanged either way.
 
 ## Audit
 
@@ -128,6 +453,58 @@ row. A write that fails (a full disk) stops the audit with a message in `fs.log`
 into an error on the agent's file operation. The filesystem's own messages go to `fs.log` in the
 same folder.
 
+`botrbac vm policy log` reads the audit folder on your computer and prints the latest denials:
+
+```
+$ botrbac vm policy log --since 1h
+2026-12-02 23:00:01  deny   open    docs/g.md   read-only: read by fs/read:docs/** (org rules); local allows write
+2026-12-02 23:00:01  deny   lookup  .env        hidden by fs/deny:**/.env (local rules)
+2 denials. From /home/me/.config/botrbac/vm-audit
+```
+
+`--since 10m|2h|3d|1w|<date>`, `--op lookup,open`, `--decision deny|allow|any` (default `deny`),
+`--path GLOB`, `-n N` (default the latest 50, `0` for all), `--json` (JSON lines as in the file),
+`--audit-dir DIR`. It reads every `*.jsonl` file in the folder and never prints control characters
+from a path.
+
+## Safe defaults
+
+The sandbox gets nothing from your computer but the folder, the rules and the audit folder:
+
+- **No SSH agent, no Docker or Podman socket, no other host socket.** `vm run` never shares
+  `SSH_AUTH_SOCK` and refuses `-e SSH_AUTH_SOCK`: it would let the agent sign in to servers as
+  you. Give it a deploy key or token of its own. Every `docker run` line `vm run` builds is
+  checked, and one that would share a socket (`/var/run/docker.sock`, Docker Desktop's, Colima's,
+  OrbStack's, the SSH agent's), a folder holding one, `--privileged`, the host's network (where
+  abstract Unix sockets live), PID, IPC or user namespace, or an `--env-file`, is refused.
+- **No environment** but what `-e` names. Naming a variable that only points at a host socket
+  (`DOCKER_HOST`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`, ...) gets a warning: the socket is
+  not there.
+- **Only the project folder.** `vm run` refuses a shared folder that is or holds your home folder
+  or botrbac's folder, or is inside botrbac's folder; `--unsafe-folder` shares it anyway and says
+  so. It always refuses one that holds a rules folder or the audit folder. Folders are compared by
+  path and by device and inode, so another spelling of the same folder (a disk that ignores case,
+  a bind mount, a symlink) is caught. A folder that overlaps a coding agent's settings (`~/.claude`,
+  `~/.codex`, `~/.gemini`, `~/.cursor`, `~/.config/opencode`, ...) gets a warning but runs: with
+  `fs/write` there, the agent could change hooks that run on your computer.
+- **MCP servers on your computer are not covered.** An agent in the sandbox that is configured
+  with a stdio MCP server started on your computer, or an HTTP one it reaches there, gets whatever
+  that server can do, outside the sandbox and its rules. Configure MCP servers inside the sandbox
+  (they then see `/work` through the rules), or put them behind `botrbac gateway` with a role.
+
+The proxy writes the same kind of rows, op `net`, to `net-audit.jsonl` next to it (its own
+messages to `net.log`), one per connection and one per request to a host with a secret, with the
+same limits. Secret values are never written; a row names the secret.
+
+```
+{"decision": "allow", "op": "net", "path": "pypi.org:443", "reason": "allowed by net/allow:pypi.org, 151.101.0.223", "ts": …}
+{"decision": "deny", "op": "net", "path": "169.254.169.254:80", "reason": "169.254.169.254 is not a public address (no net/allow rule names it)", "ts": …}
+{"decision": "allow", "op": "net", "path": "api.anthropic.com:443", "reason": "POST: secret ANTHROPIC_API_KEY put in", "ts": …}
+```
+
+`botrbac vm network log [--blocked]` prints them; `botrbac vm network lock` turns the allowed ones
+into `net/allow` rules.
+
 ## What it can and cannot guarantee
 
 - **The agent cannot get out.** It runs without capabilities, cannot unmount `/work` or open
@@ -144,24 +521,89 @@ same folder.
   avoid (launchers) and visible (the commit trailer, `doctor`) is the next step, not built yet.
 - **The person who owns the computer** can still change the rules or skip the sandbox, as with the
   rest of Terminal.
-- **Network.** Without `--no-network`, the agent can send what it is allowed to read anywhere.
-  An allowlist proxy is a next step.
+- **Network.** With `net/` rules, the agent reaches only allowed hosts, and only through the
+  proxy; an allowed host can still receive what the agent can read. Without `net/` rules (or with
+  `--network open`) it can send it anywhere. The proxy runs as root in the sandbox and both parses
+  the agent's bytes and holds the secrets; splitting it into an unprivileged parser and a small
+  broker that holds secrets and opens connections is still to do. In `rules` mode the container
+  also gets `--cap-add NET_ADMIN`, for root to bring up loopback in the agent's namespace; the
+  agent never holds it.
 - **Within the rules, it is passthrough:** an allowed script can still be run, an allowed file can
   still hold a secret.
 
 ## Not built yet
 
-- Rules from the signed role (and `--role` narrowing, which already works the same way for tools)
-  instead of a local file; audit rows into `audit.db` and the website's Activity page.
+- Roles holding full file rules: the role layer works, but the website accepts only one path part
+  per pattern (above). Audit rows into `audit.db` and the website's Activity page.
+- A VM per sandbox instead of a container in a shared VM: designed in
+  [sandbox-microvm.md](sandbox-microvm.md), with an untested `--backend lima` prototype.
 - The gateway on the host, outside the agent's reach, with tool credentials only issued to it.
 - An image published per release, instead of building it from the repository.
-- Speed: the filesystem is Python. `git status` on this repository takes about 0.3 s inside the
-  sandbox against 0.04 s outside; caching decisions per path and rules version is the first fix.
+- Speed: see [Speed](#speed). Commands that touch many files are still 2-20 times slower than
+  outside the sandbox (they were 7-45 times).
+
+## Speed
+
+The filesystem is Python ([mfusepy](https://pypi.org/project/mfusepy/)), so each file operation the
+agent makes costs a round trip into a Python process. What keeps that cheap, and what it costs:
+
+- **Decisions are remembered per path, for one version of the rules.** `access`, `denied`, `visible`
+  and `explain` remember their answer for each path on the rules object that gave it. A changed rules
+  file makes a new rules object with an empty memory, so a narrowed rule is never answered from an
+  older decision (`tests/test_vm_speed.py`). At most 100,000 answers are kept (about 40 MB), then the
+  memory starts again. New rule kinds added inside these methods are remembered the same way.
+- **The kernel keeps answers for 1 s, as before.** A looked-up name, its attributes and "no such file"
+  are kept for at most `KERNEL_CACHE_SECONDS` (1 s), and the rules file is checked at most once a
+  second, so a narrowed rule reaches every path within about 2 s; measured in the sandbox, a file kept
+  open in a loop was refused 0.75 s after the rules file changed. mfusepy has no way to tell the
+  kernel to forget its answers when the rules change, so these stay short. Creating a file through
+  the filesystem replaces a remembered "no such file". The page-cache options (`kernel_cache`,
+  `auto_cache`, `writeback_cache`) stay off: they would let reads on a file opened before a narrowing
+  skip the check for longer.
+- **Listings carry each name's type and inode number**, read from the folder itself, so `find -type f`
+  does not look up every name. Hidden names are left out as before.
+- **Real inode numbers** (`use_ino`): `git` keeps them in its index and re-reads every file whose
+  number changed. Files still appear to belong to the agent, so the first `git status` after you ran
+  `git` on your computer still re-reads files once (the owner in the index differs).
+- **One thread** (`nothreads`): Python runs one thread at a time anyway, and handing each request
+  between libfuse's threads made every workload measured 2-3 times slower.
+- **Not cached:** the walk to each file, one folder at a time without following symlinks, is still
+  done on every operation. It is the defence against a folder swapped for a symlink, and keeping
+  folder handles open would tie them to folders that may since have been moved or replaced. It costs
+  a tenth to a sixth of the Python time. Audit rows for reads are deduplicated in memory (a set lookup).
+
+Measured on a copy of this repository (770 files, 150 folders) on a 4-core Linux machine that other
+work was also using, so single numbers vary by up to 2x; each is the median of 7 runs after one
+warm-up, and the table gives the median of 3 rounds (ms):
+
+| Command | outside | sandbox before | sandbox now |
+| --- | --- | --- | --- |
+| `git status` | 4 | 31 | 14 |
+| `git status`, index last written outside the sandbox (`GIT_OPTIONAL_LOCKS=0`) | 3 | 138 | 66 |
+| `find . -type f \| wc -l` | 6 | 68 | 20 |
+| `grep -rI -c def .` | 5 | 143 | 76 |
+| `cat` of all 240 `.py` files | 10 | 137 | 57 |
+| 1,000 small files: mkdir, create, write, chmod, rename, then `rm -r` | 386 | 2,692 | 918 |
+
+Rewriting the filesystem in Rust or Go was left out. After the changes above, the Python rules work
+and system calls in `PolicyOps` take about a quarter to a third of the time an operation takes (a
+profile of the same workloads calling it directly); the rest is mfusepy's ctypes layer, the Python
+interpreter and the kernel round trip. A compiled, multi-threaded filesystem would likely bring
+these to 1.5-3 times the time outside (an estimate, not measured), mostly helping package installs and builds; for an agent
+that mostly reads and searches, the gain is smaller than the cost of keeping two implementations
+of the rules in step.
 
 ## Code
 
 `src/botrbac_cli/fsrules.py` (the rules, pure Python), `src/botrbac_cli/policyfs.py` (the
 filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it directly),
 `src/botrbac_cli/vm.py` (`botrbac vm`), `src/botrbac_cli/confine.py` (the seccomp filter),
-`vm/Dockerfile` and `vm/entrypoint.sh` (the image).
+`src/botrbac_cli/denials.py` (the agent's list of refusals; `tests/test_vm_guard.py` with the
+built-in rules), `src/botrbac_cli/vmclone.py` (clone mode),
+`src/botrbac_cli/fslayers.py` (layers), `src/botrbac_cli/vmsafe.py` (safe defaults),
+`src/botrbac_cli/vmlog.py` (`vm policy log`), `src/botrbac_cli/vmlima.py` and
+`vm/lima/botrbac.yaml` (the Lima prototype), `vm/Dockerfile` and `vm/entrypoint.sh` (the image).
+`src/botrbac_cli/netrules.py` (the `net/` rules, pure Python) and `src/botrbac_cli/egress.py` (the
+proxy, the run's CA and `vm isolate`); `tests/test_vm_egress.py` runs the proxy in-process
+against local servers, with a fake resolver.
 The FUSE binding is [mfusepy](https://pypi.org/project/mfusepy/), the `vm` extra.
