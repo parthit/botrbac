@@ -39,6 +39,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
+from .denials import Denials
 from .fsrules import Access, FileRules, RuleError, split
 
 # A folder rename is checked file by file; past this many entries `mv` is told to copy instead.
@@ -177,6 +178,18 @@ def _err(code: int) -> OSError:
     return OSError(code, os.strerror(code))
 
 
+def _kind(entry: os.DirEntry[str]) -> int:
+    """The type bits of a folder entry, as the folder itself records them (0: unknown)."""
+    with contextlib.suppress(OSError):
+        if entry.is_symlink():
+            return stat.S_IFLNK
+        if entry.is_dir(follow_symlinks=False):
+            return stat.S_IFDIR
+        if entry.is_file(follow_symlinks=False):
+            return stat.S_IFREG
+    return 0
+
+
 class PolicyOps:
     """The FUSE operations, as plain methods. Paths arrive as '/a/b' relative to the mount."""
 
@@ -189,11 +202,13 @@ class PolicyOps:
         audit: Audit | None = None,
         owner: tuple[int, int] | None = None,
         present_as: tuple[int, int] | None = None,
+        denials: Denials | None = None,
     ) -> None:
         self.root = os.path.realpath(root)
         self._root_fd = os.open(self.root, _DIR & ~os.O_NOFOLLOW)
         self._rules = rules.current if isinstance(rules, RulesFile) else rules
         self.audit = audit or Audit(None)
+        self.denials = denials or Denials(None)  # what the agent can read about its refusals
         self.owner = owner  # who new files belong to on the shared disk
         self.present_as = present_as  # who files appear to belong to, for the agent
         # Open files: handle -> (path, what it was opened for), to check again on each use.
@@ -202,6 +217,26 @@ class PolicyOps:
 
     # -- checks ---------------------------------------------------------------------------
 
+    def _deny(
+        self,
+        op: str,
+        rel: str,
+        reason: str,
+        code: int,
+        *,
+        once: bool = False,
+        tell: str = "",
+        listed: bool = True,
+    ) -> OSError:
+        """Record a refusal (audit, and the agent's denials list); returns the error to raise.
+
+        `rel` must be the path the agent asked for. `tell` replaces `reason` in the agent's list
+        when the reason names a path the agent may not see."""
+        self.audit.write(op, rel, "deny", reason, once=once)
+        if listed:
+            self.denials.record(op, rel, tell or reason, code)
+        return _err(code)
+
     def _need(self, path: str, level: Access, op: str) -> str:
         """Allow `op` on `path` at `level`, or raise. Returns the relative path."""
         parts = split(path)
@@ -209,16 +244,14 @@ class PolicyOps:
         rules = self._rules()
         if level is Access.NONE:
             if not rules.visible(parts):
-                self.audit.write(op, rel, "deny", rules.explain(rel), once=True)
-                raise _err(errno.ENOENT)
+                raise self._deny(op, rel, rules.explain(rel), errno.ENOENT, once=True)
         else:
             have = rules.access(parts)
             if have < level:
                 why = rules.explain(rel)
-                self.audit.write(op, rel, "deny", f"read-only: {why}" if have else why)
-                if level is Access.READ and not rules.visible(parts):
-                    raise _err(errno.ENOENT)
-                raise _err(errno.EACCES)
+                hidden = level is Access.READ and not rules.visible(parts)
+                code = errno.ENOENT if hidden else errno.EACCES
+                raise self._deny(op, rel, f"read-only: {why}" if have else why, code)
         return rel
 
     @contextlib.contextmanager
@@ -235,8 +268,8 @@ class PolicyOps:
                     nxt = os.open(part, _DIR, dir_fd=fd)
                 except OSError as exc:
                     if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-                        self.audit.write(op, rel, "deny", "a folder on the way is a symlink")
-                        raise _err(errno.EACCES) from None
+                        why = "a folder on the way is a symlink"
+                        raise self._deny(op, rel, why, errno.EACCES) from None
                     raise
                 if fd != self._root_fd:
                     os.close(fd)
@@ -284,6 +317,10 @@ class PolicyOps:
         return attrs
 
     def readdir(self, path: str, fh: int = 0) -> list[str]:
+        return [".", "..", *(name for name, _, _ in self.listing(path))]
+
+    def listing(self, path: str) -> list[tuple[str, int, int]]:
+        """The names the agent may see in the folder `path`: (name, file type bits, inode)."""
         rel = self._need(path, Access.NONE, "list")
         with self._at(rel, "list") as (dir_fd, name):
             try:
@@ -293,14 +330,19 @@ class PolicyOps:
                     raise _err(errno.ENOTDIR) from None
                 raise
             try:
-                entries = os.listdir(fd)
+                with os.scandir(fd) as scan:
+                    entries = list(scan)
             finally:
                 os.close(fd)
         rules = self._rules()
         base = split(rel)
-        names = [entry for entry in entries if rules.visible((*base, entry))]
+        out = [
+            (entry.name, _kind(entry), entry.inode())
+            for entry in entries
+            if rules.visible((*base, entry.name))
+        ]
         self.audit.write("list", rel, "allow", once=True)
-        return [".", "..", *names]
+        return out
 
     def readlink(self, path: str) -> str:
         rel = self._need(path, Access.READ, "readlink")
@@ -331,12 +373,11 @@ class PolicyOps:
             known = self._open.get(fh)
         if known is None:
             # Not a handle this filesystem gave out: refuse rather than guess a path.
-            self.audit.write(op, "", "deny", f"unknown file handle {fh}")
-            raise _err(errno.EBADF)
+            raise self._deny(op, "", f"unknown file handle {fh}", errno.EBADF)
         rel = known[0]
         if self._rules().access(split(rel)) < level:
-            self.audit.write(op, rel, "deny", "the rules changed after the file was opened")
-            raise _err(errno.EACCES)
+            why = f"the rules changed after the file was opened: {self._rules().explain(rel)}"
+            raise self._deny(op, rel, why, errno.EACCES)
 
     def open(self, path: str, flags: int) -> int:
         writes = (flags & os.O_ACCMODE) != os.O_RDONLY or flags & (os.O_TRUNC | os.O_APPEND)
@@ -350,8 +391,7 @@ class PolicyOps:
             handle = os.open(name, _O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
         try:
             if not stat.S_ISREG(os.fstat(handle).st_mode):
-                self.audit.write("open", rel, "deny", "not a regular file")
-                raise _err(errno.EACCES)
+                raise self._deny("open", rel, "not a regular file", errno.EACCES)
             want = (flags & ~(os.O_CREAT | os.O_NOFOLLOW)) | os.O_CLOEXEC
             fd = os.open(f"/proc/self/fd/{handle}", want)
         finally:
@@ -453,8 +493,12 @@ class PolicyOps:
         lands = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target))
         if lands == ".." or lands.startswith("../"):
             return "a symlink must point inside the shared folder"
-        if self._rules().denied(split(lands)):
+        rules = self._rules()
+        if rules.denied(split(lands)):
             return "a symlink may not point at a hidden path"
+        if rules.protected(split(lands)):
+            # Your editor or formatter, following the link on your disk, would write there.
+            return "a symlink may not point at a file that runs code later (git hooks, .envrc, ...)"
         return None
 
     def symlink(self, target: str, source: str) -> int:
@@ -462,8 +506,7 @@ class PolicyOps:
         rel = self._need(target, Access.WRITE, "symlink")
         why = self._link_target_ok(rel, source)
         if why:
-            self.audit.write("symlink", rel, "deny", why)
-            raise _err(errno.EPERM)
+            raise self._deny("symlink", rel, why, errno.EPERM)
         with self._at(rel, "symlink") as (dir_fd, name):
             os.symlink(source, name, dir_fd=dir_fd)
             self._own(name, dir_fd)
@@ -472,8 +515,12 @@ class PolicyOps:
 
     def link(self, target: str, source: str) -> int:
         # A hard link would give a second name to the same file, possibly under other rules.
-        self.audit.write("link", "/".join(split(target)), "deny", "hard links are not allowed")
-        raise _err(errno.EPERM)
+        parts = split(target)
+        rel = "/".join(parts)
+        # git tries a hard link for each object it writes and renames instead: not worth a row
+        # in the agent's list, where it would push out the refusals it needs to hear about.
+        listed = ".git" not in parts
+        raise self._deny("link", rel, "hard links are not allowed", errno.EPERM, listed=listed)
 
     def rename(self, old: str, new: str) -> int:
         old_rel = self._need(old, Access.WRITE, "rename")
@@ -505,12 +552,20 @@ class PolicyOps:
                     raise _err(errno.EXDEV)  # `mv` then copies file by file, each one checked
                 inner = posixpath.relpath(posixpath.join(folder, entry), name)
                 for base in (old_rel, new_rel):
-                    if rules.access(f"{base}/{inner}") < Access.WRITE:
-                        self.audit.write(
-                            "rename", f"{old_rel} -> {new_rel}", "deny",
-                            f"{base}/{inner} may not be changed",
-                        )  # fmt: skip
-                        raise _err(errno.EACCES)
+                    path = f"{base}/{inner}"
+                    if rules.access(path) < Access.WRITE:
+                        why = f"{path} may not be changed: {rules.explain(path)}"
+                        # The agent hears the inner name only if it can see that file.
+                        tell = (
+                            why
+                            if rules.visible(f"{old_rel}/{inner}")
+                            else (
+                                "something inside the folder is hidden or read-only; "
+                                "move the files one by one"
+                            )
+                        )
+                        moved = f"{old_rel} -> {new_rel}"
+                        raise self._deny("rename", moved, why, errno.EACCES, tell=tell)
 
     # -- attributes ----------------------------------------------------------------------
 
@@ -545,21 +600,41 @@ class PolicyOps:
         return 0
 
 
+def _typed_readdir(self: PolicyOps, path: str, fh: int = 0) -> list[Any]:
+    """readdir for mfusepy: each name with its type and inode, so the kernel knows them."""
+    entries = [
+        (name, {"st_mode": kind, "st_ino": ino}, 0) for name, kind, ino in self.listing(path)
+    ]
+    return [".", "..", *entries]
+
+
+# How long the kernel may reuse an answer without asking again: a looked-up name, its
+# attributes, or "no such file". The rules file is read again at most once a second, so a
+# narrowed rule reaches every path within about 2 s. Keep these at 1 s or less: mfusepy offers
+# no way to tell the kernel to forget its answers when the rules change.
+KERNEL_CACHE_SECONDS = 1.0
+
+MOUNT_OPTIONS: dict[str, Any] = {
+    "allow_other": True,  # the agent runs as another user than this process
+    "fsname": "botrbac",
+    "attr_timeout": KERNEL_CACHE_SECONDS,
+    "entry_timeout": KERNEL_CACHE_SECONDS,
+    "negative_timeout": KERNEL_CACHE_SECONDS,
+    # The real inode numbers (in stat and listings), as the person's own disk shows them: `git`
+    # keeps them in its index and re-reads every file whose number changed.
+    "use_ino": True,
+    # One thread: the work is Python, which runs one thread at a time anyway, and handing
+    # requests between libfuse's threads made every workload measured 2-3 times slower.
+    "nothreads": True,
+}
+
+
 def mount(ops: PolicyOps, mountpoint: str, *, foreground: bool = True) -> None:
     """Mount `ops` at `mountpoint` and serve until unmounted. Needs the `vm` extra and libfuse."""
     mfusepy: Any = importlib.import_module("mfusepy")
 
     # mfusepy sets up only the operations a subclass of its Operations overrides.
-    fs_class: Any = type("BotrbacFS", (PolicyOps, mfusepy.Operations), {})
+    fs_class: Any = type("BotrbacFS", (PolicyOps, mfusepy.Operations), {"readdir": _typed_readdir})
     fs = object.__new__(fs_class)
     fs.__dict__.update(ops.__dict__)
-    mfusepy.FUSE(
-        fs,
-        mountpoint,
-        foreground=foreground,
-        allow_other=True,  # the agent runs as another user than this process
-        fsname="botrbac",
-        attr_timeout=1.0,
-        entry_timeout=1.0,
-        negative_timeout=1.0,
-    )
+    mfusepy.FUSE(fs, mountpoint, foreground=foreground, **MOUNT_OPTIONS)
