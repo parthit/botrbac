@@ -1,6 +1,8 @@
 """Pre-launch UX fixes: per-app switches for the Mailbox and Shared with me, the owner's
 Mailbox page, the public 404, Overview's next steps, and the home page's share tags."""
 
+import re
+
 import pytest
 
 from scoped_drive_mcp.policy import FEATURE_TOOLS, VIEWER_TOOLS
@@ -129,6 +131,65 @@ def test_mailbox_page_shows_messages_escaped_and_marks_nothing_read(owner_c, p2_
     assert "Unread by Claude" in page
     with as_assistant(READER):
         assert box.check_messages("owner@example.com")["unread_count"] == 1
+
+
+def test_mailbox_page_groups_messages_by_conversation(owner_c, p2_app) -> None:
+    from scoped_drive_mcp.bridge import as_assistant
+
+    box = p2_app.state.mailbox
+    link = self_pair(box)
+    with as_assistant(SENDER):
+        first = box.send_message("owner@example.com", link, "Where are the Q3 notes?")
+        box.send_message("owner@example.com", link, "Separate topic: lunch?")
+    with as_assistant(READER):
+        box.reply("owner@example.com", "In Projects.", msg_id=first["msg_id"])
+    with as_assistant(SENDER):
+        box.reply("owner@example.com", "Thanks.", msg_id=first["msg_id"])
+    page = owner_c.get("/sharing?tab=mailbox").text
+    assert page.count('class="card convo"') == 2
+    # The Q3 conversation was answered last, so it comes first, and reads oldest first.
+    q3 = page.index("Where are the Q3 notes?")
+    assert q3 < page.index("In Projects.") < page.index("Thanks.")
+    assert page.index("Thanks.") < page.index("Separate topic: lunch?")
+    assert re.search(r"·\s*3 messages\s*·", page) and re.search(r"·\s*1 message\s*·", page)
+    assert "Grok ↔ Claude" in page
+
+
+def test_group_conversations_orders_and_counts() -> None:
+    from scoped_drive_mcp.pages.settings import group_conversations
+
+    def msg(i: str, thread: str | None, read: bool = False, body: str = "hi") -> dict:
+        return {
+            "msg_id": i,
+            "link_id": "L",
+            "thread_id": thread,
+            "from": "A",
+            "to": "B",
+            "body": body,
+            "created_at": f"2026-12-03T10:00:00.00000{i}+00:00",
+            "read_at": "x" if read else None,
+            "link_status": "active",
+        }
+
+    # Out of order on purpose: the inbox index only keeps whole seconds.
+    shuffled = [msg("2", "t1", read=True, body="x" * 200), msg("4", "t1"), msg("3", None)]
+    groups = group_conversations(shuffled)
+    assert [len(g["messages"]) for g in groups] == [2, 1]
+    assert [m["msg_id"] for m in groups[0]["messages"]] == ["2", "4"]
+    assert groups[0]["unread"] == 1 and groups[0]["last_at"].endswith("4+00:00")
+    assert groups[0]["preview"].endswith("…") and len(groups[0]["preview"]) <= 121
+    assert groups[0]["people"] == ["A", "B"]
+
+
+def test_group_conversations_tolerates_missing_fields() -> None:
+    from scoped_drive_mcp.pages.settings import group_conversations
+
+    bare = {"msg_id": "m1", "from": "A", "to": "B", "body": "hi"}
+    naive = {**bare, "msg_id": "m2", "created_at": "2026-12-03T10:00:00"}
+    groups = group_conversations([bare, naive])
+    # No thread_id: each message is its own conversation. No created_at: sorts as oldest.
+    assert [g["messages"][0]["msg_id"] for g in groups] == ["m2", "m1"]
+    assert groups[1]["last_at"] is None and groups[0]["unread"] == 1
 
 
 def test_mailbox_page_empty_state(owner_c) -> None:

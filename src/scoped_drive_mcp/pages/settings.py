@@ -5,6 +5,7 @@ bridge), the wake webhook, and the /files and /sharing hubs that pick a tab's pa
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -29,6 +30,54 @@ MAX_OPEN_INVITES = 3
 INVITE_CODE_MAX = 16
 
 logger = logging.getLogger(__name__)
+
+# How much of a conversation's first message its collapsed heading shows.
+PREVIEW_CHARS = 120
+
+
+def _sent_at(message: dict[str, Any]) -> float:
+    """When a message was sent, to the microsecond. The inbox index keeps whole seconds
+    only, so messages sent in the same second need this to stay in order."""
+    try:
+        at = datetime.fromisoformat(str(message.get("created_at") or ""))
+    except ValueError:
+        return 0.0
+    # Stored times are UTC; never let a naive one be read as the server's local time.
+    return (at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp()
+
+
+def group_conversations(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group the Mailbox's messages into conversations: one per thread on one pairing.
+    Conversations come newest activity first; the messages inside one read oldest first,
+    like a chat."""
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for m in sorted(messages, key=_sent_at, reverse=True):
+        key = (str(m.get("link_id") or ""), str(m.get("thread_id") or m["msg_id"]))
+        group = groups.get(key)
+        if group is None:
+            # The first one seen is the newest, so it sets the conversation's state.
+            group = groups[key] = {
+                "id": f"{key[0]}-{key[1]}",
+                "messages": [],
+                "people": [],
+                "last_at": m.get("created_at"),
+                "unread": 0,
+                "link_status": m.get("link_status"),
+            }
+        group["messages"].append(m)
+        if not m.get("read_at"):
+            group["unread"] += 1
+    out = list(groups.values())
+    for group in out:
+        group["messages"].reverse()
+        for m in group["messages"]:
+            for name in (m["from"], m["to"]):
+                if name not in group["people"]:
+                    group["people"].append(name)
+        first = " ".join(str(group["messages"][0]["body"]).split())
+        cut = len(first) > PREVIEW_CHARS
+        group["preview"] = first[:PREVIEW_CHARS].rstrip() + ("…" if cut else "")
+    return out
 
 
 @dataclass(frozen=True)
@@ -268,7 +317,13 @@ def settings_pages(
             return render(request, "error.html", 404, message="The Mailbox is not set up.")
         email = str(request.session.get("owner") or "")
         messages = await blocking(ctx.mailbox.owner_messages, email)
-        return render(request, "mailbox.html", tab="mailbox", messages=messages)
+        return render(
+            request,
+            "mailbox.html",
+            tab="mailbox",
+            messages=messages,
+            conversations=group_conversations(messages),
+        )
 
     def moved(path: str, **extra: str) -> Handler:
         """An old address. Keep its query string so bookmarks and links still land."""
