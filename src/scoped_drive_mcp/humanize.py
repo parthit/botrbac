@@ -274,12 +274,15 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         return "", ""
     if reason == "out_of_scope":
         if named_role:
-            return f"/settings#role-card-{named_role}", f"Change the files in the role {named_role}"
+            return (
+                f"/connections#role-card-{named_role}",
+                f"Change the files in the role {named_role}",
+            )
         return "/files", "Choose what is allowed"
     if "switched off for this app" in reason:
-        return "/settings#assistants", "Turn it on for this assistant"
+        return "/connections#assistants", "Turn it on for this assistant"
     if reason.startswith("role ") or "may not call" in reason:
-        return "/settings#assistants", "Change what this assistant can do"
+        return "/connections#assistants", "Change what this assistant can do"
     return "", ""
 
 

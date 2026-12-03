@@ -1,10 +1,64 @@
 {% extends "base.html" %}
-{% from "_tabs.html" import sharing_tabs %}
+{% from "_tabs.html" import activity_tabs %}
 {% block title %}Mailbox{% endblock %}
 {% block content %}
-<h1>Sharing</h1>
-{{ sharing_tabs('mailbox') }}
-<p class="muted">Messages between your own assistants, grouped by conversation, the most recent first. Only your own assistants can send them; another person’s assistant can never message yours. Messages expire after 14 days. Reading them here doesn’t mark them read for your assistants.</p>
+<h1>Activity</h1>
+{{ activity_tabs('mailbox', True) }}
+{% macro head(kind, mark, label, title) -%}
+<div class="card-head"><h3>{{ title }}</h3><span class="pill {{ kind }}"><span aria-hidden="true">{{ mark }}</span> {{ label }}</span></div>
+{%- endmacro %}
+{% macro back() %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="/activity?tab=mailbox">{% endmacro %}
+<section id="pairs" aria-labelledby="pairs-title">
+<h2 id="pairs-title">Paired assistants</h2>
+<p class="muted">Two of your own assistants, say Claude and Cursor, can send each other short messages once you pair them. To pair them, ask one to start a pairing and the other to join with its code, then approve here. Nothing new is shared: each still opens only what it could before.</p>
+{% for link in pairs %}
+{% set pair = link.assistants | join(" ↔ ") %}
+<div class="card" id="link-{{ link.link_id }}">
+  {% if link.status == "active" %}
+  {{ head("ok", "✓", "On", pair) }}
+  {% for m in missing_wakeups if m.link_id == link.link_id %}
+  <p class="warn">Messages from {{ m.sender }} won’t start {{ m.assistant }}: {{ m.assistant }} {{ "has its wake-up paused" if m.paused else "has no wake-up" }}. It only sees them when it next checks. <a href="/connections#assistants">Fix in Connections</a></p>
+  {% endfor %}
+  <form method="post" action="/bridge/{{ link.link_id }}/revoke" data-confirm="Disconnect this pairing? Your two assistants will not be able to message each other.">
+    {{ back() }}
+    <div class="actions"><button class="danger" type="submit">Disconnect</button></div>
+  </form>
+  {% elif link.status == "pending_approval" %}
+  {{ head("pending", "●", "Needs your approval", pair) }}
+  <p class="muted">These two assistants want to message each other.</p>
+  <div class="actions">
+    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/approve">
+      {{ back() }}
+      <button class="primary" type="submit">Approve</button>
+    </form>
+    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/deny" data-confirm="Decline? Pairing these assistants later needs a new invite.">
+      {{ back() }}
+      <button class="danger" type="submit">Decline</button>
+    </form>
+  </div>
+  {% elif link.status == "awaiting_peer" %}
+  {{ head("pending", "●", "Invite sent", "Waiting for another of your assistants") }}
+  <p>Waiting for another of your assistants to join with code <code>{{ link.invite_code }}</code>.{% if link.invite_expires_at %} <span class="muted">Expires {{ link.invite_expires_at | when(date_only=True) }}.</span>{% endif %}</p>
+  <form method="post" action="/bridge/{{ link.link_id }}/cancel" data-confirm="Cancel this invite? The code stops working.">
+    {{ back() }}
+    <button class="danger" type="submit">Cancel invite</button>
+  </form>
+  {% else %}
+  {{ head("bad", "!", "Off", pair if link.same_account else "Invite") }}
+  <p class="muted">This pairing is off. Neither assistant can send on it.</p>
+  <form class="inline" method="post" action="/bridge/{{ link.link_id }}/dismiss">
+    {{ back() }}
+    <button type="submit">Remove from list</button>
+  </form>
+  {% endif %}
+</div>
+{% else %}
+<p class="muted" id="pairs-empty">None yet.</p>
+{% endfor %}
+</section>
+
+<h2>Messages</h2>
+<p class="muted">Grouped by conversation, the most recent first. Only your own assistants can send them; another person’s assistant can never message yours. Messages expire after 14 days. Reading them here doesn’t mark them read for your assistants.</p>
 {% if conversations %}
 <ol class="mail-list" id="mail">
   {% for c in conversations %}
@@ -31,7 +85,7 @@
 {% else %}
 <div class="card empty" id="mail-empty">
   <h2>No messages</h2>
-  <p>When two of your assistants are paired and one sends the other a message, it shows up here. To pair them, ask one assistant to start a pairing and join it from the other, then approve on <a href="/sharing?tab=people">People</a>.</p>
+  <p>When two of your assistants are paired and one sends the other a message, it shows up here.</p>
 </div>
 {% endif %}
 {% endblock %}

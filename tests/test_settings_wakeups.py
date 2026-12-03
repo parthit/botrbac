@@ -24,7 +24,7 @@ def _setup(world, memstore, oauth, names=("Claude", "Cursor")):
     assert login(owner).status_code == 303
     for name in names:
         _grok(owner, name)
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     ids = {
         name: re.search(rf'id="app-([^"]+)">\s*<div class="card-head">\s*<h3>{name} ', page).group(
             1
@@ -36,7 +36,7 @@ def _setup(world, memstore, oauth, names=("Claude", "Cursor")):
 
 def _json_sender(owner):
     """Post to /bridge/webhook as ui.js does, asking for a JSON answer."""
-    token = csrf(owner, "/settings")
+    token = csrf(owner, "/connections")
 
     def send(**form):
         return owner.post(
@@ -56,18 +56,18 @@ def _card(page: str, grant: str) -> str:
 def test_each_card_says_which_assistants_it_talks_to(world, memstore, oauth) -> None:
     app, owner, ids = _setup(world, memstore, oauth)
     box = app.state.mailbox
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     assert "No one yet" in _card(page, ids["Claude"])
 
     with as_assistant(Assistant(ids["Claude"], "Claude")):
         created = box.request_link(OWNER_EMAIL)
     with as_assistant(Assistant(ids["Cursor"], "Cursor")):
         box.request_link(OWNER_EMAIL, created["invite_code"])
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     assert "waiting for approval" in _card(page, ids["Claude"])
 
     box.decide(OWNER_EMAIL, created["link_id"], "approve")
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     claude, cursor = _card(page, ids["Claude"]), _card(page, ids["Cursor"])
     assert f"Cursor …{ids['Cursor'][-5:]}" in claude and "No one yet" not in claude
     assert f"Claude …{ids['Claude'][-5:]}" in cursor and "waiting for approval" not in cursor
@@ -84,7 +84,7 @@ def test_a_wakeup_is_offered_only_to_assistants_without_one(world, memstore, oau
             url=HOOK + name,
             sender_key="k-1234",
         )
-    claude = _card(owner.get("/settings").text, ids["Claude"])
+    claude = _card(owner.get("/connections").text, ids["Claude"])
     assert "Give this wake-up to another assistant" in claude
     move = claude[claude.index('id="move-to-') :]
     move = move[: move.index("</select>")]
@@ -98,7 +98,7 @@ def test_a_wakeup_is_offered_only_to_assistants_without_one(world, memstore, oau
         url=HOOK + "g",
         sender_key="k-1234",
     )
-    assert "Give this wake-up" not in _card(owner.get("/settings").text, ids["Claude"])
+    assert "Give this wake-up" not in _card(owner.get("/connections").text, ids["Claude"])
 
 
 def test_wakeup_actions_answer_json_for_in_place_updates(world, memstore, oauth) -> None:
@@ -120,7 +120,7 @@ def test_wakeup_actions_answer_json_for_in_place_updates(world, memstore, oauth)
     assert "account-wide" not in body["message"]
 
     # Nothing was flashed for the next page load: the page showed it in place already.
-    assert "already has its own wake-up" not in owner.get("/settings").text
+    assert "already has its own wake-up" not in owner.get("/connections").text
 
 
 def test_primary_action_is_gone_and_the_account_slot_cannot_be_saved(
@@ -145,6 +145,6 @@ def test_primary_action_is_gone_and_the_account_slot_cannot_be_saved(
         assert "Choose which assistant this wake-up starts." in r.json()["message"]
     assert box.get_webhook(OWNER_EMAIL, "")["configured"] is False
 
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     assert "Mail from other people" not in page
     assert 'name="action" value="primary"' not in page

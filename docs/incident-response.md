@@ -7,11 +7,11 @@ someone reports a problem ([SECURITY.md](../SECURITY.md) says how to report one)
 
 | What happened | Do this | What it ends |
 | --- | --- | --- |
-| One assistant is acting oddly | **Settings → Assistants → Disconnect** on that app | Its tokens, its wake-up, its pairings with your other assistants |
-| You are not sure which one | **Settings → Assistants → Disconnect all assistants** | Every connected app and terminal of your account at once, including approvals not yet used |
+| One assistant is acting oddly | **Connections → Assistants → Disconnect** on that app | Its tokens, its wake-up, its pairings with your other assistants |
+| You are not sure which one | **Connections → Assistants → Disconnect all assistants** | Every connected app and terminal of your account at once, including approvals not yet used |
 | A file should not be reachable | **Files → Remove** (or untick it) | That item and everything under it, for every assistant, within `ALLOWLIST_CACHE_TTL` (2 s) |
-| A paired person should not read your Sharing list | **Sharing → People → Turn off** | Their reads of your Sharing list; their files to you (or use **Stop files from them**) |
-| Your Google account may be compromised | **Settings → Connections → Disconnect** Google Drive, then remove "Bot RBAC" at myaccount.google.com/permissions | The stored Drive sign-in (revoked at Google) |
+| A paired person should not read your Sharing list | **Sharing → Pairings → Turn off** | Their reads of your Sharing list; their files to you (or use **Stop files from them**) |
+| Your Google account may be compromised | **Connections → Services → Disconnect** Google Drive, then remove "Bot RBAC" at myaccount.google.com/permissions | The stored Drive sign-in (revoked at Google) |
 | A shared `API_TOKENS` bearer leaked (operator) | Remove its hash from `API_TOKENS` in Vercel and redeploy | That bearer; nothing else changes |
 
 None of these delete files: trash is the only destructive tool, and Drive keeps trashed

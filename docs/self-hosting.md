@@ -162,7 +162,7 @@ Preview deployments are usually behind Vercel's login, so use the production URL
 1. Open `https://<your-domain>/` → **Sign in with Google**. Google asks only for your email.
 2. The **Connect your services** page opens. Click **Allow Bot RBAC to access Google Drive** and allow it
    with the same account. That is a second Google screen, for Drive. (Later, this lives under
-   **Settings → Services**.)
+   **Connections → Services**.)
 3. In Drive, make a folder `Bot RBAC test` with a doc inside ("Test plan"). Put another doc ("Private note")
    **outside** it.
 4. In the dashboard, open **Files** → **Add from Google Drive**. Google's own window opens; pick
@@ -189,7 +189,7 @@ secret fields empty, sign in when the browser opens, and choose what the app may
 **Disconnect the assistant's own Google Drive connector** if it has one. Otherwise it can reach your whole
 Drive without going through Bot RBAC. Also check <https://myaccount.google.com/permissions>.
 
-Connected apps appear in **Settings → Assistants**, where you can change their role, rename or
+Connected apps appear in **Connections → Assistants**, where you can change their role, rename or
 disconnect them.
 
 Other OAuth clients: the server only accepts the redirect URLs listed in `ALLOWED_REDIRECT_URIS` in
@@ -320,7 +320,7 @@ must be an address your provider lets you send from, written plainly (`botrbac@e
 | Site says "Setup incomplete" and that it has no database | Connect Upstash Redis or Neon Postgres to the Vercel project, then redeploy |
 | `/health` returns 503 | A variable is malformed (e.g. `ENCRYPTION_KEY` is not a Fernet key, `APP_BASE_URL` is `http://` on a non-local host). Check the function logs |
 | `/health` is fine but `/health/ready` returns 503 | The app is up and cannot reach its store. Check the Upstash or Postgres integration and its variables |
-| Files says **Reconnect Google Drive**, or Drive stops working after a week | Google ended the connection. Reconnect in **Settings → Services**. If it happens every 7 days, the Google app is in Testing: publish it (step 1.7). If it started right after `GOOGLE_OAUTH_CLIENT_SECRET` or the OAuth client changed, fix that setting first, then reconnect |
+| Files says **Reconnect Google Drive**, or Drive stops working after a week | Google ended the connection. Reconnect in **Connections → Services**. If it happens every 7 days, the Google app is in Testing: publish it (step 1.7). If it started right after `GOOGLE_OAUTH_CLIENT_SECRET` or the OAuth client changed, fix that setting first, then reconnect |
 | Assistant sees your whole Drive | Its built-in Google Drive connector is still connected. Disconnect it |
 | No **Add from Google Drive** button | `GOOGLE_PICKER_API_KEY` or `GOOGLE_CLOUD_PROJECT_NUMBER` is missing |
 | Picker opens, then errors | The API key's website restriction doesn't include this site, or the Picker API isn't enabled or allowed on the key |

@@ -181,7 +181,7 @@ def _wake_view(wake: dict[str, Any], link: dict[str, Any], peer: str) -> dict[st
         if link.get("same_account"):
             view["hint"] += (
                 f" To start {who} automatically, add a wake-up for it on the dashboard "
-                "(Settings, Assistants)."
+                "(Connections, Assistants)."
             )
     elif status == "paused":
         view["hint"] = f"{who}'s wake-up is paused. The message waits in its inbox."

@@ -435,6 +435,7 @@ def request_pages(kit: Kit) -> RequestPages:
             app=app,
             apps=[(tag, name, href(app=tag)) for tag, name in app_choices.items()],
             all_apps_href=href(app=""),
+            mailbox_tab=ctx.mailbox is not None,
         )
 
     return RequestPages(

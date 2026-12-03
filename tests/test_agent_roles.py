@@ -274,10 +274,10 @@ def test_the_dashboard_refuses_a_role_with_nothing_allowed(owner_c, p2_app) -> N
 
 
 def test_settings_shows_each_role_and_its_address(owner_c) -> None:
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert 'id="roles"' in page and 'id="new-role"' in page
     save_role(owner_c, "Research Reader", "viewer", "loose-doc")
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert 'id="role-card-research-reader"' in page
     assert "https://drive-test.example.com/mcp/role/research-reader" in page
 
@@ -364,7 +364,7 @@ def test_a_role_connection_is_refused_everywhere_else(owner_c, p2_app) -> None:
     assert read["result"]["isError"] is False
     grant = p2_app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)[0]
     assert grant.agent_role == "researcher"
-    assert "Connected through the role <b>researcher</b>" in owner_c.get("/settings").text
+    assert "Connected through the role <b>researcher</b>" in owner_c.get("/connections").text
     assert "not approved for" in owner_c.get("/activity").text
 
 
@@ -500,8 +500,8 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
         owner_c, "/roles/save", name="Researcher", level="viewer", item="loose-doc", new="1"
     )
     assert created.status_code == 303
-    assert created.headers["location"].endswith("/settings#role-card-researcher")
-    page = owner_c.get("/settings").text
+    assert created.headers["location"].endswith("/connections#role-card-researcher")
+    page = owner_c.get("/connections").text
     # The steps, the role's own address in each client's instructions, and no user yet.
     assert 'id="roles-steps"' in page
     assert 'id="connect-role-researcher" open' in page
@@ -510,7 +510,7 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
     assert "No assistant uses this role yet" in page
 
     role_connect(owner_c, "researcher", role="viewer")
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     grant = p2_app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)[0]
     assert f'Used by <a href="#app-{grant.id}">{grant.client_name}</a>' in page
     # Connected through a role, so it is not told to move onto one.
@@ -528,7 +528,7 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
     allowed = post(owner_c, "/oauth/authorize", decision="allow", role="viewer")
     code = code_from(posted_redirect(owner_c, allowed))
     assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert "Not limited to a role" in page
     assert "can’t be moved onto a role" in page
 
@@ -538,7 +538,7 @@ def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
     # against the address field of role "x", "Steps" against the steps list.
     for name in ("X", "Url x", "Steps", "Not dropdown", "Users x"):
         post(owner_c, "/roles/save", name=name, level="viewer", item="loose-doc", new="1")
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     for slug in ("x", "url-x", "steps", "not-dropdown", "users-x"):
         assert page.count(f'id="role-card-{slug}"') == 1
     ids = re.findall(r'id="([^"]+)"', page)

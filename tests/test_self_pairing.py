@@ -12,7 +12,7 @@ from tests.test_external_sharing import _error
 from tests.test_multi_user import _app, _grok, _mcp
 
 GROK, CLAUDE, CURSOR = SENDER, READER, THIRD
-PEOPLE = "/sharing?tab=people"
+MAILBOX = "/activity?tab=mailbox"
 
 
 def _box() -> Mailbox:
@@ -29,7 +29,7 @@ def test_two_assistants_on_one_account_can_pair_and_message() -> None:
     assert joined["status"] == "pending_approval"
     assert joined["same_account"] is True
     assert joined["peer_label"] == "Grok"
-    assert joined["approval_url"].endswith(PEOPLE)
+    assert joined["approval_url"].endswith(MAILBOX)
 
     # One approval from the human turns it on.
     assert box.decide(OWNER_EMAIL, created["link_id"], "approve")["status"] == "active"
@@ -78,12 +78,19 @@ def test_own_assistants_pair_and_message_through_the_mcp_tools(world, memstore, 
         "link_pending"
     )
 
-    page = owner.get(PEOPLE).text
+    page = owner.get(MAILBOX).text
     assert "Grok Ada ↔ Claude Ada" in page
-    assert "pair two of your own assistants" in page
+    assert "Paired assistants" in page
+    # Sharing is for other people: the pair is not listed there.
+    assert f"/bridge/{link_id}/approve" not in owner.get("/sharing?tab=people").text
     assert page.count(f"/bridge/{link_id}/approve") == 1
-    done = owner.post(f"/bridge/{link_id}/approve", data={"csrf": csrf(owner, PEOPLE)})
-    assert done.status_code == 303
+    # The approval badge is on Activity, not on Sharing.
+    nav = page.split('id="site-nav"')[1].split("</nav>")[0]
+    assert 'Activity <span class="count"' in nav and 'Sharing <span class="count"' not in nav
+    done = owner.post(
+        f"/bridge/{link_id}/approve", data={"csrf": csrf(owner, MAILBOX), "next": MAILBOX}
+    )
+    assert done.status_code == 303 and done.headers["location"] == MAILBOX
 
     sent = _mcp(owner, grok, "send_message", link_id=link_id, body="what is on the roadmap?")
     assert sent["isError"] is False, sent
@@ -99,7 +106,7 @@ def test_own_assistants_pair_and_message_through_the_mcp_tools(world, memstore, 
 
     # Disconnecting Claude on Settings warns that, and does, end its pairing.
     grok_grant, claude_grant = app.state.mailbox.list_links(OWNER_EMAIL)["links"][0]["grant_ids"]
-    settings = owner.get("/settings").text
+    settings = owner.get("/connections").text
     assert f"its pairing with Grok Ada …{grok_grant[-5:]} ends" in settings
     assert f"its pairing with Claude Ada …{claude_grant[-5:]} ends" in settings
     assert post(owner, "/oauth/grants/revoke", grant_id=claude_grant).status_code == 303

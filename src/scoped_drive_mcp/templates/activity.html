@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% from "_tabs.html" import activity_tabs %}
 {% block title %}Activity{% endblock %}
 {% block content %}
 <h1>Activity</h1>
+{{ activity_tabs('log', mailbox_tab) }}
 <p class="muted">What your assistants, the people you share with, and you have done, newest first. File contents and search text are never recorded.</p>
 <nav class="actions activity-filters" aria-label="Filter activity">
   {% for key, label, href, count in filters %}

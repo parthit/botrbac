@@ -194,11 +194,11 @@
   assistants still exchange nothing until both have it and you approve their pairing; Shared with me starts
   ticked only when someone already shares with you. Where X is set up there are two more: **X (Twitter)**
   (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
-  replying, liking and reposting; always starts unticked). All can be changed per app in Settings. Apps
+  replying, liking and reposting; always starts unticked). All can be changed per app in Connections. Apps
   approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
   gets only when its owner ticks it. A damaged switch record turns every part off rather than on.
-  Revoke it under **Assistants** in Settings. The owner can read mail between their own assistants on
-  Sharing › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
+  Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
+  Activity › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
   names the app by the service its redirect belongs to; the name the app registered with is shown only as
   a secondary line, because any app can choose any name. `http://localhost:8787/callback` and

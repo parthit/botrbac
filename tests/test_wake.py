@@ -510,7 +510,7 @@ def test_send_says_no_wakeup_when_the_recipient_has_none() -> None:
     sent = _send(box, link_id, "hi grok", CLAUDE)
     assert sent["wake"]["status"] == "no_wakeup"
     assert "Grok has no wake-up saved" in sent["wake"]["hint"]
-    assert "Settings" in sent["wake"]["hint"]
+    assert "Connections" in sent["wake"]["hint"]
     assert posts == []
 
 
@@ -711,7 +711,7 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
     owner = client(app)
     assert login(owner).status_code == 303
     _grok(owner, "Grok Ada")
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     assert "Add a wake-up for Grok Ada" in page
     grant = re.search(r'id="app-([^"]+)"', page).group(1)
 
@@ -720,14 +720,14 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
     r = owner.post(
         "/bridge/webhook",
         data={
-            "csrf": csrf(owner, "/settings"),
+            "csrf": csrf(owner, "/connections"),
             "action": "save",
             "url": HOOK + "x",
             "sender_key": "k-1234",
         },
     )
     assert r.status_code == 303
-    assert "Choose which assistant this wake-up starts" in owner.get("/settings").text
+    assert "Choose which assistant this wake-up starts" in owner.get("/connections").text
     assert app.state.mailbox.get_webhook(OWNER_EMAIL, "")["configured"] is False
 
     saved = post(
@@ -738,12 +738,12 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
         url=HOOK + "grok",
         sender_key="grok-key-1234",
     )
-    assert saved.headers["location"].startswith("/settings")
-    page = owner.get("/settings").text
+    assert saved.headers["location"].startswith("/connections")
+    page = owner.get("/connections").text
     assert "Key ends in <code>1234</code>" in page and "No wake sent yet" in page
 
     post(owner, "/bridge/webhook", action="test", app=grant)
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     assert "Test wake sent (HTTP 200)" in page and "delivered" in page
     assert len(posts) == 1
 

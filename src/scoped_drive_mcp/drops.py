@@ -14,7 +14,7 @@ runs again.
   drops, and she cannot read, change or delete what she sent. Nothing is written into
   Ada's Drive unless Ada (or her assistant, when its connection may edit) saves it.
 * Only between people with an active pairing (both approved), checked on every send.
-  Ada can turn drops off for one person on the People page; the pairing stays on.
+  Ada can turn drops off for one person on the Sharing › Pairings page; the pairing stays on.
 * Name, type and size go through the same checks as `upload_file`. At most
   `DROPS_PER_HOUR` files from one person to another an hour, and about `MAX_HELD` drops
   and `MAX_HELD_BYTES` held for one person at a time (sends at the same moment can pass

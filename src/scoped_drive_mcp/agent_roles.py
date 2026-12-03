@@ -356,7 +356,7 @@ class AgentRoleMiddleware:
             await _refused(
                 send,
                 "unknown_role",
-                "This account has no role with that name. Roles are made in Settings.",
+                "This account has no role with that name. Roles are made in Connections.",
             )
             return
         reset_principal = current_principal.set(

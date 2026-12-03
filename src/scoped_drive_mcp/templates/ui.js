@@ -1,4 +1,11 @@
 (function () {
+  // Services, Assistants and Roles moved from Settings to Connections. A browser never
+  // sends the #part of a link, so old links such as /settings#assistants are moved here.
+  if (location.pathname === "/settings" &&
+      /^#(services|assistants|roles|role-card-|app-|connection-|other-people|missing-wakeups|new-role|disconnect-all|rename-|role-|edit-|add-|move-|features-|reach-|bound-|no-role-)/.test(location.hash)) {
+    location.replace("/connections" + location.hash);
+    return;
+  }
   var navBtn = document.querySelector(".nav-toggle");
   var nav = document.getElementById("site-nav");
   if (navBtn && nav) {
@@ -7,15 +14,17 @@
     var setNav = function (open, returnFocus) {
       nav.classList.toggle("open", open);
       navBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      // The phone menu shows the account section (Settings, Sign out) already open:
+      // Settings lives there now, and should not need a second tap.
+      var acct = nav.querySelector("details.account");
+      if (acct && open) acct.open = true;
       if (!open && returnFocus) navBtn.focus();
     };
     var navOpen = function () { return nav.classList.contains("open"); };
     navBtn.addEventListener("click", function () { setNav(!navOpen(), false); });
     document.addEventListener("keydown", function (event) {
       if (event.key !== "Escape" || !navOpen()) return;
-      // An open account menu inside the nav closes first (handled below).
-      var acct = nav.querySelector("details.account[open]");
-      if (acct) return;
+      // In the phone menu the account section is part of the menu: Escape closes both.
       setNav(false, true);
     });
     document.addEventListener("click", function (event) {
@@ -29,11 +38,16 @@
 
   var account = document.querySelector("details.account");
   if (account) {
+    // While the phone menu is open the account section stays open inside it (see setNav).
+    var inPhoneMenu = function () {
+      var siteNav = document.getElementById("site-nav");
+      return !!siteNav && siteNav.classList.contains("open");
+    };
     document.addEventListener("click", function (event) {
-      if (account.open && !account.contains(event.target)) account.open = false;
+      if (account.open && !account.contains(event.target) && !inPhoneMenu()) account.open = false;
     });
     document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && account.open) {
+      if (event.key === "Escape" && account.open && !inPhoneMenu()) {
         account.open = false;
         account.querySelector("summary").focus();
       }

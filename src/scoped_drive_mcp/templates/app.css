@@ -261,6 +261,8 @@ header {
 }
 .account summary::-webkit-details-marker { display: none; }
 .account summary:hover, .account[open] summary { background: var(--wash); color: inherit; }
+/* On Settings (now in this menu) the avatar marks where you are. */
+.account.on .avatar { background: var(--ink); color: var(--card); }
 .avatar {
   display: grid;
   place-items: center;
@@ -1042,7 +1044,7 @@ table.cards td.when { white-space: nowrap; }
 .row-decide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .row-decide a { white-space: nowrap; }
 @media (max-width: 900px) { .row-decide { justify-content: flex-end; } }
-/* Sharing > People: the two ways to start a pairing, side by side when there is room. */
+/* Sharing > Pairings: the two ways to start a pairing, side by side when there is room. */
 .pair-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 32px; margin-top: 14px; }
 .pair-way { margin: 0; }
 .pair-way h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
@@ -1686,3 +1688,5 @@ details.term-how-fold[open] > summary { margin-bottom: 10px; }
 .role-clients { margin: 8px 0; padding-left: 1.2em; }
 .role-clients li { margin: 6px 0; overflow-wrap: anywhere; }
 .role-clients code { overflow-wrap: anywhere; }
+ol.sharing-steps { padding-left: 1.3em; margin-bottom: 6px; }
+ol.sharing-steps li { margin: 2px 0; }

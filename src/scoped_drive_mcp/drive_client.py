@@ -153,7 +153,7 @@ def drive_not_connected_message(base_url: str | None = None) -> str:
     where = f" ({base_url.rstrip('/')}/connect)" if base_url else ""
     return (
         "Google Drive is not connected for this account, so there is nothing to read yet. "
-        f"Ask the user to open Settings on the Bot RBAC dashboard{where}, connect Google "
+        f"Ask the user to open Connections on the Bot RBAC dashboard{where}, connect Google "
         "Drive under Services, then try again."
     )
 
@@ -162,7 +162,7 @@ def drive_not_connected_message(base_url: str | None = None) -> str:
 # thing the Files page says under "Reconnect Google Drive" (templates/browse.html).
 DRIVE_CONNECTION_ENDED = (
     "Google ended this account's Google Drive connection, or the Google client settings "
-    "changed, so nothing can be read. Ask the user to open Settings on the Bot RBAC "
+    "changed, so nothing can be read. Ask the user to open Connections on the Bot RBAC "
     "dashboard, reconnect Google Drive under Services, then try again."
 )
 

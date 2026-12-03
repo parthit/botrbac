@@ -267,8 +267,8 @@ with_all = pytest.mark.parametrize(
 
 
 def start_connect(c) -> str:
-    token = csrf(c, "/settings")
-    r = c.post("/connect/twitter", data={"csrf": token, "next": "/settings"})
+    token = csrf(c, "/connections")
+    r = c.post("/connect/twitter", data={"csrf": token, "next": "/connections"})
     assert r.status_code == 303, r.text
     assert r.headers["location"].startswith("https://x.com/i/oauth2/authorize?")
     return r.headers["location"]
@@ -327,9 +327,9 @@ def test_x_is_hidden_when_not_configured(world, p2_settings, memstore, oauth) ->
     )
     c = client(app)
     login(c)
-    assert 'id="connection-twitter"' not in c.get("/settings").text
+    assert 'id="connection-twitter"' not in c.get("/connections").text
     assert "From X" not in c.get("/files").text
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     assert c.post("/connect/twitter", data={"csrf": token}).status_code == 404
     assert not {n for n in listed(c, "admin") if n.startswith("twitter_")}
 
@@ -411,7 +411,7 @@ def test_connect_uses_pkce_and_asks_only_to_read_by_default(c, memstore, x_oauth
     assert query["code_challenge"] == [expected.decode().rstrip("=")]
     raw = memstore.get(f"{KEY_PREFIX}{TWITTER_TOKEN_KEY}") or ""
     assert raw and "x-access-1" not in raw
-    page = c.get("/settings").text
+    page = c.get("/connections").text
     assert 'id="connection-twitter"' in page and "Account: @owner" in page
     assert "only to read" in page
 
@@ -460,7 +460,7 @@ def test_connect_form_may_redirect_to_x() -> None:
 
 
 def test_disconnect_revokes_both_tokens_and_clears_the_list(allowed, memstore, x_oauth) -> None:
-    token = csrf(allowed, "/settings")
+    token = csrf(allowed, "/connections")
     r = allowed.post("/connect/twitter/disconnect", data={"csrf": token})
     assert r.status_code == 303
     assert memstore.get(f"{KEY_PREFIX}{TWITTER_TOKEN_KEY}") is None
@@ -852,7 +852,7 @@ def test_actions_record_is_signed_and_changes_are_on_activity(allowed, capsys) -
 
 def test_disconnect_sets_actions_back_to_reading(allowed, memstore) -> None:
     set_actions(allowed, "read")
-    token = csrf(allowed, "/settings")
+    token = csrf(allowed, "/connections")
     allowed.post("/connect/twitter/disconnect", data={"csrf": token})
     assert connect(allowed).status_code == 303
     assert call(allowed, "twitter_list_allowed")["structuredContent"]["actions"]["search"]
@@ -956,7 +956,7 @@ def test_every_action_is_on_the_page_and_the_card(c, x, x_oauth) -> None:
     for key in ("read", "search", "post", "reply", "like", "repost"):
         assert f'name="action_{key}"' in page
     assert "never follows, sends messages or deletes posts" in page
-    assert "to post, like and repost for you" in c.get("/settings").text
+    assert "to post, like and repost for you" in c.get("/connections").text
     privacy = c.get("/privacy").text
     assert "like and repost" in privacy and "never follows" in privacy
 
@@ -1251,18 +1251,18 @@ def test_x_switches_change_in_settings_on_the_next_call(c, x, x_oauth) -> None:
     allow(c, "@bob")
     set_actions(c, "read", "like")
     gid, token = _oauth_app(c, "Claude", role="editor", features_shown=ALL_X, feature_x="on")
-    page = c.get("/settings").text
+    page = c.get("/connections").text
     assert 'name="feature_x" value="on" checked' in page
     assert 'name="feature_x_write" value="on">' in page
     assert "twitter_like" not in _x_tools(c, token)
 
-    token_csrf = csrf(c, "/settings")
+    token_csrf = csrf(c, "/connections")
     r = c.post("/oauth/grants/features", data={"csrf": token_csrf, "grant_id": gid,
                "features_shown": ALL_X, "feature_x": "on", "feature_x_write": "on"})  # fmt: skip
     assert r.status_code == 303
     assert _x_call(c, token, "twitter_like", post_id="1001")["structuredContent"]["done"]
 
-    token_csrf = csrf(c, "/settings")
+    token_csrf = csrf(c, "/connections")
     c.post("/oauth/grants/features", data={"csrf": token_csrf, "grant_id": gid,
            "features_shown": ALL_X})  # fmt: skip
     assert _x_tools(c, token) == set()

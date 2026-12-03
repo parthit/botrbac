@@ -723,6 +723,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     # left over from other pages stay in the session for the next ordinary page.
     focused = bool(ctx.pop("focused", False))
     ctx.setdefault("mailbox_count", getattr(request.state, "mailbox_count", 0))
+    ctx.setdefault("own_pair_count", getattr(request.state, "own_pair_count", 0))
     ctx.setdefault("allow_count", getattr(request.state, "allow_count", None))
     ctx.setdefault("notion_tab", getattr(request.state, "notion_tab", False))
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
@@ -949,6 +950,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         request.state.pending_count = 0
         request.state.reconsent = False
         request.state.mailbox_count = 0
+        request.state.own_pair_count = 0
 
         async def pending() -> None:
             try:
@@ -967,13 +969,14 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 logger.exception("reconsent check failed")
 
         async def mailbox() -> None:
-            # Mailbox nav badge: pairings waiting on this person's approval.
+            # Nav badges: pairings waiting on this person's approval. Pairings with other
+            # people are on Sharing; pairings of two of their own assistants on Activity.
             if ctx.mailbox is None or not actor:
                 return
             try:
-                request.state.mailbox_count = await blocking(
-                    ctx.mailbox.needs_approval_count, actor
-                )
+                people, own = await blocking(ctx.mailbox.needs_approval_counts, actor)
+                request.state.mailbox_count = people
+                request.state.own_pair_count = own
             except Exception:
                 logger.exception("mailbox approval count failed")
 
@@ -1058,7 +1061,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     return refused(
                         request,
                         409,
-                        "Google Drive is not connected. Connect it in Settings, under "
+                        "Google Drive is not connected. Connect it on Connections, under "
                         "Services, then try again.",
                     )
                 return connect_redirect(request)
@@ -1071,7 +1074,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                         request,
                         502,
                         "Google ended your Google Drive connection, so nothing changed. "
-                        "Reconnect Google Drive in Settings, under Services, then try again.",
+                        "Reconnect Google Drive on Connections, under Services, then try again.",
                         title="Reconnect Google Drive",
                     )
                 if is_drive_failure(exc):
@@ -1177,6 +1180,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         twitter_files=x_pages.twitter_files,
         sharing=share.sharing,
         shared_overview=drops.shared_overview,
+        activity=reqs.activity,
     )
 
     async def not_found(request: Request) -> Response:
@@ -1223,6 +1227,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/access", prefs.moved("/files", tab="allowed"), methods=["GET"]),
         Route("/sharing", owner_only(prefs.sharing_hub), methods=["GET"]),
         Route("/settings", owner_only(prefs.settings_page), methods=["GET"]),
+        Route("/connections", owner_only(prefs.settings_page), methods=["GET"]),
         Route("/sharing/add", csrf_protected(share.share_add), methods=["POST"]),
         Route("/sharing/remove", csrf_protected(share.share_remove), methods=["POST"]),
         Route("/sharing/audience", csrf_protected(share.share_audience), methods=["POST"]),
@@ -1271,7 +1276,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/requests/{rid}", owner_only(reqs.request_detail), methods=["GET"]),
         Route("/requests/{rid}/approve", csrf_protected(reqs.request_approve), methods=["POST"]),
         Route("/requests/{rid}/deny", csrf_protected(reqs.request_deny), methods=["POST"]),
-        Route("/activity", owner_only(reqs.activity), methods=["GET"]),
+        Route("/activity", owner_only(prefs.activity_hub), methods=["GET"]),
         Route("/bridge", prefs.moved("/sharing", tab="people"), methods=["GET"]),
         Route("/bridge/webhook", csrf_protected(prefs.bridge_webhook), methods=["POST"]),
         Route("/bridge/invite", csrf_protected(prefs.bridge_invite), methods=["POST"]),

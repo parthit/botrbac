@@ -44,7 +44,7 @@ OWNER_PAGES = [
     "/files?folder=proj",
     "/files?tab=allowed",
     "/sharing",
-    "/settings",
+    "/connections",
     "/requests",
     "/activity",
     "/requests/" + "A" * 32,
@@ -303,7 +303,7 @@ def test_sign_in_with_an_unusable_address_is_refused_cleanly(world, memstore, oa
     assert r.status_code == 403
     assert "not allowed to use this dashboard" in r.text
     assert "at:colon-code" in oauth.revoked
-    assert c.get("/settings").status_code == 303
+    assert c.get("/connections").status_code == 303
 
 
 def test_second_verified_account_can_sign_in(c, memstore, p2_app) -> None:
@@ -557,7 +557,7 @@ def test_a_copied_session_cookie_stops_working_when_its_session_ends(
     def replayed(cookie: str):
         copy = client(app)
         copy.cookies.set(SESSION_COOKIE, cookie)
-        return copy.get("/settings")
+        return copy.get("/connections")
 
     assert login(c).status_code == 303
     first = c.cookies.get(SESSION_COOKIE)
@@ -566,7 +566,7 @@ def test_a_copied_session_cookie_stops_working_when_its_session_ends(
     assert sign_in(c).status_code == 303
     second = c.cookies.get(SESSION_COOKIE)
     assert second != first
-    assert c.get("/settings").status_code == 200
+    assert c.get("/connections").status_code == 200
     r = replayed(first)
     assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
@@ -733,7 +733,7 @@ def test_ordinary_pages_get_the_strict_policy(world, memstore, oauth) -> None:
     for path in ("/", "/login", "/privacy"):
         _assert_strict(_policy(c.get(path)))
     assert login(c).status_code == 303
-    for path in ("/", "/settings", "/requests", "/health"):
+    for path in ("/", "/connections", "/requests", "/health"):
         _assert_strict(_policy(c.get(path)))
 
 
@@ -1130,7 +1130,7 @@ def test_non_admin_overview_hides_operator_notes(c) -> None:
         assert f"<b>{name}</b>" in page
     for operator_note in ("make_token.py", "UPSTASH_REDIS_REST_URL", "Vercel", "BOT_EMAIL"):
         assert operator_note not in page
-    settings_page = c.get("/settings").text
+    settings_page = c.get("/connections").text
     assert "make_token.py" not in settings_page and 'id="server"' not in settings_page
 
 

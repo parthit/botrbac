@@ -32,7 +32,7 @@ assistants may take. Only actions this deployment offers are shown.
   switches allow it.
 - **It adds to roles, never replaces them.** Writes still need an editing connection (**Read and edit** or
   **Full**). A ticked write does nothing for a read-only assistant.
-- **Then per assistant.** Under **Settings → Assistants**, each connected app has two switches (also on
+- **Then per assistant.** Under **Connections → Assistants**, each connected app has two switches (also on
   its consent page): **X (Twitter)**, whether it reaches X at all, and **Act on X for you**, whether it may
   use the write actions ticked here. So Claude can post while Cursor only reads and Grok can't see X.
   An app without **X (Twitter)** has no `twitter_` tools; one without **Act on X for you** has no
@@ -156,7 +156,7 @@ There is no unlike or undo-repost tool; the person does that on X.
 4. Set `TWITTER_OAUTH_CLIENT_ID` and `TWITTER_OAUTH_CLIENT_SECRET` and redeploy. A value starting with
    `REPLACE` counts as unset.
 
-X appears on **Settings → Services** once both are set.
+X appears on **Connections → Services** once both are set.
 
 Reading posts and lists needs a paid X API plan (or pay-per-use credits); X's free access allows little
 more than posting and looking up the connected account. When X refuses or rate-limits a call, the tool
@@ -174,7 +174,7 @@ answers `twitter_rate_limited` or `twitter_not_allowed` and nothing else changes
 1. Set the app's permissions to **Read and write** in the X developer portal.
 2. Set `TWITTER_ALLOW_POST=1` and redeploy. This registers `twitter_create_post` for `editor` and `admin`
    connections, and Connect X then asks for `tweet.write`.
-3. Each person who already connected chooses **Connect X** again on **Settings → Services** and approves
+3. Each person who already connected chooses **Connect X** again on **Connections → Services** and approves
    posting, then ticks **Post** or **Reply** on Files → From X.
 
 To turn it off again, unset `TWITTER_ALLOW_POST` (the tool disappears). Existing connections keep a token

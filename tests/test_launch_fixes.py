@@ -108,7 +108,7 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
 def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
     connect(owner_c)
     post(owner_c, "/grant", file_id="proj")
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert "Can open <b>1 allowed item</b>" in page
     assert "the same for every assistant" in page
     assert 'action="/oauth/grants/features"' in page
@@ -124,7 +124,7 @@ def test_mailbox_page_shows_messages_escaped_and_marks_nothing_read(owner_c, p2_
     link = self_pair(box)
     with as_assistant(SENDER):
         box.send_message("owner@example.com", link, "<b>Q3 notes</b> are in Projects")
-    page = owner_c.get("/sharing?tab=mailbox").text
+    page = owner_c.get("/activity?tab=mailbox").text
     assert "&lt;b&gt;Q3 notes&lt;/b&gt; are in Projects" in page
     assert "<b>Q3 notes</b>" not in page
     assert "Grok" in page and "Claude" in page
@@ -145,7 +145,7 @@ def test_mailbox_page_groups_messages_by_conversation(owner_c, p2_app) -> None:
         box.reply("owner@example.com", "In Projects.", msg_id=first["msg_id"])
     with as_assistant(SENDER):
         box.reply("owner@example.com", "Thanks.", msg_id=first["msg_id"])
-    page = owner_c.get("/sharing?tab=mailbox").text
+    page = owner_c.get("/activity?tab=mailbox").text
     assert page.count('class="card convo"') == 2
     # The Q3 conversation was answered last, so it comes first, and reads oldest first.
     q3 = page.index("Where are the Q3 notes?")
@@ -193,7 +193,7 @@ def test_group_conversations_tolerates_missing_fields() -> None:
 
 
 def test_mailbox_page_empty_state(owner_c) -> None:
-    page = owner_c.get("/sharing?tab=mailbox").text
+    page = owner_c.get("/activity?tab=mailbox").text
     assert 'id="mail-empty"' in page and "No messages" in page
 
 
@@ -272,7 +272,7 @@ def test_nav_has_assistants_and_hides_while_connecting_drive(p2_app) -> None:
     assert login(c).status_code in (200, 303)
     page = c.get("/").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
-    assert 'href="/settings#assistants"' in nav
+    assert 'href="/settings"' in nav.split('class="account-menu"')[1]
     assert csrf(c, "/")
 
 
@@ -308,4 +308,21 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
     post(owner_c, "/oauth/grants/features", grant_id=gid)
     assert oauth.features_of(gid) == {"mailbox": False, "shared": True, "x": True, "x_write": False}
     # The Settings form says which parts it shows.
-    assert 'name="features_shown" value="mailbox,shared"' in owner_c.get("/settings").text
+    assert 'name="features_shown" value="mailbox,shared"' in owner_c.get("/connections").text
+
+
+def test_mailbox_lives_under_activity_and_old_address_redirects(owner_c) -> None:
+    old = owner_c.get("/sharing?tab=mailbox", follow_redirects=False)
+    assert old.status_code == 308 and old.headers["location"] == "/activity?tab=mailbox"
+    page = owner_c.get("/activity?tab=mailbox").text
+    assert "<h1>Activity</h1>" in page and 'aria-label="Activity"' in page
+    assert 'href="/activity?tab=mailbox" aria-current="true"' in page
+    log = owner_c.get("/activity").text
+    assert 'href="/activity" aria-current="true">Log</a>' in log
+    sharing = owner_c.get("/sharing").text
+    assert 'href="/sharing?tab=mailbox"' not in sharing
+
+
+def test_one_settings_link_in_the_header(owner_c) -> None:
+    header = owner_c.get("/files").text.split("<main")[0]
+    assert header.count('href="/settings') == 1

@@ -341,12 +341,12 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         if tool in AGENT_ROLE_MAIL_TOOLS and principal.grant_id is not None:
             raise PermissionDeniedError(
                 f"'{tool}' is not available through a named role unless its owner lets the "
-                "role message their other assistants (Bot RBAC Settings, Roles)"
+                "role message their other assistants (Bot RBAC Connections, Roles)"
             )
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
     if tool in principal.tools_off:
         raise PermissionDeniedError(
-            f"'{tool}' is switched off for this app; its owner can turn it on in Settings"
+            f"'{tool}' is switched off for this app; its owner can turn it on in Connections"
         )
     if not is_allowed(principal.role, tool):
         raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
@@ -459,7 +459,7 @@ def require(
                     raise CodedToolError(
                         "role_scope",
                         f"Forbidden: not available to the role '{named_role}'. "
-                        "Its owner chooses the role's files in Bot RBAC Settings.",
+                        "Its owner chooses the role's files in Bot RBAC Connections.",
                     ) from None
                 if on_scope_denied is None:
                     raise CodedToolError("forbidden", f"Forbidden: {exc}") from None

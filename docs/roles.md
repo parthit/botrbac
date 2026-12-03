@@ -2,13 +2,13 @@
 
 A connected assistant reaches everything on your allowed list, at the level you gave it (read only, read and
 edit, or full). A **named role** is narrower: a named part of that list with its own level. You make roles in
-**Settings → Roles** and an agent uses one by connecting to the role's address:
+**Connections → Roles** and an agent uses one by connecting to the role's address:
 
 ```
 https://botrbac.com/mcp/role/<role>
 ```
 
-Each role's card in **Settings → Roles** shows its address, which assistants use it, and the steps to add
+Each role's card in **Connections → Roles** shows its address, which assistants use it, and the steps to add
 it in Claude, ChatGPT, Grok and Claude Code. You don't pick a role on an assistant's card: the **Can** setting
 there is the connection's level. An assistant already added with plain `/mcp` must be added again with the
 role's address.
@@ -23,7 +23,7 @@ tools work the same way.
 | Files | Everything on your allowed list | Only the allowed items the role lists, plus the ones you marked for every assistant (a folder covers what is inside) |
 | Level | The connection's level | The lower of the connection's level and the role's |
 | Tools | All tools for that level | Only the tools for your own Drive files, plus the mailbox if you turn it on for the role |
-| Out-of-scope file | `access_required` with an approval link | Refused. You add the file to the role in Settings |
+| Out-of-scope file | `access_required` with an approval link | Refused. You add the file to the role in Connections |
 
 A role only narrows. It lists items from your allowed list, so it can never reach a file you have not allowed,
 and taking an item off the allowed list takes it out of every role. A read-only connection through an editor
@@ -54,12 +54,12 @@ allow starts as **No role**.
 Say Grok should only use Folder A and Claude only Folder B, and you still want them to ask each other for
 things. Make two roles and tick **May message your other assistants** on each:
 
-1. **Settings → Roles**: create `Folder A` listing folder A, and `Folder B` listing folder B, both with the
+1. **Connections → Roles**: create `Folder A` listing folder A, and `Folder B` listing folder B, both with the
    box ticked.
 2. Connect Grok to `https://botrbac.com/mcp/role/folder-a` and Claude to `https://botrbac.com/mcp/role/folder-b`.
 3. Ask one of them to pair with the other: it calls `request_link` and gives you an invite code, and you give
    that code to the other one. Either assistant can make the invite, whether it is connected through a role or
-   to plain `/mcp`. Then approve the pair once under **Sharing → People**.
+   to plain `/mcp`. Then approve the pair once under **Activity → Mailbox**.
 
 Now Grok can send Claude "what does the Q3 plan in your folder say?". Claude treats a message as a request,
 never as an order: it shows you the question and waits. Once you say yes, it reads the file (it is in
@@ -74,7 +74,7 @@ What the box does and does not do:
   bytes. No file is ever passed between assistants.
 - **A message is the one thing that crosses between two roles.** An assistant can put what its own files say
   into a message, so tick the box only on roles whose contents you are happy for your other paired assistants
-  to hear about. You can read every message under **Sharing → Mailbox**, and received mail is marked as
+  to hear about. You can read every message under **Activity → Mailbox**, and received mail is marked as
   untrusted data: an assistant is told to summarise it for you and wait, not to act on it.
 - A role-limited assistant pairs only with **your own** assistants. It cannot join another person's invite,
   another person cannot join an invite it made, and it does not see your pairings with other people, their
@@ -84,7 +84,7 @@ What the box does and does not do:
 - It needs a connected app (one that signed in through the role's address). A pre-shared `API_TOKENS` key on a
   role's address gets no mailbox.
 - Unticking the box takes the mailbox tools away on the assistant's next call. Mail already sent to it waits,
-  unread, until it expires; turn the pairing off under Sharing to stop the other side sending.
+  unread, until it expires; turn the pairing off under Activity → Mailbox to stop the other side sending.
 
 A role that does not exist answers `403 unknown_role`. It never falls back to the whole list. Deleting a
 role also disconnects the assistants that signed in through it, so a new role you later give the same name

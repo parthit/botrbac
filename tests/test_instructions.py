@@ -107,7 +107,7 @@ def test_an_ended_drive_connection_says_reconnect_not_retry(mcp, monkeypatch) ->
     refused = mcp("viewer", "tools/call", {"name": "search_files", "arguments": {"query": "x"}})
     payload = refused["structuredContent"]
     assert payload["error"] == "not_connected" and payload["retryable"] is False
-    assert "Settings" in payload["message"] and "under Services" in payload["message"]
+    assert "Connections" in payload["message"] and "under Services" in payload["message"]
     assert "invalid_grant" not in refused["content"][0]["text"]
 
 

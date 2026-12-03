@@ -29,7 +29,7 @@ def owner_c(c):
 
 
 def start_pick(c, **form) -> str:
-    return start_oauth(c, "/picker/redirect", csrf=csrf(c, "/settings"), **form)
+    return start_oauth(c, "/picker/redirect", csrf=csrf(c, "/connections"), **form)
 
 
 def allowed(c) -> str:
@@ -166,7 +166,7 @@ def test_signed_out_callback_adds_nothing(p2_app) -> None:
     c = client(p2_app)
     login(c)
     state = start_pick(c)
-    c.post("/logout", data={"csrf": csrf(c, "/settings")})
+    c.post("/logout", data={"csrf": csrf(c, "/connections")})
     # The session is gone; the callback must not act for anyone.
     back = c.get(
         "/auth/callback", params={"code": "owner-code", "state": state, "picked_file_ids": "proj"}
@@ -235,7 +235,7 @@ def test_cancelling_while_signed_out_acts_for_no_one(p2_app) -> None:
     c = client(p2_app)
     login(c)
     state = start_pick(c)
-    c.post("/logout", data={"csrf": csrf(c, "/settings")})
+    c.post("/logout", data={"csrf": csrf(c, "/connections")})
     back = c.get("/auth/callback", params={"error": "access_denied", "state": state})
     assert back.status_code == 400
     assert "Sign-in cancelled" in back.text
@@ -276,7 +276,9 @@ def test_google_skipping_the_picker_switches_to_the_in_page_picker(owner_c) -> N
 
 def test_disconnecting_while_on_googles_page_sends_to_connect(owner_c) -> None:
     state = start_pick(owner_c, next="/files?tab=allowed")
-    r = owner_c.post("/connect/google_drive/disconnect", data={"csrf": csrf(owner_c, "/settings")})
+    r = owner_c.post(
+        "/connect/google_drive/disconnect", data={"csrf": csrf(owner_c, "/connections")}
+    )
     assert r.status_code == 303
     back = owner_c.get(
         "/auth/callback", params={"code": "owner-code", "state": state, "picked_file_ids": "proj"}

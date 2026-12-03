@@ -14,12 +14,12 @@ Bot Bridge decides who can reach whom:
 
 1. Ask your assistant to start a pairing ("pair me with someone on Bot RBAC"). It reads you a short code.
 2. Send the code to the other person. They give it to their assistant, which joins with it.
-3. Each of you opens **Sharing → People** on the dashboard, checks the other person's Google address and
+3. Each of you opens **Sharing → Pairings** on the dashboard, checks the other person's Google address and
    chooses **Approve pairing**. Nothing is shared until both have approved.
 4. On **Files**, choose **Share** on the **Paired people** line next to a file or folder. **Sharing → Shared by me**
    lists what you share and who can read it; **Sharing → Shared with me** shows what they share with you.
 
-To stop, choose **Stop sharing** on an item, or turn the pairing off on **Sharing → People**. The rest of
+To stop, choose **Stop sharing** on an item, or turn the pairing off on **Sharing → Pairings**. The rest of
 this page is the detail behind those steps.
 
 It uses the same Google sign-in, store and `/mcp` connection as Drive, so there is one place that decides who
@@ -27,13 +27,13 @@ an assistant is and what it may reach. (An earlier, separate TypeScript version 
 With `WEBHOOK_KEK` set, the mailbox can also POST a wake-up, but the assistant cannot read its own routine URL or key, and a saved key is only ever sent to the URL it was saved with (a new host or path needs the key again). The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one card. The prompt is `watch_mailbox`. The routine reads whole messages (`check_messages(full=true)`), not just previews, then marks what it summarized as read (`mark_read`) so the next run does not repeat it. When a message answers an earlier one, it reads the conversation with `get_thread` by that message's `msg_id`.
 
 **Pairing your own assistants.** Start a pairing in one assistant and join with the code from the other. Each
-assistant gets its own inbox. One approval on the Sharing page (People) turns it on, and disconnecting either
+assistant gets its own inbox. One approval on the Activity page (Mailbox) turns it on, and disconnecting either
 app turns it off. It shares nothing new, because both assistants already see the same Drive. Each connected
 app saves its own wake-up hook, and only mail for that app wakes it. A hook saved for the whole account
 (from when mail from other people existed) never fires; Settings offers to give it to one of your assistants
 or remove it.
 
-**Waking Claude.** A Claude Code routine with an API trigger can be woken too. At [claude.ai/code/routines](https://claude.ai/code/routines), create a routine that calls `check_messages` and treats the wake as untrusted metadata, add an **API** trigger, and generate a token. On **Settings → Assistants**, open **Add a wake-up for …** under the assistant, paste the routine's fire URL (`https://api.anthropic.com/v1/claude_code/routines/<id>/fire`) and token, and pick **Claude routine (API trigger)**. That scheme adds the `anthropic-version` and `anthropic-beta` headers and puts the ids in `text`. It still sends no message text. `api.anthropic.com` is on the default `WEBHOOK_HOST_ALLOWLIST`. If you set that variable yourself, add the host to it. Each wake starts a new Claude session and counts against that plan's routine runs.
+**Waking Claude.** A Claude Code routine with an API trigger can be woken too. At [claude.ai/code/routines](https://claude.ai/code/routines), create a routine that calls `check_messages` and treats the wake as untrusted metadata, add an **API** trigger, and generate a token. On **Connections → Assistants**, open **Add a wake-up for …** under the assistant, paste the routine's fire URL (`https://api.anthropic.com/v1/claude_code/routines/<id>/fire`) and token, and pick **Claude routine (API trigger)**. That scheme adds the `anthropic-version` and `anthropic-beta` headers and puts the ids in `text`. It still sends no message text. `api.anthropic.com` is on the default `WEBHOOK_HOST_ALLOWLIST`. If you set that variable yourself, add the host to it. Each wake starts a new Claude session and counts against that plan's routine runs.
 
 ## Mailbox
 
@@ -43,7 +43,7 @@ app. Mail never goes to, or comes from, another person's assistant.
 
 1. One of your assistants calls `request_link` and reads you the `invite_code`.
 2. Your other assistant calls `request_link` with that code.
-3. You approve it once on the Sharing page (People). `send_message`, `reply`, `list_inbox`, `check_messages`,
+3. You approve it once on the Activity page (Mailbox). `send_message`, `reply`, `list_inbox`, `check_messages`,
    `get_thread` and `mark_read` then work between the two. Turn it off there, or disconnect either app.
 
 The same `request_link` invite also pairs you with another person, but that pairing is for sharing documents
@@ -55,7 +55,7 @@ Invites and pairing states:
 - Joining with a code while you already have an active or pending pairing with that same person returns the error `already_paired` (with that pairing's `link_id`) and leaves the invite open.
 - `list_links` `status` is `awaiting_peer`, `pending_approval`, `active` or `revoked`, plus two values that only describe a dead link: `declined` (someone chose Decline; it behaves exactly like `revoked`) and `expired` (nobody joined the invite within 7 days). A dead link also carries `ended_reason` (`declined`, `turned_off` or `cancelled`), `ended_by` and `ended_at` when they were recorded. Each link has `created_by_you`, and `mailbox`, which is true only for a pairing between two of your own assistants.
 - Sending on a pairing with another person returns `peer_mail_off`; on a dead pairing of your own assistants it returns `link_revoked`; on an invite nobody joined yet, `link_pending`.
-- On the Sharing page (People), each person sees **Needs your approval**, or **Waiting for &lt;the other person&gt;** once they approved. An invite nobody joined shows its code, its expiry and **Cancel invite**. Off, declined and expired pairings say who ended them and when, and have **Remove from list** (it only hides the card for you).
+- On the Sharing page (Pairings), each person sees **Needs your approval**, or **Waiting for &lt;the other person&gt;** once they approved. An invite nobody joined shows its code, its expiry and **Cancel invite**. Off, declined and expired pairings say who ended them and when, and have **Remove from list** (it only hides the card for you). Pairings of two of your own assistants, and invites only they may join, are under **Activity → Mailbox** instead, above the messages.
 - Mail between two people from before this rule existed is never shown again, and is deleted for both people the first time either inbox is read. It would have expired within 14 days anyway.
 - Mailbox and Shared-with-me tool errors are error results whose `structuredContent` is `{"error": <code>, "message": ..., ...}`. The text content is unchanged (`Error executing tool <name>: <same JSON>`).
 
@@ -77,7 +77,7 @@ a resume that any paired person's assistant may see.
 - **Who can see each item:** a new item is shared with everyone you are paired with. On **Sharing**, choose
   **Change** next to an item to share it only with the people you pick (from your active pairings), and
   optionally until a date (the last second of that day, UTC). Everyone else gets `not_shared` for it, in the
-  tools and on their *Shared with me* page, exactly as if it did not exist. Each pairing card on **People**
+  tools and on their *Shared with me* page, exactly as if it did not exist. Each pairing card on **Pairings**
   lists what that person's assistant can read. When a pairing ends, that person is taken off every item that
   named them, so pairing again later starts from what is shared with everyone; an item that named only them
   then shows **No one**. A new pairing's approval card counts only the items shared with everyone. Changes and
@@ -90,7 +90,7 @@ a resume that any paired person's assistant may see.
   connection has. These calls run as a *guest* with your Google sign-in, behind a scope guard whose only
   allowlist is your Sharing list. Your Allowed list never counts for a guest, and your Sharing list never
   widens what your own assistants can use.
-- **Checked on every call:** turning a pairing off on **Sharing → People**, or choosing **Stop sharing**, ends access on the
+- **Checked on every call:** turning a pairing off on **Sharing → Pairings**, or choosing **Stop sharing**, ends access on the
   next call (within `ALLOWLIST_CACHE_TTL` on other instances).
 - **No probing:** an item that is not shared returns `not_shared`, the same answer as an id that does not exist.
   Guests never create access requests, so other people cannot fill your **Requests** queue.
@@ -200,7 +200,7 @@ needs nothing on the recipient's Sharing list, and the sender gets no access to 
 - **Untrusted:** the recipient's assistants see sent files with `list_drops`, `read_drop` and `download_drop`.
   Each is marked `untrusted_peer` and `read_drop` wraps its text in the same markers as `read_shared_file`.
   A saved copy is stamped with the sender as its writer, so it keeps that mark in Drive.
-- **Turning it off:** each active pairing card on **People** has **Stop files from &lt;person&gt;**. Their
+- **Turning it off:** each active pairing card on **Pairings** has **Stop files from &lt;person&gt;**. Their
   sends then return `drops_off`; the pairing itself stays on. Ending the pairing also stops sending.
 - **Activity:** each send is on the recipient's Activity page as `guest:<sender>` and on the sender's own.
 

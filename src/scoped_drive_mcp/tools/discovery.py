@@ -108,7 +108,7 @@ def register(
                     if may_call(principal, "request_access")
                     # A named role cannot ask: what it reaches is set on the role.
                     else "ask your human to add it to this connection's role on the "
-                    "dashboard (Settings, Roles)."
+                    "dashboard (Connections, Roles)."
                 )
             ),
         }

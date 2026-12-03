@@ -96,8 +96,15 @@ class PairingMixin:
 
     def needs_approval_count(self, email: str) -> int:
         """Pairings waiting on this person's approval. Cheap enough for every page's nav."""
+        people, own = self.needs_approval_counts(email)
+        return people + own
+
+    def needs_approval_counts(self, email: str) -> tuple[int, int]:
+        """Pairings waiting on this person's approval: (with other people, between two of
+        their own assistants). The dashboard shows the first on Sharing, the second on
+        Activity, where those assistants' messages are."""
         you = _email(email)
-        count = 0
+        people = own = 0
         for link_id in self._user_link_ids(you):
             peer = self._peer(link_id)
             if not peer or self._revoked(link_id):
@@ -107,8 +114,13 @@ class PairingMixin:
                 continue
             side = "a" if you == link["email_a"] else "b"
             if not self._approved(link_id, side, peer, link):
-                count += 1
-        return count
+                # Same rule as the dashboard's is_own_pairing, so a badge and its card
+                # are always on the same page.
+                if link.get("same_account") or link.get("own_only"):
+                    own += 1
+                else:
+                    people += 1
+        return people, own
 
     def list_links(self, email: str) -> dict[str, Any]:
         you = _email(email)
@@ -355,7 +367,7 @@ class PairingMixin:
             raise MailboxError(
                 "already_paired",
                 f"You already have a pairing with {link['email_a']}. Use that one, or turn it "
-                "off on the Sharing page (People) before joining a new one.",
+                "off on the Sharing page (Pairings) before joining a new one.",
                 link_id=existing["link_id"],
                 status=self._status(existing),
                 manage_url=self._page(),
@@ -408,10 +420,10 @@ class PairingMixin:
             raise MailboxError(
                 "already_paired",
                 "These two assistants are already paired. Use that pairing, or turn it off "
-                "on the Sharing page (People) before joining a new one.",
+                "on the Activity page (Mailbox) before joining a new one.",
                 link_id=existing["link_id"],
                 status=self._status(existing),
-                manage_url=self._page(),
+                manage_url=self._page(own=True),
             )
         claim = f"bridge:selfclaim:{link_id}"
         peer_key = f"bridge:peer:{link_id}"
@@ -519,7 +531,7 @@ class PairingMixin:
         if peer:
             peer_side = "b" if you == link["email_a"] else "a"
             peer_approved = self._approved(link["link_id"], peer_side, link=link)
-        page = self._page()
+        page = self._page(own=bool(link.get("own_only")))
         code_live = self._invite_live(link)
         show_code = status in ("awaiting_peer", "pending_approval") and code_live
         needs_you = status == "pending_approval" and not you_approved
@@ -562,8 +574,8 @@ class PairingMixin:
             "created_at": link["created_at"],
             "next_step": (
                 "Give this invite code to another of your human's own assistants. It joins "
-                "with request_link, then your human approves the pair on the Sharing page. "
-                "Another person cannot join this invite."
+                "with request_link, then your human approves the pair on the Activity page "
+                "(Mailbox). Another person cannot join this invite."
                 if link.get("own_only") and shown == "awaiting_peer"
                 else _next_step(shown, you_approved, peer, ended, you)
             ),
@@ -577,12 +589,12 @@ class PairingMixin:
         status = self._status(link)
         ended = self._ended(link["link_id"]) if status == "revoked" else None
         approved = self._approved(link["link_id"], "a", link=link)
-        page = self._page()
+        page = self._page(own=True)
         needs_you = status == "pending_approval" and not approved
         you_label = str(link.get(f"label_{side}") or link.get("label_a") or "") if side else None
         peer_label = str(link.get(f"label_{other}") or "your other assistant")
         if status == "pending_approval":
-            step = "Approve on the Sharing page (People) to connect your two assistants."
+            step = "Approve on the Activity page (Mailbox) to connect your two assistants."
         elif status == "active":
             step = (
                 f"Your assistants are connected. Send to {peer_label} on this link_id."
@@ -624,8 +636,9 @@ class PairingMixin:
             "next_step": step,
         }
 
-    def _page(self) -> str:
-        return f"{self.base_url}/sharing?tab=people" if self.base_url else "/sharing?tab=people"
+    def _page(self, own: bool = False) -> str:
+        path = "/activity?tab=mailbox" if own else "/sharing?tab=people"
+        return f"{self.base_url}{path}" if self.base_url else path
 
     def _invite_live(self, link: dict[str, Any]) -> bool:
         return self._stamp(link["invite_expires_at"]) > self._now()

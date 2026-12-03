@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_tabs.html" import sharing_tabs %}
-{% block title %}People{% endblock %}
+{% block title %}Pairings{% endblock %}
 {% macro head(kind, mark, label, title) -%}
 <div class="card-head"><h2>{{ title }}</h2><span class="pill {{ kind }}"><span aria-hidden="true">{{ mark }}</span> {{ label }}</span></div>
 {%- endmacro %}
@@ -11,10 +11,10 @@
   <summary><h2>How to pair</h2></summary>
   <ol>
     <li>Choose <b>Invite someone</b> below, or ask your assistant to start a pairing. Either way you get a short code.</li>
-    <li>Give that code to the other person. They enter it on this page, or their assistant joins with it. To pair two of your own assistants, say Claude and Cursor, start from one assistant and join from the other.</li>
+    <li>Give that code to the other person. They enter it on this page, or their assistant joins with it.</li>
     <li>Both of you approve here, after you see the other Google account.</li>
   </ol>
-  <p class="muted">A pairing with another person lets each of you read (only read) what the other shares. Nothing else in your Drive is reachable, and your assistants never message each other: another person’s assistant can’t send anything to yours. Only two of your own assistants can message each other.</p>
+  <p class="muted">A pairing with another person lets each of you read (only read) what the other shares. Nothing else in your Drive is reachable, and your assistants never message each other: another person’s assistant can’t send anything to yours. To let two of <b>your own</b> assistants message each other, see <a href="/activity?tab=mailbox">Activity › Mailbox</a>.</p>
 </details>
 <section class="card pair-start" id="pair-start" aria-labelledby="pair-start-title">
   <h2 id="pair-start-title">Pair with a person</h2>
@@ -41,44 +41,7 @@
 {% set peer = link.peer_email %}
 {% set ender = "you" if link.ended_by == you else link.ended_by %}
 <div class="card" id="link-{{ link.link_id }}">
-  {% if link.same_account %}
-  {% set pair = link.assistants | join(" ↔ ") %}
   {% if link.status == "active" %}
-  {{ head("ok", "✓", "On", pair) }}
-  <p class="muted">Two of your own assistants can message each other. Nothing new is shared.</p>
-  {% for m in missing_wakeups if m.link_id == link.link_id %}
-  <p class="warn">Messages from {{ m.sender }} won’t start {{ m.assistant }}: {{ m.assistant }} {{ "has its wake-up paused" if m.paused else "has no wake-up" }}. It only sees them when it next checks. <a href="/settings#assistants">Fix in Settings</a></p>
-  {% endfor %}
-  {% elif link.status == "pending_approval" %}
-  {{ head("pending", "●", "Needs your approval", pair) }}
-  <p class="muted">Two of your own assistants want to message each other. Nothing new is shared.</p>
-  <div class="actions">
-    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/approve">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="primary" type="submit">Approve</button>
-    </form>
-    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/deny" data-confirm="Decline? Pairing these assistants later needs a new invite.">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="danger" type="submit">Decline</button>
-    </form>
-  </div>
-  {% else %}
-  {{ head("bad", "!", "Off", pair) }}
-  <p class="muted">Two of your own assistants. This pairing is off.</p>
-  {% endif %}
-  {% if link.status == "active" %}
-  <form method="post" action="/bridge/{{ link.link_id }}/revoke" data-confirm="Disconnect this pairing? Your two assistants will not be able to message each other.">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="actions"><button class="danger" type="submit">Disconnect</button></div>
-  </form>
-  {% elif link.status == "revoked" %}
-  <form class="inline" method="post" action="/bridge/{{ link.link_id }}/dismiss">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit">Remove from list</button>
-  </form>
-  {% endif %}
-
-  {% elif link.status == "active" %}
   {{ head("ok", "✓", "On", "Sharing with " ~ peer) }}
   <p class="muted">{{ link.next_step }}</p>
   {% if sharing_on %}

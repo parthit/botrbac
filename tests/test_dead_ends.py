@@ -204,7 +204,7 @@ def test_pick_mode_does_not_offer_already_allowed_items(owner_c) -> None:
 def test_cancelling_the_drive_connect_offers_try_again(p2_app) -> None:
     c = client(p2_app)
     sign_in(c)
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     state = start_oauth(c, "/connect/google_drive", csrf=token, next="/browse")
     page = c.get("/auth/callback", params={"error": "access_denied", "state": state})
     assert page.status_code == 400
@@ -259,10 +259,10 @@ def test_connect_page_names_the_waiting_assistant(p2_app) -> None:
 
 def test_connect_page_heading_after_drive_is_connected(owner_c) -> None:
     r = owner_c.get("/connect")
-    assert r.status_code == 303 and r.headers["location"] == "/settings#services"
-    page = owner_c.get("/settings").text
+    assert r.status_code == 303 and r.headers["location"] == "/connections#services"
+    page = owner_c.get("/connections").text
     assert "Step 2 of 2" not in page and "One more step" not in page
-    assert "<h1>Settings</h1>" in page and 'id="services"' in page
+    assert "<h1>Connections</h1>" in page and 'id="services"' in page
 
 
 def test_overview_says_what_to_do_next(owner_c) -> None:
@@ -270,7 +270,7 @@ def test_overview_says_what_to_do_next(owner_c) -> None:
     assert "Pick the folders your assistant can read" in page
     assert 'href="/files">Pick files and folders</a>' in page
     assert "setup cards above" not in page
-    assert "Copy the MCP URL above" in owner_c.get("/settings").text
+    assert "Copy the MCP URL above" in owner_c.get("/connections").text
     post(owner_c, "/grant", file_id="loose-doc")
     after = owner_c.get("/").text
     # Step 2 is done; the checklist moves on to connecting an assistant.

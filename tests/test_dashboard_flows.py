@@ -191,13 +191,21 @@ def test_consent_can_still_be_answered(owner) -> None:
 
 
 def test_settings_nav_label_heading_and_current_page_agree(owner) -> None:
-    page = owner.get("/settings").text
+    # Connections is a top-level page; Settings is only in the account menu.
+    page = owner.get("/connections").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
-    assert '<a href="/settings#assistants" class="on" aria-current="page">Settings</a>' in nav
-    assert ">Assistants</a>" not in nav
-    assert "<h1>Settings</h1>" in page and "<title>Settings · Bot RBAC</title>" in page
-    other = owner.get("/files").text.split('id="site-nav"')[1].split("</nav>")[0]
-    assert '<a href="/settings#assistants" >Settings</a>' in other
+    menu = nav.split('class="account-menu"')[1]
+    top = nav.split('<details class="account')[0]
+    assert '<a href="/connections" class="on" aria-current="page">Connections</a>' in top
+    assert 'href="/settings' not in top and '<a href="/settings" >Settings</a>' in menu
+    assert '<details class="account">' in nav
+    assert "<h1>Connections</h1>" in page and "<title>Connections · Bot RBAC</title>" in page
+    settings = owner.get("/settings").text
+    snav = settings.split('id="site-nav"')[1].split("</nav>")[0]
+    assert '<a href="/settings" class="on" aria-current="page">Settings</a>' in snav
+    assert '<details class="account on">' in snav
+    assert "<h1>Settings</h1>" in settings and 'href="/connections"' in settings
+    assert 'id="assistants"' not in settings and 'id="services"' not in settings
 
 
 # ---- Sharing › People: invite and join from the dashboard -----------------------------------
@@ -387,5 +395,21 @@ def test_invite_card_says_the_other_person_can_enter_the_code_only_when_they_can
     _edit_link(box, link["link_id"], own_only=True)
     [link] = box.list_links(OWNER_EMAIL)["links"]
     assert link["peer_can_join"] is False
-    page = owner.get(PEOPLE).text
+    # It is listed with the person's own assistant pairings, not on Sharing.
+    assert link["invite_code"] not in owner.get(PEOPLE).text
+    page = owner.get("/activity?tab=mailbox").text
     assert hint not in page and link["invite_code"] in page
+
+
+def test_an_approval_badge_is_on_the_page_that_lists_its_card(app, owner, eve) -> None:
+    box = app.state.mailbox
+    code = _invite(owner)
+    post(eve, "/bridge/join", invite_code=code)
+    [link] = box.list_links(OWNER_EMAIL)["links"]
+    assert box.needs_approval_counts(OWNER_EMAIL) == (1, 0)
+    # Marked own-only (as an invite made through a role is): the card moves to
+    # Activity › Mailbox, and so does its badge.
+    _edit_link(box, link["link_id"], own_only=True)
+    assert box.needs_approval_counts(OWNER_EMAIL) == (0, 1)
+    assert link["link_id"] in owner.get("/activity?tab=mailbox").text
+    assert link["link_id"] not in owner.get(PEOPLE).text

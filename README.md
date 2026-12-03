@@ -55,7 +55,7 @@ Assistant ──▶ Bot RBAC /mcp ──▶ role check ──▶ allowlist check
 2. **Connect Google Drive** (a second, separate Google permission screen).
 3. On **Files**, click **Add from Google Drive** and pick files or folders in Google's window. Only what
    you pick is ever opened to Bot RBAC.
-   - **Optional:** connect Notion or OneDrive in **Settings → Services**, then choose **Allow** on the
+   - **Optional:** connect Notion or OneDrive in **Connections → Services**, then choose **Allow** on the
      pages or folders an assistant may use under **Files → From Notion** or **From OneDrive**.
 4. Add `https://botrbac.com/mcp` to your assistant as a custom connector, sign in when the browser opens,
    and choose what the app may do.

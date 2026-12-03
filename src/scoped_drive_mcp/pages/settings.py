@@ -87,6 +87,7 @@ class SettingsPages:
 
     files_page: Handler
     sharing_hub: Handler
+    activity_hub: Handler
     settings_page: Handler
     moved: Callable[..., Handler]
     bridge_webhook: FormHandler
@@ -103,6 +104,12 @@ class SettingsPages:
     revoke_all: FormHandler
 
 
+def is_own_pairing(link: dict[str, Any]) -> bool:
+    """A pairing of two of one person's own assistants, or an invite only one of them may
+    join (made through a role). Activity › Mailbox lists these; Sharing lists the rest."""
+    return bool(link.get("same_account")) or not link.get("peer_can_join", True)
+
+
 def settings_pages(
     kit: Kit,
     *,
@@ -114,6 +121,7 @@ def settings_pages(
     twitter_files: Handler,
     sharing: Handler,
     shared_overview: Handler,
+    activity: Handler,
 ) -> SettingsPages:
     ctx = kit.ctx
     settings = kit.settings
@@ -202,7 +210,9 @@ def settings_pages(
             return render(request, "error.html", 404, message="Pairing is not configured.")
         email = str(request.session.get("owner") or "")
         data = await blocking(ctx.mailbox.list_links, email)
-        data["missing_wakeups"] = await blocking(ctx.mailbox.missing_wakeups, email)
+        # Pairings of two of this person's own assistants are on Activity › Mailbox, next
+        # to their messages. This page is for pairings with other people.
+        data["links"] = [link for link in data["links"] if not is_own_pairing(link)]
         # Approving a pairing lets that person's assistant read the Sharing list, so each
         # card that asks for approval says what that list holds right now.
         ext = ctx.ext_allowlist
@@ -267,14 +277,17 @@ def settings_pages(
             }
 
         data = await blocking(gather)
+        page = (
+            "connections.html" if request.url.path.startswith("/connections") else "settings.html"
+        )
         return render(
             request,
-            "settings.html",
+            page,
             mcp_url=f"{settings.app_base_url}/mcp",
             role_url_base=f"{settings.app_base_url}/mcp/role/",
             describe_mime=describe_mime,
             drive_connected=drive_row_connected(data["rows"]),
-            next="/settings",
+            next=request.url.path,
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
             root_folder_id=ctx.visible_root_folder_id(),
@@ -308,8 +321,14 @@ def settings_pages(
         if tab == "with-me":
             return await shared_overview(request)
         if tab == "mailbox":
-            return await mailbox_page(request)
+            # The Mailbox moved to Activity: it is a record of what assistants did.
+            return RedirectResponse("/activity?tab=mailbox", status_code=308)
         return await bridge_page(request)
+
+    async def activity_hub(request: Request) -> Response:
+        if request.query_params.get("tab") == "mailbox" and ctx.mailbox is not None:
+            return await mailbox_page(request)
+        return await activity(request)
 
     async def mailbox_page(request: Request) -> Response:
         """What your own assistants sent each other. Read-only: nothing is marked read."""
@@ -317,10 +336,15 @@ def settings_pages(
             return render(request, "error.html", 404, message="The Mailbox is not set up.")
         email = str(request.session.get("owner") or "")
         messages = await blocking(ctx.mailbox.owner_messages, email)
+        links = await blocking(ctx.mailbox.list_links, email)
+        missing = await blocking(ctx.mailbox.missing_wakeups, email)
         return render(
             request,
             "mailbox.html",
             tab="mailbox",
+            mailbox_tab=True,
+            pairs=[link for link in links["links"] if is_own_pairing(link)],
+            missing_wakeups=missing,
             messages=messages,
             conversations=group_conversations(messages),
         )
@@ -427,7 +451,7 @@ def settings_pages(
             # Pairings decide who can read the Sharing list, so every change is on record.
             audit_owner(f"pairing_{action}", link=link_id, purge="1" if purge else None)
             flash(request, "ok", message)
-        return RedirectResponse("/sharing?tab=people", status_code=303)
+        return RedirectResponse(safe_next(form.get("next") or "/sharing?tab=people"), 303)
 
     def _open_invites(email: str) -> int:
         """Invites made here that someone could still join. Codes the person's assistants
@@ -592,7 +616,7 @@ def settings_pages(
         email = str(request.session.get("owner") or "")
         grant_id = form.get("grant_id") or ""
         role = form.get("role") or ""
-        back = "/settings#assistants"
+        back = "/connections#assistants"
         if ctx.mcp_oauth is None or role not in APP_ROLES:
             return action_done(request, "error", "Choose what this app may do.", back)
         if not await blocking(ctx.mcp_oauth.set_role, grant_id, email, role):
@@ -609,7 +633,7 @@ def settings_pages(
         """The owner switches the Mailbox or Shared with me on or off for one app."""
         email = str(request.session.get("owner") or "")
         grant_id = form.get("grant_id") or ""
-        back = "/settings#assistants"
+        back = "/connections#assistants"
         if ctx.mcp_oauth is None:
             return action_done(request, "error", "That app is not connected.", back)
         # Only the parts the form showed change; one it didn't show (that part isn't
@@ -648,7 +672,7 @@ def settings_pages(
 
     async def role_save(request: Request, form: dict[str, str]) -> Response:
         """The owner creates a named role, or replaces the one with the same name."""
-        back = "/settings#roles"
+        back = "/connections#roles"
         if ctx.agent_roles is None:
             return action_done(request, "error", "Roles are not set up on this server.", back)
         items = [str(v) for v in (await request.form()).getlist("item")]
@@ -700,14 +724,14 @@ def settings_pages(
                 "ok",
                 f"Created the role {role.name}. Next, add its address to an assistant: "
                 "the steps are on its card.",
-                f"/settings#role-card-{role.slug}",
+                f"/connections#role-card-{role.slug}",
             )
         return action_done(
             request, "ok", f"Saved the role {role.name}. Its next call uses these files.", back
         )
 
     async def role_delete(request: Request, form: dict[str, str]) -> Response:
-        back = "/settings#roles"
+        back = "/connections#roles"
         slug = form.get("slug") or ""
         role = None if ctx.agent_roles is None else await blocking(ctx.agent_roles.get, slug)
         if role is None:
@@ -753,7 +777,7 @@ def settings_pages(
         instead of the "Cursor" it registered as). Empty goes back to the app's name."""
         email = str(request.session.get("owner") or "")
         grant_id = form.get("grant_id") or ""
-        back = f"/settings#app-{grant_id}" if grant_id else "/settings#assistants"
+        back = f"/connections#app-{grant_id}" if grant_id else "/connections#assistants"
         if ctx.mcp_oauth is None:
             return action_done(request, "error", "That app is not connected.", back)
         before = {g.id: g.client_name for g in await blocking(ctx.mcp_oauth.list_grants, email)}
@@ -776,14 +800,14 @@ def settings_pages(
             ctx.mcp_oauth.revoke, grant_id, email=str(request.session.get("owner") or "")
         ):
             return action_done(
-                request, "error", "That connection was not found.", "/settings#assistants"
+                request, "error", "That connection was not found.", "/connections#assistants"
             )
         audit_owner("oauth_revoke", app=app_tag(grant_id))
         return action_done(
             request,
             "ok",
             "Disconnected the assistant. Its tokens no longer work.",
-            "/settings#assistants",
+            "/connections#assistants",
         )
 
     def _revoke_everything(email: str) -> tuple[int, int, int]:
@@ -826,19 +850,20 @@ def settings_pages(
                 "error",
                 f"Disconnected {' and '.join(parts)}, but {failed} could not be disconnected "
                 "right now. Try again in a moment.",
-                "/settings#assistants",
+                "/connections#assistants",
             )
         return action_done(
             request,
             "ok",
             f"Disconnected {' and '.join(parts)}. Their tokens no longer work; "
             "each one has to sign in and be allowed again.",
-            "/settings#assistants",
+            "/connections#assistants",
         )
 
     return SettingsPages(
         files_page=files_page,
         sharing_hub=sharing_hub,
+        activity_hub=activity_hub,
         settings_page=settings_page,
         moved=moved,
         bridge_webhook=bridge_webhook,

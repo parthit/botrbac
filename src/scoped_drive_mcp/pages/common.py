@@ -178,7 +178,7 @@ def lookup_folders(
     return out
 
 
-WAKE_HOME = "/settings#assistants"
+WAKE_HOME = "/connections#assistants"
 LIST_FIELDS = OWNER_FIELDS + ",modifiedTime"
 COVER_CHECK_LIMIT = 25
 # The action bar on Files and Sharing. Each item is one Drive lookup at most, run in turn,

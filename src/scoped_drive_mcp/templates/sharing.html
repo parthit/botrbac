@@ -11,11 +11,11 @@
   <ul>
     {% for p in peers %}<li><b>{{ p }}</b></li>{% endfor %}
   </ul>
-  <p class="muted">Each item says who can see it: everyone you are paired with, or only the people you pick. Their assistants can read, list and download it. They can change it only if you tick “can add and edit”. Disconnecting a pairing on the People tab stops that at once.</p>
+  <p class="muted">Each item says who can see it: everyone you are paired with, or only the people you pick. Their assistants can read, list and download it. They can change it only if you tick “can add and edit”. Disconnecting a pairing on the Pairings tab stops that at once.</p>
   {% elif rows %}
-  <p>No one right now. You have no active pairing, so no other assistant can read these items. Anyone you pair with later on <a href="/sharing?tab=people">People</a> will be able to.</p>
+  <p>No one right now. You have no active pairing, so no other assistant can read these items. Anyone you pair with later on <a href="/sharing?tab=people">Pairings</a> will be able to.</p>
   {% else %}
-  <p>No one yet. Items you share stay private until you approve a pairing on <a href="/sharing?tab=people">People</a>.</p>
+  <p>No one yet. Items you share stay private until you approve a pairing on <a href="/sharing?tab=people">Pairings</a>.</p>
   {% endif %}
 </div>
 

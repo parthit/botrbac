@@ -329,7 +329,7 @@ class TwitterService:
     # ---- connection --------------------------------------------------------------
 
     def _settings_url(self) -> str:
-        return f"{self.base_url}/settings#services" if self.base_url else "Settings"
+        return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
     def _files_url(self) -> str:
         return f"{self.base_url}/files?tab=twitter" if self.base_url else "Files → From X"
