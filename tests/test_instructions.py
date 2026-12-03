@@ -15,6 +15,8 @@ def test_the_instructions_fit_with_every_optional_part() -> None:
         + text.NOTION_INSTRUCTIONS
         + text.NOTION_CREATE_INSTRUCTIONS
         + text.ONEDRIVE_INSTRUCTIONS
+        + text.TWITTER_INSTRUCTIONS
+        + text.TWITTER_POST_INSTRUCTIONS
     )
     # A client was seen keeping exactly 4,096 characters; stay well inside that.
     assert len(whole) <= text.MAX_INSTRUCTIONS <= 3000
@@ -35,6 +37,8 @@ def test_the_instructions_keep_the_rules_an_assistant_must_see_first() -> None:
         assert needed in text.INSTRUCTIONS
     assert 'service="onedrive"' in text.ONEDRIVE_INSTRUCTIONS
     assert "notion_create_page" in text.NOTION_CREATE_INSTRUCTIONS
+    assert "twitter_not_allowed" in text.TWITTER_INSTRUCTIONS
+    assert "asked for" in text.TWITTER_POST_INSTRUCTIONS
 
 
 @pytest.fixture

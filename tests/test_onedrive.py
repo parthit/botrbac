@@ -722,6 +722,26 @@ def test_a_rejected_token_is_refreshed_once(allowed, drive, ms_oauth) -> None:
     assert ms_oauth.refreshed == ["ms-refresh-1"]
 
 
+def test_a_disconnect_during_a_refresh_is_not_undone(allowed, drive, ms_oauth) -> None:
+    from tests.test_multi_user import as_actor
+
+    ctx = allowed.app.state.dashboard
+    drive.tokens.clear()  # ms-access-1 has expired
+    real = ms_oauth.refresh
+
+    def refresh_while_disconnecting(token, scopes=SCOPES):
+        # The person clicks Disconnect while Microsoft is answering the refresh.
+        with as_actor(OWNER_EMAIL):
+            ctx.vault.clear_onedrive()
+        return real(token, scopes)
+
+    ms_oauth.refresh = refresh_while_disconnecting
+    out = result(allowed, "onedrive_read_file", file_id=ESSAY)["structuredContent"]
+    assert out["error"] == "onedrive_not_connected"
+    with as_actor(OWNER_EMAIL):
+        assert ctx.vault.onedrive() is None
+
+
 def test_a_revoked_connection_asks_to_reconnect(allowed, drive, ms_oauth) -> None:
     drive.tokens.clear()
 
@@ -764,6 +784,27 @@ def test_a_refresh_with_wider_scopes_drops_token_and_list(allowed, drive, ms_oau
     assert out["structuredContent"]["error"] == "onedrive_reconnect"
     assert memstore.get(f"{KEY_PREFIX}{ONEDRIVE_TOKEN_KEY}") is None
     assert stored_allowlist(memstore) == {}
+
+
+def test_a_widened_refresh_does_not_end_a_newer_connection(allowed, drive, ms_oauth, memstore):
+    from tests.test_multi_user import as_actor
+
+    ctx = allowed.app.state.dashboard
+    drive.tokens.clear()
+    ms_oauth.scopes = ("Files.Read", "Files.Read.All", "offline_access")
+    real = ms_oauth.refresh
+
+    def refresh_while_reconnecting(token, scopes=SCOPES):
+        # The person connects OneDrive again while the old refresh is under way.
+        with as_actor(OWNER_EMAIL):
+            ctx.vault.set_onedrive("ms-new", "ms-new-r", OWNER_EMAIL, 4102444800.0, "d", "a")
+        return real(token, scopes)
+
+    ms_oauth.refresh = refresh_while_reconnecting
+    result(allowed, "onedrive_read_file", file_id=ESSAY)
+    with as_actor(OWNER_EMAIL):
+        assert (ctx.vault.onedrive() or {}).get("t") == "ms-new"
+    assert stored_allowlist(memstore)
 
 
 def test_a_list_without_a_usable_connection_is_not_inherited(allowed, memstore) -> None:

@@ -11,6 +11,7 @@ from scoped_drive_mcp.store import (
     ACCOUNT_SAME,
     ACCOUNT_UNREADABLE,
     KEY_PREFIX,
+    AllowEntry,
     MemoryStore,
     SignedStore,
     TenantDirectory,
@@ -454,6 +455,7 @@ def _full_app(world, memstore, oauth):
     from tests.test_multi_user import _accounts, _extend
     from tests.test_notion import FakeNotion, FakeNotionOAuth
     from tests.test_onedrive import FakeOneDrive, FakeOneDriveOAuth
+    from tests.test_twitter import FakeTwitter, FakeTwitterOAuth
 
     _accounts(oauth)
     _extend(world)
@@ -461,7 +463,7 @@ def _full_app(world, memstore, oauth):
     def drive_for(token: str):
         return world.as_user(token.removeprefix("rt-"))
 
-    notion, onedrive = FakeNotion(), FakeOneDrive()
+    notion, onedrive, x = FakeNotion(), FakeOneDrive(), FakeTwitter()
     notion_oauth = FakeNotionOAuth()
     notion_oauth.world = notion
     app = build_app(
@@ -474,6 +476,8 @@ def _full_app(world, memstore, oauth):
         notion_oauth=notion_oauth,
         onedrive_api_factory=onedrive.factory,
         onedrive_oauth=FakeOneDriveOAuth(onedrive),
+        twitter_api_factory=x.factory,
+        twitter_oauth=FakeTwitterOAuth(x),
     )
     return app, notion_oauth
 
@@ -511,6 +515,10 @@ def test_reset_signs_the_address_out_and_disconnects_everything(world, memstore,
     vault = ctx.directory.vault_for(EVE)
     vault.set_notion("notion-access-9", "notion-refresh-9", EVE, "ws-1", "Acme HQ")
     vault.set_onedrive("ms-access", "ms-refresh", EVE, 4102444800.0, "drive-1", EVE)
+    vault.set_twitter("x-access-9", "x-refresh-9", EVE, 4102444800.0, "42", "eve")
+    with as_actor(EVE):
+        ctx.twitter.allowlist.add(AllowEntry("user:7", "Bob", "twitter/user", None))
+        assert ctx.twitter.allowlist.entries()
     admin_app = _grok(admin, "Admin's Grok")
 
     assert _signed_in(eve) and _signed_in(eve_phone)
@@ -544,6 +552,14 @@ def test_reset_signs_the_address_out_and_disconnects_everything(world, memstore,
     assert f"rt-{EVE}" in oauth.revoked
     # (e) Its Notion and OneDrive connections are removed; Notion's tokens are revoked.
     assert vault.notion() is None and vault.onedrive() is None
+    # (f) Its X connection and X list are removed, and both X tokens revoked.
+    assert vault.twitter() is None
+    with as_actor(EVE):
+        assert ctx.twitter.allowlist.entries() == {}
+    assert ctx.twitter.oauth.revoked == [
+        ("x-access-9", "access_token"),
+        ("x-refresh-9", "refresh_token"),
+    ]
     assert notion_oauth.revoked == ["notion-access-9", "notion-refresh-9"]
     # The binding is gone, so the address can be tied again.
     assert memstore.get(_key(EVE)) is None
@@ -561,6 +577,8 @@ def test_reset_signs_the_address_out_and_disconnects_everything(world, memstore,
     row = rows[0]
     assert (row["sessions"], row["apps"], row["terminals"]) == ("2", "1", "1")
     assert (row["drive"], row["notion"], row["onedrive"]) == ("revoked", "revoked", "cleared")
+    assert row["twitter"] == "revoked"
+    assert "x-access" not in repr(row)
     assert row["failed"] == "-"
     assert EVE not in repr(row) and "rt-" not in repr(row) and "notion-access" not in repr(row)
 

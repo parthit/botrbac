@@ -17,6 +17,7 @@ from ..notion import NotionService
 from ..onedrive import OneDriveService
 from ..policy import PayloadToolError, may_call, require
 from ..service import DriveService
+from ..twitter import TwitterService
 from .common import READ_ONLY, _run
 
 # How many top-level items of each service are shown. The service's own list tool has all.
@@ -24,7 +25,7 @@ ROOTS = 25
 
 
 def _stored(list_roots: Any, list_tool: str) -> dict[str, Any]:
-    """A service whose allowed list is stored here (OneDrive, Notion): its first items."""
+    """A service whose allowed list is stored here (OneDrive, Notion, X): its first items."""
     try:
         items = list_roots().get("items") or []
     except PayloadToolError as exc:
@@ -43,6 +44,7 @@ def register(
     service: DriveService,
     notion: NotionService | None,
     onedrive: OneDriveService | None,
+    twitter: TwitterService | None = None,
 ) -> None:
     def drive_roots() -> dict[str, Any]:
         try:
@@ -81,6 +83,9 @@ def register(
             services["onedrive"] = _stored(onedrive.list_folder, "onedrive_list_folder")
         if notion is not None and may_call(principal, "notion_list_pages"):
             services["notion"] = _stored(notion.list_pages, "notion_list_pages")
+        if twitter is not None and may_call(principal, "twitter_list_allowed"):
+            # X accounts and lists, not files: read them with twitter_read_timeline.
+            services["x"] = _stored(twitter.list_allowed, "twitter_list_allowed")
         if may_call(principal, "list_shared_with_me"):
             # Who shares what is not repeated here: that tool tells each owner it was read.
             services["shared_with_me"] = {"list_tool": "list_shared_with_me"}

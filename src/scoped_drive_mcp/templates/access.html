@@ -4,7 +4,7 @@
 {% block title %}Allowed files{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab) }}
+{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab) }}
 {% if roles %}
 <p class="muted lead" id="audience-lead">An assistant connected without a role can use all of these. One connected through a <a href="/settings#roles">role</a> uses only the items marked for that role or for every assistant. An allowed folder includes everything inside it. Tick items to change who can use them, or to remove them.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">A role that may message your other assistants can pass on what its files say, including the ones marked for every assistant.</span>{% endif %}</p>
 {% else %}

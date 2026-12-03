@@ -5,6 +5,7 @@ import hashlib
 import heapq
 import json
 import logging
+import secrets
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
@@ -22,8 +23,11 @@ from .keys import (
     BOT_TOKEN_KEY,
     GUEST_ROW_EVERY,
     NOTION_TOKEN_KEY,
+    ONEDRIVE_EPOCH_KEY,
     ONEDRIVE_TOKEN_KEY,
     OWNER_TOKEN_KEY,
+    TWITTER_EPOCH_KEY,
+    TWITTER_TOKEN_KEY,
 )
 
 # One logger name for the whole package, the one `store.py` logged under.
@@ -322,6 +326,44 @@ class TokenVault:
     def clear_notion(self) -> None:
         self.store.delete(NOTION_TOKEN_KEY)
 
+    # ---- connection epochs (OneDrive, X) -----------------------------------------------
+
+    def connection_epoch(self, key: str) -> str:
+        """The current epoch of a connection (ONEDRIVE_EPOCH_KEY or TWITTER_EPOCH_KEY)."""
+        return self.store.get(key) or ""
+
+    def _new_epoch(self, key: str) -> None:
+        self.store.set(key, secrets.token_hex(16))
+
+    def _change(self, epoch_key: str, change: Callable[[], None]) -> None:
+        """Make or end a connection: a new epoch, the change, a new epoch, the change
+        again. A refresh reads the epoch and then the record. One that read a stale
+        record holds an epoch from before the second change, so its write is refused,
+        or lands before the second change and is replaced or removed by it."""
+        self._new_epoch(epoch_key)
+        change()
+        self._new_epoch(epoch_key)
+        change()
+
+    def _put_refreshed(
+        self, token_key: str, epoch_key: str, epoch: str, access_token: str, blob: str
+    ) -> bool:
+        """Write a refreshed connection only while it is still the connection that was
+        refreshed. False when it was ended or replaced meanwhile; then nothing is left of
+        what this call wrote. Checked before the write and again after it, so a disconnect
+        that lands while the write happens is still honoured: the connection is removed
+        rather than brought back (the person reconnects in the rare case that a new
+        connection was made at that very moment)."""
+        if self.connection_epoch(epoch_key) != epoch:
+            return False
+        self.store.set(token_key, blob)
+        if self.connection_epoch(epoch_key) == epoch:
+            return True
+        current = self._take(token_key)
+        if current and current.get("t") == access_token:
+            self.store.delete(token_key)
+        return False
+
     def set_onedrive(
         self,
         access_token: str,
@@ -332,11 +374,17 @@ class TokenVault:
         account: str = "",
         drive_type: str = "",
         scopes: str = "",
-    ) -> None:
+        *,
+        epoch: str | None = None,
+    ) -> bool:
         """This person's OneDrive connection. Encrypted like the Drive token, and naming
         the account it belongs to, so a record copied into another person's slot is
         refused. `scopes` is what Microsoft granted (space-separated); a record without
-        it was made before writing existed and is read-only."""
+        it was made before writing existed and is read-only.
+
+        Without `epoch` this is a new connection: it starts a new epoch. A refresh passes
+        the epoch it read before calling Microsoft, and the write happens only if the
+        connection was neither ended nor replaced since (False otherwise)."""
         if self._fernet is None:
             raise RuntimeError("ENCRYPTION_KEY is not set")
         payload = {
@@ -352,9 +400,13 @@ class TokenVault:
             payload["scp"] = scopes
         if refresh_token:
             payload["r"] = refresh_token
-        self.store.set(
-            ONEDRIVE_TOKEN_KEY, self._fernet.encrypt(json.dumps(payload).encode()).decode()
-        )
+        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        if epoch is not None:
+            return self._put_refreshed(
+                ONEDRIVE_TOKEN_KEY, ONEDRIVE_EPOCH_KEY, epoch, access_token, blob
+            )
+        self._change(ONEDRIVE_EPOCH_KEY, lambda: self.store.set(ONEDRIVE_TOKEN_KEY, blob))
+        return True
 
     def onedrive(self) -> dict[str, str] | None:
         """The stored OneDrive connection for the current person, or None."""
@@ -369,7 +421,61 @@ class TokenVault:
         return record
 
     def clear_onedrive(self) -> None:
-        self.store.delete(ONEDRIVE_TOKEN_KEY)
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(ONEDRIVE_EPOCH_KEY, lambda: self.store.delete(ONEDRIVE_TOKEN_KEY))
+
+    def set_twitter(
+        self,
+        access_token: str,
+        refresh_token: str | None,
+        email: str,
+        expires_at: float,
+        user_id: str = "",
+        username: str = "",
+        scopes: str = "",
+        *,
+        epoch: str | None = None,
+    ) -> bool:
+        """This person's X connection. Encrypted like the Drive token, and naming the
+        account it belongs to, so a record copied into another person's slot is refused.
+        `scopes` is what X granted (space-separated); posting needs tweet.write in it.
+        `epoch` works as for set_onedrive."""
+        if self._fernet is None:
+            raise RuntimeError("ENCRYPTION_KEY is not set")
+        payload = {
+            "t": access_token,
+            "email": email,
+            "at": utc_now(),
+            "exp": str(int(expires_at)),
+            "user_id": user_id,
+            "username": username,
+            "scp": scopes,
+        }
+        if refresh_token:
+            payload["r"] = refresh_token
+        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        if epoch is not None:
+            return self._put_refreshed(
+                TWITTER_TOKEN_KEY, TWITTER_EPOCH_KEY, epoch, access_token, blob
+            )
+        self._change(TWITTER_EPOCH_KEY, lambda: self.store.set(TWITTER_TOKEN_KEY, blob))
+        return True
+
+    def twitter(self) -> dict[str, str] | None:
+        """The stored X connection for the current person, or None."""
+        record = self._take(TWITTER_TOKEN_KEY)
+        if not record or not record.get("t"):
+            return None
+        want = self.expected() if self.expected is not None else None
+        have = record.get("email")
+        if want and (not have or str(have).strip().lower() != want.strip().lower()):
+            logger.warning("stored X connection belongs to a different account; ignored")
+            return None
+        return record
+
+    def clear_twitter(self) -> None:
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(TWITTER_EPOCH_KEY, lambda: self.store.delete(TWITTER_TOKEN_KEY))
 
     def bot(self) -> dict[str, str] | None:
         """A bot-account token from before sign-in became per person. Nothing writes
