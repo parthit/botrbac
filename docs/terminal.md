@@ -298,7 +298,11 @@ program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`. The call is **blocked*
 `$(…)`, backticks, `<(…)`, `>(…)`, `eval`, `bash -c`/`sh -c`, a `( … )` subshell, shell control flow
 (`if`, `for`, `while`, `case`, `!` …), a variable as the program, or anything else it cannot read; the
 reason says why. Also blocked: heredocs (`<<`, `<<-`; `<<<` is fine), ANSI-C and locale quoting (`$'…'`,
-`$"…"`) and quotes inside `${…}`. A `#` at the start of a word starts a comment to the end of the line,
+`$"…"`), quotes inside `${…}`, and every expansion that can evaluate a variable's value as code:
+`$[…]`, `$x[…]`, and any `${…}` other than `${NAME}`, `${#NAME}` and the plain substitution and trimming
+forms (`${NAME:-text}`, `${NAME%.txt}`, `${NAME//a/b}` …), so offsets (`${x:1}`), subscripts, `${!x}`,
+`@` operators (`${x@P}`) and zsh flags (`${(e)x}`) are blocked. A word that holds `$(` or a backtick
+after its quotes and backslashes are removed is blocked too. A `#` at the start of a word starts a comment to the end of the line,
 as in bash, and the lines after it are still checked. A number is a file descriptor only when it touches
 the redirect (`2>f`); in `2 >f`, `2` is the program. An MCP server named `cmd` is checked as
 `cmd-upstream/<tool>`, so it can never match `cmd/` patterns. The row's reason names programs only; the command itself is recorded
@@ -367,8 +371,13 @@ cover that, from strongest to weakest:
 - **Protected files.** Whatever the role, a tool call that would change Claude Code's settings
   (`.claude/settings.json`, `.claude/settings.local.json`), `~/.claude.json`, the other agents' hook and MCP
   files (`.codex/hooks.json`, `.codex/config.toml`, `.gemini/settings.json`, `.cursor/hooks.json`,
-  `.cursor/mcp.json`) or botrbac's own folder is refused, as is one that mentions `disableAllHooks` or `botrbac hooks remove`. Paths are followed through
-  symlinks and `..`. Reading those files is allowed, except botrbac's login file, which holds its tokens.
+  `.cursor/mcp.json`) or botrbac's own folder is refused, as is one that mentions `disableAllHooks`,
+  `botrbac hooks remove`, `botrbac login` or `botrbac logout` (only you switch this computer's login).
+  Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
+  working folder. Reading those files is allowed, except botrbac's login file and the terminal's signing
+  key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
+  refused too: the Grep tool, `grep -r`, `rg`, `ag`, `cp -r`, `rsync`, `tar` or `zip` over `~`, `~/.config`
+  or botrbac's folder (a search with no folder counts as the working folder).
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, split quotes, `cd DIR && …` and `sh -c` are followed; looking (`ls`, `find`,
@@ -596,7 +605,7 @@ missing program.
 
 | Command | |
 | --- | --- |
-| `botrbac login [--server URL]` | Connect this computer (device code approved on the website; default `https://botrbac.com`) |
+| `botrbac login [--server URL] [--new-key]` | Connect this computer (device code approved on the website; default `https://botrbac.com`). A server whose role-signing key differs from the one this computer trusts is refused; `--new-key` accepts it after you confirm at the keyboard, and refuses to run through an agent |
 | `botrbac add-gateway --agent A` | Add the gateway to Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
 | `botrbac status` | Account, role, policy age, rows waiting, current session. `--json` prints one JSON object; exit code 1 when not logged in |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns |

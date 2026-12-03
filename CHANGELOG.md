@@ -7,6 +7,23 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Security
+
+- Terminal: `botrbac login` no longer replaces the pinned role-signing key. A server that sends a
+  different key is refused and nothing is saved; `botrbac login --new-key` accepts it after a person
+  confirms at a terminal (it refuses to run through an agent). Before this, an agent able to start a
+  local server could log the computer in to it and sign itself any role. The hook also refuses
+  `botrbac login` and `botrbac logout` from an agent, and `BOTRBAC_SERVER` now steers only `login`:
+  `sync`, `status` and the rest always use the server the computer logged in to.
+- Terminal: `cmd/` roles block every expansion that can evaluate a variable as code (`${x@P}`,
+  `${x:y}`, `${a[i]}`, `${!x}`, `$[…]`, `$x[…]`, zsh `${(e)x}`) and words that hold `$(` once
+  unescaped. `x=\$\(rm …\); echo ${x@P}` previously passed a role that allowed only `echo`.
+- Terminal: the signing key (`terminal_key.json`) is protected like the login, and searches or copies
+  that sweep a folder holding them (the Grep tool, `grep -r`, `rg`, `cp -r`, `tar`, `zip`, … over `~` or
+  `~/.config`) are refused. The Read-only role could read the tokens with Grep.
+- Terminal: protected paths are resolved against the agent's working folder from the hook's payload,
+  and a `.claude/settings.json` (or another agent's hook file) is recognised under any folder.
+
 ### Added
 
 - X: each person chooses what assistants may do on X (read, search, post, reply, like, repost) on

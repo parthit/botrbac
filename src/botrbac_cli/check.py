@@ -149,7 +149,11 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     row.update(provenance.hook_fields(payload))
     row.update(provenance.git_context(row.get("cwd")))
     row["command"] = _what_ran(agent, tool, payload, tool_input)
-    guarded = refusal(tool, tool_input if tool_input is not None else payload)
+    guarded = refusal(
+        tool,
+        tool_input if tool_input is not None else payload,
+        cwd if isinstance(cwd, str) else None,
+    )
     if guarded:
         _record(decision="deny", reason="protected file", role="", **row)
         return False, f"Blocked by Bot RBAC: {tool_id}: {guarded}."
