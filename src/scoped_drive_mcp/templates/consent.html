@@ -36,7 +36,7 @@
     never does more than the role allows, whatever you choose below. It does not work at any other address.</p>
   {% if role_mailbox %}
   <p id="consent-role-mailbox">This role may <b>message your other assistants</b>: short text only, once you approve
-    each pair under Sharing. It can pass on what the role’s files say that way. You can turn this off for the role in Settings.</p>
+    each pair under Activity › Mailbox. It can pass on what the role’s files say that way. You can turn this off for the role in Settings.</p>
   {% endif %}
   {% endif %}
   <ul class="consent-can">
@@ -71,7 +71,7 @@
       {% if mailbox_on %}
       <label class="role"><input type="checkbox" name="feature_mailbox" value="on"{% if mailbox_default %} checked{% endif %}>
         <span><b>Message your other assistants</b>
-          <span class="muted">Send and read short messages with your other assistants, such as your Claude and your Cursor. Both need this ticked, and you approve each pair first under Sharing. You can read every message under Activity › Mailbox.
+          <span class="muted">Send and read short messages with your other assistants, such as your Claude and your Cursor. Both need this ticked, and you approve each pair first under Activity › Mailbox, where you can also read every message.
           Another person’s assistant can never message it.</span></span></label>
       {% endif %}
       {% if shared_on %}

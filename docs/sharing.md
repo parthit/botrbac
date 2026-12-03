@@ -27,7 +27,7 @@ an assistant is and what it may reach. (An earlier, separate TypeScript version 
 With `WEBHOOK_KEK` set, the mailbox can also POST a wake-up, but the assistant cannot read its own routine URL or key, and a saved key is only ever sent to the URL it was saved with (a new host or path needs the key again). The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one card. The prompt is `watch_mailbox`. The routine reads whole messages (`check_messages(full=true)`), not just previews, then marks what it summarized as read (`mark_read`) so the next run does not repeat it. When a message answers an earlier one, it reads the conversation with `get_thread` by that message's `msg_id`.
 
 **Pairing your own assistants.** Start a pairing in one assistant and join with the code from the other. Each
-assistant gets its own inbox. One approval on the Sharing page (People) turns it on, and disconnecting either
+assistant gets its own inbox. One approval on the Activity page (Mailbox) turns it on, and disconnecting either
 app turns it off. It shares nothing new, because both assistants already see the same Drive. Each connected
 app saves its own wake-up hook, and only mail for that app wakes it. A hook saved for the whole account
 (from when mail from other people existed) never fires; Settings offers to give it to one of your assistants
@@ -43,7 +43,7 @@ app. Mail never goes to, or comes from, another person's assistant.
 
 1. One of your assistants calls `request_link` and reads you the `invite_code`.
 2. Your other assistant calls `request_link` with that code.
-3. You approve it once on the Sharing page (People). `send_message`, `reply`, `list_inbox`, `check_messages`,
+3. You approve it once on the Activity page (Mailbox). `send_message`, `reply`, `list_inbox`, `check_messages`,
    `get_thread` and `mark_read` then work between the two. Turn it off there, or disconnect either app.
 
 The same `request_link` invite also pairs you with another person, but that pairing is for sharing documents
@@ -55,7 +55,7 @@ Invites and pairing states:
 - Joining with a code while you already have an active or pending pairing with that same person returns the error `already_paired` (with that pairing's `link_id`) and leaves the invite open.
 - `list_links` `status` is `awaiting_peer`, `pending_approval`, `active` or `revoked`, plus two values that only describe a dead link: `declined` (someone chose Decline; it behaves exactly like `revoked`) and `expired` (nobody joined the invite within 7 days). A dead link also carries `ended_reason` (`declined`, `turned_off` or `cancelled`), `ended_by` and `ended_at` when they were recorded. Each link has `created_by_you`, and `mailbox`, which is true only for a pairing between two of your own assistants.
 - Sending on a pairing with another person returns `peer_mail_off`; on a dead pairing of your own assistants it returns `link_revoked`; on an invite nobody joined yet, `link_pending`.
-- On the Sharing page (People), each person sees **Needs your approval**, or **Waiting for &lt;the other person&gt;** once they approved. An invite nobody joined shows its code, its expiry and **Cancel invite**. Off, declined and expired pairings say who ended them and when, and have **Remove from list** (it only hides the card for you).
+- On the Sharing page (Pairings), each person sees **Needs your approval**, or **Waiting for &lt;the other person&gt;** once they approved. An invite nobody joined shows its code, its expiry and **Cancel invite**. Off, declined and expired pairings say who ended them and when, and have **Remove from list** (it only hides the card for you). Pairings of two of your own assistants, and invites only they may join, are under **Activity → Mailbox** instead, above the messages.
 - Mail between two people from before this rule existed is never shown again, and is deleted for both people the first time either inbox is read. It would have expired within 14 days anyway.
 - Mailbox and Shared-with-me tool errors are error results whose `structuredContent` is `{"error": <code>, "message": ..., ...}`. The text content is unchanged (`Error executing tool <name>: <same JSON>`).
 

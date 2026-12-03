@@ -387,5 +387,7 @@ def test_invite_card_says_the_other_person_can_enter_the_code_only_when_they_can
     _edit_link(box, link["link_id"], own_only=True)
     [link] = box.list_links(OWNER_EMAIL)["links"]
     assert link["peer_can_join"] is False
-    page = owner.get(PEOPLE).text
+    # It is listed with the person's own assistant pairings, not on Sharing.
+    assert link["invite_code"] not in owner.get(PEOPLE).text
+    page = owner.get("/activity?tab=mailbox").text
     assert hint not in page and link["invite_code"] in page

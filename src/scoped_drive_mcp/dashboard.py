@@ -723,6 +723,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     # left over from other pages stay in the session for the next ordinary page.
     focused = bool(ctx.pop("focused", False))
     ctx.setdefault("mailbox_count", getattr(request.state, "mailbox_count", 0))
+    ctx.setdefault("own_pair_count", getattr(request.state, "own_pair_count", 0))
     ctx.setdefault("allow_count", getattr(request.state, "allow_count", None))
     ctx.setdefault("notion_tab", getattr(request.state, "notion_tab", False))
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
@@ -949,6 +950,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         request.state.pending_count = 0
         request.state.reconsent = False
         request.state.mailbox_count = 0
+        request.state.own_pair_count = 0
 
         async def pending() -> None:
             try:
@@ -967,13 +969,14 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 logger.exception("reconsent check failed")
 
         async def mailbox() -> None:
-            # Mailbox nav badge: pairings waiting on this person's approval.
+            # Nav badges: pairings waiting on this person's approval. Pairings with other
+            # people are on Sharing; pairings of two of their own assistants on Activity.
             if ctx.mailbox is None or not actor:
                 return
             try:
-                request.state.mailbox_count = await blocking(
-                    ctx.mailbox.needs_approval_count, actor
-                )
+                people, own = await blocking(ctx.mailbox.needs_approval_counts, actor)
+                request.state.mailbox_count = people
+                request.state.own_pair_count = own
             except Exception:
                 logger.exception("mailbox approval count failed")
 

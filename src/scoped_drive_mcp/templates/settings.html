@@ -67,7 +67,7 @@
   </fieldset>
   {% if mailbox_feature %}
   <input type="hidden" name="mailbox_shown" value="1">
-  <label class="check"><input type="checkbox" name="mailbox" value="on"{% if role and role.mailbox %} checked{% endif %}> <span>May message your other assistants <span class="muted hint">Short text only, with assistants of yours that you pair it with under Sharing. It still opens only this role’s files, but what it writes in a message can carry what those files say. You can read every message under Activity › Mailbox.</span></span></label>
+  <label class="check"><input type="checkbox" name="mailbox" value="on"{% if role and role.mailbox %} checked{% endif %}> <span>May message your other assistants <span class="muted hint">Short text only, with assistants of yours that you pair it with under Activity › Mailbox. It still opens only this role’s files, but what it writes in a message can carry what those files say. You can read every message under Activity › Mailbox.</span></span></label>
   {% endif %}
 {%- endmacro %}
 {% block content %}
@@ -199,7 +199,7 @@
       {% for m in a.mates %}<span class="pill{{ ' pending' if m.pending }}">{{ m.name }}{% if m.pending %} · waiting for approval{% endif %}</span> {% endfor %}
       {% endif %}
       {% if not a.mates %}
-      <span class="muted">No one yet. <a href="/sharing?tab=people">Pair it with another of your assistants</a>.</span>
+      <span class="muted">No one yet. <a href="/activity?tab=mailbox#pairs">Pair it with another of your assistants</a>.</span>
       {% endif %}
     </dd>
   </dl>

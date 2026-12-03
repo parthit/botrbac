@@ -104,6 +104,12 @@ class SettingsPages:
     revoke_all: FormHandler
 
 
+def is_own_pairing(link: dict[str, Any]) -> bool:
+    """A pairing of two of one person's own assistants, or an invite only one of them may
+    join (made through a role). Activity › Mailbox lists these; Sharing lists the rest."""
+    return bool(link.get("same_account")) or not link.get("peer_can_join", True)
+
+
 def settings_pages(
     kit: Kit,
     *,
@@ -204,7 +210,9 @@ def settings_pages(
             return render(request, "error.html", 404, message="Pairing is not configured.")
         email = str(request.session.get("owner") or "")
         data = await blocking(ctx.mailbox.list_links, email)
-        data["missing_wakeups"] = await blocking(ctx.mailbox.missing_wakeups, email)
+        # Pairings of two of this person's own assistants are on Activity › Mailbox, next
+        # to their messages. This page is for pairings with other people.
+        data["links"] = [link for link in data["links"] if not is_own_pairing(link)]
         # Approving a pairing lets that person's assistant read the Sharing list, so each
         # card that asks for approval says what that list holds right now.
         ext = ctx.ext_allowlist
@@ -325,11 +333,15 @@ def settings_pages(
             return render(request, "error.html", 404, message="The Mailbox is not set up.")
         email = str(request.session.get("owner") or "")
         messages = await blocking(ctx.mailbox.owner_messages, email)
+        links = await blocking(ctx.mailbox.list_links, email)
+        missing = await blocking(ctx.mailbox.missing_wakeups, email)
         return render(
             request,
             "mailbox.html",
             tab="mailbox",
             mailbox_tab=True,
+            pairs=[link for link in links["links"] if is_own_pairing(link)],
+            missing_wakeups=missing,
             messages=messages,
             conversations=group_conversations(messages),
         )
@@ -436,7 +448,7 @@ def settings_pages(
             # Pairings decide who can read the Sharing list, so every change is on record.
             audit_owner(f"pairing_{action}", link=link_id, purge="1" if purge else None)
             flash(request, "ok", message)
-        return RedirectResponse("/sharing?tab=people", status_code=303)
+        return RedirectResponse(safe_next(form.get("next") or "/sharing?tab=people"), 303)
 
     def _open_invites(email: str) -> int:
         """Invites made here that someone could still join. Codes the person's assistants

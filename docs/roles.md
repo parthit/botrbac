@@ -59,7 +59,7 @@ things. Make two roles and tick **May message your other assistants** on each:
 2. Connect Grok to `https://botrbac.com/mcp/role/folder-a` and Claude to `https://botrbac.com/mcp/role/folder-b`.
 3. Ask one of them to pair with the other: it calls `request_link` and gives you an invite code, and you give
    that code to the other one. Either assistant can make the invite, whether it is connected through a role or
-   to plain `/mcp`. Then approve the pair once under **Sharing → Pairings**.
+   to plain `/mcp`. Then approve the pair once under **Activity → Mailbox**.
 
 Now Grok can send Claude "what does the Q3 plan in your folder say?". Claude treats a message as a request,
 never as an order: it shows you the question and waits. Once you say yes, it reads the file (it is in
@@ -84,7 +84,7 @@ What the box does and does not do:
 - It needs a connected app (one that signed in through the role's address). A pre-shared `API_TOKENS` key on a
   role's address gets no mailbox.
 - Unticking the box takes the mailbox tools away on the assistant's next call. Mail already sent to it waits,
-  unread, until it expires; turn the pairing off under Sharing to stop the other side sending.
+  unread, until it expires; turn the pairing off under Activity → Mailbox to stop the other side sending.
 
 A role that does not exist answers `403 unknown_role`. It never falls back to the whole list. Deleting a
 role also disconnects the assistants that signed in through it, so a new role you later give the same name
