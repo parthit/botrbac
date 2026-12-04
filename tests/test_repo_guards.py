@@ -1,0 +1,213 @@
+"""Repository rules that used to be prose in AGENTS.md, CONTRIBUTING.md and the docs.
+
+Each test replaces a sentence an agent or contributor had to read and remember. If one fails,
+its message says what to do; there is no other place the rule is written down.
+"""
+
+import ast
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scoped_drive_mcp.config import Role
+from scoped_drive_mcp.policy import OPT_IN_TOOLS, ROLE_TOOLS
+
+REPO = Path(__file__).resolve().parent.parent
+SRC = REPO / "src" / "scoped_drive_mcp"
+
+
+def _git_files() -> list[str]:
+    git = shutil.which("git")
+    if git is None or not (REPO / ".git").exists():
+        pytest.skip("not a git checkout")
+    out = subprocess.run(  # noqa: S603 (fixed argv)
+        [git, "ls-files"], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout
+    return out.splitlines()
+
+
+# --- docs/tools.md restates policy.ROLE_TOOLS: keep the two in step -----------------------------
+
+_ROW = re.compile(r"^\| (?P<tools>.+?) \|(?P<v>[^|]*)\|(?P<e>[^|]*)\|(?P<a>[^|]*)\|\s*$")
+
+
+def _tools_md_table() -> dict[str, set[str]]:
+    by_role: dict[str, set[str]] = {"viewer": set(), "editor": set(), "admin": set()}
+    for line in (REPO / "docs" / "tools.md").read_text().splitlines():
+        m = _ROW.match(line)
+        if not m or not m["tools"].startswith("`"):
+            continue
+        # A row names one or more tools as `name(...)`; descriptions in parentheses follow.
+        names = re.findall(r"`([a-z_]+)\(", m["tools"])
+        for role in by_role:
+            if "✓" in m[role[0]]:
+                by_role[role].update(names)
+    return by_role
+
+
+@pytest.mark.parametrize("role", list(Role))
+def test_tools_md_role_table_matches_policy(role: Role) -> None:
+    documented = _tools_md_table()[role.value]
+    actual = set(ROLE_TOOLS[role]) | set(OPT_IN_TOOLS.get(role, frozenset()))
+    assert documented == actual, (
+        f"docs/tools.md role table is out of step with policy.ROLE_TOOLS for {role.value}: "
+        f"missing from the doc {sorted(actual - documented)}, "
+        f"not in policy {sorted(documented - actual)}"
+    )
+
+
+def test_tools_md_error_codes_exist_in_code() -> None:
+    text = (REPO / "docs" / "tools.md").read_text()
+    section = text.split("### Error codes", 1)[1].split("\n## ", 1)[0]
+    codes = set(re.findall(r"^\| `([a-z_]+)` \|", section, re.M))
+    codes |= set(re.findall(r"`([a-z_]+)`", section.split("Other tools add", 1)[-1]))
+    codes -= {"error", "message", "retryable"}
+    assert codes, "could not find the error-code table in docs/tools.md"
+    source = "\n".join(p.read_text() for p in SRC.rglob("*.py"))
+    missing = sorted(c for c in codes if f'"{c}"' not in source)
+    assert not missing, f"docs/tools.md documents error codes no code emits: {missing}"
+
+
+# --- Dependencies ----------------------------------------------------------------------------
+
+
+def test_requirements_txt_matches_uv_lock() -> None:
+    """Vercel installs requirements.txt, not uv.lock."""
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv not installed")
+    exported = subprocess.run(  # noqa: S603 (fixed argv)
+        [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project", "-q"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+    )
+    if exported.returncode != 0:
+        pytest.skip(f"uv export failed: {exported.stderr.strip()[:200]}")
+
+    def body(text: str) -> list[str]:
+        return [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
+
+    assert body(exported.stdout) == body((REPO / "requirements.txt").read_text()), (
+        "requirements.txt drifted from uv.lock. Run: "
+        "uv export --no-dev --no-hashes --no-emit-project -o requirements.txt"
+    )
+
+
+def test_node_dependencies_are_pinned_exactly() -> None:
+    pkg = json.loads((REPO / "package.json").read_text())
+    loose = {
+        name: spec
+        for section in ("dependencies", "devDependencies", "overrides")
+        for name, spec in pkg.get(section, {}).items()
+        if not re.fullmatch(r"\d+\.\d+\.\d+", spec)
+    }
+    assert not loose, f"pin these to an exact version in package.json: {loose}"
+
+
+# --- Secrets ---------------------------------------------------------------------------------
+
+_SECRET_FILES = re.compile(
+    r"(^|/)(\.env(\..+)?|credentials.*\.json|service-account.*\.json|client_secret.*\.json"
+    r"|token.*\.json|.*-sa-key\.json)$"
+)
+
+
+def test_no_secret_files_are_tracked() -> None:
+    tracked = [f for f in _git_files() if _SECRET_FILES.search(f) and f != ".env.example"]
+    assert not tracked, f"never commit .env, tokens or Google client JSON: {tracked}"
+
+
+# --- Architecture: dependencies point away from the composition root ----------------------
+
+
+def _imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text())
+    pkg = path.relative_to(SRC.parent).with_suffix("").parts[:-1]
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = pkg[: len(pkg) - node.level + 1]
+                mod = ".".join(base + ((node.module,) if node.module else ()))
+                names.add(mod)
+                names.update(f"{mod}.{a.name}" for a in node.names)
+            elif node.module:
+                names.add(node.module)
+    return names
+
+
+def test_nothing_imports_the_composition_root() -> None:
+    """server.build_app() wires everything together; nothing below it may import it."""
+    offenders = sorted(
+        str(p.relative_to(REPO))
+        for p in SRC.rglob("*.py")
+        if p.name != "server.py" and "scoped_drive_mcp.server" in _imports(p)
+    )
+    assert not offenders, (
+        f"only api/index.py and tests may import scoped_drive_mcp.server: {offenders}"
+    )
+
+
+def test_botrbac_cli_does_not_import_the_server() -> None:
+    """The CLI ships on people's computers; the server imports from it, never the reverse."""
+    cli = REPO / "src" / "botrbac_cli"
+    offenders = sorted(
+        str(p.relative_to(REPO))
+        for p in cli.rglob("*.py")
+        if any(n.startswith("scoped_drive_mcp") for n in _imports(p))
+    )
+    assert not offenders, f"botrbac_cli must not import scoped_drive_mcp: {offenders}"
+
+
+# --- docs/development.md layout must name real paths -----------------------------------------
+
+
+def test_development_md_layout_paths_exist() -> None:
+    doc = REPO / "docs" / "development.md"
+    if not doc.exists():
+        pytest.skip("no layout doc")
+    block = doc.read_text().split("```", 2)[1]
+    missing = []
+    prefix: list[str] = []
+    for line in block.splitlines():
+        m = re.match(r"^( *)(\S+(?: / \S+)*)(?:\s{2,}|$)", line)
+        if (
+            not m
+            or not re.fullmatch(r"[\w.-]+(/[\w.-]*)*( / [\w.-]+)*", m[2])
+            or not re.search(r"[./]", m[2])
+        ):
+            continue
+        indent = len(m[1]) // 2
+        prefix = prefix[:indent]
+        for name in m[2].split(" / "):
+            rel = "/".join(prefix + [name.rstrip("/")])
+            if not (REPO / rel).exists():
+                missing.append(rel)
+        if m[2].endswith("/"):
+            prefix.append(m[2].rstrip("/"))
+    assert not missing, f"docs/development.md names paths that do not exist: {missing}"
+
+
+# --- scripts/check runs what CI runs ---------------------------------------------------------
+
+
+def test_check_script_runs_every_ci_command() -> None:
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+    job = ci.split("\n  audit:", 1)[0]
+    commands = {
+        line.strip().removeprefix("run:").strip()
+        for line in job.splitlines()
+        if line.strip().startswith(
+            ("run: uv run", "run: npm", "uv export", "git diff", "node ", "npm ")
+        )
+    }
+    script = (REPO / "scripts" / "check").read_text()
+    missing = sorted(c for c in commands if c not in script)
+    assert not missing, f"scripts/check is missing CI steps: {missing}"
