@@ -34,6 +34,14 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Inbox**: one page, first in the menu after Overview, for everything that waits for you: access requests
+  from assistants, requests and files from people you are paired with, pairings to approve, and messages
+  between your own assistants. **Unread** and **All**, **Mark all read** and **Mark unread**; what you have
+  read is kept on the server, so it is the same on every device. Requests and pairings stay unread until you
+  decide them. A request whose file was found in your Drive can be approved or denied right there, as on
+  Requests; everything else links to the page that already handles it. Words from an assistant or another
+  person are shown as plain text, set apart, and never as links.
+
 - **Settings → Roles** explains how to give a role to an assistant. It lists three steps, and each role
   card shows which assistants use the role and how to add its address in Claude, ChatGPT, Grok and Claude
   Code. A plain connection says it can't be moved onto a role, and creating a role takes you to its card.
@@ -102,6 +110,9 @@ version may include breaking changes; they are called out under **Changed** or *
   `unread_count` above zero for good: its inbox row is marked read, and nothing is deleted.
 
 ### Changed
+
+- The menu has one count, on **Inbox**: requests and pairings waiting for you. Requests, Sharing and
+  Activity no longer carry their own (the tabs inside those pages still do).
 
 - Dashboard navigation: **Connections** (Services, Assistants, Roles) is a top-level page, and a
   smaller **Settings** (Notifications, Server) moved into the account menu. Old `/settings#…`

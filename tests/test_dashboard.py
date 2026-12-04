@@ -929,10 +929,10 @@ def test_grant_shortcut_from_browse(owner_c, world) -> None:
     assert world.files["proj-shortcut"].permissions == []
 
 
-def test_requests_nav_counts_pending(owner_c) -> None:
+def test_inbox_nav_counts_pending(owner_c) -> None:
     mcp_call(owner_c, "read_file", file_id="priv-secret")
     page = owner_c.get("/files").text
-    start = page.index("Requests")
+    start = page.index('href="/inbox"')
     assert "1 waiting" in page[start : start + 220]
 
 

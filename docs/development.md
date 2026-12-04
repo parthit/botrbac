@@ -73,8 +73,10 @@ src/scoped_drive_mcp/
   Dashboard
   dashboard.py                session, CSRF and error wrappers, security headers, static assets,
                               and the route table
+  inbox.py                    the Inbox: what waits for the person, gathered from the other pages,
+                              and which items they have read
   pages/                      the pages themselves, one module per group (signin, connections, files,
-                              sharing, drops, requests, admin, consent, settings, twitter); kit.py is what
+                              sharing, drops, requests, inbox, admin, consent, settings, twitter); kit.py is what
                               dashboard.py hands them, common.py what they share
   humanize.py                 plain-language timestamps, names and activity rows; reads nothing
   templates/                  dashboard HTML (Jinja2), app.css, ui.js, fonts

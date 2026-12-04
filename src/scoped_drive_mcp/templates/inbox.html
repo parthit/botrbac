@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Inbox{% endblock %}
+{% block content %}
+<div class="inbox-head">
+  <h1>Inbox</h1>
+  <nav class="inbox-filter" aria-label="Show">
+    <a href="/inbox" {% if not show %}aria-current="page"{% endif %}>Unread{% if unread_count %} <span class="inbox-n">{{ unread_count }}</span>{% endif %}</a>
+    <a href="/inbox?show=all" {% if show %}aria-current="page"{% endif %}>All</a>
+  </nav>
+  {% if any_unread %}
+  <form class="inline inbox-all" method="post" action="/inbox/mark">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="all">
+    <input type="hidden" name="show" value="{{ show }}">
+    <button type="submit">Mark all read</button>
+  </form>
+  {% endif %}
+</div>
+<p class="muted">Everything that waits for you, from Requests, Sharing and Activity. Requests and pairings stay
+  unread until you decide them.</p>
+{% if missing %}
+<div class="flash error">That item is no longer here. It may have been decided or expired.</div>
+{% endif %}
+
+<div class="inbox{% if chosen %} has-item{% endif %}">
+  <section class="inbox-list" aria-label="Items">
+    {% if rows %}
+    <ul>
+      {% for it in rows %}
+      <li>
+        <a class="inbox-row{% if it.unread %} unread{% endif %}" href="{{ link(it.key) }}"{% if chosen and chosen.key == it.key %} aria-current="true"{% endif %}>
+          <span class="inbox-dot" aria-hidden="true"></span>
+          <span class="inbox-text">
+            <span class="inbox-title">{% if it.unread %}<span class="sr-only">Unread: </span>{% endif %}{{ it.title }}</span>
+            <span class="inbox-kind">{{ it.kind_label }} · {{ it.at | when }}</span>
+            {% if it.status %}<span><span class="pill {{ it.status_class }}">{{ it.status }}</span></span>{% endif %}
+          </span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif show %}
+    <div class="inbox-empty"><p><b>Your inbox is empty.</b></p>
+      <p class="muted">When an assistant asks for something, a person you are paired with asks or sends you a file, or your assistants message each other, it shows up here.</p></div>
+    {% else %}
+    <div class="inbox-empty"><p><b>You’re all caught up.</b></p>
+      <p class="muted"><a href="/inbox?show=all">Show all</a> to see what you already read or decided.</p></div>
+    {% endif %}
+  </section>
+
+  <section class="inbox-item" aria-label="Selected item">
+    {% if chosen %}
+    <a class="inbox-back" href="{{ link('') }}">← Back to Inbox</a>
+    <p class="inbox-meta"><span>{{ chosen.kind_label }}</span>{% if chosen.status %} <span class="pill {{ chosen.status_class }}">{{ chosen.status }}</span>{% endif %}</p>
+    <h2>{{ chosen.title }}</h2>
+    {% if chosen.summary %}<p class="muted">{{ chosen.summary }}</p>{% endif %}
+    {% if chosen.facts %}
+    <dl class="inbox-facts">
+      {% for label, value in chosen.facts %}
+      <dt>{{ label }}</dt><dd>{{ value }}</dd>
+      {% endfor %}
+    </dl>
+    {% endif %}
+    {% if chosen.quote %}
+    <div class="inbox-quote">
+      <p class="small muted">{{ chosen.quote_label }}</p>
+      <p>{{ chosen.quote }}</p>
+    </div>
+    {% endif %}
+    <div class="actions inbox-actions">
+      {% set r = chosen.request %}
+      {% if r %}
+      <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="Allow “{{ r.file_name }}”? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use." data-confirm-action="Approve">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="/inbox">
+        <button class="primary" type="submit">Approve</button>
+      </form>
+      <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny the request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="/inbox">
+        <button class="danger" type="submit">Deny</button>
+      </form>
+      <a href="{{ chosen.href }}">More choices</a>
+      {% else %}
+      <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
+      {% endif %}
+      {% if not chosen.waiting %}
+      <form class="inline inbox-toggle" method="post" action="/inbox/mark">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="item" value="{{ chosen.key }}">
+        <input type="hidden" name="show" value="{{ show }}">
+        <input type="hidden" name="action" value="{{ 'read' if chosen.unread else 'unread' }}">
+        <button type="submit">{{ "Mark read" if chosen.unread else "Mark unread" }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if chosen.waiting %}<p class="small muted">Stays in Unread until you decide.</p>{% endif %}
+    {% else %}
+    <p class="muted">Choose an item to see it here.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
