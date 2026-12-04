@@ -1,7 +1,7 @@
 # Architecture
 
 How Bot RBAC is put together, why, and where its limits are. Security rules are in
-[security.md](security.md); the file-by-file layout is in [development.md](development.md).
+[security.md](security.md); implementation notes are in [development.md](development.md).
 
 ## The problem
 

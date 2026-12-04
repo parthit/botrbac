@@ -86,3 +86,88 @@ error code must exist in the code (`test_tools_md_error_codes_exist_in_code`).
 ### `AUDIT-2026-12-03.md`
 A dated report, not instructions. Left as it is. It is flagged here because it sits at the root,
 where an agent may read it as current guidance.
+
+## 3. What moved into checks
+
+| Rule (was prose) | Enforced by |
+|---|---|
+| Run ruff, format, mypy, the two pytest parts, the requirements drift check, node checks | `scripts/check` (and `test_check_script_runs_every_ci_command` keeps it equal to CI) |
+| Don't run wall_clock tests with `-n` | `tests/conftest.py`: skipped under xdist, with the serial command as the reason |
+| Regenerate `requirements.txt` after dependency changes | `test_requirements_txt_matches_uv_lock` (local), CI step |
+| Keep `@vercel/blob` pinned exactly | `test_node_dependencies_are_pinned_exactly` |
+| Never commit `.env`, tokens, client JSON | `test_no_secret_files_are_tracked` (+ `.gitignore`) |
+| `docs/tools.md` lists every tool for the right roles | `test_tools_md_role_table_matches_policy` |
+| Error codes in `docs/tools.md` are real | `test_tools_md_error_codes_exist_in_code` |
+| Nothing imports `server.py`; the CLI never imports the server | `test_nothing_imports_the_composition_root`, `test_botrbac_cli_does_not_import_the_server` |
+| The file-by-file layout | module docstrings, required by ruff `D100` |
+| A user-visible change gets a CHANGELOG line (the eval's recurring failure, below) | `scripts/changelog-required`, a CI step on pull requests |
+
+Each guard was checked by breaking what it guards (a row removed from the tools table, a renamed path)
+and watching it fail.
+
+## 4. Ablation eval
+
+Pre-registered in [`evals/agent-text/PREREGISTRATION.md`](../evals/agent-text/PREREGISTRATION.md)
+(commit `79fe91f`, before any run). There were 2 real bug-fix tasks from this repository's history,
+3 fresh `claude -p` replicates per condition, 18 runs in total. Each run was a git repo with no history,
+in a shuffled order, with opaque ids. Scoring was hidden black-box probes plus the suite, lint,
+changelog and a check that the agent's own tests fail on the base (0–10), plus a Sonnet judge that saw
+only the bug report and the diff (0–10). Harness: `evals/agent-text/harness.py`. Raw results:
+`evals/agent-text/results/`.
+
+| Condition | Text in context | Median (pooled, /20) | T1 | T2 | Changelog line | Mean cost | Median turns |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A: full current | 2.3 KB root + 6 files (≈104 KB) | **18.0** | 18 | 18 | 2/6 | $1.13 | 37 |
+| B: domain-only | 1.0 KB root + 3 domain docs (≈92 KB) | **19.5** | 20 | 19 | 6/6 | $1.10 | 39.5 |
+| C: minimal root | 0.6 KB root | **20.0** | 20 | 19 | 6/6 | $1.49 | 44 |
+
+**Pre-registered rule:** keep a larger set only if its median beats the smaller one by 2 or more.
+B vs C: 19.5 vs 20.0, so B's extra text is **pruned**. A vs C: 18.0 vs 20.0, so A's extra text is
+**pruned**. Without the changelog point the order is the same (A 18, B 18.5, C 19), so the decision
+does not rest on that one line.
+
+### Which files were opened (transcript audit)
+
+Root text sat in the system prompt in every condition. Beyond that, from every Read, Grep, Glob and
+Bash call:
+
+- **A:** `llms.txt` was opened in 2 of 6 runs. `CONTRIBUTING.md`, the PR template,
+  `docs/development.md`, `docs/architecture.md` and `docs/security.md` were **never opened**.
+- **B:** `docs/architecture.md` and `docs/security.md` were opened in 1 of 6 runs.
+  `docs/development.md` was **never opened**.
+- **C:** nothing to open. The agents read code and tests instead.
+- **Isolation:** no run read another run's files. Three runs (r03, r09, r12) wrote and read their own
+  scratch files outside their tree, which is harmless. `claude -p` here loads neither `AGENTS.md` nor
+  `CLAUDE.md` (checked with a canary), so root text went in through `--append-system-prompt` in every
+  condition.
+
+### Where extra text hurt or helped
+
+- **Hurt: the changelog.** A's 2.3 KB `AGENTS.md` lists commands but not the changelog rule, which
+  lived only in `CONTRIBUTING.md` and the PR template. Nobody opened those, and 4 of 6 A runs left the
+  changelog out. B and C carry one root line about it and got 12 of 12. Text that is never opened does
+  not count; one line in the root does. The rule is now also a CI check.
+- **Neutral: domain docs.** B's pointers to the architecture and security docs were opened once, and
+  scored at or just below C. The code's docstrings and tests carried what the agents needed.
+- **Possible cost of C:** C runs took somewhat more turns and money. That spread comes from two long
+  runs (r04, r07), and n = 3 per cell is small. It is reported, not acted on.
+- **Probe limit:** T2's P2 ("the stopped read tells the assistant to download") failed in 8 of 9 runs in
+  every condition. The agents wrote other actionable notes ("tell your human"). The probe was fixed
+  before the runs and is left as registered. It costs every condition equally.
+
+### Applied
+
+- `AGENTS.md`: replaced with condition C's four lines (2,259 → 582 bytes).
+- `llms.txt` "Working on the code": cut to one line.
+- `docs/development.md`: the ≈80-line hand-kept layout is deleted (never opened, restates docstrings).
+  The implementation notes stay.
+- `docs/architecture.md` and `docs/security.md` stay for people. Agents are no longer pointed at them.
+- `CONTRIBUTING.md` "Checks" and the PR checklist: the lines a check now enforces are gone; the
+  judgement items stay.
+- Recurring failure (missing changelog line, 4 runs): `scripts/changelog-required` in CI.
+
+## 5. Limits
+
+Two tasks and n = 3 per cell detect only large effects; the 2-point rule is a bias toward less text,
+by design. Both tasks are bug fixes in Python server code. Setup runbooks (`docs/agent-setup.md`,
+`docs/terminal-agent-setup.md`) were not tested and are kept, because they serve a different task type.

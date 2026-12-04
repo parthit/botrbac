@@ -166,35 +166,6 @@ def test_botrbac_cli_does_not_import_the_server() -> None:
     assert not offenders, f"botrbac_cli must not import scoped_drive_mcp: {offenders}"
 
 
-# --- docs/development.md layout must name real paths -----------------------------------------
-
-
-def test_development_md_layout_paths_exist() -> None:
-    doc = REPO / "docs" / "development.md"
-    if not doc.exists():
-        pytest.skip("no layout doc")
-    block = doc.read_text().split("```", 2)[1]
-    missing = []
-    prefix: list[str] = []
-    for line in block.splitlines():
-        m = re.match(r"^( *)(\S+(?: / \S+)*)(?:\s{2,}|$)", line)
-        if (
-            not m
-            or not re.fullmatch(r"[\w.-]+(/[\w.-]*)*( / [\w.-]+)*", m[2])
-            or not re.search(r"[./]", m[2])
-        ):
-            continue
-        indent = len(m[1]) // 2
-        prefix = prefix[:indent]
-        for name in m[2].split(" / "):
-            rel = "/".join(prefix + [name.rstrip("/")])
-            if not (REPO / rel).exists():
-                missing.append(rel)
-        if m[2].endswith("/"):
-            prefix.append(m[2].rstrip("/"))
-    assert not missing, f"docs/development.md names paths that do not exist: {missing}"
-
-
 # --- scripts/check runs what CI runs ---------------------------------------------------------
 
 
