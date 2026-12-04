@@ -386,8 +386,10 @@ def files_touched(transcript: Path, tree: Path) -> tuple[set[str], set[str], dic
         except json.JSONDecodeError:
             continue
         if ev.get("type") == "result":
-            stats.update(turns=ev.get("num_turns", 0), cost=ev.get("total_cost_usd", 0.0))
-            stats["denials"] = len(ev.get("permission_denials") or [])
+            # A run can emit more than one result (a background task finishing late): add them up.
+            stats["turns"] += ev.get("num_turns", 0)
+            stats["cost"] += ev.get("total_cost_usd", 0.0)
+            stats["denials"] += len(ev.get("permission_denials") or [])
         if ev.get("type") != "assistant":
             continue
         for c in ev["message"].get("content", []):
