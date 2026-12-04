@@ -214,7 +214,7 @@ would change".
 | Data layer | 8.5 | One contract over three backends, tested against real servers; atomic primitives; expiry and sweep on all of them. The interface gap above keeps it from higher |
 | Reliability and operations | 8.5 | Liveness and readiness, scheduled clean-up, fail-closed startup, errors labelled by cause. No tracing or metrics beyond logs and Vercel's own |
 | Performance and cost | 8.5 | Static assets served from the CDN, pooled store connections, bounded Drive fan-out, blocking work off the event loop. Top-level listing is still one read per allowed item |
-| Testing | 9 | 1,700 tests with no network, a fake Drive that enforces the same query grammar, backend contract tests, a Node suite for the signer |
-| Delivery | 8.5 | Locked dependencies, pinned actions, drift check for the deploy manifest, dependabot. No type checker in CI |
+| Testing | 9 | Over 3,000 tests with no network, a fake Drive that enforces the same query grammar, backend contract tests, a Node suite for the signer |
+| Delivery | 8.5 | Locked dependencies, pinned actions, drift check for the deploy manifest, dependabot. mypy covers only the CLI so far |
 | Documentation | 9 | Threat model, self-hosting, every tool and every setting, and this document |
 | Code organisation | 8.5 | One composition root (`server.build_app`); tools, pages, store and pairing each split by concern, with no module over 1,550 lines and most under 900. `Mailbox` as mixins and the three large single-purpose modules (above) keep it from higher |
