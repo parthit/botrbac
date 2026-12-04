@@ -1,0 +1,95 @@
+{
+ "seed": 20261204,
+ "runs": {
+  "r01": {
+   "task": "t1",
+   "condition": "C",
+   "rep": 2
+  },
+  "r02": {
+   "task": "t1",
+   "condition": "B",
+   "rep": 3
+  },
+  "r03": {
+   "task": "t2",
+   "condition": "C",
+   "rep": 2
+  },
+  "r04": {
+   "task": "t1",
+   "condition": "C",
+   "rep": 1
+  },
+  "r05": {
+   "task": "t1",
+   "condition": "B",
+   "rep": 2
+  },
+  "r06": {
+   "task": "t2",
+   "condition": "A",
+   "rep": 2
+  },
+  "r07": {
+   "task": "t2",
+   "condition": "C",
+   "rep": 3
+  },
+  "r08": {
+   "task": "t2",
+   "condition": "B",
+   "rep": 2
+  },
+  "r09": {
+   "task": "t2",
+   "condition": "A",
+   "rep": 1
+  },
+  "r10": {
+   "task": "t1",
+   "condition": "C",
+   "rep": 3
+  },
+  "r11": {
+   "task": "t2",
+   "condition": "B",
+   "rep": 3
+  },
+  "r12": {
+   "task": "t1",
+   "condition": "A",
+   "rep": 3
+  },
+  "r13": {
+   "task": "t2",
+   "condition": "B",
+   "rep": 1
+  },
+  "r14": {
+   "task": "t1",
+   "condition": "B",
+   "rep": 1
+  },
+  "r15": {
+   "task": "t1",
+   "condition": "A",
+   "rep": 2
+  },
+  "r16": {
+   "task": "t2",
+   "condition": "A",
+   "rep": 3
+  },
+  "r17": {
+   "task": "t1",
+   "condition": "A",
+   "rep": 1
+  },
+  "r18": {
+   "task": "t2",
+   "condition": "C",
+   "rep": 1
+  }
+ }
+}

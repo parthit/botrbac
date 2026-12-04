@@ -15,9 +15,7 @@ If you are an AI agent, start with the file for your task. Each is written to be
 
 ## Working on the code
 
-- [AGENTS.md](AGENTS.md): install, test, lint and run commands.
-- [Development](docs/development.md): where the code lives.
-- [Security](docs/security.md): the checks that must stay intact.
+- [AGENTS.md](AGENTS.md). Run `scripts/check`; the checks say the rest.
 
 ## Using the MCP tools as an assistant
 

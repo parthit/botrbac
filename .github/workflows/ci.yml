@@ -40,6 +40,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The changelog check below compares with the base branch.
+          fetch-depth: 0
+
+      # A change to src/ or api/ needs a line under Unreleased (or "Changelog: none" in a commit).
+      - name: Changelog line
+        if: github.event_name == 'pull_request'
+        run: scripts/changelog-required "origin/${{ github.base_ref }}"
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:

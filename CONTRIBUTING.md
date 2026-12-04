@@ -37,7 +37,7 @@ was the project's first name. The product, the CLI and the repository are "Bot R
 the same project; please do not rename the package in a pull request.
 
 Start with [docs/architecture.md](docs/architecture.md) for how a tool call travels through the role and
-allowlist checks, then [docs/development.md](docs/development.md) for a file-by-file layout.
+allowlist checks. Each module's docstring says what it is for.
 [docs/security.md](docs/security.md) explains what the checks promise.
 
 ## Set up locally
@@ -60,58 +60,26 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 ## Checks
 
 ```bash
-uv run pytest
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy                   # type-checks the botrbac CLI (src/botrbac_cli)
+scripts/check     # everything CI's lint-and-test job runs, in the same order
 ```
 
-`uv run pytest` runs everything one test at a time. CI splits it in two to save time, and you can too:
+It runs ruff, mypy (the `botrbac` CLI only, for now: `uv run mypy src api` shows what is left in the
+server), the test suite in two parts, the `requirements.txt` drift check and, when npm is installed,
+the Node signer's checks. Tests marked `wall_clock` assert a time bound, so they run serially; under
+`-n` they are skipped with the command that runs them. If one fails on a busy machine, rerun it alone
+before you suspect your change.
 
-```bash
-uv run pytest -q -n auto -m "not wall_clock"   # most of the suite, on all cores
-uv run pytest -q -m wall_clock                  # tests that assert a time bound, one at a time
-```
+Rules that used to be written here are tests now (`tests/test_repo_guards.py`): `requirements.txt`
+matches `uv.lock`, npm dependencies are pinned exactly, no secret files are tracked, and
+`docs/tools.md` matches the role map. A failing test says what to do.
 
-Tests marked `wall_clock` (all of `tests/test_extract.py` and a few others) check that a hostile file is
-refused within a number of seconds. They measure elapsed time, so they can fail when something else is
-using the CPU, including parallel test workers or another test run on the same machine. Do not run them
-with `-n`, and if one fails on a busy machine, run it again on its own before suspecting your change.
-
-`mypy` checks only `src/botrbac_cli/` for now (`[tool.mypy]` in `pyproject.toml`). The server package is
-not clean yet; `uv run mypy src api` shows what is left, and pull requests that shrink that list are
-welcome.
-
-CI also audits the pinned dependencies for known vulnerabilities. To run the same checks locally:
-
-```bash
-uvx pip-audit==2.10.1 -r requirements.txt --no-deps --disable-pip
-npm audit --audit-level=high
-```
-
-`tests/test_store_backends.py` also checks the Postgres and Redis stores against real servers when
+`tests/test_store_backends.py` also runs the Postgres and Redis stores against real servers when
 `TEST_DATABASE_URL` (e.g. `postgresql://postgres@127.0.0.1:5432/postgres`) and `TEST_REDIS_URL`
-(e.g. `redis://127.0.0.1:6379`) are set; without them those cases are skipped. CI sets both. Use
-throwaway servers: each test writes under its own random key prefix and nothing is cleaned up.
+(e.g. `redis://127.0.0.1:6379`) are set. Without them those cases are skipped; CI sets both. Use
+throwaway servers: each test writes under its own random key prefix, and nothing is cleaned up.
 
-CI runs these on every pull request and on `main` (`.github/workflows/ci.yml`). Run ruff through `uv run`,
-not a globally installed copy: CI uses the version locked in `uv.lock`.
-
-If you change the Node.js signer (`api/blob-sign.mjs`), you need Node.js 22:
-
-```bash
-npm ci --ignore-scripts
-npm test
-node --check api/blob-sign.mjs
-```
-
-Keep `@vercel/blob` pinned to an exact version in `package.json`.
-
-After you change dependencies, regenerate the Vercel requirements file and commit it with the change:
-
-```bash
-uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
-```
+CI also audits the pinned dependencies (`uvx pip-audit==2.10.1 -r requirements.txt --no-deps
+--disable-pip`, `npm audit --audit-level=high`).
 
 ## Pull requests
 
@@ -141,7 +109,8 @@ For maintainers. Releases are tags on `main`; nothing is published to a package 
 5. Tag the merge commit on `main` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 6. Create a GitHub release from the tag with that version's changelog section as the notes.
 
-Pull requests that change behaviour should add a line under **Unreleased** in the changelog.
+A pull request that changes `src/` or `api/` needs a line under **Unreleased** in the changelog; CI
+fails without one. If nobody will notice the change, put `Changelog: none` in a commit message.
 
 ## Security
 
