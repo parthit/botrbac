@@ -34,6 +34,11 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Dashboard search shows results as you type, without reloading the page: **Files → From Google Drive**,
+  **Allowed** (its type and role filters apply as soon as they change), **From OneDrive**, **Notion** and
+  the **Shared with me** results page. The Search button is gone where results follow the typing; Enter
+  searches at once and Escape clears. On phones the box takes the whole row, keeps the keyboard open
+  while results update, closes it on Enter, and no longer auto-capitalises or autocorrects what you type.
 - **Settings → Roles** explains how to give a role to an assistant. It lists three steps, and each role
   card shows which assistants use the role and how to add its address in Claude, ChatGPT, Grok and Claude
   Code. A plain connection says it can't be moved onto a role, and creating a role takes you to its card.

@@ -22,13 +22,13 @@
   <a href="/requests/peer/{{ peer_picking.id }}">Back to the request</a>
 </div>
 {% endif %}
-<form method="get" action="/files" class="actions" role="search">
+<form method="get" action="/files" class="actions" role="search" data-live-search>
   {% if picking %}<input type="hidden" name="request" value="{{ picking.id }}">{% endif %}
   {% if peer_picking %}<input type="hidden" name="peer_request" value="{{ peer_picking.id }}">{% endif %}
   <label class="sr-only" for="q">Search names</label>
-  <input id="q" type="search" name="q" value="{{ q or '' }}" placeholder="Search files you’ve added">
+  <input id="q" type="search" name="q" value="{{ q or '' }}" placeholder="Search files you’ve added" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <button type="submit">Search</button>
-  {% if q %}<a href="/files?folder=root{{ keep('') }}">Clear search</a>{% endif %}
+  <span class="live-slot" id="files-search-clear" data-live-region>{% if q %}<a href="/files?folder=root{{ keep('') }}">Clear search</a>{% endif %}</span>
   {% if picker_ready and not peer_picking %}
   <button type="button" class="primary" id="pick-drive" data-next="{{ here }}"{% if picking %} data-request="{{ picking.id }}"{% endif %}>Add from Google Drive</button>
   {% endif %}
@@ -36,6 +36,7 @@
 <p id="pick-error" class="flash error" hidden role="alert">Google’s file picker didn’t open. Allow pop-ups for this site and try again. If it still fails, reload the page or reconnect Google Drive in <a href="/connections#services">Connections</a>.</p>
 {% if picker_ready and not peer_picking %}{% include "_safari_note.html" %}{% endif %}
 
+<div id="files-results" data-live-region>
 {% if not q %}
 {% if is_root and hidden_count %}<p class="muted" id="hidden-note">{{ hidden_count }} {{ "item" if hidden_count == 1 else "items" }} you removed from Bot RBAC {{ "is" if hidden_count == 1 else "are" }} not listed. Google still lists Bot RBAC as able to open {{ "it" if hidden_count == 1 else "them" }} until you remove the app in your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account</a>. Pick an item again with <b>Add from Google Drive</b> to bring it back.</p>{% endif %}
 {% if is_root %}<details class="muted explain" id="root-note"><summary>What’s listed here</summary><p>Everything you picked with <b>Add from Google Drive</b> is allowed for your assistants straight away. This list also shows files Bot RBAC created, and items you removed from Allowed, which stay listed so you can allow them again. Google keeps the rest of your Drive closed to Bot RBAC. A folder opens to show what’s inside, so a file can appear both here and in its folder.</p></details>{% endif %}
@@ -233,4 +234,5 @@
   {% else %}<span class="btn" aria-disabled="true">Next</span>{% endif %}
 </nav>
 {% endif %}
+</div>
 {% endblock %}

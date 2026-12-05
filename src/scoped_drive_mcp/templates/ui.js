@@ -285,6 +285,7 @@
     // A fresh write on the next tick so the same message twice is still announced.
     window.setTimeout(function () { region.textContent = message; }, 60);
   }
+  window.__announce = announce;
 
   // A flash rendered with the page is not announced on load; read it out once.
   var pageFlash = document.querySelector("#main > .flash:not([id])");
@@ -714,6 +715,7 @@
     });
   }
   localTimes();
+  window.__localTimes = localTimes;
 
   // "Add from Google Drive", "Choose the file to approve", and each "Pick again" button.
   var pickButtons = document.querySelectorAll("#pick-drive, [data-pick]");
@@ -935,14 +937,15 @@
       .then(function () { button.disabled = false; });
   }
 
-  function onPickClick(event) {
-    pick = event.currentTarget;
+  // One listener for the page, so rows that live search draws in later work too.
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest && event.target.closest("#pick-drive, [data-pick]");
+    if (!button || button.disabled) return;
+    pick = button;
     if (fullPageFirst()) { openFullPage(); return; }
     openInPage();
-  }
-  Array.prototype.forEach.call(pickButtons, function (button) {
-    button.addEventListener("click", onPickClick);
   });
+  window.__pickReady = true;
   // The note's two buttons act for the pick button used last (the first one, before any).
   Array.prototype.forEach.call(document.querySelectorAll("[data-fullpage-pick]"), function (button) {
     button.addEventListener("click", function () {
@@ -1225,12 +1228,17 @@
 // form that is always shown. Here it appears once something is ticked, each button counts
 // the ticked items it would change, and anything that takes access away asks first.
 (function () {
-  var forms = document.querySelectorAll("form[data-batch]");
-  if (!forms.length) return;
-
   function items(n) { return n + (n === 1 ? " item" : " items"); }
 
-  Array.prototype.forEach.call(forms, function (form) {
+  // Live search draws a new list (and bar) into the page: it calls this again for them.
+  function initBatch(root) {
+    Array.prototype.forEach.call(root.querySelectorAll("form[data-batch]"), setUp);
+  }
+  window.__initBatch = initBatch;
+
+  function setUp(form) {
+    if (form.__batchReady) return;
+    form.__batchReady = true;
     var id = form.id;
     var all = document.querySelector('[data-batch-all="' + id + '"]');
     var count = form.querySelector("[data-batch-count]");
@@ -1279,6 +1287,7 @@
     });
     document.addEventListener("change", function (event) {
       var t = event.target;
+      if (!form.isConnected) return;
       if (t && t.name === "file_id" && t.getAttribute("form") === id) update();
     });
     if (clear) {
@@ -1347,10 +1356,149 @@
 
     // Back from the next page: the browser may restore ticks and disabled boxes.
     window.addEventListener("pageshow", function () {
+      if (!form.isConnected) return;
       Array.prototype.forEach.call(boxes(), function (b) { b.disabled = false; });
       update();
     });
     update();
-  });
+  }
 
+  initBatch(document);
+})();
+
+// ---- Live search ------------------------------------------------------------------
+// A search form marked data-live-search shows results while you type. After a pause
+// (data-live-delay, in ms) the same GET the form would send is fetched in the background
+// and only the page's [data-live-region] parts (results, Clear links) are swapped in, so
+// the box keeps focus, the caret and a phone's keyboard. data-live-min is the shortest
+// text searched while typing. Enter and a changed filter search at once; on a touch
+// screen Enter also closes the keyboard so the results can be seen. Escape clears.
+// Without JavaScript, or when the answer is not the page expected, the form submits as
+// a normal page load.
+(function () {
+  if (!window.fetch || !window.DOMParser || !window.URLSearchParams || !window.FormData ||
+      !window.history || !history.replaceState) return;
+  var touch = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+
+  function say(message) { if (window.__announce) window.__announce("ok", message); }
+
+  Array.prototype.forEach.call(document.querySelectorAll("form[data-live-search]"), function (form) {
+    var input = form.querySelector('input[type="search"]');
+    if (!input) return;
+    var action = new URL(form.getAttribute("action") || location.pathname, location.href);
+    // Only on the page the form searches. From another page a search opens that page.
+    if (action.origin !== location.origin || action.pathname !== location.pathname) return;
+    if (!document.querySelector("[data-live-region]")) return;
+    var delay = parseInt(form.getAttribute("data-live-delay"), 10) || 300;
+    var min = parseInt(form.getAttribute("data-live-min"), 10) || 1;
+    var timer = null, controller = null, seq = 0;
+    var last = urlFor();
+    form.classList.add("live");
+
+    // The URL the form itself would load: every field, in order, as a plain GET sends it.
+    function urlFor() {
+      var params = new URLSearchParams();
+      new FormData(form).forEach(function (value, key) {
+        if (typeof value === "string") params.append(key, key === input.name ? value.trim() : value);
+      });
+      return action.pathname + "?" + params.toString();
+    }
+
+    function setBusy(on) {
+      form.classList.toggle("searching", on);
+      Array.prototype.forEach.call(document.querySelectorAll("[data-live-region]"), function (r) {
+        if (on) r.setAttribute("aria-busy", "true");
+        else r.removeAttribute("aria-busy");
+      });
+    }
+
+    function summary(q, regions) {
+      if (!q) return "Search cleared.";
+      var n = 0;
+      regions.forEach(function (r) { n += r.querySelectorAll("li.file, tbody > tr").length; });
+      if (!n) return "No matches for “" + q + "”.";
+      return n + (n === 1 ? " match." : " matches.");
+    }
+
+    // explicit: Enter, the Search button or a changed filter. Those always search, and
+    // load the page the plain way if the background search fails.
+    function run(explicit, closeKeyboard) {
+      window.clearTimeout(timer);
+      if (closeKeyboard) input.blur();
+      var q = input.value.trim();
+      if (!explicit && q.length < min && (q || min > 1)) return;
+      var url = urlFor();
+      if (url === last) return;
+      last = url;
+      if (controller) controller.abort();
+      controller = window.AbortController ? new AbortController() : null;
+      var mine = ++seq;
+      setBusy(true);
+      fetch(url, {
+        headers: { Accept: "text/html" },
+        credentials: "same-origin",
+        signal: controller ? controller.signal : undefined
+      })
+        .then(function (response) {
+          var landed = new URL(response.url || url, location.href);
+          if (!response.ok || landed.pathname !== location.pathname) throw new Error("page");
+          return response.text();
+        })
+        .then(function (html) {
+          if (mine !== seq) return;
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var olds = Array.prototype.slice.call(document.querySelectorAll("[data-live-region]"));
+          var fresh = olds.map(function (old) {
+            var el = old.id && doc.getElementById(old.id);
+            if (!el || !el.hasAttribute("data-live-region")) throw new Error("page");
+            return el;
+          });
+          // Pick again buttons need Google's picker, which is only set up on page load.
+          if (!window.__pickReady && fresh.some(function (el) { return el.querySelector("[data-pick]"); })) {
+            throw new Error("page");
+          }
+          var placed = olds.map(function (old, i) {
+            var el = document.importNode(fresh[i], true);
+            old.replaceWith(el);
+            return el;
+          });
+          history.replaceState(history.state, "", url);
+          if (doc.title) document.title = doc.title;
+          if (window.__localTimes) window.__localTimes();
+          if (window.__initBatch) placed.forEach(function (el) { window.__initBatch(el); });
+          say(summary(q, placed));
+        })
+        .catch(function (error) {
+          if (mine !== seq || (error && error.name === "AbortError")) return;
+          last = null;
+          if (explicit) location.assign(url);
+        })
+        .then(function () { if (mine === seq) setBusy(false); });
+    }
+
+    input.addEventListener("input", function () {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(function () { run(false, false); }, delay);
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        run(true, touch);
+      } else if (event.key === "Escape" && input.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        input.value = "";
+        run(true, false);
+      }
+    });
+    form.addEventListener("change", function (event) {
+      if (event.target !== input) run(true, false);
+    });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      run(true, touch);
+    });
+    // Back to this page from the next one: the browser may restore an older box value.
+    window.addEventListener("pageshow", function () { last = urlFor(); });
+  });
 })();
