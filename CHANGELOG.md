@@ -34,6 +34,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Terminal: agent swarms on **Activity**. MCP calls through `botrbac gateway` now carry the agent's
+  ids (session, prompt, call, subagent and its parent), left by the hook for the gateway's row; the call
+  is still logged once. "Started a helper agent" lists every later step of that helper under it, and a
+  row's Details link to one helper agent (`?agent_id=`) or every helper one agent started
+  (`?parent_agent_id=`). A row with only an `agent_id` is no longer called a subagent.
+- Mailbox: `send_message`, `reply`, `get_thread` and the other mailbox calls record their `msg_id`,
+  `thread_id` and `link_id` on **Activity**.
 - **Settings → Roles** explains how to give a role to an assistant. It lists three steps, and each role
   card shows which assistants use the role and how to add its address in Claude, ChatGPT, Grok and Claude
   Code. A plain connection says it can't be moved onto a role, and creating a role takes you to its card.

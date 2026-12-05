@@ -478,6 +478,41 @@ def test_activity_page_filters_and_export(world, memstore, oauth) -> None:
     assert len(lines) == 2 and {json.loads(x)["prompt_id"] for x in lines} == {"p-1"}
 
 
+def test_activity_groups_and_filters_by_helper_agent(world, memstore, oauth) -> None:
+    app = terminal_app(world, memstore, oauth)
+    c = dash.client(app)
+    dash.login(c)
+    issued = connect_terminal(c, role_id="full")
+    common = {"prompt_id": "p-1", "agent_session_id": "as-1"}
+    task = _row(tool="claude-code/Task", tool_use_id="toolu_task", ts=NOW - 5, **common)
+    child = {"agent_id": "sub-0000abcd", "parent_agent_id": "root-0000beef"}
+    task["agent_id"] = "root-0000beef"
+    read = _row(tool="claude-code/Read", ts=NOW - 4, **common, **child)
+    mcp = _row(tool="github/get_issue", via="gateway", ts=NOW - 3, **common, **child)
+    other = _row(tool="claude-code/Grep", ts=NOW - 2, prompt_id="p-2", agent_id="sub-2",
+                 parent_agent_id="root-0000beef")  # fmt: skip
+    rows = [task, read, mcp, other]
+    sent = c.post("/api/terminal/audit", json={"rows": rows}, headers=bearer(issued))
+    assert sent.json()["accepted"] == 4
+
+    page = c.get("/terminal/activity").text
+    assert "Started a helper agent" in page
+    helper = page.split('class="helper-steps"', 1)[1].split("</section>", 1)[0]
+    assert 'data-agent-id="sub-0000abcd"' in page
+    assert "Used get issue on github" in helper and "Read a file" in helper
+    assert "agent_id=sub-0000abcd" in page  # the helper's own link
+    assert "claude-code (subagent …0000abcd)" in page
+
+    only = c.get("/terminal/activity", params={"agent_id": "sub-0000abcd"}).text
+    assert only.count('class="step ') == 2 and 'id="activity-scope"' in only
+    assert "Started a helper agent" not in only and "story-helper" in only
+    assert 'name="agent_id" value="sub-0000abcd"' in only  # kept by the filter form
+    children = c.get("/terminal/activity", params={"parent_agent_id": "root-0000beef"}).text
+    assert children.count('class="step ') == 3
+    lines = c.get("/terminal/activity/export?format=jsonl&agent_id=sub-0000abcd").text
+    assert len(lines.splitlines()) == 2
+
+
 def test_session_task_is_sealed_and_shown(world, memstore, oauth) -> None:
     from botrbac_cli import session
 
