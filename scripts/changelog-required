@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# CI, on pull requests: a change to src/ or api/ needs a line under Unreleased in CHANGELOG.md.
+# Opt out for a change nobody will notice with "Changelog: none" in a commit message.
+# Usage: scripts/changelog-required <base-ref>
+set -euo pipefail
+base="${1:?usage: scripts/changelog-required <base-ref>}"
+range="$(git merge-base "$base" HEAD)..HEAD"
+changed="$(git diff --name-only "$range")"
+if ! grep -qE '^(src|api)/' <<<"$changed"; then
+  exit 0
+fi
+if git log --format=%B "$range" | grep -qiE '^Changelog: *none\b'; then
+  echo "changelog: skipped (Changelog: none)"
+  exit 0
+fi
+added="$(git diff "$range" -- CHANGELOG.md | grep -E '^\+[^+]' | sed 's/^+//' | grep -vE '^\s*$' || true)"
+if [ -z "$added" ]; then
+  echo "This pull request changes src/ or api/ but adds nothing to CHANGELOG.md." >&2
+  echo "Add a line under **Unreleased**, or put 'Changelog: none' in a commit message if nobody will notice." >&2
+  exit 1
+fi
+unreleased="$(awk '/^## \[?Unreleased/{on=1; next} /^## \[/{on=0} on' CHANGELOG.md)"
+while IFS= read -r line; do
+  if grep -qxF -- "$line" <<<"$unreleased"; then
+    exit 0
+  fi
+done <<<"$added"
+echo "CHANGELOG.md changed, but no added line is under **Unreleased**." >&2
+exit 1

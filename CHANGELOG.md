@@ -113,7 +113,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 - The menu has one count, on **Inbox**: requests and pairings waiting for you. Requests, Sharing and
   Activity no longer carry their own (the tabs inside those pages still do).
-
+- Contributor checks are code, not prose: `scripts/check` runs everything CI runs, and
+  `tests/test_repo_guards.py` enforces the rules `AGENTS.md` used to list. A pull request that changes
+  `src/` or `api/` now needs a line here (or `Changelog: none` in a commit message). `AGENTS.md` is
+  four lines, chosen by a blinded eval ([docs/agent-text-audit.md](docs/agent-text-audit.md)).
 - Dashboard navigation: **Connections** (Services, Assistants, Roles) is a top-level page, and a
   smaller **Settings** (Notifications, Server) moved into the account menu. Old `/settings#…`
   links forward to Connections. The Mailbox moved from Sharing to **Activity › Mailbox**, together

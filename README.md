@@ -143,7 +143,7 @@ The full list is in [docs/security.md](docs/security.md). Found a vulnerability?
 | [docs/incident-response.md](docs/incident-response.md) | What to do when an assistant misbehaves or a key leaks |
 | [docs/google-verification.md](docs/google-verification.md) | Google OAuth verification for a public deployment |
 | [docs/architecture.md](docs/architecture.md) | How it is built: the request path, data model, trade-offs, limits and known debt |
-| [docs/development.md](docs/development.md) | Project layout and implementation notes |
+| [docs/development.md](docs/development.md) | Where the code is and implementation notes |
 
 Google Drive is the first connection, with Notion, OneDrive and X (Twitter) as optional ones. More services
 are planned.

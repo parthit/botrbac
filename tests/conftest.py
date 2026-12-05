@@ -325,3 +325,16 @@ def unsealed(stored):
     if isinstance(stored, str) and stored.startswith("s1."):
         return stored.split(".", 2)[2]
     return stored
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Wall-clock tests measure elapsed time and fail when parallel workers share the CPU.
+
+    Under pytest-xdist they are skipped, with the command that runs them on their own.
+    """
+    if not getattr(config.option, "numprocesses", None):
+        return
+    skip = pytest.mark.skip(reason="wall_clock: run serially with `uv run pytest -q -m wall_clock`")
+    for item in items:
+        if "wall_clock" in item.keywords:
+            item.add_marker(skip)
