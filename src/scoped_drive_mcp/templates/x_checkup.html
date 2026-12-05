@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_x_tabs.html" import x_header, x_connect_card %}
+{% block title %}X Account Checkup{% endblock %}
+{% block content %}
+{{ x_header('checkup', account, demo, pending_drafts, unread_alerts) }}
+
+{% if not twitter_connected %}
+{{ x_connect_card(csrf, '/x/checkup') }}
+{% elif checkup_error %}
+<div class="warn" role="alert">{{ checkup_error }}</div>
+{% elif checkup %}
+<section class="card x-score-hero">
+  <div class="x-score-dial" aria-label="Account checkup score {{ checkup.score }} out of 100">
+    <span class="x-score-num">{{ checkup.score }}</span>
+    <span class="x-score-max">/ 100</span>
+  </div>
+  <div class="x-score-summary">
+    <div class="x-meta">
+      <span class="pill {{ 'ok' if checkup.score >= 70 else ('pending' if checkup.score >= 50 else 'bad') }}">Grade {{ checkup.grade }}</span>
+      {% if checkup.account %}<strong>{{ checkup.account }}</strong>{% endif %}
+      {% if checkup.name %}<span class="muted">{{ checkup.name }}</span>{% endif %}
+    </div>
+    <p class="muted small">{{ checkup.methodology }}</p>
+    <dl class="x-stat-strip">
+      <div><dt>Followers</dt><dd>{{ checkup.stats.followers }}</dd></div>
+      <div><dt>Posts/week</dt><dd>{{ checkup.stats.posts_per_week }}</dd></div>
+      <div><dt>Engagement</dt><dd>{{ checkup.stats.avg_engagement_rate_pct }}%</dd></div>
+      <div><dt>Reply ratio</dt><dd>{{ checkup.stats.reply_ratio_pct }}%</dd></div>
+      <div><dt>Posts analyzed</dt><dd>{{ checkup.stats.posts_analyzed }}</dd></div>
+    </dl>
+  </div>
+</section>
+
+<h2>Transparent score breakdown</h2>
+<div class="x-stack">
+  {% for dim in checkup.breakdown %}
+  {% set pct = ((dim.score / dim.max_score) * 100) | round | int if dim.max_score else 0 %}
+  <div class="card x-dim-card">
+    <div class="x-dim-head">
+      <strong>{{ dim.label }}</strong>
+      <span class="x-dim-pts"><b>{{ dim.score }}</b> / {{ dim.max_score }} <span class="muted">({{ dim.metric }})</span></span>
+    </div>
+    <div class="x-bar" role="progressbar" aria-valuenow="{{ dim.score }}" aria-valuemin="0" aria-valuemax="{{ dim.max_score }}" aria-label="{{ dim.label }}">
+      <div class="x-bar-fill{{ ' ok' if pct >= 75 else (' warn' if pct >= 45 else ' bad') }}" style="width: {{ pct }}%"></div>
+    </div>
+    <p class="muted small">{{ dim.detail }}</p>
+  </div>
+  {% endfor %}
+</div>
+
+<h2>Concrete suggestions</h2>
+{% if checkup.suggestions %}
+<div class="x-stack">
+  {% for s in checkup.suggestions %}
+  <div class="card x-suggestion">
+    <div class="x-meta">
+      <span class="pill {{ 'bad' if s.priority == 'high' else ('pending' if s.priority == 'medium' else '') }}">{{ s.priority | capitalize }} priority</span>
+      <strong>{{ s.area }}</strong>
+    </div>
+    <p>{{ s.suggestion }}</p>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">Everything looks strong across all five dimensions.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

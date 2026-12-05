@@ -59,7 +59,12 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `twitter_read_timeline(source, max_results?)` | ✓ | ✓ | ✓ |
 | `twitter_read_post(post_id)` | ✓ | ✓ | ✓ |
 | `twitter_search(query, max_results?)` | ✓ | ✓ | ✓ |
-| `twitter_create_post(text, reply_to?)` (only with `TWITTER_ALLOW_POST=1`; a public post on the person's X account, [twitter.md](twitter.md#posting)) |  | ✓ | ✓ |
+| `twitter_list_drafts(status?)` | ✓ | ✓ | ✓ |
+| `twitter_list_alerts(unread_only?, refresh?, max_results?)` | ✓ | ✓ | ✓ |
+| `twitter_account_checkup()` | ✓ | ✓ | ✓ |
+| `twitter_list_feeds()` | ✓ | ✓ | ✓ |
+| `twitter_check_links(url?, post?)` | ✓ | ✓ | ✓ |
+| `twitter_create_post(text, reply_to?)` (only with `TWITTER_ALLOW_POST=1`; queues a draft for human approval in the dashboard, [twitter.md](twitter.md#posting)) |  | ✓ | ✓ |
 | `twitter_like(post_id)`, `twitter_repost(post_id)` (only with `TWITTER_ALLOW_ENGAGE=1`; a post by an allowed account, [twitter.md](twitter.md#liking-and-reposting)) |  | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |

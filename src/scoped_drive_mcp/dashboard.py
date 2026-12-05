@@ -288,6 +288,8 @@ class DashboardContext:
     # TWITTER_ALLOW_ENGAGE: assistants that may edit can like and repost. Like
     # twitter_post, it changes the pages and the scopes Connect X asks for.
     twitter_engage: bool = False
+    # TWITTER_DEMO_MODE: show sample data on X dashboard pages when X is not connected.
+    twitter_demo_mode: bool = False
     # Files paired people send this person (drops.DropBox). None hides sending.
     drops: Any = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
@@ -728,6 +730,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("notion_tab", getattr(request.state, "notion_tab", False))
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
     ctx.setdefault("twitter_tab", getattr(request.state, "twitter_tab", False))
+    ctx.setdefault("x_badge_count", getattr(request.state, "x_badge_count", 0))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
     ctx.setdefault("terminal_tab", getattr(request.app.state, "terminal_tab", False))
@@ -951,6 +954,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         request.state.reconsent = False
         request.state.mailbox_count = 0
         request.state.own_pair_count = 0
+        request.state.twitter_tab = ctx.twitter is not None
+        request.state.x_badge_count = 0
 
         async def pending() -> None:
             try:
@@ -980,10 +985,22 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             except Exception:
                 logger.exception("mailbox approval count failed")
 
+        async def x_counts() -> None:
+            if ctx.twitter is None or not actor:
+                return
+            try:
+                if await blocking(ctx.twitter_record):
+                    drafts_n = await blocking(ctx.twitter.drafts.pending_count)
+                    alerts_n = await blocking(ctx.twitter.alerts.unread_count)
+                    request.state.x_badge_count = drafts_n + alerts_n
+            except Exception:
+                logger.exception("x badge count failed")
+
         async with anyio.create_task_group() as tg:
             tg.start_soon(pending)
             tg.start_soon(reconsent)
             tg.start_soon(mailbox)
+            tg.start_soon(x_counts)
 
     def session_user(request: Request) -> str | None:
         """Signed-in email (step 1). A Drive connection (step 2) is not required here."""
@@ -1215,6 +1232,43 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/twitter/allow", csrf_protected(x_pages.twitter_allow), methods=["POST"]),
         Route("/twitter/remove", csrf_protected(x_pages.twitter_remove), methods=["POST"]),
         Route("/twitter/actions", csrf_protected(x_pages.twitter_actions), methods=["POST"]),
+        Route("/x", owner_only(x_pages.x_drafts), methods=["GET"]),
+        Route("/x/drafts", owner_only(x_pages.x_drafts), methods=["GET"]),
+        Route("/x/drafts/create", csrf_protected(x_pages.x_draft_create), methods=["POST"]),
+        Route(
+            "/x/drafts/{draft_id}/approve",
+            csrf_protected(x_pages.x_draft_approve),
+            methods=["POST"],
+        ),
+        Route(
+            "/x/drafts/{draft_id}/edit",
+            csrf_protected(x_pages.x_draft_edit),
+            methods=["POST"],
+        ),
+        Route(
+            "/x/drafts/{draft_id}/discard",
+            csrf_protected(x_pages.x_draft_discard),
+            methods=["POST"],
+        ),
+        Route("/x/alerts", owner_only(x_pages.x_alerts), methods=["GET"]),
+        Route("/x/alerts/refresh", csrf_protected(x_pages.x_alerts_refresh), methods=["POST"]),
+        Route("/x/alerts/read", csrf_protected(x_pages.x_alerts_read), methods=["POST"]),
+        Route("/x/checkup", owner_only(x_pages.x_checkup), methods=["GET"]),
+        Route("/x/feeds", owner_only(x_pages.x_feeds), methods=["GET"]),
+        Route("/x/feeds/add", csrf_protected(x_pages.x_feed_add), methods=["POST"]),
+        Route(
+            "/x/feeds/{feed_id}/delete",
+            csrf_protected(x_pages.x_feed_delete),
+            methods=["POST"],
+        ),
+        Route(
+            "/x/feeds/{feed_id}/toggle",
+            csrf_protected(x_pages.x_feed_toggle),
+            methods=["POST"],
+        ),
+        Route("/x/feeds/run", csrf_protected(x_pages.x_feeds_run), methods=["POST"]),
+        Route("/x/links", owner_only(x_pages.x_links), methods=["GET"]),
+        Route("/x/links/check", csrf_protected(x_pages.x_links_check), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
         Route("/files", owner_only(prefs.files_page), methods=["GET"]),

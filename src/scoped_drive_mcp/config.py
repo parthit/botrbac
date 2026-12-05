@@ -190,6 +190,11 @@ class Settings(BaseSettings):
     # twitter_repost, and Connect X also asks X for permission to like and post. Each
     # person still chooses, on Files → From X, which of these their assistants may do.
     twitter_allow_engage: bool = False
+    # Optional: Google Safe Browsing v4 API key for the X link/phishing safety check.
+    # Without it, local heuristics (redirect expansion, punycode, lookalikes) still run.
+    google_safe_browsing_api_key: SecretStr | None = None
+    # Optional: show sample/demo data on X dashboard pages when X is not connected.
+    twitter_demo_mode: bool = False
 
     # The repository this deployment's code comes from: the "GitHub" links, and what the
     # Terminal installer installs botrbac from. A fork sets it to its own repository.

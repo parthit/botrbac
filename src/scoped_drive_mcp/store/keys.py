@@ -23,6 +23,14 @@ TWITTER_ALLOWLIST_KEY = "twitter_allowlist"
 # What this person's assistants may do on X (read, search, post, reply, like, repost),
 # one field per action: "on" or "off". Chosen on Files, "From X".
 TWITTER_ACTIONS_KEY = "twitter_actions"
+# Draft posts/replies queued by assistants, feeds, or the person until approved in the dashboard.
+TWITTER_DRAFTS_KEY = "twitter_drafts"
+# Live alerts (follows, likes, replies/mentions) collected for the person's X account.
+TWITTER_ALERTS_KEY = "twitter_alerts"
+TWITTER_ALERTS_STATE_KEY = "twitter_alerts:state"
+# Configured RSS/Atom and GitHub release auto-poster sources, plus seen item ids for dedupe.
+TWITTER_FEEDS_KEY = "twitter_feeds"
+TWITTER_FEEDS_SEEN_KEY = "twitter_feeds:seen"
 ACTIVITY_KEY = "activity"
 # Changes (writes, dashboard actions, messages): kept apart so reads cannot push them out.
 ACTIVITY_CHANGES_KEY = "activity:changes"

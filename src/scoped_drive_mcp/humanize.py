@@ -147,7 +147,12 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "twitter_read_timeline": ("read posts on X", "read posts on X"),
     "twitter_read_post": ("read a post on X", "read a post on X"),
     "twitter_search": ("searched your allowed X accounts", "search your X accounts"),
-    "twitter_create_post": ("posted on X for you", "post on X for you"),
+    "twitter_list_drafts": ("checked your X draft queue", "check your X draft queue"),
+    "twitter_list_alerts": ("checked your X live alerts", "check your X live alerts"),
+    "twitter_account_checkup": ("ran an X account checkup", "run an X account checkup"),
+    "twitter_list_feeds": ("listed your X feed sources", "list your X feed sources"),
+    "twitter_check_links": ("checked links for phishing safety", "check links for phishing safety"),
+    "twitter_create_post": ("queued an X post draft for your approval", "queue an X post draft"),
     "twitter_like": ("liked a post on X for you", "like a post on X for you"),
     "twitter_repost": ("reposted a post on X for you", "repost a post on X for you"),
     "create_shared_doc": ("created a doc in {item}", "create a doc in {item}"),
@@ -593,6 +598,22 @@ def _owner_row(
             + ".",
             Badge("", "Changed", "✎"),
         ),
+        "twitter_draft_create": ("You queued a draft post for X.", _DONE),
+        "twitter_draft_approve": (
+            "You approved and published a draft post on X.",
+            Badge("ok", "Published", "✓"),
+        ),
+        "twitter_draft_edit": ("You edited a pending X draft.", _DONE),
+        "twitter_draft_discard": (
+            "You discarded a pending X draft.",
+            Badge("", "Discarded", "–"),
+        ),
+        "twitter_feed_add": (f"You added an X feed source ({notion_name}).", _DONE),
+        "twitter_feed_delete": (
+            f"You removed an X feed source ({notion_name}).",
+            Badge("", "Removed", "–"),
+        ),
+        "twitter_feed_toggle": ("You updated an X feed source setting.", _DONE),
     }
     group = "you"
     if decision == "deny":

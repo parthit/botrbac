@@ -50,9 +50,20 @@ ONEDRIVE_TOOLS: frozenset[str] = frozenset(
     {"onedrive_list_folder", "onedrive_read_file", "onedrive_download_file", "onedrive_search"}
 )
 
-# Reading the person's own X, limited to the accounts and lists they allowed (twitter.py).
+# Reading the person's own X, limited to the accounts and lists they allowed (twitter.py),
+# plus read-only drafts, live alerts, account checkup, feeds, and link safety checks.
 TWITTER_TOOLS: frozenset[str] = frozenset(
-    {"twitter_list_allowed", "twitter_read_timeline", "twitter_read_post", "twitter_search"}
+    {
+        "twitter_list_allowed",
+        "twitter_read_timeline",
+        "twitter_read_post",
+        "twitter_search",
+        "twitter_list_drafts",
+        "twitter_list_alerts",
+        "twitter_account_checkup",
+        "twitter_list_feeds",
+        "twitter_check_links",
+    }
 )
 # Posting on the person's X account (twitter.py). Off unless the deployment sets
 # TWITTER_ALLOW_POST: see OPT_IN_TOOLS below.
@@ -571,8 +582,8 @@ def require(
                 pid = result.get("id")
                 ids["page_id"] = pid if isinstance(pid, str) else None
             if tool == "twitter_create_post" and isinstance(result, dict):
-                # The new post, next to the post it replies to (reply_to).
-                new_post = result.get("id")
+                # The queued draft (or post), next to the post it replies to (reply_to).
+                new_post = result.get("draft_id") or result.get("id")
                 ids["post_id"] = new_post if isinstance(new_post, str) else None
             audit(tool=tool, decision="allow", reason="ok", **who, **ids)
             return result

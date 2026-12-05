@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_x_tabs.html" import x_header %}
+{% block title %}X Link Safety Check{% endblock %}
+{% block content %}
+{{ x_header('links', account, demo, pending_drafts, unread_alerts) }}
+
+<section class="card x-compose">
+  <h2>Check a link or post for phishing</h2>
+  <p class="muted small">Safely expands redirects with strict timeouts and SSRF protection, flags punycode/IDN homographs, brand lookalikes, and known-bad patterns{% if safe_browsing_enabled %}, and checks Google Safe Browsing v4{% else %} (set <code>GOOGLE_SAFE_BROWSING_API_KEY</code> to also enable Google Safe Browsing v4){% endif %}. Also exposed to assistants as <code>twitter_check_links</code>.</p>
+  <form class="stack" method="post" action="/x/links/check" id="x-link-check">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="link-target">URL, post text, or x.com post link</label>
+    <textarea id="link-target" name="target" rows="3" required placeholder="https://… or paste a post containing links">{{ query_text }}</textarea>
+    <div class="actions">
+      <button class="primary" type="submit">Analyse links</button>
+      {% if not demo %}<a class="btn ghost" href="/x/links?demo=1">See sample verdicts</a>{% endif %}
+    </div>
+  </form>
+</section>
+
+{% if check_error %}
+<div class="warn" role="alert">{{ check_error }}</div>
+{% endif %}
+
+{% if results %}
+<h2>Analysis results <span class="count neutral">{{ results | length }}</span></h2>
+<div class="x-stack">
+  {% for r in results %}
+  <article class="card x-link-card">
+    <div class="x-meta">
+      {% if r.verdict == 'safe' %}<span class="pill ok">Safe</span>
+      {% elif r.verdict == 'caution' %}<span class="pill pending">Caution</span>
+      {% else %}<span class="pill bad">Dangerous</span>{% endif %}
+      <span class="muted small">Risk score: <b>{{ r.risk_score }}/100</b></span>
+      {% if r.safe_browsing_checked %}<span class="pill">Safe Browsing checked</span>{% endif %}
+    </div>
+    <p class="x-url"><code>{{ r.url }}</code></p>
+    {% if r.final_url and r.final_url != r.url %}
+    <p class="muted small">Final destination: <code>{{ r.final_url }}</code> ({{ r.redirect_chain | length }} hops)</p>
+    {% endif %}
+    <ul class="x-reasons">
+      {% for reason in r.reasons %}
+      <li>{{ reason }}</li>
+      {% endfor %}
+    </ul>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_x_tabs.html" import x_header, x_connect_card %}
+{% block title %}X Feed Auto-Poster{% endblock %}
+{% block content %}
+{{ x_header('feeds', account, demo, pending_drafts, unread_alerts) }}
+
+{% if not twitter_connected %}
+{{ x_connect_card(csrf, '/x/feeds') }}
+{% else %}
+<section class="card x-compose">
+  <h2>Add a feed source</h2>
+  <p class="muted small">Configure an RSS/Atom URL or a GitHub repository's releases. The <code>/internal/sweep</code> cron dedupes items and turns new entries into drafts in your <a href="/x">Drafts</a> queue. Per-source <b>Auto-approve</b> is off by default.</p>
+  <form class="stack" method="post" action="/x/feeds/add" id="x-feed-add">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="x-form-row">
+      <div>
+        <label for="feed-kind">Source type</label>
+        <select id="feed-kind" name="kind"{% if demo %} disabled{% endif %}>
+          <option value="rss">RSS / Atom URL</option>
+          <option value="github_releases">GitHub Releases (owner/repo)</option>
+        </select>
+      </div>
+      <div>
+        <label for="feed-name">Display name <span class="muted">(optional)</span></label>
+        <input id="feed-name" type="text" name="name" maxlength="100" placeholder="Engineering Blog"{% if demo %} disabled{% endif %}>
+      </div>
+    </div>
+    <label for="feed-target">Feed URL or GitHub repo</label>
+    <input id="feed-target" type="text" name="target" required maxlength="500" placeholder="https://example.com/feed.xml or owner/repo"{% if demo %} disabled{% endif %}>
+    <label for="feed-template">Post template <span class="muted">(placeholders: <code>{title}</code>, <code>{link}</code>, <code>{summary}</code>, <code>{source}</code>, <code>{tag}</code>, <code>{repo}</code>)</span></label>
+    <input id="feed-template" type="text" name="template" maxlength="280" value="{{ default_template }}"{% if demo %} disabled{% endif %}>
+    <label class="check">
+      <input type="checkbox" name="auto_approve" value="on"{% if demo %} disabled{% endif %}>
+      <span>Auto-approve &amp; post directly <span class="muted hint">(optional, off by default — requires <code>TWITTER_ALLOW_POST=1</code> and <code>tweet.write</code>; otherwise items queue as drafts)</span></span>
+    </label>
+    <div class="actions">
+      <button class="primary" type="submit"{% if demo %} disabled{% endif %}>Add feed source</button>
+    </div>
+  </form>
+</section>
+
+<div class="x-toolbar">
+  <h2>Configured sources <span class="count neutral">{{ feeds | length }}</span></h2>
+  <form class="inline" method="post" action="/x/feeds/run">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit"{% if demo or not feeds %} disabled{% endif %}>Check feeds now</button>
+  </form>
+</div>
+
+{% if feeds %}
+<div class="x-stack">
+  {% for f in feeds %}
+  <article class="card x-feed-card">
+    <div class="x-meta">
+      <span class="pill {{ 'ok' if f.enabled else '' }}">{{ 'Active' if f.enabled else 'Paused' }}</span>
+      <span class="pill">{{ 'GitHub Releases' if f.kind == 'github_releases' else 'RSS / Atom' }}</span>
+      {% if f.auto_approve %}<span class="pill pending">Auto-approve ON</span>{% else %}<span class="pill">Draft queue</span>{% endif %}
+      <strong>{{ f.name }}</strong>
+    </div>
+    <p class="small"><code>{{ f.target }}</code></p>
+    <p class="muted small">Template: <code>{{ f.template }}</code>{% if f.last_checked_at %} · Checked {{ f.last_checked_at | when }}{% endif %}</p>
+    {% if f.last_error %}<p class="bad-text small">Last error: {{ f.last_error }}</p>{% endif %}
+    <div class="actions">
+      <form class="inline" method="post" action="/x/feeds/{{ f.id }}/toggle">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="field" value="enabled">
+        <button type="submit"{% if demo %} disabled{% endif %}>{{ 'Pause' if f.enabled else 'Resume' }}</button>
+      </form>
+      <form class="inline" method="post" action="/x/feeds/{{ f.id }}/toggle">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="field" value="auto_approve">
+        <button type="submit"{% if demo %} disabled{% endif %}>{{ 'Turn off auto-approve' if f.auto_approve else 'Enable auto-approve' }}</button>
+      </form>
+      <form class="inline" method="post" action="/x/feeds/{{ f.id }}/delete" data-confirm="Remove feed source {{ f.name }}?" data-confirm-action="Remove">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="danger" type="submit"{% if demo %} disabled{% endif %}>Remove</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted" id="x-no-feeds">No feed sources configured yet. Add an RSS/Atom URL or GitHub repo above.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -50,7 +50,7 @@ from tests.test_multi_user import as_actor
 
 ME, BOB, CAROL, DAVE = "1", "2", "3", "4"
 FRIENDS = "100"  # a list owned by ME, with DAVE in it
-READ = "tweet.read users.read list.read offline.access"
+READ = "tweet.read users.read list.read like.read follows.read offline.access"
 WITH_POST = READ + " tweet.write"
 WITH_ENGAGE = WITH_POST + " like.write"
 
@@ -719,11 +719,26 @@ def test_posting_on_asks_x_for_it_and_editors_can_post(c, x, x_oauth, capsys) ->
     capsys.readouterr()
     out = call(c, "twitter_create_post", role="editor", text=" hello world ")
     made = out["structuredContent"]
-    assert made["id"] == "5000" and made["url"] == "https://x.com/owner/status/5000"
-    assert x.created == [{"id": "5000", "text": "hello world", "reply_to": None}]
+    assert made["status"] == "queued" and made["draft_id"].startswith("dr_")
+    assert made["text"] == "hello world"
+    # Nothing is published to X until the person approves the draft in the dashboard.
+    assert x.created == []
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line[:1] == "{"]
     row = next(r for r in rows if r.get("tool") == "twitter_create_post")
-    assert row["decision"] == "allow" and row["post_id"] == "5000" and row["kind"] == "change"
+    assert (
+        row["decision"] == "allow"
+        and row["post_id"] == made["draft_id"]
+        and row["kind"] == "change"
+    )
+    # Approving in the dashboard publishes it to X.
+    token = csrf(c, "/x")
+    resp = c.post(
+        f"/x/drafts/{made['draft_id']}/approve",
+        data={"csrf": token},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    assert x.created == [{"id": "5000", "text": "hello world", "reply_to": None}]
     viewer = call(c, "twitter_create_post", role="viewer", text="nope")
     assert viewer["isError"] is True and len(x.created) == 1
 
@@ -735,9 +750,15 @@ def test_replies_only_to_posts_by_allowed_accounts(c, x, x_oauth) -> None:
     allow(c, "@bob")
     set_actions(c, "read", "reply")
     ok = call(c, "twitter_create_post", role="editor", text="re", reply_to="1001")
+    assert ok["structuredContent"]["status"] == "queued"
     assert ok["structuredContent"]["reply_to"] == "1001"
     refused = call(c, "twitter_create_post", role="editor", text="re", reply_to="1002")
     assert refused["structuredContent"]["error"] == "twitter_not_allowed"
+    assert x.created == []
+    # Approving the queued reply publishes it with reply_to="1001".
+    token = csrf(c, "/x")
+    draft_id = ok["structuredContent"]["draft_id"]
+    c.post(f"/x/drafts/{draft_id}/approve", data={"csrf": token}, follow_redirects=False)
     assert [p["reply_to"] for p in x.created] == ["1001"]
 
 
@@ -761,10 +782,17 @@ def test_an_unclear_answer_to_a_post_is_never_retryable(c, x, x_oauth, monkeypat
         raise error
 
     set_actions(c, "post")
+    queued = call(c, "twitter_create_post", role="editor", text="hello")["structuredContent"]
+    assert queued["status"] == "queued"
     monkeypatch.setattr(FakeTwitterApi, "create_post", fails)
-    body = call(c, "twitter_create_post", role="editor", text="hello")["structuredContent"]
-    assert body["error"] == "twitter_unavailable" and not body.get("retryable")
-    assert "may or may not" in body["message"]
+    token = csrf(c, "/x")
+    resp = c.post(
+        f"/x/drafts/{queued['draft_id']}/approve",
+        data={"csrf": token},
+        headers={"accept": "application/json"},
+    )
+    assert resp.status_code == 400
+    assert "may or may not" in resp.json()["message"]
 
 
 @with_post
@@ -781,7 +809,7 @@ def test_create_post_bounds_its_text(c, x, x_oauth, text, word) -> None:
 def test_activity_names_x_actions() -> None:
     base = {"event": "tool_call", "tool": "twitter_create_post", "token_name": "editor-tok"}
     done = describe({**base, "decision": "allow", "reason": "ok"})
-    assert done.text.endswith("posted on X for you.")
+    assert done.text.endswith("queued an X post draft for your approval.")
     refused = describe({**base, "decision": "error", "reason": "twitter_cannot_post"})
     assert refused.text.endswith("the X connection isn’t allowed to post.")
     owner = describe({"event": "owner", "action": "twitter_allow", "name": "@bob (Bob)"})
@@ -873,8 +901,12 @@ def test_posting_and_replying_are_separate_choices(c, x, x_oauth) -> None:
     set_actions(c, "read", "post")
     out = call(c, "twitter_create_post", role="editor", text="re", reply_to="1001")
     assert out["structuredContent"]["action"] == "reply"
-    assert call(c, "twitter_create_post", role="editor", text="new")["structuredContent"]["id"]
-    assert [p["reply_to"] for p in x.created] == ["1001", None]
+    assert call(c, "twitter_create_post", role="editor", text="new")["structuredContent"][
+        "draft_id"
+    ]
+    # Both drafts are queued; approving publishes them.
+    drafts = call(c, "twitter_list_drafts", role="editor")["structuredContent"]["drafts"]
+    assert len(drafts) == 2 and x.created == []
     assert "twitter_like" not in listed(c, "admin")
 
 
@@ -1220,9 +1252,7 @@ def test_each_assistant_gets_only_the_x_access_its_owner_chose(c, x, x_oauth) ->
     _, cursor = _oauth_app(c, "Cursor", role="editor", features_shown=ALL_X)
 
     assert {"twitter_create_post", "twitter_like", "twitter_repost"} <= _x_tools(c, claude)
-    assert _x_tools(c, grok) == {
-        "twitter_list_allowed", "twitter_read_timeline", "twitter_read_post", "twitter_search",
-    }  # fmt: skip
+    assert _x_tools(c, grok) == set(TWITTER_TOOLS)
     assert _x_tools(c, cursor) == set()
 
     ok = _x_call(c, claude, "twitter_like", post_id="1001")

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_x_tabs.html" import x_header, x_connect_card %}
+{% block title %}X Live Alerts{% endblock %}
+{% block content %}
+{{ x_header('alerts', account, demo, pending_drafts, unread_alerts) }}
+
+{% if not twitter_connected %}
+{{ x_connect_card(csrf, '/x/alerts') }}
+{% else %}
+{% set q = '&demo=1' if demo else '' %}
+<div class="x-toolbar">
+  <div class="x-filters" role="navigation" aria-label="Filter alerts">
+    <a class="pill{{ ' on' if not kind_filter else '' }}" href="/x/alerts{{ '?demo=1' if demo else '' }}">All</a>
+    <a class="pill{{ ' on' if kind_filter == 'follow' else '' }}" href="/x/alerts?kind=follow{{ q }}">Follows</a>
+    <a class="pill{{ ' on' if kind_filter == 'like' else '' }}" href="/x/alerts?kind=like{{ q }}">Likes</a>
+    <a class="pill{{ ' on' if kind_filter == 'reply' else '' }}" href="/x/alerts?kind=reply{{ q }}">Replies</a>
+    <a class="pill{{ ' on' if kind_filter == 'mention' else '' }}" href="/x/alerts?kind=mention{{ q }}">Mentions</a>
+  </div>
+  <div class="actions">
+    <form class="inline" method="post" action="/x/alerts/refresh">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="primary" type="submit"{% if demo %} disabled{% endif %}>Check X now</button>
+    </form>
+    <form class="inline" method="post" action="/x/alerts/read">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit"{% if demo or not unread_alerts %} disabled{% endif %}>Mark all read</button>
+    </form>
+  </div>
+</div>
+
+<p class="muted small">Polled automatically via <code>/internal/sweep</code> (using <code>GET /2/users/{id}/mentions</code> with <code>since_id</code>, <code>/followers</code>, and <code>/liking_users</code>) and readable by assistants via <code>twitter_list_alerts</code>.{% if last_polled_at %} Last checked: {{ last_polled_at | when }}.{% endif %}</p>
+
+{% if alerts %}
+<div class="x-stack">
+  {% for a in alerts %}
+  <article class="card x-alert-card{{ ' x-unread' if not a.read else '' }}">
+    <div class="x-meta">
+      {% if a.kind == 'follow' %}<span class="pill ok">New follow</span>
+      {% elif a.kind == 'like' %}<span class="pill">Like</span>
+      {% elif a.kind == 'reply' %}<span class="pill pending">Reply</span>
+      {% else %}<span class="pill pending">Mention</span>{% endif %}
+      {% if not a.read %}<span class="pill x-new-dot">Unread</span>{% endif %}
+      <strong>{{ a.summary }}</strong>
+      <span class="muted small">{{ a.created_at | when }}</span>
+    </div>
+    {% if a.text %}<p class="x-post-body">{{ a.text }}</p>{% endif %}
+    {% if a.post_url %}<p class="small"><a href="{{ a.post_url }}" rel="noopener">Open post on X</a></p>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted" id="x-no-alerts">No alerts yet. Click <b>Check X now</b> to poll for new follows, likes, replies, and mentions.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

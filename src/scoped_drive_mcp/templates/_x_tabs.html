@@ -1,0 +1,43 @@
+{#- Shared navigation tabs and sample-mode banner for X Studio pages. -#}
+{% macro x_header(active, account='', demo=False, pending_drafts=0, unread_alerts=0) -%}
+{% set q = '?demo=1' if demo else '' %}
+{% set exit_map = {'drafts': '/x', 'alerts': '/x/alerts', 'checkup': '/x/checkup', 'feeds': '/x/feeds', 'links': '/x/links'} %}
+<div class="x-head">
+  <div>
+    <h1>X Studio{% if account %} <span class="muted x-handle">@{{ account }}</span>{% endif %}</h1>
+    <p class="muted lead">Connect your X account and let your assistants draft posts, track alerts, audit account health, auto-draft from feeds, and check links for phishing.</p>
+  </div>
+</div>
+<nav class="tabs" aria-label="X Studio">
+  <a href="/x{{ q }}" {% if active == 'drafts' %}aria-current="true"{% endif %}>Drafts{% if pending_drafts %} <span class="count" aria-label="{{ pending_drafts }} pending drafts">{{ pending_drafts }}</span>{% endif %}</a>
+  <a href="/x/alerts{{ q }}" {% if active == 'alerts' %}aria-current="true"{% endif %}>Live alerts{% if unread_alerts %} <span class="count" aria-label="{{ unread_alerts }} unread alerts">{{ unread_alerts }}</span>{% endif %}</a>
+  <a href="/x/checkup{{ q }}" {% if active == 'checkup' %}aria-current="true"{% endif %}>Account checkup</a>
+  <a href="/x/feeds{{ q }}" {% if active == 'feeds' %}aria-current="true"{% endif %}>Feed auto-poster</a>
+  <a href="/x/links{{ q }}" {% if active == 'links' %}aria-current="true"{% endif %}>Link safety</a>
+  <a href="/files?tab=twitter">Allowlist &amp; switches</a>
+</nav>
+{% if demo %}
+<div class="x-demo-banner" role="status" id="x-demo-banner">
+  <div>
+    <strong>Sample data — preview mode</strong>
+    <span class="muted">Showing realistic demo fixtures without live X credentials. Actions are disabled in preview mode.</span>
+  </div>
+  <a class="btn ghost" href="{{ exit_map.get(active, '/x') }}">Exit sample mode</a>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro x_connect_card(csrf, next_path) -%}
+<div class="card empty" id="x-connect-card">
+  <h2>Connect your X account</h2>
+  <p>Connect X with OAuth 2.0 PKCE to use the draft approval queue, live alerts, account checkup, and feed auto-poster. Or preview every page right now with sample data.</p>
+  <div class="actions">
+    <form class="inline" method="post" action="/connect/twitter">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next_path }}">
+      <button class="primary" type="submit">Connect X</button>
+    </form>
+    <a class="btn ghost" href="{{ next_path }}?demo=1">Preview with sample data</a>
+  </div>
+</div>
+{%- endmacro %}

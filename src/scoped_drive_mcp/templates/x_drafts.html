@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "_x_tabs.html" import x_header, x_connect_card %}
+{% block title %}X Drafts{% endblock %}
+{% block content %}
+{{ x_header('drafts', account, demo, pending_drafts, unread_alerts) }}
+
+{% if not twitter_connected %}
+{{ x_connect_card(csrf, '/x') }}
+{% else %}
+<section class="card x-compose">
+  <h2>Compose a draft</h2>
+  <p class="muted small">Drafts created here or by your assistants via MCP (<code>twitter_create_post</code>) wait in the queue below. Nothing is published to X until you click <b>Approve &amp; Post</b>.</p>
+  <form class="stack" method="post" action="/x/drafts/create" id="x-draft-create">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="draft-text">Post text (up to 280 characters)</label>
+    <textarea id="draft-text" name="text" rows="3" maxlength="280" required placeholder="What should go out on @{{ account or 'your_account' }}?"{% if demo %} disabled{% endif %}></textarea>
+    <label for="draft-reply">Reply to post ID or x.com link <span class="muted">(optional)</span></label>
+    <input id="draft-reply" type="text" name="reply_to" maxlength="300" placeholder="https://x.com/handle/status/… or post ID"{% if demo %} disabled{% endif %}>
+    <div class="actions">
+      <button class="primary" type="submit"{% if demo %} disabled{% endif %}>Add to approval queue</button>
+    </div>
+  </form>
+</section>
+
+<h2>Waiting for approval <span class="count neutral">{{ pending | length }}</span></h2>
+{% if pending %}
+<div class="x-stack">
+  {% for d in pending %}
+  <article class="card x-draft-card" id="draft-{{ d.id }}">
+    <div class="x-meta">
+      <span class="pill pending">Pending approval</span>
+      <span class="pill">{{ d.source | capitalize }}</span>
+      <span class="muted small">by <b>{{ d.created_by }}</b> · {{ d.created_at | when }}</span>
+      {% if d.reply_to %}<span class="muted small">· reply to <code>{{ d.reply_to }}</code></span>{% endif %}
+    </div>
+    <p class="x-post-body">{{ d.text }}</p>
+    <div class="x-draft-actions">
+      <form class="inline" method="post" action="/x/drafts/{{ d.id }}/approve" data-confirm="Publish this draft publicly on @{{ account }}?" data-confirm-action="Approve &amp; Post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="primary" type="submit"{% if demo or not twitter_can_post %} disabled{% endif %}>Approve &amp; Post</button>
+      </form>
+      <form class="inline" method="post" action="/x/drafts/{{ d.id }}/discard" data-confirm="Discard this draft?" data-confirm-action="Discard">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="danger" type="submit"{% if demo %} disabled{% endif %}>Discard</button>
+      </form>
+      {% if not twitter_can_post and not demo %}
+      <span class="muted small">Enable <code>TWITTER_ALLOW_POST=1</code> and grant <code>tweet.write</code> to publish.</span>
+      {% endif %}
+    </div>
+    {% if not demo %}
+    <details class="x-edit-fold">
+      <summary>Edit draft before approving</summary>
+      <form class="stack" method="post" action="/x/drafts/{{ d.id }}/edit">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="sr-only" for="edit-{{ d.id }}">Edit draft text</label>
+        <textarea id="edit-{{ d.id }}" name="text" rows="2" maxlength="280" required>{{ d.text }}</textarea>
+        <div><button type="submit">Save edit</button></div>
+      </form>
+    </details>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted" id="x-no-pending">No drafts waiting. Assistants calling <code>twitter_create_post</code> and enabled feeds will queue items here.</p>
+{% endif %}
+
+{% if history %}
+<h2>Recent history</h2>
+<table class="cards">
+  <thead><tr><th>Status</th><th>Draft</th><th>From</th><th>When</th></tr></thead>
+  <tbody>
+  {% for d in history %}
+  <tr>
+    <td data-label="Status">
+      {% if d.status == 'published' %}<span class="pill ok">Published</span>
+      {% elif d.status == 'failed' %}<span class="pill bad">Failed</span>
+      {% else %}<span class="pill">Discarded</span>{% endif %}
+    </td>
+    <td data-label="Draft">
+      {{ d.text }}
+      {% if d.post_url %}<br><a href="{{ d.post_url }}" rel="noopener" class="small">View on X</a>{% endif %}
+      {% if d.error %}<br><span class="bad-text small">{{ d.error }}</span>{% endif %}
+    </td>
+    <td data-label="From" class="muted">{{ d.created_by }}</td>
+    <td data-label="When" class="muted">{{ (d.published_at or d.updated_at or d.created_at) | when }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}

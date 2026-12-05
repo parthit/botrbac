@@ -30,6 +30,7 @@
       {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
       <a href="/" {{ current(nav == '/') }}>Overview</a>
       <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
+      {% if twitter_tab %}<a href="/x" {{ current(nav == '/x' or nav.startswith('/x/')) }}>X{% if x_badge_count %} <span class="count" aria-label="{{ x_badge_count }} pending on X">{{ x_badge_count }}</span>{% endif %}</a>{% endif %}
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>Connections</a>
       <a href="/requests" {{ current(nav.startswith('/requests')) }}>Requests{% if pending_count %} <span class="count" aria-label="{{ pending_count }} waiting">{{ pending_count }}</span>{% endif %}</a>
       <a href="/sharing" {{ current(nav.startswith('/shar')) }}>Sharing{% if mailbox_count %} <span class="count" aria-label="{{ mailbox_count }} waiting for your approval">{{ mailbox_count }}</span>{% endif %}</a>

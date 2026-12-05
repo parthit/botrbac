@@ -84,6 +84,11 @@ TWITTER_READ_TOOLS = {
     "twitter_read_timeline",
     "twitter_read_post",
     "twitter_search",
+    "twitter_list_drafts",
+    "twitter_list_alerts",
+    "twitter_account_checkup",
+    "twitter_list_feeds",
+    "twitter_check_links",
 }
 OPTIONAL_TOOLS = NOTION_READ_TOOLS | ONEDRIVE_READ_TOOLS | ONEDRIVE_WRITE_TOOLS | TWITTER_READ_TOOLS
 UPLOAD_TOOLS = {"start_upload", "append_chunk", "finish_upload", "cancel_upload", "save_export"}

@@ -48,11 +48,66 @@ assistants may take. Only actions this deployment offers are shown.
 If X did not grant what an action needs (the person connected before the deployment offered it, or
 unticked it on X's screen), the page says so next to the action; they choose **Connect X** again.
 
+## X Studio (dashboard & MCP features)
+
+When X is configured, signed-in users get **X** (`/x`) in the top navigation bar, with five
+capabilities delivered both in the web dashboard and as MCP tools:
+
+1. **Draft-then-approve posting (`/x`, `twitter_create_post`, `twitter_list_drafts`).**
+   Assistants calling `twitter_create_post` and people composing in the dashboard create
+   drafts in a per-person approval queue. **Nothing is published to X until the person
+   clicks Approve & Post in the dashboard** (where they can also edit or discard any
+   pending draft). Existing write gates (`TWITTER_ALLOW_POST=1`, `tweet.write` scope,
+   **Act on X for you**, and the per-person **Post** / **Reply** switches) remain the outer
+   gate.
+2. **Live alerts (`/x/alerts`, `twitter_list_alerts`).**
+   Notifies the person of new replies, mentions, follows, and likes on their account.
+   Because X's `/2/activity/stream` requires a persistent streaming connection with an
+   Enterprise bearer token (unsuitable for serverless Vercel functions), Bot RBAC polls
+   official X API v2 endpoints via `/internal/sweep` (and on-demand via **Check X now** or
+   `twitter_list_alerts(refresh=true)`):
+   - `GET /2/users/{id}/mentions` with `since_id` (`tweet.read`, `users.read`)
+   - `GET /2/users/{id}/followers` (`follows.read`, `tweet.read`, `users.read`)
+   - `GET /2/tweets/{id}/liking_users` on recent own posts (`like.read`, `tweet.read`, `users.read`)
+3. **Account checkup score (`/x/checkup`, `twitter_account_checkup`).**
+   Computes a transparent 0–100 score (with A–F grade) from `GET /2/users/me` and
+   `GET /2/users/{id}/tweets` across five weighted dimensions: Profile completeness (25),
+   Posting cadence (25), Engagement rate (25), Conversation/reply ratio (15), and Content
+   richness & visibility (10), with concrete prioritized suggestions for every area that
+   lost points.
+4. **Feed auto-poster (`/x/feeds`, `twitter_list_feeds`).**
+   Configure RSS/Atom feed URLs or GitHub repositories (`owner/repo` releases) with a safe
+   post template (`{title}`, `{link}`, `{summary}`, `{source}`, `{tag}`, `{repo}`). On
+   `/internal/sweep` (or **Check feeds now**), new items are deduped by stable item ID and
+   added to the draft approval queue. Per-source **Auto-approve** is **off by default** and
+   only publishes directly if the person explicitly opts in (and `TWITTER_ALLOW_POST=1` +
+   `tweet.write` are active).
+5. **Link & phishing safety check (`/x/links`, `twitter_check_links`).**
+   Analyses any URL or links inside a post: safely expands redirects hop-by-hop with strict
+   timeouts and SSRF checks, flags punycode/IDN homographs, brand lookalikes/typosquats,
+   `@` userinfo tricks, raw IPs, and suspicious TLDs/keywords, and optionally queries the
+   Google Safe Browsing v4 API when `GOOGLE_SAFE_BROWSING_API_KEY` is set.
+
+### Demo / sample mode
+
+Append `?demo=1` to any X Studio page (`/x`, `/x/alerts`, `/x/checkup`, `/x/feeds`,
+`/x/links`) — or set `TWITTER_DEMO_MODE=1` — to preview the full UI with clearly labelled
+sample data and no live X credentials.
+
+### Named roles (`/mcp/role/<role>`)
+
+Named roles remain scoped exclusively to Google Drive (and optionally mailbox) and **do not
+receive any X tools** (neither existing nor the new read tools). This keeps a Drive-scoped
+named role from reading a person's X alerts, drafts, feeds, or account checkup.
+
 ## How access works
 
-X's permissions cover the whole account: `tweet.read`, `users.read` and `list.read` let the server read
-anything the person's X account can see. X can't limit that to some accounts, so **Bot RBAC's X allowlist
-is the only limit on assistants**, like OneDrive's.
+X's permissions cover the whole account: `tweet.read`, `users.read`, `list.read`,
+`like.read`, and `follows.read` (plus `offline.access` for token refresh) let the server
+read what the person's X account can see. X can't limit that to some accounts, so **Bot
+RBAC's X allowlist is the only limit on assistants**, like OneDrive's. (Tokens created
+before `like.read` and `follows.read` were added keep working; reconnecting X adds follower
+and like alerts.)
 
 On **Files → From X**, the person allows:
 
@@ -101,7 +156,7 @@ page say Bot RBAC never posts.
 
 | Tool | What it does |
 |---|---|
-| `twitter_create_post(text, reply_to?)` | A public post on the person's account, or a reply to a post by an allowed account |
+| `twitter_create_post(text, reply_to?)` | Queues a post or reply draft for the person's account into the dashboard approval queue (`/x`). Nothing goes out until the person approves it. |
 
 - **Who.** With the setting on, only `editor` and `admin` connections (**Read and edit** and **Full**) have
   this tool. Read-only connections do not see it and are refused if they call it.
@@ -155,6 +210,12 @@ There is no unlike or undo-repost tool; the person does that on X.
 3. Copy the **OAuth 2.0 Client ID and Client Secret** (not the API key and secret, which are OAuth 1.0a).
 4. Set `TWITTER_OAUTH_CLIENT_ID` and `TWITTER_OAUTH_CLIENT_SECRET` and redeploy. A value starting with
    `REPLACE` counts as unset.
+5. Optional environment variables:
+   - `GOOGLE_SAFE_BROWSING_API_KEY`: enables Google Safe Browsing v4 lookups in `/x/links` and `twitter_check_links`.
+   - `TWITTER_DEMO_MODE=1`: shows sample data on `/x*` pages when X is not connected.
+   - `CRON_SECRET`: enables `/internal/sweep` (scheduled in `vercel.json`) to poll live alerts and feed sources automatically.
+
+> Note: New X apps must use **OAuth 2.0** (PKCE S256); X retires OAuth 1.0a on January 31, 2027.
 
 X appears on **Connections → Services** once both are set.
 

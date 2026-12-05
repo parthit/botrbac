@@ -32,9 +32,18 @@ AUTHORIZE_URL = "https://x.com/i/oauth2/authorize"
 TOKEN_URL = f"{API_BASE}/oauth2/token"
 REVOKE_URL = f"{API_BASE}/oauth2/revoke"
 
-# Reading: posts, accounts and lists. offline.access is what gives a refresh token (an
-# access token lasts two hours).
-READ_SCOPES: tuple[str, ...] = ("tweet.read", "users.read", "list.read", "offline.access")
+# Reading: posts, accounts, lists, likes, and followers. offline.access is what gives a
+# refresh token (an access token lasts two hours).
+LIKE_READ_SCOPE = "like.read"
+FOLLOWS_READ_SCOPE = "follows.read"
+READ_SCOPES: tuple[str, ...] = (
+    "tweet.read",
+    "users.read",
+    "list.read",
+    LIKE_READ_SCOPE,
+    FOLLOWS_READ_SCOPE,
+    "offline.access",
+)
 # Posting and reposting, asked for only when the deployment sets TWITTER_ALLOW_POST or
 # TWITTER_ALLOW_ENGAGE.
 WRITE_SCOPE = "tweet.write"
@@ -48,6 +57,11 @@ REQUIRED_SCOPES: frozenset[str] = frozenset({"tweet.read", "users.read"})
 # What each post read asks X to include.
 TWEET_FIELDS = "created_at,author_id,conversation_id,public_metrics,referenced_tweets,note_tweet"
 USER_FIELDS = "username,name,protected"
+# Richer profile fields for /2/users/me (verified against https://docs.x.com/openapi.json).
+PROFILE_USER_FIELDS = (
+    "username,name,protected,description,location,url,"
+    "profile_image_url,profile_banner_url,created_at,verified,public_metrics"
+)
 LIST_FIELDS = "name,owner_id,private,member_count,description"
 
 USER = "user"
@@ -318,6 +332,12 @@ class TwitterApi(Protocol):
     def create_post(self, text: str, reply_to: str | None = None) -> dict[str, Any]: ...
     def like(self, user_id: str, post_id: str) -> dict[str, Any]: ...
     def repost(self, user_id: str, post_id: str) -> dict[str, Any]: ...
+    def me_profile(self) -> dict[str, Any]: ...
+    def user_mentions(
+        self, user_id: str, max_results: int = 20, since_id: str | None = None
+    ) -> dict[str, Any]: ...
+    def user_followers(self, user_id: str, max_results: int = 50) -> dict[str, Any]: ...
+    def post_liking_users(self, post_id: str, max_results: int = 50) -> dict[str, Any]: ...
 
 
 class HttpTwitterApi:
@@ -425,6 +445,41 @@ class HttpTwitterApi:
     def repost(self, user_id: str, post_id: str) -> dict[str, Any]:
         """`user_id` (the connected account) reposts the post."""
         return self._call("POST", f"/users/{user_id}/retweets", json={"tweet_id": post_id})
+
+    def me_profile(self) -> dict[str, Any]:
+        """Authenticated user's full profile fields for account checkup."""
+        return self._call("GET", "/users/me", params={"user.fields": PROFILE_USER_FIELDS})
+
+    def user_mentions(
+        self, user_id: str, max_results: int = 20, since_id: str | None = None
+    ) -> dict[str, Any]:
+        """GET /2/users/{id}/mentions — recent replies and mentions for `user_id`."""
+        params = self._post_params(max_results, 5)
+        if since_id:
+            params["since_id"] = since_id
+        return self._call("GET", f"/users/{user_id}/mentions", params=params)
+
+    def user_followers(self, user_id: str, max_results: int = 50) -> dict[str, Any]:
+        """GET /2/users/{id}/followers — recent followers of `user_id` (requires follows.read)."""
+        return self._call(
+            "GET",
+            f"/users/{user_id}/followers",
+            params={
+                "max_results": max(1, min(max_results, 1000)),
+                "user.fields": "username,name,profile_image_url,public_metrics",
+            },
+        )
+
+    def post_liking_users(self, post_id: str, max_results: int = 50) -> dict[str, Any]:
+        """GET /2/tweets/{id}/liking_users — users who liked `post_id` (requires like.read)."""
+        return self._call(
+            "GET",
+            f"/tweets/{post_id}/liking_users",
+            params={
+                "max_results": max(1, min(max_results, 100)),
+                "user.fields": "username,name,profile_image_url",
+            },
+        )
 
 
 def _error_code(data: dict[str, Any]) -> str:

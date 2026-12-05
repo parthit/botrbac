@@ -524,6 +524,11 @@ def _twitter_service(
             settings.twitter_oauth_client_secret.get_secret_value().strip(),
             f"{settings.app_base_url}/connect/twitter/callback",
         )
+    safe_browsing_key = (
+        settings.google_safe_browsing_api_key.get_secret_value().strip()
+        if settings.google_safe_browsing_api_key
+        else None
+    )
     return (
         TwitterService(
             lambda: vault,
@@ -535,6 +540,7 @@ def _twitter_service(
             allow_post=settings.twitter_allow_post,
             allow_engage=settings.twitter_allow_engage,
             max_chars=settings.max_chars,
+            safe_browsing_key=safe_browsing_key,
         )
         if twitter_oauth is not None
         else None
@@ -1027,6 +1033,7 @@ def build_app(
         twitter=twitter,
         twitter_post=twitter is not None and settings.twitter_allow_post,
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
+        twitter_demo_mode=settings.twitter_demo_mode,
         drops=drop_box,
         terminal=terminal,
         notifier=notifier,
@@ -1058,6 +1065,43 @@ def build_app(
             jobs["held_file_pieces"] = drop_budget.sweep_now
         if mcp_oauth is not None:
             jobs["unused_approvals"] = mcp_oauth.prune
+        if twitter is not None:
+            tw = twitter
+
+            def _sweep_twitter_users() -> list[str]:
+                users = set(directory.known_users())
+                if settings.owner_email:
+                    users.add(settings.owner_email)
+                return sorted(users)
+
+            def sweep_twitter_alerts() -> int:
+                total = 0
+                for email in _sweep_twitter_users():
+                    try:
+                        with acting_as(email):
+                            if vault.twitter():
+                                res = tw.poll_alerts()
+                                total += int(res.get("new_count") or 0)
+                    except Exception:  # noqa: BLE001 - one user's token must not stop others
+                        logger.warning("twitter alert sweep failed for one account")
+                return total
+
+            def sweep_twitter_feeds() -> int:
+                total = 0
+                for email in _sweep_twitter_users():
+                    try:
+                        with acting_as(email):
+                            if vault.twitter():
+                                res = tw.poll_feeds()
+                                total += int(res.get("drafted") or 0) + int(
+                                    res.get("published") or 0
+                                )
+                    except Exception:  # noqa: BLE001 - one user's feed must not stop others
+                        logger.warning("twitter feed sweep failed for one account")
+                return total
+
+            jobs["twitter_alerts"] = sweep_twitter_alerts
+            jobs["twitter_feeds"] = sweep_twitter_feeds
         routes.append(sweep_route(cron_secret, jobs))
     if mcp_oauth is not None:
         routes.extend(mcp_oauth.routes())
