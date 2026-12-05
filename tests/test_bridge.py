@@ -789,9 +789,9 @@ def test_cards_say_who_is_waiting_on_whom_and_both_approve(p2_app) -> None:
     eve_page = eve.get(PEOPLE).text
     assert "Needs your approval" in eve_page
     assert f"<b>{OWNER_EMAIL}</b> already approved" in eve_page
-    # The nav badge counts what waits on Eve.
-    assert 'aria-label="1 waiting for your approval"' in eve_page
-    assert "waiting for your approval" not in owner_page
+    # The nav badge (on Inbox) counts what waits on Eve.
+    assert 'aria-label="1 waiting"' in eve_page
+    assert 'aria-label="1 waiting"' not in owner_page
 
     done = eve.post(
         f"/bridge/{link_id}/approve", data={"csrf": csrf(eve, PEOPLE), "peer": OWNER_EMAIL}

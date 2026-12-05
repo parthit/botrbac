@@ -57,7 +57,7 @@ from .drive_client import (
 from .drop_storage import BLOB_API_HOST, BLOB_API_PATH
 from .errors import report_exception
 from .grants import GrantError, GrantService
-from .humanize import assistant_label, when
+from .humanize import assistant_label, human_size, when
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient, refresh_access_token
 from .pages.admin import admin_pages
@@ -86,6 +86,7 @@ from .pages.connections import connection_pages
 from .pages.consent import consent_pages
 from .pages.drops import drop_pages
 from .pages.files import file_pages
+from .pages.inbox import inbox_pages
 from .pages.kit import Handler, Kit
 from .pages.requests import request_pages
 from .pages.settings import settings_pages
@@ -1168,6 +1169,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     share = sharing_pages(kit, still_covered=files.still_covered)
     drops = drop_pages(kit)
     reqs = request_pages(kit)
+    inbox = inbox_pages(kit)
     admin = admin_pages(kit)
     consent = consent_pages(kit)
     prefs = settings_pages(
@@ -1272,6 +1274,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/drops/{drop_id}/piece/{n}", owner_only(drops.drop_piece_get), methods=["GET"]),
         Route("/drops/{drop_id}/piece/{n}/url", owner_only(drops.drop_piece_link), methods=["GET"]),
         Route("/drops/{drop_id}/{action}", csrf_protected(drops.drop_act), methods=["POST"]),
+        Route("/inbox", owner_only(inbox.inbox_page), methods=["GET"]),
+        Route("/inbox/mark", csrf_protected(inbox.inbox_mark), methods=["POST"]),
         Route("/requests", owner_only(reqs.requests_page), methods=["GET"]),
         Route("/requests/{rid}", owner_only(reqs.request_detail), methods=["GET"]),
         Route("/requests/{rid}/approve", csrf_protected(reqs.request_approve), methods=["POST"]),
@@ -1335,17 +1339,6 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     # Mount("/") serves this app, so request.app is this app, not the outer one.
     app.state.dashboard = ctx
     return app
-
-
-def human_size(size: int | None) -> str:
-    if size is None:
-        return ""
-    value = float(size)
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if value < 1024 or unit == "GB":
-            return f"{int(value)} {unit}" if unit == "bytes" else f"{value:.1f} {unit}"
-        value /= 1024
-    return ""
 
 
 def request_headline(

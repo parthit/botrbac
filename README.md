@@ -35,6 +35,8 @@ Assistant ──▶ Bot RBAC /mcp ──▶ role check ──▶ allowlist check
   There are no tools to move, share or permanently delete files.
 - **Named roles for agents and subagents.** A role is a named part of your list with its own level. An agent
   that connects to `/mcp/role/<role>` reaches only that role's files. See [docs/roles.md](docs/roles.md).
+- **One Inbox.** Requests from assistants and people, pairings to approve, files sent to you and messages
+  between your own assistants, in one list with Unread and All.
 - **An activity log.** Every call, grant, revoke and refusal, without file or page contents.
 - **Sharing with people you pair with.** Their assistants can read the items you put on a separate Sharing
   list, and edit only where you say so.
