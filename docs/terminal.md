@@ -228,6 +228,15 @@ subagents), plus `permission_mode` and `cwd`. Codex's `turn_id` and Cursor's `co
 (the commit). git gets about a second, the answer is cached for a few seconds in `git-cache.json`, and a
 failure just leaves them out; it never changes the decision. `botrbac hooks remove` takes all four out.
 
+MCP tools that go through `botrbac gateway` (`mcp__botrbac__…`) get the same ids. The hook does not write a
+row for them (the gateway's row is the record of the decision, so each call is counted once); it leaves the
+ids in `handoff.db` in the Bot RBAC folder (readable by you only, like `audit.db`), with the tool's name and a
+sha256 of its arguments, never the arguments. The gateway takes them for its row: by the call's own id when
+the agent sends it in the request's `_meta` (Claude Code's `claudecode/toolUseId`), otherwise the oldest
+entry for the same tool and arguments, otherwise the oldest for the same tool. Entries are deleted when used
+and expire after two minutes. They never change a decision: with none, the gateway logs the call without
+the ids, as before. `transcript_path` is never kept.
+
 Each install keeps the rest of the file, backs it up first (`<file>.botrbac-backup-<time>`), changes
 nothing when run again, and refuses to touch a file it cannot parse. `botrbac hooks remove <agent>` takes
 out only botrbac's entry. Without `--user` the file is the project's (`.codex/`, `.gemini/`, `.cursor/`).
@@ -449,7 +458,9 @@ blocked rows are kept in a list of their own with the same limits, so a flood of
 computer cannot push blocks out of the log. The site keeps rows for `TERMINAL_ACTIVITY_DAYS` (default 180) and at most `TERMINAL_ACTIVITY_MAX_ROWS`
 per person (default 20,000), whichever comes first. Old rows are trimmed by when they arrived. The Activity
 page shows 100 rows at a time, newest first, with **Older** to go further back through everything
-kept. Its filters (computer, agent, blocked only) are applied as it reads, so they reach the whole log;
+kept. Its filters (computer, agent, blocked only, and the links on a row's Details: one prompt, one agent
+session, one helper agent with `?agent_id=`, or every helper one agent started with `?parent_agent_id=`)
+are applied as it reads, so they reach the whole log;
 one page reads at most 5,000 rows, and when nothing matches in those it offers to look further back.
 Exports stream everything kept. Each row is about 1–2 KB (up to about 40 KB with a recorded command), so
 raising `TERMINAL_ACTIVITY_MAX_ROWS` costs only storage in your Redis.
@@ -533,7 +544,18 @@ The site sets these on every row it stores, whatever the computer sent:
   or a policy cached while offline, legitimately differs; a computer that lies can write anything there.
 
 The Activity page shows the chain on each row, for example "you → terminal vm → claude-code (subagent
-…1a2b3c4d)", with a signed or unsigned mark. The exports carry the same fields as JSON.
+…1a2b3c4d)", with a signed or unsigned mark. The kind is the row's `agent_type` (for example `Explore`);
+"subagent" when the row names a parent (`parent_agent_id`) but no type; "agent" when it has only an
+`agent_id`, as some agents id their main loop too. The exports carry the same fields as JSON.
+
+Work handed to a helper agent (a subagent: Claude Code's `Task` or `Agent` tool) shows as one step,
+"Started a helper agent", with the helper's kind when Record commands kept the tool's input (never its
+task text). Every later step of that helper, its MCP calls through the gateway included, is listed under
+it, oldest first. A helper is a row with an `agent_id` and a `parent_agent_id` or `agent_type`. It goes
+under the handoff made by its parent (the main agent when it names none) on the same computer, agent
+session and prompt, before the helper's first step and, once the handoff finished, after its last. Only
+when exactly one handoff fits: a helper whose handoff aged out, didn't send ids, or can't be told apart
+from another started at the same moment is shown as a card of its own, labelled as a helper agent.
 
 ### Export and webhook
 
@@ -631,7 +653,8 @@ missing program.
 
 Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json` (mode 0600),
 `terminal_key.json` (the terminal's signing key, mode 0600), `policy.json`, `config.json`, `audit.db`,
-`sessions/`, `state.json` and `git-cache.json`.
+`handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`
+and `git-cache.json`.
 
 ## Server side
 

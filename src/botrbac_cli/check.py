@@ -7,9 +7,10 @@ prints the reason on stderr, which is how Claude Code's PreToolUse hooks block a
 `--format json` prints {"decision": ..., "reason": ...} for agents that read JSON.
 
 MCP tools that come through `botrbac gateway` (`mcp__botrbac__*`) are allowed here: the
-gateway checks and logs them. The prefix is not taken on trust (see `impostor`). Other
-MCP tools are checked as `<server>/<tool>`, or blocked outright with `--block-unguarded`,
-so an agent cannot go around the gateway.
+gateway checks and logs them. The hook only leaves the agent's ids for the gateway's
+row (handoff.py), so the call is logged once, with them. The prefix is not taken on
+trust (see `impostor`). Other MCP tools are checked as `<server>/<tool>`, or blocked
+outright with `--block-unguarded`, so an agent cannot go around the gateway.
 
 A shell tool (Claude Code's Bash, Codex's shell, Gemini's run_shell_command; see
 shellcmd.SHELL_TOOLS) is checked twice when the role has `cmd/` patterns: the tool
@@ -32,7 +33,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import agents, policy, provenance, state
+from . import agents, handoff, policy, provenance, state
 from .coverage import GATEWAY_NAME, is_gateway, known_configs, servers_in
 from .gateway import safe_tool
 from .patterns import COMMAND_SERVER, normalize_server
@@ -138,6 +139,10 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     cwd = payload.get("cwd") if isinstance(payload, dict) else None
     tool_id, bypass = classify(agent, tool, cwd if isinstance(cwd, str) else None)
     if not tool_id:
+        # The gateway decides and writes the row; it gets only the tool's name and
+        # arguments, so leave it the agent's ids (provenance only, never a decision).
+        tool_input = payload.get("tool_input") if isinstance(payload, dict) else None
+        handoff.leave(tool[len(GATEWAY_PREFIX) :], tool_input, payload)
         return True, "checked by the gateway"
     row: dict[str, Any] = {
         "tool": tool_id,

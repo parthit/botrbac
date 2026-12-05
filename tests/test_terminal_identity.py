@@ -266,7 +266,13 @@ def test_actor_names_the_subagent() -> None:
         "act": {"sub": "agent:claude-code/sub-12345678"},
     }
     assert stored == [row]
-    assert chain_text(row) == "you → terminal vm → claude-code (subagent …12345678)"
+    # An agent id alone is not a subagent: some agents id their main loop too.
+    assert chain_text(row) == "you → terminal vm → claude-code (agent …12345678)"
+    child = {**row, "parent_agent_id": "root-1"}
+    assert chain_text(child) == "you → terminal vm → claude-code (subagent …12345678)"
+    typed = {**row, "agent_type": "Explore"}
+    assert chain_text(typed) == "you → terminal vm → claude-code (Explore …12345678)"
+    assert chain_text({**row, "agent_id": ""}) == "you → terminal vm → claude-code"
 
 
 def test_queue_rows_carry_the_policy_version() -> None:

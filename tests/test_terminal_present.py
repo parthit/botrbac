@@ -105,3 +105,78 @@ def test_tools_in_rows_include_refused_programs() -> None:
         {"decision": "prompt", "tool": ""},
     ]  # fmt: skip
     assert present.tools_in(rows) == ["claude-code/Bash", "cmd/curl", "cmd/wget"]
+
+
+def _hook_row(ts, **over):
+    row = {"decision": "allow", "agent": "claude-code", "terminal_id": "t1",
+           "agent_session_id": "s1", "prompt_id": "p1", "ts": ts}  # fmt: skip
+    row.update(over)
+    return row
+
+
+def test_a_handoff_holds_the_helpers_later_steps() -> None:
+    """ "Started a helper agent" and everything that helper did, together, oldest first,
+    with the helper's MCP call through the gateway among them."""
+    rows = [  # newest first, as stored
+        _hook_row(9, decision="result", tool="claude-code/Task", tool_use_id="task1",
+                  outcome="ok"),
+        _hook_row(8, tool="claude-code/Bash", tool_use_id="after"),
+        _hook_row(7, tool="github/get_issue", via="gateway", agent_id="sub-1",
+                  agent_type="Explore", prompt_id=None),
+        _hook_row(6, decision="deny", tool="claude-code/Bash", agent_id="sub-1",
+                  agent_type="Explore", reason="running cmd/curl is not in role R"),
+        _hook_row(5, tool="claude-code/Read", agent_id="sub-1", agent_type="Explore",
+                  command='{"file_path": "/p/a.py"}'),
+        _hook_row(4, tool="claude-code/Task", tool_use_id="task1",
+                  command='{"subagent_type": "Explore", "prompt": "secret plan"}'),
+        _hook_row(3, decision="prompt", tool=""),
+    ]  # fmt: skip
+    (story,) = present.stories(rows)
+    assert story["kind"] == "prompt"
+    task, after = story["steps"]
+    assert task["action"]["sentence"] == "Started a helper agent"
+    assert task["action"]["shown"] == "Explore"  # its kind, never its prompt
+    assert task["outcome"] == "Finished"
+    helper = task["helper"]
+    assert helper["agent_id"] == "sub-1" and helper["label"] == "Explore"
+    assert [s["tool"] for s in helper["steps"]] == [
+        "claude-code/Read", "claude-code/Bash", "github/get_issue",
+    ]  # fmt: skip
+    assert after["tool_use_id"] == "after"
+    assert story["blocked"] == 1  # the helper's block counts on the card
+
+
+def test_helpers_without_a_single_handoff_stand_alone() -> None:
+    rows = [
+        # Two helpers started at once by two Task calls: nothing says which is which...
+        _hook_row(6, tool="claude-code/Read", agent_id="b", parent_agent_id="root"),
+        _hook_row(5, tool="claude-code/Read", agent_id="a", parent_agent_id="root"),
+        _hook_row(4, tool="claude-code/Task", agent_id="root"),
+        _hook_row(4, tool="claude-code/Task", agent_id="root"),
+        # ...and a helper whose handoff aged out.
+        _hook_row(2, tool="claude-code/Grep", agent_id="c", parent_agent_id="gone",
+                  prompt_id=None),
+        # An agent id with no parent or kind is not a helper.
+        _hook_row(1, tool="claude-code/LS", agent_id="main", prompt_id="p2"),
+    ]  # fmt: skip
+    stories = present.stories(rows)
+    kinds = [(s["kind"], s.get("helper", {}).get("agent_id")) for s in stories]
+    assert kinds == [("helper", "b"), ("helper", "a"), ("prompt", None), ("helper", "c"),
+                     ("prompt", None)]  # fmt: skip
+    assert all("helper" not in step for s in stories for step in s["steps"])
+    assert stories[3]["helper"]["parent_agent_id"] == "gone"
+    assert stories[3]["helper"]["label"] == "helper agent"
+
+
+def test_a_finished_handoff_is_not_the_parent_of_later_helpers() -> None:
+    rows = [
+        _hook_row(9, tool="claude-code/Read", agent_id="late", agent_type="Plan"),
+        _hook_row(8, tool="claude-code/Task", tool_use_id="t2"),
+        _hook_row(5, decision="result", tool="claude-code/Task", tool_use_id="t1"),
+        _hook_row(3, tool="claude-code/Read", agent_id="early", agent_type="Plan"),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="t1"),
+    ]  # fmt: skip
+    (story,) = present.stories(rows)
+    first, second = story["steps"]
+    assert first["helper"]["agent_id"] == "early"
+    assert second["helper"]["agent_id"] == "late"
