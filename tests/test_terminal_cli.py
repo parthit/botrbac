@@ -344,6 +344,14 @@ async def test_gateway_rows_carry_the_hooks_agent_ids(botrbac_home) -> None:
     assert not (await gateway.call("github__get_issue", {"number": 7})).isError
     assert "agent_id" not in queue.pending()[-1]
 
+    # Another agent's ids are never put on a call they don't match.
+    hook = _gateway_hook("github__get_issue", {"number": 8}, agent_id="someone-else")
+    assert check("claude-code", hook, None, False)[0]
+    assert not (await gateway.call("github__get_issue", {"number": 9})).isError
+    assert "agent_id" not in queue.pending()[-1]
+    assert not (await gateway.call("github__get_issue", {"number": 8})).isError
+    assert queue.pending()[-1]["agent_id"] == "someone-else"
+
 
 @pytest.mark.anyio
 async def test_gateway_pairs_hook_ids_by_call_id_then_arguments() -> None:

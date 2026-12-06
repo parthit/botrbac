@@ -87,10 +87,10 @@ def take(
     exposed: str, arguments: Any, tool_use_id: str | None = None, path: Path | None = None
 ) -> dict[str, str]:
     """Called by the gateway: the ids the hook left for this call, or {}. The match is
-    the call's own id when the agent sent one to the gateway too; otherwise the oldest
-    fresh entry for the same tool and the same arguments; otherwise the oldest fresh
-    entry for the same tool. The entry is deleted, so one hook's ids go on one row.
-    Never raises."""
+    the call's own id when the agent sent one to the gateway too, otherwise the oldest
+    fresh entry for the same tool and the same arguments. Nothing looser: a row with no
+    ids is better than a row with another agent's. The entry is deleted, so one hook's
+    ids go on one row. Never raises."""
     try:
         db = _open(path)
     except Exception:  # noqa: BLE001
@@ -112,10 +112,6 @@ def take(
                 found = db.execute(
                     "SELECT id, ids FROM calls WHERE tool = ? AND args = ? ORDER BY id LIMIT 1",
                     (exposed, _digest(arguments)),
-                ).fetchone()
-            if found is None:
-                found = db.execute(
-                    "SELECT id, ids FROM calls WHERE tool = ? ORDER BY id LIMIT 1", (exposed,)
                 ).fetchone()
             if found is not None:
                 db.execute("DELETE FROM calls WHERE id = ?", (found[0],))
