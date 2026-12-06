@@ -279,6 +279,10 @@ _AUDITED_ID_ARGS = (
     "source",
     "post_id",
     "reply_to",
+    # Mailbox: which message, thread and pairing a call was about.
+    "msg_id",
+    "thread_id",
+    "link_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
