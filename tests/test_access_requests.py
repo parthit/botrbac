@@ -66,6 +66,33 @@ def test_unknown_file_id_gets_a_link_that_names_nothing(c, p2_app) -> None:
     assert asked["status"] == "pending" and asked["approval_url"]
 
 
+def test_assistant_names_a_refused_file_it_cannot_see(c, p2_app) -> None:
+    """Google gives no name for a file the person has not picked, so the refusal asks the
+    assistant to describe it; request_access then fills in the same waiting request and
+    the approval page names the file in those words."""
+    refused = mcp_call(c, "read_file", file_id="no-such-file-123")["structuredContent"]
+    assert "request_access" in refused["message"] and "description" in refused["message"]
+    asked = mcp_call(
+        c,
+        "request_access",
+        description="Maui & O'ahu trip itinerary",
+        reason="You asked me to check the hotel dates.",
+        file_id="no-such-file-123",
+    )["structuredContent"]
+    assert asked["request_id"] == refused["request_id"]  # no second request
+    req = requests_of(p2_app).get(refused["request_id"])
+    assert req.description == "Maui & O'ahu trip itinerary" and req.tool == "read_file"
+    page = c.get(f"/requests/{req.id}").text
+    assert "Maui &amp; O&#39;ahu trip itinerary" in page
+    assert "something in your Drive" not in page
+    # A later description does not replace the first one.
+    mcp_call(c, "request_access", description="other", reason="r", file_id="no-such-file-123")
+    assert requests_of(p2_app).get(req.id).description == "Maui & O'ahu trip itinerary"
+    # Once named, the refusal no longer asks for a description.
+    again = mcp_call(c, "read_file", file_id="no-such-file-123")["structuredContent"]
+    assert "request_access" not in again["message"]
+
+
 def test_transient_drive_error_still_files_a_request(c, p2_app, monkeypatch) -> None:
     from tests.fake_drive import FakeDrive
 

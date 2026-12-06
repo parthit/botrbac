@@ -34,6 +34,9 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- An access request for a Drive file Bot RBAC can't see yet says what the file is in words. The assistant is
+  asked to describe it with `request_access`, which fills in the waiting request instead of the page saying
+  only "something in your Drive".
 - Dashboard search shows results as you type, without reloading the page: **Files → From Google Drive**,
   **Allowed** (its type and role filters apply as soon as they change), **From OneDrive**, **Notion** and
   the **Shared with me** results page. The Search button is gone where results follow the typing; Enter

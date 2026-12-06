@@ -243,6 +243,11 @@ class AccessRequests:
         if file_id is not None:
             existing = self.pending_for(file_id, source)
             if existing is not None:
+                # An assistant that hit a refusal can say afterwards what the item is, so
+                # the approval page names it in words (Google does not tell us its name).
+                if description and not existing.description:
+                    existing.description = description
+                    self.save(existing)
                 return existing, False
         if max_pending is not None and self.pending_from(token_name) >= max_pending:
             raise TooManyPending(max_pending)
@@ -419,6 +424,12 @@ class AccessService:
                 "request_id)."
             ),
         }
+        if not req.file_name and not req.description:
+            out["message"] += (
+                " The page cannot see this item's name: if you know what it is, call "
+                "request_access with this file_id and a short description so the user "
+                "knows what they are approving."
+            )
         if req.is_onedrive:
             out["service"] = SOURCE_ONEDRIVE
             out["message"] = (
