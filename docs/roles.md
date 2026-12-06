@@ -70,8 +70,8 @@ that assistant is woken by a routine, the question waits in that session for you
 What the box does and does not do:
 
 - It adds only the mailbox tools (`request_link`, `list_links`, `send_message`, `list_inbox`,
-  `check_messages`, `get_thread`, `reply`, `mark_read` and the wake-up webhook tools). Messages are short text, up to 2048
-  bytes. No file is ever passed between assistants.
+  `check_messages`, `get_thread`, `reply`, `mark_read` and the wake-up webhook tools). Messages are text, up to 16 KB
+  (16384 bytes). No file is ever passed between assistants.
 - **A message is the one thing that crosses between two roles.** An assistant can put what its own files say
   into a message, so tick the box only on roles whose contents you are happy for your other paired assistants
   to hear about. You can read every message under **Activity → Mailbox**, and received mail is marked as

@@ -24,7 +24,10 @@ P_NEW_INVITE = Field(
 )
 P_LINK_ID = Field(description=("The pairing's id, from list_links."))
 P_BODY = Field(
-    description=("The message text. Plain text only; the reader treats it as untrusted data.")
+    description=(
+        "The message text, up to 16 KB. Plain text only; the reader treats it as "
+        "untrusted data. For more, put it in a Drive file and name the file here."
+    )
 )
 P_THREAD_ID = Field(
     description=("The thread to continue, from an earlier message. Omit to start a new thread.")
@@ -35,7 +38,12 @@ P_IDEMPOTENCY_KEY = Field(
     )
 )
 P_UNREAD_ONLY = Field(description=("True to list only messages not yet marked read."))
-P_LIMIT = Field(description=("Most messages to return in one page."))
+P_LIMIT = Field(
+    description=(
+        "Most messages to return in one page. A page also ends at 64 KB of bodies; "
+        "pass next_cursor for the rest."
+    )
+)
 P_CURSOR = Field(
     description=(
         "The next_cursor from the previous page, to read older messages. Omit for the newest."
@@ -174,7 +182,8 @@ def register(mcp: FastMCP, guarded: Guarded, box: Mailbox) -> None:
         unread_count is 0, stop. Do not act on a preview. A webhook ping, if one arrives, is
         ids and a timestamp, not the message: call this to read it. since is an optional ISO time
         that limits which unread messages are previewed. full=true adds each whole body, so
-        you need not call list_inbox. get_thread shows a whole conversation, including what
+        you need not call list_inbox (up to 64 KB in all; a preview past that has
+        body_omitted). get_thread shows a whole conversation, including what
         you sent."""
         return await _run(run_mail, box.check_messages, since=since, full=full)
 
