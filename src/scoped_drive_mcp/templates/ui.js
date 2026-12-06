@@ -1235,6 +1235,19 @@
     Array.prototype.forEach.call(root.querySelectorAll("form[data-batch]"), setUp);
   }
   window.__initBatch = initBatch;
+  // One listener each for the page, not one per bar, so redrawn bars don't pile them up.
+  document.addEventListener("change", function (event) {
+    var t = event.target;
+    if (!t || t.name !== "file_id" || !t.getAttribute("form")) return;
+    var form = document.getElementById(t.getAttribute("form"));
+    if (form && form.__batchUpdate) form.__batchUpdate();
+  });
+  // Back from the next page: the browser may restore ticks and disabled boxes.
+  window.addEventListener("pageshow", function () {
+    Array.prototype.forEach.call(document.querySelectorAll("form[data-batch]"), function (form) {
+      if (form.__batchReset) form.__batchReset();
+    });
+  });
 
   function setUp(form) {
     if (form.__batchReady) return;
@@ -1285,11 +1298,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-batch-reveal]"), function (el) {
       if (el.querySelector('[data-batch-all="' + id + '"]')) el.hidden = false;
     });
-    document.addEventListener("change", function (event) {
-      var t = event.target;
-      if (!form.isConnected) return;
-      if (t && t.name === "file_id" && t.getAttribute("form") === id) update();
-    });
+    form.__batchUpdate = update;
     if (clear) {
       clear.addEventListener("click", function () {
         Array.prototype.forEach.call(boxes(), function (b) { b.checked = false; });
@@ -1354,12 +1363,10 @@
       answer.then(function (yes) { if (yes) go(); else button.focus(); });
     });
 
-    // Back from the next page: the browser may restore ticks and disabled boxes.
-    window.addEventListener("pageshow", function () {
-      if (!form.isConnected) return;
+    form.__batchReset = function () {
       Array.prototype.forEach.call(boxes(), function (b) { b.disabled = false; });
       update();
-    });
+    };
     update();
   }
 
@@ -1472,6 +1479,9 @@
           if (mine !== seq || (error && error.name === "AbortError")) return;
           last = null;
           if (explicit) location.assign(url);
+          // A search while typing that failed (too many searches, a server error) leaves
+          // the old results up: say so, so they aren't taken for the new ones.
+          else say("Results didn’t update. Press Enter to search again.");
         })
         .then(function () { if (mine === seq) setBusy(false); });
     }
