@@ -89,9 +89,9 @@ def take(
     """Called by the gateway: the ids the hook left for this call, or {}. The match is
     the call's own id when the agent sent one to the gateway too, otherwise the oldest
     fresh entry for the same tool and the same arguments (one with a different call id
-    is never taken). Nothing looser: a row with no
-    ids is better than a row with another agent's. The entry is deleted, so one hook's
-    ids go on one row. Never raises."""
+    is never taken; one the hook left without an id can be, as nothing tells them
+    apart). Nothing looser: a row with no ids is better than a row with another
+    agent's. The entry is deleted, so one hook's ids go on one row. Never raises."""
     try:
         db = _open(path)
     except Exception:  # noqa: BLE001
