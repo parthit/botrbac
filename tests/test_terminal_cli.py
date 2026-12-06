@@ -380,6 +380,16 @@ async def test_gateway_pairs_hook_ids_by_call_id_then_arguments() -> None:
     assert not (await agent_session()).isError
     assert queue.pending()[-1]["agent_id"] == "agent-d"
 
+    # Same arguments, different call ids: a call never takes another call's entry.
+    from botrbac_cli import handoff
+
+    hook = _gateway_hook("github__get_issue", {"number": 4}, agent_id="agent-e", tool_use_id="e")
+    assert check("claude-code", hook, None, False)[0]
+    assert handoff.take("github__get_issue", {"number": 4}, tool_use_id="f") == {}
+    assert (
+        handoff.take("github__get_issue", {"number": 4}, tool_use_id="e")["agent_id"] == "agent-e"
+    )
+
 
 @pytest.mark.anyio
 async def test_gateway_ignores_stale_or_bad_hook_ids(monkeypatch) -> None:

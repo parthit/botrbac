@@ -88,7 +88,8 @@ def take(
 ) -> dict[str, str]:
     """Called by the gateway: the ids the hook left for this call, or {}. The match is
     the call's own id when the agent sent one to the gateway too, otherwise the oldest
-    fresh entry for the same tool and the same arguments. Nothing looser: a row with no
+    fresh entry for the same tool and the same arguments (one with a different call id
+    is never taken). Nothing looser: a row with no
     ids is better than a row with another agent's. The entry is deleted, so one hook's
     ids go on one row. Never raises."""
     try:
@@ -109,9 +110,12 @@ def take(
                     (exposed, tool_use_id),
                 ).fetchone()
             if found is None:
+                # When both sides have a call id and they differ, it is another call
+                # (maybe another agent's with the same arguments): never take it.
                 found = db.execute(
-                    "SELECT id, ids FROM calls WHERE tool = ? AND args = ? ORDER BY id LIMIT 1",
-                    (exposed, _digest(arguments)),
+                    "SELECT id, ids FROM calls WHERE tool = ? AND args = ? "
+                    "AND (tool_use_id IS NULL OR ? IS NULL) ORDER BY id LIMIT 1",
+                    (exposed, _digest(arguments), tool_use_id),
                 ).fetchone()
             if found is not None:
                 db.execute("DELETE FROM calls WHERE id = ?", (found[0],))

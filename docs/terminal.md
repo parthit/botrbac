@@ -233,8 +233,10 @@ row for them (the gateway's row is the record of the decision, so each call is c
 ids in `handoff.db` in the Bot RBAC folder (readable by you only, like `audit.db`), with the tool's name and a
 sha256 of its arguments, never the arguments. The gateway takes them for its row: by the call's own id when
 the agent sends it in the request's `_meta` (Claude Code's `claudecode/toolUseId`), otherwise the oldest
-entry for the same tool and the same arguments. Nothing looser: a call that matches neither is logged
-without ids rather than with another agent's. Entries are deleted when used and expire after two minutes. They never change a decision: with none, the gateway logs the call without
+entry for the same tool and the same arguments whose call id (if both have one) is the same. Nothing
+looser: a call that matches neither is logged without ids rather than with another agent's. A client that
+sends no call id can still swap two helpers' ids when they make the same call with the same arguments
+within two minutes, as entries are then taken oldest first. Entries are deleted when used and expire after two minutes. They never change a decision: with none, the gateway logs the call without
 the ids, as before. `transcript_path` is never kept.
 
 Each install keeps the rest of the file, backs it up first (`<file>.botrbac-backup-<time>`), changes
