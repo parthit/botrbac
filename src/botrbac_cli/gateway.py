@@ -23,7 +23,7 @@ from mcp.client.streamable_http import streamablehttp_client
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import __version__, policy, state
+from . import __version__, handoff, policy, state
 from .patterns import normalize_server
 from .protect import refusal
 from .queue import AuditQueue
@@ -126,7 +126,12 @@ class Gateway:
             )
         return out
 
-    async def call(self, exposed: str, arguments: dict[str, Any]) -> types.CallToolResult:
+    async def call(
+        self, exposed: str, arguments: dict[str, Any], tool_use_id: str | None = None
+    ) -> types.CallToolResult:
+        # The agent's ids (session, prompt, call, subagent), left by its PreToolUse hook.
+        # Provenance only: they never change the decision below.
+        ids: dict[str, Any] = await asyncio.to_thread(handoff.take, exposed, arguments, tool_use_id)
         route = self.routes.get(exposed)
         if route is None:
             self.queue.add(
@@ -137,6 +142,7 @@ class Gateway:
                 via="gateway",
                 command=describe(arguments),
                 **policy.session_fields(),
+                **ids,
             )
             return _error(f"Unknown tool {exposed!r}.")
         decision = self.enforcer.decide(route.tool_id)
@@ -147,6 +153,7 @@ class Gateway:
             "via": "gateway",
             "command": describe(arguments),
             **policy.session_fields(),
+            **ids,
         }
         guarded = refusal(route.tool_id, arguments)
         if guarded:
@@ -185,7 +192,7 @@ class Gateway:
         @app.call_tool(validate_input=False)
         async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
             self._note_agent(app)
-            return await self.call(name, arguments)
+            return await self.call(name, arguments, _tool_use_id(app))
 
         return app
 
@@ -195,6 +202,21 @@ class Gateway:
         with contextlib.suppress(Exception):
             info = app.request_context.session.client_params.clientInfo  # type: ignore[union-attr]
             self.agent = re.sub(r"[^A-Za-z0-9_.-]", "-", info.name)[:40] or None
+
+
+# Keys under which an MCP client may send the agent's own call id in a request's
+# `_meta` (Claude Code uses the first). Used only to pair the hook's ids with the call.
+_META_CALL_IDS = ("claudecode/toolUseId", "toolUseId", "tool_use_id")
+
+
+def _tool_use_id(app: Server) -> str | None:
+    with contextlib.suppress(Exception):
+        meta = app.request_context.meta
+        extra = meta.model_dump() if meta is not None else {}
+        for key in _META_CALL_IDS:
+            if isinstance(extra.get(key), str):
+                return str(extra[key])
+    return None
 
 
 def _error(message: str) -> types.CallToolResult:

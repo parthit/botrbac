@@ -10,7 +10,7 @@
     {% if r.repo %}<dt>Repository</dt><dd>{{ r.repo }}{% if r.branch %} ({{ r.branch }}){% endif %}{% if r.head %} at commit <code>{{ r.head[:10] }}</code>{% endif %}</dd>{% endif %}
     {% if r.decision != 'deny' and r.reason and r.reason != 'ok' %}<dt>Checked</dt><dd>{{ r.reason }}</dd>{% endif %}
     {% if r.actor %}<dt>On whose behalf</dt><dd><span class="term-chain">{{ delegation(r) }}</span> {% if r.signed %}<span class="pill ok" title="This batch was signed with the computer's own key">signed</span>{% else %}<span class="pill" title="Sent by an older Bot RBAC without a signing key">unsigned</span>{% endif %}</dd>{% endif %}
-    {% if r.session_id or r.prompt_id or r.agent_session_id %}<dt>Links</dt><dd class="term-where">{% if r.session_id %}<a href="/terminal/sessions/{{ r.session_id | urlencode }}">session …{{ r.session_id[-6:] }}</a> {% endif %}{% if r.prompt_id %}<a href="/terminal/activity?prompt_id={{ r.prompt_id | urlencode }}" title="Everything from this prompt">prompt …{{ r.prompt_id[-6:] }}</a> {% endif %}{% if r.agent_session_id %}<a href="/terminal/activity?agent_session_id={{ r.agent_session_id | urlencode }}" title="Everything in this agent session">{{ r.agent_type or "agent" }} session …{{ r.agent_session_id[-6:] }}</a>{% endif %}</dd>{% endif %}
+    {% if r.session_id or r.prompt_id or r.agent_session_id or r.agent_id or r.parent_agent_id %}<dt>Links</dt><dd class="term-where">{% if r.session_id %}<a href="/terminal/sessions/{{ r.session_id | urlencode }}">session …{{ r.session_id[-6:] }}</a> {% endif %}{% if r.prompt_id %}<a href="/terminal/activity?prompt_id={{ r.prompt_id | urlencode }}" title="Everything from this prompt">prompt …{{ r.prompt_id[-6:] }}</a> {% endif %}{% if r.agent_session_id %}<a href="/terminal/activity?agent_session_id={{ r.agent_session_id | urlencode }}" title="Everything in this agent session">{{ r.agent_type or "agent" }} session …{{ r.agent_session_id[-6:] }}</a> {% endif %}{% if r.agent_id %}<a href="/terminal/activity?agent_id={{ r.agent_id | urlencode }}" title="Everything this agent did">{{ r.agent_type or "agent" }} …{{ r.agent_id[-6:] }}</a> {% endif %}{% if r.parent_agent_id %}<a href="/terminal/activity?parent_agent_id={{ r.parent_agent_id | urlencode }}" title="Every helper agent its parent started">started by …{{ r.parent_agent_id[-6:] }}</a>{% endif %}</dd>{% endif %}
     {% if r.action and r.action.kind == 'file' and r.command %}<dt>Sent to the tool</dt><dd><pre class="term-ran">{{ r.command }}</pre></dd>{% endif %}
     {% if r.input_digest %}<dt>Fingerprint</dt><dd><code>{{ r.input_digest[:23] }}…</code>{% if r.input_size is number %} ({{ r.input_size }} bytes){% endif %}</dd>{% endif %}
     {% if r.chain %}<dt>Record</dt><dd>{{ {"ok": "in order", "gap": "earlier records missing", "fork": "doesn't match the computer's log", "unchained": "older Bot RBAC, not chained"}.get(r.chain, r.chain) }}{% if r.seq %} · #{{ r.seq }}{% endif %}</dd>{% endif %}
@@ -34,7 +34,28 @@
   {% if r.outcome %}<p class="small muted step-outcome">{{ r.outcome }}</p>{% endif %}
   {% set warn = trouble(r) %}{% if warn %}<p class="small warn-line">⚠ {{ warn }}</p>{% endif %}
   {{ details(r) }}
+  {% if r.helper %}{{ helper_steps(r.helper) }}{% endif %}
 </li>
+{%- endmacro %}
+{% macro helper_name(h) -%}
+{{ "Helper agent" if h.label == "helper agent" else "Helper agent “" ~ h.label ~ "”" }} <a href="/terminal/activity?agent_id={{ h.agent_id | urlencode }}" class="small" title="Only this helper's steps">…{{ h.agent_id[-6:] }}</a>
+{%- endmacro %}
+{% macro helper_steps(h) -%}
+{# A helper agent as a comment thread: what it was asked first, its steps as the replies
+   under it. Click the head (or the thread line) to fold it away. #}
+<details class="helper-steps thread" open data-agent-id="{{ h.agent_id }}">
+  <summary class="thread-head" aria-label="Steps by the helper agent">
+    <span class="thread-avatar" aria-hidden="true">{{ (h.agent_type or "H")[:1] | upper }}</span>
+    <span class="thread-who"><b>{{ helper_name(h) }}</b></span>
+    <span class="thread-meta small muted">· {{ h.steps | length }} step{{ "s" if h.steps | length != 1 }}{% if h.blocked %} · <span class="bad-text">{{ h.blocked }} blocked</span>{% endif %}{% if h.failed %} · {{ h.failed }} failed{% endif %}{% if h.outcome %} · {{ h.outcome }}{% endif %}</span>
+    <span class="thread-folded small muted">({{ h.steps | length }} step{{ "s" if h.steps | length != 1 }} hidden)</span>
+  </summary>
+  <div class="thread-body">
+    {% if h.asked %}<div class="thread-ask"><p class="story-label small muted">Asked to:</p><blockquote class="story-ask" aria-label="What the helper was asked">{{ h.asked }}</blockquote></div>
+    {% elif h.linked and can_record and not recording %}<p class="small muted thread-ask">Turn on Record commands to see what it was asked.</p>{% endif %}
+    <ol class="steps thread-replies">{% for c in h.steps %}{{ step(c) }}{% endfor %}</ol>
+  </div>
+</details>
 {%- endmacro %}
 {% block content %}
 <h1>Terminal activity</h1>
@@ -61,12 +82,17 @@
       {% for a in agents %}<option value="{{ a }}"{% if q.agent == a %} selected{% endif %}>{{ agent_name(a) }}</option>{% endfor %}
     </select></label>
   <label class="inline"><input type="checkbox" name="blocked" value="1"{% if q.blocked == '1' %} checked{% endif %}> Only what was blocked</label>
-  {% for key in ("prompt_id", "agent_session_id") %}{% if q[key] %}<input type="hidden" name="{{ key }}" value="{{ q[key] }}">{% endif %}{% endfor %}
+  {% for key in link_filters %}{% if q[key] %}<input type="hidden" name="{{ key }}" value="{{ q[key] }}">{% endif %}{% endfor %}
   <button type="submit">Show</button>
 </form>
 {% endif %}
-{% if q.prompt_id or q.agent_session_id %}
-<p class="muted" id="activity-scope">Showing only {% if q.prompt_id %}one prompt{% endif %}{% if q.prompt_id and q.agent_session_id %} in {% endif %}{% if q.agent_session_id %}one agent session{% endif %}. <a href="/terminal/activity">Show all activity</a></p>
+{% set scope = [] %}
+{% if q.agent_id %}{% set _ = scope.append("one agent's steps") %}{% endif %}
+{% if q.parent_agent_id %}{% set _ = scope.append("the helper agents one agent started") %}{% endif %}
+{% if q.prompt_id %}{% set _ = scope.append("one prompt") %}{% endif %}
+{% if q.agent_session_id %}{% set _ = scope.append("one agent session") %}{% endif %}
+{% if scope %}
+<p class="muted" id="activity-scope">Showing only {{ scope | join(" in ") }}. <a href="/terminal/activity">Show all activity</a></p>
 {% endif %}
 {% if stories %}
 <div class="term-stories" id="terminal-activity">
@@ -85,13 +111,21 @@
       {% if h.command %}<p class="story-label small muted">You asked:</p><blockquote class="story-ask" aria-label="Prompt">{{ h.command }}</blockquote>
       {% elif h.command_unreadable %}<h2 class="story-title">A prompt</h2><p class="small muted">It was recorded, but can't be opened (this site's key changed).</p>
       {% else %}<h2 class="story-title">A prompt</h2>{% if can_record and not recording %}<p class="small muted">Turn on Record commands to see what was asked.</p>{% endif %}{% endif %}
+    {% elif s.kind == 'helper' %}
+      {% set h = s.helper %}
+      <p class="small muted">Work handed to a helper (subagent){% if h.parent_agent_id %} by agent <a href="/terminal/activity?agent_id={{ h.parent_agent_id | urlencode }}">…{{ h.parent_agent_id[-6:] }}</a>{% endif %}. The step that started it isn't shown here{% if not q.agent_id %}: it may be older, or the agent didn't say which one it was{% endif %}.</p>
     {% elif s.kind == 'prompt' %}
       {% set pid = (s.steps[0].prompt_id if s.steps else "") %}
       <h2 class="story-title">Part of one prompt</h2>
       {% if pid %}<p class="small"><a href="/terminal/activity?prompt_id={{ pid | urlencode }}">See the prompt and everything it led to</a></p>{% endif %}
     {% endif %}
   </div>
-  {% if s.steps %}<ol class="steps">{% for r in s.steps %}{{ step(r) }}{% endfor %}</ol>{% endif %}
+  {% if s.kind == 'helper' %}{{ helper_steps(s.helper) }}
+  {% elif s.steps %}<ol class="steps">{% for r in s.steps %}{{ step(r) }}{% endfor %}</ol>{% endif %}
+  {% if s.threads %}<div class="story-threads">
+    <p class="small muted">{% if s.threads | length == 1 %}A helper agent{% else %}{{ s.threads | length }} helper agents{% endif %} from this prompt. Several started at the same moment, so Bot RBAC can't tell yet which “Started a helper agent” step began which; it can once they finish.</p>
+    {% for h in s.threads %}{{ helper_steps(h) }}{% endfor %}
+  </div>{% endif %}
 </article>
 {% endfor %}
 </div>

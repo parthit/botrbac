@@ -46,6 +46,9 @@ app. Mail never goes to, or comes from, another person's assistant.
 3. You approve it once on the Activity page (Mailbox). `send_message`, `reply`, `list_inbox`, `check_messages`,
    `get_thread` and `mark_read` then work between the two. Turn it off there, or disconnect either app.
 
+Each mailbox call's row on **Activity** names the `msg_id`, `thread_id` and `link_id` it was given, never
+the text. Calls the woken assistant makes afterwards (Drive, Notion, X) are not linked to the message.
+
 The same `request_link` invite also pairs you with another person, but that pairing is for sharing documents
 only: both of you approve after checking the other Google account, and it never carries mail.
 
