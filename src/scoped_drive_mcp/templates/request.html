@@ -19,6 +19,7 @@
     {% endif %}
   {% else %}
   <p id="request-reason">It tried to use this, but it isn’t on your list of allowed items yet.</p>
+  {% if req.description and (req.file_name or owner_meta) %}<p><b>The assistant says this is:</b> {{ req.description }}</p>{% endif %}
   {% endif %}
   <p class="muted">Asked {{ req.created_at | when }}{% if req.decided_at %} · decided {{ req.decided_at | when }}{% endif %}</p>
   {% if req.status == "approved" and (req.granted_name or req.granted_id) %}

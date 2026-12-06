@@ -34,6 +34,9 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- An access request for a Drive file Bot RBAC can't see yet says what the file is in words. The assistant is
+  asked to describe it with `request_access`, which fills in the waiting request instead of the page saying
+  only "something in your Drive".
 - Terminal: agent swarms on **Activity**. MCP calls through `botrbac gateway` now carry the agent's
   ids (session, prompt, call, subagent and its parent), left by the hook for the gateway's row; the call
   is still logged once. "Started a helper agent" opens a thread, like comments under a post: what the
