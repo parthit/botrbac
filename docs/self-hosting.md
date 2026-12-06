@@ -337,7 +337,8 @@ are off`.
   requests can use them up; the rest still wait in the Inbox), and 10 browsers per person.
 - The push is sent during the call that caused it, to all of the person's browsers at once, and that call
   waits at most 3 seconds for it. A push service slower than that is not waited for. If a push fails, the
-  call answers as usual and the item waits in the Inbox. Only pushes a browser took count toward the 12. A
+  call answers as usual and the item waits in the Inbox. Only pushes a browser took count toward the 12 (a burst at the same moment can go a few over), and
+  at most 36 are tried an hour, so a push service that is down does not slow every new item. A
   browser the push service says is gone is forgotten.
 
 ## Troubleshooting

@@ -62,6 +62,10 @@ SUBSCRIPTIONS_KEY = "push:subs"
 # took does not count.
 COUNT_KEY = "push:sent"
 HOURLY_LIMIT = 12
+# Per person: pushes tried in the current hour, delivered or not. When a push service is
+# down nothing is delivered, so without this cap every new item would wait SEND_BUDGET.
+TRIED_KEY = "push:tried"
+HOURLY_TRIES = 3 * HOURLY_LIMIT
 # Browsers one person may have subscribed at once.
 MAX_SUBSCRIPTIONS = 10
 SEND_TIMEOUT = 4.0
@@ -337,6 +341,9 @@ class PushNotifier:
                 return 0
             if int(store.get(COUNT_KEY) or 0) >= self.hourly_limit:
                 logger.info("push skipped: hourly limit reached")
+                return 0
+            if store.incr(TRIED_KEY, 3600) > max(HOURLY_TRIES, self.hourly_limit):
+                logger.info("push skipped: too many tries this hour")
                 return 0
             payload = json.dumps({"item": item}, separators=(",", ":")).encode()
             statuses = self._send_all(subs, payload)

@@ -256,6 +256,15 @@ def test_only_delivered_pushes_count_toward_the_hourly_limit() -> None:
     assert notifier.notify(OWNER_EMAIL, "drop:d10") == 0  # the one delivered push used it
 
 
+def test_a_push_service_that_is_down_is_tried_only_so_often() -> None:
+    post = Recorder(503)
+    notifier, store = _notifier(post)
+    PushSubscriptions(store).add(Subscription.parse(Browser().subscription()))
+    for i in range(webpush.HOURLY_TRIES + 5):
+        notifier.notify(OWNER_EMAIL, f"request:r{i}")
+    assert len(post.sent) == webpush.HOURLY_TRIES
+
+
 def test_a_slow_push_service_does_not_hold_the_call(monkeypatch) -> None:
     import threading
 
