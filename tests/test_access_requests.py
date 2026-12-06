@@ -93,6 +93,44 @@ def test_assistant_names_a_refused_file_it_cannot_see(c, p2_app) -> None:
     assert "request_access" not in again["message"]
 
 
+def test_only_the_requesting_app_can_label_its_request(p2_app) -> None:
+    reqs = requests_of(p2_app)
+    req, _ = reqs.create(tool="read_file", token_name="app-a", reason="r", file_id="f1")
+    reqs.create(
+        tool="request_access",
+        token_name="app-b",
+        reason="r",
+        file_id="f1",
+        description="Q3 payroll",
+    )
+    assert reqs.get(req.id).description is None
+    reqs.create(
+        tool="request_access",
+        token_name="app-a",
+        reason="r",
+        file_id="f1",
+        description="Trip notes",
+    )
+    assert reqs.get(req.id).description == "Trip notes"
+
+
+def test_a_label_never_saves_over_a_decision(p2_app, monkeypatch) -> None:
+    reqs = requests_of(p2_app)
+    req, _ = reqs.create(tool="read_file", token_name="app-a", reason="r", file_id="f2")
+    stale = reqs.get(req.id)
+    reqs.decide(stale, "denied")
+    # pending_for may still hand back the copy read before the decision
+    monkeypatch.setattr(reqs, "pending_for", lambda *_: req)
+    reqs.create(
+        tool="request_access",
+        token_name="app-a",
+        reason="r",
+        file_id="f2",
+        description="Trip notes",
+    )
+    assert reqs.get(req.id).status == "denied" and reqs.get(req.id).description is None
+
+
 def test_transient_drive_error_still_files_a_request(c, p2_app, monkeypatch) -> None:
     from tests.fake_drive import FakeDrive
 

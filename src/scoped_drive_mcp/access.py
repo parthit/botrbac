@@ -245,9 +245,14 @@ class AccessRequests:
             if existing is not None:
                 # An assistant that hit a refusal can say afterwards what the item is, so
                 # the approval page names it in words (Google does not tell us its name).
-                if description and not existing.description:
-                    existing.description = description
-                    self.save(existing)
+                # Only the app that filed the request may label it, and only while it is
+                # still waiting: re-read it so a decision made meanwhile is not saved over.
+                if description and not existing.description and existing.token_name == token_name:
+                    fresh = self.get(existing.id)
+                    if fresh is not None and fresh.status == PENDING and not fresh.description:
+                        fresh.description = description
+                        self.save(fresh)
+                        existing = fresh
                 return existing, False
         if max_pending is not None and self.pending_from(token_name) >= max_pending:
             raise TooManyPending(max_pending)

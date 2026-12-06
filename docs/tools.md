@@ -110,7 +110,7 @@ requests already waiting gets `too_many_requests` instead, with no link, until y
 
 Google only lets Bot RBAC see a file's name once you pick it, so a refused Drive file often has no name on its
 approval page. The message then asks the assistant to call `request_access` with the same `file_id` and a short
-description; that fills in the waiting request (no second one is opened), and the page names the file in those
+description; that fills in the waiting request (no second one is opened; only the app that filed it can), and the page names the file in those
 words. The description is the assistant's own: Google's picker still decides which file is allowed.
 
 ### Error codes
