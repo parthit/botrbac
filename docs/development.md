@@ -18,6 +18,13 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   bearer middleware on its own, so the dashboard cookie and the MCP bearer are not interchangeable. `/mcp`
   accepts either a pre-shared `API_TOKENS` bearer or an OAuth access token from `/oauth/token`. Discovery
   documents under `/.well-known/` are public.
+- Dashboard search boxes show results as you type. A `GET` search form marked `data-live-search` is
+  handled by `ui.js`: after a pause (`data-live-delay`, default 300 ms; `data-live-min` is the shortest text
+  searched while typing) it fetches the URL the form would load and swaps in only the elements marked
+  `data-live-region` (each needs an `id` the new page also has). The box keeps focus, so a phone keeps its
+  keyboard; Enter and a changed filter search at once, Escape clears. Anything inside a region that
+  `ui.js` sets up on load must also work when drawn in later (the batch bar, Pick again and times do).
+  Without JavaScript, or when the answer is not that page, the form loads the page as before.
 - The server runs in stateless JSON mode. Instead of relying on the ASGI lifespan to start FastMCP's
   session manager (serverless runtimes may skip lifespan, or send the first request before startup finishes),
   `/mcp` starts a short-lived stateless session manager **inside each request**. This works the same under

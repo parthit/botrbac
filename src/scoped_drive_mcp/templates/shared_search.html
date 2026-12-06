@@ -4,6 +4,7 @@
 {% block content %}
 {% include "_shared_search.html" %}
 <p class="crumbs"><a href="/sharing?tab=with-me">Shared with me</a><span class="sep">/</span><b>Search</b></p>
+<div id="shared-results" data-live-region>
 <h1>Results for “{{ results.query }}”</h1>
 <p class="muted">Names and text in everything people you are paired with share with you.
   {{ results.count }} match{{ "" if results.count == 1 else "es" }}.</p>
@@ -46,4 +47,5 @@
   <p>Nothing shared with you matches “{{ results.query }}”. Try a shorter word.</p>
 </div>
 {% endfor %}
+</div>
 {% endblock %}

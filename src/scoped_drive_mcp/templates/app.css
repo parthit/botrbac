@@ -1211,6 +1211,20 @@ form.role-form { display: inline; margin: 0; }
 
 /* Search: the box takes the row, the button sits beside it. */
 form[role="search"] input[type="search"] { flex: 1 1 12rem; width: auto; max-width: 360px; }
+/* Live search (ui.js): results follow the typing, so the Search button goes; Enter still
+   searches at once. The Clear link sits in a slot ui.js refills. While a search runs the old
+   results fade a little, after a short wait so quick answers don't flicker. */
+form[data-live-search].live button[type="submit"] { display: none; }
+.live-slot { display: contents; }
+[data-live-region] { transition: opacity 0.15s ease; }
+[data-live-region][aria-busy="true"] { opacity: 0.55; transition-delay: 0.15s; }
+form.searching input[type="search"] { border-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { [data-live-region] { transition: none; } }
+/* Phones: the search box gets the whole row, links and buttons wrap under it. */
+@media (max-width: 640px) {
+  form[role="search"] input[type="search"] { flex: 1 1 100%; max-width: none; }
+  form[role="search"].live { margin-bottom: 12px; }
+}
 
 /* Folder names inside pills can be long: let them wrap rather than widen the row. */
 .file-meta .pill, .crumbs .pill { white-space: normal; overflow-wrap: anywhere; }
