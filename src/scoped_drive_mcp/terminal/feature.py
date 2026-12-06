@@ -103,6 +103,9 @@ TERMINAL_LIMIT = 240
 REFRESH_LIMIT = 30
 MAX_BODY = 2 * 1024 * 1024
 MAX_UNGUARDED = 50
+# Activity links that narrow the page to one thing by its id: one prompt, one agent
+# session, one helper agent (subagent), or the helpers one agent started.
+LINK_FILTERS = ("prompt_id", "agent_session_id", "agent_id", "parent_agent_id")
 ACTIVITY_PAGE = PAGE_ROWS
 # Newest rows read to fill the agent filter and tell whether there is any activity.
 ACTIVITY_SAMPLE = 500
@@ -875,7 +878,7 @@ class TerminalFeature:
                     return False
                 if q.get("blocked") == "1" and r.get("decision") != "deny":
                     return False
-                return all(r.get(k) == q[k] for k in ("prompt_id", "agent_session_id") if q.get(k))
+                return all(r.get(k) == q[k] for k in LINK_FILTERS if q.get(k))
 
             return keep
 
@@ -926,6 +929,7 @@ class TerminalFeature:
                 agents=agents,
                 q=request.query_params,
                 export_query=urlencode(filters),
+                link_filters=LINK_FILTERS,
             )
 
         async def activity_export(request: Request) -> Response:

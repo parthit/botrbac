@@ -42,6 +42,10 @@ VERBS = {
     "TodoWrite": "Updated its to-do list",
 }
 
+# An agent's own tools that hand work to a helper (subagent).
+HANDOFF = frozenset({"Agent", "Task"})
+_LABEL = re.compile(r"[A-Za-z0-9 _.:-]{1,64}")
+MAX_ASKED = 4000
 _PROGRAMS = re.compile(r"running (.+?) is not in role (.+)", re.DOTALL)
 _TOOL = re.compile(r"not in role (.+)", re.DOTALL)
 _SPLIT = re.compile(r"[,\s]+")
@@ -121,6 +125,15 @@ def action(row: Mapping[str, Any]) -> dict[str, Any]:
             "shown": None,
             "kind": "read",
         }
+    if name in HANDOFF and server in AGENTS:
+        # The helper's kind, from the recorded input: a short name, never its task text.
+        kind = data.get("subagent_type")
+        shown = kind if isinstance(kind, str) and _LABEL.fullmatch(kind) else None
+        # What it asked the helper to do: the tool's `prompt`, from the recorded (sealed)
+        # input, so only with Record commands on. Never the model's `description`.
+        asked = data.get("prompt")
+        asked = asked.strip()[:MAX_ASKED] if isinstance(asked, str) and asked.strip() else None
+        return {"sentence": VERBS[name], "shown": shown, "kind": "handoff", "asked": asked}
     if name in VERBS:
         url = data.get("url") or data.get("query") or ""
         return {"sentence": VERBS[name], "shown": url or None, "kind": "other"}
@@ -354,18 +367,180 @@ def outcome(result: Mapping[str, Any] | None) -> str:
     return f"Finished in {took}" if took else "Finished"
 
 
+def is_helper(row: Mapping[str, Any]) -> bool:
+    """A subagent's row: it has its own agent id and names a parent or a kind. An agent
+    id alone is not enough, as some agents id their main loop too."""
+    return bool(row.get("agent_id")) and bool(row.get("parent_agent_id") or row.get("agent_type"))
+
+
+def _step(row: Mapping[str, Any], results: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    item = dict(row)
+    item["action"] = action(row)
+    result = results.get(str(row.get("tool_use_id") or ""))
+    if result is not None:
+        item["outcome"] = outcome(result)
+        item["failed"] = result.get("outcome") == "error"
+        item["ended"] = result.get("ts")
+    decision = row.get("decision")
+    if decision in ("deny", "error"):
+        item["action"] = {**item["action"], "sentence": tried(item["action"]["sentence"])}
+    if decision == "deny":
+        item["blocked"] = blocked_because(row.get("reason"), row.get("role"))
+    return item
+
+
+def _same(a: Mapping[str, Any], b: Mapping[str, Any], key: str) -> bool:
+    return not (a.get(key) and b.get(key)) or a.get(key) == b.get(key)
+
+
+def _could_start(task: Mapping[str, Any], helper: Mapping[str, Any]) -> bool:
+    """Whether this handoff step can be the one that started this helper: the same
+    computer, agent session and prompt (where both rows have them), made by the
+    helper's parent (the main agent when the helper names none), of the helper's kind
+    (when the recorded input names it), before the helper's first step and, once it
+    has finished, after its last one."""
+    first = helper["steps"][0]
+    if any(task is s for s in helper["steps"]) or not all(
+        _same(task, first, k) for k in ("terminal_id", "agent_session_id", "prompt_id")
+    ):
+        return False
+    if str(task.get("agent_id") or "") != str(helper["parent_agent_id"] or ""):
+        return False
+    kind = task["action"].get("shown")
+    if kind and helper["agent_type"] and kind != helper["agent_type"]:
+        return False
+    if (task.get("ts") or 0) > helper["first"]:
+        return False
+    ended = task.get("ended")
+    return not isinstance(ended, int | float) or ended >= helper["last"]
+
+
+def _link(tasks: list[dict[str, Any]], helpers: list[dict[str, Any]]) -> None:
+    """Put each helper under the handoff step that started it, when only one can have.
+    A step that is the only choice for one helper is taken off every other helper's
+    list, until nothing changes. Helpers left with no single choice stay on their own.
+
+    Never a link that would put a helper inside itself: agent ids come from the agent,
+    so two helpers can name each other as parent, and the page must still render."""
+    choices = {id(h): [t for t in tasks if _could_start(t, h)] for h in helpers}
+    owner = {id(step): h for h in helpers for step in h["steps"]}
+
+    def inside(task: dict[str, Any], helper: dict[str, Any]) -> bool:
+        """Whether `task` sits in `helper`'s thread, however deep."""
+        found = owner.get(id(task))
+        for _ in range(len(helpers) + 1):
+            if found is None:
+                return False
+            if found is helper:
+                return True
+            above = found.get("started_by")
+            found = owner.get(id(above)) if above is not None else None
+        return True  # a loop already: treat as inside
+
+    changed = True
+    while changed:
+        changed = False
+        for helper in helpers:
+            options = choices[id(helper)]
+            if helper.get("linked") or len(options) != 1:
+                continue
+            task = options[0]
+            claimed = [
+                h
+                for h in helpers
+                if not h.get("linked") and len(choices[id(h)]) == 1 and choices[id(h)][0] is task
+            ]
+            if len(claimed) > 1:
+                continue  # two helpers, one handoff: nothing says which
+            if inside(task, helper):
+                choices[id(helper)] = []
+                continue
+            task["helper"] = helper
+            helper["linked"] = True
+            helper["started_by"] = task
+            helper["asked"] = task["action"].get("asked")
+            helper["outcome"] = task.get("outcome") or ""
+            helper["failed_run"] = bool(task.get("failed"))
+            for other in helpers:
+                if other is not helper:
+                    choices[id(other)] = [t for t in choices[id(other)] if t is not task]
+            changed = True
+
+
+def _all(
+    steps: Iterable[Mapping[str, Any]], seen: set[int] | None = None
+) -> Iterable[Mapping[str, Any]]:
+    """Every step, and every step of the helpers under them, each helper once."""
+    seen = set() if seen is None else seen
+    for step in steps:
+        yield step
+        helper = step.get("helper")
+        if helper and id(helper) not in seen:
+            seen.add(id(helper))
+            yield from _all(helper["steps"], seen)
+
+
 def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Rows (newest first) as stories, newest first. A prompt row heads the actions with
     its prompt id; a session row is a story of its own; a call's result row is folded
-    into the call. Rows with no prompt id stand alone."""
+    into the call. Rows with no prompt id stand alone.
+
+    A helper agent's (subagent's) steps go together, oldest first, under the "Started a
+    helper agent" step that handed it the work (`helper` on that step), when the ids,
+    kinds and times show which one it was. Otherwise they go on their prompt's story,
+    in `threads`, or are a `helper` story of their own when the prompt isn't shown."""
     rows = list(rows)
     results = {
         r["tool_use_id"]: r for r in rows if r.get("decision") == "result" and r.get("tool_use_id")
     }
-    used: set[str] = set()
+    steps: list[tuple[Mapping[str, Any], dict[str, Any] | None]] = []
+    helpers: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if row.get("decision") in ("result", "session", "prompt"):
+            steps.append((row, None))
+            continue
+        item = _step(row, results)
+        steps.append((row, item))
+        if is_helper(row):
+            aid = str(row["agent_id"])
+            helper = helpers.setdefault(
+                aid,
+                {
+                    "agent_id": aid,
+                    "agent_type": row.get("agent_type") or "",
+                    "parent_agent_id": row.get("parent_agent_id") or "",
+                    "steps": [],
+                },
+            )
+            helper["agent_type"] = helper["agent_type"] or row.get("agent_type") or ""
+            helper["parent_agent_id"] = (
+                helper["parent_agent_id"] or row.get("parent_agent_id") or ""
+            )
+            helper["steps"].append(item)
+    for helper in helpers.values():
+        helper["steps"].reverse()  # oldest first
+        times = [s.get("ts") or 0 for s in helper["steps"]]
+        helper["first"], helper["last"] = min(times), max(times)
+        helper["label"] = helper["agent_type"] or "helper agent"
+    tasks = [
+        item
+        for _row, item in reversed(steps)  # oldest first, so ties go to the earliest
+        if item is not None
+        and item["action"]["kind"] == "handoff"
+        and item.get("decision") == "allow"
+    ]
+    _link(tasks, list(helpers.values()))
+    for helper in helpers.values():
+        # After linking, so a helper's own helpers count too.
+        every = list(_all(helper["steps"]))
+        helper["blocked"] = sum(1 for r in every if r.get("decision") == "deny")
+        helper["failed"] = sum(1 for r in every if r.get("failed"))
+
     order: list[dict[str, Any]] = []
     by_prompt: dict[str, dict[str, Any]] = {}
-    for row in rows:
+    shown_helpers: set[str] = set()
+    unplaced: list[tuple[int, dict[str, Any]]] = []
+    for row, item in steps:
         decision = row.get("decision")
         if decision == "result":
             continue
@@ -383,17 +558,15 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             else:
                 story["head"] = row
             continue
-        item = dict(row)
-        item["action"] = action(row)
-        result = results.get(str(row.get("tool_use_id") or ""))
-        if result is not None:
-            used.add(str(row["tool_use_id"]))
-            item["outcome"] = outcome(result)
-            item["failed"] = result.get("outcome") == "error"
-        if decision in ("deny", "error"):
-            item["action"] = {**item["action"], "sentence": tried(item["action"]["sentence"])}
-        if decision == "deny":
-            item["blocked"] = blocked_because(row.get("reason"), row.get("role"))
+        if item is None:
+            continue
+        if is_helper(row):
+            helper = helpers[str(row["agent_id"])]
+            if not helper.get("linked") and helper["agent_id"] not in shown_helpers:
+                shown_helpers.add(helper["agent_id"])
+                # Placed once every story is known (below).
+                unplaced.append((len(order), helper))
+            continue
         if not key:
             order.append({"kind": "single", "head": None, "steps": [item]})
             continue
@@ -403,14 +576,29 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             by_prompt[key] = story
             order.append(story)
         story["steps"].append(item)
+    # A helper with no single handoff (several started at once and none has finished,
+    # say) stays with its prompt, as a thread after the prompt's steps. One whose
+    # prompt isn't here is a card of its own, where its newest step falls.
+    for at, helper in reversed(unplaced):
+        story = by_prompt.get(str(helper["steps"][0].get("prompt_id") or ""))
+        if story is not None and story["kind"] == "prompt":
+            story.setdefault("threads", []).append(helper)
+            continue
+        # Newest first like every story's steps until the reverse below.
+        newest_first = list(reversed(helper["steps"]))
+        order.insert(at, {"kind": "helper", "head": None, "helper": helper, "steps": newest_first})
     for story in order:
+        story.get("threads", []).sort(key=lambda h: h["first"])  # the first started first
         heads = [story["head"]] if story["head"] else []
-        all_rows = heads + story["steps"]
+        every = list(_all(story["steps"]))
+        for helper in story.get("threads", []):
+            every += list(_all(helper["steps"]))
+        all_rows = heads + every
         story["agent"] = agent_name(next((r.get("agent") for r in all_rows if r.get("agent")), ""))
         story["terminal"] = next((r.get("terminal") for r in all_rows if r.get("terminal")), "")
         story["ts"] = max((r.get("ts") or 0) for r in all_rows) if all_rows else 0
-        story["blocked"] = sum(1 for r in story["steps"] if r.get("decision") == "deny")
-        story["failed"] = sum(1 for r in story["steps"] if r.get("failed"))
+        story["blocked"] = sum(1 for r in every if r.get("decision") == "deny")
+        story["failed"] = sum(1 for r in every if r.get("failed"))
         story["steps"].reverse()  # oldest first inside a story: the order it happened
     return order
 

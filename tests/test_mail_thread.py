@@ -18,7 +18,7 @@ from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login
 from tests.mail import READER, SENDER, THIRD, cross_pair, legacy_peer_mail, self_pair
 from tests.test_external_sharing import _error
-from tests.test_multi_user import _app, _grok, _mcp
+from tests.test_multi_user import _app, _grok, _mcp, as_actor
 
 GROK, CLAUDE, CURSOR = SENDER, READER, THIRD
 
@@ -268,6 +268,19 @@ def test_get_thread_through_the_mcp_tools(world, memstore, oauth) -> None:
     assert thread["with_assistant"] == "Claude Ada"
     missing = _mcp(owner, grok, "get_thread")
     assert _error(missing)["error"] == "invalid_input"
+
+    # Each mailbox call's Activity row names the message, thread and pairing it was about.
+    with as_actor(OWNER_EMAIL):
+        rows = [r for r in app.state.dashboard.activity.recent() if r.get("event") == "tool_call"]
+    by_tool = {r["tool"]: r for r in rows if r.get("decision") == "allow"}
+    assert by_tool["send_message"]["link_id"] == link_id
+    assert by_tool["reply"]["msg_id"] == msg_id
+    assert by_tool["get_thread"]["msg_id"] == msg_id
+    thread_id = sent["structuredContent"]["thread_id"]
+    _mcp(owner, grok, "get_thread", thread_id=thread_id)
+    with as_actor(OWNER_EMAIL):
+        rows = app.state.dashboard.activity.recent()
+    assert any(r.get("tool") == "get_thread" and r.get("thread_id") == thread_id for r in rows)
 
 
 def test_check_messages_can_return_whole_bodies() -> None:
