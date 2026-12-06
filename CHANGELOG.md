@@ -36,8 +36,9 @@ version may include breaking changes; they are called out under **Changed** or *
 
 - Terminal: agent swarms on **Activity**. MCP calls through `botrbac gateway` now carry the agent's
   ids (session, prompt, call, subagent and its parent), left by the hook for the gateway's row; the call
-  is still logged once. "Started a helper agent" lists every later step of that helper under it, and a
-  row's Details link to one helper agent (`?agent_id=`) or every helper one agent started
+  is still logged once. "Started a helper agent" opens a thread, like comments under a post: what the
+  helper was asked (with Record commands on), then every later step it took as the replies. A row's
+  Details link to one helper agent (`?agent_id=`) or every helper one agent started
   (`?parent_agent_id=`). A row with only an `agent_id` is no longer called a subagent.
 - Mailbox: `send_message`, `reply`, `get_thread` and the other mailbox calls record their `msg_id`,
   `thread_id` and `link_id` on **Activity**.

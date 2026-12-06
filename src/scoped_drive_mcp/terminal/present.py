@@ -45,6 +45,7 @@ VERBS = {
 # An agent's own tools that hand work to a helper (subagent).
 HANDOFF = frozenset({"Agent", "Task"})
 _LABEL = re.compile(r"[A-Za-z0-9 _.:-]{1,64}")
+MAX_ASKED = 4000
 _PROGRAMS = re.compile(r"running (.+?) is not in role (.+)", re.DOTALL)
 _TOOL = re.compile(r"not in role (.+)", re.DOTALL)
 _SPLIT = re.compile(r"[,\s]+")
@@ -128,7 +129,11 @@ def action(row: Mapping[str, Any]) -> dict[str, Any]:
         # The helper's kind, from the recorded input: a short name, never its task text.
         kind = data.get("subagent_type")
         shown = kind if isinstance(kind, str) and _LABEL.fullmatch(kind) else None
-        return {"sentence": VERBS[name], "shown": shown, "kind": "handoff"}
+        # What it asked the helper to do: the tool's `prompt`, from the recorded (sealed)
+        # input, so only with Record commands on. Never the model's `description`.
+        asked = data.get("prompt")
+        asked = asked.strip()[:MAX_ASKED] if isinstance(asked, str) and asked.strip() else None
+        return {"sentence": VERBS[name], "shown": shown, "kind": "handoff", "asked": asked}
     if name in VERBS:
         url = data.get("url") or data.get("query") or ""
         return {"sentence": VERBS[name], "shown": url or None, "kind": "other"}
@@ -428,6 +433,9 @@ def _link(tasks: list[dict[str, Any]], helpers: list[dict[str, Any]]) -> None:
                 continue  # two helpers, one handoff: nothing says which
             task["helper"] = helper
             helper["linked"] = True
+            helper["asked"] = task["action"].get("asked")
+            helper["outcome"] = task.get("outcome") or ""
+            helper["failed_run"] = bool(task.get("failed"))
             for other in helpers:
                 if other is not helper:
                     choices[id(other)] = [t for t in choices[id(other)] if t is not task]
@@ -491,6 +499,11 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
         and item.get("decision") == "allow"
     ]
     _link(tasks, list(helpers.values()))
+    for helper in helpers.values():
+        # After linking, so a helper's own helpers count too.
+        every = list(_all(helper["steps"]))
+        helper["blocked"] = sum(1 for r in every if r.get("decision") == "deny")
+        helper["failed"] = sum(1 for r in every if r.get("failed"))
 
     order: list[dict[str, Any]] = []
     by_prompt: dict[str, dict[str, Any]] = {}

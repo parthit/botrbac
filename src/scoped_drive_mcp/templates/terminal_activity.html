@@ -41,10 +41,21 @@
 {{ "Helper agent" if h.label == "helper agent" else "Helper agent “" ~ h.label ~ "”" }} <a href="/terminal/activity?agent_id={{ h.agent_id | urlencode }}" class="small" title="Only this helper's steps">…{{ h.agent_id[-6:] }}</a>
 {%- endmacro %}
 {% macro helper_steps(h) -%}
-<section class="helper-steps" data-agent-id="{{ h.agent_id }}" aria-label="Steps by the helper agent">
-  <p class="small helper-head"><b>{{ helper_name(h) }}</b> · {{ h.steps | length }} step{{ "s" if h.steps | length != 1 }}</p>
-  <ol class="steps">{% for c in h.steps %}{{ step(c) }}{% endfor %}</ol>
-</section>
+{# A helper agent as a comment thread: what it was asked first, its steps as the replies
+   under it. Click the head (or the thread line) to fold it away. #}
+<details class="helper-steps thread" open data-agent-id="{{ h.agent_id }}">
+  <summary class="thread-head" aria-label="Steps by the helper agent">
+    <span class="thread-avatar" aria-hidden="true">{{ (h.agent_type or "H")[:1] | upper }}</span>
+    <span class="thread-who"><b>{{ helper_name(h) }}</b></span>
+    <span class="thread-meta small muted">· {{ h.steps | length }} step{{ "s" if h.steps | length != 1 }}{% if h.blocked %} · <span class="bad-text">{{ h.blocked }} blocked</span>{% endif %}{% if h.failed %} · {{ h.failed }} failed{% endif %}{% if h.outcome %} · {{ h.outcome }}{% endif %}</span>
+    <span class="thread-folded small muted">({{ h.steps | length }} step{{ "s" if h.steps | length != 1 }} hidden)</span>
+  </summary>
+  <div class="thread-body">
+    {% if h.asked %}<div class="thread-ask"><p class="story-label small muted">Asked to:</p><blockquote class="story-ask" aria-label="What the helper was asked">{{ h.asked }}</blockquote></div>
+    {% elif h.linked and can_record and not recording %}<p class="small muted thread-ask">Turn on Record commands to see what it was asked.</p>{% endif %}
+    <ol class="steps thread-replies">{% for c in h.steps %}{{ step(c) }}{% endfor %}</ol>
+  </div>
+</details>
 {%- endmacro %}
 {% block content %}
 <h1>Terminal activity</h1>
@@ -110,7 +121,8 @@
       {% if pid %}<p class="small"><a href="/terminal/activity?prompt_id={{ pid | urlencode }}">See the prompt and everything it led to</a></p>{% endif %}
     {% endif %}
   </div>
-  {% if s.steps %}<ol class="steps">{% for r in s.steps %}{{ step(r) }}{% endfor %}</ol>{% endif %}
+  {% if s.kind == 'helper' %}{{ helper_steps(s.helper) }}
+  {% elif s.steps %}<ol class="steps">{% for r in s.steps %}{{ step(r) }}{% endfor %}</ol>{% endif %}
 </article>
 {% endfor %}
 </div>

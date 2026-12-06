@@ -551,9 +551,11 @@ The Activity page shows the chain on each row, for example "you → terminal vm 
 `agent_id`, as some agents id their main loop too. The exports carry the same fields as JSON.
 
 Work handed to a helper agent (a subagent: Claude Code's `Task` or `Agent` tool) shows as one step,
-"Started a helper agent", with the helper's kind when Record commands kept the tool's input (never its
-task text). Every later step of that helper, its MCP calls through the gateway included, is listed under
-it, oldest first. A helper is a row with an `agent_id` and a `parent_agent_id` or `agent_type`. It goes
+"Started a helper agent". Under it the helper is a thread, like comments under a post: its kind, counts
+and how the handoff ended at the top, then what it was asked (the tool's `prompt`, only with Record
+commands on, as it is part of the recorded input; never the model's `description`), then every later step
+of that helper, its MCP calls through the gateway included, as the replies, oldest first. Click the
+thread's head to fold it away. A helper is a row with an `agent_id` and a `parent_agent_id` or `agent_type`. It goes
 under the handoff made by its parent (the main agent when it names none) on the same computer, agent
 session and prompt, before the helper's first step and, once the handoff finished, after its last. Only
 when exactly one handoff fits: a helper whose handoff aged out, didn't send ids, or can't be told apart

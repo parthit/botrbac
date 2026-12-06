@@ -107,6 +107,10 @@ def test_tools_in_rows_include_refused_programs() -> None:
     assert present.tools_in(rows) == ["claude-code/Bash", "cmd/curl", "cmd/wget"]
 
 
+def helper_asked(task):
+    return task["helper"]["asked"]
+
+
 def _hook_row(ts, **over):
     row = {"decision": "allow", "agent": "claude-code", "terminal_id": "t1",
            "agent_session_id": "s1", "prompt_id": "p1", "ts": ts}  # fmt: skip
@@ -128,17 +132,20 @@ def test_a_handoff_holds_the_helpers_later_steps() -> None:
         _hook_row(5, tool="claude-code/Read", agent_id="sub-1", agent_type="Explore",
                   command='{"file_path": "/p/a.py"}'),
         _hook_row(4, tool="claude-code/Task", tool_use_id="task1",
-                  command='{"subagent_type": "Explore", "prompt": "secret plan"}'),
+                  command='{"subagent_type": "Explore", "prompt": "secret plan", '
+                          '"description": "d"}'),
         _hook_row(3, decision="prompt", tool=""),
     ]  # fmt: skip
     (story,) = present.stories(rows)
     assert story["kind"] == "prompt"
     task, after = story["steps"]
     assert task["action"]["sentence"] == "Started a helper agent"
-    assert task["action"]["shown"] == "Explore"  # its kind, never its prompt
+    assert task["action"]["shown"] == "Explore"  # its kind
+    assert helper_asked(task) == "secret plan"  # what it was asked heads the thread
     assert task["outcome"] == "Finished"
     helper = task["helper"]
     assert helper["agent_id"] == "sub-1" and helper["label"] == "Explore"
+    assert helper["blocked"] == 1 and helper["outcome"] == "Finished"
     assert [s["tool"] for s in helper["steps"]] == [
         "claude-code/Read", "claude-code/Bash", "github/get_issue",
     ]  # fmt: skip
