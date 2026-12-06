@@ -20,18 +20,19 @@
 
 <h2>What Notion shows Bot RBAC</h2>
 <p class="muted">Only the pages you picked on Notion’s screen, and what is inside them. To add or remove pages there, choose <b>Pick pages in Notion</b>.</p>
-<form method="get" action="/files" class="actions" role="search">
+<form method="get" action="/files" class="actions" role="search" data-live-search>
   <input type="hidden" name="tab" value="notion">
   <label class="sr-only" for="nq">Search Notion</label>
-  <input id="nq" type="search" name="q" value="{{ query }}" placeholder="Search your shared Notion pages">
+  <input id="nq" type="search" name="q" value="{{ query }}" placeholder="Search your shared Notion pages" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <button type="submit">Search</button>
-  {% if query %}<a href="/files?tab=notion">Clear search</a>{% endif %}
+  <span class="live-slot" id="notion-search-clear" data-live-region>{% if query %}<a href="/files?tab=notion">Clear search</a>{% endif %}</span>
 </form>
 <form method="post" action="/connect/notion" class="actions">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="next" value="/files?tab=notion">
   <button class="primary" type="submit">Pick pages in Notion</button>
 </form>
+<div id="notion-results" data-live-region>
 {% if notion_error %}
 <div class="warn" role="alert" id="notion-error">{{ notion_error }}</div>
 {% elif visible %}
@@ -61,6 +62,7 @@
 {% else %}
 <p class="muted" id="notion-none-visible">{% if query %}No shared Notion pages match “{{ query }}”.{% else %}Notion isn’t showing Bot RBAC any pages. Choose <b>Pick pages in Notion</b> and tick the pages to share.{% endif %}</p>
 {% endif %}
+</div>
 
 <h2>Disconnect</h2>
 <form method="post" action="/connect/notion/disconnect" data-confirm="Disconnect Notion? Assistants lose access to it immediately, and your list of allowed Notion pages is cleared." data-confirm-action="Disconnect">
