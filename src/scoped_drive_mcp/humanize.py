@@ -51,6 +51,17 @@ def when(value: Any, empty: str = "—", date_only: bool = False) -> Markup:
     return Markup('<time datetime="{}" data-time title="{}">{}</time>').format(iso, text, text)
 
 
+def human_size(size: int | None) -> str:
+    if size is None:
+        return ""
+    value = float(size)
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{int(value)} {unit}" if unit == "bytes" else f"{value:.1f} {unit}"
+        value /= 1024
+    return ""
+
+
 # ---- who -------------------------------------------------------------------------
 
 

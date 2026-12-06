@@ -33,7 +33,7 @@ from starlette.types import Receive, Scope, Send
 
 from . import audit as audit_module
 from . import paging
-from .access import OWNER_INDEX, REQUEST_TTL, AccessRequests, AccessService
+from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
 from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
 from .audit import audit_owner
 from .auth import (
@@ -139,6 +139,7 @@ from .twitter import TwitterActions, TwitterService
 from .twitter_client import HttpTwitterApi, TwitterApi, TwitterOAuth
 from .uploads import DirectUploads, UploadSessions
 from .wake import DEFAULT_ALLOWLIST, WakeSettings, decode_kek
+from .webpush import PushError, PushNotifier, VapidKeys
 
 logger = logging.getLogger(__name__)
 
@@ -665,6 +666,24 @@ def _request_notifier(
     )
 
 
+def _push_notifier(settings: Settings, directory: TenantDirectory) -> PushNotifier | None:
+    # Browser push notifications: on only when a VAPID key pair and a contact are set. A
+    # pair that does not match leaves them off and says so in the log.
+    if not settings.push_configured:
+        return None
+    assert settings.vapid_public_key and settings.vapid_private_key and settings.vapid_subject
+    try:
+        keys = VapidKeys(
+            settings.vapid_public_key,
+            settings.vapid_private_key.get_secret_value(),
+            settings.vapid_subject,
+        )
+    except PushError as exc:
+        logger.error("push notifications are off: %s", exc)
+        return None
+    return PushNotifier(keys, directory.store_for)
+
+
 def build_app(
     settings: Settings | None = None,
     drive_client: DriveClient | None = None,
@@ -740,6 +759,15 @@ def build_app(
 
     requests = AccessRequests(actor_kv, on_create=note_request_owner)
     notifier = _request_notifier(settings, actor_kv, mail_sender)
+    pusher = _push_notifier(settings, directory)
+
+    def request_filed(req: AccessRequest) -> None:
+        # The email and the push each never raise; the request is saved either way.
+        if notifier is not None:
+            notifier.request_created(req)
+        if pusher is not None:
+            pusher.notify(current_actor.get() or settings.owner_email, f"request:{req.id}")
+
     activity = ActivityLog(actor_kv)
     first_reads = FirstReads(actor_kv)
     hidden_files = HiddenFiles(actor_kv)
@@ -883,6 +911,11 @@ def build_app(
         blob=drop_blob,
         budget=drop_budget,
         signer=blob_signer,
+        on_received=(
+            (lambda person, drop_id: pusher.notify(person, f"drop:{drop_id}"))
+            if pusher is not None
+            else None
+        ),
     )
     if not enc_key:
         logger.warning(
@@ -915,7 +948,7 @@ def build_app(
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,
             onedrive_allowed=onedrive.is_covered if onedrive is not None else None,
-            notify=notifier.request_created if notifier is not None else None,
+            notify=request_filed if notifier is not None or pusher is not None else None,
         )
         if settings.app_base_url
         else None
@@ -1030,6 +1063,7 @@ def build_app(
         drops=drop_box,
         terminal=terminal,
         notifier=notifier,
+        pusher=pusher,
         folder_memo_ttl=settings.scope_cache_ttl,
     )
     dashboard = build_dashboard(ctx)
@@ -1085,5 +1119,6 @@ def build_app(
     app.state.shares = shares
     app.state.shared_with_me = shared_with_me
     app.state.drops = drop_box
+    app.state.pusher = pusher
     app.state.terminal = terminal
     return app

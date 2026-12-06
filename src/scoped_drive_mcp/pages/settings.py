@@ -272,6 +272,13 @@ def settings_pages(
                     else 0
                 ),
                 "allowed_items": sorted(entries.values(), key=lambda e: e.name.lower()),
+                "push_on": ctx.pusher is not None,
+                "push_key": ctx.pusher.public_key if ctx.pusher is not None else "",
+                "push_ids": (
+                    ",".join(s.id for s in ctx.pusher.subscriptions(email).all())
+                    if ctx.pusher is not None
+                    else ""
+                ),
                 "notify_on": ctx.notifier is not None,
                 "notify_requests": ctx.notifier is not None and ctx.notifier.enabled(),
             }

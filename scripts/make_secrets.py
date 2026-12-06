@@ -9,6 +9,10 @@ Changing SESSION_SECRET signs everyone out. Changing ENCRYPTION_KEY makes the st
 refresh tokens unreadable, so everyone would have to connect Google Drive (and Notion or
 OneDrive) again in Settings.
 
+`--push` also makes a VAPID key pair for browser push notifications (VAPID_PUBLIC_KEY and
+VAPID_PRIVATE_KEY; set VAPID_SUBJECT to mailto:you@example.com yourself). Changing the pair
+turns notifications off in every browser until each person turns them on again.
+
 `--write-env FILE` is for a coding agent (or a script): the values go into FILE and are
 never shown. A variable that already has a value there is kept, so running it twice
 changes nothing.
@@ -24,12 +28,31 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from scoped_drive_mcp.webpush import make_vapid_keys
+
+VAPID_NAMES = ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY")
+
 
 def new_secrets() -> dict[str, str]:
     return {
         "SESSION_SECRET": secrets.token_urlsafe(48),
         "ENCRYPTION_KEY": Fernet.generate_key().decode(),
     }
+
+
+def new_vapid() -> dict[str, str]:
+    public, private = make_vapid_keys()
+    return dict(zip(VAPID_NAMES, (public, private), strict=True))
+
+
+def _set_in(path: Path, name: str) -> bool:
+    if not path.exists():
+        return False
+    pattern = re.compile(rf"^\s*(?:export\s+)?{re.escape(name)}\s*=(.*)$")
+    return any(
+        (found := pattern.match(line)) and _has_value(found.group(1))
+        for line in path.read_text().splitlines()
+    )
 
 
 def _has_value(raw: str) -> bool:
@@ -91,10 +114,22 @@ def main(argv: list[str] | None = None) -> None:
         help="write the values into this env file (existing values are kept) and print "
         "only the names, not the secrets",
     )
+    parser.add_argument(
+        "--push", action="store_true", help="also make a VAPID key pair for push notifications"
+    )
     args = parser.parse_args(argv)
     values = new_secrets()
+    if args.push:
+        values.update(new_vapid())
     if args.write_env:
-        for name, what in write_env(Path(args.write_env), values).items():
+        path = Path(args.write_env)
+        kept: dict[str, str] = {}
+        # The two halves of a key pair only work together: keep both or write both.
+        if args.push and any(_set_in(path, name) for name in VAPID_NAMES):
+            for name in VAPID_NAMES:
+                del values[name]
+                kept[name] = "kept"
+        for name, what in {**write_env(path, values), **kept}.items():
             print(f"{name}: {what}" + (" (already set)" if what == "kept" else ""))
         return
     for name, value in values.items():

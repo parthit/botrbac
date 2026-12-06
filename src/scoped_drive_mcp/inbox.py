@@ -1,0 +1,382 @@
+"""The Inbox: everything waiting for the person, gathered from the pages that own it.
+
+Nothing here decides anything. Each item points back to the page that already handles it
+(Requests, Sharing, Activity › Mailbox, Sharing › Shared with me), so the checks those pages
+make stay the only way to approve, decline or save. The Inbox adds one thing of its own:
+which items this person has read, kept on the server so it is the same on every device.
+
+Read and unread, in short:
+
+- An item that needs a decision (an access request, a request from a paired person, a
+  pairing waiting for this person's approval) is unread until it is decided. Marking it
+  read does nothing, so it cannot be lost that way.
+- Mail and files sent to the person are unread until opened. A conversation that gets a new
+  message is unread again (its version is the time of its latest message).
+- Decided requests are history: listed under All, never unread unless marked unread.
+
+Text in an item can come from an assistant or from another person (a request's reason, a
+message, a file's name). It is kept as plain text here and the template escapes it; nothing
+from it becomes a link.
+"""
+
+import json
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from .humanize import assistant_label, parse_ts, when
+
+# Where this person's read marks live (on their own per-person store).
+READ_KEY = "inbox:read"
+# Marks for items that are gone are dropped on each write; this bounds the rest.
+READ_MAX = 500
+# A mark outlives every item it can be about: requests expire within weeks, mail in 14
+# days, files within days.
+READ_TTL = 90 * 24 * 3600
+# What a mark says when the person chose "Mark unread".
+FORCED_UNREAD = "!"
+# Decided requests shown under All, per kind.
+HISTORY = 20
+# The latest message of a conversation, as much as the Inbox shows.
+QUOTE_CHARS = 400
+
+
+@dataclass
+class InboxItem:
+    key: str
+    kind: str
+    title: str
+    # One line under the title: what kind of thing this is.
+    kind_label: str
+    at: str
+    href: str
+    href_label: str
+    # Needs a decision from this person.
+    waiting: bool = False
+    # Unread until opened at this version (mail and files). Requests and pairings are
+    # unread while they wait instead.
+    fresh: bool = False
+    version: str = ""
+    status: str = ""
+    status_class: str = ""
+    summary: str = ""
+    facts: list[tuple[str, Any]] = field(default_factory=list)
+    quote: str = ""
+    quote_label: str = ""
+    # An access request whose one-click Approve and Deny the Requests page also offers.
+    request: Any = None
+    unread: bool = False
+
+
+def _sort_key(item: InboxItem) -> float:
+    moment = parse_ts(item.at)
+    return moment.timestamp() if moment is not None else 0.0
+
+
+def _clip(text: Any, limit: int) -> str:
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= limit else flat[:limit].rstrip() + "…"
+
+
+# ---- what goes in -------------------------------------------------------------------
+
+
+def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[InboxItem]:
+    """Access requests from assistants (access.AccessRequest)."""
+    out: list[InboxItem] = []
+    history = 0
+    for r in requests:
+        pending = r.status == "pending"
+        if not pending:
+            history += 1
+            if history > HISTORY:
+                continue
+        who = assistant_label(r.token_name, apps)
+        source = "OneDrive" if r.is_onedrive else "Google Drive"
+        thing = "a OneDrive item" if r.is_onedrive else "a file"
+        # Only a name the service gave us is shown as the item's name. An assistant's
+        # description (request_access, or a refused file it described afterwards) is its
+        # own unchecked words, and is labelled as such.
+        described = bool(r.description) and not r.file_name
+        if r.file_name:
+            quoted = f"“{r.file_name}”"
+            item_fact: tuple[str, Any] = ("Item", f"{r.file_name} ({source})")
+        elif described:
+            quoted = f"{thing} it describes as “{r.description}”"
+            item_fact = ("The assistant says it is", f"{r.description} ({source})")
+        else:
+            quoted = "a OneDrive item" if r.is_onedrive else "an unnamed file"
+            item_fact = ("Item", f"{quoted} ({source})")
+        status, css = {
+            "pending": ("Waiting for you", "pending"),
+            "approved": ("Approved", "ok"),
+        }.get(r.status, ("Denied", "bad"))
+        facts: list[tuple[str, Any]] = [
+            ("App", who),
+            item_fact,
+            ("Asked", when(r.created_at)),
+        ]
+        if not pending and r.decided_at:
+            facts.append(("Decided", when(r.decided_at)))
+        item = InboxItem(
+            key=f"request:{r.id}",
+            kind="request",
+            title=f"{who} {'asks' if pending else 'asked'} for {quoted}",
+            kind_label=f"Access request · {source}",
+            at=r.created_at,
+            href=f"/requests/{r.id}",
+            href_label="Review" if pending else "Open on Requests",
+            waiting=pending,
+            version=r.status,
+            status=status,
+            status_class=css,
+            summary=(
+                "An assistant asked for something that is not on your list. Nothing is "
+                "shared until you approve."
+                if pending
+                else "You decided this request."
+            ),
+            facts=facts,
+            quote=_clip(r.reason, QUOTE_CHARS) if r.tool == "request_access" else "",
+            quote_label="In the assistant’s words (not checked by Bot RBAC)",
+        )
+        # Same rule as the Requests page: one click approves only when the file was found
+        # in this person's own Drive, so Approve names exactly what it allows.
+        if pending and r.file_id and r.file_name and not r.is_onedrive:
+            item.request = r
+        out.append(item)
+    return out
+
+
+def _peer_what(r: Any) -> str:
+    if r.kind == "describe":
+        return "something they described"
+    if r.kind == "edit":
+        return f"edit access to “{r.item_name or 'an item'}”"
+    return f"more time on “{r.item_name or 'an item'}”"
+
+
+def peer_items(pending: Iterable[Any], decided: Iterable[Any]) -> list[InboxItem]:
+    """Requests from people this person is paired with (peer_requests.PeerRequest)."""
+    out: list[InboxItem] = []
+    for r in [*pending, *list(decided)[:HISTORY]]:
+        waiting = r.status == "pending"
+        status, css = {
+            "pending": ("Waiting for you", "pending"),
+            "approved": ("Approved", "ok"),
+        }.get(r.status, ("Declined", "bad"))
+        out.append(
+            InboxItem(
+                key=f"peer:{r.id}",
+                kind="peer",
+                title=f"{r.requester} {'asks' if waiting else 'asked'} for {_peer_what(r)}",
+                kind_label="Request from a paired person",
+                at=r.created_at,
+                href=f"/requests/peer/{r.id}",
+                href_label="Approve or decline" if waiting else "Open",
+                waiting=waiting,
+                version=r.status,
+                status=status,
+                status_class=css,
+                summary="Only you see this request. No assistant on either side can read it.",
+                facts=[("From", r.requester), ("Asked", when(r.created_at))],
+                quote=_clip(r.text, QUOTE_CHARS) if r.kind == "describe" else "",
+                quote_label=f"In {r.requester}’s words",
+            )
+        )
+    return out
+
+
+def pairing_items(links: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
+    """Pairings waiting for this person's approval (bridge list_links rows)."""
+    out: list[InboxItem] = []
+    for link in links:
+        if link.get("status") != "pending_approval" or link.get("you_approved"):
+            continue
+        peer = str(link.get("peer_email") or "")
+        own = not peer or peer == link.get("you")
+        out.append(
+            InboxItem(
+                key=f"pairing:{link['link_id']}",
+                kind="pairing",
+                title="Pair two of your assistants" if own else f"Pair with {peer}",
+                kind_label="Pairing · waiting for your approval",
+                at=str(link.get("created_at") or ""),
+                href=str(link.get("manage_url") or "/sharing?tab=people"),
+                href_label="Approve or decline",
+                waiting=True,
+                version="pending",
+                status="Waiting for you",
+                status_class="pending",
+                summary=(
+                    "Once you approve, these two assistants can send each other messages."
+                    if own
+                    else "Once you both approve, you can share files with each other."
+                ),
+                facts=[
+                    *([] if own else [("Person", peer)]),
+                    ("Invite", "Created by you" if link.get("created_by_you") else "Theirs"),
+                    ("Started", when(link.get("created_at"))),
+                ],
+            )
+        )
+    return out
+
+
+def mail_items(conversations: Iterable[Mapping[str, Any]]) -> list[InboxItem]:
+    """Conversations between this person's own assistants (pages.settings
+    group_conversations). Messages inside one read oldest first."""
+    out: list[InboxItem] = []
+    for c in conversations:
+        messages = list(c.get("messages") or [])
+        if not messages:
+            continue
+        latest = messages[-1]
+        people = list(c.get("people") or [])
+        count = len(messages)
+        out.append(
+            InboxItem(
+                key=f"mail:{c['id']}",
+                kind="mail",
+                title=f"{count} message{'' if count == 1 else 's'} between "
+                + " and ".join(str(p) for p in people),
+                kind_label="Mailbox · your own assistants",
+                at=str(c.get("last_at") or ""),
+                href=f"/activity?tab=mailbox#convo-{c['id']}",
+                href_label="Open in Mailbox",
+                fresh=True,
+                version=str(c.get("last_at") or ""),
+                summary="Your assistants passed notes through the mailbox. Reading them here "
+                "doesn’t mark them read for your assistants.",
+                facts=[
+                    ("Between", " and ".join(str(p) for p in people)),
+                    ("Latest", when(c.get("last_at"))),
+                ],
+                quote=_clip(latest.get("body"), QUOTE_CHARS),
+                quote_label=f"Latest message, from {latest.get('from')} (plain text)",
+            )
+        )
+    return out
+
+
+def drop_items(drops: Iterable[Mapping[str, Any]], size: Any) -> list[InboxItem]:
+    """Files paired people sent this person (drops.DropBox.received rows). `size` turns a
+    byte count into words."""
+    out: list[InboxItem] = []
+    for d in drops:
+        saved = bool(d.get("saved_file_id"))
+        sender = str(d.get("from") or "Someone")
+        facts: list[tuple[str, Any]] = [("From", sender), ("File", str(d.get("name") or ""))]
+        if d.get("size"):
+            facts.append(("Size", size(d.get("size"))))
+        facts.append(
+            ("Saved", "To your Google Drive") if saved else ("Deleted", when(d.get("expires_at")))
+        )
+        out.append(
+            InboxItem(
+                key=f"drop:{d['id']}",
+                kind="drop",
+                title=f"{sender} sent you “{d.get('name') or 'a file'}”",
+                kind_label="File from a paired person",
+                at=str(d.get("at") or ""),
+                href="/sharing?tab=with-me#sent-to-you",
+                href_label="Open" if saved else "Download or save",
+                fresh=not saved,
+                version=str(d.get("at") or ""),
+                status="Saved" if saved else "",
+                status_class="ok" if saved else "",
+                summary=(
+                    "You saved this file to your Google Drive."
+                    if saved
+                    else "Bot RBAC keeps it until it is deleted, unless you save it to your Drive."
+                ),
+                facts=facts,
+            )
+        )
+    return out
+
+
+def gather(*groups: Iterable[InboxItem]) -> list[InboxItem]:
+    items = [item for group in groups for item in group]
+    items.sort(key=_sort_key, reverse=True)
+    return items
+
+
+# ---- read and unread ----------------------------------------------------------------
+
+
+class ReadMarks:
+    """Which items this person has read, on their own store. One small JSON record.
+
+    Each change reads the record, changes it and writes it back, which is not one atomic
+    step: two tabs marking items at the same moment can lose one mark. The worst that does
+    is show an item as unread again, so no lock is taken.
+    """
+
+    def __init__(self, store: Any):
+        self.store = store
+
+    def load(self) -> dict[str, str]:
+        raw = self.store.get(READ_KEY)
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {str(k): str(v) for k, v in data.items() if isinstance(v, str)}
+
+    def _save(self, marks: dict[str, str], items: list[InboxItem]) -> None:
+        # Only marks for items listed now are kept. The Inbox lists a bounded window (the
+        # newest HISTORY decided requests per kind, the newest drops), so an item that drops
+        # out of it and later comes back reads as unread. If the window ever changes shape,
+        # for example a list cut short by many pending requests, this is where it shows.
+        live = {item.key for item in items}
+        kept = {k: v for k, v in marks.items() if k in live}
+        if len(kept) > READ_MAX:
+            kept = dict(list(kept.items())[-READ_MAX:])
+        self.store.set(READ_KEY, json.dumps(kept, separators=(",", ":")), ex=READ_TTL)
+
+    @staticmethod
+    def apply(items: list[InboxItem], marks: Mapping[str, str]) -> None:
+        for item in items:
+            mark = marks.get(item.key)
+            item.unread = (
+                item.waiting or mark == FORCED_UNREAD or (item.fresh and mark != item.version)
+            )
+
+    @staticmethod
+    def _read(marks: dict[str, str], item: InboxItem) -> None:
+        if item.fresh:
+            marks[item.key] = item.version
+        else:
+            marks.pop(item.key, None)
+
+    def mark_read(
+        self, items: list[InboxItem], key: str, marks: dict[str, str] | None = None
+    ) -> None:
+        """`marks`: the record the caller already loaded, to save reading it again."""
+        marks = self.load() if marks is None else dict(marks)
+        for item in items:
+            if item.key == key:
+                self._read(marks, item)
+        self._save(marks, items)
+        self.apply(items, marks)
+
+    def mark_unread(self, items: list[InboxItem], key: str) -> None:
+        marks = self.load()
+        # An item that waits for a decision is unread anyway. A mark on it would outlive the
+        # decision and keep the decided item unread, so none is kept.
+        if any(item.key == key and not item.waiting for item in items):
+            marks[key] = FORCED_UNREAD
+        self._save(marks, items)
+        self.apply(items, marks)
+
+    def mark_all_read(self, items: list[InboxItem]) -> int:
+        """Everything read except what waits for a decision. Returns how many still wait."""
+        marks = self.load()
+        for item in items:
+            self._read(marks, item)
+        self._save(marks, items)
+        self.apply(items, marks)
+        return sum(1 for item in items if item.waiting)

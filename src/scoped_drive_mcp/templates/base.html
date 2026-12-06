@@ -6,6 +6,10 @@
 <title>{% block title %}Bot RBAC{% endblock %} · Bot RBAC</title>
 {% block meta %}{% endblock %}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f2ea">
+<meta name="apple-mobile-web-app-title" content="Bot RBAC">
 <link rel="preload" href="/fonts/geist-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/geist-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin>
@@ -29,11 +33,15 @@
       {#- While Drive is still being connected, the other pages have nothing to show yet. -#}
       {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
       <a href="/" {{ current(nav == '/') }}>Overview</a>
+      {#- One count for everything that waits on a decision: requests from assistants and
+          people, and pairings to approve. The pages they live on no longer carry it. -#}
+      {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
+      <a href="/inbox" {{ current(nav.startswith('/inbox')) }}>Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting">{{ waiting }}</span>{% endif %}</a>
       <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>Connections</a>
-      <a href="/requests" {{ current(nav.startswith('/requests')) }}>Requests{% if pending_count %} <span class="count" aria-label="{{ pending_count }} waiting">{{ pending_count }}</span>{% endif %}</a>
-      <a href="/sharing" {{ current(nav.startswith('/shar')) }}>Sharing{% if mailbox_count %} <span class="count" aria-label="{{ mailbox_count }} waiting for your approval">{{ mailbox_count }}</span>{% endif %}</a>
-      <a href="/activity" {{ current(nav == '/activity') }}>Activity{% if own_pair_count %} <span class="count" aria-label="{{ own_pair_count }} waiting for your approval">{{ own_pair_count }}</span>{% endif %}</a>
+      <a href="/requests" {{ current(nav.startswith('/requests')) }}>Requests</a>
+      <a href="/sharing" {{ current(nav.startswith('/shar')) }}>Sharing</a>
+      <a href="/activity" {{ current(nav == '/activity') }}>Activity</a>
       {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>Terminal</a>{% endif %}
       {% endif %}
       <details class="account{{ ' on' if nav.startswith('/settings') }}">

@@ -1,0 +1,283 @@
+"""The Inbox: one list of what waits for the person, with read marks kept on the server."""
+
+import json
+
+import pytest
+
+from scoped_drive_mcp.access import AccessRequest
+from scoped_drive_mcp.humanize import human_size
+from scoped_drive_mcp.inbox import (
+    FORCED_UNREAD,
+    READ_KEY,
+    ReadMarks,
+    drop_items,
+    gather,
+    mail_items,
+    pairing_items,
+    request_items,
+)
+from scoped_drive_mcp.store import MemoryStore
+from tests.conftest import OWNER_EMAIL
+from tests.dash import client, csrf, login, mcp_call, post
+from tests.test_external_sharing import _error
+from tests.test_multi_user import _app, _grok, _mcp
+
+
+def _request(rid: str, status: str = "pending", **extra) -> AccessRequest:
+    fields = {
+        "id": rid,
+        "file_id": "f1",
+        "file_name": "notes.txt",
+        "description": None,
+        "tool": "read_file",
+        "token_name": "viewer-tok",
+        "reason": None,
+        "status": status,
+        "created_at": "2026-12-01T10:00:00+00:00",
+    }
+    return AccessRequest(**{**fields, **extra})
+
+
+def _conversation(cid: str, last_at: str, body: str = "hello") -> dict:
+    return {
+        "id": cid,
+        "last_at": last_at,
+        "people": ["Grok", "Claude"],
+        "messages": [{"from": "Grok", "to": "Claude", "body": body, "created_at": last_at}],
+    }
+
+
+# ---- read marks -------------------------------------------------------------------
+
+
+def test_a_waiting_request_stays_unread_until_it_is_decided() -> None:
+    store = MemoryStore()
+    items = request_items([_request("r1")], {})
+    marks = ReadMarks(store)
+    marks.apply(items, marks.load())
+    assert items[0].unread and items[0].waiting
+    marks.mark_read(items, "request:r1")
+    assert items[0].unread
+    assert marks.mark_all_read(items) == 1
+    assert items[0].unread
+    # Decided, it is history: not unread, and nothing is kept for it.
+    decided = request_items([_request("r1", status="approved")], {})
+    marks.apply(decided, marks.load())
+    assert not decided[0].unread and decided[0].status == "Approved"
+
+
+def test_a_conversation_is_unread_again_when_a_message_arrives() -> None:
+    store = MemoryStore()
+    marks = ReadMarks(store)
+    items = mail_items([_conversation("c1", "2026-12-01T10:00:00+00:00")])
+    marks.apply(items, marks.load())
+    assert items[0].unread and not items[0].waiting
+    marks.mark_read(items, "mail:c1")
+    assert not items[0].unread
+    newer = mail_items([_conversation("c1", "2026-12-01T11:00:00+00:00")])
+    marks.apply(newer, marks.load())
+    assert newer[0].unread
+
+
+def test_mark_unread_and_marks_for_items_that_are_gone() -> None:
+    store = MemoryStore()
+    marks = ReadMarks(store)
+    items = request_items([_request("old", status="denied")], {}) + drop_items(
+        [{"id": "d1", "from": "eve@example.com", "name": "a.csv", "at": "2026-12-01T09:00:00Z"}],
+        human_size,
+    )
+    marks.apply(items, marks.load())
+    assert [i.unread for i in items] == [False, True]
+    marks.mark_unread(items, "request:old")
+    marks.mark_read(items, "drop:d1")
+    assert marks.load() == {"request:old": FORCED_UNREAD, "drop:d1": "2026-12-01T09:00:00Z"}
+    assert [i.unread for i in items] == [True, False]
+    # An unknown key is not stored, and marks for items no longer listed are dropped.
+    marks.mark_unread(items[:1], "request:nope")
+    assert json.loads(store.get(READ_KEY)) == {"request:old": FORCED_UNREAD}
+
+
+def test_items_come_newest_first_and_only_pairings_waiting_on_you() -> None:
+    links = [
+        {
+            "link_id": "a",
+            "status": "pending_approval",
+            "you_approved": False,
+            "you": "me@x.com",
+            "peer_email": "eve@x.com",
+            "created_at": "2026-12-03T00:00:00Z",
+            "manage_url": "/p",
+        },
+        {
+            "link_id": "b",
+            "status": "pending_approval",
+            "you_approved": True,
+            "you": "me@x.com",
+            "peer_email": "bob@x.com",
+            "created_at": "2026-12-04T00:00:00Z",
+        },
+        {
+            "link_id": "c",
+            "status": "active",
+            "you": "me@x.com",
+            "peer_email": "z@x.com",
+            "created_at": "2026-12-04T00:00:00Z",
+        },
+    ]
+    items = gather(
+        request_items([_request("r1")], {}),
+        pairing_items(links),
+        mail_items([_conversation("c1", "2026-12-02T00:00:00+00:00")]),
+    )
+    assert [i.key for i in items] == ["pairing:a", "mail:c1", "request:r1"]
+    assert items[0].title == "Pair with eve@x.com" and items[0].href == "/p"
+
+
+def test_one_click_approve_only_for_a_drive_file_that_was_found() -> None:
+    found, unnamed, onedrive = request_items(
+        [
+            _request("a"),
+            _request("b", file_id=None, file_name=None, description="the memo"),
+            _request("c", source="onedrive"),
+        ],
+        {},
+    )
+    assert found.request is not None
+    assert unnamed.request is None
+    assert unnamed.title.endswith(" asks for a file it describes as “the memo”")
+    assert ("The assistant says it is", "the memo (Google Drive)") in unnamed.facts
+    assert ("Item", "notes.txt (Google Drive)") in found.facts
+    assert onedrive.request is None and "OneDrive" in onedrive.kind_label
+
+
+# ---- the page --------------------------------------------------------------------
+
+
+@pytest.fixture
+def c(p2_app):
+    c = client(p2_app)
+    login(c)
+    return c
+
+
+def test_inbox_lists_a_request_and_approving_returns_to_it(c, p2_app) -> None:
+    filed = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]
+    rid = filed["request_id"]
+    page = c.get("/inbox").text
+    assert 'aria-label="1 waiting"' in page
+    assert "asks for “payroll.txt”" in page and f"item=request%3A{rid}" in page
+    opened = c.get(f"/inbox?item=request:{rid}").text
+    assert f'action="/requests/{rid}/approve"' in opened and 'name="next" value="/inbox"' in opened
+    assert "Stays in Unread until you decide." in opened
+    done = post(c, f"/requests/{rid}/approve", next="/inbox")
+    assert done.status_code == 303 and done.headers["location"] == "/inbox"
+    after = c.get("/inbox").text
+    assert "You’re all caught up." in after and 'aria-label="1 waiting"' not in after
+    history = c.get("/inbox?show=all").text
+    assert "asked for “payroll.txt”" in history and '<span class="pill ok">Approved' in history
+
+
+def test_an_assistants_words_are_shown_as_text_never_as_markup_or_links(c) -> None:
+    reason = 'Open <a href="https://evil.example">this</a> <script>alert(1)</script> now'
+    filed = mcp_call(c, "request_access", description="the memo", reason=reason)
+    rid = filed["structuredContent"]["request_id"]
+    page = c.get(f"/inbox?item=request:{rid}").text
+    assert "In the assistant’s words (not checked by Bot RBAC)" in page
+    assert "<script>alert(1)" not in page and 'href="https://evil.example"' not in page
+    assert "&lt;script&gt;" in page
+
+
+def test_mark_all_read_keeps_what_waits_and_says_so(c) -> None:
+    mcp_call(c, "read_file", file_id="priv-secret")
+    token = csrf(c, "/inbox")
+    done = c.post("/inbox/mark", data={"csrf": token, "action": "all"})
+    assert done.status_code == 303 and done.headers["location"] == "/inbox"
+    assert "Marked read. 1 still waiting for your decision." in c.get("/inbox").text
+    # A form without the page's token changes nothing.
+    assert c.post("/inbox/mark", data={"action": "all"}).status_code == 403
+
+
+def test_an_unknown_item_and_signed_out(c, p2_app) -> None:
+    assert "That item is no longer here." in c.get("/inbox?item=request:nope").text
+    signed_out = client(p2_app).get("/inbox")
+    assert signed_out.status_code == 303 and signed_out.headers["location"].startswith("/login")
+
+
+def test_own_assistants_pairing_then_mail_in_the_inbox(world, memstore, oauth) -> None:
+    app = _app(world, memstore, oauth)
+    owner = client(app)
+    assert login(owner).status_code == 303
+    grok, claude = _grok(owner, "Grok Ada"), _grok(owner, "Claude Ada")
+    created = _mcp(owner, grok, "request_link")["structuredContent"]
+    _mcp(owner, claude, "request_link", invite_code=created["invite_code"])
+    link_id = created["link_id"]
+    page = owner.get("/inbox").text
+    assert "Pair two of your assistants" in page and 'aria-label="1 waiting"' in page
+    approved = owner.post(
+        f"/bridge/{link_id}/approve", data={"csrf": csrf(owner, "/inbox"), "next": "/inbox"}
+    )
+    assert approved.status_code == 303
+    sent = _mcp(owner, grok, "send_message", link_id=link_id, body="see https://x.example/a")
+    assert sent["isError"] is False, _error(sent)
+
+    page = owner.get("/inbox").text
+    assert "1 message between Grok Ada and Claude Ada" in page
+    key = next(i.key for i in _items(app) if i.kind == "mail")
+    opened = owner.get(f"/inbox?item={key}").text
+    assert "Latest message, from Grok Ada (plain text)" in opened
+    assert 'href="https://x.example/a"' not in opened
+    assert "You’re all caught up." in owner.get("/inbox").text  # opening it read it
+    # Reading it in the Inbox marks nothing read for the assistant.
+    assert _mcp(owner, claude, "check_messages")["structuredContent"]["unread_count"] == 1
+    owner.post("/inbox/mark", data={"csrf": csrf(owner, "/inbox"), "action": "unread", "item": key})
+    assert "1 message between Grok Ada and Claude Ada" in owner.get("/inbox").text
+
+
+def _items(app):
+    from scoped_drive_mcp.auth import current_actor
+    from scoped_drive_mcp.pages.settings import group_conversations
+
+    reset = current_actor.set(OWNER_EMAIL)
+    try:
+        convos = group_conversations(app.state.mailbox.owner_messages(OWNER_EMAIL))
+    finally:
+        current_actor.reset(reset)
+    return mail_items(convos)
+
+
+def test_mark_unread_on_a_waiting_request_does_not_outlive_the_decision() -> None:
+    store = MemoryStore()
+    marks = ReadMarks(store)
+    waiting = request_items([_request("r1")], {})
+    marks.mark_unread(waiting, "request:r1")
+    assert marks.load() == {}
+    decided = request_items([_request("r1", status="denied")], {})
+    marks.apply(decided, marks.load())
+    assert not decided[0].unread
+
+
+def test_opening_an_item_reuses_the_marks_already_loaded() -> None:
+    store = MemoryStore()
+    marks = ReadMarks(store)
+    items = mail_items([_conversation("c1", "2026-12-01T10:00:00+00:00")])
+    loaded = marks.load()
+    reads: list[str] = []
+    original = store.get
+
+    def spy(key: str) -> str | None:
+        reads.append(key)
+        return original(key)
+
+    store.get = spy  # type: ignore[method-assign]
+    marks.mark_read(items, "mail:c1", loaded)
+    assert reads == [] and not items[0].unread
+    assert loaded == {}  # the caller's copy is left as it was
+
+
+def test_a_refused_file_the_assistant_described_is_labelled_as_its_words() -> None:
+    # A refused read (Google gave no name) that the assistant then described.
+    (item,) = request_items([_request("r1", file_name=None, description="Q3 budget")], {})
+    assert item.title.endswith("asks for a file it describes as “Q3 budget”")
+    assert ("The assistant says it is", "Q3 budget (Google Drive)") in item.facts
+    assert all(label != "Item" for label, _ in item.facts)
+    assert item.request is None  # no one-click approve for a file only described

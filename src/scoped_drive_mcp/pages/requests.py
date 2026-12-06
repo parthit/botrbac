@@ -284,10 +284,11 @@ def request_pages(kit: Kit) -> RequestPages:
         )
 
     def after_decision(form: dict[str, str], req: Any, ok: bool = True) -> Response:
-        """Back to the list when the decision was made there and went through. Anything
-        that went wrong lands on the request's own page, which says what to do."""
-        if ok and form.get("next") == "/requests":
-            return RedirectResponse("/requests", status_code=303)
+        """Back to the list (Requests or Inbox) when the decision was made there and went
+        through. Anything that went wrong lands on the request's own page, which says what
+        to do."""
+        if ok and form.get("next") in ("/requests", "/inbox"):
+            return RedirectResponse(str(form["next"]), status_code=303)
         return RedirectResponse(f"/requests/{quote(req.id)}", status_code=303)
 
     async def request_approve(request: Request, form: dict[str, str]) -> Response:

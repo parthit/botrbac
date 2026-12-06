@@ -84,9 +84,11 @@ def test_own_assistants_pair_and_message_through_the_mcp_tools(world, memstore, 
     # Sharing is for other people: the pair is not listed there.
     assert f"/bridge/{link_id}/approve" not in owner.get("/sharing?tab=people").text
     assert page.count(f"/bridge/{link_id}/approve") == 1
-    # The approval badge is on Activity, not on Sharing.
+    # The approval is counted once, on Inbox, which lists the pairing.
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
-    assert 'Activity <span class="count"' in nav and 'Sharing <span class="count"' not in nav
+    assert 'Inbox <span class="count" aria-label="1 waiting"' in nav
+    assert 'Activity <span class="count"' not in nav and 'Sharing <span class="count"' not in nav
+    assert "Pair two of your assistants" in owner.get("/inbox").text
     done = owner.post(
         f"/bridge/{link_id}/approve", data={"csrf": csrf(owner, MAILBOX), "next": MAILBOX}
     )

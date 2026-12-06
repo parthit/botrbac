@@ -19,6 +19,7 @@ module per group of routes; each gets the helpers it needs as a `Kit` (pages/kit
 import functools
 import hashlib
 import hmac
+import json
 import logging
 import os
 import secrets
@@ -57,7 +58,7 @@ from .drive_client import (
 from .drop_storage import BLOB_API_HOST, BLOB_API_PATH
 from .errors import report_exception
 from .grants import GrantError, GrantService
-from .humanize import assistant_label, when
+from .humanize import assistant_label, human_size, when
 from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient, refresh_access_token
 from .pages.admin import admin_pages
@@ -86,7 +87,9 @@ from .pages.connections import connection_pages
 from .pages.consent import consent_pages
 from .pages.drops import drop_pages
 from .pages.files import file_pages
+from .pages.inbox import inbox_pages
 from .pages.kit import Handler, Kit
+from .pages.push import push_pages
 from .pages.requests import request_pages
 from .pages.settings import settings_pages
 from .pages.sharing import sharing_pages
@@ -296,6 +299,9 @@ class DashboardContext:
     # Emails about new access requests (notify.RequestNotifier). None when no mail
     # server is set: Settings then shows nothing about them.
     notifier: Any = None
+    # Browser push notifications (webpush.PushNotifier). None when VAPID keys are not set:
+    # Settings then shows nothing about them.
+    pusher: Any = None
     _owner_clients: dict[str, tuple[str, OwnerDriveClient]] = field(
         default_factory=dict, repr=False
     )
@@ -893,6 +899,67 @@ def observability_script(request: Request) -> Response:
     return _file_response(request, "observability.js", "text/javascript; charset=utf-8")
 
 
+def push_script(request: Request) -> Response:
+    return _file_response(request, "push.js", "text/javascript; charset=utf-8")
+
+
+def service_worker(request: Request) -> Response:
+    # Served from the root so it may show notifications for the whole site. Browsers check
+    # it for changes themselves; no-cache keeps a new deployment's copy from waiting.
+    return _file_response(request, "sw.js", "text/javascript; charset=utf-8")
+
+
+_ICON_FILES = {
+    "icon-192.png": "icons/icon-192.png",
+    "icon-512.png": "icons/icon-512.png",
+    "apple-touch-icon.png": "icons/apple-touch-icon.png",
+}
+
+
+def icon_asset(request: Request) -> Response:
+    rel = _ICON_FILES.get(request.path_params["name"])
+    if rel is None:
+        return Response(status_code=404)
+    return _file_response(request, rel, "image/png", FONT_CACHE)
+
+
+def apple_touch_icon(request: Request) -> Response:
+    # iOS asks for this address itself when a page is added to the Home Screen.
+    return _file_response(request, "icons/apple-touch-icon.png", "image/png", FONT_CACHE)
+
+
+# Lets a phone add the dashboard to its Home Screen. On iPhone and iPad that is where
+# push notifications work (iOS 16.4 and later): Safari tabs cannot receive them.
+MANIFEST = json.dumps(
+    {
+        "name": "Bot RBAC",
+        "short_name": "Bot RBAC",
+        "id": "/inbox",
+        "start_url": "/inbox",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#f6f2ea",
+        "theme_color": "#f6f2ea",
+        "icons": [
+            {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            {
+                "src": "/icons/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable",
+            },
+        ],
+    },
+    separators=(",", ":"),
+).encode()
+MANIFEST_ETAG = '"' + hashlib.sha256(MANIFEST).hexdigest()[:32] + '"'
+
+
+def web_manifest(request: Request) -> Response:
+    return _bytes_response(request, MANIFEST, MANIFEST_ETAG, "application/manifest+json")
+
+
 def legal_routes() -> list[Route]:
     """Public pages and assets. Google's OAuth screen links to /terms and /privacy."""
     return [
@@ -905,6 +972,11 @@ def legal_routes() -> list[Route]:
         Route("/ui.js", ui_script, methods=["GET"]),
         Route("/observability.js", observability_script, methods=["GET"]),
         Route("/fonts/{name}", font_asset, methods=["GET"]),
+        Route("/push.js", push_script, methods=["GET"]),
+        Route("/sw.js", service_worker, methods=["GET"]),
+        Route("/manifest.webmanifest", web_manifest, methods=["GET"]),
+        Route("/icons/{name}", icon_asset, methods=["GET"]),
+        Route("/apple-touch-icon.png", apple_touch_icon, methods=["GET"]),
     ]
 
 
@@ -938,7 +1010,15 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     # Requests between paired people, for people only (peer_requests.py). Off wherever
     # Sharing is off.
     peer_requests = (
-        PeerRequestService(ctx.directory, ctx.mailbox)
+        PeerRequestService(
+            ctx.directory,
+            ctx.mailbox,
+            on_create=(
+                (lambda person, req: ctx.pusher.notify(person, f"peer:{req.id}"))
+                if ctx.pusher is not None
+                else None
+            ),
+        )
         if ctx.directory is not None and ctx.mailbox is not None and ctx.ext_allowlist is not None
         else None
     )
@@ -1168,6 +1248,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     share = sharing_pages(kit, still_covered=files.still_covered)
     drops = drop_pages(kit)
     reqs = request_pages(kit)
+    inbox = inbox_pages(kit)
+    push = push_pages(kit)
     admin = admin_pages(kit)
     consent = consent_pages(kit)
     prefs = settings_pages(
@@ -1272,6 +1354,10 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/drops/{drop_id}/piece/{n}", owner_only(drops.drop_piece_get), methods=["GET"]),
         Route("/drops/{drop_id}/piece/{n}/url", owner_only(drops.drop_piece_link), methods=["GET"]),
         Route("/drops/{drop_id}/{action}", csrf_protected(drops.drop_act), methods=["POST"]),
+        Route("/inbox", owner_only(inbox.inbox_page), methods=["GET"]),
+        Route("/inbox/mark", csrf_protected(inbox.inbox_mark), methods=["POST"]),
+        Route("/push/subscribe", csrf_protected(push.push_subscribe), methods=["POST"]),
+        Route("/push/unsubscribe", csrf_protected(push.push_unsubscribe), methods=["POST"]),
         Route("/requests", owner_only(reqs.requests_page), methods=["GET"]),
         Route("/requests/{rid}", owner_only(reqs.request_detail), methods=["GET"]),
         Route("/requests/{rid}/approve", csrf_protected(reqs.request_approve), methods=["POST"]),
@@ -1335,17 +1421,6 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     # Mount("/") serves this app, so request.app is this app, not the outer one.
     app.state.dashboard = ctx
     return app
-
-
-def human_size(size: int | None) -> str:
-    if size is None:
-        return ""
-    value = float(size)
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if value < 1024 or unit == "GB":
-            return f"{int(value)} {unit}" if unit == "bytes" else f"{value:.1f} {unit}"
-        value /= 1024
-    return ""
 
 
 def request_headline(

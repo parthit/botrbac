@@ -34,6 +34,22 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Inbox**: one page, first in the menu after Overview, for everything that waits for you: access requests
+  from assistants, requests and files from people you are paired with, pairings to approve, and messages
+  between your own assistants. **Unread** and **All**, **Mark all read** and **Mark unread**; what you have
+  read is kept on the server, so it is the same on every device. Requests and pairings stay unread until you
+  decide them. A request whose file was found in your Drive can be approved or denied right there, as on
+  Requests; everything else links to the page that already handles it. Words from an assistant or another
+  person are shown as plain text, set apart, and never as links. An item named only by the assistant's own
+  description is shown as what the assistant says it is, not as the file's name.
+- **Push notifications**: turn them on per browser under **Settings → Notifications on this device** to get
+  a notification when an assistant asks for access, or a person you are paired with asks you for something
+  or sends you a file. Tapping it opens the item in the Inbox. The notification says only what kind of thing
+  waits, never an app name, a file name or anyone's words, and the message is encrypted so the browser's
+  push service cannot read it. At most 12 an hour. On iPhone and iPad, add the site to the Home Screen
+  first (it now has an app icon and opens to the Inbox). A server admin turns this on with
+  `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (`scripts/make_secrets.py --push` makes the
+  pair); see [self-hosting](docs/self-hosting.md#push-notifications).
 - An access request for a Drive file Bot RBAC can't see yet says what the file is in words. The assistant is
   asked to describe it with `request_access`, which fills in the waiting request instead of the page saying
   only "something in your Drive".
@@ -120,6 +136,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- The menu has one count, on **Inbox**: requests and pairings waiting for you. Requests, Sharing and
+  Activity no longer carry their own (the tabs inside those pages still do).
 - Mailbox: a message can be up to 16 KB (was 2 KB), enough for a handoff brief with its per-item notes.
   `list_inbox` and `get_thread` end a page early at 64 KB of bodies (`next_cursor` reads on), and
   `check_messages(full=true)` returns whole bodies up to 64 KB in all, marking the rest `body_omitted`.
