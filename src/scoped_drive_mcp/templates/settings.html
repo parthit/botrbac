@@ -17,6 +17,20 @@
 </section>
 {% endif %}
 
+{% if push_on %}
+<section id="push" data-push-key="{{ push_key }}" data-push-ids="{{ push_ids }}" data-csrf="{{ csrf }}" aria-labelledby="push-h">
+<h2 id="push-h">Notifications on this device</h2>
+<div class="card">
+  <p>Get a notification here when an assistant asks for access, or a person you are paired with asks you for something or sends you a file. Tapping it opens the item in your <a href="/inbox">Inbox</a>.</p>
+  <p class="push-row"><span data-push-status role="status">Checking this browser…</span>
+    <button type="button" data-push-toggle hidden>Turn on for this browser</button></p>
+  <p class="small muted" data-push-ios hidden>In Safari, tap Share, then Add to Home Screen. Open Bot RBAC from the Home Screen and come back here.</p>
+  <p class="muted small">A notification says only what kind of thing is waiting, never an app name, a file name or the assistant’s own words. At most 12 an hour. Each browser is turned on separately.</p>
+</div>
+</section>
+<script src="{{ asset_url('push.js') }}" defer></script>
+{% endif %}
+
 {% if is_admin %}
 <section id="server">
 <h2>Server</h2>
@@ -38,7 +52,7 @@
 </div>
 </section>
 {% endif %}
-{% if not notify_on and not is_admin %}
+{% if not notify_on and not push_on and not is_admin %}
 <div class="card empty"><p>Nothing to set here yet.</p></div>
 {% endif %}
 {% endblock %}

@@ -151,6 +151,14 @@
   characters: nothing a mail program turns into a link). The rest is read on the request page, signed in.
   A person gets at most 6 an hour and can turn them off; the mail server is reached only over TLS, and its
   errors are logged by type, not text.
+- **Push notifications hold an id and nothing an assistant wrote.** With `VAPID_*` set, a person can turn on
+  notifications per browser. A push carries only the Inbox item's id (`{"item": "request:<id>"}`), encrypted
+  to the browser (RFC 8291), and the service worker shows fixed words for its kind and opens the Inbox,
+  where the person reads the rest signed in. Pushes go only to the browsers' own push services (an exact
+  list of hosts, HTTPS, no redirects, checked when a browser subscribes and again before each send), so a
+  signed-in browser cannot make the server send requests elsewhere. At most 12 an hour per person, and
+  errors are logged by type, since a push address works as a secret. The service worker has no `fetch`
+  handler: it never answers or caches a page.
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
   visible to the assistant. Moving a file *out* removes access: immediately for the file itself, and within
   `SCOPE_CACHE_TTL` seconds (default 60) for files under a moved subfolder.

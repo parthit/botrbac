@@ -1760,3 +1760,6 @@ ol.sharing-steps li { margin: 2px 0; }
   .inbox-back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
   .inbox-all { margin-left: 0; }
 }
+
+/* Settings → Notifications on this device */
+.push-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }

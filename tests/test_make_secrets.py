@@ -103,3 +103,18 @@ def test_a_failed_write_leaves_the_old_file_whole(tmp_path, monkeypatch) -> None
         _load().write_env(env, {"SESSION_SECRET": "s3cret"})
     assert env.read_text() == "OWNER_EMAIL=a@example.com\nSESSION_SECRET=\n"
     assert [p.name for p in tmp_path.iterdir()] == [".env"]
+
+
+def test_push_writes_a_vapid_pair_once_and_never_half_of_one(tmp_path, capsys) -> None:
+    from scoped_drive_mcp.webpush import VapidKeys
+
+    env = tmp_path / ".env"
+    _load().main(["--push", "--write-env", str(env)])
+    values = _env(env)
+    VapidKeys(values["VAPID_PUBLIC_KEY"], values["VAPID_PRIVATE_KEY"], "mailto:a@example.com")
+    assert values["VAPID_PRIVATE_KEY"] not in capsys.readouterr().out
+    # One half already set: both are kept, so the pair still matches.
+    env.write_text(f"VAPID_PUBLIC_KEY={values['VAPID_PUBLIC_KEY']}\nVAPID_PRIVATE_KEY=\n")
+    _load().main(["--push", "--write-env", str(env)])
+    assert _env(env)["VAPID_PRIVATE_KEY"] == ""
+    assert "VAPID_PRIVATE_KEY: kept" in capsys.readouterr().out

@@ -41,6 +41,14 @@ version may include breaking changes; they are called out under **Changed** or *
   decide them. A request whose file was found in your Drive can be approved or denied right there, as on
   Requests; everything else links to the page that already handles it. Words from an assistant or another
   person are shown as plain text, set apart, and never as links.
+- **Push notifications**: turn them on per browser under **Settings → Notifications on this device** to get
+  a notification when an assistant asks for access, or a person you are paired with asks you for something
+  or sends you a file. Tapping it opens the item in the Inbox. The notification says only what kind of thing
+  waits, never an app name, a file name or anyone's words, and the message is encrypted so the browser's
+  push service cannot read it. At most 12 an hour. On iPhone and iPad, add the site to the Home Screen
+  first (it now has an app icon and opens to the Inbox). A server admin turns this on with
+  `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (`scripts/make_secrets.py --push` makes the
+  pair); see [self-hosting](docs/self-hosting.md#push-notifications).
 - Dashboard search shows results as you type, without reloading the page: **Files → From Google Drive**,
   **Allowed** (its type and role filters apply as soon as they change), **From OneDrive**, **Notion** and
   the **Shared with me** results page. The Search button is gone where results follow the typing; Enter

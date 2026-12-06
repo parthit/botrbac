@@ -166,6 +166,12 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     notify_from: str | None = None
+    # Optional: browser push notifications (webpush.py) when something waits for a person.
+    # On when all three are set. Make a pair with `uv run python scripts/make_secrets.py`.
+    # VAPID_SUBJECT is a mailto: address or an https URL push services can reach you at.
+    vapid_public_key: str | None = None
+    vapid_private_key: SecretStr | None = None
+    vapid_subject: str | None = None
     # Optional: Notion as a second connection (a public OAuth "developer connection").
     # Notion is offered on Settings only when both are set.
     notion_oauth_client_id: SecretStr | None = None
@@ -374,7 +380,16 @@ class Settings(BaseSettings):
             return frozenset(emails)
         return value
 
-    @field_validator("smtp_host", "smtp_username", "smtp_password", "notify_from", mode="before")
+    @field_validator(
+        "smtp_host",
+        "smtp_username",
+        "smtp_password",
+        "notify_from",
+        "vapid_public_key",
+        "vapid_private_key",
+        "vapid_subject",
+        mode="before",
+    )
     @classmethod
     def _blank_mail_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
@@ -525,6 +540,18 @@ class Settings(BaseSettings):
         """Access request emails can be sent: a mail server, a From address, and a public
         address for the link in them."""
         return bool(self.smtp_host and self.notify_from and self.app_base_url)
+
+    @property
+    def push_configured(self) -> bool:
+        """Browser push notifications can be sent: a VAPID key pair, a contact for the push
+        services, and a public address for the page a notification opens. Whether the pair
+        is valid is checked when the app is built (webpush.VapidKeys)."""
+        return bool(
+            self.vapid_public_key
+            and _real_secret(self.vapid_private_key)
+            and self.vapid_subject
+            and self.app_base_url
+        )
 
     @property
     def onedrive_configured(self) -> bool:

@@ -307,6 +307,37 @@ must be an address your provider lets you send from, written plainly (`botrbac@e
   gives up after 4 seconds). If sending fails, the call answers as usual and the server logs
   `access request email not sent`.
 
+## Push notifications
+
+Optional. Each person can turn on browser notifications under **Settings → Notifications on this device**.
+They get one when an assistant asks for access, or a person they are paired with asks them for something or
+sends them a file, and tapping it opens the item in their Inbox. Chrome, Edge, Firefox and
+Safari on a computer work; on iPhone and iPad (iOS 16.4 or later) the person first adds the site to their
+Home Screen and opens it from there.
+
+Make a key pair once and set three variables:
+
+```bash
+uv run python scripts/make_secrets.py --push --write-env .env   # or without --write-env to print them
+```
+
+| Variable | Value |
+| --- | --- |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | the pair from the script. They identify this server to the browsers' push services. Keep the private key secret. Changing the pair turns notifications off in every browser until each person turns them on again |
+| `VAPID_SUBJECT` | `mailto:` and an address where a push service can reach you (`mailto:ops@example.com`), or an `https://` page |
+
+`APP_BASE_URL` must be set too. A pair that does not match is ignored, and the log says `push notifications
+are off`.
+
+- A notification says only what kind of thing waits ("An assistant is asking for access"). The message
+  carries the Inbox item's id and nothing else, encrypted to the browser, so neither a lock screen nor the
+  push service sees an app name, a file name or anyone's words ([security.md](security.md)).
+- Messages go only to Google's, Mozilla's, Apple's and Microsoft's push services, over HTTPS, without
+  following redirects. At most 12 an hour per person, and 10 browsers per person.
+- The push is sent during the call that caused it (each browser gives up after 4 seconds). If it fails, the
+  call answers as usual and the item waits in the Inbox. A browser the push service says is gone is
+  forgotten.
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -390,6 +421,7 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `MAX_PENDING_REQUESTS` | 50 | access requests one app may have waiting |
 | `SMTP_HOST`, `NOTIFY_FROM` | unset | both set turns on [emails about access requests](#emails-about-access-requests): the mail server's host name, and the plain address the emails come from |
 | `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | 587 / unset / unset | the mail server's port and login. Port 465 uses TLS from the start; any other port must offer STARTTLS |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | all three set turns on [push notifications](#push-notifications) |
 | `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS` | 30 / 600 | sign-in attempts per IP |
 | `MCP_RATE_LIMIT`, `MCP_RATE_WINDOW_SECONDS` | 300 / 60 | `/mcp` calls per token |
 | `REQUIRE_SIGNED_RECORDS` | on | Unsigned allowlist, app and pairing records are ignored. A deployment from before records were signed sets `0`, runs **Sign existing records** on `/admin`, then removes it. See [security.md](security.md) |

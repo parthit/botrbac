@@ -143,12 +143,16 @@ class DropBox:
         budget: BlobBudget | None = None,
         signer: BlobSigner | None = None,
         clock: Callable[[], datetime] = _now,
+        on_received: Callable[[str, str], Any] | None = None,
     ):
         # `store`, `drive` and `own_allowlist` resolve the current actor on each call, so
         # inside `guest_of(recipient, sender)` they are the recipient's.
         self.store = store
         self.drive = drive
         # Saves into the recipient's drop folder; its guard allows only that folder.
+        # Told (recipient, drop id) once a file is listed for its recipient: the push
+        # notification (webpush.py). It never raises.
+        self.on_received = on_received
         self.service = service
         self.own_allowlist = own_allowlist
         self.is_linked = is_linked
@@ -612,6 +616,8 @@ class DropBox:
         now = self.clock()
         row = {**row, "at": _iso(now), "expires_at": _iso(now + self.hold)}
         self.store.hset(DROPS_INDEX_KEY, row["id"], json.dumps(row, separators=(",", ":")))
+        if self.on_received is not None:
+            self.on_received(them, str(row["id"]))
         audit(tool=SEND_TOOL, decision="allow", reason="ok", **_guest_who(you, via))
         # The sender's own log shows the send too, without anything about the recipient.
         with acting_as(you):
