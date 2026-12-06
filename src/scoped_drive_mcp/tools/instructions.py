@@ -23,7 +23,7 @@ INSTRUCTIONS = (
     "bytes; a truncated list or search continues with next_page_token as page_token; "
     "for a file too big for upload_file use start_upload, append_chunk, finish_upload. "
     "Mailbox tools (send_message, list_inbox, check_messages, get_thread, reply) carry "
-    "short text only between this human's own assistants, never another person's. When "
+    "text (max 16 KB) only between this human's own assistants, not another person's. When "
     "the human wants mail watched, create a scheduled routine yourself with the "
     "watch_mailbox prompt. Do not ask the human to paste a webhook URL, a sender key, or "
     "a routine link. request_link starts a pairing; it stays off until the human approves at "

@@ -7,6 +7,7 @@ import pytest
 
 from scoped_drive_mcp.bridge import (
     MAX_BODY_BYTES,
+    PAGE_BODY_BYTES,
     UNTRUSTED_START,
     Mailbox,
     MailboxError,
@@ -322,7 +323,7 @@ def test_a_failed_reply_marks_nothing_read() -> None:
         asked = box.send_message(OWNER_EMAIL, link_id, "question")
     with as_assistant(CLAUDE):
         with pytest.raises(MailboxError):
-            box.reply(OWNER_EMAIL, "x" * 5000, msg_id=asked["msg_id"])
+            box.reply(OWNER_EMAIL, "x" * (MAX_BODY_BYTES + 1), msg_id=asked["msg_id"])
         assert box.check_messages(OWNER_EMAIL)["unread_count"] == 1
 
 
@@ -348,9 +349,21 @@ def test_full_bodies_and_marked_read_through_the_mcp_tools(world, memstore, oaut
     assert _mcp(owner, claude, "check_messages")["structuredContent"]["unread_count"] == 0
 
 
-def test_five_whole_bodies_of_the_largest_size_stay_small() -> None:
-    # check_messages(full=true) returns up to five whole bodies. Keep that well inside
-    # what an assistant's context and an MCP response comfortably hold.
+def test_a_handoff_brief_fits_in_one_message() -> None:
+    # A real handoff (about 5 KB with its per-feature notes) must not need cutting.
+    assert MAX_BODY_BYTES >= 16 * 1024
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        box.send_message(OWNER_EMAIL, link_id, "b" * MAX_BODY_BYTES)
+        with pytest.raises(MailboxError) as too_big:
+            box.send_message(OWNER_EMAIL, link_id, "b" * (MAX_BODY_BYTES + 1))
+    assert too_big.value.code == "body_too_large"
+
+
+def test_whole_bodies_of_the_largest_size_stop_at_the_page_budget() -> None:
+    # check_messages(full=true) returns up to five previews, but whole bodies only up to
+    # PAGE_BODY_BYTES in all, so the answer stays inside what an assistant's context holds.
     box = _box()
     link_id = self_pair(box)
     with as_assistant(GROK):
@@ -358,11 +371,38 @@ def test_five_whole_bodies_of_the_largest_size_stay_small() -> None:
             box.send_message(OWNER_EMAIL, link_id, str(n) * MAX_BODY_BYTES)
     with as_assistant(CLAUDE):
         checked = box.check_messages(OWNER_EMAIL, full=True)
-    assert len(checked["latest_preview"]) == 5
-    # Each body is whole, not cut short: the newest five are 5, 4, 3, 2 and 1.
-    for mail, n in zip(checked["latest_preview"], "54321", strict=True):
+    previews = checked["latest_preview"]
+    assert len(previews) == 5
+    whole = PAGE_BODY_BYTES // MAX_BODY_BYTES
+    # The newest come first, whole and not cut short; the rest say body_omitted.
+    for mail, n in zip(previews[:whole], "54321", strict=False):
         assert n * MAX_BODY_BYTES in mail["body"]
-    assert len(json.dumps(checked)) < 16_000
+    for mail in previews[whole:]:
+        assert "body" not in mail and mail["body_omitted"] is True
+    assert len(json.dumps(checked)) < PAGE_BODY_BYTES + 16_000
+
+
+def test_inbox_and_thread_pages_end_at_the_body_budget() -> None:
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        first = box.send_message(OWNER_EMAIL, link_id, "0" * MAX_BODY_BYTES)
+        for n in range(1, 6):
+            box.send_message(
+                OWNER_EMAIL, link_id, str(n) * MAX_BODY_BYTES, thread_id=first["thread_id"]
+            )
+    whole = PAGE_BODY_BYTES // MAX_BODY_BYTES
+    with as_assistant(CLAUDE):
+        inbox = box.list_inbox(OWNER_EMAIL, limit=50)
+        assert len(inbox["messages"]) == whole and inbox["next_cursor"]
+        rest = box.list_inbox(OWNER_EMAIL, limit=50, cursor=inbox["next_cursor"])
+        assert len(rest["messages"]) == 6 - whole and rest["next_cursor"] is None
+        thread = box.get_thread(OWNER_EMAIL, thread_id=first["thread_id"], limit=50)
+        assert len(thread["messages"]) == whole and thread["next_cursor"]
+        older = box.get_thread(
+            OWNER_EMAIL, thread_id=first["thread_id"], limit=50, cursor=thread["next_cursor"]
+        )
+        assert len(older["messages"]) == 6 - whole and older["next_cursor"] is None
 
 
 def test_no_cursor_when_nothing_older_can_be_shown() -> None:

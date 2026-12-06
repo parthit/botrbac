@@ -22,7 +22,13 @@ DAY = 24 * HOUR
 MESSAGE_TTL = 14 * DAY
 INVITE_TTL = 7 * DAY
 PEER_TTL = 10 * 365 * DAY
-MAX_BODY_BYTES = 2048
+# Room for a real handoff (a brief with its per-item notes), not a document dump: a
+# larger brief goes in a Drive file and the message names it.
+MAX_BODY_BYTES = 16 * 1024
+# list_inbox, get_thread and check_messages(full=true) stop adding whole bodies to one
+# answer once this many body bytes are in it (a page always has at least one message), so
+# a page of 50 full-size messages does not land in an assistant's context at once.
+PAGE_BODY_BYTES = 64 * 1024
 PER_LINK_PER_HOUR = 30
 PER_USER_PER_HOUR = 60
 LINK_REQUESTS_PER_HOUR = 20
