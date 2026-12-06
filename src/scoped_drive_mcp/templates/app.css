@@ -1690,6 +1690,8 @@ fieldset.features legend .muted { font-weight: 400; }
 .thread-ask .story-ask { margin-bottom: 0; font-size: 14px; }
 .thread-replies { margin-top: 4px; }
 .thread-replies > .step:first-child { border-top: 0; }
+.story-threads { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.story-threads > p { margin: 0; }
 details.term-tech { margin-top: 4px; border-top: 0; }
 details.term-tech > summary { cursor: pointer; color: var(--ink3); font-size: 13px; font-weight: 500; padding: 4px 0; min-height: 32px; display: inline-flex; align-items: center; }
 .term-tech dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0 0; font-size: 13px; }

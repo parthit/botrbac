@@ -557,9 +557,12 @@ commands on, as it is part of the recorded input; never the model's `description
 of that helper, its MCP calls through the gateway included, as the replies, oldest first. Click the
 thread's head to fold it away. A helper is a row with an `agent_id` and a `parent_agent_id` or `agent_type`. It goes
 under the handoff made by its parent (the main agent when it names none) on the same computer, agent
-session and prompt, before the helper's first step and, once the handoff finished, after its last. Only
-when exactly one handoff fits: a helper whose handoff aged out, didn't send ids, or can't be told apart
-from another started at the same moment is shown as a card of its own, labelled as a helper agent.
+session and prompt, of the helper's kind when the recorded input names it, before the helper's first step
+and, once the handoff finished, after its last. Only when exactly one handoff fits. Helpers started
+together are told apart as they finish (each handoff ends after its own helper's last step) or by their
+kind; until then they are threads after their prompt's steps, with a note saying so. A helper whose
+prompt isn't shown (its handoff aged out, or the agent didn't send ids) is a card of its own, labelled as
+a helper agent.
 
 ### Export and webhook
 

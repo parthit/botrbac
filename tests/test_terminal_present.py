@@ -168,11 +168,62 @@ def test_helpers_without_a_single_handoff_stand_alone() -> None:
     ]  # fmt: skip
     stories = present.stories(rows)
     kinds = [(s["kind"], s.get("helper", {}).get("agent_id")) for s in stories]
-    assert kinds == [("helper", "b"), ("helper", "a"), ("prompt", None), ("helper", "c"),
-                     ("prompt", None)]  # fmt: skip
+    # The two stay with their prompt, as threads after its steps; the orphan is a card.
+    assert kinds == [("prompt", None), ("helper", "c"), ("prompt", None)]
+    assert [h["agent_id"] for h in stories[0]["threads"]] == ["a", "b"]
     assert all("helper" not in step for s in stories for step in s["steps"])
-    assert stories[3]["helper"]["parent_agent_id"] == "gone"
-    assert stories[3]["helper"]["label"] == "helper agent"
+    assert stories[1]["helper"]["parent_agent_id"] == "gone"
+    assert stories[1]["helper"]["label"] == "helper agent"
+
+
+def test_parallel_helpers_each_get_their_own_thread() -> None:
+    """Three helpers started at once: told apart by when they finished, or by their
+    kind, or else kept on their prompt as threads after its steps."""
+    E = {"agent_type": "Explore"}  # noqa: N806
+    finished = [
+        _hook_row(31, decision="result", tool="claude-code/Task", tool_use_id="T3"),
+        _hook_row(30, tool="claude-code/Read", agent_id="c", **E),
+        _hook_row(21, decision="result", tool="claude-code/Task", tool_use_id="T2"),
+        _hook_row(20, tool="claude-code/Read", agent_id="b", **E),
+        _hook_row(11, decision="result", tool="claude-code/Task", tool_use_id="T1"),
+        _hook_row(10, tool="claude-code/Read", agent_id="a", **E),
+        _hook_row(2, tool="claude-code/Read", agent_id="a", **E),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="T3"),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="T2"),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="T1"),
+    ]
+    (story,) = present.stories(finished)
+    assert {s["tool_use_id"]: s["helper"]["agent_id"] for s in story["steps"]} == {
+        "T1": "a", "T2": "b", "T3": "c",
+    }  # fmt: skip
+
+    by_kind = [
+        _hook_row(3, tool="claude-code/Read", agent_id="b", agent_type="Explore"),
+        _hook_row(2, tool="claude-code/Read", agent_id="a", agent_type="Plan"),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="T2",
+                  command='{"subagent_type": "Plan"}'),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="T1",
+                  command='{"subagent_type": "Explore"}'),
+    ]  # fmt: skip
+    (story,) = present.stories(by_kind)
+    assert {s["tool_use_id"]: s["helper"]["agent_id"] for s in story["steps"]} == {
+        "T1": "b", "T2": "a",
+    }  # fmt: skip
+
+    running = [
+        # a's newest step is the newest row, but b started second: a's thread comes first.
+        _hook_row(5, tool="claude-code/Read", agent_id="a", **E),
+        _hook_row(4, decision="deny", tool="claude-code/Bash", agent_id="b", reason="x", **E),
+        _hook_row(3, tool="claude-code/Read", agent_id="b", **E),
+        _hook_row(2, tool="claude-code/Read", agent_id="a", **E),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="T2"),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="T1"),
+    ]
+    (story,) = present.stories(running)
+    assert [s["tool_use_id"] for s in story["steps"]] == ["T1", "T2"]
+    assert all("helper" not in s for s in story["steps"])
+    assert [h["agent_id"] for h in story["threads"]] == ["a", "b"]  # on the prompt, oldest first
+    assert story["blocked"] == 1
 
 
 def test_a_finished_handoff_is_not_the_parent_of_later_helpers() -> None:

@@ -396,14 +396,18 @@ def _same(a: Mapping[str, Any], b: Mapping[str, Any], key: str) -> bool:
 def _could_start(task: Mapping[str, Any], helper: Mapping[str, Any]) -> bool:
     """Whether this handoff step can be the one that started this helper: the same
     computer, agent session and prompt (where both rows have them), made by the
-    helper's parent (the main agent when the helper names none), before the helper's
-    first step and, once it has finished, after its last one."""
+    helper's parent (the main agent when the helper names none), of the helper's kind
+    (when the recorded input names it), before the helper's first step and, once it
+    has finished, after its last one."""
     first = helper["steps"][0]
     if any(task is s for s in helper["steps"]) or not all(
         _same(task, first, k) for k in ("terminal_id", "agent_session_id", "prompt_id")
     ):
         return False
     if str(task.get("agent_id") or "") != str(helper["parent_agent_id"] or ""):
+        return False
+    kind = task["action"].get("shown")
+    if kind and helper["agent_type"] and kind != helper["agent_type"]:
         return False
     if (task.get("ts") or 0) > helper["first"]:
         return False
@@ -456,8 +460,9 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     into the call. Rows with no prompt id stand alone.
 
     A helper agent's (subagent's) steps go together, oldest first, under the "Started a
-    helper agent" step that handed it the work (`helper` on that step), when the ids
-    and times show which one it was. Otherwise they are a `helper` story of their own."""
+    helper agent" step that handed it the work (`helper` on that step), when the ids,
+    kinds and times show which one it was. Otherwise they go on their prompt's story,
+    in `threads`, or are a `helper` story of their own when the prompt isn't shown."""
     rows = list(rows)
     results = {
         r["tool_use_id"]: r for r in rows if r.get("decision") == "result" and r.get("tool_use_id")
@@ -508,6 +513,7 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     order: list[dict[str, Any]] = []
     by_prompt: dict[str, dict[str, Any]] = {}
     shown_helpers: set[str] = set()
+    unplaced: list[tuple[int, dict[str, Any]]] = []
     for row, item in steps:
         decision = row.get("decision")
         if decision == "result":
@@ -532,15 +538,8 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             helper = helpers[str(row["agent_id"])]
             if not helper.get("linked") and helper["agent_id"] not in shown_helpers:
                 shown_helpers.add(helper["agent_id"])
-                # Newest first like every story's steps until the reverse below.
-                order.append(
-                    {
-                        "kind": "helper",
-                        "head": None,
-                        "helper": helper,
-                        "steps": list(reversed(helper["steps"])),
-                    }
-                )
+                # Placed once every story is known (below).
+                unplaced.append((len(order), helper))
             continue
         if not key:
             order.append({"kind": "single", "head": None, "steps": [item]})
@@ -551,9 +550,23 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             by_prompt[key] = story
             order.append(story)
         story["steps"].append(item)
+    # A helper with no single handoff (several started at once and none has finished,
+    # say) stays with its prompt, as a thread after the prompt's steps. One whose
+    # prompt isn't here is a card of its own, where its newest step falls.
+    for at, helper in reversed(unplaced):
+        story = by_prompt.get(str(helper["steps"][0].get("prompt_id") or ""))
+        if story is not None and story["kind"] == "prompt":
+            story.setdefault("threads", []).append(helper)
+            continue
+        # Newest first like every story's steps until the reverse below.
+        steps = list(reversed(helper["steps"]))
+        order.insert(at, {"kind": "helper", "head": None, "helper": helper, "steps": steps})
     for story in order:
+        story.get("threads", []).sort(key=lambda h: h["first"])  # the first started first
         heads = [story["head"]] if story["head"] else []
         every = list(_all(story["steps"]))
+        for helper in story.get("threads", []):
+            every += list(_all(helper["steps"]))
         all_rows = heads + every
         story["agent"] = agent_name(next((r.get("agent") for r in all_rows if r.get("agent")), ""))
         story["terminal"] = next((r.get("terminal") for r in all_rows if r.get("terminal")), "")
