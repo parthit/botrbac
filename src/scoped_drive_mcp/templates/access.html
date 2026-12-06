@@ -22,10 +22,10 @@
 {% if picker_ready %}{% include "_safari_note.html" %}{% endif %}
 {% endif %}
 {% if total > 8 or filtered %}
-<form class="allowed-filter" method="get" action="/files" role="search" aria-label="Find allowed items" id="allowed-filter">
+<form class="allowed-filter" method="get" action="/files" role="search" aria-label="Find allowed items" id="allowed-filter" data-live-search>
   <input type="hidden" name="tab" value="allowed">
   <label class="sr-only" for="aq">Name</label>
-  <input id="aq" type="search" name="q" value="{{ q }}" maxlength="200" placeholder="Search allowed items by name">
+  <input id="aq" type="search" name="q" value="{{ q }}" maxlength="200" placeholder="Search allowed items by name" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <label class="sr-only" for="akind">Type</label>
   <select id="akind" name="kind">
     {% for value, label in (("", "All types"), ("folder", "Folders"), ("doc", "Docs"), ("sheet", "Sheets"), ("slides", "Slides"), ("pdf", "PDFs"), ("other", "Other files")) %}<option value="{{ value }}"{% if kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -40,10 +40,11 @@
   </select>
   {% endif %}
   <button type="submit">Search</button>
-  {% if filtered %}<a class="btn ghost" href="/files?tab=allowed">Clear</a>
-  <p class="muted small shown" id="allowed-shown" role="status">Showing {{ rows | length }} of {{ total }}. Select all ticks these {{ rows | length }}.</p>{% endif %}
+  <span class="live-slot" id="allowed-search-clear" data-live-region>{% if filtered %}<a class="btn ghost" href="/files?tab=allowed">Clear</a>
+  <span class="muted small shown" id="allowed-shown" role="status">Showing {{ rows | length }} of {{ total }}. Select all ticks these {{ rows | length }}.</span>{% endif %}</span>
 </form>
 {% endif %}
+<div id="allowed-results" data-live-region>
 {% if filtered and not rows %}<p class="muted" id="allowed-no-match">Nothing on your allowed list matches. <a href="/files?tab=allowed">Show everything</a>.</p>{% endif %}
 {% if rows %}
 {% call batch_bar("batch-allowed", here, "Change several") %}
@@ -110,6 +111,7 @@
   {% if multi %}<h3>Nothing from Google Drive is allowed</h3>{% else %}<h2>Nothing is allowed</h2>{% endif %}
   <p>Choose <b>Add from Google Drive</b> on Files and pick a file or folder. Your assistants can’t open anything until you do.</p>
   <p><a class="btn primary" href="/files">Go to Files</a></p>
+</div>
 </div>
 </section>
 {% if onedrive_allowed is not none %}

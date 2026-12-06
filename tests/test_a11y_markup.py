@@ -109,3 +109,35 @@ def test_ui_js_keeps_focus_and_closes_phone_menu() -> None:
     assert '"Escape"' in script and "focusout" in script
     # removeRow moves focus to a neighbouring row instead of leaving it on <body>.
     assert "rowTarget(next) || rowTarget(prev)" in script
+
+
+@pytest.mark.parametrize("path", ["/files", "/files?q=memo", "/files?tab=allowed&q=memo"])
+def test_search_boxes_search_as_you_type(owner_c, path) -> None:
+    """ui.js swaps [data-live-region] parts by id: every one needs an id, and the
+    search box itself must sit outside them so it keeps focus (and a phone its keyboard)."""
+    page = owner_c.get(path).text
+    form = re.search(r'<form[^>]*role="search"[^>]*>(.*?)</form>', page, re.S)
+    assert form and "data-live-search" in form.group(0)
+    box = re.search(r'<input[^>]*type="search"[^>]*>', form.group(1))
+    assert box
+    for attr in ('enterkeyhint="search"', 'autocapitalize="none"', 'spellcheck="false"'):
+        assert attr in box.group(0)
+    regions = re.findall(r"<[a-z0-9]+([^>]*)\sdata-live-region", page)
+    assert len(regions) >= 2
+    ids = [re.search(r'id="([^"]+)"', r) for r in regions]
+    assert all(ids) and len({m.group(1) for m in ids if m}) == len(ids)
+    # The Search button stays in the markup for pages without JavaScript.
+    assert '<button type="submit">Search</button>' in form.group(1)
+
+
+def test_live_search_script_keeps_a_plain_fallback() -> None:
+    script = (TEMPLATES / "ui.js").read_text()
+    assert "form[data-live-search]" in script and "[data-live-region]" in script
+    # A failed explicit search loads the page the plain way; stale answers are dropped.
+    assert "if (explicit) location.assign(url);" in script
+    assert "mine !== seq" in script
+    # What ui.js sets up on load is set up again for rows drawn in by a search.
+    assert "window.__initBatch = initBatch;" in script and "window.__pickReady = true;" in script
+    pages = ("_shared_search.html", "browse.html", "access.html", "notion.html", "onedrive.html")
+    for name in pages:
+        assert "data-live-search" in (TEMPLATES / name).read_text(), name
