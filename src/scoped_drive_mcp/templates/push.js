@@ -82,7 +82,11 @@
         userVisibleOnly: true, applicationServerKey: unb64(key)
       });
     }).then(function (sub) {
-      return post("/push/subscribe", { subscription: JSON.stringify(sub.toJSON()) });
+      return post("/push/subscribe", { subscription: JSON.stringify(sub.toJSON()) })
+        .catch(function (err) {
+          // The server did not keep it: don't leave this browser subscribed for nothing.
+          return sub.unsubscribe().then(function () { throw err; }, function () { throw err; });
+        });
     }).then(function () { on = true; });
   }
 

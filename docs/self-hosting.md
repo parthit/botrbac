@@ -333,7 +333,8 @@ are off`.
   carries the Inbox item's id and nothing else, encrypted to the browser, so neither a lock screen nor the
   push service sees an app name, a file name or anyone's words ([security.md](security.md)).
 - Messages go only to Google's, Mozilla's, Apple's and Microsoft's push services, over HTTPS, without
-  following redirects. At most 12 an hour per person, and 10 browsers per person.
+  following redirects. At most 12 an hour per person, of all kinds together (an assistant that files many
+  requests can use them up; the rest still wait in the Inbox), and 10 browsers per person.
 - The push is sent during the call that caused it (each browser gives up after 4 seconds). If it fails, the
   call answers as usual and the item waits in the Inbox. A browser the push service says is gone is
   forgotten.
