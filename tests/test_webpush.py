@@ -2,6 +2,7 @@
 go, what they hold, and the hooks that send them."""
 
 import json
+import time
 
 import pytest
 from cryptography.exceptions import InvalidSignature
@@ -244,6 +245,41 @@ def test_the_hourly_limit_and_strange_items_send_nothing() -> None:
     assert notifier.notify(OWNER_EMAIL, "mail:c1") == 0
     assert notifier.notify(OWNER_EMAIL, "request:../x") == 0
     assert len(post.sent) == 2
+
+
+def test_only_delivered_pushes_count_toward_the_hourly_limit() -> None:
+    notifier, store = _notifier(Recorder(500), hourly_limit=1)
+    PushSubscriptions(store).add(Subscription.parse(Browser().subscription()))
+    assert [notifier.notify(OWNER_EMAIL, f"drop:d{i}") for i in range(3)] == [0, 0, 0]
+    notifier.post = Recorder()
+    assert notifier.notify(OWNER_EMAIL, "drop:d9") == 1
+    assert notifier.notify(OWNER_EMAIL, "drop:d10") == 0  # the one delivered push used it
+
+
+def test_a_slow_push_service_does_not_hold_the_call(monkeypatch) -> None:
+    import threading
+
+    release = threading.Event()
+    fast = Recorder()
+
+    def post(url: str, body: bytes, headers: dict[str, str]) -> int:
+        if url.endswith("slow"):
+            release.wait(5)
+            return 201
+        return fast(url, body, headers)
+
+    monkeypatch.setattr(webpush, "SEND_BUDGET", 0.2)
+    notifier, store = _notifier(post)
+    subs = PushSubscriptions(store)
+    subs.add(Subscription.parse(Browser(f"{FCM}slow").subscription()))
+    subs.add(Subscription.parse(Browser(f"{FCM}fast").subscription()))
+    started = time.monotonic()
+    try:
+        assert notifier.notify(OWNER_EMAIL, "request:r1") == 1
+        assert time.monotonic() - started < 2
+        assert len(subs.all()) == 2  # a late answer is not taken as gone
+    finally:
+        release.set()
 
 
 def test_notify_never_raises() -> None:

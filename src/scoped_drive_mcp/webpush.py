@@ -21,7 +21,9 @@ Where messages may go:
 
 Sending never fails what caused it: a refused or slow push service is logged and the item
 waits in the Inbox as before. A subscription the push service says is gone (404 or 410) is
-deleted. Each person gets at most HOURLY_LIMIT pushes an hour.
+deleted. A person's browsers are sent to at the same time, and the call that caused the
+push waits at most SEND_BUDGET for them. Each person gets at most HOURLY_LIMIT delivered
+pushes an hour.
 
 The cryptography is the standard's: VAPID (RFC 8292) signs a short-lived token with this
 server's P-256 key so push services know who sends; aes128gcm (RFC 8188, RFC 8291) encrypts
@@ -37,6 +39,7 @@ import os
 import re
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -55,14 +58,17 @@ logger = logging.getLogger(__name__)
 # Per person: their browsers' subscriptions, one hash field each (keyed by a hash of the
 # endpoint).
 SUBSCRIPTIONS_KEY = "push:subs"
-# Per person: pushes sent in the current hour (a fixed window).
+# Per person: pushes delivered in the current hour (a fixed window). A push no browser
+# took does not count.
 COUNT_KEY = "push:sent"
 HOURLY_LIMIT = 12
 # Browsers one person may have subscribed at once.
 MAX_SUBSCRIPTIONS = 10
 SEND_TIMEOUT = 4.0
-# All of one person's browsers together: the push is sent inside the call that caused it.
-SEND_BUDGET = 8.0
+# How long the call that caused a push waits for it. One person's browsers are sent to at
+# the same time, so a slow push service costs the call at most this, however many
+# browsers there are. A send still going after it finishes on its own, unwaited.
+SEND_BUDGET = 3.0
 # How long a push service keeps a message for a browser that is offline.
 TTL_SECONDS = 24 * 3600
 # A VAPID token's lifetime (RFC 8292 allows up to 24 hours).
@@ -329,27 +335,46 @@ class PushNotifier:
             subs = PushSubscriptions(store).all()
             if not subs:
                 return 0
-            if store.incr(COUNT_KEY, 3600) > self.hourly_limit:
+            if int(store.get(COUNT_KEY) or 0) >= self.hourly_limit:
                 logger.info("push skipped: hourly limit reached")
                 return 0
             payload = json.dumps({"item": item}, separators=(",", ":")).encode()
+            statuses = self._send_all(subs, payload)
             sent = 0
-            deadline = time.monotonic() + SEND_BUDGET
-            for sub in subs:
-                if time.monotonic() > deadline:
-                    logger.info("push stopped: out of time for this person's browsers")
-                    break
-                sent += self._send(store, sub, payload)
+            for sub, status in zip(subs, statuses, strict=True):
+                if status in (404, 410):
+                    # The browser unsubscribed or the subscription expired: forget it.
+                    PushSubscriptions(store).remove(sub.endpoint)
+                elif status is not None and 200 <= status < 300:
+                    sent += 1
+                elif status is not None:
+                    logger.info("push service answered %s", status)
+            if sent:
+                store.incr(COUNT_KEY, 3600)
             return sent
         except Exception as exc:
             # The class only: an error can repeat a push address, which works as a secret.
             logger.warning("push not sent: %s", type(exc).__name__)
             return 0
 
-    def _send(self, store: KeyValueStore, sub: Subscription, payload: bytes) -> int:
+    def _send_all(self, subs: list[Subscription], payload: bytes) -> list[int | None]:
+        """Each browser's push service's answer, sent at the same time; None for one that
+        failed or did not answer within SEND_BUDGET. Touches no store: the threads may
+        outlive this call."""
+        pool = ThreadPoolExecutor(max_workers=len(subs), thread_name_prefix="webpush")
+        try:
+            futures = [pool.submit(self._send, sub, payload) for sub in subs]
+            done, late = wait(futures, timeout=SEND_BUDGET)
+            if late:
+                logger.info("push: %d browser(s) did not answer in time", len(late))
+            return [f.result() if f in done else None for f in futures]
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+    def _send(self, sub: Subscription, payload: bytes) -> int | None:
         try:
             body = encrypt(payload, sub)
-            status = self.post(
+            return self.post(
                 sub.endpoint,
                 body,
                 {
@@ -361,16 +386,9 @@ class PushNotifier:
                 },
             )
         except Exception as exc:
+            # The class only: an error can repeat a push address, which works as a secret.
             logger.warning("push not sent: %s", type(exc).__name__)
-            return 0
-        if status in (404, 410):
-            # The browser unsubscribed or the subscription expired: forget it.
-            PushSubscriptions(store).remove(sub.endpoint)
-            return 0
-        if not 200 <= status < 300:
-            logger.info("push service answered %s", status)
-            return 0
-        return 1
+            return None
 
 
 def make_vapid_keys() -> tuple[str, str]:
