@@ -120,6 +120,11 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Mailbox: a message can be up to 16 KB (was 2 KB), enough for a handoff brief with its per-item notes.
+  `list_inbox` and `get_thread` end a page early at 64 KB of bodies (`next_cursor` reads on), and
+  `check_messages(full=true)` returns whole bodies up to 64 KB in all, marking the rest `body_omitted`.
+  For a longer brief, the tools now suggest putting it in an allowed Drive file and naming it in the
+  message.
 - Contributor checks are code, not prose: `scripts/check` runs everything CI runs, and
   `tests/test_repo_guards.py` enforces the rules `AGENTS.md` used to list. A pull request that changes
   `src/` or `api/` now needs a line here (or `Changelog: none` in a commit message). `AGENTS.md` is

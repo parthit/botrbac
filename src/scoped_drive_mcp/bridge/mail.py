@@ -19,6 +19,7 @@ from .common import (
     HOUR,
     LINK_REQUESTS_PER_HOUR,
     MESSAGE_TTL,
+    PAGE_BODY_BYTES,
     PEER_MAIL_OFF,
     PER_LINK_PER_HOUR,
     PER_USER_PER_HOUR,
@@ -162,13 +163,16 @@ class MailMixin:
             start = ids.index(cursor) + 1
         messages: list[dict[str, Any]] = []
         index = start
-        while index < len(entries) and len(messages) < size:
+        used = 0
+        # A page also ends once its bodies reach PAGE_BODY_BYTES; next_cursor goes on.
+        while index < len(entries) and len(messages) < size and used < PAGE_BODY_BYTES:
             entry = entries[index]
             message = self._message(entry["msg_id"])
             index += 1
             if message is None or message["to"] not in mine:
                 continue
             messages.append({**message, "link_status": entry["link_status"]})
+            used += _body_size(message)
         next_cursor = messages[-1]["msg_id"] if messages and index < len(entries) else None
         return {
             "content_trust": "untrusted_peer",
@@ -189,6 +193,7 @@ class MailMixin:
         previews = []
         mine = self._mine(you)
         unloadable = 0
+        used = 0
         for entry in visible:
             if len(previews) == 5:
                 break
@@ -203,6 +208,11 @@ class MailMixin:
                 continue
             if message["to"] not in mine:
                 continue
+            # Whole bodies only while they fit PAGE_BODY_BYTES; past that a preview says
+            # body_omitted, and list_inbox or get_thread reads it.
+            whole = full and (not previews or used + _body_size(message) <= PAGE_BODY_BYTES)
+            if whole:
+                used += _body_size(message)
             previews.append(
                 {
                     "msg_id": message["msg_id"],
@@ -210,9 +220,9 @@ class MailMixin:
                     "from": message["from"],
                     **_from_assistant(message),
                     "preview": preview_untrusted(message["body"]),
-                    # Bodies are at most MAX_BODY_BYTES, so five whole ones stay small and
-                    # save a list_inbox call to read what a preview cut short.
-                    **({"body": present_untrusted(message["body"])} if full else {}),
+                    # Saves a list_inbox call to read what a preview cut short.
+                    **({"body": present_untrusted(message["body"])} if whole else {}),
+                    **({"body_omitted": True} if full and not whole else {}),
                     "created_at": message["created_at"],
                     "thread_id": message["thread_id"],
                     "link_status": entry["link_status"],
@@ -290,15 +300,17 @@ class MailMixin:
         page: list[dict[str, Any]] = []
         # Load only what this page shows (and one more, below), not the whole thread.
         more = False
+        used = 0
         while index < len(ids):
             message = self._message(ids[index])
             index += 1
             if message is None or not mine & {message["from"], message["to"]}:
                 continue
-            if len(page) == size:
+            if len(page) == size or used >= PAGE_BODY_BYTES:
                 more = True
                 break
             page.append(message)
+            used += _body_size(message)
         # The oldest message shown: pass it back as cursor for the ones before it. Only
         # when an older message can still be shown, so a cursor never leads to an empty page.
         next_cursor = page[-1]["msg_id"] if page and more else None
@@ -912,3 +924,7 @@ class MailMixin:
                     self.store.lrem(inbox_key, token)
         self.store.delete(f"bridge:linkmsgs:{link_id}")
         return deleted
+
+
+def _body_size(message: dict[str, Any]) -> int:
+    return len(str(message["body"]).encode("utf-8"))
