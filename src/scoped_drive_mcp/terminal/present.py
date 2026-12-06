@@ -418,8 +418,25 @@ def _could_start(task: Mapping[str, Any], helper: Mapping[str, Any]) -> bool:
 def _link(tasks: list[dict[str, Any]], helpers: list[dict[str, Any]]) -> None:
     """Put each helper under the handoff step that started it, when only one can have.
     A step that is the only choice for one helper is taken off every other helper's
-    list, until nothing changes. Helpers left with no single choice stay on their own."""
+    list, until nothing changes. Helpers left with no single choice stay on their own.
+
+    Never a link that would put a helper inside itself: agent ids come from the agent,
+    so two helpers can name each other as parent, and the page must still render."""
     choices = {id(h): [t for t in tasks if _could_start(t, h)] for h in helpers}
+    owner = {id(step): h for h in helpers for step in h["steps"]}
+
+    def inside(task: dict[str, Any], helper: dict[str, Any]) -> bool:
+        """Whether `task` sits in `helper`'s thread, however deep."""
+        found = owner.get(id(task))
+        for _ in range(len(helpers) + 1):
+            if found is None:
+                return False
+            if found is helper:
+                return True
+            above = found.get("started_by")
+            found = owner.get(id(above)) if above is not None else None
+        return True  # a loop already: treat as inside
+
     changed = True
     while changed:
         changed = False
@@ -435,8 +452,12 @@ def _link(tasks: list[dict[str, Any]], helpers: list[dict[str, Any]]) -> None:
             ]
             if len(claimed) > 1:
                 continue  # two helpers, one handoff: nothing says which
+            if inside(task, helper):
+                choices[id(helper)] = []
+                continue
             task["helper"] = helper
             helper["linked"] = True
+            helper["started_by"] = task
             helper["asked"] = task["action"].get("asked")
             helper["outcome"] = task.get("outcome") or ""
             helper["failed_run"] = bool(task.get("failed"))
@@ -446,12 +467,17 @@ def _link(tasks: list[dict[str, Any]], helpers: list[dict[str, Any]]) -> None:
             changed = True
 
 
-def _all(steps: Iterable[Mapping[str, Any]]) -> Iterable[Mapping[str, Any]]:
+def _all(
+    steps: Iterable[Mapping[str, Any]], seen: set[int] | None = None
+) -> Iterable[Mapping[str, Any]]:
+    """Every step, and every step of the helpers under them, each helper once."""
+    seen = set() if seen is None else seen
     for step in steps:
         yield step
         helper = step.get("helper")
-        if helper:
-            yield from _all(helper["steps"])
+        if helper and id(helper) not in seen:
+            seen.add(id(helper))
+            yield from _all(helper["steps"], seen)
 
 
 def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -559,8 +585,8 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             story.setdefault("threads", []).append(helper)
             continue
         # Newest first like every story's steps until the reverse below.
-        steps = list(reversed(helper["steps"]))
-        order.insert(at, {"kind": "helper", "head": None, "helper": helper, "steps": steps})
+        newest_first = list(reversed(helper["steps"]))
+        order.insert(at, {"kind": "helper", "head": None, "helper": helper, "steps": newest_first})
     for story in order:
         story.get("threads", []).sort(key=lambda h: h["first"])  # the first started first
         heads = [story["head"]] if story["head"] else []

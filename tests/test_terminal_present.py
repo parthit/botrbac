@@ -238,3 +238,24 @@ def test_a_finished_handoff_is_not_the_parent_of_later_helpers() -> None:
     first, second = story["steps"]
     assert first["helper"]["agent_id"] == "early"
     assert second["helper"]["agent_id"] == "late"
+
+
+def test_helpers_naming_each_other_as_parent_still_render() -> None:
+    """Agent ids come from the agent: two helpers that each claim the other started
+    them (same times, each with a handoff step) must not loop the page."""
+    a = {"agent_id": "a", "parent_agent_id": "b"}
+    b = {"agent_id": "b", "parent_agent_id": "a"}
+    rows = [
+        _hook_row(1, tool="claude-code/Read", **a),
+        _hook_row(1, tool="claude-code/Read", **b),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="ta", **a),
+        _hook_row(1, tool="claude-code/Task", tool_use_id="tb", **b),
+    ]
+    stories = present.stories(rows)
+    linked = [s["helper"]["agent_id"] for st in stories for s in present._all(st["steps"])
+              if s.get("helper")]  # fmt: skip
+    assert len(linked) <= 1  # at most one of the two links; never both
+    shown = sum(len(list(present._all(st["steps"]))) for st in stories)
+    shown += sum(len(list(present._all(h["steps"]))) for st in stories
+                 for h in st.get("threads", []))  # fmt: skip
+    assert shown == 4  # every row once
