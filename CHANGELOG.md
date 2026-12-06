@@ -40,7 +40,8 @@ version may include breaking changes; they are called out under **Changed** or *
   read is kept on the server, so it is the same on every device. Requests and pairings stay unread until you
   decide them. A request whose file was found in your Drive can be approved or denied right there, as on
   Requests; everything else links to the page that already handles it. Words from an assistant or another
-  person are shown as plain text, set apart, and never as links.
+  person are shown as plain text, set apart, and never as links. An item named only by the assistant's own
+  description is shown as what the assistant says it is, not as the file's name.
 - **Push notifications**: turn them on per browser under **Settings → Notifications on this device** to get
   a notification when an assistant asks for access, or a person you are paired with asks you for something
   or sends you a file. Tapping it opens the item in the Inbox. The notification says only what kind of thing

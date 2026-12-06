@@ -92,20 +92,28 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             if history > HISTORY:
                 continue
         who = assistant_label(r.token_name, apps)
-        name = (
-            r.file_name
-            or r.description
-            or ("a OneDrive item" if r.is_onedrive else "an unnamed file")
-        )
-        quoted = f"“{name}”" if (r.file_name or r.description) else name
         source = "OneDrive" if r.is_onedrive else "Google Drive"
+        thing = "a OneDrive item" if r.is_onedrive else "a file"
+        # Only a name the service gave us is shown as the item's name. An assistant's
+        # description (request_access, or a refused file it described afterwards) is its
+        # own unchecked words, and is labelled as such.
+        described = bool(r.description) and not r.file_name
+        if r.file_name:
+            quoted = f"“{r.file_name}”"
+            item_fact: tuple[str, Any] = ("Item", f"{r.file_name} ({source})")
+        elif described:
+            quoted = f"{thing} it describes as “{r.description}”"
+            item_fact = ("The assistant says it is", f"{r.description} ({source})")
+        else:
+            quoted = "a OneDrive item" if r.is_onedrive else "an unnamed file"
+            item_fact = ("Item", f"{quoted} ({source})")
         status, css = {
             "pending": ("Waiting for you", "pending"),
             "approved": ("Approved", "ok"),
         }.get(r.status, ("Denied", "bad"))
         facts: list[tuple[str, Any]] = [
             ("App", who),
-            ("Item", f"{name} ({source})"),
+            item_fact,
             ("Asked", when(r.created_at)),
         ]
         if not pending and r.decided_at:

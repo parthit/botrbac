@@ -143,7 +143,10 @@ def test_one_click_approve_only_for_a_drive_file_that_was_found() -> None:
         {},
     )
     assert found.request is not None
-    assert unnamed.request is None and unnamed.title.endswith("“the memo”")
+    assert unnamed.request is None
+    assert unnamed.title.endswith(" asks for a file it describes as “the memo”")
+    assert ("The assistant says it is", "the memo (Google Drive)") in unnamed.facts
+    assert ("Item", "notes.txt (Google Drive)") in found.facts
     assert onedrive.request is None and "OneDrive" in onedrive.kind_label
 
 
@@ -269,3 +272,12 @@ def test_opening_an_item_reuses_the_marks_already_loaded() -> None:
     marks.mark_read(items, "mail:c1", loaded)
     assert reads == [] and not items[0].unread
     assert loaded == {}  # the caller's copy is left as it was
+
+
+def test_a_refused_file_the_assistant_described_is_labelled_as_its_words() -> None:
+    # A refused read (Google gave no name) that the assistant then described.
+    (item,) = request_items([_request("r1", file_name=None, description="Q3 budget")], {})
+    assert item.title.endswith("asks for a file it describes as “Q3 budget”")
+    assert ("The assistant says it is", "Q3 budget (Google Drive)") in item.facts
+    assert all(label != "Item" for label, _ in item.facts)
+    assert item.request is None  # no one-click approve for a file only described
