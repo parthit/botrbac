@@ -298,7 +298,12 @@ def gather(*groups: Iterable[InboxItem]) -> list[InboxItem]:
 
 
 class ReadMarks:
-    """Which items this person has read, on their own store. One small JSON record."""
+    """Which items this person has read, on their own store. One small JSON record.
+
+    Each change reads the record, changes it and writes it back, which is not one atomic
+    step: two tabs marking items at the same moment can lose one mark. The worst that does
+    is show an item as unread again, so no lock is taken.
+    """
 
     def __init__(self, store: Any):
         self.store = store
@@ -314,6 +319,10 @@ class ReadMarks:
         return {str(k): str(v) for k, v in data.items() if isinstance(v, str)}
 
     def _save(self, marks: dict[str, str], items: list[InboxItem]) -> None:
+        # Only marks for items listed now are kept. The Inbox lists a bounded window (the
+        # newest HISTORY decided requests per kind, the newest drops), so an item that drops
+        # out of it and later comes back reads as unread. If the window ever changes shape,
+        # for example a list cut short by many pending requests, this is where it shows.
         live = {item.key for item in items}
         kept = {k: v for k, v in marks.items() if k in live}
         if len(kept) > READ_MAX:
@@ -335,8 +344,11 @@ class ReadMarks:
         else:
             marks.pop(item.key, None)
 
-    def mark_read(self, items: list[InboxItem], key: str) -> None:
-        marks = self.load()
+    def mark_read(
+        self, items: list[InboxItem], key: str, marks: dict[str, str] | None = None
+    ) -> None:
+        """`marks`: the record the caller already loaded, to save reading it again."""
+        marks = self.load() if marks is None else dict(marks)
         for item in items:
             if item.key == key:
                 self._read(marks, item)
@@ -345,7 +357,9 @@ class ReadMarks:
 
     def mark_unread(self, items: list[InboxItem], key: str) -> None:
         marks = self.load()
-        if any(item.key == key for item in items):
+        # An item that waits for a decision is unread anyway. A mark on it would outlive the
+        # decision and keep the decided item unread, so none is kept.
+        if any(item.key == key and not item.waiting for item in items):
             marks[key] = FORCED_UNREAD
         self._save(marks, items)
         self.apply(items, marks)

@@ -61,11 +61,12 @@ def inbox_pages(kit: Kit) -> InboxPages:
     def load(email: str, open_key: str) -> tuple[list[InboxItem], InboxItem | None]:
         items = collect(email)
         marks = ReadMarks(ctx.store)
-        ReadMarks.apply(items, marks.load())
+        loaded = marks.load()
+        ReadMarks.apply(items, loaded)
         chosen = next((item for item in items if item.key == open_key), None)
         # Opening an item reads it. One that waits for a decision stays unread until then.
         if chosen is not None and chosen.unread and not chosen.waiting:
-            marks.mark_read(items, chosen.key)
+            marks.mark_read(items, chosen.key, loaded)
         return items, chosen
 
     async def inbox_page(request: Request) -> Response:

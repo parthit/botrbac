@@ -240,3 +240,32 @@ def _items(app):
     finally:
         current_actor.reset(reset)
     return mail_items(convos)
+
+
+def test_mark_unread_on_a_waiting_request_does_not_outlive_the_decision() -> None:
+    store = MemoryStore()
+    marks = ReadMarks(store)
+    waiting = request_items([_request("r1")], {})
+    marks.mark_unread(waiting, "request:r1")
+    assert marks.load() == {}
+    decided = request_items([_request("r1", status="denied")], {})
+    marks.apply(decided, marks.load())
+    assert not decided[0].unread
+
+
+def test_opening_an_item_reuses_the_marks_already_loaded() -> None:
+    store = MemoryStore()
+    marks = ReadMarks(store)
+    items = mail_items([_conversation("c1", "2026-12-01T10:00:00+00:00")])
+    loaded = marks.load()
+    reads: list[str] = []
+    original = store.get
+
+    def spy(key: str) -> str | None:
+        reads.append(key)
+        return original(key)
+
+    store.get = spy  # type: ignore[method-assign]
+    marks.mark_read(items, "mail:c1", loaded)
+    assert reads == [] and not items[0].unread
+    assert loaded == {}  # the caller's copy is left as it was
