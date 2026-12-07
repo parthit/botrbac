@@ -294,7 +294,8 @@ exist; the routes, `/sitemap.xml`, `/robots.txt` and each page's canonical addre
 built from it.
 
 - **`/robots.txt`** allows the public pages and the files they need to render (CSS, JS, fonts, icons) and
-  disallows every signed-in page. AI search crawlers (GPTBot, OAI-SearchBot, PerplexityBot, ClaudeBot,
+  disallows every signed-in page; anything not listed stays closed. `/mcp`, `/.well-known/`,
+  `/oauth/register` and `/oauth/token` stay open, because assistants fetch them. AI search crawlers (GPTBot, OAI-SearchBot, PerplexityBot, ClaudeBot,
   Google-Extended and others) get the same rules. A test fails if a new route is neither public nor
   disallowed.
 - **`/sitemap.xml`** lists the public pages with the date each was last updated. It needs `APP_BASE_URL`

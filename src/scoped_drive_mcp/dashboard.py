@@ -1019,10 +1019,10 @@ PRIVATE_PREFIXES = (
     "/internal/",
     "/health",
 )
-# Left open on purpose: the MCP endpoint and its OAuth discovery, registration and token
-# addresses (/mcp, /.well-known/, /oauth/register, /oauth/token). Assistants' own backends
-# fetch those, and some agents honour robots.txt for user-initiated requests; nothing there
-# is a page to index.
+# Allowed on purpose: the MCP endpoint and its OAuth discovery, registration and token
+# addresses. Assistants' own backends fetch those, and some agents honour robots.txt for
+# user-initiated requests; nothing there is a page to index (they answer JSON, not HTML).
+MACHINE_PATHS = ("/mcp", "/.well-known/", "/oauth/register", "/oauth/token")
 #
 # Search and AI-answer crawlers named outright, in the same group as "*", so one list of
 # rules applies to all of them.
@@ -1048,7 +1048,14 @@ def robots(_: Request) -> Response:
     lines = ["# Bot RBAC: the public pages and guides are open to every crawler.", ""]
     lines += [f"User-agent: {agent}" for agent in ("*", *AI_CRAWLERS)]
     lines.append("Allow: /$")
-    public = [*PUBLIC_PATHS, *(p.path for p in site_registry.SITE_PAGES), *PUBLIC_ASSETS]
+    public = [
+        *PUBLIC_PATHS,
+        *(p.path for p in site_registry.SITE_PAGES),
+        *PUBLIC_ASSETS,
+        *MACHINE_PATHS,
+    ]
+    # Allow lines come first: Google takes the longest match (Allow: /terminal/setup.md
+    # beats Disallow: /terminal), and parsers that take the first match agree.
     lines += [f"Allow: {path}" for path in dict.fromkeys(public)]
     lines += [f"Disallow: {prefix}" for prefix in PRIVATE_PREFIXES]
     # Anything not named above stays closed: a new route is private until it is listed.

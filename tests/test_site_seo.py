@@ -402,3 +402,11 @@ def test_signed_in_person_keeps_the_dashboard_menu_on_guides(c) -> None:
     assert page.status_code == 200
     assert 'id="site-nav"' in page.text and 'class="btn ghost nav-signin"' not in page.text
     assert "application/ld+json" not in page.text and 'property="og:' not in page.text
+
+
+def test_machine_endpoints_stay_open_to_assistant_fetchers(c) -> None:
+    """The catch-all Disallow must not close MCP and its OAuth discovery and token addresses."""
+    _agents, rules, _ = _rules(c.get("/robots.txt").text)
+    for path in (*MACHINE, "/mcp/role/researcher", "/.well-known/oauth-authorization-server"):
+        assert _allowed(rules, path), path
+    assert not _allowed(rules, "/oauth/authorize") and not _allowed(rules, "/oauth/grants/x")
