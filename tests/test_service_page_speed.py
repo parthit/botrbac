@@ -166,6 +166,27 @@ def test_the_shared_pool_is_direct_without_a_proxy(monkeypatch) -> None:
     assert pool.transport_for(url) is pool.transport_for(httpx.URL("https://api.notion.com/"))
 
 
+def test_the_shared_pool_trusts_a_custom_ca_bundle(monkeypatch) -> None:
+    """SSL_CERT_FILE still applies: every pool, direct or through a proxy, builds its TLS
+    context from it, as a client making its own transport would."""
+    import ssl
+
+    no_proxy_env(monkeypatch)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:3128")
+    monkeypatch.setenv("SSL_CERT_FILE", "/etc/company-ca.pem")
+    cafiles: list[str | None] = []
+    real = ssl.create_default_context
+
+    def recording(*args, cafile=None, **kwargs):
+        cafiles.append(cafile)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(ssl, "create_default_context", recording)
+    SharedTransport()
+    # The direct pool and the proxied one (its target and the proxy itself).
+    assert cafiles and set(cafiles) == {"/etc/company-ca.pem"}
+
+
 def test_a_test_transport_is_still_used_for_onedrive() -> None:
     mock = httpx.MockTransport(lambda request: httpx.Response(200, json={}))
     assert HttpOneDriveApi("tok", transport=mock)._client._transport is mock
@@ -208,6 +229,37 @@ def test_onedrive_item_that_is_not_a_folder_still_shows_the_top(owner) -> None:
     assert page.status_code == 200
     # As before: the top of the drive, not the file's (empty) contents.
     assert "diary.txt" in page.text and "School" in page.text
+
+
+def test_onedrive_top_of_the_drive_asks_for_no_early_listing(owner, monkeypatch) -> None:
+    """The drive's own top can never be the folder listed early, so it isn't asked for."""
+    asked: list[str | None] = []
+    children = FakeOneDriveApi.children
+
+    def counted(self, item_id, cursor=None):
+        asked.append(item_id)
+        return children(self, item_id, cursor)
+
+    monkeypatch.setattr(FakeOneDriveApi, "children", counted)
+    assert owner.get("/files?tab=onedrive&folder=root").status_code == 200
+    assert "root" not in asked
+
+
+def test_onedrive_failed_early_listing_is_logged_not_shown(owner, monkeypatch, caplog) -> None:
+    """A stale address naming a file: its early listing fails and is dropped, but logged."""
+    children = FakeOneDriveApi.children
+
+    def failing(self, item_id, cursor=None):
+        if item_id == ESSAY:
+            raise RuntimeError("itemNotFolder")
+        return children(self, item_id, cursor)
+
+    monkeypatch.setattr(FakeOneDriveApi, "children", failing)
+    with caplog.at_level("INFO", logger="scoped_drive_mcp.onedrive"):
+        page = owner.get(f"/files?tab=onedrive&folder={ESSAY}")
+    assert page.status_code == 200
+    assert "diary.txt" in page.text  # the top of the drive, as before
+    assert any("dropped early listing" in r.getMessage() for r in caplog.records)
 
 
 def test_onedrive_tab_reads_the_connection_and_its_list_once(owner, memstore, services) -> None:

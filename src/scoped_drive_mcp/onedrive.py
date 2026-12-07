@@ -1033,7 +1033,12 @@ class OneDriveService:
                 # it) and its contents are separate Graph calls that need nothing from
                 # each other, so they go out together. This is the person's own drive on
                 # their own dashboard; nothing listed here reaches an assistant.
-                listing = _graph_pool.submit(copy_context().run, list_children, folder_id)
+                # Not for the drive's own top, which is never the folder listed here.
+                listing = (
+                    None
+                    if folder_id == "root"
+                    else _graph_pool.submit(copy_context().run, list_children, folder_id)
+                )
                 try:
                     folder = access.fetch(folder_id)
                     if folder and kind_of(folder) == FOLDER and "root" not in folder:
@@ -1046,13 +1051,18 @@ class OneDriveService:
                         out["up"] = "" if at_top else parent
                 finally:
                     # Never leave a Graph call running past this one.
-                    wait([listing])
-                if listed is not None:
+                    if listing is not None:
+                        wait([listing])
+                if listed is not None and listing is not None:
                     children = listing.result()
-                # Not a folder (or the top of the drive): the top is listed instead, as
-                # before, and whatever came back for the id is dropped, an error included.
-                # That costs one wasted Graph call, but only for a stale or hand-edited
-                # address: the page's own folder links only ever name folders.
+                elif listing is not None and listing.exception() is not None:
+                    # Not a folder: the top is listed instead, as before, and the early
+                    # listing is dropped. Only a stale or hand-edited address gets here
+                    # (the page's own folder links only name folders), so say so in the log.
+                    logger.info(
+                        "onedrive: dropped early listing for a non-folder id: %s",
+                        type(listing.exception()).__name__,
+                    )
             if children is None:
                 children = list_children(listed)
             out["items"].extend(row(item, covered_by) for item in children)
