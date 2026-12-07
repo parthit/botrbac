@@ -6,7 +6,9 @@ botrbac's own folder (the cached role, sessions, the login). An agent that could
 those could switch Bot RBAC off or widen its own role, so tool calls that name them are
 refused for every role. Reading is allowed, except for the login (it holds tokens) and
 the terminal's signing key. A search or copy that sweeps a folder holding them (`Grep`
-over ~/.config, `grep -r`, `rg`, `cp -r`, `tar`) is refused too.
+over ~/.config, `grep -r`, `rg`, `cp -r`, `tar`) is refused too, and so is any read tool
+that gives contents back when it is handed such a folder (`read_many_files`). Uninstalling
+botrbac or removing its program is refused as well: the hook cannot run without it.
 
 This reads the tool call's text. It stops an agent that writes to these files the
 ordinary way (Edit/Write, `sed -i`, `echo >`, `rm`, an MCP file tool); it cannot follow
@@ -16,10 +18,13 @@ It guards against the agent, not the person who owns the computer.
 
 import fnmatch
 import glob
+import importlib.util
 import itertools
 import os
 import re
 import shlex
+import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -160,6 +165,25 @@ _VALUE_OPTIONS = frozenset(
 # Words may be split by spaces, quotes or commas (`pty.spawn(['botrbac','login'])`).
 _LOGIN_COMMAND = re.compile(r"\bbotrbac(?:_cli)?\b[^;&|\n]*?\b(?:login|logout)\b")
 _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
+# Read tools that only give names back (`Glob`, `LS`, `list_directory`): they may look
+# at a folder that holds the login. Every other read tool gives file contents back, and
+# one handed a folder (Gemini CLI's `read_many_files`) reads every file under it.
+_NAME_TOOLS = frozenset({"Glob", "LS", "glob", "list_directory"})
+_NAME_WORDS = frozenset({"list", "glob", "ls", "stat"})
+# Arguments of a read tool that are text to look for, not a path.
+_TEXT_KEYS = frozenset({"pattern", "query", "regex", "regexp", "content", "text", "prompt"})
+# Taking botrbac itself out with a package manager leaves the hook's command missing,
+# and most agents then let every call through. `uv tool uninstall scoped-drive-mcp`,
+# `pip uninstall -y botrbac`, `python -m pip uninstall …`, `pipx uninstall …`.
+_UNINSTALL_COMMAND = re.compile(
+    r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b[^;&|\n]*?\b(?:uninstall|remove)\b"
+    r"[^;&|\n]*?\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
+)
+# The forms that name no package and take every tool out: `pipx uninstall-all`,
+# `uv tool uninstall --all`.
+_UNINSTALL_ALL = re.compile(
+    r"\b(?:pipx|uv)\b[^;&|\n]*?(?:\buninstall-all\b|\buninstall\b[^;&|\n]*?(?<!\S)--all\b)"
+)
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
 _COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "install"})
 # Copy commands whose -t names the destination folder (rsync's -t keeps times).
@@ -396,6 +420,63 @@ def _candidates(word: str, base: Path) -> tuple[list[Path], list[str] | None]:
     return paths, _pattern_parts(word, base)
 
 
+def _path_arguments(value: Any, depth: int = 0) -> list[str]:
+    """A read tool's arguments that may name a file or folder (not what it looks for)."""
+    if depth > 6:
+        return []
+    if isinstance(value, str):
+        return [value] if len(value) <= 4096 else []
+    if isinstance(value, dict):
+        return [
+            s
+            for k, v in value.items()
+            if not (isinstance(v, str) and str(k).lower() in _TEXT_KEYS)
+            for s in _path_arguments(v, depth + 1)
+        ]
+    if isinstance(value, list):
+        return [s for v in value for s in _path_arguments(v, depth + 1)]
+    return []
+
+
+def _glob_folder(word: str, base: Path) -> str | None:
+    """The folder a glob starts from (`~/.config` for `~/.config/**/*.json`)."""
+    if not _GLOB.search(word) or word.startswith("-"):
+        return None
+    try:
+        path = Path(_expand(word))
+        parts = (path if path.is_absolute() else base / path).parts
+    except (ValueError, RuntimeError):
+        return None
+    fixed = next((i for i, part in enumerate(parts) if _GLOB.search(part)), len(parts))
+    return str(Path(*parts[:fixed])) if fixed else None
+
+
+def _reads_contents(tool: str) -> bool:
+    name = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
+    # By its first whole word (`list_directory`, `listFiles`): `lsp_read` and
+    # `status_report` are not listings.
+    first = re.split(r"[_\-.]+|(?<=[a-z])(?=[A-Z])", name)[0].lower()
+    return is_read_only(tool) and name not in _NAME_TOOLS and first not in _NAME_WORDS
+
+
+def _program_files() -> list[Path]:
+    """botrbac's own program, as the hook's command names it and where it really is, and
+    the folders of the code it runs: with either gone the hook cannot start."""
+    found = {shutil.which("botrbac"), sys.argv[0] if sys.argv and sys.argv[0] else None}
+    out: set[Path] = set()
+    for text in found:
+        if text and os.path.basename(text).startswith("botrbac") and os.path.isabs(text):
+            out |= {Path(os.path.abspath(text)), Path(os.path.realpath(text))}
+    for package in ("botrbac_cli", "scoped_drive_mcp"):
+        try:
+            spec = importlib.util.find_spec(package)
+        except (ImportError, ValueError):
+            spec = None
+        for folder in (spec.submodule_search_locations or []) if spec else []:
+            out.add(Path(os.path.realpath(folder)))
+    return sorted(out)
+
+
 def _words(tool: str, raw: list[str], arguments: Any, cwd: Path) -> list[Word]:
     name = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
     short = [t for t in raw if len(t) <= 100_000]
@@ -412,6 +493,14 @@ def _words(tool: str, raw: list[str], arguments: Any, cwd: Path) -> list[Word]:
         )
         if isinstance(folder, str):
             out.append((folder, cwd, "sweep"))
+    if _reads_contents(tool):
+        # Any tool that gives contents back reads every file under a folder it is
+        # handed, or under the folder its glob starts from.
+        for text in _path_arguments(arguments)[:_MAX_WORDS]:
+            out.append((text, cwd, "sweep"))
+            start = _glob_folder(text, cwd)
+            if start is not None:
+                out.append((start, cwd, "sweep"))
     if name in SHELL_TOOLS:
         for text in short:
             out += _shell_words(text, cwd)
@@ -467,6 +556,7 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     targets, secrets = _targets(base_dir)
     folders, broad = _folders(base_dir)
     read_only = is_read_only(tool)
+    programs = [] if read_only else _program_files()
     found: str | None = None
     for word, base, kind in _words(tool, raw, arguments, base_dir):
         paths, pattern = _candidates(word, base)
@@ -490,6 +580,9 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
                 (p for p in paths if p in folders or (kind == "remove" and p in broad)),
                 None,
             )
+        if hit is None and kind == "remove":
+            # botrbac's own program, or a folder it is in: without it the hook cannot run.
+            hit = next((p for p in paths for b in programs if _within(b, p)), None)
         if hit is None and pattern:
             hit = next((t for t in targets if _glob_matches(pattern, t)), None)
             if hit is None and kind not in ("look", "sweep"):
@@ -505,10 +598,14 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
     if found is None and any(_LOGIN_COMMAND.search(t) for t in texts):
         found = "botrbac login"
+    if found is None and any(
+        _UNINSTALL_COMMAND.search(t) or _UNINSTALL_ALL.search(t) for t in texts
+    ):
+        found = "uninstall botrbac"
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "
-            "settings, ~/.claude.json, botrbac's own folder, the folders that hold them, "
-            "or switching hooks off). Ask the person to make that change"
+            "settings, ~/.claude.json, botrbac's own folder or program, the folders that "
+            "hold them, or switching hooks off). Ask the person to make that change"
         )
     return None

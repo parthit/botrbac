@@ -7,7 +7,7 @@
   <tbody>
   {% for r in items %}
   <tr>
-    <td data-label="Asked for">{{ r.file_name or r.description or ("A OneDrive item" if r.is_onedrive else "An unnamed file") }}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
+    <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
     <td data-label="Assistant">{{ assistant_label(r.token_name, apps) }}</td>
     <td data-label="Action">{{ tool_label(r.tool) }}</td>
     <td data-label="Created" class="muted when">{{ r.created_at | when }}</td>

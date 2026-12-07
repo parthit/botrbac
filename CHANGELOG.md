@@ -31,6 +31,25 @@ version may include breaking changes; they are called out under **Changed** or *
 - Wake-ups: a saved sender key is reused only for the same host **and path**, whatever the scheme
   (before, only Claude routines pinned the path), and `set_webhook` no longer returns the URL or the
   key's last four characters to the assistant.
+- Terminal: a read tool handed a folder can no longer read botrbac's login and signing key. Gemini
+  CLI's `read_many_files` (and any other tool that gives file contents back) is refused a folder that
+  holds them (`~`, `~/.config`, botrbac's own folder) and a glob that starts from one. Under the
+  Read-only role, `read_many_files {"paths": ["~/.config/botrbac"]}` returned both files. Tools that
+  give only names back (Glob, LS, `list_directory`) are unchanged.
+- Terminal: an agent can no longer take botrbac itself out. `pip uninstall`, `uv pip uninstall`,
+  `uv tool uninstall`, `pipx uninstall` (and `conda`/`mamba remove`) of `botrbac` or
+  `scoped-drive-mcp`, `pipx uninstall-all` and `uv tool uninstall --all`, and `rm`/`mv` of the
+  `botrbac` program, its code or a folder they are in, are refused for every role. With the program gone the hook cannot run, and most agents then let every call through.
+- Terminal: `botrbac check` blocks (exit code 2) on every error. A botrbac folder it could not use
+  made it exit 1 with a traceback, which Claude Code reads as "allow".
+- Pairing: an assistant connected through a named role is no longer handed its person's open dashboard
+  invite code by `request_link`; it gets a new invite that only that person's own assistants can join.
+- Dashboard: characters that reorder the text around them (the bidi overrides and isolates) are taken
+  out of every name the dashboard shows. A file named `invoice` + U+202E + `gpj.exe` read as
+  "invoiceexe.jpg" on the Inbox and Requests pages, where its owner approves it.
+- Requests: text an assistant wrote about a file is no longer shown as the file's name. The Requests
+  list and the page of a refused file say "a file it describes as …" when only the assistant named it, as the Inbox
+  already did.
 
 ### Added
 
@@ -133,6 +152,32 @@ version may include breaking changes; they are called out under **Changed** or *
   call.
 
 ### Fixed
+
+- Tools: text holding half of a surrogate pair (`"\ud800"` in JSON) is refused with `invalid_input`.
+  It used to be stored, and every dashboard page that showed it (the Inbox, Requests and Activity, and
+  for a file sent with such a name, the other person's Inbox and Sharing pages) then answered with a
+  server error until the record expired. One already stored is shown as "�".
+- Mailbox: `list_inbox(unread_only=true)` goes on from `next_cursor` after the page before it was
+  handled. Marking a page read, or replying to its last message, made the next call fail with
+  `invalid_cursor`.
+- Terminal gateway: a web MCP server that cannot be reached (the laptop is offline, the server is
+  down) is skipped with "could not start …" and the other servers keep working. It used to end the
+  gateway, taking every MCP tool away.
+- Terminal: the Read-only role, and the role templates, allow Cursor's file read (`cursor/Read`) and
+  Gemini CLI's `glob`. Patterns match case as written, so `*/read*` left Cursor unable to read any file.
+- Terminal: the *Coding* templates include the Claude Code tools everyday work needs (AskUserQuestion,
+  ExitPlanMode, Task/Agent, BashOutput, KillShell), and *Coding, limited shell* also lists `cd`, `pwd`,
+  `echo`, `head`, `tail`, `wc`, `true` and `test`. Before, `cd src && git status` and
+  `git log | head` were blocked and plan mode could not be left. Roles already saved are unchanged.
+- Terminal: a damaged `audit.db` gives one line saying which file to move aside, not a traceback.
+- Inbox: on a tablet (761 to 900 px wide) opening an item now shows it. The item was placed under the
+  list, below the screen, so a tap looked as if nothing had happened; a notification's link too.
+- First-run page: "Allow Bot RBAC to access Google Drive" wraps inside its card on a small phone
+  instead of pushing the page sideways.
+- Search as you type: when the session has ended the page goes to sign-in, and when a search fails
+  the old results are dimmed with "Results didn’t update. Press Enter to search again." under the box.
+  Before, the old list stayed up and only a screen reader was told.
+- Guides: the table of agents on `/docs/terminal` scrolls inside its own box on a phone.
 
 - Claude Code: the command shown on the Connections page and in the guides now includes
   `--callback-port 8787`. Without it Claude Code signs in on a random local port, which the server

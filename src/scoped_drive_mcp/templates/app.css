@@ -1374,6 +1374,9 @@ form[data-live-search].live button[type="submit"] { display: none; }
 .live-slot { display: contents; }
 [data-live-region] { transition: opacity 0.15s ease; }
 [data-live-region][aria-busy="true"] { opacity: 0.55; transition-delay: 0.15s; }
+/* A search while typing that failed: the old results are still up, and say so. */
+[data-live-region].live-stale { opacity: 0.45; }
+.live-failed { margin: 8px 0 0; color: var(--bad, #b42318); font-size: 14px; }
 form.searching input[type="search"] { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { [data-live-region] { transition: none; } }
 /* Phones: the search box gets the whole row, links and buttons wrap under it. */
@@ -1940,7 +1943,9 @@ ol.sharing-steps li { margin: 2px 0; }
 .inbox-quote p + p { margin-top: 4px; }
 .inbox-actions { margin-top: 20px; }
 .inbox-toggle { margin-left: auto; }
-@media (max-width: 760px) {
+/* One pane at a time wherever the list (340) and the item (480) do not fit side by side:
+   phones and tablets. Wider than that the two sit next to each other. */
+@media (max-width: 900px) {
   .inbox.has-item .inbox-list { display: none; }
   .inbox:not(.has-item) .inbox-item { display: none; }
   .inbox-back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
@@ -2267,4 +2272,11 @@ button.is-busy::after, .btn.is-busy::after {
   header { view-transition-name: site-header; }
   ::view-transition-group(site-header) { animation: none; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; }
+}
+
+/* A long label on a narrow phone ("Allow Bot RBAC to access Google Drive") wraps inside
+   its card instead of pushing the page sideways. */
+.card form > button.primary { max-width: 100%; }
+@media (max-width: 480px) {
+  .card form > button.primary { white-space: normal; height: auto; min-height: 44px; padding-block: 10px; line-height: 1.25; text-align: center; }
 }

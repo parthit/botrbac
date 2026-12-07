@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import socket
+import sqlite3
 import sys
 import time
 from datetime import datetime
@@ -808,11 +809,11 @@ def main(argv: list[str] | None = None) -> int:
         argv, tail = argv[:cut], argv[cut + 1 :]
     args = build_parser().parse_args(argv)
     args.command_line = tail
-    if args.home:
-        # Wins over BOTRBAC_HOME; children (an agent under `botrbac run`) get it too.
-        state.set_home(args.home)
-        os.environ["BOTRBAC_HOME"] = str(state.home_path())
     try:
+        if args.home:
+            # Wins over BOTRBAC_HOME; children (an agent under `botrbac run`) get it too.
+            state.set_home(args.home)
+            os.environ["BOTRBAC_HOME"] = str(state.home_path())
         return int(args.fn(args) or 0)
     except BrokenPipeError:
         # `botrbac roles | head`: the reader left. Not an error worth a traceback.
@@ -822,13 +823,33 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if args.cmd == "check" else 1
     except NotLoggedIn as exc:
         print(str(exc), file=sys.stderr)
-        return 1
+        return _failed(args)
     except ApiError as exc:
         print(f"The server refused that: {exc}", file=sys.stderr)
-        return 1
+        return _failed(args)
     except httpx.HTTPError as exc:
         print(f"Could not reach the Bot RBAC website: {type(exc).__name__}", file=sys.stderr)
-        return 1
+        return _failed(args)
+    except sqlite3.DatabaseError as exc:
+        print(
+            f"botrbac's record of calls ({state.home_path() / 'audit.db'}) could not be read: "
+            f"{exc}. Move that file aside and run the command again; a new one is started.",
+            file=sys.stderr,
+        )
+        return _failed(args)
+    except Exception as exc:
+        if args.cmd != "check":
+            raise
+        # The hook: an agent reads any exit code but 2 as "go ahead" (a folder botrbac
+        # cannot use, a damaged file). Whatever went wrong, the call is not allowed.
+        print(f"Blocked by Bot RBAC: the check could not run ({type(exc).__name__}: {exc}).",
+              file=sys.stderr)  # fmt: skip
+        return 2
+
+
+def _failed(args: argparse.Namespace) -> int:
+    """Exit code for a command that failed: 2 for the hook, where 1 would read as allow."""
+    return 2 if args.cmd == "check" else 1
 
 
 if __name__ == "__main__":
