@@ -1004,7 +1004,8 @@ def test_the_http_client_sends_what_x_documents() -> None:
     api.repost("1", "1001")
     assert seen[0].url.path == "/2/users/2/tweets"
     assert seen[0].url.params["max_results"] == "5"  # X's minimum here
-    assert "note_tweet" in seen[0].url.params["tweet.fields"]
+    fields = seen[0].url.params["tweet.fields"].split(",")
+    assert {"note_tweet", "entities", "article"} <= set(fields)
     assert seen[1].url.params["query"] == "(a) (from:2)"
     assert seen[1].url.params["max_results"] == "10"
     assert json.loads(seen[2].content) == {"text": "hi", "reply": {"in_reply_to_tweet_id": "1001"}}
@@ -1285,3 +1286,97 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
                                       "x_write": False}  # fmt: skip
     assert "twitter_read_timeline" in _x_tools(c, token)
     assert "twitter_like" not in _x_tools(c, token)
+
+
+# ---- links and X Articles ----------------------------------------------------------
+
+
+def _service(x, max_chars: int = 100_000):
+    from scoped_drive_mcp.store import AllowEntry, Allowlist
+    from scoped_drive_mcp.twitter import USER_MIME, TwitterActions, TwitterService, user_key
+
+    store = MemoryStore()
+    allowlist = Allowlist(store, "t:x:allow")
+    entry = AllowEntry(id=user_key(BOB), name="@bob", mime_type=USER_MIME, permission_id=None)
+    allowlist.add(entry)
+
+    class Vault:
+        def twitter(self) -> dict[str, str]:
+            return {"t": "x-access-1", "exp": str(time.time() + 600)}
+
+    return TwitterService(
+        lambda: Vault(),  # type: ignore[arg-type,return-value]
+        allowlist,
+        x.factory,
+        actions=TwitterActions(store, "t:x:actions"),
+        max_chars=max_chars,
+    )
+
+
+def test_tco_links_become_the_addresses_they_lead_to(x) -> None:
+    x.posts["1010"] = {
+        "id": "1010", "author_id": BOB,
+        "text": "read https://t.co/abc123 and https://t.co/zzz999 and https://t.co/evil01",
+        "entities": {"urls": [
+            {"url": "https://t.co/abc123", "expanded_url": "https://news.example/a?utm=1",
+             "unwound_url": "https://news.example/a", "title": "A  title\nhere",
+             "description": "What it says"},
+            {"url": "https://t.co/zzz999", "expanded_url": "https://other.example/b"},
+            {"url": "https://t.co/evil01", "expanded_url": "javascript:alert(1)"},
+            {"url": "not a t.co link", "expanded_url": "https://x.example/"},
+        ]},
+    }  # fmt: skip
+    out = _service(x).read_post("1010")
+    content = out["content"]
+    assert "read https://news.example/a and https://other.example/b" in content
+    assert "https://t.co/abc123" not in content and "https://t.co/zzz999" not in content
+    # X said nothing usable about this one: it stays as it was.
+    assert "https://t.co/evil01" in content and "javascript:" not in content
+    assert "[link] https://news.example/a (A title here – What it says)" in content
+    # Titles and descriptions are a website's words: only inside the untrusted block.
+    assert "A title here" not in json.dumps({k: v for k, v in out.items() if k != "content"})
+    start = content.index("<<<X POSTS")
+    assert start < content.index("[link]") < content.index("<<<END X POSTS>>>")
+
+
+def test_a_long_posts_own_links_are_used(x) -> None:
+    x.posts["1011"] = {
+        "id": "1011", "author_id": BOB, "text": "short https://t.co/short1",
+        "entities": {"urls": [{"url": "https://t.co/short1",
+                               "expanded_url": "https://x.com/bob/status/1011"}]},
+        "note_tweet": {"text": "the long one https://t.co/long01 end",
+                       "entities": {"urls": [{"url": "https://t.co/long01",
+                                              "expanded_url": "https://long.example/"}]}},
+    }  # fmt: skip
+    content = _service(x).read_timeline("user:" + BOB)["content"]
+    assert "the long one https://long.example/ end" in content
+
+
+def test_an_x_article_is_read_with_its_post(x) -> None:
+    x.posts["1012"] = {
+        "id": "1012", "author_id": BOB, "text": "https://t.co/art001",
+        "entities": {"urls": [{"url": "https://t.co/art001",
+                               "expanded_url": "https://x.com/i/article/77"}]},
+        "article": {"title": "On  ducks", "preview_text": "Ducks are",
+                    "plain_text": "Ducks are birds.\n\nThey swim."},
+    }  # fmt: skip
+    out = _service(x).read_post("1012")
+    assert out["article"] is True
+    assert "[article] On ducks\nDucks are birds.\n\nThey swim." in out["content"]
+    assert "https://x.com/i/article/77" in out["content"]
+    # Only a preview from X: that is what is returned.
+    x.posts["1012"]["article"] = {"title": "On ducks", "preview_text": "Ducks are"}
+    assert "[article] On ducks\nDucks are\n" in _service(x).read_post("1012")["content"]
+    # A post by someone not allowed stays unreadable, article or not.
+    x.posts["1013"] = {**x.posts["1012"], "id": "1013", "author_id": CAROL}
+    with pytest.raises(Exception) as err:
+        _service(x).read_post("1013")
+    assert "twitter_not_allowed" in str(getattr(err.value, "payload", err.value))
+
+
+def test_an_article_longer_than_the_limit_is_cut_not_dropped(x) -> None:
+    x.posts["1014"] = {"id": "1014", "author_id": BOB, "text": "long read",
+                       "article": {"title": "Big", "plain_text": "word " * 1000}}  # fmt: skip
+    out = _service(x, max_chars=500).read_post("1014")
+    assert out["truncated"] is True and out["id"] == "1014"
+    assert "[article] Big" in out["content"] and len(out["content"]) < 700

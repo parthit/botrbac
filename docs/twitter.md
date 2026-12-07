@@ -82,6 +82,21 @@ is not an allowed account can't be read alone with `twitter_read_post`.
 Something not allowed and something that does not exist get the same `twitter_not_allowed` answer. Post
 text is untrusted data, wrapped in markers like shared files.
 
+### Links and X Articles
+
+X shortens every link in a post to `t.co`, which most assistants can't open. Bot RBAC asks X where each
+link leads and puts that address in the text in its place. Under the post, a `[link]` line gives the address
+again with the page's title and description when X has them, so an assistant often doesn't need to open the
+page. A link X says nothing about stays as its `t.co` address.
+
+When a post carries an **X Article**, its title and text follow the post on an `[article]` line, and the
+post's entry has `"article": true`. X decides how much of an article its API returns: the whole text when it
+sends it, else the preview. An article longer than the size limit is cut and the answer says
+`"truncated": true`.
+
+All of this is in the same untrusted block as the post text. Bot RBAC never opens a link itself; it only
+passes on what X returns for a post that already passed the allowlist check.
+
 ### Search
 
 Bot RBAC wraps the assistant's query as `(<query>) (from:<id> OR from:<id> …)` with the allowed account
