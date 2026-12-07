@@ -64,3 +64,24 @@ def test_a_prefetch_leaves_the_session_cookie_alone(owner_c) -> None:
     guessed = owner_c.get("/sharing", headers=PREFETCH)
     assert guessed.status_code == 200
     assert "set-cookie" not in guessed.headers
+
+
+def test_every_menu_page_has_a_loading_skeleton() -> None:
+    """ui.js shows a skeleton only for addresses its PAGE pattern and TITLES know. A menu
+    item it does not know (as /overview was once) opens with no skeleton and no title."""
+    import re
+
+    from scoped_drive_mcp.dashboard import TEMPLATES_DIR
+
+    ui = (TEMPLATES_DIR / "ui.js").read_text()
+    page = re.compile(re.search(r"var PAGE = /(.+)/;", ui).group(1))
+    titles = set(
+        re.findall(r'"(/[a-z/]*)": "', re.search(r"var TITLES = \{(.*?)\};", ui, re.S).group(1))
+    )
+    base = (TEMPLATES_DIR / "base.html").read_text()
+    nav = base.split('<nav id="site-nav"', 1)[1].split("</nav>", 1)[0]
+    hrefs = re.findall(r'<a href="(/[a-z/]*)"', nav)
+    assert "/overview" in hrefs
+    for href in hrefs:
+        assert page.match(href), href
+        assert href in titles, href
