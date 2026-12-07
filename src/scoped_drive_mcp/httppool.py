@@ -29,11 +29,15 @@ class SharedTransport(httpx.BaseTransport):
     A client given a transport skips httpx's own reading of HTTP_PROXY, HTTPS_PROXY,
     ALL_PROXY and NO_PROXY, so this reads them itself (as urllib does, which is what httpx
     follows) and keeps one pool per proxy. Without it, a deployment behind an egress
-    proxy would quietly send these calls around it."""
+    proxy would quietly send these calls around it. They are read once, when the pool is
+    built at import: a change to them takes a restart, as for the rest of the settings.
+    `close()` does nothing, so the pools last as long as the process."""
 
     def __init__(self) -> None:
         self._inner = httpx.HTTPTransport(limits=LIMITS)
         env = urllib.request.getproxies_environment()
+        # NO_PROXY too, so every proxy setting is the one the process started with.
+        self._env = env
         self._proxied = {
             scheme: httpx.HTTPTransport(proxy=env[scheme], limits=LIMITS)
             for scheme in ("http", "https", "all")
@@ -45,7 +49,7 @@ class SharedTransport(httpx.BaseTransport):
         # With its port when the address names one, so a NO_PROXY entry such as
         # "host:8443" matches only that port, as urllib reads it.
         target = url.host if url.port is None else f"{url.host}:{url.port}"
-        if not self._proxied or urllib.request.proxy_bypass_environment(target):
+        if not self._proxied or urllib.request.proxy_bypass_environment(target, self._env):
             return self._inner
         return self._proxied.get(url.scheme) or self._proxied.get("all") or self._inner
 

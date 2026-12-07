@@ -170,6 +170,24 @@ def test_no_proxy_entries_with_a_port_are_honoured(monkeypatch) -> None:
     assert other_port is not pool._inner
 
 
+def test_a_bare_host_in_no_proxy_covers_every_port(monkeypatch) -> None:
+    no_proxy_env(monkeypatch)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:3128")
+    monkeypatch.setenv("NO_PROXY", "graph.internal")
+    pool = SharedTransport()
+    assert pool.transport_for(httpx.URL("https://graph.internal:8443/x")) is pool._inner
+    assert pool.transport_for(httpx.URL("https://graph.internal/x")) is pool._inner
+
+
+def test_the_proxy_settings_are_read_once_at_start(monkeypatch) -> None:
+    """All of them, NO_PROXY included: a change after start does not half-apply."""
+    no_proxy_env(monkeypatch)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:3128")
+    pool = SharedTransport()
+    monkeypatch.setenv("NO_PROXY", "api.notion.com")
+    assert pool.transport_for(httpx.URL("https://api.notion.com/v1")) is not pool._inner
+
+
 def test_the_shared_pool_is_direct_without_a_proxy(monkeypatch) -> None:
     no_proxy_env(monkeypatch)
     pool = SharedTransport()
