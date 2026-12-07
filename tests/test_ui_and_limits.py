@@ -77,7 +77,10 @@ def test_favicon_and_robots_do_not_redirect(c) -> None:
     assert robots.status_code == 200
     assert robots.headers["content-type"].startswith("text/plain")
     assert "User-agent: *" in robots.text
-    assert "Disallow: /" in robots.text
+    # Public pages and the assets they load are crawlable; signed-in pages are not.
+    # (tests/test_site_seo.py checks the rules in full.)
+    assert "\nAllow: /$\n" in robots.text and "\nAllow: /app.css\n" in robots.text
+    assert "\nDisallow: /inbox\n" in robots.text and "\nDisallow: /\n" not in robots.text
     css = c.get("/app.css")
     assert css.status_code == 200 and ".skip" in css.text
 

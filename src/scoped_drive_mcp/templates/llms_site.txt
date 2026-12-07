@@ -1,0 +1,44 @@
+{#- /llms.txt for this site (llmstxt.org): what Bot RBAC is, for AI search engines and assistants.
+    Not the repository's own llms.txt, which is for coding agents working on the code. -#}
+{%- set base = site.base_url -%}
+# Bot RBAC
+
+> Bot RBAC is role-based access control for AI agents. Connect Claude, ChatGPT, Grok or Cursor to Google Drive, Notion or OneDrive and the assistant opens only the files you allow. Run Claude Code, Codex, Cursor or Gemini CLI on your computer and it uses only the tools its role allows. Free and open source (MIT licence).
+
+Key facts:
+
+- Signing in with Google shares only your email address. Connecting Google Drive is a separate step that uses Google's per-file permission (drive.file): Bot RBAC can open only the files and folders you pick, plus files it creates for you.
+- An assistant connects with one MCP server URL{% if base %} ({{ base }}/mcp){% endif %}. Every call is checked against your Allowed list; anything else is refused, logged, and becomes an access request you approve or deny.
+- Each connected app gets a role: Read only, Read and edit, or Full (adds moving a file to Drive's trash). No role can share files, change permissions or delete anything for good.
+- Terminal: the `botrbac` command checks each tool call a coding agent makes on your computer against a role you define on the site, and sends the activity log to your account.
+- File contents go only to the assistants you connect. They are not stored on the server, sold, used for advertising, or used to train a model.
+- Free to use; the code has no billing. You can use the hosted site or run your own copy.
+{% if site_pages %}
+
+## Guides and answers
+
+{% for p in site_pages %}
+- [{{ p.title }}]({{ base }}{{ p.path }}): {{ p.description }}
+{% endfor %}
+{% endif %}
+{% if faq %}
+
+## FAQ
+
+{% for item in faq %}
+- {{ item.question }} {{ item.answer }}
+{% endfor %}
+{% endif %}
+
+## Policies
+
+- [Privacy policy]({{ base }}/privacy): what Bot RBAC can see and keep, and how to remove it.
+- [Terms of service]({{ base }}/terms)
+
+## Optional
+
+- [Source code]({{ site.repo_url }}): the allowlist check, roles and the whole server, MIT licensed.
+- [Sign in]({{ base }}/login)
+{% if site.contact %}
+- Contact: {{ site.contact }}
+{% endif %}

@@ -16,6 +16,7 @@ and `build_dashboard`, which owns the route table. The handlers are in `pages/`,
 module per group of routes; each gets the helpers it needs as a `Kit` (pages/kit.py).
 """
 
+import datetime as dt
 import functools
 import hashlib
 import hmac
@@ -30,6 +31,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
+from xml.sax.saxutils import escape as xml_escape
 
 import anyio
 import anyio.to_thread
@@ -43,6 +45,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from . import site_pages as site_registry
 from .access import AccessRequests
 from .audit import audit_owner
 from .auth import current_actor
@@ -885,9 +888,138 @@ def font_asset(request: Request) -> Response:
     return _file_response(request, rel, "font/woff2", FONT_CACHE)
 
 
+# robots.txt, /sitemap.xml and /llms.txt. Public pages are the homepage, the legal pages and
+# every SITE_PAGES entry; the assets they load stay crawlable so search engines can render
+# them. Signed-in pages are listed as disallowed (they also say noindex themselves).
+PUBLIC_PATHS = (
+    "/privacy",
+    "/terms",
+    "/login",
+    "/llms.txt",
+    "/sitemap.xml",
+    # Public instructions a coding agent fetches to set a computer up (terminal/feature.py).
+    "/terminal/setup.md",
+    "/terminal/install.sh",
+)
+PUBLIC_ASSETS = (
+    "/app.css",
+    "/ui.js",
+    "/confirm.js",
+    "/observability.js",
+    "/push.js",
+    "/sw.js",
+    "/fonts/",
+    "/icons/",
+    "/favicon.svg",
+    "/favicon.ico",
+    "/apple-touch-icon.png",
+    "/manifest.webmanifest",
+)
+# Every route a signed-in person (or a device) uses. A prefix covers what is under it, e.g.
+# /connect also covers /connections. tests/test_site_seo.py checks every GET route is either
+# public or listed here.
+PRIVATE_PREFIXES = (
+    "/inbox",
+    "/files",
+    "/browse",
+    "/access",
+    "/picker/",
+    "/grant",
+    "/revoke",
+    "/connect",
+    "/notion/",
+    "/onedrive/",
+    "/twitter/",
+    "/requests",
+    "/sharing",
+    "/shared",
+    "/drops/",
+    "/first-reads/",
+    "/bridge",
+    "/push/",
+    "/roles/",
+    "/activity",
+    "/settings",
+    "/admin",
+    "/terminal",
+    "/device",
+    "/auth/",
+    "/logout",
+    "/oauth/authorize",
+    "/oauth/continue",
+    "/oauth/grants/",
+    "/oauth/done",
+    "/api/",
+    "/internal/",
+    "/health",
+)
+# Left open on purpose: the MCP endpoint and its OAuth discovery, registration and token
+# addresses (/mcp, /.well-known/, /oauth/register, /oauth/token). Assistants' own backends
+# fetch those, and some agents honour robots.txt for user-initiated requests; nothing there
+# is a page to index.
+#
+# Search and AI-answer crawlers named outright, in the same group as "*", so one list of
+# rules applies to all of them.
+AI_CRAWLERS = (
+    "GPTBot",
+    "OAI-SearchBot",
+    "ChatGPT-User",
+    "PerplexityBot",
+    "ClaudeBot",
+    "Claude-SearchBot",
+    "Google-Extended",
+    "Applebot-Extended",
+)
+# lastmod for the pages not in SITE_PAGES. Move it when their text changes.
+LEGAL_UPDATED = dt.date(2026, 12, 7)
+
+
+def _site_base() -> str:
+    return str(_env.globals["site"]["base_url"])
+
+
 def robots(_: Request) -> Response:
-    body = "User-agent: *\nAllow: /$\nAllow: /login\nAllow: /privacy\nAllow: /terms\nDisallow: /\n"
-    return Response(body, media_type="text/plain; charset=utf-8")
+    lines = ["# Bot RBAC: the public pages and guides are open to every crawler.", ""]
+    lines += [f"User-agent: {agent}" for agent in ("*", *AI_CRAWLERS)]
+    lines.append("Allow: /$")
+    public = [*PUBLIC_PATHS, *(p.path for p in site_registry.SITE_PAGES), *PUBLIC_ASSETS]
+    lines += [f"Allow: {path}" for path in dict.fromkeys(public)]
+    lines += [f"Disallow: {prefix}" for prefix in PRIVATE_PREFIXES]
+    base = _site_base()
+    if base:
+        lines += ["", f"Sitemap: {base}/sitemap.xml"]
+    return Response("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8")
+
+
+def sitemap_entries() -> list[tuple[str, dt.date]]:
+    """(path, last modified) for every indexable page. /login is left out: it says noindex."""
+    entries = [("/", LEGAL_UPDATED), ("/privacy", LEGAL_UPDATED), ("/terms", LEGAL_UPDATED)]
+    entries += [(p.path, p.updated) for p in site_registry.SITE_PAGES]
+    return list(dict(entries).items())
+
+
+def sitemap(_: Request) -> Response:
+    # A sitemap needs absolute addresses; a copy with no APP_BASE_URL has none to give.
+    base = _site_base()
+    if not base:
+        return Response("No sitemap: APP_BASE_URL is not set.\n", status_code=404)
+    urls = "".join(
+        f"<url><loc>{xml_escape(base + path)}</loc><lastmod>{day.isoformat()}</lastmod></url>"
+        for path, day in sitemap_entries()
+    )
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n'
+    )
+    return Response(body, media_type="application/xml", headers={"cache-control": "no-cache"})
+
+
+def llms_txt(_: Request) -> Response:
+    """A plain summary of the product for AI search engines (llmstxt.org)."""
+    body = _env.get_template("llms_site.txt").render(
+        site_pages=site_registry.SITE_PAGES, faq=site_registry.faq_items()
+    )
+    return Response(body, media_type="text/markdown; charset=utf-8")
 
 
 def stylesheet(request: Request) -> Response:
@@ -916,6 +1048,8 @@ _ICON_FILES = {
     "icon-192.png": "icons/icon-192.png",
     "icon-512.png": "icons/icon-512.png",
     "apple-touch-icon.png": "icons/apple-touch-icon.png",
+    # 1200x630 share image for og:image and twitter:image.
+    "og-image.png": "icons/og-image.png",
 }
 
 
@@ -971,6 +1105,8 @@ def legal_routes() -> list[Route]:
         Route("/favicon.ico", favicon, methods=["GET"]),
         Route("/favicon.svg", favicon, methods=["GET"]),
         Route("/robots.txt", robots, methods=["GET"]),
+        Route("/sitemap.xml", sitemap, methods=["GET"]),
+        Route("/llms.txt", llms_txt, methods=["GET"]),
         Route("/app.css", stylesheet, methods=["GET"]),
         Route("/ui.js", ui_script, methods=["GET"]),
         Route("/observability.js", observability_script, methods=["GET"]),

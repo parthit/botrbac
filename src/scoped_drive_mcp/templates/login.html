@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Sign in{% endblock %}
+{% block og_title %}Sign in to Bot RBAC{% endblock %}
+{#- A thin sign-in page: kept out of search results, its links still followed. -#}
+{% block robots %}noindex, follow{% endblock %}
+{% block description %}Sign in to Bot RBAC with Google. Signing in shares only your email; Drive, Notion and OneDrive are separate steps, limited to the files you choose to allow.{% endblock %}
 {% block content %}
 <section class="hero">
   {% if signed_out %}<div class="flash ok" role="status">You’ve signed out.</div>{% endif %}
