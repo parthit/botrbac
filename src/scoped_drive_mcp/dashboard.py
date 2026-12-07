@@ -828,14 +828,15 @@ def speculation_rules(request: Request) -> Response:
 
 
 def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
+    ctx.setdefault("nav", "")
     html = _env.get_template(template).render(
         owner=None,
         csrf=None,
         flashes=[],
         focused=False,
-        nav="",
         reconsent=False,
         pending_count=0,
+        status_code=status_code,
         **ctx,
     )
     return HTMLResponse(html, status_code=status_code)
@@ -954,6 +955,7 @@ def font_asset(request: Request) -> Response:
 # every SITE_PAGES entry; the assets they load stay crawlable so search engines can render
 # them. Signed-in pages are listed as disallowed (they also say noindex themselves).
 PUBLIC_PATHS = (
+    "/robots.txt",
     "/privacy",
     "/terms",
     "/login",
@@ -1049,6 +1051,8 @@ def robots(_: Request) -> Response:
     public = [*PUBLIC_PATHS, *(p.path for p in site_registry.SITE_PAGES), *PUBLIC_ASSETS]
     lines += [f"Allow: {path}" for path in dict.fromkeys(public)]
     lines += [f"Disallow: {prefix}" for prefix in PRIVATE_PREFIXES]
+    # Anything not named above stays closed: a new route is private until it is listed.
+    lines.append("Disallow: /")
     base = _site_base()
     if base:
         lines += ["", f"Sitemap: {base}/sitemap.xml"]

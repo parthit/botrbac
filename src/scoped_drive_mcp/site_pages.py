@@ -11,7 +11,7 @@ import datetime as dt
 from dataclasses import dataclass
 
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
 
@@ -135,7 +135,7 @@ FAQ_ITEMS: list[FaqItem] = [
         "Bot RBAC is an open-source access-control gateway between AI assistants and your files. "
         "RBAC stands for role-based access control. You connect Claude, ChatGPT, Grok or Cursor "
         "to one MCP address, tick the Google Drive, Notion or OneDrive items it may use, and "
-        "every call is checked against that list before anything is sent.",
+        "every call is checked against that list before the assistant gets anything back.",
         "what-is-bot-rbac",
     ),
     FaqItem(
@@ -148,10 +148,11 @@ FAQ_ITEMS: list[FaqItem] = [
     ),
     FaqItem(
         "Does Bot RBAC store my files?",
-        "No. File contents pass through Bot RBAC to the assistant you connected and are not kept "
-        "on the server, sold, used for advertising or used to train a model. It stores what it "
-        "needs to check calls: your lists and the names on them, your connections, an encrypted "
-        "refresh token, and an activity log without file contents.",
+        "No. Files an assistant reads pass through Bot RBAC and are not kept on the server, "
+        "sold, used for advertising or used to train a model. It stores what it needs to check "
+        "calls: your lists and the names on them, your connections, encrypted tokens, and an "
+        "activity log without file contents. A file sent to a paired person is held, encrypted, "
+        "for a day.",
         "store-files",
     ),
     FaqItem(
@@ -164,10 +165,10 @@ FAQ_ITEMS: list[FaqItem] = [
     ),
     FaqItem(
         "Can an assistant see files I didn't allow?",
-        "No. Every call is checked against your Allowed list before anything is sent to Google "
-        "Drive, Notion or OneDrive. A file outside the list is refused, and the assistant gets an "
-        "approval link to show you instead. For Google Drive there is a second wall: Google only "
-        "opens the files you picked to Bot RBAC at all.",
+        "No. Every call is checked against your Allowed list before any content is read from "
+        "Google Drive, Notion or OneDrive. A file outside the list is refused, and the assistant "
+        "gets an approval link to show you instead. For Google Drive there is a second wall: "
+        "Google opens to Bot RBAC only the files you picked and the files it created.",
         "unlisted-files",
     ),
     FaqItem(
@@ -182,7 +183,7 @@ FAQ_ITEMS: list[FaqItem] = [
         "How do I revoke an assistant's access?",
         "Untick the item on Files, disconnect the assistant under Connections, or disconnect the "
         "whole service. The next call is refused, within about two seconds on every server "
-        "instance. Settings also has Disconnect all assistants for emergencies. Anything an "
+        "instance. Connections also has Disconnect all assistants for emergencies. Anything an "
         "assistant already read is not recalled, so give Read only unless an app must write.",
         "revoke",
     ),
@@ -259,12 +260,20 @@ def page_for(path: str) -> SitePage | None:
 
 def site_routes() -> list[Route]:
     # Imported here: dashboard imports this module for the sitemap.
-    from .dashboard import render_plain
+    from .dashboard import render, render_plain
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
-        async def endpoint(_: Request) -> Response:
-            return render_plain(page.template, page=page, site_pages=SITE_PAGES)
+        async def endpoint(request: Request) -> Response:
+            # With a session (the full app), a signed-in person keeps their dashboard menu
+            # and the header marks the current page. The setup-only app has no session.
+            if "session" in request.scope:
+                return render(request, page.template, page=page, site_pages=SITE_PAGES)
+            return render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
 
         return endpoint
 
-    return [Route(p.path, handler(p), methods=["GET"]) for p in SITE_PAGES]
+    routes = [Route(p.path, handler(p), methods=["GET"]) for p in SITE_PAGES]
+    if any(p.path == "/docs" for p in SITE_PAGES):
+        # A hand-typed /docs/ would otherwise reach the catch-all and a 404.
+        routes.append(Route("/docs/", lambda _: RedirectResponse("/docs", 308), methods=["GET"]))
+    return routes

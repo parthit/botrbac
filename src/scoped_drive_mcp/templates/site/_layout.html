@@ -6,8 +6,11 @@
 {#- base.html already prints the description, canonical address and share tags from page. -#}
 {% block meta %}
 {% import "_jsonld.html" as ld with context %}
+{#- Structured data is for crawlers, who are never signed in (like the share tags). -#}
+{% if not owner %}
 {{ ld.breadcrumbs(page) }}
 {% block jsonld scoped %}{{ ld.article(page) }}{% endblock %}
+{% endif %}
 {% endblock %}
 {% block content %}
 {%- set guides = site_nav() -%}

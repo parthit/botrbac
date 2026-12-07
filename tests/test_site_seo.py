@@ -150,6 +150,7 @@ def test_every_page_route_is_public_or_disallowed(c, p2_app) -> None:
         public = (
             path in INDEXABLE
             or path in ("/login", "/robots.txt", "/llms.txt", "/sitemap.xml", "/favicon.ico")
+            or path == "/docs/"  # redirects to /docs
             or path.startswith(("/fonts/", "/icons/", "/terminal/setup", "/terminal/install"))
             or path.endswith((".js", ".css", ".svg", ".png", ".webmanifest"))
         )
@@ -369,3 +370,35 @@ def test_without_a_base_url_absolute_tags_are_left_out(world, memstore, oauth) -
         assert _meta(page, "name", "description"), path
     llms = c.get("/llms.txt").text
     assert "](/privacy)" in llms and "http" not in llms.split("## Optional")[0]
+
+
+def test_unlisted_paths_are_closed_by_the_catch_all(c) -> None:
+    _agents, rules, _ = _rules(c.get("/robots.txt").text)
+    assert not _allowed(rules, "/some-future-private-page")
+    assert _allowed(rules, "/") and not _allowed(rules, "/anything-else")
+
+
+def test_docs_with_a_trailing_slash_redirects(c) -> None:
+    if not any(p.path == "/docs" for p in SITE_PAGES):
+        return
+    r = c.get("/docs/", follow_redirects=False)
+    assert r.status_code == 308 and r.headers["location"] == "/docs"
+
+
+def test_site_pages_mark_the_current_header_link(c) -> None:
+    if not any(p.path == "/faq" for p in SITE_PAGES):
+        return
+    page = c.get("/faq").text
+    assert re.search(r'href="/faq"[^>]*aria-current="page"', page)
+
+
+def test_signed_in_person_keeps_the_dashboard_menu_on_guides(c) -> None:
+    if not SITE_PAGES:
+        return
+    from tests.dash import login
+
+    login(c)
+    page = c.get(SITE_PAGES[0].path)
+    assert page.status_code == 200
+    assert 'id="site-nav"' in page.text and 'class="btn ghost nav-signin"' not in page.text
+    assert "application/ld+json" not in page.text and 'property="og:' not in page.text
