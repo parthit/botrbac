@@ -242,9 +242,16 @@ def file_pages(kit: Kit) -> FilePages:
                     memo.put(folder_id, current)
                 node: dict[str, Any] | None = current
                 seen: set[str] = set()
-                while node is not None and len(crumbs) < MAX_BREADCRUMBS:
+                # Why the folders between the top of Files and the walk's last crumb
+                # are not shown, if some are: the "…" crumb says so.
+                gap: str | None = None
+                while node is not None:
+                    if len(crumbs) >= MAX_BREADCRUMBS:
+                        gap = "More folders above"
+                        break
                     nid = str(node["id"])
                     if nid in seen:
+                        gap = "More folders above"
                         break
                     seen.add(nid)
                     name = (
@@ -261,6 +268,17 @@ def file_pages(kit: Kit) -> FilePages:
                     above = str(parents[0])
                     # My Drive is known by its id: its crumb needs no lookup.
                     node = {"id": above} if above == root_id else folder_meta(above)
+                    if node is None:
+                        # Google opens only picked items to this app (drive.file), so
+                        # the folder above a picked one usually can't be read.
+                        gap = "Folders Bot RBAC can’t open"
+                if crumbs and crumbs[0]["id"] != "root":
+                    # The walk stopped short of My Drive. The breadcrumb still starts at
+                    # the top of Files, so there is always a way back. It is not called
+                    # My Drive, since the folder may be in a shared drive or shared with
+                    # this person. A folder with no parent at all gets no "…".
+                    top = {"id": "root", "name": "All files"}
+                    crumbs[:0] = [top, {"id": "", "name": "…", "gap": gap}] if gap else [top]
         except BaseException:
             # Let the list finish before leaving, so nothing is still talking to Drive
             # for this request once its answer has gone out.

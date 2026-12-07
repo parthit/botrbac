@@ -492,6 +492,7 @@ input[type="text"], input[type="search"], input[type="url"], input[type="passwor
 }
 .crumbs a:hover { color: var(--ink); text-decoration-color: currentColor; }
 .crumbs .sep { color: var(--ink3); margin: 0 6px; }
+.crumbs .crumb-gap { color: var(--ink3); }
 code {
   font-family: var(--mono);
   font-size: 0.86em;

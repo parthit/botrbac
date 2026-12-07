@@ -43,7 +43,8 @@
 {% if current and not is_root %}<h2 class="folder-title">{{ file_icon("folder") }} {{ crumbs[-1].name }}</h2>{% endif %}
 <p class="crumbs">
   {% for c in crumbs %}
-    {% if not loop.last %}<a href="/files?folder={{ c.id | urlencode }}{{ keep('') }}">{{ c.name }}</a><span class="sep">/</span>
+    {% if not c.id %}<span class="crumb-gap" title="{{ c.gap }}"><span aria-hidden="true">{{ c.name }}</span><span class="sr-only">{{ c.gap }}</span></span><span class="sep">/</span>
+    {% elif not loop.last %}<a href="/files?folder={{ c.id | urlencode }}{{ keep('') }}">{{ c.name }}</a><span class="sep">/</span>
     {% else %}<b>{{ c.name }}</b>{% endif %}
   {% endfor %}
   {% if current and not is_root %}
