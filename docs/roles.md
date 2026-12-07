@@ -98,8 +98,15 @@ separate thing, also called a role: see [Terminal roles](terminal.md#roles).
 Add the role's address as its own MCP server, then sign in once with `/mcp`:
 
 ```bash
-claude mcp add --transport http drive-researcher https://botrbac.com/mcp/role/researcher
+claude mcp add --transport http --callback-port 8787 drive-researcher https://botrbac.com/mcp/role/researcher
 ```
+
+Claude Code signs in through a callback on your own computer, `http://localhost:<port>/callback`, on a
+random port unless `--callback-port` fixes it. The server accepts only `http://localhost:8787/callback`
+(and `127.0.0.1`), and only when `OAUTH_LOOPBACK_CALLBACK=1` is set
+([self-hosting.md](self-hosting.md#reference-all-environment-variables)). Without that setting the sign-in
+is refused; the Connections page then offers `claude mcp add --web …` instead, which adds the address as a
+claude.ai connector (a paid claude.ai plan) and signs in through claude.ai's callback.
 
 Give a subagent only that server. In `.claude/agents/researcher.md`:
 

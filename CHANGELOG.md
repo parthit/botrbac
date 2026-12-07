@@ -134,6 +134,11 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Fixed
 
+- Claude Code: the command shown on the Connections page and in the guides now includes
+  `--callback-port 8787`. Without it Claude Code signs in on a random local port, which the server
+  refuses, so the documented recipe could never finish. The command is shown only when the site has
+  `OAUTH_LOOPBACK_CALLBACK` on; otherwise the page says so and offers `claude mcp add --web`, which adds
+  the address as a claude.ai connector. See [roles.md](docs/roles.md#use-a-role-from-claude-code).
 - Files: a folder opened from the Allowed tab now has a way back. Google lets Bot RBAC open only the
   items you picked, so the folder above a picked one usually can't be read and the breadcrumb showed
   just the folder's own name. It now starts with **All files** (the top of Files) and `…` for the
