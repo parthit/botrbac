@@ -655,6 +655,8 @@ class PairingMixin:
             assistant = current_assistant.get()
             if assistant is not None and link.get("grant_a") not in (None, assistant.grant_id):
                 continue
+            if not self._in_scope(link):
+                continue  # a named role is not handed the person's dashboard invite
             if self.store.get(f"bridge:invite:{link['invite_code']}") != link_id:
                 continue
             if found is None or link["created_at"] > found["created_at"]:

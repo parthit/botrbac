@@ -134,7 +134,7 @@ def test_live_search_script_keeps_a_plain_fallback() -> None:
     script = (TEMPLATES / "ui.js").read_text()
     assert "form[data-live-search]" in script and "[data-live-region]" in script
     # A failed explicit search loads the page the plain way; stale answers are dropped.
-    assert "if (explicit) location.assign(url);" in script
+    assert "if (explicit || (error && error.moved)) location.assign(url);" in script
     assert "mine !== seq" in script
     # What ui.js sets up on load is set up again for rows drawn in by a search.
     assert "window.__initBatch = initBatch;" in script and "window.__pickReady = true;" in script

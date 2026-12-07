@@ -153,7 +153,8 @@ tools** until you give it another role. Each role also sets an **offline grace**
 
 Patterns go by tool **names**. Read-only allows tools whose names start with read, get, list or search,
 which is not a promise about what a server's tool really does, so check them. It also allows Claude Code's
-Read, Grep, Glob and LS, which can read any file the computer's user can, including `~/.config/botrbac`,
+Read, Grep, Glob and LS (and Cursor's Read and Gemini CLI's glob), which can read any file the computer's
+user can except botrbac's login file and signing key (see **Protected files** below),
 and ToolSearch, which Claude Code uses to load the MCP tools it holds back until needed (without it, no
 MCP tool can be used). Roles limit which tools run, not which files those tools touch.
 
@@ -333,7 +334,7 @@ the reason on stderr; any error inside the check also exits 2. `--format json` p
 
 The hook command uses botrbac's full path. If that file is removed, the agent cannot run the hook, and most
 agents (Claude Code included) then let the call go ahead: run `botrbac doctor` after moving or reinstalling
-botrbac. MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
+botrbac. The hook refuses an agent's own attempt to uninstall or remove it (see Protected files below). MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
 alone is not enough: the hook reads the agent's MCP config files (the ones `botrbac doctor` reads, plus
 `.mcp.json` in the working folder) and the list of tools the gateway last offered. A call is treated as going
 around the gateway, and checked as `botrbac-upstream/…`, when a server called `botrbac` there runs something
@@ -391,6 +392,12 @@ cover that, from strongest to weakest:
   key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
   refused too: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`, `find`, `fd`, `cp -r`, `rsync`, `tar` or
   `zip` over `~`, `~/.config` or botrbac's folder (a search with no folder counts as the working folder).
+  The same goes for any read tool that gives file contents back when it is handed such a folder, or a glob
+  that starts from one (Gemini CLI's `read_many_files`); tools that give only names back (Glob, LS,
+  `list_directory`) may still look.
+  Taking botrbac itself out is refused as well, since the hook cannot run without it: `pip uninstall`,
+  `uv pip uninstall`, `uv tool uninstall` or `pipx uninstall` of `botrbac` or `scoped-drive-mcp`, and `rm`
+  or `mv` of the `botrbac` program or a folder it is in.
   Like the rest of this check it reads the command's text: a script, or a path built at run time, still
   gets past it.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,

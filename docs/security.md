@@ -92,6 +92,11 @@
   the Picker is configured, get the looser policy the Picker needs (Google's script hosts with
   `unsafe-eval`, Google frames and `googleapis.com` connections). The MCP bearer
   tokens don't work on the dashboard, and the dashboard cookie doesn't work on `/mcp`.
+- **Names shown as written.** Every value a dashboard page prints is HTML-escaped, and the characters that
+  reorder the text around them (the bidi embeddings, overrides and isolates, U+202A to U+202E and U+2066 to
+  U+2069) are taken out first, so a file name cannot be made to read as another one on the page where you
+  approve it. Text only an assistant supplied about a file is labelled as its description, never shown as
+  the file's name.
 - **Request bodies are capped.** Every path has a limit on the request body it reads (1 MB for
   dashboard forms, 64 KB for the terminal sign-in endpoints, room for one `MAX_BYTES` file on `/mcp`,
   and each upload route's own size). More than that is answered `413`, by its `Content-Length` before
@@ -699,7 +704,8 @@ until its own grace runs out. A cached policy with a signature but no pinned key
 removing both the pinned key and the signature makes it look unsigned, which only the protected-files
 check below and `botrbac doctor` stand against. Changing `ENCRYPTION_KEY` changes the key: terminals block until their next
 token refresh (at most an hour, when online) brings the new one. Whatever the role, the CLI refuses tool calls that would change Claude Code's settings files,
-`~/.claude.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`
+`~/.claude.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall botrbac or remove its program,
+and reads or searches of a folder that holds the login file and signing key
 (`src/botrbac_cli/protect.py`; text and resolved paths, so a path built at run time gets past it). A missing
 or disabled hook is reported by `botrbac doctor` and shown on the Terminal page.
 A session can only narrow the terminal's role (the check is the intersection of every role in the chain).

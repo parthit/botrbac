@@ -155,12 +155,27 @@ class MailMixin:
         start = 0
         if cursor:
             ids = [entry["msg_id"] for entry in entries]
-            if cursor not in ids:
-                raise MailboxError(
-                    "invalid_cursor",
-                    "The inbox cursor is not valid. Call list_inbox again without it.",
+            if cursor in ids:
+                start = ids.index(cursor) + 1
+            else:
+                # The message the cursor names was read (mark_read, or a reply) since the
+                # last page, so it left the unread list: find its place in the whole
+                # inbox and go on with the unread messages after it.
+                order = (
+                    {
+                        entry["msg_id"]: i
+                        for i, entry in enumerate(self._inbox_index(you, link_id, False))
+                    }
+                    if unread_only
+                    else {}
                 )
-            start = ids.index(cursor) + 1
+                if cursor not in order:
+                    raise MailboxError(
+                        "invalid_cursor",
+                        "The inbox cursor is not valid. Call list_inbox again without it.",
+                    )
+                at = order[cursor]
+                start = sum(1 for msg_id in ids if order.get(msg_id, -1) <= at)
         messages: list[dict[str, Any]] = []
         index = start
         used = 0

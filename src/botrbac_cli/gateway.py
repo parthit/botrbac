@@ -80,12 +80,10 @@ class Gateway:
         for raw_name, spec in servers.items():
             name = normalize_server(str(raw_name))
             try:
-                session = await stack.enter_async_context(_open(spec))
-                await session.initialize()
-                upstream = Upstream(name, session, await _all_tools(session))
+                upstream = await _start(stack, name, spec)
             except Exception as exc:  # noqa: BLE001 - one broken server must not stop the rest
                 self.failed[name] = type(exc).__name__
-                print(f"botrbac: could not start {name}: {exc}", file=sys.stderr)
+                print(f"botrbac: could not start {name}: {_reason(exc)}", file=sys.stderr)
                 continue
             self.add(upstream)
 
@@ -262,6 +260,51 @@ async def _open(spec: dict[str, Any]) -> AsyncIterator[ClientSession]:
         ClientSession(read, write) as session,
     ):
         yield session
+
+
+def _reason(exc: BaseException) -> str:
+    """One line for a failure, looking inside the group a transport's tasks raise."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return str(exc) or type(exc).__name__
+
+
+async def _start(stack: AsyncExitStack, name: str, spec: dict[str, Any]) -> Upstream:
+    """Open one upstream in a task of its own and wait until it has listed its tools.
+
+    A transport runs background tasks, and one that fails (a web server that cannot be
+    reached) cancels whatever task opened it. Opened in the gateway's own task, that took
+    every other server down with it. In its own task, only that upstream is lost. The
+    task stays until the gateway closes, so the transport is closed where it was opened.
+    """
+    loop = asyncio.get_running_loop()
+    ready: asyncio.Future[Upstream] = loop.create_future()
+    done = asyncio.Event()
+
+    async def run() -> None:
+        try:
+            async with _open(spec) as session:
+                await session.initialize()
+                upstream = Upstream(name, session, await _all_tools(session))
+                if not ready.done():
+                    ready.set_result(upstream)
+                await done.wait()
+        except BaseException as exc:  # noqa: BLE001 - reported below, never raised into the gateway
+            if not ready.done():
+                # Cancelled by its own transport's failure, or failed outright.
+                ready.set_exception(RuntimeError(_reason(exc)))
+            elif not done.is_set() and not isinstance(exc, asyncio.CancelledError):
+                print(f"botrbac: lost {name}: {_reason(exc)}", file=sys.stderr)
+
+    task = asyncio.create_task(run(), name=f"botrbac-upstream-{name}")
+
+    async def close() -> None:
+        done.set()
+        with contextlib.suppress(BaseException):
+            await asyncio.wait_for(task, 5)
+
+    stack.push_async_callback(close)
+    return await ready
 
 
 async def serve(agent: str | None, api: Any) -> None:

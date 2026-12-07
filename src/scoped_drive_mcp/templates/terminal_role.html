@@ -19,11 +19,11 @@
 <p class="muted lead">Tick the tools agents may use; everything else is blocked. Then pick the computers that should use this role and save.</p>
 {% set starters = [
   ("Reviewer", "Reads code and looks things up. No edits, no shell.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "*/read*", "*/get*", "*/list*", "*/search*"]),
+   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "*/read*", "*/get*", "*/list*", "*/search*"]),
   ("Coding", "Claude Code can read, edit and run any shell command. MCP servers: read tools only.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Bash", "*/read*", "*/get*", "*/list*", "*/search*"]),
+   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "*/read*", "*/get*", "*/list*", "*/search*"]),
   ("Coding, limited shell", "Like Coding, but the shell may run only the programs listed below. Add more as Activity shows them.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Bash", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/npm", "cmd/node", "cmd/python3", "cmd/uv", "*/read*", "*/get*", "*/list*", "*/search*"]),
+   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo", "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test", "cmd/npm", "cmd/node", "cmd/python3", "cmd/uv", "*/read*", "*/get*", "*/list*", "*/search*"]),
 ] %}
 {% if not role %}
 <section class="card term-starters" id="starters" aria-labelledby="starters-title">

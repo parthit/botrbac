@@ -23,6 +23,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable
@@ -136,11 +137,34 @@ def source_link(repo: str) -> dict[str, str]:
     return {"repo_url": repo, **words}
 
 
+# Characters that reorder the text around them when shown: the bidi embeddings and
+# overrides (U+202A to U+202E) and isolates (U+2066 to U+2069). A file named
+# "invoice" + U+202E + "gpj.exe" would otherwise read "invoiceexe.jpg" on the page where
+# its owner is asked to approve it. Written as escapes so none is in this file.
+_BIDI_CONTROLS = re.compile("[\u202a-\u202e\u2066-\u2069]")
+# Half of a surrogate pair cannot be sent as UTF-8: one in a stored name would answer
+# every page that shows it with an error. It is shown as the replacement character.
+_SURROGATES = re.compile("[\ud800-\udfff]")
+
+
+def _no_bidi_controls(value: Any) -> Any:
+    """Every value a template prints, with those characters taken out. Names come from
+    files, pages, apps and other people; none of them needs to reorder the page, and
+    none may stop it from being sent."""
+    if type(value) is str:
+        if _BIDI_CONTROLS.search(value):
+            value = _BIDI_CONTROLS.sub("", value)
+        if _SURROGATES.search(value):
+            value = _SURROGATES.sub("\ufffd", value)
+    return value
+
+
 _env = Environment(
     loader=FileSystemLoader(str(TEMPLATES_DIR)),
     autoescape=select_autoescape(["html"]),
     trim_blocks=True,
     lstrip_blocks=True,
+    finalize=_no_bidi_controls,
 )
 
 
@@ -1678,12 +1702,19 @@ def request_headline(
         name = str(owner_meta["name"])
     elif getattr(req, "file_name", None):
         name = str(req.file_name)
-    elif getattr(req, "description", None):
-        name = str(req.description)
     onedrive = getattr(req, "source", "") == "onedrive"
     item = name or ("something in your OneDrive" if onedrive else "something in your Drive")
     if name and onedrive:
         item = f"{name} in your OneDrive"
+    elif not name and getattr(req, "description", None):
+        if str(getattr(req, "tool", "") or "") == "request_access":
+            # A plain ask in the assistant's words: "is asking to use the Q3 budget".
+            item = str(req.description)
+        else:
+            # A file it was refused and then named itself: say whose words these are, as
+            # the Inbox does, so made-up text is not read as a name the server looked up.
+            thing = "a OneDrive item" if onedrive else "a file"
+            item = f"{thing} it describes as “{req.description}”"
     # OneDrive tools say what they do the way the Drive ones do.
     tool = str(getattr(req, "tool", "") or "").removeprefix("onedrive_")
     if tool == "update_file":

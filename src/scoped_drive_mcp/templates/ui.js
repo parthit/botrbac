@@ -1419,6 +1419,22 @@
       });
     }
 
+    // The old results dimmed, with a line under the search box saying why.
+    function stale(on) {
+      Array.prototype.forEach.call(document.querySelectorAll("[data-live-region]"), function (r) {
+        r.classList.toggle("live-stale", on);
+      });
+      var note = form.querySelector(".live-failed");
+      if (on && !note) {
+        note = document.createElement("p");
+        note.className = "live-failed";
+        note.textContent = "Results didn’t update. Press Enter to search again.";
+        form.appendChild(note);
+      } else if (!on && note) {
+        note.remove();
+      }
+    }
+
     function summary(q, regions) {
       if (!q) return "Search cleared.";
       var n = 0;
@@ -1448,7 +1464,14 @@
       })
         .then(function (response) {
           var landed = new URL(response.url || url, location.href);
-          if (!response.ok || landed.pathname !== location.pathname) throw new Error("page");
+          // Sent somewhere else (the sign-in page once the session has ended): go there,
+          // so the person sees why nothing matched instead of the old list.
+          if (response.ok && landed.pathname !== location.pathname) {
+            var moved = new Error("moved");
+            moved.moved = true;
+            throw moved;
+          }
+          if (!response.ok) throw new Error("page");
           return response.text();
         })
         .then(function (html) {
@@ -1469,6 +1492,7 @@
             old.replaceWith(el);
             return el;
           });
+          stale(false);
           history.replaceState(history.state, "", url);
           if (doc.title) document.title = doc.title;
           if (window.__localTimes) window.__localTimes();
@@ -1478,10 +1502,14 @@
         .catch(function (error) {
           if (mine !== seq || (error && error.name === "AbortError")) return;
           last = null;
-          if (explicit) location.assign(url);
+          if (explicit || (error && error.moved)) location.assign(url);
           // A search while typing that failed (too many searches, a server error) leaves
-          // the old results up: say so, so they aren't taken for the new ones.
-          else say("Results didn’t update. Press Enter to search again.");
+          // the old results up: say so, in words and on the page, so they aren't taken
+          // for the new ones.
+          else {
+            stale(true);
+            say("Results didn’t update. Press Enter to search again.");
+          }
         })
         .then(function () { if (mine === seq) setBusy(false); });
     }
