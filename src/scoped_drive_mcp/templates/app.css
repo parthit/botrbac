@@ -2043,7 +2043,7 @@ ol.sharing-steps li { margin: 2px 0; }
   .guide-side .guide-side-repo a { border: 0; padding: 0; }
 }
 @media (max-width: 720px) {
-  .guide-flow ol { grid-auto-flow: row; }
+  .guide-flow ol, .guide-body .guide-flow ol { grid-auto-flow: row; }
   .guide-pager { grid-template-columns: minmax(0, 1fr); }
   .guide-pager .guide-next { grid-column: 1; }
   .guide-body h2 { margin-top: 44px; }
