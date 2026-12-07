@@ -1524,7 +1524,9 @@
 // content comes back. Downloads, exports and pages on other sites are never touched.
 (function () {
   var main = document.getElementById("main");
-  if (!main || !window.URL) return;
+  // Dashboard pages only (they carry #site-nav): a signed-out visitor going from a guide to
+  // the home page must not see a skeleton of the Overview.
+  if (!main || !window.URL || !document.getElementById("site-nav")) return;
   var WAIT = 120;
   var PAGE = /^\/(?:$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {

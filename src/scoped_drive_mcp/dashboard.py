@@ -982,6 +982,8 @@ PUBLIC_ASSETS = (
 # public or listed here.
 PRIVATE_PREFIXES = (
     "/inbox",
+    # Signed-in pages name it in a header; crawlers have no use for it.
+    "/speculation-rules.json",
     "/files",
     "/browse",
     "/access",
