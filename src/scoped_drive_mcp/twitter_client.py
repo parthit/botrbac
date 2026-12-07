@@ -503,30 +503,42 @@ def _note(post: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def post_links(post: dict[str, Any]) -> list[dict[str, str]]:
-    """The links in a post, each with the address it leads to and, when X has them, the
-    page's title and description. All of it is the author's or a website's text."""
-    found = _url_entities(post)
-    # A long post's own links; the short text's entities stop where it is cut.
-    found.update(_url_entities(_note(post)))
+def expand_post(post: dict[str, Any]) -> tuple[str, list[dict[str, str]]]:
+    """(text, links) of a post.
+
+    The text is the post's full text (a long post's note text when X includes it), with
+    each t.co link replaced by the address it leads to when X says what that is. The
+    links are each address once, with the page's title and description when X has them.
+    All of it is the author's or a website's text."""
+    note = _note(post)
+    text = note["text"] if note else str(post.get("text") or "")
+    # A long post's own links win; the short text's entities stop where it is cut.
+    found = {**_url_entities(post), **_url_entities(note)}
+    if not found:
+        return text, []
+    text = _TCO.sub(lambda m: found[m.group(0)]["url"] if m.group(0) in found else m.group(0), text)
     seen: set[str] = set()
-    out = []
+    links = []
     for link in found.values():
         if link["url"] not in seen:
             seen.add(link["url"])
-            out.append(link)
-    return out
+            links.append(link)
+    return text, links
 
 
-def post_text(post: dict[str, Any]) -> str:
-    """A post's full text (a long post's note text when X includes it), with each t.co
-    link replaced by the address it leads to when X says what that is."""
-    note = _note(post)
-    text = note["text"] if note else str(post.get("text") or "")
-    links = {**_url_entities(post), **_url_entities(note)}
-    if not links:
-        return text
-    return _TCO.sub(lambda m: links[m.group(0)]["url"] if m.group(0) in links else m.group(0), text)
+# Where an X Article's text may be, best first. `plain_text` is the whole body; the
+# others are fallbacks for a response shaped differently or holding only a preview.
+ARTICLE_TEXT_FIELDS = ("plain_text", "text", "preview_text")
+_FIELD_NAME = re.compile(r"[a-z0-9_]{1,40}")
+
+
+def article_fields(post: dict[str, Any]) -> list[str]:
+    """The names of the fields X sent inside a post's `article` (names only, for a log
+    line when none of them holds text Bot RBAC knows how to read)."""
+    article = post.get("article")
+    if not isinstance(article, dict):
+        return []
+    return sorted(k for k in article if isinstance(k, str) and _FIELD_NAME.fullmatch(k))[:20]
 
 
 def post_article(post: dict[str, Any]) -> tuple[str, str] | None:
@@ -537,7 +549,7 @@ def post_article(post: dict[str, Any]) -> tuple[str, str] | None:
         return None
     title = _one_line(article.get("title"), LINK_TEXT_CHARS)
     body = ""
-    for field in ("plain_text", "text", "preview_text"):
+    for field in ARTICLE_TEXT_FIELDS:
         value = article.get(field)
         if isinstance(value, str) and value.strip():
             body = value.strip()

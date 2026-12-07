@@ -1374,9 +1374,72 @@ def test_an_x_article_is_read_with_its_post(x) -> None:
     assert "twitter_not_allowed" in str(getattr(err.value, "payload", err.value))
 
 
-def test_an_article_longer_than_the_limit_is_cut_not_dropped(x) -> None:
+def _inside(content: str) -> str:
+    """The text between the untrusted markers."""
+    return content.split(">>>\n", 1)[1].rsplit("\n<<<END X POSTS>>>", 1)[0]
+
+
+def test_a_long_article_is_read_in_parts_that_end_on_a_line(x) -> None:
+    body = "\n".join(f"line {i} of the article" for i in range(200))
     x.posts["1014"] = {"id": "1014", "author_id": BOB, "text": "long read",
-                       "article": {"title": "Big", "plain_text": "word " * 1000}}  # fmt: skip
-    out = _service(x, max_chars=500).read_post("1014")
-    assert out["truncated"] is True and out["id"] == "1014"
-    assert "[article] Big" in out["content"] and len(out["content"]) < 700
+                       "article": {"title": "Big", "plain_text": body}}  # fmt: skip
+    svc = _service(x, max_chars=1000)
+    whole = _inside(_service(x).read_post("1014")["content"])
+    parts: list[str] = []
+    offset = 0
+    for _ in range(50):
+        out = svc.read_post("1014", offset)
+        part = _inside(out["content"])
+        # The limit is on the text; never more than max_chars of it.
+        assert 0 < len(part) <= 1000
+        parts.append(part)
+        if "next_offset" not in out:
+            assert out["truncated"] is False
+            break
+        assert out["truncated"] is True and out["next_offset"] > offset
+        assert part.endswith("\n")  # cut at the end of a line, not inside one
+        offset = out["next_offset"]
+    assert "".join(parts) == whole and len(parts) > 3
+    assert out["id"] == "1014" and out["article"] is True
+    # An offset is no way round the allowlist, and must be a sane number.
+    x.posts["1015"] = {**x.posts["1014"], "id": "1015", "author_id": CAROL}
+    for post, bad in (("1015", 1000), ("1014", -1), ("1014", 10_001)):
+        with pytest.raises(Exception) as err:
+            svc.read_post(post, bad)
+        assert err.value.payload["error"] in ("twitter_not_allowed", "invalid_input")  # type: ignore[attr-defined]
+
+
+def test_a_timeline_says_where_to_continue_a_cut_post(x) -> None:
+    body = "\n".join(f"line {i} of the article" for i in range(200))
+    x.posts = {"1014": {"id": "1014", "author_id": BOB, "text": "long read",
+                        "article": {"title": "Big", "plain_text": body}},
+               "1016": {"id": "1016", "author_id": BOB, "text": "after it"}}  # fmt: skip
+    svc = _service(x, max_chars=1000)
+    out = svc.read_timeline("user:" + BOB)
+    assert out["truncated"] is True and [p["id"] for p in out["posts"]] == ["1014"]
+    first = out["posts"][0]
+    assert first["truncated"] is True and "offset " + str(first["next_offset"]) in out["note"]
+    head = _inside(out["content"])
+    assert len(head) <= 1000
+    # read_post continues exactly where the timeline stopped.
+    rest = _inside(svc.read_post("1014", first["next_offset"])["content"])
+    whole = _inside(_service(x).read_post("1014")["content"])
+    assert whole.startswith(head.rstrip("\n") + "\n" + rest[:50].split("\n")[0])
+    # Posts that fit are never marked.
+    small = _service(x).read_timeline("user:" + BOB)
+    assert small["truncated"] is False and "note" not in small
+    assert all("next_offset" not in p for p in small["posts"])
+
+
+def test_an_article_with_no_known_text_field_is_logged_by_field_name_only(x, caplog) -> None:
+    odd = {"title": "T", "body_v2": "SECRET BODY", "Odd Key!": 1}
+    x.posts["1017"] = {"id": "1017", "author_id": BOB, "text": "hm", "article": odd}
+    with caplog.at_level("WARNING", logger="scoped_drive_mcp.twitter"):
+        out = _service(x).read_post("1017")
+    assert "[article] T" in out["content"]
+    assert "body_v2" in caplog.text and "title" in caplog.text
+    assert "SECRET BODY" not in caplog.text and "Odd Key" not in caplog.text
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="scoped_drive_mcp.twitter"):
+        _service(x).read_post("1001")
+    assert "X article" not in caplog.text
