@@ -25,6 +25,15 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   keyboard; Enter and a changed filter search at once, Escape clears. Anything inside a region that
   `ui.js` sets up on load must also work when drawn in later (the batch bar, Pick again and times do).
   Without JavaScript, or when the answer is not that page, the form loads the page as before.
+- Page loads feel instant where they can. `ui.js` swaps `<main>` for a skeleton when a link, tab or
+  GET form has not loaded its page after 120 ms; `shapeOf()` in `ui.js` says what each page looks like
+  (a new page needs a line there, and a path in `PAGE`), and the blocks reuse the real `.files`,
+  `.card` and `.grid` boxes so nothing moves when the page lands. Downloads and exports are not in
+  `PAGE`. Signed-in pages send a `Speculation-Rules` header naming `/speculation-rules.json`, which
+  lets Chromium prefetch the header menu and page tabs on hover; a prefetch (`Sec-Purpose: prefetch`)
+  leaves flash messages in the session, and every dashboard POST answers `Clear-Site-Data:
+  "prefetchCache"` so a page fetched before a change is not shown after it. Only plain GET pages
+  with no side effects belong in that menu or in `nav.tabs`.
 - The server runs in stateless JSON mode. Instead of relying on the ASGI lifespan to start FastMCP's
   session manager (serverless runtimes may skip lifespan, or send the first request before startup finishes),
   `/mcp` starts a short-lived stateless session manager **inside each request**. This works the same under

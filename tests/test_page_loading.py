@@ -1,0 +1,59 @@
+"""Page-to-page loading: prefetch hints, and what a prefetch may and may not do.
+
+The skeletons themselves live in ui.js (checked with `node --check` in scripts/check);
+these pin the server side of the same work."""
+
+import json
+
+import pytest
+
+from tests.dash import client, login, post
+
+PREFETCH = {"sec-purpose": "prefetch"}
+FLASH = "Allowed “Projects” for the assistant."
+
+
+@pytest.fixture
+def owner_c(p2_app):
+    c = client(p2_app)
+    login(c)
+    return c
+
+
+def test_signed_in_pages_name_the_prefetch_rules(owner_c) -> None:
+    page = owner_c.get("/files")
+    value = page.headers["speculation-rules"]
+    assert value.startswith('"/speculation-rules.json?v=') and value.endswith('"')
+    rules = owner_c.get(value.strip('"'))
+    assert rules.status_code == 200
+    assert rules.headers["content-type"].startswith("application/speculationrules+json")
+    assert "immutable" in rules.headers["cache-control"]
+    where = json.loads(rules.content)["prefetch"][0]["where"]["and"]
+    # Only the header menu and page tabs: plain pages, never a download or a form.
+    assert {"selector_matches": "#site-nav > a[href], main nav.tabs a[href]"} in where
+
+
+def test_signed_out_pages_prefetch_nothing(p2_app) -> None:
+    page = client(p2_app).get("/login")
+    assert "speculation-rules" not in page.headers
+
+
+def test_a_prefetch_leaves_messages_for_the_page_that_is_shown(owner_c) -> None:
+    post(owner_c, "/grant", file_id="proj")
+    # The browser fetches Inbox ahead of a click that may never come.
+    guessed = owner_c.get("/inbox", headers=PREFETCH)
+    assert guessed.status_code == 200
+    assert FLASH not in guessed.text
+    assert FLASH in owner_c.get("/files").text
+
+
+def test_a_change_drops_prefetched_pages(owner_c) -> None:
+    r = post(owner_c, "/grant", file_id="proj")
+    assert r.headers.get("clear-site-data") == '"prefetchCache"'
+    # Reads keep what was prefetched.
+    assert "clear-site-data" not in owner_c.get("/files").headers
+
+
+def test_mcp_calls_carry_no_browser_hints(owner_c) -> None:
+    r = owner_c.post("/mcp", json={})
+    assert "clear-site-data" not in r.headers

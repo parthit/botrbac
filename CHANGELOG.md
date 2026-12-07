@@ -34,6 +34,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Dashboard: every page shows a loading skeleton shaped like the page being opened (title, tabs and
+  grey rows or cards where the content will be) when it takes more than a moment, on phones and
+  desktops. Switching tabs or opening a folder keeps the title and tabs in place; the header marks
+  the new page at once. Buttons that save show a spinner without changing size. Chromium browsers
+  fetch a menu item or tab while the pointer rests on it, so most clicks open at once, and pages
+  cross-fade instead of blanking (none of this with reduced motion).
+
 - **Inbox**: one page, first in the menu after Overview, for everything that waits for you: access requests
   from assistants, requests and files from people you are paired with, pairings to approve, and messages
   between your own assistants. **Unread** and **All**, **Mark all read** and **Mark unread**; what you have
