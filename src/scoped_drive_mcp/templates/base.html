@@ -3,7 +3,48 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Bot RBAC{% endblock %} · Bot RBAC</title>
+{#- Search and share metadata. A content page (rendered with page=SitePage) gets its title,
+    description and address from the SITE_PAGES entry; other public pages set the blocks
+    description, canonical_path, og_title and robots. A public page with a canonical_path is
+    indexable; every other page says noindex, and signed-in pages carry no share tags. #}
+{% set sp = page if (page is defined and page and page.path is defined) else none %}
+{#- " · Bot RBAC" is added unless the title already names the brand. -#}
+<title>{% block full_title %}{% set t %}{% block title %}{{ page.title if (page is defined and page and page.title is defined) else "Bot RBAC" }}{% endblock %}{% endset %}{{ t | trim }}{% if "Bot RBAC" not in t %} · Bot RBAC{% endif %}{% endblock %}</title>
+{% set desc_block %}{% block description %}{% endblock %}{% endset %}
+{%- set path_block %}{% block canonical_path %}{% endblock %}{% endset %}
+{%- set robots_block %}{% block robots %}{% endblock %}{% endset %}
+{%- set og_title_block %}{% block og_title %}{% endblock %}{% endset %}
+{%- set desc = sp.description if sp else desc_block | trim %}
+{%- set cpath = sp.path if sp else path_block | trim %}
+{%- set public = not owner and (status_code | default(200)) == 200 %}
+{% if desc %}<meta name="description" content="{{ desc }}">
+{% endif %}
+{%- if public and cpath %}
+{%- if site.base_url %}<link rel="canonical" href="{{ site.base_url ~ cpath }}">
+{% endif %}
+{%- else %}<meta name="robots" content="{{ (robots_block | trim) if (public and robots_block | trim) else 'noindex' }}">
+{% endif %}
+{%- if public and (cpath or og_title_block | trim) %}
+{%- set og_title = (og_title_block | trim) or (sp.title if sp else self.title() | trim) %}
+<meta property="og:site_name" content="Bot RBAC">
+<meta property="og:type" content="{{ 'article' if sp and sp.path.startswith('/docs/') else 'website' }}">
+<meta property="og:title" content="{{ og_title }}">
+{% if desc %}<meta property="og:description" content="{{ desc }}">
+{% endif %}
+{%- if site.base_url %}
+{% if cpath %}<meta property="og:url" content="{{ site.base_url ~ cpath }}">
+{% endif -%}
+<meta property="og:image" content="{{ site.base_url }}/icons/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bot RBAC: Pick what agents see. Refuse the rest.">
+{% endif -%}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ og_title }}">
+{% if desc %}<meta name="twitter:description" content="{{ desc }}">
+{% endif %}
+{%- endif %}
 {% block meta %}{% endblock %}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -60,6 +101,10 @@
       </details>
     </nav>
     {% else %}
+    <nav class="pub-nav" aria-label="Site">
+      <a href="/docs" {{ current((nav or '').startswith('/docs')) }}>Guides</a>
+      <a href="/faq" {{ current(nav == '/faq') }}>FAQ</a>
+    </nav>
     <a class="nav-github" href="{{ site.repo_url }}" rel="noopener" aria-label="{{ site.repo_title }}" title="{{ site.repo_title }}">{% include "_github_icon.html" %}</a>
     {% if nav != '/login' %}<a class="btn ghost nav-signin" href="/login">Sign in</a>{% endif %}
     {% endif %}
@@ -80,7 +125,13 @@
       <svg class="mark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 20V10a7 7 0 0 1 14 0v10h-3.2V10a3.8 3.8 0 0 0-7.6 0v10H5z"/></svg>
       <span>Bot RBAC</span>
     </a>
-    <nav aria-label="Legal">
+    <nav aria-label="Footer">
+      {% if not owner and not focused %}
+      <a href="/docs">Guides</a>
+      <a href="/faq">FAQ</a>
+      <a href="/about">About</a>
+      <a href="/docs/security">Security</a>
+      {% endif %}
       <a href="/privacy">Privacy policy</a>
       <a href="/terms">Terms of service</a>
       <a href="{{ site.repo_url }}" rel="noopener">{{ site.repo_name }}</a>
