@@ -5,6 +5,7 @@ the Notion and OneDrive OAuth callbacks and their allow/remove lists.
 import hmac
 import secrets
 from collections.abc import Awaitable, Callable
+from concurrent.futures import wait
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
@@ -29,7 +30,7 @@ from ..onedrive_client import normalize_scopes as normalize_onedrive_scopes
 from ..onedrive_client import scopes_acceptable as onedrive_scopes_acceptable
 from ..onedrive_client import scopes_can_write as onedrive_scopes_can_write
 from ..policy import PayloadToolError
-from .common import STATE_MAX_AGE
+from .common import STATE_MAX_AGE, beside
 from .kit import FormHandler, Handler, Kit
 
 
@@ -323,23 +324,29 @@ def connection_pages(
         query = (request.query_params.get("q") or "").strip()[:200]
 
         def gather() -> dict[str, Any]:
-            record = ctx.notion_record()
-            allowed = sorted(ctx.notion.allowlist.entries().values(), key=lambda e: e.name.lower())
-            out: dict[str, Any] = {
-                "notion_connected": record is not None,
-                "workspace": (record or {}).get("workspace_name") or "",
-                "allowed": allowed,
-                "visible": [],
-                "notion_error": None,
-            }
-            if record is None:
-                return out
+            # The allowlist is read while the connection is read and Notion searches;
+            # each is read once for the page.
+            listed = beside(ctx.notion.allowlist.entries)
             try:
-                out["visible"] = ctx.notion.visible(query)
-            except PayloadToolError as exc:
-                out["notion_error"] = str(exc.payload.get("message") or "Notion refused.")
-            except NotionApiError:
-                out["notion_error"] = "Notion didn’t answer. Reload the page in a minute."
+                record = ctx.notion_record()
+                out: dict[str, Any] = {
+                    "notion_connected": record is not None,
+                    "workspace": (record or {}).get("workspace_name") or "",
+                    "visible": [],
+                    "notion_error": None,
+                }
+                if record is not None:
+                    try:
+                        out["visible"] = ctx.notion.visible(
+                            query, allowed_ids=lambda: set(listed.result()), record=record
+                        )
+                    except PayloadToolError as exc:
+                        out["notion_error"] = str(exc.payload.get("message") or "Notion refused.")
+                    except NotionApiError:
+                        out["notion_error"] = "Notion didn’t answer. Reload the page in a minute."
+            finally:
+                wait([listed])
+            out["allowed"] = sorted(listed.result().values(), key=lambda e: e.name.lower())
             return out
 
         data = await blocking(gather)
@@ -581,7 +588,14 @@ def connection_pages(
         rid = (request.query_params.get("request") or "").strip()[:64]
 
         def gather() -> dict[str, Any]:
-            record = ctx.onedrive_record()
+            # The allowlist is read while the connection is read; each is read once for
+            # the page, and the folder view below gets both.
+            listed = beside(ctx.onedrive.allowlist.entries)
+            try:
+                record = ctx.onedrive_record()
+            finally:
+                wait([listed])
+            entries = listed.result()
             # Picking the item for an assistant's request: Allow answers that request. Only
             # for a request without an id: one that names an item is answered on its own
             # page, with that item or its folder (pages/requests.py approve_onedrive).
@@ -590,9 +604,7 @@ def connection_pages(
                 picking.is_onedrive and picking.status == PENDING and not picking.file_id
             ):
                 picking = None
-            allowed = sorted(
-                ctx.onedrive.allowlist.entries().values(), key=lambda e: e.name.lower()
-            )
+            allowed = sorted(entries.values(), key=lambda e: e.name.lower())
             out: dict[str, Any] = {
                 "onedrive_connected": record is not None,
                 "onedrive_can_write": onedrive_can_write(record),
@@ -605,7 +617,9 @@ def connection_pages(
             if record is None:
                 return out
             try:
-                out["listing"] = ctx.onedrive.browse(folder or None, query)
+                out["listing"] = ctx.onedrive.browse(
+                    folder or None, query, entries=entries, record=record
+                )
             except PayloadToolError as exc:
                 out["onedrive_error"] = str(exc.payload.get("message") or "Microsoft refused.")
             except OneDriveApiError:

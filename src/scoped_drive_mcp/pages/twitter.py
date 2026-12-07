@@ -8,6 +8,7 @@ like every other service; it calls `start` and `disconnect` here.
 
 import hmac
 import secrets
+from concurrent.futures import wait
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,7 +32,7 @@ from ..twitter_client import (
 from ..twitter_client import (
     requested_scopes as scopes_for,
 )
-from .common import STATE_MAX_AGE
+from .common import STATE_MAX_AGE, beside
 from .kit import FormHandler, Handler, Kit
 
 BACK = "/files?tab=twitter"
@@ -225,25 +226,33 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         """Files → From X: what assistants may read, and the account's own lists."""
 
         def gather() -> dict[str, Any]:
-            record = ctx.twitter_record()
-            allowed = sorted(ctx.twitter.allowlist.entries().values(), key=lambda e: e.name.lower())
-            out: dict[str, Any] = {
-                "twitter_connected": record is not None,
-                "twitter_can_post": ctx.twitter_post and can_post(record),
-                "account": (record or {}).get("username") or "",
-                "allowed": allowed,
-                "actions": ctx.twitter.action_states(record) if record else [],
-                "own_lists": [],
-                "twitter_error": None,
-            }
-            if record is None:
-                return out
+            # The allowlist is read while the connection is read and X answers; the
+            # connection is read once for the page.
+            listed = beside(ctx.twitter.allowlist.entries)
             try:
-                out["own_lists"] = ctx.twitter.owned_lists()
-            except PayloadToolError as exc:
-                out["twitter_error"] = str(exc.payload.get("message") or "X refused.")
-            except TwitterApiError:
-                out["twitter_error"] = "X didn’t list your lists. Reload the page in a minute."
+                record = ctx.twitter_record()
+                out: dict[str, Any] = {
+                    "twitter_connected": record is not None,
+                    "twitter_can_post": ctx.twitter_post and can_post(record),
+                    "account": (record or {}).get("username") or "",
+                    "actions": ctx.twitter.action_states(record) if record else [],
+                    "own_lists": [],
+                    "twitter_error": None,
+                }
+                if record is not None:
+                    try:
+                        out["own_lists"] = ctx.twitter.owned_lists(
+                            record=record, allowed_ids=lambda: set(listed.result())
+                        )
+                    except PayloadToolError as exc:
+                        out["twitter_error"] = str(exc.payload.get("message") or "X refused.")
+                    except TwitterApiError:
+                        out["twitter_error"] = (
+                            "X didn’t list your lists. Reload the page in a minute."
+                        )
+            finally:
+                wait([listed])
+            out["allowed"] = sorted(listed.result().values(), key=lambda e: e.name.lower())
             return out
 
         data = await blocking(gather)

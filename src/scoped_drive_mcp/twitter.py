@@ -369,12 +369,14 @@ class TwitterService:
             }
         )
 
-    def _run[T](self, fn: Callable[[TwitterApi], T]) -> T:
+    def _run[T](self, fn: Callable[[TwitterApi], T], record: dict[str, str] | None = None) -> T:
         """Call X with the stored token, refreshing it when it has expired or X rejects
         it. X rotates refresh tokens, so when a refresh fails because another call used
-        the refresh token first, the token that call stored is used instead."""
+        the refresh token first, the token that call stored is used instead. `record` is
+        the stored connection when the caller read it a moment ago in this same request."""
         vault = self._vault()
-        record = vault.twitter()
+        if record is None:
+            record = vault.twitter()
         if not record:
             raise self._not_connected()
         token = record["t"]
@@ -918,12 +920,21 @@ class TwitterService:
 
     # ---- dashboard -------------------------------------------------------------------
 
-    def owned_lists(self) -> list[dict[str, Any]]:
-        """The connected account's own lists, for Files → From X."""
-        record = self._vault().twitter()
+    def owned_lists(
+        self,
+        *,
+        record: dict[str, str] | None = None,
+        allowed_ids: Callable[[], set[str]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """The connected account's own lists, for Files → From X.
+
+        A page that has the stored connection and the allowlist in hand passes them:
+        `allowed_ids` is asked only once X has answered, so the page can read the list
+        while X is answering. Display only: the tools check for real."""
+        if record is None:
+            record = self._vault().twitter()
         if not record or not record.get("user_id"):
             return []
-        allowed = set(self.allowlist.entries())
 
         def run(api: TwitterApi) -> list[dict[str, Any]]:
             page = api.owned_lists(record["user_id"])
@@ -938,12 +949,16 @@ class TwitterService:
                         "name": str(item.get("name") or "Untitled list")[:200],
                         "private": bool(item.get("private")),
                         "members": item.get("member_count"),
-                        "allowed": list_key(item["id"]) in allowed,
+                        "allowed": False,
                     }
                 )
             return out
 
-        return self._run(run)
+        lists = self._run(run, record)
+        allowed = allowed_ids() if allowed_ids is not None else set(self.allowlist.entries())
+        for row in lists:
+            row["allowed"] = row["id"] in allowed
+        return lists
 
     def allow(self, raw: str) -> AllowEntry | None:
         """Add an account or list X shows this connection. None when it cannot."""

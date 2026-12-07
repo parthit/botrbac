@@ -306,6 +306,7 @@ class GrantService:
         self,
         file_ids: list[str],
         fetch_many: Callable[[list[str]], dict[str, dict[str, Any] | None | Exception]],
+        entries: dict[str, AllowEntry] | None = None,
     ) -> tuple[dict[str, tuple[str, str]], set[str]]:
         """covering_entry for many ids at once, plus which ids Drive no longer opens.
 
@@ -317,8 +318,12 @@ class GrantService:
         `fetch_many` maps each id to its metadata ("id,parents"), None when Drive says
         not found, or the exception it raised. Returns ({id: (cover id, cover name)},
         {ids not found}). An id whose own lookup failed gets neither answer.
+
+        `entries` is the list when the caller read it a moment ago (the Allowed tab), so
+        one page reads it once. Display only: it decides no access.
         """
-        entries = {fid: e for fid, e in self.allowlist.entries().items() if _live(e)}
+        listed = self.allowlist.entries() if entries is None else entries
+        entries = {fid: e for fid, e in listed.items() if _live(e)}
         metas: dict[str, dict[str, Any] | None | Exception] = {}
 
         def fetch(ids: set[str]) -> None:

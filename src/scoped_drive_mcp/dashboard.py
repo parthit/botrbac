@@ -599,6 +599,15 @@ def origin_of(url: str) -> str:
 HSTS_HEADER = (b"strict-transport-security", b"max-age=63072000; includeSubDomains")
 
 
+# Only the prefetched pages (see SPECULATION_RULES); cookies, storage and the cache stay.
+PREFETCH_CLEAR_HEADER = (b"clear-site-data", b'"prefetchCache"')
+
+
+def _is_api(path: str) -> bool:
+    """Paths assistants and programs call, where a browser hint means nothing."""
+    return path.startswith(("/mcp", "/api/", "/oauth/token", "/oauth/register", "/internal/"))
+
+
 class SecurityHeadersMiddleware:
     def __init__(self, app: ASGIApp, *, hsts: bool = False):
         self.app = app
@@ -619,6 +628,13 @@ class SecurityHeadersMiddleware:
                 headers += [item for item in SECURITY_HEADERS if item[0] not in present]
                 if self.hsts and HSTS_HEADER[0] not in present:
                     headers.append(HSTS_HEADER)
+                if (
+                    scope.get("method") == "POST"
+                    and not _is_api(scope.get("path", ""))
+                    and PREFETCH_CLEAR_HEADER[0] not in present
+                ):
+                    # A change was made: pages the browser prefetched before it are stale.
+                    headers.append(PREFETCH_CLEAR_HEADER)
                 message["headers"] = headers
             await send(message)
 
@@ -749,7 +765,11 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         owner=owner,
         is_admin=bool(owner and admin_email and owner == admin_email),
         csrf=_csrf_token(request) if owner else None,
-        flashes=request.session.pop("flash", []) if owner and not focused else [],
+        # A speculative prefetch (the browser guessing the next click) may never be shown,
+        # so it leaves waiting messages in the session for the page that is.
+        flashes=request.session.pop("flash", [])
+        if owner and not focused and not is_prefetch(request)
+        else [],
         focused=focused,
         nav=request.url.path,
         pending_count=pending_count,
@@ -758,11 +778,53 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         **ctx,
     )
     response = HTMLResponse(html, status_code=status_code)
+    if owner and not focused:
+        response.headers["speculation-rules"] = f'"{SPECULATION_RULES_URL}"'
     if template in PICKER_TEMPLATES and ctx.get("picker_ready"):
         response.headers["content-security-policy"] = PICKER_CSP.decode()
     elif template == "shared.html" and ctx.get("drops_store_host"):
         response.headers["content-security-policy"] = direct_drop_csp(ctx["drops_store_host"])
     return response
+
+
+def is_prefetch(request: Request) -> bool:
+    """Whether the browser fetched this page ahead of a click it expects (Sec-Purpose)."""
+    return "prefetch" in (request.headers.get("sec-purpose") or "")
+
+
+# Chromium fetches a dashboard page while the pointer rests on its menu item or tab, so the
+# click shows it at once. Only the header menu and page tabs: plain GET pages with no side
+# effects. Sent as a Speculation-Rules header naming this file, so the page needs no inline
+# script and the CSP stays as it is. A POST clears what was fetched (Clear-Site-Data
+# "prefetchCache"), so a page fetched before a change is not shown after it.
+SPECULATION_RULES = json.dumps(
+    {
+        "prefetch": [
+            {
+                "where": {
+                    "and": [
+                        {"href_matches": "/*"},
+                        {"selector_matches": "#site-nav > a[href], main nav.tabs a[href]"},
+                        {"not": {"selector_matches": "a[href^='#']"}},
+                    ]
+                },
+                "eagerness": "moderate",
+            }
+        ]
+    },
+    separators=(",", ":"),
+).encode()
+SPECULATION_RULES_ETAG = '"' + hashlib.sha256(SPECULATION_RULES).hexdigest()[:32] + '"'
+SPECULATION_RULES_URL = "/speculation-rules.json?v=" + SPECULATION_RULES_ETAG.strip('"')[:16]
+
+
+def speculation_rules(request: Request) -> Response:
+    return _bytes_response(
+        request,
+        SPECULATION_RULES,
+        SPECULATION_RULES_ETAG,
+        "application/speculationrules+json",
+    )
 
 
 def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
@@ -1108,6 +1170,7 @@ def legal_routes() -> list[Route]:
         Route("/sitemap.xml", sitemap, methods=["GET"]),
         Route("/llms.txt", llms_txt, methods=["GET"]),
         Route("/app.css", stylesheet, methods=["GET"]),
+        Route("/speculation-rules.json", speculation_rules, methods=["GET"]),
         Route("/ui.js", ui_script, methods=["GET"]),
         Route("/observability.js", observability_script, methods=["GET"]),
         Route("/fonts/{name}", font_asset, methods=["GET"]),
@@ -1163,9 +1226,13 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         else None
     )
 
-    async def remember_pending(request: Request) -> None:
+    async def remember_pending(
+        request: Request, alongside: Callable[[Request], Awaitable[None]] | None = None
+    ) -> None:
         """The nav badges for this page, off the event loop. The three lookups are
-        independent store reads, so they run side by side rather than one after another."""
+        independent store reads, so they run side by side rather than one after another.
+        `alongside` is a page's own store reads that need nothing else (the Files tabs'
+        count): they run beside the badges instead of after them."""
         actor = current_actor.get()
         request.state.pending_count = 0
         request.state.reconsent = False
@@ -1200,10 +1267,20 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             except Exception:
                 logger.exception("mailbox approval count failed")
 
+        async def extra() -> None:
+            if alongside is None:
+                return
+            try:
+                await alongside(request)
+            except Exception:
+                # The page reads it again itself, so a failure here only costs time.
+                logger.exception("page counts failed")
+
         async with anyio.create_task_group() as tg:
             tg.start_soon(pending)
             tg.start_soon(reconsent)
             tg.start_soon(mailbox)
+            tg.start_soon(extra)
 
     def session_user(request: Request) -> str | None:
         """Signed-in email (step 1). A Drive connection (step 2) is not required here."""
@@ -1257,7 +1334,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
         return wrapped
 
-    def owner_only(handler: Handler) -> Handler:
+    def owner_only(
+        handler: Handler, *, alongside: Callable[[Request], Awaitable[None]] | None = None
+    ) -> Handler:
+        """Signed-in people only. `alongside`: store reads the page needs that can run
+        with the nav badges (remember_pending)."""
+
         async def wrapped(request: Request) -> Response:
             email = await signed_in_user(request)
             if not email:
@@ -1274,7 +1356,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 return RedirectResponse(f"/login?{urlencode({'next': target})}", status_code=303)
             reset = current_actor.set(email)
             try:
-                await remember_pending(request)
+                await remember_pending(request, alongside)
                 return await handler(request)
             except OwnerNotConnectedError:
                 if wants_json(request):
@@ -1439,7 +1521,9 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/twitter/actions", csrf_protected(x_pages.twitter_actions), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
-        Route("/files", owner_only(prefs.files_page), methods=["GET"]),
+        Route(
+            "/files", owner_only(prefs.files_page, alongside=prefs.files_counts), methods=["GET"]
+        ),
         Route("/browse", prefs.moved("/files"), methods=["GET"]),
         Route("/picker/session", owner_only(files.picker_session), methods=["GET"]),
         Route("/picker/redirect", csrf_protected(signin.pick_start), methods=["POST"]),

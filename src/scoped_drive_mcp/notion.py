@@ -216,11 +216,13 @@ class NotionService:
             }
         )
 
-    def _run[T](self, fn: Callable[[NotionApi], T]) -> T:
+    def _run[T](self, fn: Callable[[NotionApi], T], record: dict[str, str] | None = None) -> T:
         """Call Notion with the stored token. A rejected token is refreshed once when
-        Notion gave a refresh token; otherwise the person has to reconnect."""
+        Notion gave a refresh token; otherwise the person has to reconnect. `record` is
+        the stored connection when the caller read it a moment ago in this same request."""
         vault = self._vault()
-        record = vault.notion()
+        if record is None:
+            record = vault.notion()
         if not record:
             raise self._not_connected()
         try:
@@ -653,10 +655,19 @@ class NotionService:
 
     # ---- dashboard -------------------------------------------------------------------
 
-    def visible(self, query: str = "") -> list[dict[str, Any]]:
+    def visible(
+        self,
+        query: str = "",
+        *,
+        allowed_ids: Callable[[], set[str]] | None = None,
+        record: dict[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
         """Top-level-ish pages and databases Notion lets this connection see, for the
-        dashboard's From Notion list. Each has id, title, type and whether it is allowed."""
-        allowed = set(self.allowlist.entries())
+        dashboard's From Notion list. Each has id, title, type and whether it is allowed.
+
+        A page that has the person's allowlist and stored connection in hand passes them:
+        `allowed_ids` is asked only once Notion has answered, so the page can read the
+        list while Notion is searching. Display only: the tools check for real."""
 
         def run(api: NotionApi) -> list[dict[str, Any]]:
             found: list[dict[str, Any]] = []
@@ -676,7 +687,7 @@ class NotionService:
                             "id": obj["id"],
                             "title": title_of(obj),
                             "type": kind,
-                            "allowed": obj["id"] in allowed,
+                            "allowed": False,
                             "top": parent is None,
                             "url": obj.get("url"),
                             "last_edited_time": obj.get("last_edited_time"),
@@ -685,10 +696,14 @@ class NotionService:
                 if not page.get("has_more") or not page.get("next_cursor"):
                     break
                 cursor = str(page["next_cursor"])
-            mark_covered(found, allowed)
             return found
 
-        return self._run(run)
+        found = self._run(run, record)
+        allowed = allowed_ids() if allowed_ids is not None else set(self.allowlist.entries())
+        for row in found:
+            row["allowed"] = row["id"] in allowed
+        mark_covered(found, allowed)
+        return found
 
     def lookup(self, object_id: str) -> tuple[str, dict[str, Any]] | None:
         """(kind, object) for an id Notion shows this connection, else None."""

@@ -177,11 +177,15 @@ class SharedWithMe:
     def get(self, key: str | None) -> SharedSource | None:
         return self._sources.get(key or "")
 
-    def overview(self, caller: str) -> list[PersonShares]:
-        """People paired with the caller who share something, newest pairing order kept."""
+    def overview(self, caller: str, peers: list[str] | None = None) -> list[PersonShares]:
+        """People paired with the caller who share something, newest pairing order kept.
+
+        `peers` is `active_peers(caller)` when the caller read it a moment ago in the same
+        request (the Shared with me page), so it is not read twice. It only says whom to
+        look at: each source still checks the pairing itself before listing anything."""
         you = normalize_email(caller)
         people: list[PersonShares] = []
-        for peer in self.active_peers(you):
+        for peer in self.active_peers(you) if peers is None else peers:
             groups = []
             for source in self._sources.values():
                 roots = source.shared_roots(you, peer)
