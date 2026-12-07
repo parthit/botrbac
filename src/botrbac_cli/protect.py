@@ -18,6 +18,7 @@ It guards against the agent, not the person who owns the computer.
 
 import fnmatch
 import glob
+import importlib.util
 import itertools
 import os
 import re
@@ -168,7 +169,7 @@ _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"}
 # at a folder that holds the login. Every other read tool gives file contents back, and
 # one handed a folder (Gemini CLI's `read_many_files`) reads every file under it.
 _NAME_TOOLS = frozenset({"Glob", "LS", "glob", "list_directory"})
-_NAME_PREFIXES = ("list", "glob", "ls", "stat")
+_NAME_WORDS = frozenset({"list", "glob", "ls", "stat"})
 # Arguments of a read tool that are text to look for, not a path.
 _TEXT_KEYS = frozenset({"pattern", "query", "regex", "regexp", "content", "text", "prompt"})
 # Taking botrbac itself out with a package manager leaves the hook's command missing,
@@ -177,6 +178,11 @@ _TEXT_KEYS = frozenset({"pattern", "query", "regex", "regexp", "content", "text"
 _UNINSTALL_COMMAND = re.compile(
     r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b[^;&|\n]*?\b(?:uninstall|remove)\b"
     r"[^;&|\n]*?\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
+)
+# The forms that name no package and take every tool out: `pipx uninstall-all`,
+# `uv tool uninstall --all`.
+_UNINSTALL_ALL = re.compile(
+    r"\b(?:pipx|uv)\b[^;&|\n]*?(?:\buninstall-all\b|\buninstall\b[^;&|\n]*?(?<!\S)--all\b)"
 )
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
 _COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "install"})
@@ -447,20 +453,27 @@ def _glob_folder(word: str, base: Path) -> str | None:
 
 def _reads_contents(tool: str) -> bool:
     name = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
-    return (
-        is_read_only(tool)
-        and name not in _NAME_TOOLS
-        and not name.lower().startswith(_NAME_PREFIXES)
-    )
+    # By its first whole word (`list_directory`, `listFiles`): `lsp_read` and
+    # `status_report` are not listings.
+    first = re.split(r"[_\-.]+|(?<=[a-z])(?=[A-Z])", name)[0].lower()
+    return is_read_only(tool) and name not in _NAME_TOOLS and first not in _NAME_WORDS
 
 
 def _program_files() -> list[Path]:
-    """botrbac's own program, as the hook's command names it and where it really is."""
+    """botrbac's own program, as the hook's command names it and where it really is, and
+    the folders of the code it runs: with either gone the hook cannot start."""
     found = {shutil.which("botrbac"), sys.argv[0] if sys.argv and sys.argv[0] else None}
     out: set[Path] = set()
     for text in found:
         if text and os.path.basename(text).startswith("botrbac") and os.path.isabs(text):
             out |= {Path(os.path.abspath(text)), Path(os.path.realpath(text))}
+    for package in ("botrbac_cli", "scoped_drive_mcp"):
+        try:
+            spec = importlib.util.find_spec(package)
+        except (ImportError, ValueError):
+            spec = None
+        for folder in (spec.submodule_search_locations or []) if spec else []:
+            out.add(Path(os.path.realpath(folder)))
     return sorted(out)
 
 
@@ -585,7 +598,9 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
     if found is None and any(_LOGIN_COMMAND.search(t) for t in texts):
         found = "botrbac login"
-    if found is None and any(_UNINSTALL_COMMAND.search(t) for t in texts):
+    if found is None and any(
+        _UNINSTALL_COMMAND.search(t) or _UNINSTALL_ALL.search(t) for t in texts
+    ):
         found = "uninstall botrbac"
     if found is not None:
         return (

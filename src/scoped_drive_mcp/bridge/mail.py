@@ -174,6 +174,8 @@ class MailMixin:
                         "invalid_cursor",
                         "The inbox cursor is not valid. Call list_inbox again without it.",
                     )
+                # Every unread message is in the whole inbox too, so each has a place in
+                # `order`; a message gone altogether (deleted, expired) is not a cursor.
                 at = order[cursor]
                 start = sum(1 for msg_id in ids if order.get(msg_id, -1) <= at)
         messages: list[dict[str, Any]] = []

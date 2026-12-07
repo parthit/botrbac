@@ -394,10 +394,13 @@ cover that, from strongest to weakest:
   `zip` over `~`, `~/.config` or botrbac's folder (a search with no folder counts as the working folder).
   The same goes for any read tool that gives file contents back when it is handed such a folder, or a glob
   that starts from one (Gemini CLI's `read_many_files`); tools that give only names back (Glob, LS,
-  `list_directory`) may still look.
+  `list_directory`) may still look. An argument called `pattern`, `query`, `regex`, `content`, `text` or
+  `prompt` is read as what the tool looks for, not as a folder.
   Taking botrbac itself out is refused as well, since the hook cannot run without it: `pip uninstall`,
-  `uv pip uninstall`, `uv tool uninstall` or `pipx uninstall` of `botrbac` or `scoped-drive-mcp`, and `rm`
-  or `mv` of the `botrbac` program or a folder it is in.
+  `uv pip uninstall`, `uv tool uninstall` or `pipx uninstall` of `botrbac` or `scoped-drive-mcp`,
+  `pipx uninstall-all` and `uv tool uninstall --all`, and `rm` or `mv` of the `botrbac` program, the folders
+  of its code, or a folder they are in. This closes the plain ways only: `chmod`, a redirect over the
+  program or a script still get past it, so keep `botrbac doctor` in your routine.
   Like the rest of this check it reads the command's text: a script, or a path built at run time, still
   gets past it.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,

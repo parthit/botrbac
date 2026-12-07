@@ -38,8 +38,8 @@ version may include breaking changes; they are called out under **Changed** or *
   give only names back (Glob, LS, `list_directory`) are unchanged.
 - Terminal: an agent can no longer take botrbac itself out. `pip uninstall`, `uv pip uninstall`,
   `uv tool uninstall`, `pipx uninstall` (and `conda`/`mamba remove`) of `botrbac` or
-  `scoped-drive-mcp`, and `rm`/`mv` of the `botrbac` program or a folder it is in, are refused for
-  every role. With the program gone the hook cannot run, and most agents then let every call through.
+  `scoped-drive-mcp`, `pipx uninstall-all` and `uv tool uninstall --all`, and `rm`/`mv` of the
+  `botrbac` program, its code or a folder they are in, are refused for every role. With the program gone the hook cannot run, and most agents then let every call through.
 - Terminal: `botrbac check` blocks (exit code 2) on every error. A botrbac folder it could not use
   made it exit 1 with a traceback, which Claude Code reads as "allow".
 - Pairing: an assistant connected through a named role is no longer handed its person's open dashboard
@@ -179,6 +179,11 @@ version may include breaking changes; they are called out under **Changed** or *
   Before, the old list stayed up and only a screen reader was told.
 - Guides: the table of agents on `/docs/terminal` scrolls inside its own box on a phone.
 
+- Claude Code: the command shown on the Connections page and in the guides now includes
+  `--callback-port 8787`. Without it Claude Code signs in on a random local port, which the server
+  refuses, so the documented recipe could never finish. The command is shown only when the site has
+  `OAUTH_LOOPBACK_CALLBACK` on; otherwise the page says so and offers `claude mcp add --web`, which adds
+  the address as a claude.ai connector. See [roles.md](docs/roles.md#use-a-role-from-claude-code).
 - Files: a folder opened from the Allowed tab now has a way back. Google lets Bot RBAC open only the
   items you picked, so the folder above a picked one usually can't be read and the breadcrumb showed
   just the folder's own name. It now starts with **All files** (the top of Files) and `…` for the

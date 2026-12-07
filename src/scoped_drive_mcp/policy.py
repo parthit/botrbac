@@ -417,11 +417,12 @@ _SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _unencodable(value: Any, depth: int = 0) -> bool:
-    """Whether any string in a tool's arguments holds a lone surrogate."""
+    """Whether any string in a tool's arguments holds a lone surrogate. Arguments nested
+    deeper than any tool takes are not searched further: they count as holding one."""
     if isinstance(value, str):
         return _SURROGATE.search(value) is not None
-    if depth > 6:
-        return False
+    if depth > 8:
+        return isinstance(value, dict | list | tuple)
     if isinstance(value, dict):
         return any(_unencodable(v, depth + 1) for kv in value.items() for v in kv)
     if isinstance(value, list | tuple):
@@ -477,7 +478,8 @@ def require(
                 raise CodedToolError(
                     "invalid_input",
                     "Invalid input: the text holds a character that is not valid Unicode "
-                    "(half of a surrogate pair). Send it again without that character.",
+                    "(half of a surrogate pair), or is nested too deeply to check. Send it "
+                    "again without that character.",
                 )
 
             try:

@@ -295,7 +295,11 @@
       <li><b>Claude</b> (web, desktop, mobile): Settings → Connectors → Add custom connector. Paste the address and leave the client id and secret empty.</li>
       <li><b>ChatGPT</b>: turn on developer mode, then Settings → Apps → Create, choose OAuth, and paste the address.</li>
       <li><b>Grok</b>: on grok.com, Connectors → New Connector → Custom. In Grok Bot, say “Add this MCP server: {{ role_url_base }}{{ role.slug }}”.</li>
-      <li><b>Claude Code</b>: <code>claude mcp add --transport http drive-{{ role.slug }} {{ role_url_base }}{{ role.slug }}</code>, then <code>/mcp</code> to sign in.</li>
+      {% if site.claude_code %}
+      <li><b>Claude Code</b>: <code>claude mcp add --transport http --callback-port 8787 drive-{{ role.slug }} {{ role_url_base }}{{ role.slug }}</code>, then <code>/mcp</code> to sign in. Keep <code>--callback-port 8787</code>: this site accepts Claude Code’s sign-in only on that port.</li>
+      {% else %}
+      <li><b>Claude Code</b>: this site does not accept Claude Code’s own sign-in (it needs <code>OAUTH_LOOPBACK_CALLBACK</code>). Add the address as a claude.ai connector instead: <code>claude mcp add --web drive-{{ role.slug }} {{ role_url_base }}{{ role.slug }}</code> (a paid claude.ai plan).</li>
+      {% endif %}
     </ul>
     <p class="muted small">Sign in when the browser opens. The consent page names the role <b>{{ role.name }}</b>; choose Allow. If the assistant also has the plain MCP URL or its own Google Drive connector, remove those, or it can still reach files outside this role.</p>
   </details>

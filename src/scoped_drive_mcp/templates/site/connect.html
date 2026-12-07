@@ -45,7 +45,12 @@
     <tr><th scope="row">grok.com</th><td>Connectors → New Connector → Custom</td></tr>
     <tr><th scope="row">Cursor</th><td>Add a remote MCP server with the address</td></tr>
     <tr><th scope="row">Muse</th><td>Add a custom connector with the address</td></tr>
-    <tr><th scope="row">Claude Code, Codex, Gemini CLI</th><td>Signing in to this address from these terminal agents is not supported yet. To limit what they can do on your computer, use <a href="/docs/terminal">Bot RBAC Terminal</a></td></tr>
+    {% if site.claude_code %}
+    <tr><th scope="row">Claude Code</th><td><code>claude mcp add --transport http --callback-port 8787 botrbac {{ mcp_url }}</code>, then <code>/mcp</code> to sign in. Keep <code>--callback-port 8787</code>: this site accepts Claude Code’s sign-in only on that port</td></tr>
+    {% else %}
+    <tr><th scope="row">Claude Code</th><td>This site does not accept Claude Code’s own sign-in. Add the address as a claude.ai connector instead: <code>claude mcp add --web botrbac {{ mcp_url }}</code> (a paid claude.ai plan)</td></tr>
+    {% endif %}
+    <tr><th scope="row">Codex, Gemini CLI</th><td>Signing in to this address is not supported. To limit what they can do on your computer, use <a href="/docs/terminal">Bot RBAC Terminal</a></td></tr>
   </tbody>
 </table>
 <p>Menus in these apps change from time to time. If a path above has moved, look for “connector”, “MCP server” or “app” in the assistant’s settings. To limit the tools a coding agent uses on your own computer, not just its files, see <a href="/docs/terminal">Bot RBAC Terminal</a>.</p>

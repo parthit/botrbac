@@ -130,6 +130,13 @@ def test_half_a_surrogate_pair_is_refused_as_tool_input_and_shown_safely() -> No
     assert _unencodable(((), {"description": "Q3 \ud800 budget"}))
     assert _unencodable(((), {"items": [{"name": "a\udfff"}]}))
     assert not _unencodable(((), {"name": "report 😀.txt", "n": 3, "ids": ["a", "b"]}))
+    # Nested deeper than any tool takes: not searched, so not let through either.
+    deep: dict = {"g": ["\ud800"]}
+    for key in "fedcba":
+        deep = {key: deep}
+    assert _unencodable(((), {"x": deep}))
+    assert _unencodable(((), {"x": {"a": {"b": {"c": {"d": {"e": {"f": {"g": {"h": []}}}}}}}}}))
+    assert not _unencodable(((), {"x": {"a": {"b": [{"c": "fine"}]}}}))
     # One already stored is shown as the replacement character, not a failed page.
     out = _env.from_string("{{ x }}").render(x="report \ud83d.txt")
     assert out == "report �.txt"
@@ -168,3 +175,8 @@ def test_the_unread_cursor_goes_on_after_its_page_was_marked_read() -> None:
             box.list_inbox(OWNER_EMAIL, unread_only=True, cursor="msg_nope")
         with pytest.raises(MailboxError):
             box.list_inbox(OWNER_EMAIL, cursor="msg_nope")
+        # A message that is gone altogether (deleted, expired) is not a cursor.
+        box._purge(link_id)
+        with pytest.raises(MailboxError) as gone:
+            box.list_inbox(OWNER_EMAIL, unread_only=True, cursor=more[-1])
+        assert gone.value.code == "invalid_cursor"

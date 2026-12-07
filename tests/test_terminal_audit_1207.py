@@ -106,6 +106,9 @@ def test_ordinary_reads_and_name_listings_still_pass(tool, arguments) -> None:
         "uv tool uninstall scoped-drive-mcp",
         "pipx uninstall scoped_drive_mcp",
         "cd /tmp && uv tool uninstall 'scoped-drive-mcp'",
+        # The forms that name no package and take every tool out.
+        "pipx uninstall-all",
+        "uv tool uninstall --all",
     ],
 )
 def test_uninstalling_botrbac_is_refused(command) -> None:
@@ -121,6 +124,8 @@ def test_uninstalling_botrbac_is_refused(command) -> None:
         "uv remove httpx",
         "uv tool uninstall ruff; echo botrbac",
         "pip install scoped-drive-mcp",
+        "uv tool install --all-extras ruff",
+        "pip install --all-releases x; echo uninstall",
     ],
 )
 def test_other_package_commands_pass(command) -> None:
@@ -149,7 +154,25 @@ def test_removing_botrbacs_program_is_refused(home, monkeypatch) -> None:
     # Running it, or looking at it, is not removing it.
     for command in (f"{link} status", f"ls -l {link}", "rm -rf build", "rm -rf ~/.cache/pip"):
         assert refusal("Bash", {"command": command}) is None, command
-    assert protect._program_files() == sorted({link, program})
+    assert {link, program} <= set(protect._program_files())
+
+
+def test_removing_the_code_botrbac_runs_is_refused() -> None:
+    code = Path(protect.__file__).resolve().parent
+    assert code in protect._program_files()
+    for command in (f"rm -rf {code}", f"rm -rf {code.parent}", f"mv {code} /tmp/x"):
+        assert refusal("Bash", {"command": command}), command
+    assert refusal("Bash", {"command": f"ls {code}"}) is None
+
+
+@pytest.mark.parametrize("tool", ["lsp_read", "status_report", "listen_and_read", "statistics"])
+def test_a_name_that_only_starts_like_a_listing_is_not_one(tool) -> None:
+    # `ls`, `stat` and `list` exempt a tool only as its first whole word.
+    if protect.is_read_only(tool):
+        assert protect._reads_contents(tool)
+    assert not protect._reads_contents("list_directory")
+    assert not protect._reads_contents("listFiles")
+    assert not protect._reads_contents("stat_file")
 
 
 # ---- the hook fails closed -------------------------------------------------------------

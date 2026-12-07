@@ -295,6 +295,8 @@ async def _start(stack: AsyncExitStack, name: str, spec: dict[str, Any]) -> Upst
                 ready.set_exception(RuntimeError(_reason(exc)))
             elif not done.is_set() and not isinstance(exc, asyncio.CancelledError):
                 print(f"botrbac: lost {name}: {_reason(exc)}", file=sys.stderr)
+            if isinstance(exc, asyncio.CancelledError):
+                raise  # cancelled stays cancelled: `close` below, or the loop shutting down
 
     task = asyncio.create_task(run(), name=f"botrbac-upstream-{name}")
 
@@ -302,6 +304,8 @@ async def _start(stack: AsyncExitStack, name: str, spec: dict[str, Any]) -> Upst
         done.set()
         with contextlib.suppress(BaseException):
             await asyncio.wait_for(task, 5)
+        if ready.done() and not ready.cancelled():
+            ready.exception()  # read, so one nobody waited for is not reported at exit
 
     stack.push_async_callback(close)
     return await ready
