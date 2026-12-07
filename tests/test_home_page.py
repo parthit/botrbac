@@ -51,8 +51,25 @@ def test_closing_call_to_action_states_the_cost(home) -> None:
     assert "Free and open source." in closing and "MIT licensed" in closing
     assert "no billing" in closing and "Vercel’s free plan" in closing
     assert 'href="/login"' in closing and 'href="/docs/how-it-works"' in closing
-    # Before the open-source section.
-    assert home.index('<section class="closing"') < home.index('class="split open-source"')
+    # The source link closes it; there is no separate open-source section after it.
+    assert "Read the code that checks every call." in closing
+    assert 'href="https://github.com/' in closing
+    assert "open-source" not in home.split('<section class="closing"', 1)[1].split("</main>", 1)[0]
+
+
+def test_hero_buttons_come_right_after_the_pitch_and_caption(home) -> None:
+    """On a phone the two buttons are on the first screen: only the pitch and the sign-in
+    caption sit between the heading and them; the trust points and definition follow."""
+    hero = _section(home, '<section class="hero">')
+    order = [
+        hero.index("<h1>"),
+        hero.index('<p class="sub">'),
+        hero.index('<p class="disclosure short">Signing in shares only your email'),
+        hero.index('<div class="ctas">'),
+        hero.index('<ul class="trust">'),
+        hero.index('<p class="define"'),
+    ]
+    assert order == sorted(order)
 
 
 def test_setup_steps_are_an_ordered_list(home) -> None:
@@ -100,6 +117,11 @@ def test_faq_teaser_shows_the_first_four_questions(c, monkeypatch) -> None:
     assert "Common questions" in teaser
     assert re.findall(r"<h3>(Question \d\?)</h3>", teaser) == [f"Question {i}?" for i in range(4)]
     assert "<p>Answer 0.</p>" in teaser and "Question 4?" not in teaser
+    # Each answer is in the page, under a disclosure that opens it.
+    # The first answer starts open, so one is always visible.
+    assert teaser.count('<details class="faq-item" open>') == 1
+    assert teaser.count('<details class="faq-item">') == 3
+    assert "<summary><h3>Question 0?</h3></summary>" in teaser
     assert '<a href="/faq">All questions</a>' in teaser
 
 

@@ -30,7 +30,7 @@
   <p class="define" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools.</p>
   <details class="disclosure exact" id="exactly">
     <summary>Exactly what Bot RBAC can see</summary>
-    <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. File contents go only to the assistants you connect. They are not stored here, sold, used for advertising, or used to train a model.</p>
+    <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. Files an assistant reads go only to the assistants you connect. They are not stored here, sold, used for advertising, or used to train a model.</p>
     <p>Terminal is separate. The <code>botrbac</code> command on your computer checks each tool call against that computer’s role and sends the activity log to your account. A computer is added only when you approve its code in the browser.</p>
   </details>
   <p class="legal-links"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>{% if site.contact %} · Questions? <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>{% endif %}</p>
@@ -115,7 +115,7 @@
     <li class="card product" id="signin">
       <h3>Sign in</h3>
       <p>With your Google account. Signing in shares only your email address.</p>
-      <p class="proof">One account per person</p>
+      <p class="proof">Only your email is shared</p>
     </li>
     <li class="card product" id="connect">
       <h3>Connect</h3>
@@ -124,7 +124,7 @@
     </li>
     <li class="card product" id="pick">
       <h3>Allow</h3>
-      <p>A file, a folder or a Notion page. That list is what an assistant can use.</p>
+      <p>A file, a folder, a Notion page or a OneDrive item. That list is what an assistant can use.</p>
       <p class="proof">Checked on every call</p>
     </li>
     <li class="card product" id="revoke">
@@ -155,8 +155,8 @@
   <p class="lead">Every call checked. Nothing extra granted.</p>
   <ul class="pts">
     <li><b>A signed role for every computer.</b> A computer running Terminal gets a role you define here. The site signs it, so an agent that edits its copy gets blocked, not widened.</li>
-    <li><b>Encrypted tokens.</b> The Google refresh token is encrypted before it is stored. File contents are not kept on this server.</li>
-    <li><b>Revoke anytime.</b> Untick an item, disconnect an app or a service, change a computer’s role, or remove Bot RBAC from your Google Account. New calls stop. Anything already sent is not recalled.</li>
+    <li><b>Encrypted tokens.</b> The Google refresh token is encrypted before it is stored. Files an assistant reads are not kept on this server.</li>
+    <li><b>Revoke anytime.</b> Untick an item, disconnect an app or a service, change a computer’s role, or remove Bot RBAC from your Google Account. New calls are refused (a computer’s new role arrives within about a minute while it is online). Anything already sent is not recalled.</li>
   </ul>
 </section>
 
@@ -166,7 +166,7 @@
   <h2 class="section-title" id="faq-title">Common questions</h2>
   <div class="faq-grid">
     {% for item in faq %}
-    <details class="faq-item">
+    <details class="faq-item"{% if loop.first %} open{% endif %}>
       <summary><h3>{{ item.question }}</h3></summary>
       <p>{{ item.answer }}</p>
     </details>

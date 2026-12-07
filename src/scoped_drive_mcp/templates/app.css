@@ -2105,6 +2105,8 @@ details.faq-item > p { padding: 0 0 16px; }
 }
 .guide-code { background: var(--wash); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 12px 0 18px; max-width: 100%; }
 .guide-code code { background: none; padding: 0; font-size: 14px; line-height: 1.6; white-space: pre; word-break: normal; overflow-wrap: normal; }
+/* Long commands wrap instead of scrolling sideways (a scrolling box would need keyboard focus). */
+.guide-code code { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Tables: plain rows, mono column heads like the dashboard's table.cards. */
 .gtable { width: 100%; border-collapse: collapse; margin: 14px 0 24px; font-size: 15px; line-height: 1.45; }
 .gtable caption { caption-side: top; text-align: left; font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink2); padding-bottom: 10px; }
@@ -2181,8 +2183,7 @@ details.faq-item > p { padding: 0 0 16px; }
   .gtable-matrix thead th:first-child, .gtable-matrix tbody th { width: 48%; }
   .gtable-matrix tbody th code { font-size: 10.5px; padding: 1px 3px; }
   .guide-url code { font-size: 13px; padding: 6px 8px; }
-  /* Commands wrap on a phone instead of scrolling sideways (a scrolling box needs focus). */
-  .guide-code code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  .guide-code code { font-size: 13px; }
   .gtable code { font-size: 12.5px; }
 }
 /* Loading skeletons (ui.js): shown in <main> while the next page loads. They reuse the real

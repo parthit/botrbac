@@ -52,7 +52,7 @@
 <p>A role only narrows. It lists items from your Allowed list, so it can never reach a file you have not allowed, and taking an item off the Allowed list takes it out of every role. A read-only connection through an editor role is still read only. A role that does not exist answers <code>403 unknown_role</code>; it never falls back to your whole list.</p>
 <table class="gtable">
   <caption>Plain address compared with a named role’s address</caption>
-  <thead><tr><th scope="col"></th><th scope="col">Plain <code>/mcp</code></th><th scope="col"><code>/mcp/role/&lt;role&gt;</code></th></tr></thead>
+  <thead><tr><th scope="col"><span class="sr-only">Compared</span></th><th scope="col">Plain <code>/mcp</code></th><th scope="col"><code>/mcp/role/&lt;role&gt;</code></th></tr></thead>
   <tbody>
     <tr><th scope="row">Files</th><td>Everything on your Allowed list</td><td>Only the items the role lists, plus items you marked for every assistant</td></tr>
     <tr><th scope="row">Level</th><td>The connection’s role</td><td>The lower of the connection’s role and the named role’s</td></tr>

@@ -40,8 +40,9 @@ version may include breaking changes; they are called out under **Changed** or *
   to the next guide. The header links to Guides and FAQ; the footer adds About and Security.
 - Home page: a one-line definition of Bot RBAC, a **See how it works** button next to sign-in, a preview
   of the dashboard's Allowed list and an approval request, the four setup steps as a numbered list, a table
-  of what each role can do, four common questions, and a closing call to action that says it is free and
-  open source.
+  of what each role can do, four common questions (opened one at a time), and a closing call to action
+  that says it is free and open source and links to the code. On a phone both buttons are on the first
+  screen.
 - Search engines and AI assistants: `/sitemap.xml`, `/llms.txt`, canonical addresses, share previews with
   an image, and structured data (Organization, SoftwareApplication, FAQPage, breadcrumbs, articles) on
   public pages. See [self-hosting.md](docs/self-hosting.md#public-pages-and-search-engines).
