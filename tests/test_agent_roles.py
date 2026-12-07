@@ -578,7 +578,7 @@ def test_the_recipe_follows_the_setting() -> None:
     callback = "http://localhost:8787/callback"
     assert callback in redirect_allowlist("https://x", loopback_callback=True)
     assert callback not in redirect_allowlist("https://x")
-    for on in (False, True):
+    for on in (True, False):  # ends off, the default, for the tests after this one
         settings = make_settings(oauth_loopback_callback=on)
         build_app(settings, FakeDrive(), store=MemoryStore())
         assert _env.globals["site"]["claude_code"] is on
