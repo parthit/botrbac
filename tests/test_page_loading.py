@@ -74,14 +74,19 @@ def test_every_menu_page_has_a_loading_skeleton() -> None:
     from scoped_drive_mcp.dashboard import TEMPLATES_DIR
 
     ui = (TEMPLATES_DIR / "ui.js").read_text()
-    page = re.compile(re.search(r"var PAGE = /(.+)/;", ui).group(1))
-    titles = set(
-        re.findall(r'"(/[a-z/]*)": "', re.search(r"var TITLES = \{(.*?)\};", ui, re.S).group(1))
-    )
+    page_src = re.search(r"var PAGE = /(.+)/;", ui)
+    assert page_src, "ui.js: `var PAGE = /.../;` not found; update this test to match"
+    titles_src = re.search(r"var TITLES = \{(.*?)\};", ui, re.S)
+    assert titles_src, "ui.js: `var TITLES = {...};` not found; update this test to match"
+    page = re.compile(page_src.group(1))
+    titles = set(re.findall(r'"(/[^"]*)":', titles_src.group(1)))
+
     base = (TEMPLATES_DIR / "base.html").read_text()
+    assert '<nav id="site-nav"' in base, "base.html: the site-nav menu was not found"
     nav = base.split('<nav id="site-nav"', 1)[1].split("</nav>", 1)[0]
-    hrefs = re.findall(r'<a href="(/[a-z/]*)"', nav)
-    assert "/overview" in hrefs
+    # Every link in the menu, whatever its attributes, apart from the account menu's own.
+    hrefs = re.findall(r'<a\b[^>]*\bhref="(/[^"?#]*)', nav.split('<details class="account', 1)[0])
+    assert "/overview" in hrefs, hrefs
     for href in hrefs:
-        assert page.match(href), href
-        assert href in titles, href
+        assert page.match(href), f"{href} is in the menu but not in ui.js PAGE"
+        assert href in titles, f"{href} is in the menu but not in ui.js TITLES"
