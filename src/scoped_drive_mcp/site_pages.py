@@ -148,11 +148,10 @@ FAQ_ITEMS: list[FaqItem] = [
     ),
     FaqItem(
         "Does Bot RBAC store my files?",
-        "No. Files an assistant reads pass through Bot RBAC and are not kept on the server, "
-        "sold, used for advertising or used to train a model. It stores what it needs to check "
-        "calls: your lists and the names on them, your connections, encrypted tokens, and an "
-        "activity log without file contents. A file sent to a paired person is held, encrypted, "
-        "for a day by default.",
+        "No. Files an assistant reads pass through and are not kept, sold, used for "
+        "advertising or used to train a model. Bot RBAC stores what it needs to check calls: "
+        "your lists and the names on them, your connections, encrypted tokens and an activity "
+        "log without file contents. A file sent to a paired person is held briefly, encrypted.",
         "store-files",
     ),
     FaqItem(
@@ -166,9 +165,9 @@ FAQ_ITEMS: list[FaqItem] = [
     FaqItem(
         "Can an assistant see files I didn't allow?",
         "No. Every call is checked against your Allowed list before any content is read from "
-        "Google Drive, Notion or OneDrive. A file outside the list is refused, and the assistant "
-        "gets an approval link to show you instead. For Google Drive there is a second wall: "
-        "Google opens to Bot RBAC only the files you picked and the files it created.",
+        "Google Drive, Notion or OneDrive. Anything outside the list is refused; for Drive and "
+        "OneDrive the assistant gets an approval link to show you. Google Drive adds a second "
+        "wall: Google opens only the files you picked, and those Bot RBAC created.",
         "unlisted-files",
     ),
     FaqItem(

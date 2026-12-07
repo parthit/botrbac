@@ -62,9 +62,9 @@
 </table>
 
 <h2 id="subagents">How do I give a subagent only one folder?</h2>
-<p class="answer">Create a named role that lists that folder, then add the role’s address to your agent as its own MCP server and give the subagent only that server. In Claude Code, that is one <code>claude mcp add</code> command and a <code>tools</code> line in the subagent’s file. The subagent’s Drive calls then go through the role.</p>
-<pre class="guide-code"><code>claude mcp add --transport http drive-researcher {{ home }}/mcp/role/researcher</code></pre>
-<p>Then, in <code>.claude/agents/researcher.md</code>, set <code>tools: mcp__drive-researcher__*</code>. Each role address signs in as its own connection, so it shows up as its own row under <b>Settings → Assistants</b>, and calls made through it are marked with the role on <b>Activity</b>. If the main session should not reach the rest of your list either, add only role addresses to that project, not the plain <code>/mcp</code>.</p>
+<p class="answer">Create a named role that lists that folder, then add the role’s address to your agent as its own MCP server and give the subagent only that server. The subagent’s Drive calls then go through the role, and it is refused everything the role does not list, wherever the rest of your list reaches.</p>
+<pre class="guide-code"><code>{{ home }}/mcp/role/researcher</code></pre>
+<p>Each role address signs in as its own connection, so it shows up as its own row under <b>Connections → Assistants</b>, and calls made through it are marked with the role on <b>Activity</b>. If the main session should not reach the rest of your list either, add only role addresses to it, not the plain <code>/mcp</code>. To limit the tools of Claude Code, Codex, Cursor or Gemini CLI on your own computer, use <a href="/docs/terminal">Bot RBAC Terminal</a>.</p>
 
 <h2 id="limits">What should I know about named roles?</h2>
 <p class="answer">A connection belongs to the address it signed in through, so an app bound to one role is refused on plain <code>/mcp</code> and on every other role. Role changes apply on the next call, within about two seconds everywhere. You can have 20 roles with up to 200 items each, so mark folders rather than single files.</p>

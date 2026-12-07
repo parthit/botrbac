@@ -1,7 +1,7 @@
 {% extends "site/_layout.html" %}
 {% block eyebrow %}Concepts{% endblock %}
 {% block h1 %}How Bot RBAC checks every call{% endblock %}
-{% block lede %}An assistant never talks to Google Drive, Notion or OneDrive directly. Each call goes to Bot RBAC first, passes two checks, and only then goes to the service as you.{% endblock %}
+{% block lede %}An assistant never talks to Google Drive, Notion or OneDrive directly. Each call goes to Bot RBAC first and is carried out, as you, only if it passes two checks.{% endblock %}
 {% block body %}
 <figure class="guide-flow">
   <ol aria-label="The path of one call">
@@ -10,7 +10,7 @@
     <li><span class="eye">3</span><b>Allowlist check</b> Is this item, or a folder above it, on your list?</li>
     <li><span class="eye">4</span><b>Service</b> Bot RBAC calls Drive, Notion or OneDrive as you</li>
   </ol>
-  <figcaption>A call that fails either check never reaches the service.</figcaption>
+  <figcaption>A call that fails either check gets nothing from the service.</figcaption>
 </figure>
 
 <h2 id="path">What happens when an assistant makes a call?</h2>
@@ -39,20 +39,21 @@
     <tr><th scope="row"><code>access_required</code></th><td>The item is not on your Allowed list</td><td>The assistant shows you the approval link, waits, and retries once you approve</td></tr>
     <tr><th scope="row"><code>permission_denied</code></th><td>The connection’s role does not allow this tool</td><td>The assistant tells you; you can change the app’s role in Connections</td></tr>
     <tr><th scope="row"><code>role_scope</code></th><td>A named role does not include this item</td><td>You add the item to the role; there is no approval link</td></tr>
+    <tr><th scope="row"><code>not_allowed</code></th><td>A Notion page is not on your Allowed list</td><td>You choose <b>Allow</b> on it under Files; Notion pages get no approval link</td></tr>
     <tr><th scope="row"><code>forbidden</code></th><td>The action is not allowed on this item, such as renaming an item you allowed directly</td><td>The assistant does not retry</td></tr>
   </tbody>
 </table>
 
 <h2 id="approval">How do approval links work?</h2>
-<p class="answer">When an assistant asks for something you have not allowed, Bot RBAC files a request and gives the assistant a link to show you. You open it while signed in and approve or deny. Only you can open your requests, and each expires after 7 days. If the site has email set up, the link is emailed too.</p>
+<p class="answer">When an assistant asks for a Drive or OneDrive item you have not allowed, Bot RBAC files a request and gives the assistant a link to show you. Open it signed in to approve or deny. Only you can open it, and it expires after 7 days. If the site has email set up, the link is emailed too.</p>
 <p>A request for the same file is reused rather than duplicated, and one connected app can have at most 50 requests waiting; past that it is told to ask you to answer some first. The email, when there is one, holds only the link and the app’s name, never anything the assistant wrote, because a document can steer what an assistant writes. Under Google’s <code>drive.file</code> permission Google answers the same way for a file that does not exist and one you have not picked, so an unknown id also gets a link rather than “not found”. That way an assistant cannot use refusals to probe which files exist.</p>
 
 <h2 id="revoke">How fast does revoking access take effect?</h2>
 <p class="answer">On the next call. When you untick an item, disconnect an app or change a role, the change is saved straight away, and every server instance re-reads the list at least every two seconds. So within about two seconds every new call is checked against the new list. Anything an assistant already received is not recalled.</p>
-<p>You can revoke at several levels: untick one item on <b>Files</b>, disconnect one app under <b>Connections</b>, disconnect a whole service, use <b>Disconnect all assistants</b> in Settings, or remove Bot RBAC from your Google Account. A file moved out of an allowed folder in Drive stops being reachable straight away; files under a moved subfolder stop within about a minute.</p>
+<p>You can revoke at several levels: untick one item on <b>Files</b>, disconnect one app under <b>Connections</b>, disconnect a whole service, use <b>Disconnect all assistants</b> under Connections, or remove Bot RBAC from your Google Account. A file moved out of an allowed folder in Drive stops being reachable straight away; files under a moved subfolder stop within about a minute.</p>
 
 <h2 id="log">What is recorded about each call?</h2>
-<p class="answer">Every tool call, grant, revoke and refusal is logged with the time, the app, the tool, the item’s id, and whether it was allowed, denied or failed, with a reason. Your Activity page shows these rows. File contents, file names, search text, email addresses and secrets are never written to the log.</p>
+<p class="answer">Every tool call, grant, revoke and refusal is logged with the time, the app, the tool, the item’s id, and whether it was allowed, denied or failed, with a reason. Your Activity page shows these rows. File contents, file names, search text and secrets are never written to the log.</p>
 <p>On Activity, repeated reads of the same item by one app are kept once an hour, and writes and dashboard actions are kept on a separate list, so a flood of reads or refusals cannot push them out of view. The full rules are in the <a href="/docs/security">security guide</a>.</p>
 
 <h2 id="untrusted">Does Bot RBAC check what a document says?</h2>

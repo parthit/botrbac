@@ -8,10 +8,10 @@
 Key facts:
 
 - Signing in with Google shares only your email address. Connecting Google Drive is a separate step that uses Google's per-file permission (drive.file): Bot RBAC can open only the files and folders you pick, plus files it creates for you.
-- An assistant connects with one MCP server URL{% if base %} ({{ base }}/mcp){% endif %}. Every call is checked against your Allowed list; anything else is refused, logged, and becomes an access request you approve or deny.
+- An assistant connects with one MCP server URL{% if base %} ({{ base }}/mcp){% endif %}. Every call is checked against your Allowed list; anything else is refused and logged, and for Google Drive and OneDrive it becomes an access request you approve or deny.
 - Each connected app gets a role: Read only, Read and edit, or Full (adds moving a file to Drive's trash). No role can share files, change permissions or delete anything for good.
 - Terminal: the `botrbac` command checks each tool call a coding agent makes on your computer against a role you define on the site, and sends the activity log to your account.
-- File contents go only to the assistants you connect. They are not stored on the server, sold, used for advertising, or used to train a model.
+- File contents an assistant reads go only to the assistants you connect. They are not stored on the server, sold, used for advertising, or used to train a model.
 - Free to use; the code has no billing. You can use the hosted site or run your own copy.
 {% if site_pages %}
 

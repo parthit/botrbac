@@ -50,7 +50,7 @@ My Google address (OWNER_EMAIL): &lt;you@example.com&gt;</code></pre>
 <p>Once published, any Google account can reach your sign-in page, so set <code>ALLOWED_EMAILS</code> to the people who may use your copy.</p>
 
 <h2 id="local">Can I run it on my own computer?</h2>
-<p class="answer">Yes, for trying it out or development. Clone the repository, run <code>uv sync</code>, copy the example settings file, generate the two secrets, and start the server with uvicorn on port 8000. Locally the data is kept in memory. The test suite needs no Google account or network: run <code>uv run pytest</code>.</p>
+<p class="answer">Yes, for trying it out or development. You need uv and a Google OAuth client that allows <code>localhost:8000</code>. Clone the repository, run <code>uv sync</code>, fill in the settings file with two generated secrets, and start uvicorn. Data is kept in memory. The test suite needs no Google account or network: run <code>uv run pytest</code>.</p>
 <pre class="guide-code"><code>git clone {{ site.repo_url }} &amp;&amp; cd {{ site.repo_url.rstrip('/').split('/')[-1] }}
 uv sync
 cp .env.example .env

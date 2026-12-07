@@ -5,7 +5,7 @@
 {% block lede %}Everything you need to give an AI assistant the files and tools you pick, and nothing else: how the check works, how to connect your assistant, what each role allows, and how to run your own copy.{% endblock %}
 {% block body %}
 <h2 id="what">What is Bot RBAC?</h2>
-<p class="answer"><b>Bot RBAC is an open-source access-control gateway that sits between AI assistants and the services you connect.</b> RBAC stands for role-based access control. Each assistant gets a role and a list of the files, folders and pages it may use, and every call it makes is checked against both before anything reaches Google Drive, Notion or OneDrive.</p>
+<p class="answer"><b>Bot RBAC is an open-source access-control gateway that sits between AI assistants and the services you connect.</b> RBAC stands for role-based access control. Each assistant gets a role and a list of the files, folders and pages it may use, and every call it makes is checked against both before anything comes back from Google Drive, Notion or OneDrive.</p>
 <p>Without it, connecting Claude, ChatGPT or Grok to Google Drive usually lets the assistant reach everything in that account. Bot RBAC is an MCP server (MCP is the <a href="https://modelcontextprotocol.io" rel="noopener">Model Context Protocol</a>, the open standard assistants use to call tools). You add one address to your assistant, tick what it may use, and the rest is refused, with an approval link for you instead.</p>
 <p>The same idea works for coding agents on your own computer. <a href="/docs/terminal">Bot RBAC Terminal</a> puts Claude Code, Codex, Cursor or Gemini CLI behind a role you define on the website, so they only run the tools and shell programs that role allows.</p>
 
@@ -41,7 +41,7 @@
 </table>
 
 <h2 id="principles">What does Bot RBAC never do?</h2>
-<p class="answer">There are no tools to move files, change sharing or permissions, or permanently delete anything. The only destructive tool is moving a file to Drive’s trash, which needs the Full role and can be undone from Drive’s trash for 30 days. File contents are not stored on the server, and the activity log never records them.</p>
+<p class="answer">There are no tools to move files, change sharing or permissions, or permanently delete anything. The only tool that removes a file moves it to Drive’s trash, which needs the Full role and can be undone from Drive’s trash for 30 days. Files assistants read are not stored on the server, and the activity log never records them.</p>
 <ul class="pts">
   <li><b>Checked on every call.</b> Each request is checked against your role and list as they are now. A change reaches every server instance within about two seconds.</li>
   <li><b>Narrow by default.</b> A new connection is Read only unless you choose more on the consent page.</li>

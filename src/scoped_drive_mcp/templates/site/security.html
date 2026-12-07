@@ -15,7 +15,7 @@
 <h2 id="stored">What does Bot RBAC store, and how?</h2>
 <p class="answer">It stores what it needs to check calls, not your files. The Google refresh token is encrypted before it is stored. Your Allowed and Sharing lists, the names of items on them, your connections and pairings are kept so the dashboard can show them. File contents pass through to your assistant and are not kept.</p>
 <ul class="pts">
-  <li><b>Encrypted:</b> the Drive, Notion and OneDrive tokens, mailbox text between your assistants, and requests between people.</li>
+  <li><b>Encrypted:</b> the Drive, Notion and OneDrive tokens, mailbox text between your assistants, requests between people, and files sent between paired people while they are held.</li>
   <li><b>Hashed:</b> assistants’ access and refresh tokens and pre-shared API tokens. Only SHA-256 hashes are stored, compared in constant time.</li>
   <li><b>Signed:</b> records that decide access, such as allowlist entries, connected apps and pairings, carry a signature, so someone who can write to the database but lacks the key cannot add or widen one.</li>
   <li><b>Kept readable:</b> the names of items on your lists and the addresses of people you are paired with, so the dashboard can show them.</li>
@@ -33,7 +33,7 @@
 
 <h2 id="services">Are Notion and OneDrive protected the same way?</h2>
 <p class="answer">Not quite. Notion has two walls like Drive: Notion opens only the pages you share on its own screen, and Bot RBAC’s list narrows that. OneDrive has no per-file permission for personal accounts, so the server can reach your whole OneDrive and Bot RBAC’s list is the only check. Allow narrowly there.</p>
-<p>For OneDrive the top of the drive can never be allowed, shortcuts to other people’s items are never followed, and writes are limited to creating, uploading, updating and renaming inside allowed folders, without overwriting by name. You can also connect OneDrive for reading only. X (Twitter), where a deployment offers it, works like OneDrive: its permission covers the whole account, and Bot RBAC’s list of accounts is the only check.</p>
+<p>For OneDrive the top of the drive can never be allowed, shortcuts to other people’s items are never followed, and writes are limited to creating, uploading, updating and renaming inside allowed folders, without overwriting by name. You can also connect OneDrive for reading only. X (Twitter), where a deployment offers it, works like OneDrive: its permission covers the whole account, and Bot RBAC’s list of accounts and lists is the only check.</p>
 
 <h2 id="injection">Can a document make my assistant misbehave?</h2>
 <p class="answer">It can try. Text in a file can be written to steer an assistant, which the <a href="https://genai.owasp.org/llm-top-10/" rel="noopener">OWASP Top 10 for LLM Applications</a> lists as prompt injection. Bot RBAC marks file contents as untrusted and wraps them in markers a document cannot fake, but it cannot control what a model does with the text it reads.</p>
