@@ -14,6 +14,7 @@ from starlette.routing import Mount, Route
 
 from scoped_drive_mcp.dashboard import (
     AI_CRAWLERS,
+    HOME_UPDATED,
     LEGAL_UPDATED,
     STRICT_CSP,
     _env,
@@ -169,7 +170,8 @@ def test_sitemap_lists_every_public_page(c) -> None:
     assert root.tag == f"{SM}urlset"
     found = {u.findtext(f"{SM}loc"): u.findtext(f"{SM}lastmod") for u in root.findall(f"{SM}url")}
     assert set(found) == {BASE + path for path in INDEXABLE}
-    assert found[f"{BASE}/"] == LEGAL_UPDATED.isoformat()
+    assert found[f"{BASE}/"] == HOME_UPDATED.isoformat()
+    assert found[f"{BASE}/privacy"] == found[f"{BASE}/terms"] == LEGAL_UPDATED.isoformat()
     for page in SITE_PAGES:
         assert found[BASE + page.path] == page.updated.isoformat()
     # The sign-in page says noindex, so it is not offered to crawlers.

@@ -958,6 +958,7 @@ PUBLIC_PATHS = (
     "/robots.txt",
     "/privacy",
     "/terms",
+    # Allowed although it says noindex: a crawler must fetch the page to see that.
     "/login",
     "/llms.txt",
     "/sitemap.xml",
@@ -1023,6 +1024,9 @@ PRIVATE_PREFIXES = (
 # Allowed on purpose: the MCP endpoint and its OAuth discovery, registration and token
 # addresses. Assistants' own backends fetch those, and some agents honour robots.txt for
 # user-initiated requests; nothing there is a page to index (they answer JSON, not HTML).
+# Prefixes on purpose: "/mcp" also keeps /mcp/role/<role> open. A new route that starts
+# with one of these (e.g. /mcp-admin) would be crawlable too, so name it differently or list
+# it in PRIVATE_PREFIXES (a longer Disallow wins).
 MACHINE_PATHS = ("/mcp", "/.well-known/", "/oauth/register", "/oauth/token")
 #
 # Search and AI-answer crawlers named outright, in the same group as "*", so one list of
@@ -1037,7 +1041,9 @@ AI_CRAWLERS = (
     "Google-Extended",
     "Applebot-Extended",
 )
-# lastmod for the pages not in SITE_PAGES. Move it when their text changes.
+# lastmod in the sitemap for the pages not in SITE_PAGES. Move each when that page's text
+# changes: HOME_UPDATED for home.html, LEGAL_UPDATED for privacy.html and terms.html.
+HOME_UPDATED = dt.date(2026, 12, 7)
 LEGAL_UPDATED = dt.date(2026, 12, 7)
 
 
@@ -1069,7 +1075,7 @@ def robots(_: Request) -> Response:
 
 def sitemap_entries() -> list[tuple[str, dt.date]]:
     """(path, last modified) for every indexable page. /login is left out: it says noindex."""
-    entries = [("/", LEGAL_UPDATED), ("/privacy", LEGAL_UPDATED), ("/terms", LEGAL_UPDATED)]
+    entries = [("/", HOME_UPDATED), ("/privacy", LEGAL_UPDATED), ("/terms", LEGAL_UPDATED)]
     entries += [(p.path, p.updated) for p in site_registry.SITE_PAGES]
     return list(dict(entries).items())
 
