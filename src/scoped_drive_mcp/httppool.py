@@ -14,17 +14,40 @@ finishing never closes the connections another call is using. httpx's pool is
 thread-safe, so parallel lookups can use it at once.
 """
 
+import urllib.request
+
 import httpx
+
+# Written down rather than left to httpx's defaults: up to 20 idle connections per pool are
+# kept for 30 s, enough for a page's parallel lookups and the next page after it.
+LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30.0)
 
 
 class SharedTransport(httpx.BaseTransport):
-    """An `httpx.HTTPTransport` that outlives the clients using it."""
+    """An `httpx.HTTPTransport` that outlives the clients using it.
+
+    A client given a transport skips httpx's own reading of HTTP_PROXY, HTTPS_PROXY,
+    ALL_PROXY and NO_PROXY, so this reads them itself (as urllib does, which is what httpx
+    follows) and keeps one pool per proxy. Without it, a deployment behind an egress
+    proxy would quietly send these calls around it."""
 
     def __init__(self) -> None:
-        self._inner = httpx.HTTPTransport()
+        self._inner = httpx.HTTPTransport(limits=LIMITS)
+        env = urllib.request.getproxies_environment()
+        self._proxied = {
+            scheme: httpx.HTTPTransport(proxy=env[scheme], limits=LIMITS)
+            for scheme in ("http", "https", "all")
+            if env.get(scheme)
+        }
+
+    def transport_for(self, url: httpx.URL) -> httpx.BaseTransport:
+        """The pool a request to `url` goes through: its proxy, unless NO_PROXY names it."""
+        if not self._proxied or urllib.request.proxy_bypass_environment(url.host):
+            return self._inner
+        return self._proxied.get(url.scheme) or self._proxied.get("all") or self._inner
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        return self._inner.handle_request(request)
+        return self.transport_for(request.url).handle_request(request)
 
     def close(self) -> None:
         """Left open on purpose: other clients are using it."""

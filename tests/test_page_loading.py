@@ -57,3 +57,10 @@ def test_a_change_drops_prefetched_pages(owner_c) -> None:
 def test_mcp_calls_carry_no_browser_hints(owner_c) -> None:
     r = owner_c.post("/mcp", json={})
     assert "clear-site-data" not in r.headers
+
+
+def test_a_prefetch_leaves_the_session_cookie_alone(owner_c) -> None:
+    owner_c.get("/files")  # the session already holds what pages need (csrf)
+    guessed = owner_c.get("/sharing", headers=PREFETCH)
+    assert guessed.status_code == 200
+    assert "set-cookie" not in guessed.headers

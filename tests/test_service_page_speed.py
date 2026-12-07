@@ -108,7 +108,25 @@ def test_each_service_reuses_its_connections_across_calls(make) -> None:
     second.close()
 
 
-def test_closing_a_client_leaves_the_shared_pool_open() -> None:
+PROXY_VARS = (
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
+)
+
+
+def no_proxy_env(monkeypatch) -> None:
+    for name in PROXY_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_closing_a_client_leaves_the_shared_pool_open(monkeypatch) -> None:
+    no_proxy_env(monkeypatch)
     seen: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -124,6 +142,28 @@ def test_closing_a_client_leaves_the_shared_pool_open() -> None:
     # The second client still had a pool after the first one closed, and each request
     # carried its own client's token.
     assert seen == ["Bearer a", "Bearer b"]
+
+
+def test_the_shared_pool_still_goes_through_the_environments_proxy(monkeypatch) -> None:
+    """httpx reads HTTP(S)_PROXY and NO_PROXY only when a client makes its own transport.
+    The shared pool must read them itself, or a deployment behind an egress proxy would
+    quietly send Notion, Graph and X calls around it."""
+    no_proxy_env(monkeypatch)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:3128")
+    monkeypatch.setenv("NO_PROXY", "graph.internal")
+    pool = SharedTransport()
+    via_proxy = pool.transport_for(httpx.URL("https://api.notion.com/v1/search"))
+    direct = pool.transport_for(httpx.URL("https://graph.internal/v1.0/me"))
+    assert via_proxy is not direct
+    assert via_proxy._pool._proxy_url.host == b"proxy.internal"  # type: ignore[attr-defined]
+    assert not hasattr(direct._pool, "_proxy_url")  # type: ignore[attr-defined]
+
+
+def test_the_shared_pool_is_direct_without_a_proxy(monkeypatch) -> None:
+    no_proxy_env(monkeypatch)
+    pool = SharedTransport()
+    url = httpx.URL("https://api.x.com/2/users/me")
+    assert pool.transport_for(url) is pool.transport_for(httpx.URL("https://api.notion.com/"))
 
 
 def test_a_test_transport_is_still_used_for_onedrive() -> None:

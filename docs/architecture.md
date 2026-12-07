@@ -141,7 +141,9 @@ while it is looked up, a tab's allowlist is read while Notion, Graph or X answer
 count is read beside the menu badges, and Files reads pairings while Drive lists. Each page reads the
 person's stored connection once and hands it to the service call. Calls to Notion, Microsoft Graph
 and X share one pool of open connections per service across requests (`httppool.py`): the pool holds
-connections, never tokens, which each call's own client sends. Access checks are not shared this
+connections, never tokens, which each call's own client sends. It reads `HTTPS_PROXY`, `HTTP_PROXY`,
+`ALL_PROXY` and `NO_PROXY` itself (httpx skips them for a client given a transport), so a deployment
+behind an egress proxy still sends these calls through it. Access checks are not shared this
 way: the pairing, scope and role checks still run where they always did.
 `tests/test_service_page_speed.py` pins these.
 

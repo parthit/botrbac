@@ -1050,7 +1050,9 @@ class OneDriveService:
                 if listed is not None:
                     children = listing.result()
                 # Not a folder (or the top of the drive): the top is listed instead, as
-                # before, and whatever came back for the id is dropped.
+                # before, and whatever came back for the id is dropped, an error included.
+                # That costs one wasted Graph call, but only for a stale or hand-edited
+                # address: the page's own folder links only ever name folders.
             if children is None:
                 children = list_children(listed)
             out["items"].extend(row(item, covered_by) for item in children)
