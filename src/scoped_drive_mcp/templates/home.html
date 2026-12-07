@@ -17,17 +17,17 @@
 <section class="hero">
   <h1>Pick what agents see.<br>Refuse the rest.</h1>
   <p class="sub">Give each AI agent a role. Claude, ChatGPT, Grok or Cursor open only the Drive, Notion and OneDrive files you allow. Claude Code, Codex, Cursor or Gemini CLI use only the tools their role allows.</p>
-  <p class="define" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools.</p>
-  <ul class="trust">
-    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the files and tools.</b> Nothing else is reachable.</span></li>
-    <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every call.</b> The rest is refused and logged.</span></li>
-  </ul>
   <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick. Each computer you add to Terminal is its own approval.</p>
   <div class="ctas">
     {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
     <a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>
   </div>
   <p class="cost-note">Free and open source · MIT licence</p>
+  <ul class="trust">
+    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the files and tools.</b> Nothing else is reachable.</span></li>
+    <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every call.</b> The rest is refused and logged.</span></li>
+  </ul>
+  <p class="define" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools.</p>
   <details class="disclosure exact" id="exactly">
     <summary>Exactly what Bot RBAC can see</summary>
     <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. File contents go only to the assistants you connect. They are not stored here, sold, used for advertising, or used to train a model.</p>
@@ -150,17 +150,14 @@
   <p class="muted small">No role can move or share files, change permissions, or delete anything for good. Coding agents on your computer get roles you define, tool by tool.</p>
 </section>
 
-<section class="split">
-  <div>
-    <h2>The boundary is the product.</h2>
-    <p class="lead">Every call checked. Nothing extra granted.</p>
-    <ul class="pts">
-      <li><b>Only what you allow.</b> Bot RBAC can only open the files you pick in Google’s file picker. Your assistant can only open the ones on your Allowed list. Every request is checked against that list.</li>
-      <li><b>A role for every agent.</b> An app connected here gets Read only, Read and edit, or Full, and sees only the tools that allows. A computer running Terminal gets a role you define here. The site signs it, so an agent that edits its copy gets blocked, not widened.</li>
-      <li><b>Encrypted tokens.</b> The Google refresh token is encrypted before it is stored. File contents are not kept on this server.</li>
-      <li><b>Revoke anytime.</b> Untick an item, disconnect an app, disconnect a service, change a computer’s role, or remove Bot RBAC from your Google Account. New calls stop. Anything already sent is not recalled.</li>
-    </ul>
-  </div>
+<section class="split boundary" aria-labelledby="boundary-title">
+  <h2 id="boundary-title">The boundary is the product.</h2>
+  <p class="lead">Every call checked. Nothing extra granted.</p>
+  <ul class="pts">
+    <li><b>A signed role for every computer.</b> A computer running Terminal gets a role you define here. The site signs it, so an agent that edits its copy gets blocked, not widened.</li>
+    <li><b>Encrypted tokens.</b> The Google refresh token is encrypted before it is stored. File contents are not kept on this server.</li>
+    <li><b>Revoke anytime.</b> Untick an item, disconnect an app or a service, change a computer’s role, or remove Bot RBAC from your Google Account. New calls stop. Anything already sent is not recalled.</li>
+  </ul>
 </section>
 
 {% set faq = site_faq()[:4] %}
@@ -187,13 +184,6 @@
     {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
     <a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>
   </div>
-</section>
-
-<section class="split open-source" aria-label="Open source">
-  <div>
-    <h2>Read the code that checks every call.</h2>
-    <p class="lead">Bot RBAC is open source. Audit the allowlist check, report an issue, or run your own copy.</p>
-    <a class="btn" href="{{ site.repo_url }}" rel="noopener">{% include "_github_icon.html" %}<span>{{ site.repo_view }}</span></a>
-  </div>
+  <p class="source"><span>Read the code that checks every call.</span> <a href="{{ site.repo_url }}" rel="noopener">{% include "_github_icon.html" %}<span>{{ site.repo_view }}</span></a></p>
 </section>
 {% endblock %}

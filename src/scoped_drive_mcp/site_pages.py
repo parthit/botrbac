@@ -152,7 +152,7 @@ FAQ_ITEMS: list[FaqItem] = [
         "sold, used for advertising or used to train a model. It stores what it needs to check "
         "calls: your lists and the names on them, your connections, encrypted tokens, and an "
         "activity log without file contents. A file sent to a paired person is held, encrypted, "
-        "for a day.",
+        "for a day by default.",
         "store-files",
     ),
     FaqItem(
@@ -189,10 +189,10 @@ FAQ_ITEMS: list[FaqItem] = [
     ),
     FaqItem(
         "What does Bot RBAC cost?",
-        "Bot RBAC is free and open source. The code is MIT-licensed and the hosted site at "
-        "botrbac.com has no paid plan. If you would rather run your own copy, it is one Python "
-        "function that fits Vercel's free Hobby plan, with storage on Upstash Redis's free plan "
-        "or a Postgres database you choose.",
+        "Bot RBAC is free and open source. The code is MIT-licensed and has no billing or paid "
+        "features. If you would rather run your own copy, it is one Python function designed to "
+        "fit Vercel's free Hobby plan, with storage on Upstash Redis's free plan or a Postgres "
+        "database you choose. Past a provider's free tier, its own pricing applies.",
         "cost",
     ),
     FaqItem(

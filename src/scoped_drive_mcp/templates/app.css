@@ -1271,7 +1271,6 @@ ol.steps > li { counter-increment: step; }
 /* Closing call to action. */
 .closing { text-align: center; margin-top: 72px; padding: 48px 24px 44px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 16px; box-shadow: var(--shadow); }
 section.closing > h2:first-child { margin: 0 0 12px; }
-.closing + .open-source { border-top: 0; margin-top: 16px; }
 .closing .lead, .closing .cost { max-width: 34em; margin: 0 auto 10px; color: var(--ink2); }
 .closing .lead { font-size: 19px; }
 .closing .cost b { color: var(--ink); }
@@ -1948,6 +1947,101 @@ ol.sharing-steps li { margin: 2px 0; }
 /* Settings → Notifications on this device */
 .push-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 
+/* ---- Landing: one rhythm, and a compact phone layout ------------------------------
+   The hero leads with the pitch and the two buttons (the sign-in caption right above them),
+   so both are on the first screen of a phone; the trust points and the definition follow. */
+.hero .disclosure.short { margin-top: 26px; }
+.hero .cost-note { margin: 10px 0 0; }
+.hero .trust { margin-top: 28px; }
+.hero .define { margin-top: 18px; }
+.hero .disclosure.exact { margin-top: 22px; }
+.hero .legal-links { margin: 14px auto 0; }
+/* The boundary: three short points side by side on wide screens. */
+.split.boundary { margin-top: 64px; padding-top: 48px; }
+.split.boundary > h2:first-child { margin-top: 0; }
+.boundary .pts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 36px; margin: 0; }
+/* The source link closes the call to action, under a hairline. */
+.closing .source {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 12px;
+  margin: 26px auto 0; padding-top: 18px; border-top: 1px solid var(--line); max-width: 34em;
+  color: var(--ink2); font-size: 15px;
+}
+.closing .source a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; font-weight: 600; color: var(--ink); text-underline-offset: 3px; }
+.closing .source a:hover { color: var(--accent); }
+@media (max-width: 900px) {
+  .boundary .pts { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  /* Hero: pitch, caption and both buttons inside the first 664px of an iPhone 13. */
+  .hero { padding-top: 18px; }
+  .hero h1 { font-size: clamp(38px, 11.4vw, 48px); line-height: 1; }
+  .hero .sub { font-size: 17px; line-height: 1.5; margin: 16px 0 0; }
+  .hero .disclosure.short { margin-top: 14px; font-size: 13.5px; }
+  .hero .ctas { margin: 12px 0 0; gap: 10px; }
+  .hero .cost-note { margin-top: 10px; font-size: 11.5px; }
+  .hero .trust { margin-top: 22px; font-size: 15.5px; line-height: 23px; gap: 6px; }
+  .hero .define { margin-top: 12px; }
+  .hero .disclosure.exact { margin-top: 16px; }
+  .hero .disclosure.exact > summary { padding: 10px 0; min-height: 44px; }
+  .hero .legal-links { margin-top: 6px; font-size: 14px; text-align: left; }
+  /* One heading size and one gap between every section. */
+  .diagram, .audience, .preview, .setup, .roles, .faq-teaser { padding-top: 44px; }
+  .split.boundary { margin-top: 44px; padding-top: 32px; }
+  .closing { margin-top: 44px; }
+  .section-title, .split h2, .closing h2 { font-size: 28px; line-height: 1.12; }
+  section > h2.section-title:first-child, .preview-text > h2.section-title, .diagram .section-title { margin: 0 0 12px; }
+  /* Call diagram: three slim boxes. */
+  .diagram-row { gap: 2px; }
+  .sticker { padding: 10px 14px 4px; }
+  .sticker .eye { margin-bottom: 6px; font-size: 11px; }
+  .sticker .ask { padding: 5px 0; font-size: 13.5px; }
+  .diagram-row .arrow { width: 14px; height: 14px; }
+  /* Who it is for: tighter cards. */
+  .audience .products { gap: 10px; }
+  .audience .product { padding: 14px 16px; gap: 4px; }
+  .product h3 { font-size: 19px; }
+  .audience .product p { font-size: 15px; line-height: 1.5; }
+  .audience .product .proof { margin-top: 6px; padding-top: 10px; font-size: 14px; }
+  .audience .product .proof code { font-size: 12.5px; }
+  /* Dashboard preview: smaller, with the type column dropped (it is a picture). */
+  .preview { gap: 14px; }
+  .mock-bar { padding: 8px 12px; }
+  .mock-body { padding: 6px 12px 12px; }
+  .mock-tabs { font-size: 13px; }
+  .mock-list { margin-bottom: 10px; }
+  .mock-list li { grid-template-columns: minmax(0, 1fr) auto; padding: 7px 0; font-size: 14px; }
+  .mock-list .mock-type { display: none; }
+  .mock-list .pill { grid-row: auto; grid-column: auto; }
+  .mock-request { padding: 10px 12px; }
+  .mock-head { font-size: 14px; }
+  .mock-note { font-size: 13px; margin-bottom: 8px; }
+  .mock-btn { padding: 7px 14px; font-size: 13px; }
+  /* Steps: two by two. */
+  .setup .products { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .setup .product { padding: 12px 12px 14px; }
+  .setup .product h3 { font-size: 17px; }
+  .setup .product h3::before { width: 22px; height: 22px; margin-right: 6px; font-size: 12px; border-radius: 6px; }
+  .setup .product p { font-size: 14px; line-height: 1.45; }
+  /* Roles: name over description, tight rows. */
+  .roles .lead { margin-bottom: 12px; font-size: 15.5px; }
+  .role-table tbody th { padding: 10px 14px 0; }
+  .role-table td { padding: 2px 14px 10px; font-size: 14.5px; line-height: 1.45; }
+  .roles .small { margin-bottom: 0; }
+  /* Boundary and questions. */
+  .split .lead { font-size: 16px; margin-bottom: 12px; }
+  .boundary .pts { gap: 10px; font-size: 15.5px; line-height: 1.5; }
+  .faq-grid { gap: 16px; }
+  .faq-item h3 { font-size: 17px; margin-bottom: 4px; }
+  .faq-item p { font-size: 15px; line-height: 1.5; }
+  .more-link { margin-top: 6px; }
+  .closing { padding: 24px 18px 18px; }
+  .closing .lead { font-size: 16px; }
+  .closing .cost { font-size: 15px; }
+  .closing .ctas { margin-top: 16px; gap: 10px; }
+  .closing .source { justify-content: flex-start; margin-top: 18px; padding-top: 10px; font-size: 14px; }
+  .closing .source a { padding: 0; }
+}
+
 /* ---- Public guides (site/*) ---- */
 /* /docs, /docs/*, /faq and /about (templates/site/). Reading width for the article, the
    guides menu beside it on wide screens and below it on phones. */
@@ -1996,7 +2090,11 @@ ol.sharing-steps li { margin: 2px 0; }
 .gtable thead th { font: 500 12px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2); border-bottom: 1px solid var(--ink); vertical-align: bottom; }
 .gtable tbody th { font-weight: 600; color: var(--ink); }
 .gtable td { color: var(--ink2); }
-.gtable code { word-break: normal; overflow-wrap: anywhere; }
+.gtable code { word-break: normal; overflow-wrap: break-word; }
+/* Words and tool names wrap whole; they are not split mid-word at a line end. */
+.guide-body p, .guide-body li, .gtable th, .gtable td { overflow-wrap: break-word; }
+.guide-body code { word-break: normal; overflow-wrap: break-word; }
+.guide-body .guide-toc ul { padding-left: 0; }
 .gtable-wrap { position: relative; overflow-x: auto; margin: 14px 0 24px; border-radius: 4px; }
 .gtable-wrap:focus-visible { outline-offset: 2px; }
 .gtable-wrap .gtable { margin: 0; }
@@ -2057,6 +2155,11 @@ ol.sharing-steps li { margin: 2px 0; }
   .gtable-matrix thead th:first-child, .gtable-matrix tbody th { width: 38%; }
   .gtable-matrix thead th { font-size: 10px; letter-spacing: 0.02em; padding-right: 4px; }
   .gtable-matrix td { white-space: normal; font-size: 13px; padding-right: 4px; }
+  /* Tool names stay whole: a wider name column and smaller code in it. */
+  .gtable-matrix thead th:first-child, .gtable-matrix tbody th { width: 46%; }
+  .gtable-matrix tbody th code { font-size: 11px; padding: 1px 3px; }
+  .gtable code { font-size: 12.5px; }
+}
 /* Loading skeletons (ui.js): shown in <main> while the next page loads. They reuse the real
    row and card boxes (.files/.file, .card, .grid), so the page lands without anything moving.
    One opacity animation on the container, which the browser runs off the main thread. */
