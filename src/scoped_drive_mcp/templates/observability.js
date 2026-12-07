@@ -46,4 +46,23 @@
   window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
   window.va("beforeSend", beforeSend);
   window.si("beforeSend", beforeSend);
+
+  // Custom events for Web Analytics: a click on a link marked data-track, and opening a
+  // <details> marked data-track. Only the fixed name in the attribute is sent, never
+  // anything the visitor typed, and the page address goes through beforeSend above.
+  function track(name) {
+    if (name && name.length <= 80) window.va("event", { name: name });
+  }
+  if (!document.addEventListener) return;
+  document.addEventListener("click", function (event) {
+    var el = event.target && event.target.closest && event.target.closest("a[data-track]");
+    if (el) track(el.getAttribute("data-track"));
+  });
+  // "toggle" does not bubble, so listen in the capture phase.
+  document.addEventListener("toggle", function (event) {
+    var el = event.target;
+    if (el && el.tagName === "DETAILS" && el.open && el.hasAttribute("data-track")) {
+      track(el.getAttribute("data-track"));
+    }
+  }, true);
 })();

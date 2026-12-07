@@ -81,8 +81,8 @@ def test_a_dashboard_page_reads_the_stored_sign_in_once(world, memstore, oauth) 
     app = _app(world, memstore, oauth)
     admin = client(app)
     assert login(admin).status_code == 303
-    admin.get("/")  # drop flashes
-    for page in ("/", "/files", "/activity", "/connections", "/settings"):
+    admin.get("/overview")  # drop flashes
+    for page in ("/overview", "/files", "/activity", "/connections", "/settings"):
         memstore.trips.clear()
         assert admin.get(page).status_code == 200
         assert _reads(memstore, ADMIN_VAULT) == 1, (page, memstore.trips)

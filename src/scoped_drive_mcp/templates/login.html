@@ -9,7 +9,7 @@
   <p class="disclosure">Signing in asks Google only for your email address. It does not give Bot RBAC access to your Drive or anything else. After you sign in, you choose which services to connect (Google Drive, and optionally Notion or OneDrive), each as a separate step. An assistant can then open only the files, folders and pages you allow. Those contents go only to an assistant you connect. They are not sold, not used for advertising, and not used to train a model. If you use Terminal, you add each computer yourself by approving the code <code>botrbac login</code> shows you.</p>
   <p class="legal-links">This is described in the <a href="/privacy">privacy policy</a> and the <a href="/terms">terms of service</a>.</p>
   <div class="ctas">
-    {% with href="/auth/login?next=" ~ (next | urlencode) %}{% include "_google_button.html" %}{% endwith %}
+    {% with href="/auth/login?next=" ~ (next | urlencode), track="Sign in: login page" %}{% include "_google_button.html" %}{% endwith %}
   </div>
 </section>
 {% endblock %}

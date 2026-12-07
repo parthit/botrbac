@@ -184,12 +184,12 @@ def test_browse_previous_and_next(owner_c, monkeypatch) -> None:
 def test_old_full_drive_token_is_never_used(owner_c, p2_app) -> None:
     vault = p2_app.state.dashboard.vault
     record = vault.owner()
-    assert 'id="reconsent"' not in owner_c.get("/").text
+    assert 'id="reconsent"' not in owner_c.get("/overview").text
     for old in ("openid email https://www.googleapis.com/auth/drive", None):
         vault.set_owner(record["t"], record["email"], old)
         p2_app.state.dashboard.forget_drive(OWNER_EMAIL)
         assert vault.owner() is None and vault.legacy_owner()["t"] == record["t"]
-        page = owner_c.get("/").text
+        page = owner_c.get("/overview").text
         assert 'id="reconsent"' in page
         assert 'href="/connections#connection-google_drive"' in page
         # Not connected: Drive pages send the person to reconnect, and tools get nothing.
