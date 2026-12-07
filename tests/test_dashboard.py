@@ -14,6 +14,7 @@ from scoped_drive_mcp.dashboard import SESSION_COOKIE, describe_mime
 from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveNotFoundError
 from scoped_drive_mcp.grants import GrantError, GrantService
 from scoped_drive_mcp.mcp_oauth import McpOAuth, done_redirect
+from scoped_drive_mcp.pages.common import MAX_BREADCRUMBS
 from scoped_drive_mcp.ratelimit import client_ip
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import (
@@ -864,7 +865,29 @@ def test_browse_does_not_invent_a_my_drive_parent(owner_c, world) -> None:
     assert "Specs" in page.text
     assert '<a href="/files?folder=root">All files</a>' in page.text
     assert '<a href="/files?folder=root">My Drive</a>' not in page.text
-    assert 'class="crumb-gap"' in page.text
+    # The "…" says why folders are missing, to screen readers too.
+    assert 'title="Folders Bot RBAC can’t open"' in page.text
+    assert '<span class="sr-only">Folders Bot RBAC can’t open</span>' in page.text
+
+
+def test_browse_folder_without_a_parent_has_no_gap(owner_c, world) -> None:
+    """A folder with no parent (shared with this person) hides nothing above it."""
+    world.add("orphan", "From Sam", FOLDER_MIME, [], owner=OWNER_EMAIL)
+    page = owner_c.get("/files?folder=orphan").text
+    assert '<a href="/files?folder=root">All files</a>' in page
+    assert 'class="crumb-gap"' not in page
+
+
+def test_browse_deep_folder_says_more_folders_above(owner_c, world) -> None:
+    """A chain longer than the breadcrumb's limit is cut, and the "…" says so."""
+    parent = "shared-drive-root"
+    for i in range(MAX_BREADCRUMBS + 3):
+        world.add(f"deep{i}", f"Level {i}", FOLDER_MIME, [parent], owner=OWNER_EMAIL)
+        parent = f"deep{i}"
+    page = owner_c.get(f"/files?folder={parent}").text
+    assert '<a href="/files?folder=root">All files</a>' in page
+    assert 'title="More folders above"' in page
+    assert "Folders Bot RBAC can’t open" not in page
 
 
 def test_browse_says_reconnect_when_google_ended_the_connection(owner_c, monkeypatch) -> None:
