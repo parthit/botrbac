@@ -25,7 +25,22 @@ class SitePage:
     nav_label: str = ""  # label in the guides menu; empty keeps it out of the menu
 
 
+@dataclass(frozen=True)
+class FaqItem:
+    question: str
+    answer: str  # plain text, no HTML: it is also sent as FAQPage structured data
+
+
 SITE_PAGES: list[SitePage] = []
+FAQ_ITEMS: list[FaqItem] = []
+
+
+def nav_pages() -> list[SitePage]:
+    return [p for p in SITE_PAGES if p.nav_label]
+
+
+def faq_items() -> list[FaqItem]:
+    return list(FAQ_ITEMS)
 
 
 def page_for(path: str) -> SitePage | None:

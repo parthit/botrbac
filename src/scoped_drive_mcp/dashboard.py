@@ -100,7 +100,7 @@ from .peer_request_pages import page_routes as peer_request_routes
 from .peer_requests import PeerRequestService
 from .request_memo import DRIVE_SIGN_IN, recall
 from .scope import InvalidInputError
-from .site_pages import site_routes
+from .site_pages import faq_items, nav_pages, site_routes
 from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, TokenVault
 from .terminal.feature import Kit as TerminalKit
 from .terminal.feature import epoch_iso
@@ -154,6 +154,8 @@ def observability_on() -> bool:
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
 _env.globals["site"] = {"base_url": "", "contact": None, **source_link(DEFAULT_SOURCE_REPO)}
+_env.globals["site_nav"] = nav_pages
+_env.globals["site_faq"] = faq_items
 
 # Connect Notion posts a form that redirects to Notion's consent screen, which may pass
 # through Notion's sign-in. form-action is checked along that redirect chain.
