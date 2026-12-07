@@ -136,6 +136,15 @@ the folders above the rows on Files, the entries on the Allowed tab, the items o
 every response carries a `Server-Timing` header with the time the app took. A page that takes over
 a second is logged as `slow page` with its path.
 
+Lookups on one page that need nothing from each other go out together: a OneDrive folder is listed
+while it is looked up, a tab's allowlist is read while Notion, Graph or X answers, the Allowed tab's
+count is read beside the menu badges, and Files reads pairings while Drive lists. Each page reads the
+person's stored connection once and hands it to the service call. Calls to Notion, Microsoft Graph
+and X share one pool of open connections per service across requests (`httppool.py`): the pool holds
+connections, never tokens, which each call's own client sends. Access checks are not shared this
+way: the pairing, scope and role checks still run where they always did.
+`tests/test_service_page_speed.py` pins these.
+
 Counters (`incr`), claims (`set_if_absent`), single-use codes (`getdel`) and compare-and-swap are
 atomic on every backend (Lua on Redis, single statements or a transaction on Postgres). Where two store writes must
 both happen, the code orders them so that a crash in between leaves less access, not more: a revoke

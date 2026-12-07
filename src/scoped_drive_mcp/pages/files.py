@@ -3,6 +3,7 @@ the Google Picker session, and allow/remove for one item or a batch.
 """
 
 from collections.abc import Awaitable, Callable
+from concurrent.futures import Future
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +35,7 @@ from .common import (
     OwnerNotConnectedError,
     _drive_pool,
     _dupes,
+    beside,
     browse_pager,
     describe_mime,
     fetch_metas,
@@ -515,6 +517,30 @@ def file_pages(kit: Kit) -> FilePages:
                 peer_picking = None
         if peer_picking is not None:
             picking = None
+        email = str(current_actor.get() or "")
+        # Whether to offer Share: a pairing read that needs nothing from Drive, so it runs
+        # while Drive lists the folder instead of after.
+        mailbox = ctx.mailbox if ctx.ext_allowlist is not None else None
+        pairing = beside(lambda: bool(mailbox.active_peers(email))) if mailbox else None
+        try:
+            return await browse_page(
+                request, folder, q, page_token, prev, picking, peer_picking, pairing
+            )
+        finally:
+            if pairing is not None:
+                # Never left running past the request (a Drive error, a redirect).
+                await blocking(wait_for, [pairing])
+
+    async def browse_page(
+        request: Request,
+        folder: str,
+        q: str | None,
+        page_token: str | None,
+        prev: list[str],
+        picking: Any,
+        peer_picking: Any,
+        pairing: "Future[bool] | None",
+    ) -> Response:
         try:
             data = await blocking(browse_data, folder, q, page_token)
         except (InvalidInputError, OwnerNotConnectedError):
@@ -559,12 +585,7 @@ def file_pages(kit: Kit) -> FilePages:
         if peer_picking:
             keep_peer = "&" + urlencode({"peer_request": peer_picking.id})
             pager = {k: (v + keep_peer if v else v) for k, v in pager.items()}
-        email = str(current_actor.get() or "")
-        has_pairing = bool(
-            ctx.mailbox is not None
-            and ctx.ext_allowlist is not None
-            and await blocking(ctx.mailbox.active_peers, email)
-        )
+        has_pairing = bool(pairing is not None and await blocking(pairing.result))
         return render(
             request,
             "browse.html",
@@ -967,37 +988,51 @@ def file_pages(kit: Kit) -> FilePages:
         return found[1] if found else None
 
     async def access(request: Request) -> Response:
+        def by_name(entries: dict[str, Any]) -> list[Any]:
+            return sorted(entries.values(), key=lambda e: e.name.lower())
+
         def gather() -> dict[str, Any]:
-            return {
-                "entries": ctx.allowlist.entries(),
-                "bot": ctx.bot_status(),
-                "drive_connected": ctx.drive_connected(),
-                "roles": ctx.agent_roles.all() if ctx.agent_roles is not None else [],
-                "shared": set(ctx.agent_roles.shared()) if ctx.agent_roles is not None else set(),
-                # The other sources' lists, so every allowed item is on one tab.
-                "onedrive_allowed": (
-                    sorted(ctx.onedrive.allowlist.entries().values(), key=lambda e: e.name.lower())
-                    if ctx.onedrive is not None
-                    else None
-                ),
-                "notion_allowed": (
-                    sorted(ctx.notion.allowlist.entries().values(), key=lambda e: e.name.lower())
-                    if ctx.notion is not None
-                    else None
-                ),
-            }
+            # Reads the Drive check below does not need run beside it: the roles, and
+            # the other sources' lists (so every allowed item is on one tab).
+            side: dict[str, Any] = {}
+            if ctx.agent_roles is not None:
+                roles = ctx.agent_roles
+                side["roles"] = beside(roles.all)
+                side["shared"] = beside(lambda: set(roles.shared()))
+            if ctx.onedrive is not None:
+                onedrive = ctx.onedrive
+                side["onedrive_allowed"] = beside(lambda: by_name(onedrive.allowlist.entries()))
+            if ctx.notion is not None:
+                notion = ctx.notion
+                side["notion_allowed"] = beside(lambda: by_name(notion.allowlist.entries()))
+            try:
+                entries = ctx.allowlist.entries()
+                data: dict[str, Any] = {
+                    "entries": entries,
+                    "bot": ctx.bot_status(),
+                    "drive_connected": ctx.drive_connected(),
+                }
+                rows = sorted(entries.values(), key=lambda e: e.granted_at, reverse=True)
+                data["rows"] = rows
+                data["status"] = entry_status(rows, entries, data["drive_connected"])
+            finally:
+                wait_for(side.values())
+            data["roles"] = side["roles"].result() if "roles" in side else []
+            data["shared"] = side["shared"].result() if "shared" in side else set()
+            for key in ("onedrive_allowed", "notion_allowed"):
+                data[key] = side[key].result() if key in side else None
+            return data
 
-        data = await blocking(gather)
-        rows = sorted(data["entries"].values(), key=lambda e: e.granted_at, reverse=True)
-
-        def entry_status() -> tuple[dict[str, str], set[str]]:
+        def entry_status(
+            rows: list[Any], entries: dict[str, Any], drive_connected: bool
+        ) -> tuple[dict[str, str], set[str]]:
             # covered: an entry inside another allowed folder. Removing it alone changes
             # nothing, so the list says so. needs_pick: Google opens a file to this app
             # only once it is picked (drive.file); an entry from an older connection
             # stays on the list but can't be opened until it is picked again.
             # One pass for both, with each level of folder lookups run in parallel.
             # Bounded, since each check walks up the folder tree.
-            if not data["drive_connected"] or not rows:
+            if not drive_connected or not rows:
                 return {}, set()
             try:
                 drive, token = ctx.owner_drive_and_token()
@@ -1021,7 +1056,8 @@ def file_pages(kit: Kit) -> FilePages:
                 return found
 
             try:
-                covers, not_found = ctx.grants().entry_status(ids, fetch)
+                # The list this page just read, not read again.
+                covers, not_found = ctx.grants().entry_status(ids, fetch, entries)
             except Exception:
                 logger.exception("allowed list status check failed")
                 return {}, set()
@@ -1035,7 +1071,9 @@ def file_pages(kit: Kit) -> FilePages:
                 covers = {}
             return {fid: c[1] for fid, c in covers.items() if c[0] != fid}, not_found
 
-        covered, needs_pick = await blocking(entry_status)
+        data = await blocking(gather)
+        rows = data["rows"]
+        covered, needs_pick = data["status"]
         # Finding items in a long list: by name, type and who can use them. The bar's
         # Select all then ticks what is shown, so one action covers everything that matches.
         params = request.query_params

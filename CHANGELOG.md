@@ -143,6 +143,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Dashboard: the Files tabs for Notion, OneDrive and X, the Allowed tab, Files itself and **Sharing ›
+  Shared with me** load faster. Calls to Notion, Microsoft and X reuse open connections instead of
+  starting a new one each time, a OneDrive folder is listed while it is looked up, and each page reads
+  its connection and lists once, beside the other lookups that need nothing from them.
 - The menu has one count, on **Inbox**: requests and pairings waiting for you. Requests, Sharing and
   Activity no longer carry their own (the tabs inside those pages still do).
 - Mailbox: a message can be up to 16 KB (was 2 KB), enough for a handoff brief with its per-item notes.
