@@ -53,6 +53,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- X: posts show where their links lead instead of `t.co` addresses, with the linked page's title and
+  description when X has them, and a post that carries an X Article is returned with the article's
+  title and text. Applies to `twitter_read_post`, `twitter_read_timeline` and `twitter_search`; all of
+  it stays inside the untrusted block. See `docs/twitter.md`.
 - Public site: guides anyone can read without signing in: **How it works**, **Connect an assistant**,
   **Roles**, **Terminal**, **Security**, **Sharing** and **Self-hosting** under `/docs`, plus `/faq` and
   `/about`. Each has a direct answer under every question heading, an updated date, breadcrumbs and links

@@ -55,6 +55,8 @@ from .twitter_client import (
     has_scope,
     normalize_tweet_id,
     parse_source,
+    post_article,
+    post_links,
     post_text,
     post_url,
     users_by_id,
@@ -560,9 +562,21 @@ class TwitterService:
             if post.get("created_at"):
                 header += f", {post['created_at']}"
             block = f"{header}\n{text}\n"
+            # Where each link leads, and an X Article's text, go inside the untrusted
+            # block with the post: a website or the author wrote them.
+            links = post_links(post)
+            for link in links:
+                about = " – ".join(link[k] for k in ("title", "description") if k in link)
+                block += f"[link] {link['url']}" + (f" ({about})" if about else "") + "\n"
+            article = post_article(post)
+            if article:
+                block += f"[article] {article[0]}\n{article[1]}\n"
             if size + len(block) > self.max_chars:
                 truncated = True
-                break
+                if lines:
+                    break
+                # One post longer than the limit (a long article): its start, not nothing.
+                block = block[: self.max_chars]
             size += len(block)
             lines.append(block)
             meta: dict[str, Any] = {
@@ -584,7 +598,11 @@ class TwitterService:
                     for r in refs
                     if isinstance(r, dict) and isinstance(r.get("id"), str)
                 ]
+            if article:
+                meta["article"] = True
             posts.append(meta)
+            if truncated:
+                break
         return posts, wrap("\n".join(lines), UNTRUSTED_START, UNTRUSTED_END), truncated
 
     # ---- tools -------------------------------------------------------------------

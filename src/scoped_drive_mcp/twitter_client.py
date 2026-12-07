@@ -48,7 +48,11 @@ ENGAGE_SCOPES: tuple[str, ...] = (*POST_SCOPES, LIKE_SCOPE)
 REQUIRED_SCOPES: frozenset[str] = frozenset({"tweet.read", "users.read"})
 
 # What each post read asks X to include.
-TWEET_FIELDS = "created_at,author_id,conversation_id,public_metrics,referenced_tweets,note_tweet"
+# `entities` carries where each t.co link really goes; `article` an X Article's title and text.
+TWEET_FIELDS = (
+    "created_at,author_id,conversation_id,public_metrics,referenced_tweets,note_tweet,"
+    "entities,article"
+)
 USER_FIELDS = "username,name,protected"
 LIST_FIELDS = "name,owner_id,private,member_count,description"
 
@@ -57,6 +61,12 @@ LIST = "list"
 # What parse_source found: an account by id, an account by handle, or a list by id.
 BY_ID = "user_id"
 BY_HANDLE = "username"
+
+# X's link shortener, which every link in a post's text goes through.
+_TCO = re.compile(r"https?://t\.co/[A-Za-z0-9]+")
+# A link's address, and its title or description, are cut to these lengths.
+LINK_URL_CHARS = 2000
+LINK_TEXT_CHARS = 300
 
 _HANDLE = re.compile(r"[A-Za-z0-9_]{1,15}")
 _NUMERIC = re.compile(r"[0-9]{1,20}")
@@ -451,12 +461,88 @@ def _error_code(data: dict[str, Any]) -> str:
 # ---- reading X objects -------------------------------------------------------------
 
 
-def post_text(post: dict[str, Any]) -> str:
-    """A post's full text: a long post's note text when X includes it."""
+def _one_line(value: object, limit: int) -> str:
+    return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+
+def _link_target(value: object) -> str:
+    """An http(s) address with no spaces, or "" when X sent something else."""
+    if not isinstance(value, str) or len(value) > LINK_URL_CHARS or value != "".join(value.split()):
+        return ""
+    return value if value.lower().startswith(("https://", "http://")) else ""
+
+
+def _url_entities(holder: object) -> dict[str, dict[str, str]]:
+    """{t.co link: {"url", "title", "description"}} from an object's `entities.urls`.
+    `url` is where the link ends up (X's unwound_url), or its expanded_url."""
+    entities = holder.get("entities") if isinstance(holder, dict) else None
+    urls = entities.get("urls") if isinstance(entities, dict) else None
+    out: dict[str, dict[str, str]] = {}
+    for item in urls if isinstance(urls, list) else []:
+        if not isinstance(item, dict):
+            continue
+        short = item.get("url")
+        if not isinstance(short, str) or not _TCO.fullmatch(short):
+            continue
+        target = _link_target(item.get("unwound_url")) or _link_target(item.get("expanded_url"))
+        if not target:
+            continue
+        link = {"url": target}
+        for field in ("title", "description"):
+            text = _one_line(item.get(field), LINK_TEXT_CHARS)
+            if text:
+                link[field] = text
+        out.setdefault(short, link)
+    return out
+
+
+def _note(post: dict[str, Any]) -> dict[str, Any] | None:
     note = post.get("note_tweet")
     if isinstance(note, dict) and isinstance(note.get("text"), str) and note["text"]:
-        return note["text"]
-    return str(post.get("text") or "")
+        return note
+    return None
+
+
+def post_links(post: dict[str, Any]) -> list[dict[str, str]]:
+    """The links in a post, each with the address it leads to and, when X has them, the
+    page's title and description. All of it is the author's or a website's text."""
+    found = _url_entities(post)
+    # A long post's own links; the short text's entities stop where it is cut.
+    found.update(_url_entities(_note(post)))
+    seen: set[str] = set()
+    out = []
+    for link in found.values():
+        if link["url"] not in seen:
+            seen.add(link["url"])
+            out.append(link)
+    return out
+
+
+def post_text(post: dict[str, Any]) -> str:
+    """A post's full text (a long post's note text when X includes it), with each t.co
+    link replaced by the address it leads to when X says what that is."""
+    note = _note(post)
+    text = note["text"] if note else str(post.get("text") or "")
+    links = {**_url_entities(post), **_url_entities(note)}
+    if not links:
+        return text
+    return _TCO.sub(lambda m: links[m.group(0)]["url"] if m.group(0) in links else m.group(0), text)
+
+
+def post_article(post: dict[str, Any]) -> tuple[str, str] | None:
+    """(title, text) of the X Article a post carries, or None. The text is the whole
+    article when X sends it, else its preview."""
+    article = post.get("article")
+    if not isinstance(article, dict):
+        return None
+    title = _one_line(article.get("title"), LINK_TEXT_CHARS)
+    body = ""
+    for field in ("plain_text", "text", "preview_text"):
+        value = article.get(field)
+        if isinstance(value, str) and value.strip():
+            body = value.strip()
+            break
+    return (title, body) if title or body else None
 
 
 def users_by_id(page: dict[str, Any]) -> dict[str, dict[str, Any]]:
