@@ -1960,6 +1960,25 @@ ol.sharing-steps li { margin: 2px 0; }
 .split.boundary { margin-top: 64px; padding-top: 48px; }
 .split.boundary > h2:first-child { margin-top: 0; }
 .boundary .pts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 36px; margin: 0; }
+/* Questions: each answer opens under its question (the text is in the page either way). */
+.faq-grid { align-items: start; row-gap: 0; border-bottom: 1px solid var(--line); }
+details.faq-item { margin: 0; border-top: 1px solid var(--line); }
+details.faq-item > summary {
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 56px; padding: 12px 0; font-weight: 600;
+}
+details.faq-item > summary::-webkit-details-marker { display: none; }
+details.faq-item > summary::after {
+  content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px;
+  border-right: 2px solid var(--ink2); border-bottom: 2px solid var(--ink2);
+  transform: translateY(-2px) rotate(45deg); transition: transform 0.15s;
+}
+details[open].faq-item > summary::after { transform: translateY(2px) rotate(-135deg); }
+details.faq-item > summary h3 { margin: 0; }
+details.faq-item > summary:hover h3 { color: var(--accent); }
+details.faq-item > p { padding: 0 0 16px; }
+.faq-teaser .more-link { margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) { details.faq-item > summary::after { transition: none; } }
 /* The source link closes the call to action, under a hairline. */
 .closing .source {
   display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 12px;
@@ -2030,14 +2049,17 @@ ol.sharing-steps li { margin: 2px 0; }
   /* Boundary and questions. */
   .split .lead { font-size: 16px; margin-bottom: 12px; }
   .boundary .pts { gap: 10px; font-size: 15.5px; line-height: 1.5; }
-  .faq-grid { gap: 16px; }
-  .faq-item h3 { font-size: 17px; margin-bottom: 4px; }
+  .faq-item h3 { font-size: 17px; }
+  details.faq-item > summary { min-height: 52px; padding: 10px 0; }
   .faq-item p { font-size: 15px; line-height: 1.5; }
-  .more-link { margin-top: 6px; }
   .closing { padding: 24px 18px 18px; }
   .closing .lead { font-size: 16px; }
   .closing .cost { font-size: 15px; }
   .closing .ctas { margin-top: 16px; gap: 10px; }
+  /* Two buttons share a row; when they wrap, each takes the full width. */
+  .hero .ctas > a, .closing .ctas > a { flex: 1 1 auto; justify-content: center; }
+  .ctas .btn.cta-more { padding: 0 16px; }
+  footer a { min-height: 44px; }
   .closing .source { justify-content: flex-start; margin-top: 18px; padding-top: 10px; font-size: 14px; }
   .closing .source a { padding: 0; }
 }
@@ -2156,8 +2178,11 @@ ol.sharing-steps li { margin: 2px 0; }
   .gtable-matrix thead th { font-size: 10px; letter-spacing: 0.02em; padding-right: 4px; }
   .gtable-matrix td { white-space: normal; font-size: 13px; padding-right: 4px; }
   /* Tool names stay whole: a wider name column and smaller code in it. */
-  .gtable-matrix thead th:first-child, .gtable-matrix tbody th { width: 46%; }
-  .gtable-matrix tbody th code { font-size: 11px; padding: 1px 3px; }
+  .gtable-matrix thead th:first-child, .gtable-matrix tbody th { width: 48%; }
+  .gtable-matrix tbody th code { font-size: 10.5px; padding: 1px 3px; }
+  .guide-url code { font-size: 13px; padding: 6px 8px; }
+  /* Commands wrap on a phone instead of scrolling sideways (a scrolling box needs focus). */
+  .guide-code code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
   .gtable code { font-size: 12.5px; }
 }
 /* Loading skeletons (ui.js): shown in <main> while the next page loads. They reuse the real

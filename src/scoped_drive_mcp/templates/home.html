@@ -166,10 +166,10 @@
   <h2 class="section-title" id="faq-title">Common questions</h2>
   <div class="faq-grid">
     {% for item in faq %}
-    <div class="faq-item">
-      <h3>{{ item.question }}</h3>
+    <details class="faq-item">
+      <summary><h3>{{ item.question }}</h3></summary>
       <p>{{ item.answer }}</p>
-    </div>
+    </details>
     {% endfor %}
   </div>
   <p class="more-link"><a href="/faq">All questions</a></p>
