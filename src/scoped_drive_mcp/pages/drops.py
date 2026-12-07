@@ -5,6 +5,7 @@ and held files (drops) sent to or from this person.
 import base64
 import os
 from collections.abc import Callable
+from concurrent.futures import wait
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -24,6 +25,7 @@ from .common import (
     DROP_UPLOAD_MB,
     DROPS_SHOWN,
     attachment_disposition,
+    beside,
     shared_href,
 )
 from .kit import FormHandler, Handler, Kit
@@ -100,9 +102,19 @@ def drop_pages(kit: Kit) -> DropPages:
         email = str(request.session.get("owner") or "")
 
         def gather() -> dict[str, Any]:
-            peers = ctx.mailbox.active_peers(email) if ctx.mailbox is not None else []
+            # Files sent to this person and what they asked for need nothing else the
+            # page reads, so they are read beside it.
+            drops, asks = ctx.drops, peer_requests
+            received = beside(lambda: drops.received(DROPS_SHOWN)) if drops is not None else None
+            sent = beside(lambda: asks.sent(email)) if asks is not None else None
+            try:
+                peers = ctx.mailbox.active_peers(email) if ctx.mailbox is not None else []
+                people = ctx.shared_with_me.overview(email, peers)
+                askable = {p: asks.askable(email, p) for p in peers} if asks is not None else None
+            finally:
+                wait([f for f in (received, sent) if f is not None])
             data: dict[str, Any] = {
-                "people": ctx.shared_with_me.overview(email),
+                "people": people,
                 "peers": peers,
                 "drops_on": ctx.drops is not None,
                 "drops_direct": ctx.drops is not None and ctx.drops.direct,
@@ -113,20 +125,20 @@ def drop_pages(kit: Kit) -> DropPages:
                 "send_max_bytes": ctx.drops.max_bytes if ctx.drops is not None else 0,
                 "hold_hours": ctx.drops.hold_hours if ctx.drops is not None else 0,
             }
-            if ctx.drops is not None:
+            if drops is not None and received is not None:
                 data["received"] = [
                     # The page needs no key (a download asks for it, piece by piece).
                     {
                         **{k: v for k, v in row.items() if k != "key"},
-                        "pieces": ctx.drops.pieces(row),
+                        "pieces": drops.pieces(row),
                     }
-                    for row in ctx.drops.received(DROPS_SHOWN)
+                    for row in received.result()
                 ]
             # Asking a paired person for something (peer_requests.py).
-            data["ask_on"] = peer_requests is not None
-            if peer_requests is not None:
-                data["ask_sent"] = peer_requests.sent(email)
-                data["askable"] = {p: peer_requests.askable(email, p) for p in peers}
+            data["ask_on"] = asks is not None
+            if sent is not None:
+                data["ask_sent"] = sent.result()
+                data["askable"] = askable
             return data
 
         data = await blocking(gather)

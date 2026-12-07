@@ -3,7 +3,7 @@ bridge), the wake webhook, and the /files and /sharing hubs that pick a tab's pa
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -86,6 +86,8 @@ class SettingsPages:
     the helpers other page modules call."""
 
     files_page: Handler
+    # Store reads /files makes beside the nav badges (owner_only's `alongside`).
+    files_counts: Callable[[Request], Awaitable[None]]
     sharing_hub: Handler
     activity_hub: Handler
     settings_page: Handler
@@ -305,8 +307,14 @@ def settings_pages(
             **data,
         )
 
-    async def files_page(request: Request) -> Response:
+    async def files_counts(request: Request) -> None:
+        """The Allowed tab's count, for the route to read beside the nav badges."""
         request.state.allow_count = await blocking(ctx.allowed_total)
+
+    async def files_page(request: Request) -> Response:
+        if getattr(request.state, "allow_count", None) is None:
+            # Not read beside the nav badges (or that read failed): read it now.
+            await files_counts(request)
         request.state.notion_tab = ctx.notion is not None
         request.state.onedrive_tab = ctx.onedrive is not None
         request.state.twitter_tab = ctx.twitter is not None
@@ -869,6 +877,7 @@ def settings_pages(
 
     return SettingsPages(
         files_page=files_page,
+        files_counts=files_counts,
         sharing_hub=sharing_hub,
         activity_hub=activity_hub,
         settings_page=settings_page,

@@ -27,6 +27,8 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 
+from .httppool import SharedTransport
+
 API_BASE = "https://api.x.com/2"
 AUTHORIZE_URL = "https://x.com/i/oauth2/authorize"
 TOKEN_URL = f"{API_BASE}/oauth2/token"
@@ -320,6 +322,10 @@ class TwitterApi(Protocol):
     def repost(self, user_id: str, post_id: str) -> dict[str, Any]: ...
 
 
+# Connections to api.x.com, shared by every HttpTwitterApi (httppool.py).
+_POOL = SharedTransport()
+
+
 class HttpTwitterApi:
     """X's v2 REST API with one OAuth 2.0 user access token."""
 
@@ -328,6 +334,8 @@ class HttpTwitterApi:
             base_url=API_BASE,
             headers={"Authorization": f"Bearer {access_token}"},
             timeout=timeout,
+            # Open connections to X are reused across calls (httppool.py).
+            transport=_POOL,
         )
 
     def close(self) -> None:

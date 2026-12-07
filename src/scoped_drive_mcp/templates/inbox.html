@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Inbox{% endblock %}
 {% block content %}
-<div class="inbox-head">
+<div class="inbox-head" data-skeleton-keep>
   <h1>Inbox</h1>
   <nav class="inbox-filter" aria-label="Show">
     <a href="/inbox" {% if not show %}aria-current="page"{% endif %}>Unread{% if unread_count %} <span class="inbox-n">{{ unread_count }}</span>{% endif %}</a>
@@ -16,14 +16,14 @@
   </form>
   {% endif %}
 </div>
-<p class="muted">Everything that waits for you, from Requests, Sharing and Activity. Requests and pairings stay
+<p class="muted" data-skeleton-keep>Everything that waits for you, from Requests, Sharing and Activity. Requests and pairings stay
   unread until you decide them.</p>
 {% if missing %}
 <div class="flash error">That item is no longer here. It may have been decided or expired.</div>
 {% endif %}
 
 <div class="inbox{% if chosen %} has-item{% endif %}">
-  <section class="inbox-list" aria-label="Items">
+  <section class="inbox-list" aria-label="Items" data-skeleton-pane="inbox-item">
     {% if rows %}
     <ul>
       {% for it in rows %}
@@ -48,7 +48,7 @@
     {% endif %}
   </section>
 
-  <section class="inbox-item" aria-label="Selected item">
+  <section class="inbox-item" id="inbox-item" aria-label="Selected item">
     {% if chosen %}
     <a class="inbox-back" href="{{ link('') }}">← Back to Inbox</a>
     <p class="inbox-meta"><span>{{ chosen.kind_label }}</span>{% if chosen.status %} <span class="pill {{ chosen.status_class }}">{{ chosen.status }}</span>{% endif %}</p>

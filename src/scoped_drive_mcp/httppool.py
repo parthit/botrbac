@@ -1,0 +1,60 @@
+"""One connection pool per API host (Notion, Microsoft Graph, X), kept across requests.
+
+Each call to those services used to build a new `httpx.Client`, which also built a new
+TLS context and opened a new connection: a TLS handshake before every request, on every
+page and tool call. The clients are still made per call, with that call's token in their
+headers, but they now share one pool of open connections.
+
+What the pool holds is connections, never credentials: the token travels in each
+request's own Authorization header, set on the per-call client. So sharing it between
+people is no different from two people's requests going out through the same server.
+
+`close()` on a client closes its transport; the shared one ignores that, so one call
+finishing never closes the connections another call is using. httpx's pool is
+thread-safe, so parallel lookups can use it at once.
+"""
+
+import urllib.request
+
+import httpx
+
+# Written down rather than left to httpx's defaults: up to 20 idle connections per pool are
+# kept for 30 s, enough for a page's parallel lookups and the next page after it.
+LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30.0)
+
+
+class SharedTransport(httpx.BaseTransport):
+    """An `httpx.HTTPTransport` that outlives the clients using it.
+
+    A client given a transport skips httpx's own reading of HTTP_PROXY, HTTPS_PROXY,
+    ALL_PROXY and NO_PROXY, so this reads them itself (as urllib does, which is what httpx
+    follows) and keeps one pool per proxy. Without it, a deployment behind an egress
+    proxy would quietly send these calls around it. They are read once, when the pool is
+    built at import: a change to them takes a restart, as for the rest of the settings.
+    `close()` does nothing, so the pools last as long as the process."""
+
+    def __init__(self) -> None:
+        self._inner = httpx.HTTPTransport(limits=LIMITS)
+        env = urllib.request.getproxies_environment()
+        # NO_PROXY too, so every proxy setting is the one the process started with.
+        self._env = env
+        self._proxied = {
+            scheme: httpx.HTTPTransport(proxy=env[scheme], limits=LIMITS)
+            for scheme in ("http", "https", "all")
+            if env.get(scheme)
+        }
+
+    def transport_for(self, url: httpx.URL) -> httpx.BaseTransport:
+        """The pool a request to `url` goes through: its proxy, unless NO_PROXY names it."""
+        # With its port when the address names one, so a NO_PROXY entry such as
+        # "host:8443" matches only that port, as urllib reads it.
+        target = url.host if url.port is None else f"{url.host}:{url.port}"
+        if not self._proxied or urllib.request.proxy_bypass_environment(target, self._env):
+            return self._inner
+        return self._proxied.get(url.scheme) or self._proxied.get("all") or self._inner
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        return self.transport_for(request.url).handle_request(request)
+
+    def close(self) -> None:
+        """Left open on purpose: other clients are using it."""

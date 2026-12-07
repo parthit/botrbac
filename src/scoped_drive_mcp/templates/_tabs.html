@@ -14,12 +14,12 @@
   <a href="/sharing?tab=by-me" {% if active == 'by-me' %}aria-current="true"{% endif %}>Shared by me</a>
   <a href="/sharing?tab=with-me" {% if active == 'with-me' %}aria-current="true"{% endif %}>Shared with me</a>
 </nav>
-<ol class="muted lead sharing-steps">
+<ol class="muted lead sharing-steps" data-skeleton-keep>
   <li><b>Pair</b> with someone on <a href="/sharing?tab=people">Pairings</a>: one of you invites, the other enters the code, both approve.</li>
   <li><b>Share</b> a file or folder from <a href="/files">Files</a>. Their assistants can read it (edit only if you say so). <b>Shared by me</b> lists what you shared and with whom.</li>
   <li>What they share with you is under <a href="/sharing?tab=with-me">Shared with me</a>.</li>
 </ol>
-<p class="muted small">Sharing is with other people. To let <b>your own</b> assistants use a file, <b>Allow</b> it on Files. Messages between your own assistants are on <a href="/activity?tab=mailbox">Activity › Mailbox</a>.</p>
+<p class="muted small" data-skeleton-keep>Sharing is with other people. To let <b>your own</b> assistants use a file, <b>Allow</b> it on Files. Messages between your own assistants are on <a href="/activity?tab=mailbox">Activity › Mailbox</a>.</p>
 {%- endmacro %}
 {% macro activity_tabs(active, mailbox_tab) -%}
 {% if mailbox_tab %}

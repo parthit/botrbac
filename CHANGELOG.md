@@ -34,6 +34,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Dashboard: every page shows a loading skeleton shaped like the page being opened (title, tabs and
+  grey rows or cards where the content will be) when it takes more than a moment, on phones and
+  desktops. Switching tabs or opening a folder keeps the title and tabs in place; the header marks
+  the new page at once. Buttons that save show a spinner without changing size. Chromium browsers
+  fetch a menu item or tab while the pointer rests on it, so most clicks open at once, and pages
+  cross-fade instead of blanking (none of this with reduced motion).
+
 - **Inbox**: one page, first in the menu after Overview, for everything that waits for you: access requests
   from assistants, requests and files from people you are paired with, pairings to approve, and messages
   between your own assistants. **Unread** and **All**, **Mark all read** and **Mark unread**; what you have
@@ -141,6 +148,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Dashboard: the Files tabs for Notion, OneDrive and X, the Allowed tab, Files itself and **Sharing ›
+  Shared with me** load faster. Calls to Notion, Microsoft and X reuse open connections instead of
+  starting a new one each time, a OneDrive folder is listed while it is looked up, and each page reads
+  its connection and lists once, beside the other lookups that need nothing from them.
 - The menu has one count, on **Inbox**: requests and pairings waiting for you. Requests, Sharing and
   Activity no longer carry their own (the tabs inside those pages still do).
 - Mailbox: a message can be up to 16 KB (was 2 KB), enough for a handoff brief with its per-item notes.
