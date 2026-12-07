@@ -506,7 +506,9 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
     assert 'id="roles-steps"' in page
     assert 'id="connect-role-researcher" open' in page
     assert "/mcp/role/researcher" in page
-    assert "claude mcp add --transport http drive-researcher" in page
+    # OAUTH_LOOPBACK_CALLBACK is off here, so Claude Code's own sign-in would be refused.
+    assert "claude mcp add --web drive-researcher" in page
+    assert "--callback-port" not in page
     assert "No assistant uses this role yet" in page
 
     role_connect(owner_c, "researcher", role="viewer")
@@ -543,3 +545,40 @@ def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
         assert page.count(f'id="role-card-{slug}"') == 1
     ids = re.findall(r'id="([^"]+)"', page)
     assert len(ids) == len(set(ids))
+
+
+def test_claude_code_recipe_needs_the_loopback_callback(owner_c, monkeypatch) -> None:
+    """Claude Code signs in on http://localhost:<port>/callback. Only port 8787, and only with
+    OAUTH_LOOPBACK_CALLBACK on, is accepted, so the command must pin that port."""
+    from scoped_drive_mcp.dashboard import _env
+
+    role = {"name": "Researcher", "level": "viewer", "item": "loose-doc", "new": "1"}
+    saved = post(owner_c, "/roles/save", **role)
+    assert saved
+    monkeypatch.setitem(_env.globals["site"], "claude_code", True)
+    page = owner_c.get("/connections").text
+    assert "claude mcp add --transport http --callback-port 8787 drive-researcher" in page
+    assert "--web drive-researcher" not in page
+    assert "--callback-port 8787 botrbac" in owner_c.get("/docs/connect").text
+    assert "--callback-port 8787 drive-researcher" in owner_c.get("/docs/roles").text
+    monkeypatch.setitem(_env.globals["site"], "claude_code", False)
+    assert "claude mcp add --web botrbac" in owner_c.get("/docs/connect").text
+    assert "--callback-port" not in owner_c.get("/docs/roles").text
+
+
+def test_the_recipe_follows_the_setting() -> None:
+    from scoped_drive_mcp.dashboard import _env
+    from scoped_drive_mcp.mcp_oauth import LOOPBACK_REDIRECT_URIS, redirect_allowlist
+    from scoped_drive_mcp.server import build_app
+    from tests.conftest import make_settings
+    from tests.fake_drive import FakeDrive
+
+    # The port in the command is the one the server accepts.
+    assert "http://localhost:8787/callback" in LOOPBACK_REDIRECT_URIS
+    callback = "http://localhost:8787/callback"
+    assert callback in redirect_allowlist("https://x", loopback_callback=True)
+    assert callback not in redirect_allowlist("https://x")
+    for on in (False, True):
+        settings = make_settings(oauth_loopback_callback=on)
+        build_app(settings, FakeDrive(), store=MemoryStore())
+        assert _env.globals["site"]["claude_code"] is on

@@ -156,7 +156,12 @@ def observability_on() -> bool:
 
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
-_env.globals["site"] = {"base_url": "", "contact": None, **source_link(DEFAULT_SOURCE_REPO)}
+_env.globals["site"] = {
+    "base_url": "",
+    "contact": None,
+    "claude_code": False,
+    **source_link(DEFAULT_SOURCE_REPO),
+}
 _env.globals["site_nav"] = nav_pages
 _env.globals["site_faq"] = faq_items
 
@@ -1210,6 +1215,10 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     _env.globals["site"] = {
         "base_url": (settings.app_base_url or "").rstrip("/"),
         "contact": settings.contact_email,
+        # Claude Code signs in through a loopback callback (claude mcp add --callback-port
+        # 8787), which this server accepts only with OAUTH_LOOPBACK_CALLBACK on. The pages
+        # show the Claude Code recipe only then.
+        "claude_code": settings.oauth_loopback_callback,
         **source_link(settings.source_repo_url),
     }
     missing = settings.dashboard_missing()
