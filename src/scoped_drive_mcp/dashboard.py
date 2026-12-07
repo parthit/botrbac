@@ -100,6 +100,7 @@ from .peer_request_pages import page_routes as peer_request_routes
 from .peer_requests import PeerRequestService
 from .request_memo import DRIVE_SIGN_IN, recall
 from .scope import InvalidInputError
+from .site_pages import site_routes
 from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, TokenVault
 from .terminal.feature import Kit as TerminalKit
 from .terminal.feature import epoch_iso
@@ -977,6 +978,7 @@ def legal_routes() -> list[Route]:
         Route("/manifest.webmanifest", web_manifest, methods=["GET"]),
         Route("/icons/{name}", icon_asset, methods=["GET"]),
         Route("/apple-touch-icon.png", apple_touch_icon, methods=["GET"]),
+        *site_routes(),
     ]
 
 
