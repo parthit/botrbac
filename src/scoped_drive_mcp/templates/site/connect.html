@@ -1,0 +1,72 @@
+{% extends "site/_layout.html" %}
+{%- set home = site.base_url or "https://botrbac.com" -%}
+{%- set mcp_url = home ~ "/mcp" -%}
+{%- set howto_steps = [
+  "Open " ~ home ~ " and sign in with Google. Signing in shares only your email address.",
+  "Connect Google Drive on the second Google screen. It asks only for the drive.file permission.",
+  "On Files, choose Add from Google Drive and pick the files or folders the assistant may use in Google's own window.",
+  "Add " ~ mcp_url ~ " to your assistant as a custom connector or remote MCP server.",
+  "Sign in when the browser opens and choose what the app may do: Read only, Read and edit, or Full.",
+  "Disconnect the assistant's own Google Drive, Notion or OneDrive connector, so it cannot go around Bot RBAC.",
+  "Ask the assistant to list your allowed files, then ask for a file you did not allow and check that it is refused with an approval link.",
+] -%}
+{% block jsonld %}{{ ld.article(page) }}{{ ld.howto("Connect an AI assistant to Google Drive through Bot RBAC", howto_steps) }}{% endblock %}
+{% block eyebrow %}Set up{% endblock %}
+{% block h1 %}Connect your assistant to Bot RBAC{% endblock %}
+{% block lede %}One address, one sign-in, one role. These steps connect Claude, ChatGPT, Grok, Cursor or Muse to the Google Drive files you choose.{% endblock %}
+{% block body %}
+<h2 id="what-you-need">What do I need before I start?</h2>
+<p class="answer">You need a Google account with the files you want to use, and an AI assistant that can add a remote MCP server with OAuth sign-in. Claude, ChatGPT, Grok, Cursor and Muse all can. There is nothing to install. Notion and OneDrive are optional and can be added at any time later.</p>
+<p>Your Bot RBAC address is:</p>
+<p class="proof guide-url"><code>{{ mcp_url }}</code></p>
+<p>Every assistant uses this same address. If you <a href="/docs/self-hosting">run your own copy</a>, use your own domain instead.</p>
+
+<h2 id="steps">How do I connect an assistant, step by step?</h2>
+<p class="answer">Sign in, connect Google Drive, pick the files the assistant may use, then add the address above to your assistant as a custom connector and approve it with a role. Finish by disconnecting the assistant’s own Drive connector and checking that a file you did not allow is refused. The detailed steps follow.</p>
+<ol class="guide-steps">
+  <li><b>Sign in with Google</b> at <a href="/login">{{ home }}</a>. Google asks only for your email address.</li>
+  <li><b>Connect Google Drive.</b> This is a second, separate Google permission screen. It asks only for <code>drive.file</code>, so Google opens to Bot RBAC only the files you pick.</li>
+  <li><b>Pick your files.</b> On <b>Files</b>, choose <b>Add from Google Drive</b> and pick files or folders in Google’s own window. A folder includes what is inside it. Only what you pick is ever opened to Bot RBAC.</li>
+  <li><b>Add the address to your assistant</b> as a custom connector (see the table below). Leave any client id and secret fields empty.</li>
+  <li><b>Sign in and choose a role.</b> Your browser opens Bot RBAC’s consent page. Choose <b>Read only</b>, <b>Read and edit</b> or <b>Full</b>, then allow it. Read only is the default.</li>
+  <li><b>Disconnect the built-in connector.</b> If the assistant has its own Google Drive, Notion or OneDrive connector, turn it off. Otherwise it can go around Bot RBAC.</li>
+  <li><b>Test it.</b> Ask the assistant to list your allowed files. Then ask for a file you did not allow: it should come back with an approval link or a refusal, not the content.</li>
+</ol>
+
+<h2 id="clients">Where do I add the address in each assistant?</h2>
+<p class="answer">Each assistant has its own menu for remote MCP servers, usually called a connector or app. Claude uses Settings, Connectors; ChatGPT needs developer mode first; Grok Bot takes the address in the chat; Cursor and Muse add a remote server. All of them use OAuth, so you sign in through your browser.</p>
+<table class="gtable">
+  <caption>Where each assistant adds a remote MCP server</caption>
+  <thead><tr><th scope="col">Assistant</th><th scope="col">Where to add <code>{{ mcp_url }}</code></th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Claude (web, desktop, mobile)</th><td>Settings → Connectors → Add custom connector</td></tr>
+    <tr><th scope="row">ChatGPT</th><td>Turn on developer mode, then Settings → Apps → Create, and choose OAuth</td></tr>
+    <tr><th scope="row">Grok Bot</th><td>Say “Add this MCP server: {{ mcp_url }}” in the chat</td></tr>
+    <tr><th scope="row">grok.com</th><td>Connectors → New Connector → Custom</td></tr>
+    <tr><th scope="row">Cursor</th><td>Add a remote MCP server with the address</td></tr>
+    <tr><th scope="row">Muse</th><td>Add a custom connector with the address</td></tr>
+    <tr><th scope="row">Claude Code, Codex, Gemini CLI</th><td>Signing in to this address from these terminal agents is not supported yet. To limit what they can do on your computer, use <a href="/docs/terminal">Bot RBAC Terminal</a></td></tr>
+  </tbody>
+</table>
+<p>Menus in these apps change from time to time. If a path above has moved, look for “connector”, “MCP server” or “app” in the assistant’s settings. To limit the tools a coding agent uses on your own computer, not just its files, see <a href="/docs/terminal">Bot RBAC Terminal</a>.</p>
+
+<h2 id="consent">What does the consent page ask?</h2>
+<p class="answer">It names the app by the service its sign-in belongs to and asks which role it gets: Read only, Read and edit, or Full. It also has a box for messaging your other assistants and one for files other people share with you. Unticked, those tools are neither shown to the app nor callable.</p>
+<p>The app’s own name is shown only as a second line, because any app can register under any name. Connected apps appear under <b>Connections → Assistants</b>, where you can change a role, rename an app or disconnect it. The roles themselves are explained in the <a href="/docs/roles">roles guide</a>.</p>
+
+<h2 id="first-call">What should the assistant do first?</h2>
+<p class="answer">It should call <code>list_allowed</code>. That one call returns the connection’s role, the services it can use, the first allowed items of each, and the size limits for reading files. If the list is empty, nothing is allowed yet: go back to Files and pick something, then ask again in the same chat.</p>
+
+<h2 id="notion-onedrive">How do I add Notion or OneDrive?</h2>
+<p class="answer">Open Connections, then Services, and connect Notion or OneDrive. Each has its own permission screen and its own list. Then, under Files, use From Notion or From OneDrive and choose Allow on the pages, files or folders an assistant may use. The same address and the same assistant connection cover all services.</p>
+<p>Notion opens only the pages you share on Notion’s own screen; OneDrive opens the whole drive to the server, so Bot RBAC’s OneDrive list is the only check there. The <a href="/docs/security#services">security guide</a> explains the difference.</p>
+
+<h2 id="troubleshooting">What if the assistant cannot read a file I allowed?</h2>
+<p class="answer">Picking a folder in Google’s file picker may not open every file already inside it to Bot RBAC. Google then answers “not found” for those files until you pick them too. Open Files, choose Add from Google Drive again, and pick the file itself. Files the assistant creates inside an allowed folder stay reachable.</p>
+<p>If the assistant says Google Drive is not connected, reconnect it under <b>Connections → Services</b>. For anything else, check <b>Activity</b>: every refused call is listed with a reason. More answers are on the <a href="/faq">FAQ</a>.</p>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Ready to connect?</h2>
+<p>Sign in with Google and pick your first folder. You can untick it again at any time, and the next call is refused.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/roles">Choose a role</a></p>
+{% endblock %}

@@ -280,10 +280,34 @@ project, and what to do about each:
 | The repository the site links to ("GitHub" in the header and footer) and that the Terminal installer installs `botrbac` from | `SOURCE_REPO_URL` | Set it to your fork, e.g. `https://github.com/you/botrbac`, if your code differs from upstream. It must be a plain `https://` address that the people installing `botrbac` can clone without signing in (a public repository). Left unset, the links and the installer use `https://github.com/parthit/botrbac`. Write it exactly as `https://github.com/<owner>/<repo>` (a trailing `.git` is fine): with `www.github.com`, or a longer address such as `…/tree/main`, the links may still work but the installer is no longer pinned to the running commit, with no error |
 | The version of `botrbac` the installer installs | `TERMINAL_INSTALL_REF`, or automatic on Vercel | See [terminal.md](terminal.md#which-version-gets-installed). A Vercel deployment built from the repository in `SOURCE_REPO_URL` pins the installer to the commit it runs. A fork that leaves `SOURCE_REPO_URL` unset is not pinned unless you set `TERMINAL_INSTALL_REF` to an upstream tag or commit |
 | The site a computer logs in to | `APP_BASE_URL` | Nothing extra. `/terminal/install.sh`, `/terminal/setup.md` and the **Terminal** page carry your `APP_BASE_URL`, so `botrbac login --server <your site>` is what people run. The CLI's built-in default is `https://botrbac.com`: someone who types a bare `botrbac login` reaches that site, not yours, so point people at your Terminal page or have them set `BOTRBAC_SERVER` |
-| Who to write to | `CONTACT_EMAIL` | Set it to show a contact address on the home page and in the footer |
+| Who to write to | `CONTACT_EMAIL` | Set it to show a contact address on the home page, the footer and the About page, and in the site's structured data |
+| The public guides, FAQ and About page | `src/scoped_drive_mcp/site_pages.py` and `templates/site/` | They describe Bot RBAC itself and are written for botrbac.com. Edit them if your copy differs, or remove a page from `SITE_PAGES` ([public pages and search engines](#public-pages-and-search-engines)) |
 | Privacy policy and terms | `src/scoped_drive_mcp/templates/privacy.html`, `terms.html` | Read them and edit them to describe how you run your copy |
 | Assistants allowed to connect | `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py` | Only if you add an assistant that is not listed ([step 6](#6-connect-an-assistant)) |
 | Links in the docs and README | the `docs/` folder | They point at the original repository. Change them only if your docs differ |
+
+## Public pages and search engines
+
+Anyone can read these without signing in: the home page, `/privacy`, `/terms`, the guides under `/docs`,
+`/faq` and `/about`. One list, `SITE_PAGES` in `src/scoped_drive_mcp/site_pages.py`, says which guides
+exist; the routes, `/sitemap.xml`, `/robots.txt` and each page's canonical address and structured data are
+built from it.
+
+- **`/robots.txt`** allows the public pages and the files they need to render (CSS, JS, fonts, icons) and
+  disallows every signed-in page; anything not listed stays closed. `/mcp`, `/.well-known/`,
+  `/oauth/register` and `/oauth/token` stay open, because assistants fetch them. AI search crawlers (GPTBot, OAI-SearchBot, PerplexityBot, ClaudeBot,
+  Google-Extended and others) get the same rules. A test fails if a new route is neither public nor
+  disallowed.
+- **`/sitemap.xml`** lists the public pages with the date each was last updated. It needs `APP_BASE_URL`
+  and answers 404 without it.
+- **`/llms.txt`** is a short summary of the product for AI assistants, with links to the guides and FAQ.
+  (The `llms.txt` at the root of the repository is a different file, for agents working on the code.)
+- **Share previews** (Open Graph and Twitter tags, a 1200×630 image at `/icons/og-image.png`) and
+  canonical addresses appear on public pages only, and need `APP_BASE_URL`. `/login`, error pages and
+  every signed-in page carry `noindex`.
+- **Structured data** (JSON-LD: Organization, WebSite, SoftwareApplication, FAQPage, BreadcrumbList,
+  TechArticle, HowTo) is sent as data blocks, which browsers do not run, so the Content-Security-Policy is
+  unchanged.
 
 ## Emails about access requests
 

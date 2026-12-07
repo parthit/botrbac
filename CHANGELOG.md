@@ -34,6 +34,18 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Public site: guides anyone can read without signing in: **How it works**, **Connect an assistant**,
+  **Roles**, **Terminal**, **Security**, **Sharing** and **Self-hosting** under `/docs`, plus `/faq` and
+  `/about`. Each has a direct answer under every question heading, an updated date, breadcrumbs and links
+  to the next guide. The header links to Guides and FAQ; the footer adds About and Security.
+- Home page: a one-line definition of Bot RBAC, a **See how it works** button next to sign-in, a preview
+  of the dashboard's Allowed list and an approval request, the four setup steps as a numbered list, a table
+  of what each role can do, four common questions (opened one at a time), and a closing call to action
+  that says it is free and open source and links to the code. On a phone both buttons are on the first
+  screen.
+- Search engines and AI assistants: `/sitemap.xml`, `/llms.txt`, canonical addresses, share previews with
+  an image, and structured data (Organization, SoftwareApplication, FAQPage, breadcrumbs, articles) on
+  public pages. See [self-hosting.md](docs/self-hosting.md#public-pages-and-search-engines).
 - Dashboard: every page shows a loading skeleton shaped like the page being opened (title, tabs and
   grey rows or cards where the content will be) when it takes more than a moment, on phones and
   desktops. Switching tabs or opening a folder keeps the title and tabs in place; the header marks
@@ -148,6 +160,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- `robots.txt` no longer disallows everything but four pages. Public pages and the CSS, JS, fonts and
+  icons they need are allowed (search engines could not render the home page before); every signed-in
+  page is disallowed, and a test keeps new routes in one list or the other. `/login`, error pages and
+  signed-in pages carry `noindex`.
+- Home page: shorter title ("Bot RBAC: Role-based access control for AI agents") and description, a
+  tighter hero paragraph, a headline that no longer leaves "see." alone on a phone, and more room under
+  the trust points.
 - Dashboard: the Files tabs for Notion, OneDrive and X, the Allowed tab, Files itself and **Sharing ›
   Shared with me** load faster. Calls to Notion, Microsoft and X reuse open connections instead of
   starting a new one each time, a OneDrive folder is listed while it is looked up, and each page reads

@@ -133,11 +133,12 @@ def test_home_page_links_to_github(c) -> None:
     r = c.get("/")
     assert r.status_code == 200
     repo = 'href="https://github.com/parthit/botrbac"'
-    # Sign in comes first in the hero; GitHub sits beside "See how it works" under it, so a
-    # visitor not ready to sign in has somewhere to go besides away.
+    # Sign in comes first in the hero; "See how it works" (the guide) and the code sit after
+    # it, so a visitor not ready to sign in has somewhere to go besides away.
     hero = r.text.split('<section class="hero">', 1)[1].split("</section>", 1)[0]
     assert hero.index("Sign in with Google") < hero.index(repo)
-    assert 'href="#how"' in hero and 'id="how"' in r.text
+    assert hero.index("Sign in with Google") < hero.index('href="/docs/how-it-works"')
+    assert 'id="how"' in r.text
     assert f'class="nav-github" {repo}' in r.text
     assert "Read the code that checks every call." in r.text
 
@@ -148,12 +149,21 @@ def test_home_page_has_a_large_share_image(c) -> None:
     assert "/icons/og-image.png" in r.text
     image = c.get("/icons/og-image.png")
     assert image.status_code == 200 and image.headers["content-type"] == "image/png"
-    assert "Allow: /icons/og-image.png" in c.get("/robots.txt").text
+    # Link previews honour robots.txt: the share image must be allowed.
+    assert "\nAllow: /icons/\n" in c.get("/robots.txt").text
 
 
 def test_home_page_calls_to_action_are_tracked(c) -> None:
     r = c.get("/")
-    for name in ("Sign in: hero", "See how it works", "GitHub: hero", "Sign in: header"):
+    for name in (
+        "Sign in: hero",
+        "See how it works",
+        "GitHub: hero",
+        "Sign in: header",
+        "Guides: header",
+        "FAQ: header",
+        "GitHub: closing",
+    ):
         assert f'data-track="{name}"' in r.text, name
 
 
@@ -176,7 +186,7 @@ def test_login_page_is_public(c) -> None:
             "/",
             (
                 "Give each AI agent a role",
-                "it opens only the files you allow",
+                "OneDrive files you allow",
                 "Google Drive",
                 ">Privacy policy</a>",
                 ">Terms of service</a>",

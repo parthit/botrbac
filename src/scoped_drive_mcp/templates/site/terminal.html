@@ -1,0 +1,86 @@
+{% extends "site/_layout.html" %}
+{%- set home = site.base_url or "https://botrbac.com" -%}
+{% block eyebrow %}Coding agents{% endblock %}
+{% block h1 %}Bot RBAC Terminal: roles for coding agents{% endblock %}
+{% block lede %}Decide on the website which tools Claude Code, Codex, Cursor or Gemini CLI may use on your own computers. The botrbac command enforces it locally, works offline, and sends every decision to your activity log.{% endblock %}
+{% block body %}
+<h2 id="what">What is Bot RBAC Terminal?</h2>
+<p class="answer"><b>Bot RBAC Terminal is a command-line gateway, <code>botrbac</code>, that checks every tool call a coding agent makes against a role you define on the website.</b> Allowed calls go through; anything else is blocked with a message that names the fix. It covers MCP servers and, through hooks, the agent’s own shell and file-editing tools.</p>
+<figure class="guide-flow">
+  <ol aria-label="The path of one tool call">
+    <li><span class="eye">1</span><b>Agent</b> Calls a tool, such as <code>github/create_issue</code> or its shell</li>
+    <li><span class="eye">2</span><b>botrbac</b> Checks the computer’s role and writes an audit row</li>
+    <li><span class="eye">3</span><b>The tool runs</b> Your MCP server or the agent’s own tool, only if allowed</li>
+  </ol>
+  <figcaption>Audit rows are kept on the computer and sent to the website when it is online.</figcaption>
+</figure>
+<p>It sits next to the file gateway described in the other guides and does not change it: Terminal limits <em>tools</em> on a computer, while the <a href="/docs/how-it-works">allowlist</a> limits <em>files</em> in your cloud services.</p>
+
+<h2 id="agents">Which coding agents does it work with?</h2>
+<p class="answer">Claude Code, Codex CLI, Cursor and Gemini CLI each have a ready-made setup: the gateway is added to the agent’s MCP configuration and a pre-tool hook checks its built-in tools. Any other agent that speaks MCP can use the gateway for its MCP servers, though its own built-in tools are then not checked.</p>
+<table class="gtable">
+  <caption>How each agent’s own tools are checked</caption>
+  <thead><tr><th scope="col">Agent</th><th scope="col">Hook file (for every project)</th><th scope="col">Tools are checked as</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Claude Code</th><td><code>~/.claude/settings.json</code></td><td><code>claude-code/Bash</code>, <code>claude-code/Edit</code>, …</td></tr>
+    <tr><th scope="row">Codex CLI</th><td><code>~/.codex/hooks.json</code></td><td><code>codex/Bash</code>, <code>codex/apply_patch</code>, …</td></tr>
+    <tr><th scope="row">Gemini CLI</th><td><code>~/.gemini/settings.json</code></td><td><code>gemini/run_shell_command</code>, <code>gemini/write_file</code>, …</td></tr>
+    <tr><th scope="row">Cursor</th><td><code>~/.cursor/hooks.json</code></td><td><code>cursor/Shell</code>, <code>cursor/Read</code>, MCP tools</td></tr>
+  </tbody>
+</table>
+<p>Codex skips a new or changed hook until you trust it: run <code>/hooks</code> in Codex once after installing.</p>
+
+<h2 id="install">How do I install it?</h2>
+<p class="answer">Sign in on the website, open Terminal, and copy the one-line installer for your agent. It installs botrbac with uv or pipx, logs the computer in, adds the gateway and the hook to that agent, and runs a health check. It prints what it will install before it starts, never uses sudo, and is safe to run again.</p>
+<pre class="guide-code"><code>curl -fsSL {{ home }}/terminal/install.sh | sh -s -- --agent claude-code</code></pre>
+<p>Use <code>--agent cursor</code>, <code>codex</code> or <code>gemini</code> for the others. The installer is a shell script for a macOS or Linux terminal; you can read it first at the same address. There are two other ways, both on the Terminal page:</p>
+<ul class="pts">
+  <li><b>Let your agent do it.</b> Paste “Set up Bot RBAC Terminal for me by following {{ home }}/terminal/setup.md” into the agent.</li>
+  <li><b>Step by step.</b> Install with <code>uv tool install</code> or <code>pipx install</code> (the page shows the exact command with the site’s version), run <code>botrbac login</code>, then add the gateway to your agent.</li>
+</ul>
+<p>Every way ends the same: <code>botrbac login</code> prints a link and a code, you check that the code matches in your browser, pick a role and approve. A computer is added only when you approve its code. The code is good for 10 minutes.</p>
+
+<h2 id="roles">What is a Terminal role?</h2>
+<p class="answer">A Terminal role is a list of tools an agent on that computer may use, such as <code>claude-code/Edit</code>, <code>github/get_*</code> or <code>cmd/git</code>. Anything not on the list is blocked. Each computer has exactly one role, chosen on the Terminals page, and new computers start on the built-in Read-only role until you choose another.</p>
+<p>Built-in roles are <b>Read-only</b>, <b>Full access</b> (nothing blocked) and <b>No tools</b> (a pause). Under <b>Terminal → Roles</b> you make your own by ticking the tools each server offers, starting from a template such as <i>Reviewer</i>, <i>Coding</i> or <i>Coding, limited shell</i>. Underneath, a role is a list of patterns:</p>
+<table class="gtable">
+  <caption>Tool patterns in a Terminal role</caption>
+  <thead><tr><th scope="col">Pattern</th><th scope="col">Means</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>github/create_issue</code></th><td>One tool</td></tr>
+    <tr><th scope="row"><code>github/*</code></th><td>Every tool on one server, including ones it adds later</td></tr>
+    <tr><th scope="row"><code>github/get_*</code></th><td>Tools on a server whose names start with <code>get_</code></td></tr>
+    <tr><th scope="row"><code>cmd/gh</code></th><td>The <code>gh</code> program in an agent’s shell</td></tr>
+    <tr><th scope="row"><code>*</code></th><td>Everything</td></tr>
+  </tbody>
+</table>
+<p>When a role lists any <code>cmd/</code> pattern, a shell call is allowed only if the shell tool itself is allowed and every program in the command is listed. Commands the check cannot read, such as ones with <code>$(…)</code>, loops or heredocs, are blocked, and the agent is told to run them as plain commands.</p>
+
+<h2 id="narrow">How do I narrow one session further?</h2>
+<p class="answer">Start the agent with a named role for that run, for example <code>claude --botrbac --role reviewer</code> after adding one line to your shell’s startup file. The session’s tools are what both the computer’s role and the named role allow. Subagents and child processes inherit it, and a session started inside another can only narrow, never widen.</p>
+<pre class="guide-code"><code>eval "$(botrbac shell-init)"          # bash or zsh
+claude --botrbac --role reviewer</code></pre>
+<p>Without <code>--botrbac</code>, the agent starts exactly as before. Each session is linked on <b>Terminal → Activity</b>, where you can revoke it; a revoked session and everything under it is blocked the next time the computer checks in, about a minute while online.</p>
+
+<h2 id="activity">What does the activity log show?</h2>
+<p class="answer">Every call, allowed or blocked, with the exact tool name, the computer, the agent, its session and, for subagents, which agent started them. A blocked call has a “To allow it” link that opens the role with that tool already added. Rows are written on the computer first and sent to the website about every minute.</p>
+<p>Rows are chained as they are written, so rows deleted or changed on the computer while it was offline show up as missing or altered once it syncs. Each batch is signed with a key the computer made at login, and the page marks every row signed or unsigned. Activity exports as CSV, JSON lines or OpenTelemetry logs. Command text and prompts are recorded only if you turn on <b>Record commands</b>.</p>
+
+<h2 id="signed">Why are roles signed?</h2>
+<p class="answer">So an agent cannot widen its own role by editing the copy saved on the computer. The website signs every policy it sends, and botrbac remembers the site’s key from login. If the cached role is changed, every tool is blocked until a fresh one is fetched. An older policy with a wider role is refused too.</p>
+<p>Offline, the cached policy is used for the role’s offline grace (1 to 30 days), counted from when the site issued it; after that, every tool is blocked until the computer checks in again. A computer with no login or no cached policy blocks everything.</p>
+
+<h2 id="limits">What can Terminal not guarantee?</h2>
+<p class="answer">It stops an agent from going around your rules, not the person who owns the computer: they can edit the agent’s settings, remove the hook or delete the cached policy. It sees only calls that go through the gateway or a hook. And roles limit which tools run, not which files those tools touch.</p>
+<ul class="pts">
+  <li><b>Names, not behaviour.</b> Read-only allows tools whose names start with read, get, list or search. That is not a promise about what a server’s tool really does, so check them.</li>
+  <li><b>Speed bumps.</b> Calls that would edit the agent’s own settings or botrbac’s folder are refused, but the check reads the command’s text, so a path built at run time can get past it.</li>
+  <li><b>Unguarded servers.</b> An MCP server the agent reaches directly is not covered. <code>botrbac doctor</code> lists them and prints the fix, usually <code>botrbac wrap claude-code --user</code>.</li>
+</ul>
+<p>Read the <a href="/docs/security">security guide</a> for how this fits with the rest of Bot RBAC, or the <a href="/faq#coding-agents">FAQ</a> for the short version.</p>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Put your first computer behind a role</h2>
+<p>Sign in, open Terminal, and copy the installer for your agent. New computers start on Read-only, so nothing changes files until you choose a wider role.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/roles">Compare roles</a></p>
+{% endblock %}

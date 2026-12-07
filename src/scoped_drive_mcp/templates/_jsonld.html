@@ -1,0 +1,144 @@
+{#- Structured data (JSON-LD) for public pages. Data blocks are not run, so the CSP is unchanged.
+    Every value goes through |tojson, which escapes "<", ">" and "&", so page text cannot end
+    the <script> element early.
+
+    Import WITH CONTEXT, so the addresses follow this deployment's base URL:
+        {% block meta %}{% import "_jsonld.html" as ld with context %}
+        {{ ld.breadcrumbs(page) }}{{ ld.article(page) }}{% endblock %}
+
+    Macros (each prints one <script type="application/ld+json"> block, or nothing):
+      org_and_site()        Organization + WebSite. Homepage only.
+      software_app()        SoftwareApplication (free, MIT licensed). Homepage only.
+      faq_page(items)       FAQPage from FaqItem objects (.question, .answer as plain text). Only
+                            for questions the same page shows: Google requires that. Nothing for
+                            an empty list.
+      breadcrumbs(page)     BreadcrumbList: Home > Guides > page for /docs/* (when a /docs page is in
+                            site_pages), else Home > page.
+                            Takes a SitePage (.path, .title).
+      article(page)         TechArticle for a SitePage (.title, .description, .updated, .path).
+      howto(name, steps)    HowTo; steps is a list of plain-text strings. Nothing if empty.
+      speakable(selectors, path="/")  WebPage at path with a SpeakableSpecification (CSS selectors).
+
+    Absolute addresses come from site.base_url (APP_BASE_URL). A copy without one gets
+    root-relative addresses, which crawlers resolve against the page itself. -#}
+{%- macro _url(path) -%}{{ site.base_url ~ path }}{%- endmacro -%}
+
+{%- macro _emit(data) -%}
+<script type="application/ld+json">{{ data | tojson }}</script>
+{% endmacro -%}
+
+{% macro org_and_site() -%}
+{%- set org = {
+  "@type": "Organization",
+  "@id": _url("/#organization"),
+  "name": "Bot RBAC",
+  "url": _url("/"),
+  "logo": {"@type": "ImageObject", "url": _url("/icons/icon-512.png"), "width": 512, "height": 512},
+  "sameAs": [site.repo_url],
+} -%}
+{%- if site.contact -%}
+{%- set _ = org.update({"contactPoint": {"@type": "ContactPoint", "email": site.contact, "contactType": "customer support"}}) -%}
+{%- endif -%}
+{{ _emit({
+  "@context": "https://schema.org",
+  "@graph": [
+    org,
+    {
+      "@type": "WebSite",
+      "@id": _url("/#website"),
+      "name": "Bot RBAC",
+      "url": _url("/"),
+      "inLanguage": "en",
+      "publisher": {"@id": _url("/#organization")},
+    },
+  ],
+}) }}
+{%- endmacro %}
+
+{% macro software_app() -%}
+{{ _emit({
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": _url("/#software"),
+  "name": "Bot RBAC",
+  "url": _url("/"),
+  "description": "Role-based access control for AI agents. Connect Claude, ChatGPT, Grok or Cursor to Google Drive, Notion or OneDrive and they open only the files you allow; run Claude Code, Codex, Cursor or Gemini CLI on your computer and they use only the tools their role allows.",
+  "applicationCategory": "SecurityApplication",
+  "operatingSystem": "Web, macOS, Linux",
+  "image": _url("/icons/og-image.png"),
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "sameAs": [site.repo_url],
+  "publisher": {"@id": _url("/#organization")},
+}) }}
+{%- endmacro %}
+
+{% macro faq_page(items) -%}
+{%- if items -%}
+{%- set entities = [] -%}
+{%- for item in items -%}
+{%- set _ = entities.append({
+  "@type": "Question",
+  "name": item.question,
+  "acceptedAnswer": {"@type": "Answer", "text": item.answer},
+}) -%}
+{%- endfor -%}
+{{ _emit({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": entities}) }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro breadcrumbs(page) -%}
+{%- set trail = [{"name": "Home", "path": "/"}] -%}
+{#- The Guides level only when a /docs index page exists to link to. -#}
+{%- set guides = site_pages | selectattr("path", "equalto", "/docs") | first if site_pages is defined else none -%}
+{%- if guides and page.path.startswith("/docs/") -%}
+{%- set _ = trail.append({"name": guides.nav_label or "Guides", "path": "/docs"}) -%}
+{%- endif -%}
+{%- set _ = trail.append({"name": page.title, "path": page.path}) -%}
+{%- set elements = [] -%}
+{%- for crumb in trail -%}
+{%- set _ = elements.append({"@type": "ListItem", "position": loop.index, "name": crumb.name, "item": _url(crumb.path)}) -%}
+{%- endfor -%}
+{{ _emit({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": elements}) }}
+{%- endmacro %}
+
+{% macro article(page) -%}
+{%- set org = {"@type": "Organization", "@id": _url("/#organization"), "name": "Bot RBAC", "url": _url("/"),
+               "logo": {"@type": "ImageObject", "url": _url("/icons/icon-512.png")}} -%}
+{%- set data = {
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": page.title,
+  "description": page.description,
+  "url": _url(page.path),
+  "mainEntityOfPage": _url(page.path),
+  "inLanguage": "en",
+  "image": _url("/icons/og-image.png"),
+  "author": org,
+  "publisher": org,
+} -%}
+{%- if page.updated -%}
+{%- set _ = data.update({"dateModified": page.updated.isoformat()}) -%}
+{%- endif -%}
+{{ _emit(data) }}
+{%- endmacro %}
+
+{% macro howto(name, steps) -%}
+{%- if steps -%}
+{%- set items = [] -%}
+{%- for step in steps -%}
+{%- set _ = items.append({"@type": "HowToStep", "position": loop.index, "text": step}) -%}
+{%- endfor -%}
+{{ _emit({"@context": "https://schema.org", "@type": "HowTo", "name": name, "step": items}) }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro speakable(selectors, path="/") -%}
+{{ _emit({
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "url": _url(path),
+  "speakable": {"@type": "SpeakableSpecification", "cssSelector": selectors | list},
+}) }}
+{%- endmacro %}
