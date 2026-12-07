@@ -173,14 +173,16 @@ global.document = {
   addEventListener: (type, fn) => { handlers[type] = fn; },
 };
 new Function(fs.readFileSync(process.argv[1], "utf8"))();
-const link = (name) => ({ getAttribute: () => name });
-handlers.click({ target: { closest: () => link("Sign in: hero") } });
-handlers.click({ target: { closest: () => null } });
-const details = (open) => ({
-  tagName: "DETAILS", open, hasAttribute: () => true, getAttribute: () => "Exactly",
+const click = (found) => handlers.click({ target: { closest: (sel) => found[sel] || null } });
+const link = { getAttribute: () => "Sign in: hero" };
+const details = (open, marked) => ({
+  tagName: "DETAILS", open, hasAttribute: () => marked, getAttribute: () => "Exactly",
 });
-handlers.toggle({ target: details(true) });
-handlers.toggle({ target: details(false) });
+click({ "a[data-track]": link });
+click({});
+click({ summary: { parentElement: details(false, true) } });  // opens it: sent
+click({ summary: { parentElement: details(true, true) } });   // closes it: not sent
+click({ summary: { parentElement: details(false, false) } }); // not marked: not sent
 console.log(JSON.stringify(window.vaq.filter((c) => c[0] === "event").map((c) => c[1])));
 """
 

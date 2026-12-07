@@ -55,14 +55,20 @@
   }
   if (!document.addEventListener) return;
   document.addEventListener("click", function (event) {
-    var el = event.target && event.target.closest && event.target.closest("a[data-track]");
-    if (el) track(el.getAttribute("data-track"));
-  });
-  // "toggle" does not bubble, so listen in the capture phase.
-  document.addEventListener("toggle", function (event) {
-    var el = event.target;
-    if (el && el.tagName === "DETAILS" && el.open && el.hasAttribute("data-track")) {
-      track(el.getAttribute("data-track"));
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var link = target.closest("a[data-track]");
+    if (link) {
+      track(link.getAttribute("data-track"));
+      return;
     }
-  }, true);
+    // A click on the summary of a closed marked <details> opens it (Enter and Space on
+    // the summary click it too). Not the "toggle" event: that also fires when a page
+    // loads with the <details> already open, which nobody did.
+    var summary = target.closest("summary");
+    var details = summary && summary.parentElement;
+    if (details && details.tagName === "DETAILS" && !details.open && details.hasAttribute("data-track")) {
+      track(details.getAttribute("data-track"));
+    }
+  });
 })();
