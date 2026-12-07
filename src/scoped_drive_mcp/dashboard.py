@@ -945,7 +945,11 @@ def font_asset(request: Request) -> Response:
 
 
 def robots(_: Request) -> Response:
-    body = "User-agent: *\nAllow: /$\nAllow: /login\nAllow: /privacy\nAllow: /terms\nDisallow: /\n"
+    body = (
+        "User-agent: *\nAllow: /$\nAllow: /login\nAllow: /privacy\nAllow: /terms\n"
+        # Link previews (X, LinkedIn, Slack) fetch the share image and honour robots.txt.
+        "Allow: /icons/og-image.png\nDisallow: /\n"
+    )
     return Response(body, media_type="text/plain; charset=utf-8")
 
 
@@ -975,6 +979,8 @@ _ICON_FILES = {
     "icon-192.png": "icons/icon-192.png",
     "icon-512.png": "icons/icon-512.png",
     "apple-touch-icon.png": "icons/apple-touch-icon.png",
+    # The share preview for links to the home page (og:image, twitter:image).
+    "og-image.png": "icons/og-image.png",
 }
 
 
@@ -1381,6 +1387,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/twitter/actions", csrf_protected(x_pages.twitter_actions), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
+        Route("/overview", owner_only(files.overview), methods=["GET"]),
         Route(
             "/files", owner_only(prefs.files_page, alongside=prefs.files_counts), methods=["GET"]
         ),

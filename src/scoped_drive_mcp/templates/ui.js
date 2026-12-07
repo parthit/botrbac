@@ -1526,9 +1526,9 @@
   var main = document.getElementById("main");
   if (!main || !window.URL) return;
   var WAIT = 120;
-  var PAGE = /^\/(?:$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
+  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {
-    "/": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
+    "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
     "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
     "/settings": "Settings", "/admin": "People", "/terminal": "Terminal",
     "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
@@ -1631,7 +1631,7 @@
   // What the page at this address looks like, as [block, count] pairs below its tabs.
   function shapeOf(url) {
     var p = url.pathname, tab = url.searchParams.get("tab") || "";
-    if (p === "/") return [["card", 2], ["card", 8], ["stats", 4]];
+    if (p === "/" || p === "/overview") return [["card", 2], ["card", 8], ["stats", 4]];
     if (p === "/inbox") return [["text", 1], ["inbox", 6]];
     if (p === "/files") {
       if (tab === "allowed") return [["text", 1], ["search", 1], ["table", 7]];

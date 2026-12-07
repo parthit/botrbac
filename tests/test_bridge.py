@@ -859,7 +859,7 @@ def test_overview_summarises_mailbox_and_shared_with_me(p2_app) -> None:
     owner = _signed_in(p2_app)
     created = box.request_link(EVE)
     box.request_link(OWNER_EMAIL, created["invite_code"])
-    page = owner.get("/").text
+    page = owner.get("/overview").text
     assert 'id="mailbox-summary"' in page
     assert "1 needs your approval" in page
     assert "View sharing" in page
@@ -891,7 +891,10 @@ def test_consent_names_the_account_mailbox_and_return_host(p2_app) -> None:
     # Switching account signs out and comes back to this same consent request.
     switched = c.post(
         "/logout",
-        data={"csrf": csrf(c, "/"), "next": "/oauth/authorize?" + page.request.url.query.decode()},
+        data={
+            "csrf": csrf(c, "/overview"),
+            "next": "/oauth/authorize?" + page.request.url.query.decode(),
+        },
     )
     assert switched.status_code == 303
     location = switched.headers["location"]
@@ -899,7 +902,7 @@ def test_consent_names_the_account_mailbox_and_return_host(p2_app) -> None:
     assert parse_qs(urlparse(location).query)["next"][0].startswith("/oauth/authorize?")
     # A foreign next is ignored.
     c2 = _signed_in(p2_app)
-    away = c2.post("/logout", data={"csrf": csrf(c2, "/"), "next": "//evil.example/"})
+    away = c2.post("/logout", data={"csrf": csrf(c2, "/overview"), "next": "//evil.example/"})
     assert away.headers["location"] == "/login?signed_out=1"
 
 

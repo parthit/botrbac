@@ -347,7 +347,7 @@ def test_terminal_page_leads_with_setup(world, memstore, oauth) -> None:
     c = dash.client(terminal_app(world, memstore, oauth))
     assert c.get("/terminal").headers["location"].startswith("/login")  # signed out
     dash.login(c)
-    assert 'href="/terminal"' in c.get("/").text  # in the nav
+    assert 'href="/terminal"' in c.get("/overview").text  # in the nav
     for other in ["/files", "/requests", "/sharing", "/activity", "/connections", "/settings"]:
         assert c.get(other).status_code == 200, other  # the rest of the site still answers
     r = c.get("/terminal")

@@ -64,3 +64,29 @@ def test_a_prefetch_leaves_the_session_cookie_alone(owner_c) -> None:
     guessed = owner_c.get("/sharing", headers=PREFETCH)
     assert guessed.status_code == 200
     assert "set-cookie" not in guessed.headers
+
+
+def test_every_menu_page_has_a_loading_skeleton() -> None:
+    """ui.js shows a skeleton only for addresses its PAGE pattern and TITLES know. A menu
+    item it does not know (as /overview was once) opens with no skeleton and no title."""
+    import re
+
+    from scoped_drive_mcp.dashboard import TEMPLATES_DIR
+
+    ui = (TEMPLATES_DIR / "ui.js").read_text()
+    page_src = re.search(r"var PAGE = /(.+)/;", ui)
+    assert page_src, "ui.js: `var PAGE = /.../;` not found; update this test to match"
+    titles_src = re.search(r"var TITLES = \{(.*?)\};", ui, re.S)
+    assert titles_src, "ui.js: `var TITLES = {...};` not found; update this test to match"
+    page = re.compile(page_src.group(1))
+    titles = set(re.findall(r'"(/[^"]*)":', titles_src.group(1)))
+
+    base = (TEMPLATES_DIR / "base.html").read_text()
+    assert '<nav id="site-nav"' in base, "base.html: the site-nav menu was not found"
+    nav = base.split('<nav id="site-nav"', 1)[1].split("</nav>", 1)[0]
+    # Every link in the menu, whatever its attributes, apart from the account menu's own.
+    hrefs = re.findall(r'<a\b[^>]*\bhref="(/[^"?#]*)', nav.split('<details class="account', 1)[0])
+    assert "/overview" in hrefs, hrefs
+    for href in hrefs:
+        assert page.match(href), f"{href} is in the menu but not in ui.js PAGE"
+        assert href in titles, f"{href} is in the menu but not in ui.js TITLES"

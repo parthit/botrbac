@@ -133,11 +133,28 @@ def test_home_page_links_to_github(c) -> None:
     r = c.get("/")
     assert r.status_code == 200
     repo = 'href="https://github.com/parthit/botrbac"'
-    # Sign in is the only call to action in the hero; GitHub is in the header and closing section.
+    # Sign in comes first in the hero; GitHub sits beside "See how it works" under it, so a
+    # visitor not ready to sign in has somewhere to go besides away.
     hero = r.text.split('<section class="hero">', 1)[1].split("</section>", 1)[0]
-    assert repo not in hero
+    assert hero.index("Sign in with Google") < hero.index(repo)
+    assert 'href="#how"' in hero and 'id="how"' in r.text
     assert f'class="nav-github" {repo}' in r.text
     assert "Read the code that checks every call." in r.text
+
+
+def test_home_page_has_a_large_share_image(c) -> None:
+    r = c.get("/")
+    assert 'name="twitter:card" content="summary_large_image"' in r.text
+    assert "/icons/og-image.png" in r.text
+    image = c.get("/icons/og-image.png")
+    assert image.status_code == 200 and image.headers["content-type"] == "image/png"
+    assert "Allow: /icons/og-image.png" in c.get("/robots.txt").text
+
+
+def test_home_page_calls_to_action_are_tracked(c) -> None:
+    r = c.get("/")
+    for name in ("Sign in: hero", "See how it works", "GitHub: hero", "Sign in: header"):
+        assert f'data-track="{name}"' in r.text, name
 
 
 def test_login_page_is_public(c) -> None:
@@ -251,7 +268,7 @@ def test_owner_login(c, oauth, memstore, p2_app) -> None:
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
     # Step 1 had no hint; step 2 is pinned to the signed-in address.
     assert oauth.hints[-2:] == [None, OWNER_EMAIL]
-    assert c.get("/").status_code == 200
+    assert c.get("/overview").status_code == 200
     # the refresh token is stored encrypted
     raw = memstore.get(KEY_PREFIX + OWNER_TOKEN_KEY)
     assert raw and "rt-owner" not in raw
@@ -523,7 +540,7 @@ def _browser_form_origin(policy: str) -> str:
 
 def test_logout_form_post_as_the_browser(owner_c) -> None:
     """Sign out via the dashboard form, with the Origin a browser would send."""
-    page = owner_c.get("/")
+    page = owner_c.get("/overview")
     assert page.status_code == 200
     match = _LOGOUT_FORM.search(page.text)
     assert match, "signed-in page has no logout form"
@@ -544,7 +561,7 @@ def test_logout_form_post_as_the_browser(owner_c) -> None:
     assert denied.status_code == 403
     assert "reload the page and try again" in denied.text
     assert "Back to home" in denied.text
-    assert owner_c.get("/").status_code == 200
+    assert owner_c.get("/overview").status_code == 200
 
 
 def test_a_copied_session_cookie_stops_working_when_its_session_ends(
@@ -614,7 +631,7 @@ def test_csrf_required_on_every_post(owner_c, world) -> None:
         assert owner_c.post(path, data={"file_id": "proj"}).status_code == 403
         assert owner_c.post(path, data={"file_id": "proj", "csrf": "wrong"}).status_code == 403
     assert world.files["proj"].permissions == []
-    assert owner_c.get("/").status_code == 200  # logout without csrf did nothing
+    assert owner_c.get("/overview").status_code == 200  # logout without csrf did nothing
 
 
 def test_cross_origin_post_refused(owner_c, world) -> None:
@@ -1133,7 +1150,7 @@ def test_activity_is_capped(p2_app) -> None:
 
 
 def test_overview_and_health_report_status(owner_c) -> None:
-    page = owner_c.get("/").text
+    page = owner_c.get("/overview").text
     assert f"{BASE_URL}/mcp" in page
     assert "never sign in to Google as you" in page
     assert "files and folders you allow" in page
@@ -1147,7 +1164,7 @@ def test_overview_and_health_report_status(owner_c) -> None:
 
 def test_non_admin_overview_hides_operator_notes(c) -> None:
     login(c, "eve-code")
-    page = c.get("/").text
+    page = c.get("/overview").text
     assert "never sign in to Google as you" in page
     assert "files and folders you allow" in page
     # One MCP address for every client.
@@ -1172,8 +1189,22 @@ def test_login_page_forgets_an_account_whose_session_has_ended(owner_c, p2_app) 
     page must not show that address to whoever is at the browser now."""
     from tests.conftest import OWNER_EMAIL
 
-    assert OWNER_EMAIL in owner_c.get("/").text
+    assert OWNER_EMAIL in owner_c.get("/overview").text
     directory = p2_app.state.dashboard.directory
     directory.session_alive = lambda sid, owner: False
     page = owner_c.get("/login")
     assert page.status_code == 200 and OWNER_EMAIL not in page.text
+
+
+def test_signed_in_home_moves_to_overview(owner_c) -> None:
+    # "/" counts only the public page in Web Analytics; signed-in people get /overview.
+    r = owner_c.get("/?x=1", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/overview?x=1"
+    page = owner_c.get("/overview")
+    assert page.status_code == 200
+    assert 'href="/overview" class="on" aria-current="page"' in page.text
+
+
+def test_signed_out_overview_asks_to_sign_in(c) -> None:
+    r = c.get("/overview", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login?next=%2Foverview")
