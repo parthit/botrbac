@@ -28,6 +28,8 @@ import binascii
 import logging
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextvars import copy_context
 from typing import Any
 
 from .extract import Extracted, ExtractError, document_kind, extract
@@ -65,6 +67,9 @@ from .store import ONEDRIVE_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from .untrusted import register, wrap
 
 logger = logging.getLogger(__name__)
+
+# Lists a OneDrive folder while the same page looks the folder itself up (browse).
+_graph_pool = ThreadPoolExecutor(8, thread_name_prefix="graph-list")
 
 FOLDER_MIME = "onedrive/folder"
 # How far up the parent chain a check goes before it gives up (and refuses).
@@ -320,11 +325,13 @@ class OneDriveService:
             raise self._reconnect()
         return self._store(vault, record, tokens, epoch)
 
-    def _run[T](self, fn: Callable[[OneDriveApi], T]) -> T:
+    def _run[T](self, fn: Callable[[OneDriveApi], T], record: dict[str, str] | None = None) -> T:
         """Call Graph with the stored token, refreshing it when it has expired or Graph
-        rejects it. When a refresh fails the person has to reconnect."""
+        rejects it. When a refresh fails the person has to reconnect. `record` is the
+        stored connection when the caller read it a moment ago in this same request."""
         vault = self._vault()
-        record = vault.onedrive()
+        if record is None:
+            record = vault.onedrive()
         if not record:
             raise self._not_connected()
         token = record["t"]
@@ -956,10 +963,21 @@ class OneDriveService:
 
     # ---- dashboard -------------------------------------------------------------------
 
-    def browse(self, folder_id: str | None = None, query: str = "") -> dict[str, Any]:
+    def browse(
+        self,
+        folder_id: str | None = None,
+        query: str = "",
+        *,
+        entries: dict[str, AllowEntry] | None = None,
+        record: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """For Files → From OneDrive: a folder's contents (the top of the drive when no
-        folder), or search results, each marked allowed or allowed through a folder."""
-        allowed_entries = self.allowlist.entries()
+        folder), or search results, each marked allowed or allowed through a folder.
+
+        `entries` and `record` are this person's allowlist and stored connection when the
+        caller has just read them, so they are not read twice for one page. Display only:
+        nothing here decides what an assistant may reach."""
+        allowed_entries = self.allowlist.entries() if entries is None else entries
         allowed = set(allowed_entries)
         folder_id = normalize_item_id(folder_id) if folder_id else None
         query = (query or "").strip()[:200]
@@ -993,28 +1011,65 @@ class OneDriveService:
                 return out
             covered_by: str | None = None
             listed: str | None = None  # None lists the top of the drive
-            folder = access.fetch(folder_id) if folder_id else None
-            if folder_id and folder and kind_of(folder) == FOLDER and "root" not in folder:
-                listed = folder_id
-                covered_by = name_of(access.covering(folder_id, folder))
-                out["folder"] = row(folder, covered_by)
-                ref = folder.get("parentReference") or {}
-                parent = parent_id_of(folder)
-                at_top = str(ref.get("path") or "").endswith("root:") or not parent
-                out["up"] = "" if at_top else parent
-            cursor: str | None = None
-            for _ in range(LIST_PAGES):
-                page = api.children(listed, cursor)
-                for item in page.get("value") or []:
-                    if isinstance(item, dict) and "remoteItem" not in item:
-                        out["items"].append(row(item, covered_by))
-                cursor = page.get("@odata.nextLink")
-                if not cursor:
-                    break
+
+            def list_children(container: str | None) -> list[dict[str, Any]]:
+                found: list[dict[str, Any]] = []
+                cursor: str | None = None
+                for _ in range(LIST_PAGES):
+                    page = api.children(container, cursor)
+                    found.extend(
+                        item
+                        for item in page.get("value") or []
+                        if isinstance(item, dict) and "remoteItem" not in item
+                    )
+                    cursor = page.get("@odata.nextLink")
+                    if not cursor:
+                        break
+                return found
+
+            children: list[dict[str, Any]] | None = None
+            if folder_id:
+                # The folder's own details (its name, the way up, an allowed folder above
+                # it) and its contents are separate Graph calls that need nothing from
+                # each other, so they go out together. This is the person's own drive on
+                # their own dashboard; nothing listed here reaches an assistant.
+                # Not for the drive's own top, which is never the folder listed here.
+                listing = (
+                    None
+                    if folder_id == "root"
+                    else _graph_pool.submit(copy_context().run, list_children, folder_id)
+                )
+                try:
+                    folder = access.fetch(folder_id)
+                    if folder and kind_of(folder) == FOLDER and "root" not in folder:
+                        listed = folder_id
+                        covered_by = name_of(access.covering(folder_id, folder))
+                        out["folder"] = row(folder, covered_by)
+                        ref = folder.get("parentReference") or {}
+                        parent = parent_id_of(folder)
+                        at_top = str(ref.get("path") or "").endswith("root:") or not parent
+                        out["up"] = "" if at_top else parent
+                finally:
+                    # Never leave a Graph call running past this one.
+                    if listing is not None:
+                        wait([listing])
+                if listed is not None and listing is not None:
+                    children = listing.result()
+                elif listing is not None and listing.exception() is not None:
+                    # Not a folder: the top is listed instead, as before, and the early
+                    # listing is dropped. Only a stale or hand-edited address gets here
+                    # (the page's own folder links only name folders), so say so in the log.
+                    logger.info(
+                        "onedrive: dropped early listing for a non-folder id: %s",
+                        type(listing.exception()).__name__,
+                    )
+            if children is None:
+                children = list_children(listed)
+            out["items"].extend(row(item, covered_by) for item in children)
             out["items"].sort(key=lambda r: (r["type"] != FOLDER, str(r["name"] or "").lower()))
             return out
 
-        return self._run(run)
+        return self._run(run, record)
 
     def allow(self, item_id: str) -> AllowEntry | None:
         """Add a file or folder from this person's drive. None if it cannot be allowed."""

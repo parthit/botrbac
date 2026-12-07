@@ -10,7 +10,8 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -63,6 +64,18 @@ class OwnerNotConnectedError(Exception):
 # so its threads and their Drive connections are reused between requests.
 DRIVE_LOOKUP_WORKERS = 8
 _drive_pool = ThreadPoolExecutor(DRIVE_LOOKUP_WORKERS, thread_name_prefix="drive-lookup")
+
+# Store reads a page makes while it waits on another service (Notion, Graph, X): the
+# allowlist it shows, read while that service answers instead of before it.
+_beside_pool = ThreadPoolExecutor(8, thread_name_prefix="page-read")
+
+
+def beside[T](fn: Callable[[], T]) -> "Future[T]":
+    """Start `fn` on another thread, in this request's context (the signed-in person,
+    the request memo), and return its Future. The caller must take `.result()` (or wait
+    for it) before it returns, so nothing outlives the request."""
+    return _beside_pool.submit(copy_context().run, fn)
+
 
 Meta = dict[str, Any] | None | Exception
 

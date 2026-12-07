@@ -28,6 +28,8 @@ from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
+from .httppool import SharedTransport
+
 AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
 AUTHORIZE_URL = f"{AUTHORITY}/authorize"
 TOKEN_URL = f"{AUTHORITY}/token"
@@ -271,6 +273,11 @@ class OneDriveApi(Protocol):
     def rename(self, item_id: str, name: str, if_match: str | None) -> dict[str, Any]: ...
 
 
+# Connections to graph.microsoft.com, shared by every HttpOneDriveApi (httppool.py).
+# Download addresses (other hosts, no token) still get a client of their own.
+_POOL = SharedTransport()
+
+
 class HttpOneDriveApi:
     """Microsoft Graph with one access token, limited to the signed-in person's drive."""
 
@@ -281,11 +288,12 @@ class HttpOneDriveApi:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         # `transport` is for tests; it is used for Graph and for download addresses.
+        # Otherwise Graph calls reuse open connections across calls (httppool.py).
         self._client = httpx.Client(
             base_url=GRAPH,
             headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
             timeout=timeout,
-            transport=transport,
+            transport=transport or _POOL,
         )
         self._timeout = timeout
         self._transport = transport

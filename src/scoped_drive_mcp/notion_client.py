@@ -20,6 +20,8 @@ from urllib.parse import urlencode
 
 import httpx
 
+from .httppool import SharedTransport
+
 API_BASE = "https://api.notion.com/v1"
 AUTHORIZE_URL = f"{API_BASE}/oauth/authorize"
 TOKEN_URL = f"{API_BASE}/oauth/token"
@@ -204,6 +206,10 @@ class NotionApi(Protocol):
     ) -> dict[str, Any]: ...
 
 
+# Connections to api.notion.com, shared by every HttpNotionApi (httppool.py).
+_POOL = SharedTransport()
+
+
 class HttpNotionApi:
     """Notion's REST API with one access token."""
 
@@ -216,6 +222,8 @@ class HttpNotionApi:
                 "Content-Type": "application/json",
             },
             timeout=timeout,
+            # Open connections to Notion are reused across calls (httppool.py).
+            transport=_POOL,
         )
 
     def close(self) -> None:

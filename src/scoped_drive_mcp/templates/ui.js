@@ -1512,3 +1512,357 @@
     window.addEventListener("pageshow", function () { last = urlFor(); });
   });
 })();
+
+// ---- Loading skeletons ---------------------------------------------------------------
+// Every page is drawn on the server, so between a click and the next page the browser
+// shows the old one, frozen; a page that reads Drive, Notion, OneDrive or X can take a
+// second or two. If the next page has not arrived after a short wait (quick answers show
+// no flash at all), <main> is swapped for a skeleton shaped like the page being opened:
+// the same title, the same tabs (with the chosen one already marked) and grey bars where
+// the rows and cards will be, so nothing jumps when the page lands. The header and the
+// clicked nav item update at once. Back to this page from the browser's cache, the real
+// content comes back. Downloads, exports and pages on other sites are never touched.
+(function () {
+  var main = document.getElementById("main");
+  if (!main || !window.URL) return;
+  var WAIT = 120;
+  var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
+  var TITLES = {
+    "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
+    "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
+    "/settings": "Settings", "/admin": "People", "/terminal": "Terminal",
+    "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
+    "/device": "Connect a terminal"
+  };
+  var timer = null, saved = null, savedNav = null;
+
+  function el(tag, cls, parent) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  function bar(parent, cls, width) {
+    var b = el("span", "sk " + cls, parent);
+    if (width) b.style.width = width;
+    return b;
+  }
+  // Widths vary row to row so the skeleton reads as a list, not a striped block.
+  var WIDTHS = ["46%", "62%", "38%", "55%", "70%", "42%", "58%", "34%", "50%", "66%"];
+
+  var BLOCKS = {
+    // A line or two of intro text under the title.
+    text: function (box, n) {
+      var wrap = el("div", "sk-lines", box);
+      for (var i = 0; i < n; i++) bar(wrap, "sk-text", i === n - 1 ? "48%" : "88%");
+    },
+    h2: function (box) { bar(el("div", "sk-h2-row", box), "sk-h2", "30%"); },
+    // In-page section links (Connections): a row of short bars over a rule.
+    links: function (box, n) {
+      var row = el("div", "sk-links", box);
+      for (var i = 0; i < n; i++) bar(row, "sk-meta", "72px");
+    },
+    search: function (box) { bar(el("div", "sk-search-row", box), "sk-search"); },
+    // Files, Notion, OneDrive, X and Shared with me listings: the real .files/.file rows.
+    rows: function (box, n) {
+      var ul = el("ul", "files sk-files", box);
+      for (var i = 0; i < n; i++) {
+        var li = el("li", "file", ul);
+        var name = el("div", "sk-name", li);
+        bar(name, "sk-icon");
+        bar(name, "sk-text", WIDTHS[i % WIDTHS.length]);
+        bar(el("div", "file-meta", li), "sk-meta", "64px");
+        bar(el("div", "file-actions", li), "sk-btn");
+      }
+    },
+    // Requests, Activity, Allowed, People, Terminal: the bordered table lists.
+    table: function (box, n) {
+      var list = el("div", "sk-table", box);
+      for (var i = 0; i < n; i++) {
+        var row = el("div", "sk-tr", list);
+        bar(row, "sk-text", WIDTHS[(i + 3) % WIDTHS.length]);
+        bar(row, "sk-meta", "18%");
+        bar(row, "sk-meta sk-end", "12%");
+      }
+    },
+    card: function (box, n) {
+      var card = el("div", "card sk-card", box);
+      bar(card, "sk-h", "40%");
+      var lines = ["92%", "84%", "88%", "76%"];
+      for (var i = 0; i < n; i++) bar(card, "sk-text", i === n - 1 ? "52%" : lines[i % lines.length]);
+    },
+    grid: function (box, n) {
+      var grid = el("div", "grid sk-grid", box);
+      for (var i = 0; i < n; i++) {
+        var card = el("div", "card sk-card", grid);
+        bar(card, "sk-h", "55%");
+        bar(card, "sk-text", "80%");
+        bar(card, "sk-text", "45%");
+      }
+    },
+    stats: function (box, n) {
+      var grid = el("div", "grid stats sk-grid", box);
+      for (var i = 0; i < n; i++) {
+        var card = el("div", "card stat sk-card", grid);
+        bar(card, "sk-text", "50%");
+        bar(card, "sk-num");
+      }
+    },
+    // Inbox: the list of items beside the open one, in the real .inbox panes.
+    inbox: function (box, n) {
+      var wrap = el("div", "inbox sk-panes", box);
+      var list = el("div", "inbox-list", wrap);
+      for (var i = 0; i < n; i++) {
+        var row = el("div", "sk-inbox-row", list);
+        bar(row, "sk-text", WIDTHS[i % WIDTHS.length]);
+        bar(row, "sk-meta", "40%");
+      }
+      BLOCKS.detail(el("div", "inbox-item", wrap));
+    },
+    // The open item of a list (Inbox): a heading, a few lines and a button.
+    detail: function (box) {
+      bar(box, "sk-h", "50%");
+      bar(box, "sk-meta", "30%");
+      ["92%", "86%", "70%"].forEach(function (w) { bar(box, "sk-text", w); });
+      bar(box, "sk-btn sk-gap");
+    }
+  };
+
+  // What the page at this address looks like, as [block, count] pairs below its tabs.
+  function shapeOf(url) {
+    var p = url.pathname, tab = url.searchParams.get("tab") || "";
+    if (p === "/" || p === "/overview") return [["card", 2], ["card", 8], ["stats", 4]];
+    if (p === "/inbox") return [["text", 1], ["inbox", 6]];
+    if (p === "/files") {
+      if (tab === "allowed") return [["text", 1], ["search", 1], ["table", 7]];
+      return [["text", 2], ["search", 1], ["rows", 8]];
+    }
+    if (p === "/connections") return [["text", 2], ["links", 3], ["h2", 1], ["text", 2], ["grid", 2], ["h2", 1], ["text", 2], ["card", 3]];
+    if (p === "/sharing") {
+      if (tab === "with-me") return [["text", 3], ["search", 1], ["rows", 5]];
+      return [["text", 3], ["table", 5]];
+    }
+    if (p.indexOf("/shared/") === 0) return [["text", 1], ["rows", 7]];
+    if (p === "/activity") return [["text", 1], ["table", 9]];
+    if (p === "/settings") return [["card", 3], ["card", 3], ["card", 2]];
+    if (p === "/admin") return [["card", 2], ["table", 6]];
+    if (p === "/terminal") return [["card", 3], ["table", 4]];
+    if (p.indexOf("/terminal/") === 0 || p === "/device") return [["text", 1], ["card", 3], ["table", 5]];
+    if (p.indexOf("/requests/") === 0) return [["card", 4], ["card", 2]];
+    return [["text", 1], ["table", 6]];
+  }
+
+  function eligible(url) {
+    return url.origin === location.origin && PAGE.test(url.pathname) &&
+      !(url.pathname === location.pathname && url.search === location.search && url.hash);
+  }
+
+  // Header: the item for the page being opened is marked now, not when it arrives.
+  function markNav(url) {
+    var nav = document.getElementById("site-nav");
+    if (!nav) return;
+    nav.classList.remove("open");
+    var toggle = document.querySelector(".nav-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+    var best = null;
+    Array.prototype.forEach.call(nav.querySelectorAll(":scope > a[href]"), function (a) {
+      var path = new URL(a.href).pathname;
+      var hit = path === "/" ? url.pathname === "/" : url.pathname.indexOf(path) === 0 ||
+        (path === "/sharing" && url.pathname.indexOf("/shared/") === 0) ||
+        (path === "/terminal" && url.pathname === "/device");
+      if (hit) best = a;
+    });
+    if (!best) return;
+    savedNav = [];
+    Array.prototype.forEach.call(nav.querySelectorAll(":scope > a[href]"), function (a) {
+      savedNav.push([a, a.className, a.getAttribute("aria-current")]);
+      var on = a === best;
+      a.classList.toggle("on", on);
+      if (on) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }
+
+  function build(url) {
+    var box = document.createDocumentFragment();
+    var samePage = url.pathname === location.pathname;
+    var h1 = main.querySelector("h1");
+    var tabs = main.querySelector("nav.tabs");
+    var title = TITLES[url.pathname];
+    // Parts that are the same whatever the page shows (the Sharing steps, the Inbox
+    // heading and filter) stay as they are.
+    var kept = samePage ? Array.prototype.slice.call(main.querySelectorAll("[data-skeleton-keep]")) : [];
+    var headKept = kept.some(function (n) { return h1 && n.contains(h1); });
+    // A kept filter (Inbox's Unread / All) marks the choice being opened.
+    function remark(copy) {
+      var target = url.pathname + url.search;
+      var links = copy.querySelectorAll("a[aria-current]");
+      var hit = Array.prototype.filter.call(copy.querySelectorAll("a[href]"), function (a) {
+        var u = new URL(a.getAttribute("href"), location.href);
+        return u.pathname + u.search === target;
+      })[0];
+      if (!hit || !links.length) return copy;
+      var how = links[0].getAttribute("aria-current");
+      Array.prototype.forEach.call(links, function (a) { a.removeAttribute("aria-current"); });
+      hit.setAttribute("aria-current", how);
+      return copy;
+    }
+    if (headKept) box.appendChild(remark(kept[0].cloneNode(true)));
+    else if (samePage && h1) box.appendChild(h1.cloneNode(true));
+    else if (title) el("h1", "", box).textContent = title;
+    else bar(el("h1", "sk-title", box), "sk-h1", "45%");
+    // Same page, another tab or folder: the tabs stay, with the new one marked.
+    if (samePage && tabs) {
+      var copy = tabs.cloneNode(true);
+      var target = url.pathname + url.search;
+      var tabLinks = copy.querySelectorAll("a[href]");
+      var found = null;
+      Array.prototype.forEach.call(tabLinks, function (a) {
+        var u = new URL(a.getAttribute("href"), location.href);
+        if (u.pathname + u.search === target ||
+            (!found && u.pathname === url.pathname && (u.searchParams.get("tab") || "") === (url.searchParams.get("tab") || ""))) found = a;
+      });
+      if (found) {
+        Array.prototype.forEach.call(tabLinks, function (a) { a.removeAttribute("aria-current"); });
+        found.setAttribute("aria-current", "true");
+      }
+      copy.removeAttribute("id");
+      box.appendChild(copy);
+      copy.scrollLeft = tabs.scrollLeft;
+    }
+    kept.slice(headKept ? 1 : 0).forEach(function (n) { box.appendChild(n.cloneNode(true)); });
+    var holder = el("div", "skeleton", box);
+    holder.setAttribute("aria-hidden", "true");
+    shapeOf(url).forEach(function (part) {
+      if (kept.length && part[0] === "text") return;
+      BLOCKS[part[0]](holder, part[1]);
+    });
+    return box;
+  }
+
+  // A list beside its open item (Inbox): only the item pane loads, the list stays and
+  // marks the row that was clicked. Used only where that pane is on screen.
+  var savedPane = null;
+  function showPane(link) {
+    var holder = link.closest("[data-skeleton-pane]");
+    var pane = holder && document.getElementById(holder.getAttribute("data-skeleton-pane"));
+    if (!pane || !pane.getClientRects().length) return false;
+    var rows = holder.querySelectorAll("a[aria-current]");
+    savedPane = { pane: pane, nodes: Array.prototype.slice.call(pane.childNodes), current: Array.prototype.slice.call(rows) };
+    Array.prototype.forEach.call(rows, function (a) { a.removeAttribute("aria-current"); });
+    link.setAttribute("aria-current", "true");
+    savedPane.link = link;
+    pane.textContent = "";
+    var sk = el("div", "skeleton", pane);
+    sk.setAttribute("aria-hidden", "true");
+    BLOCKS.detail(sk);
+    pane.setAttribute("aria-busy", "true");
+    return true;
+  }
+
+  function show(url, link) {
+    if (saved || savedPane) return;
+    if (link && url.pathname === location.pathname && showPane(link)) return;
+    var tabs = main.querySelector("nav.tabs");
+    var keepTabsInView = url.pathname === location.pathname && tabs;
+    var tabsTop = keepTabsInView ? tabs.getBoundingClientRect().top : 0;
+    var box = build(url);
+    saved = Array.prototype.slice.call(main.childNodes);
+    // The live regions for screen readers stay where they are.
+    var keep = saved.filter(function (n) { return n.id === "live" || n.id === "live-alert"; });
+    saved.forEach(function (n) { if (keep.indexOf(n) === -1) n.remove(); });
+    main.appendChild(box);
+    main.setAttribute("aria-busy", "true");
+    main.classList.add("loading");
+    markNav(url);
+    // A tab switch keeps the tabs where they were on screen; anything else starts at the top,
+    // where the new page will start, so its arrival doesn't scroll.
+    if (keepTabsInView && tabsTop > 0) {
+      var now = main.querySelector("nav.tabs");
+      if (now) window.scrollBy(0, now.getBoundingClientRect().top - tabsTop);
+    } else if (!keepTabsInView || tabsTop <= 0) {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function restore() {
+    window.clearTimeout(timer);
+    if (savedPane) {
+      var sp = savedPane;
+      savedPane = null;
+      sp.pane.textContent = "";
+      sp.nodes.forEach(function (n) { sp.pane.appendChild(n); });
+      sp.pane.removeAttribute("aria-busy");
+      sp.link.removeAttribute("aria-current");
+      sp.current.forEach(function (a) { a.setAttribute("aria-current", "true"); });
+    }
+    if (!saved) return;
+    var keep = [document.getElementById("live"), document.getElementById("live-alert")];
+    Array.prototype.slice.call(main.childNodes).forEach(function (n) { if (keep.indexOf(n) === -1) n.remove(); });
+    saved.forEach(function (n) { if (keep.indexOf(n) === -1) main.appendChild(n); });
+    saved = null;
+    main.removeAttribute("aria-busy");
+    main.classList.remove("loading");
+    (savedNav || []).forEach(function (s) {
+      s[0].className = s[1];
+      if (s[2]) s[0].setAttribute("aria-current", s[2]);
+      else s[0].removeAttribute("aria-current");
+    });
+    savedNav = null;
+  }
+
+  function soon(url, link) {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(function () { show(url, link); }, WAIT);
+  }
+
+  // Last in line (on window, bubbling), so a handler that took the click over has said so.
+  window.addEventListener("click", function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+        event.shiftKey || event.altKey) return;
+    var link = event.target.closest && event.target.closest("a[href]");
+    if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self") ||
+        link.closest("[data-no-skeleton]")) return;
+    var url = new URL(link.href, location.href);
+    if (eligible(url)) soon(url, link);
+  });
+
+  // A form that loads a page: a search or filter opens its results the same way. A form
+  // that saves something keeps the page and shows its button working instead.
+  window.addEventListener("submit", function (event) {
+    if (event.defaultPrevented) return;
+    var form = event.target;
+    if (!form || form.target && form.target !== "_self") return;
+    var method = ((event.submitter && event.submitter.getAttribute("formmethod")) || form.getAttribute("method") || "get").toLowerCase();
+    var button = event.submitter || form.querySelector("button[type=submit], button:not([type])");
+    if (method === "get") {
+      var url = new URL(form.getAttribute("action") || location.pathname, location.href);
+      if (eligible(url)) soon(url);
+      return;
+    }
+    if (!button) return;
+    timer = window.setTimeout(function () {
+      button.classList.add("is-busy");
+      button.setAttribute("aria-busy", "true");
+    }, WAIT);
+  });
+
+  // Back and forward (where the browser says so): the same skeleton for the page returned to.
+  if (window.navigation && navigation.addEventListener) {
+    navigation.addEventListener("navigate", function (event) {
+      if (event.navigationType !== "traverse" || !event.destination) return;
+      var url = new URL(event.destination.url);
+      if (eligible(url)) soon(url);
+    });
+  }
+
+  // Shown again from the back/forward cache: put the page back as it was.
+  window.addEventListener("pageshow", function (event) {
+    if (!event.persisted) return;
+    restore();
+    Array.prototype.forEach.call(document.querySelectorAll(".is-busy"), function (b) {
+      b.classList.remove("is-busy");
+      b.removeAttribute("aria-busy");
+    });
+  });
+})();
