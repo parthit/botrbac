@@ -159,6 +159,17 @@ def test_the_shared_pool_still_goes_through_the_environments_proxy(monkeypatch) 
     assert not hasattr(direct._pool, "_proxy_url")  # type: ignore[attr-defined]
 
 
+def test_no_proxy_entries_with_a_port_are_honoured(monkeypatch) -> None:
+    no_proxy_env(monkeypatch)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:3128")
+    monkeypatch.setenv("NO_PROXY", "graph.internal:8443")
+    pool = SharedTransport()
+    direct = pool.transport_for(httpx.URL("https://graph.internal:8443/v1.0/me"))
+    other_port = pool.transport_for(httpx.URL("https://graph.internal/v1.0/me"))
+    assert direct is pool._inner
+    assert other_port is not pool._inner
+
+
 def test_the_shared_pool_is_direct_without_a_proxy(monkeypatch) -> None:
     no_proxy_env(monkeypatch)
     pool = SharedTransport()
