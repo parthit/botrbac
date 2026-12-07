@@ -1,0 +1,57 @@
+{% extends "site/_layout.html" %}
+{%- set on_github = site.repo_url.startswith("https://github.com/") -%}
+{% block eyebrow %}Trust{% endblock %}
+{% block h1 %}Security model and limits{% endblock %}
+{% block lede %}What protects your files when an AI assistant uses them through Bot RBAC, what is stored and how, and the limits you should know before you trust it with anything sensitive.{% endblock %}
+{% block body %}
+<h2 id="model">What is Bot RBAC’s security model?</h2>
+<p class="answer">Two walls, checked on every call. For Google Drive, Google itself is the first: Bot RBAC is granted only the <code>drive.file</code> permission, so Google opens to it only the files you pick. Bot RBAC’s Allowed list is the second: an assistant is refused anything not on your list, even among the files Google has opened.</p>
+<p>On top of that, each connected app has a role that limits which tools it may call, and named roles can narrow an app to part of your list. The order of the checks is described in <a href="/docs/how-it-works">How it works</a>.</p>
+
+<h2 id="drive-file">Why does the drive.file permission matter?</h2>
+<p class="answer">Because Google enforces it, not Bot RBAC. With <code>drive.file</code>, Google lets an app open only the files a person picked in Google’s file picker and the files the app created. A bug in this server, a leaked token or the person running it cannot reach the rest of your Drive, because Google refuses those requests.</p>
+<p>Google describes the scope in its <a href="https://developers.google.com/workspace/drive/api/guides/api-specific-auth" rel="noopener">guide to choosing Drive API scopes</a>, where <code>drive.file</code> is the narrow, recommended option. Bot RBAC refuses, revokes and never stores a token that comes back with any broader scope, such as full Drive or <code>drive.readonly</code>, and checks the scopes Google reports on every token refresh. If they are anything other than <code>drive.file</code> and the sign-in scopes, no Drive call is made.</p>
+
+<h2 id="stored">What does Bot RBAC store, and how?</h2>
+<p class="answer">It stores what it needs to check calls, not your files. The Google refresh token is encrypted before it is stored. Your Allowed and Sharing lists, the names of items on them, your connections and pairings are kept so the dashboard can show them. File contents pass through to your assistant and are not kept.</p>
+<ul class="pts">
+  <li><b>Encrypted:</b> the Drive, Notion and OneDrive tokens, mailbox text between your assistants, and requests between people.</li>
+  <li><b>Hashed:</b> assistants’ access and refresh tokens and pre-shared API tokens. Only SHA-256 hashes are stored, compared in constant time.</li>
+  <li><b>Signed:</b> records that decide access, such as allowlist entries, connected apps and pairings, carry a signature, so someone who can write to the database but lacks the key cannot add or widen one.</li>
+  <li><b>Kept readable:</b> the names of items on your lists and the addresses of people you are paired with, so the dashboard can show them.</li>
+</ul>
+<p>Because the stored Drive token only carries <code>drive.file</code>, a leaked one reaches only the files you picked, not your Drive. The person who runs the server is in the same position. If you would rather hold that token yourself, <a href="/docs/self-hosting">run your own copy</a>.</p>
+
+<h2 id="checked">Is every call really checked?</h2>
+<p class="answer">Yes. For every tool call Bot RBAC fetches the requested item fresh from the service and walks up its parent folders until it reaches an allowed item; otherwise the call is refused. Searches only look inside allowed folders, and each result is checked again. A role or item that cannot be read refuses the call rather than allowing it.</p>
+<ul class="pts">
+  <li><b>No dangerous tools.</b> There is no tool to move, share, change permissions or permanently delete. Trash needs the Full role and can be undone for 30 days.</li>
+  <li><b>No widening by structure.</b> Shortcuts are never followed, parents can never be changed, and a file with several parents is in scope only through a parent chain that reaches an allowed item.</li>
+  <li><b>No probing.</b> An unknown id gets the same approval link as an unpicked file, carrying no name or content.</li>
+  <li><b>Strict web pages.</b> Pages are served with a strict Content-Security-Policy and cannot be framed; dashboard cookies do not work on the MCP address and assistant tokens do not work on the dashboard.</li>
+</ul>
+
+<h2 id="services">Are Notion and OneDrive protected the same way?</h2>
+<p class="answer">Not quite. Notion has two walls like Drive: Notion opens only the pages you share on its own screen, and Bot RBAC’s list narrows that. OneDrive has no per-file permission for personal accounts, so the server can reach your whole OneDrive and Bot RBAC’s list is the only check. Allow narrowly there.</p>
+<p>For OneDrive the top of the drive can never be allowed, shortcuts to other people’s items are never followed, and writes are limited to creating, uploading, updating and renaming inside allowed folders, without overwriting by name. You can also connect OneDrive for reading only. X (Twitter), where a deployment offers it, works like OneDrive: its permission covers the whole account, and Bot RBAC’s list of accounts is the only check.</p>
+
+<h2 id="injection">Can a document make my assistant misbehave?</h2>
+<p class="answer">It can try. Text in a file can be written to steer an assistant, which the <a href="https://genai.owasp.org/llm-top-10/" rel="noopener">OWASP Top 10 for LLM Applications</a> lists as prompt injection. Bot RBAC marks file contents as untrusted and wraps them in markers a document cannot fake, but it cannot control what a model does with the text it reads.</p>
+<p>What limits the damage is what the assistant can reach: only allowed items, and only the tools its role allows. So give an app <b>Read only</b> unless it really needs to write, allow only folders whose contents you trust, and use the client’s own tool filter where it has one. Prompt injection within the allowlist is a known limit, not a bug the project can fix on its own.</p>
+
+<h2 id="not-recalled">What can Bot RBAC not undo?</h2>
+<p class="answer">Anything an assistant already received. Revoking stops the next call within about two seconds, but a file an assistant read is now with that assistant’s provider under its own terms. Bot RBAC cannot recall it. That is why the safest defaults are a short Allowed list, Read only roles, and disconnecting apps you no longer use.</p>
+<ul class="pts">
+  <li><b>Remove from Bot RBAC</b> takes an item off every list, but Google still opens a picked file to the app. Only removing the app in your Google Account closes that.</li>
+  <li><b>Anything placed inside an allowed folder</b>, by you or anyone with access, becomes visible to the assistant.</li>
+  <li><b>The operator</b> of a server holds the encrypted tokens, so they can reach the files people picked on it, never the rest of a Drive. On your own copy, that is you.</li>
+</ul>
+
+<h2 id="policies">Which standards and policies does it follow?</h2>
+<p class="answer">Assistants connect over the open <a href="https://modelcontextprotocol.io" rel="noopener">Model Context Protocol</a> and sign in with OAuth, so no password or Google token is ever given to the assistant. Bot RBAC’s use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+<p>Read the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a> and this site’s <a href="/privacy">privacy policy</a> for the details. Assistants’ OAuth sign-ins are accepted only from an exact list of redirect addresses, access tokens last about an hour, and refresh tokens about 30 days.</p>
+
+<h2 id="report">How do I report a security issue?</h2>
+<p class="answer">Privately, not in a public issue. Use the repository’s private vulnerability reporting on GitHub and include what an attacker could reach, the steps to reproduce, and the version or commit. You should get a reply within a few days. Prompt injection inside items you allowed and automated scanner output without a working impact are out of scope.</p>
+<p>{% if on_github %}<a href="{{ site.repo_url }}/security/advisories/new" rel="noopener">Report a vulnerability on GitHub</a>. {% endif %}The full engineering notes, including every check and its limits, are in the repository’s <a href="{{ site.repo_url ~ '/blob/main/docs/security.md' if on_github else site.repo_url }}" rel="noopener">security documentation</a>. See also <a href="/about">About</a> and the <a href="/faq">FAQ</a>.</p>
+{% endblock %}

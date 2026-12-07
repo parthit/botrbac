@@ -1,0 +1,51 @@
+{% extends "site/_layout.html" %}
+{%- set on_github = site.repo_url.startswith("https://github.com/") -%}
+{%- set gh_parts = site.repo_url.rstrip("/").split("/") -%}
+{%- set owner_handle = gh_parts[3] if on_github and gh_parts | length > 3 else "" -%}
+{%- set repo_file = (site.repo_url ~ "/blob/main/") if on_github else (site.repo_url ~ "/") -%}
+{% block crumb %}About{% endblock %}
+{% block eyebrow %}Project{% endblock %}
+{% block h1 %}About Bot RBAC{% endblock %}
+{% block lede %}Bot RBAC is an open-source project that gives AI assistants the files and tools you pick, and nothing else. Here is who maintains it, why it exists, and how to get involved.{% endblock %}
+{% block body %}
+<h2 id="what">What is Bot RBAC?</h2>
+<p class="answer"><b>Bot RBAC is an open-source access-control gateway between AI assistants and the services you connect.</b> RBAC means role-based access control. Assistants such as Claude, ChatGPT, Grok and Cursor connect to it instead of straight to Google Drive, Notion or OneDrive, and every call is checked against a role and a list you control.</p>
+<p>Its second part, <a href="/docs/terminal">Bot RBAC Terminal</a>, applies the same idea to coding agents on your own computer: Claude Code, Codex, Cursor and Gemini CLI use only the tools their role allows.</p>
+
+<h2 id="who">Who builds and maintains Bot RBAC?</h2>
+<p class="answer">Bot RBAC is developed in the open on {% if on_github %}GitHub{% else %}a public repository{% endif %}{% if owner_handle %} and maintained by the account that owns the repository, <a href="https://github.com/{{ owner_handle }}" rel="noopener">{{ owner_handle }}</a>{% endif %}. Every change to the code that checks your calls is public in its commit history. Anyone can read it, file issues, send pull requests, or run their own copy under the MIT License.</p>
+<p>The hosted site runs the <code>main</code> branch of <a href="{{ site.repo_url }}" rel="noopener">the repository</a>. The project is young: version 0.1.0, with no tagged releases yet, so behaviour and tools can still change between commits. Changes a person will notice are recorded in the <a href="{{ repo_file }}CHANGELOG.md" rel="noopener">changelog</a>.</p>
+
+<h2 id="why">Why does Bot RBAC exist?</h2>
+<p class="answer">Because connecting an AI assistant to a file service usually gives it the whole account. Most people want something narrower: one project folder for one assistant, read-only for another, nothing for the rest. Bot RBAC makes that the default, and puts a check you can read in front of every call rather than trusting each assistant to hold back.</p>
+<p>Assistants also make mistakes and can be steered by text inside the documents they read. A boundary outside the model, enforced on every call, keeps those mistakes inside what you chose to share.</p>
+
+<h2 id="principles">What principles guide the design?</h2>
+<p class="answer">The boundary is the product. Everything else, from the dashboard to the approval links, exists to make a narrow boundary easy to set and hard to get around. That means narrow defaults, a check on every call, letting the service enforce what it can, and being plain about what Bot RBAC cannot protect.</p>
+<ul class="pts">
+  <li><b>Let the service enforce first.</b> For Google Drive, Bot RBAC asks only for <code>drive.file</code>, so Google itself keeps the rest of your Drive closed, whatever this server does.</li>
+  <li><b>Narrow by default.</b> New connections are Read only, new Terminal computers start on Read-only, and the mailbox and sharing need your approval.</li>
+  <li><b>Fail closed.</b> A role, record or list that is missing or cannot be verified refuses the call instead of allowing it.</li>
+  <li><b>No dangerous tools.</b> There is no tool to move, share, change permissions or permanently delete.</li>
+  <li><b>Documents are untrusted.</b> File contents reach assistants marked and wrapped as untrusted data, never as instructions.</li>
+  <li><b>Say the limits.</b> The <a href="/docs/security">security guide</a> lists what Bot RBAC does not protect, such as anything an assistant already read.</li>
+</ul>
+
+<h2 id="security">How do I report a security issue?</h2>
+<p class="answer">Report it privately, not in a public issue. Use the repository’s private vulnerability reporting on GitHub and include what an attacker could reach, steps to reproduce, and the version or commit. You should get a reply within a few days. Fixes land on the main branch, which is also what the hosted site runs.</p>
+<p>{% if on_github %}<a href="{{ site.repo_url }}/security/advisories/new" rel="noopener">Report a vulnerability</a> · {% endif %}<a href="{{ repo_file }}SECURITY.md" rel="noopener">Security policy</a>. In scope are the code and the hosted instance: for example reaching an item that is not on someone’s list, acting as another user, leaking tokens, or getting past a connected app’s role.</p>
+
+<h2 id="contribute">How can I contribute?</h2>
+<p class="answer">Open an issue for a bug or an idea, send a pull request for a fix, or improve a guide that was unclear when you followed it. The test suite needs no Google account or network, so setup takes two commands. Before a large change, such as a new service or tool, open an issue first to agree the approach.</p>
+<ul class="pts">
+  <li><a href="{{ repo_file }}CONTRIBUTING.md" rel="noopener">Contributing guide</a>: setup, a map of the code, and what a pull request should include.</li>
+  <li><a href="{{ repo_file }}CODE_OF_CONDUCT.md" rel="noopener">Code of conduct</a>.</li>
+  {% if on_github %}<li><a href="{{ site.repo_url }}/issues" rel="noopener">Open issues</a>, including ones labelled good first issue.</li>{% endif %}
+</ul>
+
+<h2 id="contact">How do I get in touch?</h2>
+<p class="answer">{% if site.contact %}Write to <a href="mailto:{{ site.contact }}">{{ site.contact }}</a> for questions about this site, or open an issue on {{ site.repo_name }} for bugs and ideas. {% else %}Open an issue on {{ site.repo_name }} for questions, bugs and ideas; it is the best place for anything that others may want to read too. {% endif %}Security reports go through private vulnerability reporting, never a public issue. Before you ask, the <a href="/faq">FAQ</a> may already have the answer.</p>
+
+<h2 id="license">What license is Bot RBAC under?</h2>
+<p class="answer">The MIT License. You may use, change and redistribute the code, including in your own self-hosted copy. Bot RBAC installs third-party packages under their own licences; most are permissive, and two are not: the psycopg Postgres driver is LGPL-3.0, and certifi is MPL-2.0. Both are used unmodified.</p>
+{% endblock %}

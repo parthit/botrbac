@@ -1,0 +1,60 @@
+{#- Public guides (SITE_PAGES in site_pages.py). A page fills: eyebrow, h1, lede, body, and
+    optionally jsonld (default: the Article for this page) and cta. No scripts here: the
+    JSON-LD macros print data blocks only, so the CSP is unchanged. -#}
+{% extends "base.html" %}
+{% block title %}{{ page.title }}{% endblock %}
+{#- base.html already prints the description, canonical address and share tags from page. -#}
+{% block meta %}
+{% import "_jsonld.html" as ld with context %}
+{{ ld.breadcrumbs(page) }}
+{% block jsonld scoped %}{{ ld.article(page) }}{% endblock %}
+{% endblock %}
+{% block content %}
+{%- set guides = site_nav() -%}
+{%- set paths = guides | map(attribute="path") | list -%}
+{%- set here = paths.index(page.path) if page.path in paths else -1 -%}
+<div class="guide">
+  <article class="guide-main">
+    <nav class="crumbs guide-crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        {% if page.path.startswith("/docs/") %}<li><a href="/docs">Guides</a></li>{% endif %}
+        <li><span aria-current="page">{% block crumb %}{{ page.nav_label or page.title }}{% endblock %}</span></li>
+      </ol>
+    </nav>
+    <div class="guide-head">
+      <p class="eye">{% block eyebrow %}Guide{% endblock %}</p>
+      <h1>{% block h1 %}{{ page.title }}{% endblock %}</h1>
+      <p class="lede">{% block lede %}{{ page.description }}{% endblock %}</p>
+      <p class="guide-updated">Updated <time datetime="{{ page.updated.isoformat() }}">{{ page.updated.strftime("%B") }} {{ page.updated.day }}, {{ page.updated.year }}</time></p>
+    </div>
+    <div class="guide-body">
+      {% block body %}{% endblock %}
+    </div>
+    {% if here >= 0 %}
+    <nav class="guide-pager" aria-label="Previous and next guide">
+      {% if here > 0 %}{% set prev = guides[here - 1] %}<a class="card guide-prev" href="{{ prev.path }}" rel="prev"><span class="eye">Previous guide</span><span>{{ prev.nav_label }}</span></a>{% endif %}
+      {% if here + 1 < guides | length %}{% set nxt = guides[here + 1] %}<a class="card guide-next" href="{{ nxt.path }}" rel="next"><span class="eye">Next guide</span><span>{{ nxt.nav_label }}</span></a>{% endif %}
+    </nav>
+    {% endif %}
+    <section class="guide-cta" aria-labelledby="cta-title">
+      {% block cta %}
+      <h2 id="cta-title">Try it with one folder</h2>
+      <p>Sign in with Google, pick one folder in Google’s file picker, and connect your assistant to it. Signing in shares only your email; Drive access is a separate step limited to the files you pick.</p>
+      <p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/connect">Read the connect guide</a></p>
+      {% endblock %}
+    </section>
+  </article>
+  <aside class="guide-side">
+    <nav aria-label="Guides">
+      <p class="eye">Guides</p>
+      <ul>
+        {% for g in guides %}
+        <li><a href="{{ g.path }}"{% if g.path == page.path %} aria-current="page"{% endif %}>{{ g.nav_label }}</a></li>
+        {% endfor %}
+      </ul>
+      <p class="guide-side-repo"><a href="{{ site.repo_url }}" rel="noopener">{{ site.repo_view or site.repo_title }}</a></p>
+    </nav>
+  </aside>
+</div>
+{% endblock %}

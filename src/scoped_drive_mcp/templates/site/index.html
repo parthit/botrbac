@@ -1,0 +1,51 @@
+{% extends "site/_layout.html" %}
+{% block crumb %}Guides{% endblock %}
+{% block eyebrow %}Guides{% endblock %}
+{% block h1 %}Bot RBAC guides{% endblock %}
+{% block lede %}Everything you need to give an AI assistant the files and tools you pick, and nothing else: how the check works, how to connect your assistant, what each role allows, and how to run your own copy.{% endblock %}
+{% block body %}
+<h2 id="what">What is Bot RBAC?</h2>
+<p class="answer"><b>Bot RBAC is an open-source access-control gateway that sits between AI assistants and the services you connect.</b> RBAC stands for role-based access control. Each assistant gets a role and a list of the files, folders and pages it may use, and every call it makes is checked against both before anything reaches Google Drive, Notion or OneDrive.</p>
+<p>Without it, connecting Claude, ChatGPT or Grok to Google Drive usually lets the assistant reach everything in that account. Bot RBAC is an MCP server (MCP is the <a href="https://modelcontextprotocol.io" rel="noopener">Model Context Protocol</a>, the open standard assistants use to call tools). You add one address to your assistant, tick what it may use, and the rest is refused, with an approval link for you instead.</p>
+<p>The same idea works for coding agents on your own computer. <a href="/docs/terminal">Bot RBAC Terminal</a> puts Claude Code, Codex, Cursor or Gemini CLI behind a role you define on the website, so they only run the tools and shell programs that role allows.</p>
+
+<h2 id="who">Who is it for?</h2>
+<p class="answer">Bot RBAC is for anyone who wants an AI assistant to work with some of their files without handing it the whole account. Typical uses are one project folder for Claude, a read-only research folder for ChatGPT, a separate narrow role for each coding subagent, or sharing a few documents with another person’s assistant.</p>
+
+<h2 id="guides">Which guide should I read first?</h2>
+<p class="answer">Start with <a href="/docs/how-it-works">How it works</a> to see what is checked on every call, then follow <a href="/docs/connect">Connect an assistant</a> to set it up. Read <a href="/docs/roles">Roles</a> before you give an app more than read access, and <a href="/docs/security">Security</a> before you trust it with anything sensitive.</p>
+<div class="guide-cards">
+  <a class="card guide-card" href="/docs/how-it-works"><span class="eye">Concepts</span><span class="guide-card-title">How it works</span><span class="muted">The role check, the allowlist check, approval links, and how quickly revoking takes effect.</span></a>
+  <a class="card guide-card" href="/docs/connect"><span class="eye">Set up</span><span class="guide-card-title">Connect an assistant</span><span class="muted">Claude, ChatGPT, Grok, Cursor and Muse: one address, one sign-in, one role.</span></a>
+  <a class="card guide-card" href="/docs/roles"><span class="eye">Reference</span><span class="guide-card-title">Roles</span><span class="muted">Read only, Read and edit, Full, and named roles for single agents and subagents.</span></a>
+  <a class="card guide-card" href="/docs/terminal"><span class="eye">Coding agents</span><span class="guide-card-title">Terminal</span><span class="muted">Roles for Claude Code, Codex, Cursor and Gemini CLI on your own computers.</span></a>
+  <a class="card guide-card" href="/docs/security"><span class="eye">Trust</span><span class="guide-card-title">Security</span><span class="muted">The drive.file scope, encrypted tokens, what is logged, and the limits to know.</span></a>
+  <a class="card guide-card" href="/docs/sharing"><span class="eye">People</span><span class="guide-card-title">Sharing</span><span class="muted">Pair with someone so their assistant reads only what you share.</span></a>
+  <a class="card guide-card" href="/docs/self-hosting"><span class="eye">Run your own</span><span class="guide-card-title">Self-hosting</span><span class="muted">One Python function on Vercel’s free plan, with your own database and keys.</span></a>
+  <a class="card guide-card" href="/faq"><span class="eye">Answers</span><span class="guide-card-title">FAQ</span><span class="muted">Short answers about cost, storage, revoking, MCP, Notion and OneDrive.</span></a>
+  <a class="card guide-card" href="/about"><span class="eye">Project</span><span class="guide-card-title">About</span><span class="muted">Who maintains Bot RBAC, why it exists, and how to report a security issue.</span></a>
+</div>
+
+<h2 id="services">What can an assistant reach through Bot RBAC?</h2>
+<p class="answer">Only the items on your list for each service you connect. Google Drive is the first connection; Notion and OneDrive are optional, each with its own permission screen and its own Allowed list. A folder or page includes what is inside it. Anything else is refused, and you can take an item back at any time.</p>
+<table class="gtable">
+  <caption>What limits an assistant in each service</caption>
+  <thead>
+    <tr><th scope="col">Service</th><th scope="col">What the service itself opens to Bot RBAC</th><th scope="col">What your assistant can use</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">Google Drive</th><td>Only files you pick in Google’s file picker (the <code>drive.file</code> permission), plus files the app creates</td><td>The picked items on your Allowed list</td></tr>
+    <tr><th scope="row">Notion</th><td>Only the pages you share on Notion’s own consent screen</td><td>The pages and databases you choose <b>Allow</b> on</td></tr>
+    <tr><th scope="row">OneDrive</th><td>The whole drive (Microsoft has no per-file permission for personal accounts)</td><td>The files and folders you choose <b>Allow</b> on; this list is the only check</td></tr>
+  </tbody>
+</table>
+
+<h2 id="principles">What does Bot RBAC never do?</h2>
+<p class="answer">There are no tools to move files, change sharing or permissions, or permanently delete anything. The only destructive tool is moving a file to Drive’s trash, which needs the Full role and can be undone from Drive’s trash for 30 days. File contents are not stored on the server, and the activity log never records them.</p>
+<ul class="pts">
+  <li><b>Checked on every call.</b> Each request is checked against your role and list as they are now. A change reaches every server instance within about two seconds.</li>
+  <li><b>Narrow by default.</b> A new connection is Read only unless you choose more on the consent page.</li>
+  <li><b>Open source.</b> The check that guards every call is in the <a href="{{ site.repo_url }}" rel="noopener">public repository</a>, under the MIT License.</li>
+</ul>
+<p>Short answers to common questions are on the <a href="/faq">FAQ</a>.</p>
+{% endblock %}

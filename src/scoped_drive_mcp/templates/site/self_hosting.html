@@ -1,0 +1,68 @@
+{% extends "site/_layout.html" %}
+{%- set on_github = site.repo_url.startswith("https://github.com/") -%}
+{%- set guide_url = site.repo_url ~ "/blob/main/docs/self-hosting.md" if on_github else site.repo_url -%}
+{%- set agent_url = site.repo_url ~ "/blob/main/docs/agent-setup.md" if on_github else site.repo_url -%}
+{% block eyebrow %}Run your own{% endblock %}
+{% block h1 %}Self-host Bot RBAC on Vercel{% endblock %}
+{% block lede %}The hosted site holds an encrypted token for each service you connect. If you would rather hold them yourself, run your own copy: one Python function on Vercel’s free plan, plus a database.{% endblock %}
+{% block body %}
+<h2 id="why">Why would I run my own copy?</h2>
+<p class="answer">So the encrypted Google Drive token, and the Notion or OneDrive tokens if you connect them, live in your own Vercel project and your own database instead of on a site someone else runs. Everything else works the same: the same dashboard, the same address for your assistants, and the same checks on every call.</p>
+<p>Because the Drive token only carries Google’s <code>drive.file</code> permission, even the hosted site can only reach the files you picked. Self-hosting removes that last party. It also lets you limit sign-in to your own addresses and choose optional features, such as email notifications for access requests.</p>
+
+<h2 id="needs">What do I need?</h2>
+<p class="answer">A Google account, a GitHub account to fork the repository, and a Vercel account, where the free Hobby plan is enough. Storage is Upstash Redis on its free plan, or a Postgres database such as Neon. To generate secrets and run it locally you also need uv, which installs the right Python for you.</p>
+<table class="gtable">
+  <caption>What a self-hosted copy is made of</caption>
+  <thead><tr><th scope="col">Part</th><th scope="col">What it does</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Vercel function</th><td>Runs the Python app: dashboard, sign-in and the <code>/mcp</code> address</td></tr>
+    <tr><th scope="row">Upstash Redis or Postgres</th><td>Stores your lists, connections and encrypted tokens</td></tr>
+    <tr><th scope="row">Google Cloud project</th><td>Your own OAuth client and file-picker key, asking only for <code>drive.file</code></td></tr>
+    <tr><th scope="row">Vercel Blob (optional)</th><td>Holds files people send each other, encrypted, and upload links for assistants</td></tr>
+  </tbody>
+</table>
+
+<h2 id="agent">Can a coding agent set it up for me?</h2>
+<p class="answer">Yes, and it is the easiest way. Paste a short prompt into Claude Code, Cursor, Codex or a similar agent, with your fork and your Google address. The agent installs, tests, generates the secrets and deploys. It stops to tell you exactly which buttons to click in Google Cloud and Vercel, which only you can do.</p>
+<pre class="guide-code"><code>Set up my own self-hosted copy of Bot RBAC ({{ site.repo_url }}) on Vercel.
+Follow docs/agent-setup.md in that repo, section "Instructions for the agent", step by step.
+My fork is: &lt;your fork's address, or "please fork it for me"&gt;
+My Google address (OWNER_EMAIL): &lt;you@example.com&gt;</code></pre>
+<p>More prompts, including one that runs everything on your computer only, are in the repository’s <a href="{{ agent_url }}" rel="noopener">agent setup guide</a>.</p>
+
+<h2 id="steps">What are the steps by hand?</h2>
+<p class="answer">Allow about 30 minutes. Create a Google OAuth client and a file-picker key, fork the repository and deploy it to Vercel, connect Upstash Redis, set eight environment variables, and redeploy. Then sign in, allow a test folder, connect an assistant and check that a file outside the folder is refused.</p>
+<ol class="guide-steps">
+  <li><b>Google Cloud.</b> Create a project, enable the Google Drive API and Google Picker API, set up the consent screen with <code>openid</code>, <code>email</code> and <code>drive.file</code>, then create a web OAuth client and a Picker API key restricted to your domain.</li>
+  <li><b>Vercel.</b> Import your fork as a new project and deploy. Connect Upstash for Redis (or Neon Postgres) under Storage.</li>
+  <li><b>Environment variables.</b> Set the Google client id and secret, your Google address as <code>OWNER_EMAIL</code>, your site’s address, two generated secrets, the Picker key and the Google project number. Setting <code>ALLOWED_EMAILS</code> to your own addresses is strongly recommended.</li>
+  <li><b>Deploy and check.</b> Redeploy, then open <code>/health</code> on your domain; it answers <code>{"status":"ok"}</code>. A missing setting shows a page that lists what to add.</li>
+  <li><b>Sign in and test.</b> Allow a test folder, <a href="/docs/connect">connect an assistant</a> to your own <code>/mcp</code> address, and ask for a file outside the folder.</li>
+</ol>
+<p>Every click, every variable and a troubleshooting table are in the <a href="{{ guide_url }}" rel="noopener">full self-hosting guide on GitHub</a>.</p>
+
+<h2 id="cost">What does running my own copy cost?</h2>
+<p class="answer">The software is free and MIT-licensed. Bot RBAC is designed to fit Vercel’s free Hobby plan with Upstash Redis on its free plan. Optional file sending uses Vercel Blob, and its default limits are set below Blob’s free allowance. If your usage grows past any provider’s free tier, that provider’s own pricing applies.</p>
+
+<h2 id="publish">Do I need Google to verify my app?</h2>
+<p class="answer">Not for a copy only you use. Publish the Google app in Google Cloud so Drive connections are not ended every 7 days, as they are in testing mode, and accept the unverified-app warning when you sign in. Opening your copy to the public needs Google’s brand verification, but no security assessment, because <code>drive.file</code> is not a restricted scope.</p>
+<p>Once published, any Google account can reach your sign-in page, so set <code>ALLOWED_EMAILS</code> to the people who may use your copy.</p>
+
+<h2 id="local">Can I run it on my own computer?</h2>
+<p class="answer">Yes, for trying it out or development. Clone the repository, run <code>uv sync</code>, copy the example settings file, generate the two secrets, and start the server with uvicorn on port 8000. Locally the data is kept in memory. The test suite needs no Google account or network: run <code>uv run pytest</code>.</p>
+<pre class="guide-code"><code>git clone {{ site.repo_url }} &amp;&amp; cd {{ site.repo_url.rstrip('/').split('/')[-1] }}
+uv sync
+cp .env.example .env
+uv run python scripts/make_secrets.py
+uv run --env-file .env uvicorn api.index:app --reload --port 8000</code></pre>
+
+<h2 id="updates">How do I keep my copy up to date?</h2>
+<p class="answer">Bot RBAC is young: version 0.1.0, with no tagged releases yet. Fixes land on the main branch, which is also what the hosted site runs. Note the commit you deployed, and read the changelog and commit history before you update, because behaviour, tools and environment variables can still change between commits.</p>
+<p>Security fixes land on the main branch too, so update to the latest main to get them; <a href="/about#security">About</a> explains how to report an issue privately. Questions about your own deployment are welcome as a GitHub issue.</p>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Prefer not to run a server?</h2>
+<p>The hosted site works the same way, and Google still opens only the files you pick. You can move to your own copy later.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="{{ guide_url }}" rel="noopener">Full self-hosting guide</a></p>
+{% endblock %}

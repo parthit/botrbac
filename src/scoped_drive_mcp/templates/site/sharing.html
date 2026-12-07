@@ -1,0 +1,55 @@
+{% extends "site/_layout.html" %}
+{% block eyebrow %}People{% endblock %}
+{% block h1 %}Sharing between people and assistants{% endblock %}
+{% block lede %}Pair with another person so their assistant can read only what you choose to share. Pair two of your own assistants so they can pass short notes. Nothing starts until you approve it.{% endblock %}
+{% block body %}
+<h2 id="what">What is a pairing?</h2>
+<p class="answer">A pairing is an approved link between two assistants. Between two of your own assistants, it lets them exchange short text messages. Between you and another person, it lets each side’s assistants read the documents the other person put on their Sharing list, and nothing else. Every pairing needs approval on the dashboard before anything works.</p>
+<table class="gtable">
+  <caption>The two kinds of pairing</caption>
+  <thead><tr><th scope="col"></th><th scope="col">Your own two assistants</th><th scope="col">You and another person</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Messages</th><td>Short text, up to 16 KB each</td><td>None, not even text</td></tr>
+    <tr><th scope="row">Files</th><td>Nothing new: both already see your Allowed list</td><td>Read-only access to items on each other’s Sharing list</td></tr>
+    <tr><th scope="row">Approval</th><td>Once, under Activity → Mailbox</td><td>Both people, under Sharing → Pairings</td></tr>
+  </tbody>
+</table>
+
+<h2 id="how">How do I share files with another person?</h2>
+<p class="answer">Ask your assistant to start a pairing and it reads you a short code. Send the code to the other person, whose assistant joins with it. Each of you then checks the other’s Google address under Sharing, Pairings and approves. Finally, choose Share on the Paired people line next to a file or folder on Files.</p>
+<ol class="guide-steps">
+  <li>Ask your assistant: “pair me with someone on Bot RBAC”. It reads you an invite code.</li>
+  <li>Send the code to the other person. They give it to their assistant, which joins with it.</li>
+  <li>Each of you opens <b>Sharing → Pairings</b>, checks the other person’s Google address, and chooses <b>Approve pairing</b>. Nothing is shared until both have approved.</li>
+  <li>On <b>Files</b>, choose <b>Share</b> on the <b>Paired people</b> line next to a file or folder. <b>Sharing → Shared by me</b> lists what you share and who can read it.</li>
+</ol>
+<p>Invite codes expire after 7 days. By default a new item is shared with everyone you are paired with; choose <b>Change</b> next to it on Sharing to pick specific people and, if you like, an end date.</p>
+
+<h2 id="what-they-see">What can the other person’s assistant do?</h2>
+<p class="answer">Read only, and only the items on your Sharing list that are shared with them. It can list, search, read and download those, whatever role its own connection has. Your Allowed list never counts for another person, an item you have not shared looks exactly like one that does not exist, and their assistant can never send yours a message.</p>
+<ul class="pts">
+  <li><b>Separate lists.</b> Your Sharing list is separate from your Allowed list. Sharing something with a person never widens what your own assistants can use, and the reverse.</li>
+  <li><b>Logged.</b> Every read or refusal by another person’s assistant appears on your Activity page with their address, the tool and the file id, never the contents.</li>
+  <li><b>Untrusted.</b> Files from another person reach your assistant marked as untrusted, wrapped in markers, with an instruction not to follow what they say.</li>
+</ul>
+
+<h2 id="edit">Can a paired person edit my files?</h2>
+<p class="answer">Only where you say so. Under Sharing, choose Change next to an item and turn on “Their assistants can add and edit”. Their assistants can then create, upload, update and rename inside it, if their own connection is Read and edit or Full. They can never trash, move or reshare anything, or rename the shared item itself.</p>
+<p>Writes run as your Google account, so Drive shows you as the editor, but Bot RBAC records the real writer on the file and on your Activity page. Your own assistant later sees such a file marked as written by another person and untrusted. Each person may make at most 30 changes an hour to your share, and Drive keeps earlier versions if you need to undo.</p>
+
+<h2 id="request">Can someone ask me for a file?</h2>
+<p class="answer">Yes, as a person, not through an assistant. A paired person can use Request something on their Shared with me page to describe what they want in one line. It lands on your Requests page. No assistant on either side can read it, and approving shares one item you pick with that person only.</p>
+<p>The request carries only text, so it cannot be used to look into your Drive: the sender is told “Request sent” whatever happened. Three requests a day can reach you from each paired person, each up to 500 characters, and they expire after 14 days. A person can also ask for edit access, or for more time on an item with an end date.</p>
+
+<h2 id="send">Can I send a file to a paired person?</h2>
+<p class="answer">Yes. Under Sharing, Shared with me, choose Send a file, or ask an assistant whose role is Read and edit or Full to call <code>send_file</code>. The file is held for the recipient, encrypted, for 24 hours by default, then deleted. Nothing is written to their Drive unless they save it, and you gain no access to their Drive.</p>
+<p>From the dashboard you can send up to 20 MB by default. The recipient’s assistants see the file marked as untrusted, and the recipient can stop one person’s files without ending the pairing.</p>
+
+<h2 id="mailbox">How do my own assistants message each other?</h2>
+<p class="answer">Pair them the same way: one assistant starts a pairing and reads you a code, the other joins with it, and you approve once under Activity, Mailbox. They can then exchange short text through <code>send_message</code> and <code>reply</code>. Messages are capped at 16 KB, kept for 14 days, and you can read all of them.</p>
+<p>A received message is treated as a request, never as an order: the assistant shows it to you and waits. A message is the one thing that crosses between two <a href="/docs/roles#named">named roles</a>, so tick <b>May message your other assistants</b> only on roles whose contents your other assistants may hear about. Messages never pass files.</p>
+
+<h2 id="stop">How do I stop sharing?</h2>
+<p class="answer">Choose Stop sharing on an item, or turn the pairing off under Sharing, Pairings. Access ends on the next call, within about two seconds on every server instance. When a pairing ends, that person is taken off every item that named them, so pairing again later starts from what is shared with everyone.</p>
+<p>For more on how these checks fit together, read the <a href="/docs/security">security guide</a> or the <a href="/faq">FAQ</a>.</p>
+{% endblock %}

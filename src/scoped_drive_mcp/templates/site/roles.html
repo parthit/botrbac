@@ -1,0 +1,72 @@
+{% extends "site/_layout.html" %}
+{%- set home = site.base_url or "https://botrbac.com" -%}
+{% macro yes() %}<span class="guide-yes" aria-hidden="true">✓</span><span class="sr-only">Yes</span>{% endmacro %}
+{% macro no() %}<span class="guide-no" aria-hidden="true">–</span><span class="sr-only">No</span>{% endmacro %}
+{% block eyebrow %}Reference{% endblock %}
+{% block h1 %}Roles: what each assistant may do{% endblock %}
+{% block lede %}A role decides which tools an assistant can call. Your Allowed list decides which items those tools can touch. Every call has to pass both.{% endblock %}
+{% block body %}
+<h2 id="levels">What are the three roles?</h2>
+<p class="answer">Every connected app gets one of three roles. <b>Read only</b> can list, search, read, download and export allowed items. <b>Read and edit</b> can also create, upload, update and rename inside allowed folders. <b>Full</b> adds one more tool: moving a file to Drive’s trash. A new connection is Read only unless you choose more.</p>
+<p>Behind the scenes the three roles are called <code>viewer</code>, <code>editor</code> and <code>admin</code>; that is what an assistant sees when it calls <code>list_allowed</code>. You choose the role on the consent page when you approve an app, and change it later under <b>Connections → Assistants</b>.</p>
+
+<h2 id="compare">What does each role allow?</h2>
+<p class="answer">The table below lists the tools by group. Reading is open to every role. Writing needs Read and edit or Full. Trash is Full only, and trashed files can be restored from Drive’s trash for 30 days. A named role offers only the Drive tools for your own files, at the lower of its level and the connection’s.</p>
+<div class="gtable-wrap" tabindex="0" role="region" aria-labelledby="compare-caption">
+<table class="gtable gtable-matrix">
+  <caption id="compare-caption">Tools each role can call</caption>
+  <thead>
+    <tr><th scope="col">Tools</th><th scope="col">Read only</th><th scope="col">Read and edit</th><th scope="col">Full</th><th scope="col">Named role</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">Find and read Drive files: <code>list_allowed</code>, <code>search_files</code>, <code>list_folder</code>, <code>get_metadata</code>, <code>read_file</code>, <code>download_file</code></th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td></tr>
+    <tr><th scope="row">Export Google Docs, Sheets and Slides: <code>export_file</code></th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Ask for access: <code>request_access</code>, <code>check_access_request</code></th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Create and change Drive files: <code>create_folder</code>, <code>create_doc</code>, <code>upload_file</code>, <code>update_file_content</code>, <code>rename_file</code></th><td>{{ no() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>At the role’s level</td></tr>
+    <tr><th scope="row">Large uploads and saved exports: <code>start_upload</code>, <code>append_chunk</code>, <code>finish_upload</code>, <code>save_export</code></th><td>{{ no() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Move a file to Drive’s trash: <code>trash_file</code></th><td>{{ no() }}</td><td>{{ no() }}</td><td>{{ yes() }}</td><td>Full level only</td></tr>
+    <tr><th scope="row">Read Notion pages and OneDrive files you allowed</th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Add and change OneDrive files in allowed folders</th><td>{{ no() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Read what paired people share with you</th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Write inside items a paired person marked editable, send a file to a paired person</th><td>{{ no() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Message your other assistants (mailbox)</th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>If you tick it</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Notion and OneDrive tools are offered only when those services are connected, and the mailbox and shared-with-me tools only when their boxes were ticked on the consent page. An app only sees the tools its role allows: the list of tools it gets is filtered, and a call to anything else is refused.</p>
+
+<h2 id="never">Which actions does no role allow?</h2>
+<p class="answer">No role can move files between folders, share files, change permissions or delete anything permanently, because those tools do not exist in Bot RBAC. Items you allowed directly cannot be renamed or trashed by an assistant either, and neither can a folder with an allowed item below it. Things inside an allowed folder can be.</p>
+
+<h2 id="choose">Which role should I give an assistant?</h2>
+<p class="answer">Start with Read only. It is enough for summarising, searching and answering questions about your files, and a document that contains hidden instructions cannot make a read-only assistant change your files through Bot RBAC. Give Read and edit to an app that must draft or update documents, and Full only when it really needs to clean up files.</p>
+<ul class="pts">
+  <li><b>Research and Q&amp;A:</b> Read only.</li>
+  <li><b>Drafting documents in one project folder:</b> Read and edit, with only that folder allowed.</li>
+  <li><b>Housekeeping a folder of generated files:</b> Full, ideally through a named role that lists only that folder.</li>
+</ul>
+
+<h2 id="named">What is a named role?</h2>
+<p class="answer">A named role is a named part of your Allowed list with its own level. You create it under Connections, Roles, and an agent uses it by connecting to its own address, which ends in <code>/mcp/role/</code> plus the role’s name. That agent reaches only the items the role lists, at the lower of the connection’s level and the role’s.</p>
+<p class="proof guide-url"><code>{{ home }}/mcp/role/researcher</code></p>
+<p>A role only narrows. It lists items from your Allowed list, so it can never reach a file you have not allowed, and taking an item off the Allowed list takes it out of every role. A read-only connection through an editor role is still read only. A role that does not exist answers <code>403 unknown_role</code>; it never falls back to your whole list.</p>
+<table class="gtable">
+  <caption>Plain address compared with a named role’s address</caption>
+  <thead><tr><th scope="col"></th><th scope="col">Plain <code>/mcp</code></th><th scope="col"><code>/mcp/role/&lt;role&gt;</code></th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Files</th><td>Everything on your Allowed list</td><td>Only the items the role lists, plus items you marked for every assistant</td></tr>
+    <tr><th scope="row">Level</th><td>The connection’s role</td><td>The lower of the connection’s role and the named role’s</td></tr>
+    <tr><th scope="row">Tools</th><td>All tools for that level</td><td>Only the Drive tools for your own files, plus the mailbox if you tick it</td></tr>
+    <tr><th scope="row">Item outside it</th><td><code>access_required</code> with an approval link</td><td>Refused; you add the item to the role</td></tr>
+  </tbody>
+</table>
+
+<h2 id="subagents">How do I give a subagent only one folder?</h2>
+<p class="answer">Create a named role that lists that folder, then add the role’s address to your agent as its own MCP server and give the subagent only that server. In Claude Code, that is one <code>claude mcp add</code> command and a <code>tools</code> line in the subagent’s file. The subagent’s Drive calls then go through the role.</p>
+<pre class="guide-code"><code>claude mcp add --transport http drive-researcher {{ home }}/mcp/role/researcher</code></pre>
+<p>Then, in <code>.claude/agents/researcher.md</code>, set <code>tools: mcp__drive-researcher__*</code>. Each role address signs in as its own connection, so it shows up as its own row under <b>Settings → Assistants</b>, and calls made through it are marked with the role on <b>Activity</b>. If the main session should not reach the rest of your list either, add only role addresses to that project, not the plain <code>/mcp</code>.</p>
+
+<h2 id="limits">What should I know about named roles?</h2>
+<p class="answer">A connection belongs to the address it signed in through, so an app bound to one role is refused on plain <code>/mcp</code> and on every other role. Role changes apply on the next call, within about two seconds everywhere. You can have 20 roles with up to 200 items each, so mark folders rather than single files.</p>
+<p>Deleting a role also disconnects the assistants that signed in through it. On <b>Files → Allowed</b>, the <b>Who can use it</b> column sets many items at once: for every assistant, for chosen roles, or for no role. Roles for tools and shell commands on your own computer are a separate thing, covered in the <a href="/docs/terminal#roles">Terminal guide</a>.</p>
+{% endblock %}
