@@ -42,7 +42,8 @@ def test_hero_says_what_bot_rbac_is_in_one_sentence(home) -> None:
 def test_hero_has_a_secondary_call_to_action(home) -> None:
     hero = _section(home, '<section class="hero">')
     assert 'class="gsi-button" href="/login"' in hero
-    assert '<a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>' in hero
+    more = '<a class="btn ghost cta-more" href="/docs/how-it-works" data-track="See how it works">'
+    assert more + "See how it works</a>" in hero
     assert "Free and open source" in hero
 
 
@@ -134,8 +135,8 @@ def test_faq_teaser_is_absent_without_questions(c, monkeypatch) -> None:
 def test_signed_out_visitors_get_guides_and_faq_links(home) -> None:
     header = home.split("<header>", 1)[1].split("</header>", 1)[0]
     nav = header.split('<nav class="pub-nav" aria-label="Site">', 1)[1].split("</nav>", 1)[0]
-    assert re.search(r'<a href="/docs"\s*>Guides</a>', nav)
-    assert re.search(r'<a href="/faq"\s*>FAQ</a>', nav)
+    assert re.search(r'<a href="/docs"\s*data-track="Guides: header">Guides</a>', nav)
+    assert re.search(r'<a href="/faq"\s*data-track="FAQ: header">FAQ</a>', nav)
     assert 'class="nav-github"' in header and 'class="btn ghost nav-signin" href="/login"' in header
     footer = home.split("<footer>", 1)[1].split("</footer>", 1)[0]
     for href, label in (
@@ -152,7 +153,8 @@ def test_signed_out_visitors_get_guides_and_faq_links(home) -> None:
 
 def test_signed_in_owners_keep_their_own_header_and_footer(c) -> None:
     assert login(c).status_code == 303
-    page = c.get("/").text
+    # "/" sends a signed-in person to their Overview.
+    page = c.get("/overview").text
     header = page.split("<header>", 1)[1].split("</header>", 1)[0]
     assert "pub-nav" not in header and 'href="/faq"' not in header
     assert 'id="site-nav"' in header

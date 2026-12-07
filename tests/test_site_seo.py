@@ -328,7 +328,7 @@ def test_unknown_page_is_noindex_without_share_tags(c) -> None:
 
 def test_signed_in_pages_carry_no_marketing_tags(c) -> None:
     assert login(c).status_code == 303
-    for path in ("/", "/files", "/settings", "/activity"):
+    for path in ("/overview", "/files", "/settings", "/activity"):
         r = c.get(path)
         assert r.status_code == 200, path
         page = r.text

@@ -54,6 +54,7 @@ class FilePages:
     the helpers other page modules call."""
 
     home: Handler
+    overview: Handler
     browse: Handler
     access: Handler
     picker_session: Handler
@@ -74,7 +75,6 @@ def file_pages(kit: Kit) -> FilePages:
     peer_requests = kit.peer_requests
     logger = kit.logger
     signed_in_user = kit.signed_in_user
-    remember_pending = kit.remember_pending
     render = kit.render
     render_plain = kit.render_plain
     flash = kit.flash
@@ -86,15 +86,15 @@ def file_pages(kit: Kit) -> FilePages:
 
     async def home(request: Request) -> Response:
         # Logged-out visitors get the public page linked from the Google consent screen.
+        # Signed-in people go to /overview, so "/" in Web Analytics counts only the
+        # public page and its bounce rate is not mixed with returning users.
         email = await signed_in_user(request)
         if not email:
             return render_plain("home.html")
-        reset = current_actor.set(email)
-        try:
-            await remember_pending(request)
-            return await overview(request)
-        finally:
-            current_actor.reset(reset)
+        target = "/overview"
+        if request.url.query:
+            target += "?" + request.url.query
+        return RedirectResponse(target, status_code=303)
 
     async def overview(request: Request) -> Response:
         def gather() -> dict[str, Any]:
@@ -1157,6 +1157,7 @@ def file_pages(kit: Kit) -> FilePages:
 
     return FilePages(
         home=home,
+        overview=overview,
         browse=browse,
         access=access,
         picker_session=picker_session,

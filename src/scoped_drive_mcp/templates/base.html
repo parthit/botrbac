@@ -73,7 +73,7 @@
     <nav id="site-nav" aria-label="Dashboard">
       {#- While Drive is still being connected, the other pages have nothing to show yet. -#}
       {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
-      <a href="/" {{ current(nav == '/') }}>Overview</a>
+      <a href="/overview" {{ current(nav == '/overview') }}>Overview</a>
       {#- One count for everything that waits on a decision: requests from assistants and
           people, and pairings to approve. The pages they live on no longer carry it. -#}
       {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
@@ -102,11 +102,11 @@
     </nav>
     {% else %}
     <nav class="pub-nav" aria-label="Site">
-      <a href="/docs" {{ current((nav or '').startswith('/docs')) }}>Guides</a>
-      <a href="/faq" {{ current(nav == '/faq') }}>FAQ</a>
+      <a href="/docs" {{ current((nav or '').startswith('/docs')) }} data-track="Guides: header">Guides</a>
+      <a href="/faq" {{ current(nav == '/faq') }} data-track="FAQ: header">FAQ</a>
     </nav>
-    <a class="nav-github" href="{{ site.repo_url }}" rel="noopener" aria-label="{{ site.repo_title }}" title="{{ site.repo_title }}">{% include "_github_icon.html" %}</a>
-    {% if nav != '/login' %}<a class="btn ghost nav-signin" href="/login">Sign in</a>{% endif %}
+    <a class="nav-github" href="{{ site.repo_url }}" rel="noopener" aria-label="{{ site.repo_title }}" title="{{ site.repo_title }}" data-track="GitHub: header">{% include "_github_icon.html" %}</a>
+    {% if nav != '/login' %}<a class="btn ghost nav-signin" href="/login" data-track="Sign in: header">Sign in</a>{% endif %}
     {% endif %}
   </div>
 </header>

@@ -17,18 +17,19 @@
 <section class="hero">
   <h1>Pick what agents see.<br>Refuse the rest.</h1>
   <p class="sub">Give each AI agent a role. Claude, ChatGPT, Grok or Cursor open only the Drive, Notion and OneDrive files you allow. Claude Code, Codex, Cursor or Gemini CLI use only the tools their role allows.</p>
+  {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
   <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick. Each computer you add to Terminal is its own approval.</p>
   <div class="ctas">
-    {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
-    <a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>
+    {% with href="/login", track="Sign in: hero" %}{% include "_google_button.html" %}{% endwith %}
+    <a class="btn ghost cta-more" href="/docs/how-it-works" data-track="See how it works">See how it works</a>
   </div>
-  <p class="cost-note">Free and open source · MIT licence</p>
+  <p class="cost-note">Free and open source · MIT licence · <a href="{{ site.repo_url }}" rel="noopener" data-track="GitHub: hero">Read the code</a></p>
   <ul class="trust">
     <li><i class="sq" aria-hidden="true"></i><span><b>You choose the files and tools.</b> Nothing else is reachable.</span></li>
     <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every call.</b> The rest is refused and logged.</span></li>
   </ul>
   <p class="define" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools.</p>
-  <details class="disclosure exact" id="exactly">
+  <details class="disclosure exact" id="exactly" data-track="Exactly what Bot RBAC can see">
     <summary>Exactly what Bot RBAC can see</summary>
     <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. Files an assistant reads go only to the assistants you connect. They are not stored here, sold, used for advertising, or used to train a model.</p>
     <p>Terminal is separate. The <code>botrbac</code> command on your computer checks each tool call against that computer’s role and sends the activity log to your account. A computer is added only when you approve its code in the browser.</p>
@@ -36,7 +37,7 @@
   <p class="legal-links"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>{% if site.contact %} · Questions? <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>{% endif %}</p>
 </section>
 
-<section class="diagram" aria-labelledby="how-checked">
+<section class="diagram" id="how" aria-labelledby="how-checked">
   <h2 class="section-title" id="how-checked">How does a call get checked?</h2>
   <div class="diagram-row">
     <article class="sticker">
@@ -184,6 +185,6 @@
     {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
     <a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>
   </div>
-  <p class="source"><span>Read the code that checks every call.</span> <a href="{{ site.repo_url }}" rel="noopener">{% include "_github_icon.html" %}<span>{{ site.repo_view }}</span></a></p>
+  <p class="source"><span>Read the code that checks every call.</span> <a href="{{ site.repo_url }}" rel="noopener" data-track="GitHub: closing">{% include "_github_icon.html" %}<span>{{ site.repo_view }}</span></a></p>
 </section>
 {% endblock %}

@@ -222,14 +222,14 @@ def test_unknown_address_signed_in_is_a_404(owner_c) -> None:
 
 
 def test_overview_checklist_and_pending_banner(owner_c, p2_app) -> None:
-    page = owner_c.get("/").text
+    page = owner_c.get("/overview").text
     assert 'id="next-step"' in page and "Get your assistant reading one folder" in page
     assert 'id="pending-banner"' not in page
     _client, token = connect(owner_c)
     # The assistant asks for a file that is not allowed: a request waits for the owner.
     result = call_tool(owner_c, token["access_token"], "read_file", file_id="priv-secret")
     assert result.get("isError") is True
-    page = owner_c.get("/").text
+    page = owner_c.get("/overview").text
     assert 'id="pending-banner"' in page and 'href="/requests">Review</a>' in page
 
 
@@ -270,10 +270,10 @@ def test_nav_has_assistants_and_hides_while_connecting_drive(p2_app) -> None:
     connect_page = c.get("/connect").text
     assert 'href="/files"' not in connect_page.split("</nav>")[0]
     assert login(c).status_code in (200, 303)
-    page = c.get("/").text
+    page = c.get("/overview").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
     assert 'href="/settings"' in nav.split('class="account-menu"')[1]
-    assert csrf(c, "/")
+    assert csrf(c, "/overview")
 
 
 def test_check_permission_refuses_a_switched_off_part() -> None:

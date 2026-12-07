@@ -46,7 +46,7 @@ def login(c: TestClient, code: str = "owner-code"):
     return r
 
 
-def csrf(c: TestClient, page: str = "/") -> str:
+def csrf(c: TestClient, page: str = "/overview") -> str:
     r = c.get(page)
     assert r.status_code == 200, r.text
     m = _CSRF.search(r.text)

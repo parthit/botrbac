@@ -983,6 +983,7 @@ PUBLIC_ASSETS = (
 # /connect also covers /connections. tests/test_site_seo.py checks every GET route is either
 # public or listed here.
 PRIVATE_PREFIXES = (
+    "/overview",
     "/inbox",
     # Signed-in pages name it in a header; crawlers have no use for it.
     "/speculation-rules.json",
@@ -1123,7 +1124,7 @@ _ICON_FILES = {
     "icon-192.png": "icons/icon-192.png",
     "icon-512.png": "icons/icon-512.png",
     "apple-touch-icon.png": "icons/apple-touch-icon.png",
-    # 1200x630 share image for og:image and twitter:image.
+    # The share preview for links to the home page (og:image, twitter:image).
     "og-image.png": "icons/og-image.png",
 }
 
@@ -1534,6 +1535,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/twitter/actions", csrf_protected(x_pages.twitter_actions), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
+        Route("/overview", owner_only(files.overview), methods=["GET"]),
         Route(
             "/files", owner_only(prefs.files_page, alongside=prefs.files_counts), methods=["GET"]
         ),

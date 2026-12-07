@@ -127,7 +127,7 @@ def test_request_link_opened_by_the_wrong_account(world, memstore, oauth) -> Non
     assert post(eve, f"/requests/{rid}/approve", target_id="priv-secret").status_code == 403
     assert app.state.dashboard.allowlist.entries() == {}
 
-    form_csrf = csrf(eve, "/")
+    form_csrf = csrf(eve, "/overview")
     out = eve.post("/logout", data={"csrf": form_csrf, "next": f"/requests/{rid}"})
     assert out.status_code == 303
     target = out.headers["location"]
@@ -266,13 +266,13 @@ def test_connect_page_heading_after_drive_is_connected(owner_c) -> None:
 
 
 def test_overview_says_what_to_do_next(owner_c) -> None:
-    page = owner_c.get("/").text
+    page = owner_c.get("/overview").text
     assert "Pick the folders your assistant can read" in page
     assert 'href="/files">Pick files and folders</a>' in page
     assert "setup cards above" not in page
     assert "Copy the MCP URL above" in owner_c.get("/connections").text
     post(owner_c, "/grant", file_id="loose-doc")
-    after = owner_c.get("/").text
+    after = owner_c.get("/overview").text
     # Step 2 is done; the checklist moves on to connecting an assistant.
     assert 'href="/files">Pick files and folders</a>' not in after
     assert 'href="#mcp-address">Show me how</a>' in after
@@ -400,7 +400,7 @@ def test_browse_and_mode_note_wording(owner_c) -> None:
     assert "<h1>Files</h1>" in browse
     assert "Files this app can see" not in browse and "Google Picker" not in browse
     assert "may still hide files" not in owner_c.get("/files?folder=proj").text
-    overview = owner_c.get("/").text
+    overview = owner_c.get("/overview").text
     assert '<div class="card" id="mode-note">' in overview
 
 

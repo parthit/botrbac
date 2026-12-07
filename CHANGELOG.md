@@ -171,6 +171,11 @@ version may include breaking changes; they are called out under **Changed** or *
   Shared with me** load faster. Calls to Notion, Microsoft and X reuse open connections instead of
   starting a new one each time, a OneDrive folder is listed while it is looked up, and each page reads
   its connection and lists once, beside the other lookups that need nothing from them.
+- Home page: a shorter introduction, with "See how it works" and "Read the code" under the sign-in
+  button, and a large share image for links posted on X, LinkedIn or Slack (`/icons/og-image.png`).
+- The signed-in overview moved from `/` to `/overview`; `/` sends signed-in people there. Web
+  Analytics now counts `/` as the public home page only, and records clicks on the sign-in, "See how
+  it works" and GitHub links as custom events.
 - The menu has one count, on **Inbox**: requests and pairings waiting for you. Requests, Sharing and
   Activity no longer carry their own (the tabs inside those pages still do).
 - Mailbox: a message can be up to 16 KB (was 2 KB), enough for a handoff brief with its per-item notes.

@@ -46,4 +46,29 @@
   window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
   window.va("beforeSend", beforeSend);
   window.si("beforeSend", beforeSend);
+
+  // Custom events for Web Analytics: a click on a link marked data-track, and opening a
+  // <details> marked data-track. Only the fixed name in the attribute is sent, never
+  // anything the visitor typed, and the page address goes through beforeSend above.
+  function track(name) {
+    if (name && name.length <= 80) window.va("event", { name: name });
+  }
+  if (!document.addEventListener) return;
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var link = target.closest("a[data-track]");
+    if (link) {
+      track(link.getAttribute("data-track"));
+      return;
+    }
+    // A click on the summary of a closed marked <details> opens it (Enter and Space on
+    // the summary click it too). Not the "toggle" event: that also fires when a page
+    // loads with the <details> already open, which nobody did.
+    var summary = target.closest("summary");
+    var details = summary && summary.parentElement;
+    if (details && details.tagName === "DETAILS" && !details.open && details.hasAttribute("data-track")) {
+      track(details.getAttribute("data-track"));
+    }
+  });
 })();
