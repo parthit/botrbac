@@ -1967,7 +1967,7 @@ ol.sharing-steps li { margin: 2px 0; }
 .guide-updated { font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink3); margin: 0 0 8px; }
 .guide-body { font-size: 17px; line-height: 1.6; }
 .guide-body h2 { font-size: clamp(24px, 2.6vw, 31px); line-height: 1.15; letter-spacing: -0.02em; margin: 52px 0 12px; scroll-margin-top: 88px; }
-.guide-body .answer { font-size: 18.5px; line-height: 1.55; color: var(--ink); }
+.guide-body .answer { font-size: 18.5px; line-height: 1.55; color: var(--ink); margin-bottom: 16px; }
 .guide-body p, .guide-body li { max-width: 70ch; }
 .guide-body p:not(.answer) { color: var(--ink2); }
 .guide-body p:not(.answer) a, .guide-body li a, .guide-body .answer a { text-underline-offset: 3px; }

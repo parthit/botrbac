@@ -6,7 +6,7 @@
 {%- if anchor == "what-is-bot-rbac" -%}
 <p>Bot RBAC is an <a href="/docs/how-it-works">MCP server</a> with a dashboard. Assistants connect to it instead of straight to your Google Drive, so it can refuse what you have not allowed. It also has <a href="/docs/terminal">Terminal</a>, which gives coding agents on your own computer a role for their tools.</p>
 {%- elif anchor == "whole-drive" -%}
-<p>Built-in connectors usually ask Google for your whole Drive. Bot RBAC never accepts that: a token that comes back with a broader scope is refused, revoked and not stored. Check <a href="https://myaccount.google.com/permissions" rel="noopener">your Google Account’s permissions</a> for older connections you no longer want. Step-by-step setup is in the <a href="/docs/connect">connect guide</a>.</p>
+<p>A built-in connector can usually reach your whole Drive. Bot RBAC never accepts that kind of access: a token that comes back with a broader scope is refused, revoked and not stored. Check <a href="https://myaccount.google.com/permissions" rel="noopener">your Google Account’s permissions</a> for older connections you no longer want. Step-by-step setup is in the <a href="/docs/connect">connect guide</a>.</p>
 {%- elif anchor == "store-files" -%}
 <p>The names of items on your lists and the addresses of people you pair with are stored readable, so the dashboard can show them; tokens and messages are encrypted. The <a href="/docs/security#stored">security guide</a> lists exactly what is kept and how, and the <a href="/privacy">privacy policy</a> covers retention.</p>
 {%- elif anchor == "which-assistants" -%}

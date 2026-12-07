@@ -121,8 +121,8 @@ SITE_PAGES: list[SitePage] = [
         "/about",
         "site/about.html",
         "About Bot RBAC: who builds it and why",
-        "Bot RBAC is an open-source project on GitHub. Why it exists, the design principles behind "
-        "it, how to report a security issue, and how to contribute.",
+        "Bot RBAC is an open-source project on GitHub. Why it exists, the design principles "
+        "behind it, how to report a security issue, and how to contribute.",
         _UPDATED,
         "About",
     ),
@@ -133,9 +133,9 @@ FAQ_ITEMS: list[FaqItem] = [
     FaqItem(
         "What is Bot RBAC?",
         "Bot RBAC is an open-source access-control gateway between AI assistants and your files. "
-        "RBAC stands for role-based access control. You connect Claude, ChatGPT, Grok or Cursor to "
-        "one MCP address, tick the Google Drive, Notion or OneDrive items it may use, and every "
-        "call is checked against that list before anything is sent.",
+        "RBAC stands for role-based access control. You connect Claude, ChatGPT, Grok or Cursor "
+        "to one MCP address, tick the Google Drive, Notion or OneDrive items it may use, and "
+        "every call is checked against that list before anything is sent.",
         "what-is-bot-rbac",
     ),
     FaqItem(
@@ -157,8 +157,8 @@ FAQ_ITEMS: list[FaqItem] = [
     FaqItem(
         "Which AI assistants work with Bot RBAC?",
         "Claude, ChatGPT, Grok, Cursor and Muse connect with OAuth to one address that ends in "
-        "/mcp, and each connection gets its own role. On your own computer, Bot RBAC Terminal puts "
-        "Claude Code, Codex, Cursor and Gemini CLI behind a role you define on the website, "
+        "/mcp, and each connection gets its own role. On your own computer, Bot RBAC Terminal "
+        "puts Claude Code, Codex, Cursor and Gemini CLI behind a role you define on the website, "
         "including which tools and shell programs they may use.",
         "which-assistants",
     ),
@@ -190,40 +190,40 @@ FAQ_ITEMS: list[FaqItem] = [
         "What does Bot RBAC cost?",
         "Bot RBAC is free and open source. The code is MIT-licensed and the hosted site at "
         "botrbac.com has no paid plan. If you would rather run your own copy, it is one Python "
-        "function that fits Vercel's free Hobby plan, with storage on Upstash Redis's free plan or "
-        "a Postgres database you choose.",
+        "function that fits Vercel's free Hobby plan, with storage on Upstash Redis's free plan "
+        "or a Postgres database you choose.",
         "cost",
     ),
     FaqItem(
         "Is Bot RBAC open source?",
-        "Yes. Bot RBAC is MIT-licensed, and the server, the dashboard and the botrbac command-line "
-        "tool are in one public GitHub repository. You can read the allowlist check that guards "
-        "every call, run the test suite without a Google account, report issues, send pull "
-        "requests, or deploy your own copy from a fork.",
+        "Yes. Bot RBAC is MIT-licensed, and the server, the dashboard and the botrbac "
+        "command-line tool are in one public GitHub repository. You can read the allowlist check "
+        "that guards every call, run the test suite without a Google account, report issues, send "
+        "pull requests, or deploy your own copy from a fork.",
         "open-source",
     ),
     FaqItem(
         "Can I self-host Bot RBAC?",
         "Yes. Your own copy is one Python function on Vercel's free Hobby plan plus Upstash Redis "
-        "or Postgres for storage, and takes about 30 minutes by hand. A coding agent such as Claude "
-        "Code, Cursor or Codex can do most of it from the repository's setup guide. You then hold "
-        "the encrypted tokens yourself.",
+        "or Postgres for storage, and takes about 30 minutes by hand. A coding agent such as "
+        "Claude Code, Cursor or Codex can do most of it from the repository's setup guide. You "
+        "then hold the encrypted tokens yourself.",
         "self-host",
     ),
     FaqItem(
         "What is MCP?",
-        "MCP, the Model Context Protocol, is an open standard for connecting AI assistants to tools "
-        "and data. An MCP server offers tools such as read_file or search_files, and the assistant "
-        "calls them. Bot RBAC is an MCP server that checks each call against your role and Allowed "
-        "list before it reaches Google Drive, Notion or OneDrive.",
+        "MCP, the Model Context Protocol, is an open standard for connecting AI assistants to "
+        "tools and data. An MCP server offers tools such as read_file or search_files, and the "
+        "assistant calls them. Bot RBAC is an MCP server that checks each call against your role "
+        "and Allowed list before it reaches Google Drive, Notion or OneDrive.",
         "what-is-mcp",
     ),
     FaqItem(
         "Does Bot RBAC work with Notion and OneDrive?",
-        "Yes. Google Drive is the first connection, and Notion and OneDrive are optional, each with "
-        "its own Allowed list. Notion limits Bot RBAC to the pages you share on Notion's own screen, "
-        "then your list narrows that. OneDrive has no per-file permission for personal accounts, so "
-        "there Bot RBAC's list is the only check.",
+        "Yes. Google Drive is the first connection, and Notion and OneDrive are optional, each "
+        "with its own Allowed list. Notion limits Bot RBAC to the pages you share on Notion's own "
+        "screen, then your list narrows that. OneDrive has no per-file permission for personal "
+        "accounts, so there Bot RBAC's list is the only check.",
         "notion-onedrive",
     ),
     FaqItem(
@@ -238,8 +238,8 @@ FAQ_ITEMS: list[FaqItem] = [
         "Can a document trick my assistant?",
         "It can try. A file can hold text written to steer an assistant, which is called prompt "
         "injection. Bot RBAC marks file contents as untrusted and wraps them in markers, but it "
-        "cannot control what a model does with text it reads. Give apps Read only unless they must "
-        "write, and allow only folders whose contents you trust.",
+        "cannot control what a model does with text it reads. Give apps Read only unless they "
+        "must write, and allow only folders whose contents you trust.",
         "prompt-injection",
     ),
 ]

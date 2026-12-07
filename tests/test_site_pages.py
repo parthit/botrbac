@@ -1,0 +1,210 @@
+"""The public guides, FAQ and about page (SITE_PAGES): served, crawlable and consistent."""
+
+import html
+import json
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from scoped_drive_mcp.site_pages import FAQ_ITEMS, SITE_PAGES, nav_pages, page_for
+from tests.dash import client
+
+TEMPLATES = Path(__file__).resolve().parents[1] / "src/scoped_drive_mcp/templates"
+PAGE_IDS = [p.path for p in SITE_PAGES]
+
+
+def _full_title(title: str) -> str:
+    return title if "Bot RBAC" in title else f"{title} · Bot RBAC"
+
+
+@pytest.fixture
+def c(p2_app):
+    return client(p2_app)
+
+
+def _get(c, path: str) -> str:
+    r = c.get(path)
+    assert r.status_code == 200, (path, r.status_code)
+    return r.text
+
+
+def _text(fragment: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", " ", fragment))
+
+
+def _words(fragment: str) -> int:
+    return len(_text(fragment).split())
+
+
+def _main(page_html: str) -> str:
+    return page_html.split('<main id="main">', 1)[1].split("</main>", 1)[0]
+
+
+def test_registry_is_consistent() -> None:
+    assert len(set(PAGE_IDS)) == len(PAGE_IDS)
+    for page in SITE_PAGES:
+        assert (TEMPLATES / page.template).is_file(), page.template
+        assert page_for(page.path) is page
+        assert len(_full_title(page.title)) <= 60, page.title
+        assert 120 <= len(page.description) <= 160, (page.path, len(page.description))
+    for path in ("/docs", "/faq", "/about"):
+        assert page_for(path) is not None, path
+
+
+@pytest.mark.parametrize("path", PAGE_IDS)
+def test_page_is_served_with_one_h1_title_and_date(c, path: str) -> None:
+    page = page_for(path)
+    assert page is not None
+    r = c.get(path)
+    assert r.status_code == 200
+    assert "set-cookie" not in {name.lower() for name in r.headers}
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    text = r.text
+    assert len(re.findall(r"<h1[\s>]", text)) == 1
+    title = html.unescape(re.search(r"<title>(.*?)</title>", text, re.S).group(1))
+    # base.html adds the brand unless the title already names it.
+    assert title == _full_title(page.title)
+    assert len(title) <= 60
+    assert page.description in html.unescape(text)
+    # A visible date, machine-readable too.
+    when = f"{page.updated.strftime('%B')} {page.updated.day}, {page.updated.year}"
+    assert f'Updated <time datetime="{page.updated.isoformat()}">{when}</time>' in text
+    # Breadcrumbs and the guides menu.
+    assert 'aria-label="Breadcrumb"' in text and '<a href="/">Home</a>' in text
+    for g in nav_pages():
+        assert f'href="{g.path}"' in text, g.path
+    # Anyone with a Google account can sign in; the pages must not say otherwise.
+    assert "only the owner" not in text.lower()
+
+
+@pytest.mark.parametrize("path", PAGE_IDS)
+def test_page_has_no_inline_script(c, path: str) -> None:
+    text = _get(c, path)
+    for tag, body in re.findall(r"(<script\b[^>]*>)(.*?)</script>", text, re.S):
+        if 'type="application/ld+json"' in tag:
+            json.loads(body)  # a data block, never run; it must at least be valid JSON
+            continue
+        assert "src=" in tag and not body.strip(), tag
+    assert not re.search(r"\son[a-z]+=", _main(text)), "inline event handler"
+
+
+@pytest.mark.parametrize("path", PAGE_IDS)
+def test_direct_answers_are_40_to_60_words(c, path: str) -> None:
+    body = _main(_get(c, path)).split('<div class="guide-body">', 1)[1]
+    main = body.split('<nav class="guide-pager"', 1)[0]
+    answers = re.findall(r'<p class="answer">(.*?)</p>', main, re.S)
+    assert answers, "every page opens its questions with a direct answer"
+    for a in answers:
+        assert 40 <= _words(a) <= 60, (_words(a), _text(a)[:80])
+    # Each answer follows straight after its question.
+    for h2, nxt in re.findall(r"<h2[^>]*>(.*?)</h2>\s*(<[a-z]+[^>]*>)", main, re.S):
+        if h2.rstrip().endswith("?"):
+            assert nxt.startswith('<p class="answer"'), _text(h2)
+
+
+@pytest.mark.parametrize("path", PAGE_IDS)
+def test_heading_ids_are_unique(c, path: str) -> None:
+    ids = re.findall(r'\sid="([^"]+)"', _get(c, path))
+    assert len(ids) == len(set(ids)), [i for i in ids if ids.count(i) > 1]
+
+
+def test_guides_are_long_enough(c) -> None:
+    for page in SITE_PAGES:
+        words = _words(_main(_get(c, page.path)))
+        floor = 1200 if page.path == "/faq" else 600
+        assert words >= floor, (page.path, words)
+
+
+def test_internal_links_resolve(c) -> None:
+    """Every same-site link on every site page leads somewhere, and its #anchor exists."""
+    seen: dict[str, str] = {}
+    targets: set[str] = set()
+    for page in SITE_PAGES:
+        seen[page.path] = _get(c, page.path)
+        for href in re.findall(r'href="(/[^"]*)"', seen[page.path]):
+            if not href.startswith("//"):
+                targets.add(html.unescape(href))
+    for href in sorted(targets):
+        parts = urlsplit(href)
+        if parts.path == "/mcp" or parts.path.startswith("/mcp/"):
+            continue
+        if parts.path not in seen:
+            r = c.get(parts.path + (f"?{parts.query}" if parts.query else ""))
+            ok = r.status_code == 200 or (
+                r.status_code in (302, 303, 307) and r.headers["location"].startswith("/login")
+            )
+            assert ok, (href, r.status_code)
+            if r.status_code == 200:
+                seen[parts.path] = r.text
+        if parts.fragment and parts.path in seen:
+            assert f'id="{parts.fragment}"' in seen[parts.path], href
+
+
+def test_faq_page_renders_every_question(c) -> None:
+    text = _get(c, "/faq")
+    for item in FAQ_ITEMS:
+        assert f'<h2 id="{item.anchor}">{html.escape(item.question, quote=False)}</h2>' in (
+            text.replace("&#39;", "'")
+        ), item.question
+    blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', text, re.S)
+    faq = [json.loads(b) for b in blocks if '"FAQPage"' in b]
+    if faq:  # filled in by the structured-data macros
+        names = [q["name"] for q in faq[0]["mainEntity"]]
+        assert names == [item.question for item in FAQ_ITEMS]
+
+
+def test_faq_items_are_plain_short_answers() -> None:
+    assert 10 <= len(FAQ_ITEMS) <= 14
+    anchors = [item.anchor for item in FAQ_ITEMS]
+    assert all(anchors) and len(set(anchors)) == len(anchors)
+    for item in FAQ_ITEMS:
+        assert item.question.endswith("?")
+        assert "<" not in item.answer and ">" not in item.answer, item.question
+        assert 40 <= len(item.answer.split()) <= 60, (item.question, len(item.answer.split()))
+    # The home page shows the first four: they must be the general ones.
+    assert FAQ_ITEMS[0].question == "What is Bot RBAC?"
+
+
+def test_faq_answers_say_it_is_free_and_open_source() -> None:
+    answers = {item.anchor: item.answer for item in FAQ_ITEMS}
+    assert "free and open source" in answers["cost"]
+    assert "MIT" in answers["open-source"]
+
+
+def test_connect_page_has_numbered_steps(c) -> None:
+    text = _get(c, "/docs/connect")
+    steps = text.split('<ol class="guide-steps">', 1)[1].split("</ol>", 1)[0]
+    assert steps.count("<li>") >= 5
+    assert "/mcp</code>" in text
+
+
+def test_roles_table_has_header_cells(c) -> None:
+    text = _get(c, "/docs/roles")
+    table = text.split('<table class="gtable gtable-matrix">', 1)[1].split("</table>", 1)[0]
+    for role in ("Read only", "Read and edit", "Full", "Named role"):
+        assert f'<th scope="col">{role}</th>' in table
+    assert table.count('<th scope="row">') >= 8
+
+
+def test_about_names_no_person() -> None:
+    # The maintainer is named by the repository's GitHub account, derived at render time.
+    source = (TEMPLATES / "site/about.html").read_text()
+    assert "@" not in source.replace("mailto:", "").replace("{{ site.contact }}", "")
+
+
+def test_site_pages_render_without_a_github_repo(world, memstore) -> None:
+    from scoped_drive_mcp.server import build_app
+    from tests.conftest import OWNER_EMAIL, make_settings
+
+    app = build_app(
+        make_settings(source_repo_url="https://git.example.org/me/botrbac"),
+        world.as_user(OWNER_EMAIL),
+        store=memstore,
+    )
+    c = client(app)
+    for page in SITE_PAGES:
+        r = c.get(page.path)
+        assert r.status_code == 200, page.path
+        assert "github.com/" not in _main(r.text) or page.path == "/docs/connect", page.path
