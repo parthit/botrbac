@@ -261,6 +261,13 @@ def file_pages(kit: Kit) -> FilePages:
                     above = str(parents[0])
                     # My Drive is known by its id: its crumb needs no lookup.
                     node = {"id": above} if above == root_id else folder_meta(above)
+                if crumbs and crumbs[0]["id"] != "root":
+                    # The walk stopped short of My Drive: Google opens only picked items
+                    # to this app (drive.file), so the folder above a picked one usually
+                    # can't be read. The breadcrumb still starts at the top of Files, so
+                    # there is always a way back. It is not called My Drive, since the
+                    # folder may be in a shared drive; "…" marks the folders not shown.
+                    crumbs[:0] = [{"id": "root", "name": "All files"}, {"id": "", "name": "…"}]
         except BaseException:
             # Let the list finish before leaving, so nothing is still talking to Drive
             # for this request once its answer has gone out.

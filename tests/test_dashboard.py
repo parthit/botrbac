@@ -856,12 +856,15 @@ def test_browse_when_my_drive_root_is_hidden(owner_c, monkeypatch) -> None:
 
 
 def test_browse_does_not_invent_a_my_drive_parent(owner_c, world) -> None:
-    """A folder whose parent this app cannot see is not shown under My Drive."""
+    """A folder whose parent this app cannot see is not shown under My Drive, but the
+    breadcrumb still leads back to the top of Files (a folder opened from Allowed)."""
     world.add("specs", "Specs", FOLDER_MIME, ["shared-drive-root"], owner=OWNER_EMAIL)
     page = owner_c.get("/files?folder=specs")
     assert page.status_code == 200
     assert "Specs" in page.text
-    assert 'href="/files?folder=root"' not in page.text
+    assert '<a href="/files?folder=root">All files</a>' in page.text
+    assert '<a href="/files?folder=root">My Drive</a>' not in page.text
+    assert 'class="crumb-gap"' in page.text
 
 
 def test_browse_says_reconnect_when_google_ended_the_connection(owner_c, monkeypatch) -> None:

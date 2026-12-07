@@ -115,6 +115,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Fixed
 
+- Files: a folder opened from the Allowed tab now has a way back. Google lets Bot RBAC open only the
+  items you picked, so the folder above a picked one usually can't be read and the breadcrumb showed
+  just the folder's own name. It now starts with **All files** (the top of Files) and `…` for the
+  folders it can't show.
 - Following `next_page_token` to the end of a long search no longer fails with `invalid_input`: each
   search stops handing out tokens at its own limit and says so in `note`.
 - Reading a very long file in parts no longer fails near the end with `invalid_input`: past the furthest
