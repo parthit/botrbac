@@ -14,6 +14,7 @@ import zipfile
 import pytest
 
 from scoped_drive_mcp import extract as extract_module
+from scoped_drive_mcp import extract_legacy
 from scoped_drive_mcp.extract import Extracted, ExtractError, clean_text, document_kind, extract
 from tests.office_files import (
     _compound_file,
@@ -448,8 +449,8 @@ def test_rtf_stops_reading_at_the_character_limit() -> None:
 def test_rtf_with_more_control_words_than_the_allowance_is_cut_or_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(extract_module, "_RTF_TOKEN_CAP", 50)
-    monkeypatch.setattr(extract_module, "_RTF_TOKENS_PER_CHAR", 0)
+    monkeypatch.setattr(extract_legacy, "_RTF_TOKEN_CAP", 50)
+    monkeypatch.setattr(extract_legacy, "_RTF_TOKENS_PER_CHAR", 0)
     some_text = rtf("kept " + "\\b0" * 100 + " never reached")
     assert extract(some_text, "rtf", char_limit=1000) == Extracted("kept ", True)
     assert "too complex" in refusal(rtf("\\b0" * 100 + " never reached"), "rtf")
@@ -584,7 +585,7 @@ def test_a_word_stream_too_short_to_hold_its_header_is_refused() -> None:
 
 
 def test_a_doc_with_more_pieces_than_the_cap_is_refused() -> None:
-    count = extract_module._PIECE_CAP + 1
+    count = extract_legacy._PIECE_CAP + 1
     plc = struct.pack(f"<{count + 1}I", *range(count + 1)) + bytes(8 * count)
     clx = struct.pack("<BI", 0x02, len(plc)) + plc
     word = bytearray(5000)
