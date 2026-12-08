@@ -311,3 +311,17 @@ def test_a_named_role_has_export_and_chunked_uploads_inside_its_own_items(role_o
         role_owner, "writer", "start_upload", as_level="viewer", parent_id="proj", **args
     )
     assert read_only["isError"] is True
+
+
+def test_binary_with_no_nul_bytes_is_not_read_as_windows_1252() -> None:
+    """Review of #170: bytes that are not UTF-8 fell through to Windows-1252 as text even
+    when most of them were control characters."""
+    from scoped_drive_mcp.service import decode_text
+
+    controls = bytes(b for b in range(1, 32) if b not in b"\t\n\r") + bytes(range(0x80, 0xA0))
+    blob = (controls + b"\xff\xfeAB") * 200
+    assert decode_text(blob) is None
+    assert decode_text("Grüße, naïve café".encode("latin-1")) == (
+        "Grüße, naïve café",
+        "windows-1252",
+    )

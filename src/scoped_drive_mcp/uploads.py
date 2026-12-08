@@ -259,26 +259,28 @@ class UploadSessions:
             now = self.clock()
             expires_at = now + self.ttl
             link = self._link(upload_id, expires_at, size) if direct else None
+            meta = {
+                "email": who.get("email"),
+                "token_name": who.get("token_name"),
+                "grant_id": who.get("grant_id"),
+                "owner": owner,
+                "target": target,
+                "name": name,
+                "mime_type": mime_type,
+                "parent_id": parent_id,
+                "size": size,
+                "sha256": sha256,
+                "chunk_size": chunk_size,
+                "chunk_count": chunk_count,
+                "expires_at": expires_at,
+                "blob_path": link["path"] if link else None,
+            }
+            self.store.set(self._meta_key(upload_id), json.dumps(meta), ex=self.ttl)
         except BaseException:
+            # Whatever failed (the start limit, signing, or saving the session), the slot
+            # is given back rather than held until it expires.
             self._free_slot(email, upload_id)
             raise
-        meta = {
-            "email": who.get("email"),
-            "token_name": who.get("token_name"),
-            "grant_id": who.get("grant_id"),
-            "owner": owner,
-            "target": target,
-            "name": name,
-            "mime_type": mime_type,
-            "parent_id": parent_id,
-            "size": size,
-            "sha256": sha256,
-            "chunk_size": chunk_size,
-            "chunk_count": chunk_count,
-            "expires_at": expires_at,
-            "blob_path": link["path"] if link else None,
-        }
-        self.store.set(self._meta_key(upload_id), json.dumps(meta), ex=self.ttl)
         started: dict[str, Any] = {
             "upload_id": upload_id,
             "chunk_size": chunk_size,

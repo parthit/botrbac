@@ -634,3 +634,20 @@ async def test_viewers_can_export_but_not_save(exportable, clock) -> None:
         await _call(mcp, "save_export", role=Role.VIEWER, file_id="doc-deep")
     saved = await _call(mcp, "save_export", file_id="doc-deep")
     assert exportable.files[saved["id"]].content == PDF
+
+
+def test_a_start_whose_session_cannot_be_saved_gives_its_slot_back(sessions, monkeypatch) -> None:
+    """Review of #170: the session was saved after the slot's try block, so a failed save
+    held the slot until it expired. With every slot taken, nothing more could start."""
+    data = os.urandom(1024)
+    real_set = sessions.store.set
+
+    def failing_set(key, value, **kw):  # slots use set_if_absent; the session uses set
+        raise RuntimeError("store down")
+
+    monkeypatch.setattr(sessions.store, "set", failing_set)
+    for _ in range(MAX_OPEN + 1):
+        with pytest.raises(RuntimeError):
+            _start(sessions, data)
+    monkeypatch.setattr(sessions.store, "set", real_set)
+    assert _start(sessions, data)["upload_id"]

@@ -189,7 +189,7 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 MAX_NAME_LEN = 255
 MAX_QUERY_LEN = 200
 # The most allowed items the top level reads and sorts (list_folder pages through them).
-MAX_TOP_LEVEL = 5000
+MAX_TOP_LEVEL = 500
 # How far a folder listing and a search can be paged (see paging.py). Each page reads
 # from the start again, so these bound the work one call can ask for.
 MAX_LIST_OFFSET = 5000
@@ -294,8 +294,7 @@ def decode_text(data: bytes) -> tuple[str, str] | None:
         if order is None:
             return None
         text = data[: len(data) - len(data) % 2].decode(order, errors="replace")
-        controls = sum(1 for c in text if c < " " and c not in "\t\n\r")
-        if controls > len(text) // 10:
+        if _mostly_controls(text):
             return None
         return text.replace("\x00", ""), order
     try:
@@ -308,9 +307,17 @@ def decode_text(data: bytes) -> tuple[str, str] | None:
     if sum(1 for c in text if c > "\x7f") - bad > bad:
         return text, "utf-8"
     try:
-        return data.decode("cp1252"), "windows-1252"
+        text, encoding = data.decode("cp1252"), "windows-1252"
     except UnicodeDecodeError:
-        return data.decode("latin-1"), "iso-8859-1"
+        text, encoding = data.decode("latin-1"), "iso-8859-1"
+    # Binary with no NUL in its first 8 KB still reads as Windows-1252: refuse it the same way.
+    return None if _mostly_controls(text) else (text, encoding)
+
+
+def _mostly_controls(text: str) -> bool:
+    """More than one character in ten is a control character other than tab and newlines."""
+    controls = sum(1 for c in text if (c < " " or "\x7f" <= c < "\xa0") and c not in "\t\n\r")
+    return controls > len(text) // 10
 
 
 def text_or_note(data: bytes, result: dict[str, Any]) -> str | None:

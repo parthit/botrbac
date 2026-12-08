@@ -263,7 +263,8 @@ version may include breaking changes; they are called out under **Changed** or *
 - Tools: the note on a file too long to read in parts names that service's own way on (OneDrive and Notion
   no longer point to Drive's `download_file`).
 - Tools: `list_folder` without a folder sorted and returned at most 500 allowed items with `truncated:
-  false`; it now pages through them (folders first, then by name) with `page_token`.
+  false`; it now pages through them (folders first, then by name) with `page_token`. Past 500 it says
+  `truncated` and points to `search_files`.
 - Tools: `search_files` says when it stopped at the 5,000-folder limit (`folder_limit_reached` and a note)
   instead of quietly missing files in the other folders.
 - Tools: `upload_file` and `onedrive_upload_file` accept base64 wrapped across lines, as `append_chunk`
