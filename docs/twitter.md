@@ -1,5 +1,7 @@
 # X (Twitter)
 
+**Status: experimental.** Added after 0.1.0. X's permission covers the whole account, so Bot RBAC's list is the only check. It may change or be removed. See the [maturity table](../README.md#how-mature-each-part-is).
+
 X is an optional connection, next to Google Drive. Assistants can **read** recent posts from the X accounts
 and lists a person allows, and search recent posts by those accounts.
 

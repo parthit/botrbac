@@ -1,5 +1,7 @@
 # Named roles
 
+**Status: beta.** The three levels for a connected app (read only, read and edit, full) are part of the stable core; named roles are newer. See the [maturity table](../README.md#how-mature-each-part-is).
+
 A connected assistant reaches everything on your allowed list, at the level you gave it (read only, read and
 edit, or full). A **named role** is narrower: a named part of that list with its own level. You make roles in
 **Connections → Roles** and an agent uses one by connecting to the role's address:

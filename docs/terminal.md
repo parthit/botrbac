@@ -1,5 +1,7 @@
 # Bot RBAC Terminal
 
+**Status: beta.** The two self-reviews in [audits/](audits/README.md) found ways for an agent to get around a Terminal role; the ones found are fixed, and [what it can and cannot guarantee](#what-it-can-and-cannot-guarantee) lists the limits that remain. See the [maturity table](../README.md#how-mature-each-part-is).
+
 Roles defined on the website, enforced on your own computers by the `botrbac` CLI, for any agent that
 speaks MCP: Claude Code, Codex, Cursor, Gemini CLI and others. Coding agents setting it up: follow
 [terminal-agent-setup.md](terminal-agent-setup.md). It sits next to the hosted Drive server and

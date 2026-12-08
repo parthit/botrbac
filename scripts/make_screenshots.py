@@ -1,0 +1,385 @@
+"""Take the README screenshots and the demo animation from the real dashboard.
+
+    uv run python scripts/make_screenshots.py            # writes docs/images/*.png and demo.gif
+    uv run python scripts/make_screenshots.py --out /tmp/shots
+
+Nothing here talks to Google. The app is built in this process the way the tests build it:
+an in-memory store, the fake Drive from `tests/fake_drive.py` and the fake Google sign-in
+from `tests/conftest.py`. It is served on a free local port and seeded over HTTP with
+made-up data (every name is fictional, every address is at example.com): a person signs
+in, allows some files, connects two assistants, and the assistants make real `/mcp` calls.
+A headless Chromium, driven by Playwright for Node, then opens the pages.
+
+Needs, besides `uv sync`: Node with the `playwright` package and a Chromium it can launch
+(`npm i -g playwright && npx playwright install chromium`). ImageMagick (`convert`) shrinks
+the PNGs and builds the animation when it is installed. Without it the stills are saved as
+captured and the animation is skipped.
+"""
+
+import argparse
+import base64
+import hashlib
+import html
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import uvicorn
+from cryptography.fernet import Fernet
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from scoped_drive_mcp.config import Settings  # noqa: E402
+from scoped_drive_mcp.drive_client import FOLDER_MIME  # noqa: E402
+from scoped_drive_mcp.server import build_app  # noqa: E402
+from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME  # noqa: E402
+from scoped_drive_mcp.store import MemoryStore  # noqa: E402
+from tests.conftest import FakeOAuth  # noqa: E402
+from tests.fake_drive import FakeDrive  # noqa: E402
+
+OWNER = "sam@example.com"
+SIGN_IN_CODE = "demo-code"
+WIDTH = 1600  # widest saved image, in pixels
+MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+# Redirects the OAuth server accepts for these assistants (the same ones the tests use).
+CLAUDE = ("Claude", "https://claude.ai/api/mcp/auth_callback")
+CHATGPT = ("ChatGPT", "https://chatgpt.com/connector_platform_oauth_redirect")
+CURSOR = ("Cursor", "cursor://anysphere.cursor-mcp/oauth/callback")
+
+# The made-up Drive. Ids look like Drive ids; none is real.
+ROOT = "demoRootMyDrive0001"
+PLANNING = "demoFolderPlanning01"
+BRIEFS = "demoFolderBriefs0001"
+FINANCE = "demoFolderFinance001"
+CHECKLIST = "demoDocChecklist0001"
+NOTES = "demoTxtNotes00000001"
+BUDGET = "demoSheetBudget00001"
+PAYROLL = "demoSheetPayroll0001"
+CONTRACTS = "demoDocContracts0001"
+HANDBOOK = "demoDocHandbook00001"
+PRESS = "demoDocPressDraft001"
+SALARY = "demoSheetSalary00001"
+
+
+HANDBOOK_TEXT = """Team handbook
+
+Working hours: core hours are 10:00 to 15:00.
+Time off: ask a week ahead in the team calendar.
+Expenses: send receipts by the 25th of the month.
+"""
+
+
+def demo_drive() -> FakeDrive:
+    """One person's Drive: a few folders and files, some of them private."""
+    d = FakeDrive()
+    d.roots[OWNER] = ROOT
+    o = {"owner": OWNER}
+    d.add(PLANNING, "Q1 planning", FOLDER_MIME, [ROOT], **o)
+    d.add(BRIEFS, "Client briefs", FOLDER_MIME, [ROOT], **o)
+    d.add(FINANCE, "Finance", FOLDER_MIME, [ROOT], **o)
+    d.add(CHECKLIST, "Launch checklist", DOC_MIME, [PLANNING], b"1. Freeze the copy\n", **o)
+    d.add(NOTES, "Meeting notes.txt", "text/plain", [PLANNING], b"Mon: agreed the plan\n", **o)
+    d.add("demoDocBriefAcme0001", "Brief: Acme Example Co", DOC_MIME, [BRIEFS], b"Scope\n", **o)
+    d.add(BUDGET, "Budget 2027", SHEET_MIME, [FINANCE], b"team,amount\nweb,1200\n", **o)
+    d.add(PAYROLL, "Payroll 2026", SHEET_MIME, [FINANCE], b"name,amount\n", **o)
+    d.add(CONTRACTS, "Vendor contracts", DOC_MIME, [FINANCE], b"Contract list\n", **o)
+    d.add(SALARY, "Salary bands", SHEET_MIME, [FINANCE], b"band,amount\n", **o)
+    d.add(HANDBOOK, "Team handbook", DOC_MIME, [ROOT], HANDBOOK_TEXT.encode(), **o)
+    d.add(PRESS, "Press release draft", DOC_MIME, [ROOT], b"For release in January\n", **o)
+    return d
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def serve(base: str, port: int) -> uvicorn.Server:
+    """Build the app as the tests do and serve it from a thread."""
+    settings = Settings(
+        owner_email=OWNER,
+        app_base_url=base,
+        google_oauth_client_id="demo-client-id",
+        google_oauth_client_secret="demo-" + secrets.token_hex(8),
+        session_secret=secrets.token_urlsafe(48),
+        encryption_key=Fernet.generate_key().decode(),
+        allowlist_cache_ttl=0,
+    )
+    drive = demo_drive()
+    oauth = FakeOAuth()
+    oauth.accounts[SIGN_IN_CODE] = (OWNER, True)
+    app = build_app(
+        settings,
+        drive.as_user(OWNER),
+        store=MemoryStore(),
+        owner_drive_factory=lambda _token: drive.as_user(OWNER),
+        oauth=oauth,
+    )
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(100):
+        if server.started:
+            return server
+        time.sleep(0.05)
+    raise SystemExit("the app did not start")
+
+
+class Person:
+    """The signed-in person, as a browser would be: a cookie jar and the CSRF field."""
+
+    def __init__(self, base: str) -> None:
+        self.base = base
+        self.c = httpx.Client(base_url=base, follow_redirects=False, timeout=30)
+
+    def csrf(self, page: str = "/overview") -> str:
+        r = self.c.get(page)
+        r.raise_for_status()
+        m = re.search(r'name="csrf" value="([^"]+)"', r.text)
+        assert m, f"no csrf field on {page}"
+        return m.group(1)
+
+    def post(self, path: str, **data: str) -> httpx.Response:
+        r = self.c.post(path, data={"csrf": self.csrf(), **data})
+        assert r.status_code in (200, 303), (path, r.status_code, r.text[:300])
+        return r
+
+    def _google(self, r: httpx.Response) -> None:
+        """Finish the fake Google round trip a sign-in or connect redirect started."""
+        assert r.status_code == 303, r.text[:300]
+        state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+        self.c.get("/auth/callback", params={"code": SIGN_IN_CODE, "state": state})
+
+    def decide(self, request_id: str, decision: str) -> None:
+        self.post(f"/requests/{request_id}/{decision}")
+
+    def sign_in_and_connect_drive(self) -> None:
+        self._google(self.c.get("/auth/login"))
+        token = self.csrf("/connections")
+        self._google(self.c.post("/connect/google_drive", data={"csrf": token, "next": "/"}))
+
+    def authorize_url(self, client_id: str, redirect: str, verifier: str) -> str:
+        digest = hashlib.sha256(verifier.encode("ascii")).digest()
+        query = {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect,
+            "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii"),
+            "code_challenge_method": "S256",
+            "state": "demo",
+            "resource": f"{self.base}/mcp",
+        }
+        return "/oauth/authorize?" + str(httpx.QueryParams(query))
+
+    def register(self, name: str, redirect: str) -> str:
+        r = self.c.post(
+            "/oauth/register",
+            json={
+                "client_name": name,
+                "redirect_uris": [redirect],
+                "token_endpoint_auth_method": "none",
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+            },
+        )
+        r.raise_for_status()
+        return str(r.json()["client_id"])
+
+    def connect_app(self, app: tuple[str, str], role: str) -> str:
+        """Register an assistant, approve it on the consent page, and return its token."""
+        name, redirect = app
+        client_id = self.register(name, redirect)
+        verifier = secrets.token_urlsafe(32)
+        page = self.c.get(self.authorize_url(client_id, redirect, verifier))
+        page.raise_for_status()
+        form = {
+            m.group(1): html.unescape(m.group(2))
+            for m in re.finditer(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page.text)
+        }
+        features = {f"feature_{f}": "on" for f in form.get("features_shown", "").split(",") if f}
+        r = self.c.post(
+            "/oauth/authorize", data={**form, **features, "decision": "allow", "role": role}
+        )
+        assert r.status_code == 303, r.text[:300]
+        handoff = self.c.get(r.headers["location"])
+        m = re.search(r'http-equiv="refresh" content="0;url=([^"]+)"', handoff.text)
+        assert m, handoff.text[:300]
+        code = parse_qs(urlparse(html.unescape(m.group(1))).query)["code"][0]
+        token = self.c.post(
+            "/oauth/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect,
+                "client_id": client_id,
+                "code_verifier": verifier,
+                "resource": f"{self.base}/mcp",
+            },
+        )
+        token.raise_for_status()
+        return str(token.json()["access_token"])
+
+
+def call_tool(
+    base: str, token: str, tool: str, expect_ok: bool = True, **arguments: object
+) -> dict:
+    """One real `tools/call` to /mcp, as an assistant makes it."""
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments},
+    }
+    r = httpx.post(
+        f"{base}/mcp",
+        json=body,
+        headers={**MCP_HEADERS, "Authorization": f"Bearer {token}"},
+        timeout=30,
+    )
+    r.raise_for_status()
+    result = dict(r.json()["result"])
+    if expect_ok and result.get("isError"):
+        raise SystemExit(f"{tool} failed: {result}")
+    return result
+
+
+def refused(base: str, token: str, file_id: str) -> str:
+    """Read a file nobody allowed. Returns the id of the request the refusal filed."""
+    result = call_tool(base, token, "read_file", expect_ok=False, file_id=file_id)
+    error = result["structuredContent"]
+    assert error["error"] == "access_required", error
+    return str(error["approval_url"]).rstrip("/").rsplit("/", 1)[1]
+
+
+def seed(base: str) -> dict:
+    """Sign in, allow files, connect assistants and let them work. Returns what the
+    browser script needs."""
+    sam = Person(base)
+    sam.sign_in_and_connect_drive()
+    for file_id in (PLANNING, BRIEFS, BUDGET):
+        sam.post("/grant", file_id=file_id)
+    claude = sam.connect_app(CLAUDE, "viewer")
+    chatgpt = sam.connect_app(CHATGPT, "editor")
+
+    # What the Activity log shows: ordinary reads, a search, an edit and refusals.
+    call_tool(base, claude, "list_allowed")
+    call_tool(base, claude, "list_folder", folder_id=PLANNING)
+    call_tool(base, claude, "read_file", file_id=CHECKLIST)
+    call_tool(base, claude, "search_files", query="brief")
+    # Two refusals the person has already decided: one approved, one denied.
+    sam.decide(refused(base, chatgpt, PRESS), "approve")
+    sam.decide(refused(base, claude, SALARY), "deny")
+    call_tool(base, chatgpt, "read_file", file_id=PRESS)
+    call_tool(base, chatgpt, "read_file", file_id=BUDGET)
+    call_tool(
+        base, chatgpt, "create_doc", title="Launch summary", content="Draft", parent_id=PLANNING
+    )
+    call_tool(base, claude, "read_file", file_id=NOTES)
+    # Two more that still wait for the person.
+    refused(base, chatgpt, PAYROLL)
+    call_tool(
+        base,
+        claude,
+        "request_access",
+        description="Vendor contracts",
+        reason="To check the renewal dates you asked about for the Q1 plan.",
+        file_id=CONTRACTS,
+    )
+    sam.c.get("/files")  # shows, and so uses up, the "Allowed ..." notice from the last change
+
+    name, redirect = CURSOR
+    cursor_id = sam.register(name, redirect)
+    return {
+        "base": base,
+        "cookies": [{"name": k, "value": v, "url": base} for k, v in sam.c.cookies.items()],
+        "claude": claude,
+        "consent_url": base + sam.authorize_url(cursor_id, redirect, secrets.token_urlsafe(32)),
+        "demo_file": {"id": HANDBOOK, "name": "Team handbook"},
+    }
+
+
+def run_browser(config: dict, raw: Path) -> None:
+    script = (Path(__file__).parent / "make_screenshots.cjs").read_text()
+    try:
+        subprocess.run(  # noqa: S603 - our own script, fixed arguments
+            ["node", "-", str(raw)],  # noqa: S607
+            input=script.replace("__CONFIG__", json.dumps(config)),
+            text=True,
+            check=True,
+            stdout=sys.stderr,
+        )
+    except FileNotFoundError:
+        raise SystemExit("node is not installed; see the top of this file") from None
+
+
+def save_stills(raw: Path, out: Path) -> None:
+    """Shrink each still to WIDTH and to a 256-colour palette, when ImageMagick is here."""
+    convert = shutil.which("magick") or shutil.which("convert")
+    for png in sorted(raw.glob("*.png")):
+        target = out / png.name
+        if convert:
+            subprocess.run(  # noqa: S603
+                [convert, str(png), "-resize", f"{WIDTH}x>", "-strip", "-dither", "None",
+                 "-colors", "256", "-define", "png:compression-level=9", f"PNG8:{target}"],
+                check=True,
+            )  # fmt: skip
+        else:
+            shutil.copyfile(png, target)
+        print(f"{target}  {target.stat().st_size // 1024} KB", file=sys.stderr)
+
+
+def save_demo(raw: Path, out: Path) -> None:
+    """Build demo.gif, a loop of the frames in raw/demo, each shown for its own time."""
+    frames = sorted((raw / "demo").glob("*.png"))
+    timing = json.loads((raw / "demo" / "frames.json").read_text())
+    convert = shutil.which("magick") or shutil.which("convert")
+    if not convert:
+        print("demo.gif skipped: ImageMagick is not installed", file=sys.stderr)
+        return
+    command = [convert, "-loop", "0"]
+    for frame in frames:
+        command += ["-delay", str(timing[frame.name] // 10), str(frame)]  # hundredths of a second
+    target = out / "demo.gif"
+    command += ["-resize", "1200x", "-dither", "None", "-colors", "128", "-layers", "Optimize"]
+    subprocess.run([*command, str(target)], check=True)  # noqa: S603
+    print(f"{target}  {target.stat().st_size // 1024} KB", file=sys.stderr)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--out", type=Path, default=REPO / "docs" / "images")
+    parser.add_argument("--keep-raw", type=Path, help="also keep the full-size captures here")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    # The app writes one audit line per call to stdout; they are not wanted here.
+    sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - for the life of the process
+    server = serve(base, port)
+    try:
+        config = seed(base)
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = args.keep_raw or Path(tmp)
+            (raw / "demo").mkdir(parents=True, exist_ok=True)
+            run_browser(config, raw)
+            save_stills(raw, args.out)
+            save_demo(raw, args.out)
+    finally:
+        server.should_exit = True
+
+
+if __name__ == "__main__":
+    main()

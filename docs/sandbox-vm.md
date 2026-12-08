@@ -1,6 +1,6 @@
 # Sandbox VM (prototype)
 
-**Status: prototype.** Not wired to the website yet: rules come from a local file, not from the
+**Status: experimental (prototype).** Not wired to the website yet: rules come from a local file, not from the
 signed role, and audit rows stay in a local folder. Everything else in [terminal.md](terminal.md)
 works as before.
 

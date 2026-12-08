@@ -1,12 +1,27 @@
 # Contributing
 
 Bot RBAC is an MCP server and web dashboard that sits between AI assistants and Google Drive (and,
-optionally, Notion and OneDrive). A person signs in, ticks the files, folders and pages an assistant may
+optionally, Notion, OneDrive and X). A person signs in, ticks the files, folders and pages an assistant may
 use, and everything else stays out of reach. The `botrbac` CLI ("Terminal") does the same kind of job for
 coding agents on a person's own computer.
 
 Bug reports, documentation fixes and pull requests are all welcome. By taking part you agree to the
 [Code of conduct](CODE_OF_CONDUCT.md).
+
+## How the code is written
+
+Most commits are written with AI coding agents (Claude Code, and for a while Cursor's agent) under the
+maintainer's direction. `git shortlog -sn` shows it: the agents commit under their own names, and the
+maintainer's commits are mostly merges of their pull requests. The maintainer decides what gets built
+and merges it.
+
+What stands behind a change is the checks, not who typed it. CI runs the test suite, lint, a type check
+and a dependency audit on every pull request and every push to `main`, and an automated review comments
+on pull requests. The two security self-reviews in [docs/audits/](docs/audits/README.md) were done the
+same way, with agents, and are not independent audits.
+
+Contributions written by hand or with an agent are equally welcome. Either way, you are responsible
+for what you submit: read it, run `scripts/check`, and say in the pull request how you tested it.
 
 ## Ways to help
 
@@ -68,6 +83,10 @@ server), the test suite in two parts, the `requirements.txt` drift check and, wh
 the Node signer's checks. Tests marked `wall_clock` assert a time bound, so they run serially; under
 `-n` they are skipped with the command that runs them. If one fails on a busy machine, rerun it alone
 before you suspect your change.
+
+The README's screenshots and demo animation come from the real dashboard with made-up data. After a
+change to a page they show, regenerate them: `uv run python scripts/make_screenshots.py` (the top of the
+script says what it needs).
 
 Rules that used to be written here are tests now (`tests/test_repo_guards.py`): `requirements.txt`
 matches `uv.lock`, npm dependencies are pinned exactly, no secret files are tracked, and

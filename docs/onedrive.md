@@ -1,5 +1,7 @@
 # OneDrive
 
+**Status: beta.** Works and is tested against a fake Microsoft Graph; newer than the Drive core. Microsoft's permission covers the whole OneDrive, so Bot RBAC's list is the only check ([below](#how-access-works)). See the [maturity table](../README.md#how-mature-each-part-is).
+
 OneDrive is an optional connection, next to Google Drive. Assistants can **read** the OneDrive files and
 folders a person allows. Assistants whose role may edit (editor and admin) can also **add and change** files
 inside them. No assistant can delete, move or share OneDrive items.

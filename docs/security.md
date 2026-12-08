@@ -1,5 +1,13 @@
 # Security
 
+## Assurance
+
+No external security audit or penetration test of Bot RBAC has been done yet. What exists: the test
+suite (it runs in CI with lint, a type check and a dependency audit), and two self-reviews the
+maintainer ran with AI coding agents, in [audits/](audits/README.md). Those are not independent
+audits; that page says what they exercised and what they did not. If you review the code or the
+hosted site yourself, findings are welcome: [SECURITY.md](../SECURITY.md) says how to report them.
+
 ## Security notes
 
 - **Two walls.** Google is the first: connecting Drive grants only `drive.file`, so Google opens to this
