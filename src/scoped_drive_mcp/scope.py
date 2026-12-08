@@ -78,6 +78,21 @@ class OutOfScopeError(ForbiddenError):
         self.file_id = file_id
 
 
+TRASHED = (
+    "this item is in the trash, so it cannot be used. Ask your human to restore it "
+    "from the Google Drive trash if you need it"
+)
+
+
+class TrashedError(ForbiddenError):
+    """The item is in the trash inside what the assistant may reach. No access request is
+    filed for it: approving one would not bring it back."""
+
+    def __init__(self, file_id: str):
+        super().__init__(TRASHED)
+        self.file_id = file_id
+
+
 class InvalidInputError(ValueError):
     """A tool argument is malformed."""
 
@@ -330,7 +345,12 @@ class ScopeGuard:
 
     # ---- scope checks --------------------------------------------------
 
-    def _reaches_allowed(self, ref: FileRef, allowed: Mapping[str, str]) -> bool:
+    def _reaches_allowed(
+        self, ref: FileRef, allowed: Mapping[str, str], *, through_trash: bool = False
+    ) -> bool:
+        """`through_trash` also walks through trashed folders (and trashed allowlisted
+        anchors). Only for telling a trashed in-scope item from one outside the scope;
+        it never grants access."""
         if ref.id in allowed:
             return True
         visited = {ref.id}
@@ -345,14 +365,16 @@ class ScopeGuard:
                     continue
                 visited.add(parent_id)
                 if parent_id in allowed:
-                    if not self._allowlisted_anchor_unusable(parent_id):
+                    if through_trash or not self._allowlisted_anchor_unusable(parent_id):
                         return True
                     continue
                 lookups += 1
                 if lookups > self.max_lookups:
                     return False
                 parent = self._ancestor(parent_id)
-                if parent is None or parent.trashed or parent.id != parent_id:
+                if parent is None or parent.id != parent_id:
+                    continue
+                if parent.trashed and not through_trash:
                     continue
                 next_frontier.extend(parent.parents)
             frontier = next_frontier
@@ -393,12 +415,18 @@ class ScopeGuard:
         validate_drive_id(file_id)
         if ref is None:
             ref = self.resolve(file_id)
-        if ref.id != file_id or ref.trashed:
+        if ref.id != file_id:
             # Drive aliases such as "root" resolve to a different item for the bot than
             # for the owner. Report the canonical id so an access request is not filed
             # under the alias (which the owner would load as their own My Drive).
-            raise OutOfScopeError(ref.id if ref.id != file_id else file_id)
+            raise OutOfScopeError(ref.id)
         allowed = self.allowed()
+        if ref.trashed:
+            # In the trash inside the scope: say so, instead of filing a request nobody
+            # can approve. Outside the scope it stays "not found or not shared".
+            if self._reaches_allowed(ref, allowed, through_trash=True):
+                raise TrashedError(file_id)
+            raise OutOfScopeError(file_id)
         if ref.id in allowed:
             if not allow_root:
                 raise ForbiddenError(PROTECTED)
@@ -468,6 +496,16 @@ class ScopeGuard:
         if frontier:
             return True
         cleared.update(visited)
+        return False
+
+    def trashed_in_scope(self, file_id: str) -> bool:
+        """Whether `file_id` is in the trash inside the scope (see TrashedError)."""
+        try:
+            self.assert_in_scope(file_id)
+        except TrashedError:
+            return True
+        except (ForbiddenError, InvalidInputError):
+            return False
         return False
 
     def is_in_scope(self, file_id: str, *, ref: FileRef | None = None) -> bool:
@@ -542,6 +580,11 @@ class ScopeGuard:
         with self._lock:
             _lru_put(self._folders, who, (now + self.ttl, key, folders), self.max_partitions)
         return folders
+
+    def folder_cap_reached(self) -> bool:
+        """Whether folders_in_scope stopped at `max_folders`: a search then misses what is
+        in the folders past it."""
+        return len(self.folders_in_scope()) >= self.max_folders
 
     def individual_files(self) -> set[str]:
         """Allowlisted ids that are not folders (searched separately)."""

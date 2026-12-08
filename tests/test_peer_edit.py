@@ -150,8 +150,9 @@ def test_editing_is_switched_on_and_off_on_the_sharing_page(setup) -> None:
     page = owner.get("/sharing?tab=by-me").text
     assert 'name="access" value="edit"' in page
     assert "Can edit" not in page
-    # A read-only share refuses writes.
-    assert _error(_create(eve))["error"] == "not_shared"
+    # A read-only share refuses writes, and says it is read-only (not "not shared").
+    refused = _error(_create(eve))
+    assert refused["error"] == "read_only" and "read-only" in refused["message"]
     done = _set(owner, "proj")
     shown = owner.get(done.headers["location"]).text
     assert "Their assistants can add and edit inside it." in shown
@@ -160,7 +161,7 @@ def test_editing_is_switched_on_and_off_on_the_sharing_page(setup) -> None:
     # Saving without the box turns editing off again, and the next write is refused.
     _set(owner, "proj", access="read")
     assert "Can edit" not in owner.get("/sharing?tab=by-me").text
-    assert _error(_create(eve, title="second"))["error"] == "not_shared"
+    assert _error(_create(eve, title="second"))["error"] == "read_only"
 
 
 def test_a_post_without_the_edit_field_keeps_editing_on(setup, memstore) -> None:

@@ -26,6 +26,7 @@ from scoped_drive_mcp.notion_client import (
     property_text,
     title_of,
 )
+from scoped_drive_mcp.paging import READ_TO_THE_END_NOTION
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import KEY_PREFIX, NOTION_ALLOWLIST_KEY, NOTION_TOKEN_KEY
 from tests.conftest import OWNER_EMAIL, TOKENS, make_settings
@@ -1670,3 +1671,15 @@ def test_mentions_name_only_pages_the_allowlist_covers(allowed, notion) -> None:
     assert property_text({"type": "rich_text", "rich_text": [_mention("page", CHILD, "x")]}) == (
         "[page mention]"
     )
+
+
+def test_a_notion_page_too_long_to_read_in_parts_points_to_notion_not_drive(
+    allowed, notion
+) -> None:
+    """Audit 2026-12-07: the note past the furthest part named download_file, a Drive tool."""
+    notion.children[CHILD] = [para(f"{n:02d} " + "y" * 1000, f"p{n}") for n in range(30)]
+    reach = 20_000  # ten times the test server's 2,000 characters
+    out = result(allowed, "notion_read_page", page_id=CHILD, offset=reach)["structuredContent"]
+    assert out["truncated"] is True and "next_offset" not in out
+    assert out["note"] == READ_TO_THE_END_NOTION
+    assert "download_file" not in out["note"]
