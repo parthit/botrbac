@@ -190,6 +190,15 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Fixed
 
+- Mailbox plans: two step updates on one plan at the same moment no longer lose one of them. On a
+  serverless deployment the two can land on different servers, where the process lock did not reach;
+  each save is now a compare-and-set in the store that reads the plan again when it changed meanwhile.
+  A hand-off the hourly limit refuses still leaves the plan as it was. A plan is now kept for 30 days
+  from when it was started, not from its last change.
+- Mailbox plans: a step's `owner` of `me` or `them` always means the caller or the other assistant, even
+  for an assistant whose name is "Them" or "Me" (before, such a name could flip who owned the step). A
+  name both assistants share is refused with a hint to use `me` or `them`, and `Me` and `Them` in
+  capitals are accepted.
 - Terminal: the hook (`botrbac check`) runs about three times faster, about 0.2 s instead of 0.5 to
   0.7 s, before every tool call an agent makes. It loaded the whole MCP SDK through the gateway, which
   it does not use.
