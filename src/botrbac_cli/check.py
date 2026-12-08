@@ -296,6 +296,8 @@ def run(agent: str, tool: str | None, block_unguarded: bool, fmt: str) -> int:
             allowed, reason = False, "botrbac could not read the tool call"
         else:
             allowed, reason = _check(agent, payload, tool, block_unguarded)
+    except state.Damaged as exc:  # one of botrbac's files: name it and the fix
+        allowed, reason = False, f"Blocked by Bot RBAC: {exc}"
     except Exception as exc:  # noqa: BLE001 - fail closed
         allowed, reason = False, f"Blocked by Bot RBAC: the check failed ({type(exc).__name__})"
     if fmt == "json":

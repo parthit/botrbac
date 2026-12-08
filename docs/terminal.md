@@ -455,7 +455,8 @@ walks the chain in `audit.db`, fetches the latest checkpoint (or uses the kept o
 checks its signature against the key pinned at login, and says whether the row the site signed is still
 here, unchanged. It exits 1 if anything is wrong. If the checkpoint's row was already pruned locally, it
 says "Not verified" rather than "Record intact", and exits 1 when fewer sent rows remain than botrbac
-keeps. **Terminal → Activity → Checkpoints** downloads every
+keeps. With no rows recorded yet it says "Nothing to verify yet". After `botrbac logout` it still checks
+the kept checkpoint, with the site's key that logout leaves in `state.json`. **Terminal → Activity → Checkpoints** downloads every
 terminal's checkpoint, with the site's public key, as JSON.
 
 What this shows and what it doesn't. Deleting, reordering or editing rows on the computer breaks the
@@ -620,6 +621,8 @@ Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with t
 | --- | --- |
 | `botrbac: command not found` after installing | Open a new terminal window, or run `uv tool update-shell` (uv) or `pipx ensurepath` (pipx), so `~/.local/bin` is on your `PATH` |
 | `✗ not logged in`, or every tool is blocked with `not logged in` | `botrbac login`, then approve the code in the browser |
+| `✗ this terminal was disconnected on the website` (`botrbac status` says the same, and exits 1) | The computer was disconnected on **Terminal → Terminals**, or its login ended. Its saved role still applies offline until the grace runs out. `botrbac login` connects it again |
+| `botrbac's credentials.json (…) is damaged`, or the same for `policy.json` or `state.json`; every tool is blocked | The file can't be read. `credentials.json`: `botrbac login`. `policy.json`: `botrbac sync`. `state.json`: rename it (for example to `state.json.damaged`), then `botrbac sync`. The hook blocks every call until then |
 | "The code expired before it was approved" | The code is good for 10 minutes. Run `botrbac login` again and approve straight away |
 | `✗ no policy cached`, or `offline for more than N days` | `botrbac sync` while online. The role's offline grace sets N ([Offline](#offline)) |
 | The agent can read but not edit or run commands | New computers start as **Read-only**. Pick a wider role for the computer on **Terminal → Terminals** |
@@ -651,18 +654,18 @@ missing program.
 | --- | --- |
 | `botrbac login [--server URL] [--new-key]` | Connect this computer (device code approved on the website; default `https://botrbac.com`). A server whose role-signing key differs from the one this computer trusts is refused; `--new-key` accepts it after you confirm at the keyboard, and refuses to run through an agent |
 | `botrbac add-gateway --agent A` | Add the gateway to Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
-| `botrbac status` | Account, role, policy age, rows waiting, current session. `--json` prints one JSON object; exit code 1 when not logged in |
+| `botrbac status` | Account, role, policy age, rows waiting, current session. `--json` prints one JSON object; exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns |
 | `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
-| `botrbac doctor` | Login, policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
+| `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
-| `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor` |
+| `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |
 | `botrbac check --agent A [--tool T] [--format json] [--block-unguarded]` | The hook adapter (reads the tool call on stdin) |
-| `botrbac sync [--retry-rejected]` / `botrbac log [-n N]` | Send waiting rows now (`--retry-rejected` also resends rows the site refused) / show the last N rows (20) |
+| `botrbac sync [--retry-rejected]` / `botrbac log [-n N]` | Send waiting rows now (`--retry-rejected` also resends rows the site refused; it says when nobody is logged in or the terminal was disconnected, rather than "Offline") / show the last N rows (20) |
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |
 | `botrbac trailer install [--repo P] [--site URL]` / `remove` | Opt-in git hook: `Botrbac-Session:` trailer on commits made in a session |
 | `botrbac vm run --rules F [--folder D] [--no-network] -- cmd …` / `vm explain` | Prototype: run an agent in a sandbox that sees files only through rules ([sandbox-vm.md](sandbox-vm.md)) |
