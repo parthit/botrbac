@@ -110,6 +110,21 @@ def test_doctor_notices_a_disconnect_on_its_own(connected, capsys):
     assert "disconnected on the website" in capsys.readouterr().out
 
 
+def test_doctor_carries_on_when_the_website_times_out(connected, monkeypatch, capsys):
+    """Review of #170: doctor now asks the website. A timeout there must neither hang it
+    nor read as a disconnect; the saved login and role are still reported."""
+    import httpx
+
+    def unreachable(self, *a, **kw):
+        raise httpx.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(Api, "policy", unreachable)
+    main(["doctor"])
+    out = capsys.readouterr().out
+    assert "✓ logged in to" in out and "disconnected" not in out
+    assert not disconnected()
+
+
 # ---- a fresh gateway entry without botrbac on PATH -----------------------------------
 
 
