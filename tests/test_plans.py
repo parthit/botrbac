@@ -325,3 +325,96 @@ def test_a_plan_through_the_server_and_on_the_dashboard(world, memstore, oauth) 
     assert cancelled.status_code == 303
     state = _mcp(owner, grok, "get_plan", plan_id=plan_id)["structuredContent"]["state"]
     assert state == "cancelled"
+
+
+class _OtherServerFirst(MemoryStore):
+    """A store shared by two servers: just before this server's first save of a plan,
+    the other server saves its own change to that plan."""
+
+    def __init__(self, clock) -> None:
+        super().__init__(clock=clock)
+        self.meanwhile = None
+
+    def swap(self, key: str, old: str, new: str) -> bool:
+        if self.meanwhile is not None and key.startswith("bridge:plan:"):
+            meanwhile, self.meanwhile = self.meanwhile, None
+            meanwhile()
+        return super().swap(key, old, new)
+
+
+def test_two_servers_finishing_two_steps_of_one_plan_keep_both() -> None:
+    clock = Clock()
+    store = _OtherServerFirst(clock)
+    # Two servers (serverless instances): one store, a process lock each.
+    one = Mailbox(store, clock=clock)
+    two = Mailbox(store, clock=clock)
+    self_pair(one)
+    plan = _start(
+        one,
+        [
+            {"title": "Read Drive", "owner": "me", "after": []},
+            {"title": "Read Notion", "owner": "them", "after": []},
+            {"title": "Merge", "owner": "me", "after": [1, 2]},
+        ],
+    )
+    plan_id = plan["plan_id"]
+
+    def claude_on_the_other_server() -> None:
+        with as_assistant(CLAUDE):
+            two.update_step(ME, plan_id, 2, "done", result="notion read")
+
+    store.meanwhile = claude_on_the_other_server
+    with as_assistant(GROK):
+        done = one.update_step(ME, plan_id, 1, "done", result="drive read")
+    # The first save found the plan changed, read it again and kept Claude's step.
+    assert _states(done) == ["done", "done", "ready"] and done["your_next"] == [3]
+    with as_assistant(CLAUDE):
+        seen = two.get_plan(ME, plan_id)
+    assert _states(seen) == ["done", "done", "ready"]
+    assert "drive read" in seen["steps"][0]["result"]
+    assert "notion read" in seen["steps"][1]["result"]
+
+
+def test_a_refused_hand_off_puts_the_plan_back_on_a_store_that_swaps() -> None:
+    box = _box()
+    link_id = self_pair(box)
+    plan_id = _start(box)["plan_id"]
+    with as_assistant(CLAUDE):
+        box.update_step(ME, plan_id, 1, "done", result="numbers")
+    with as_assistant(GROK):
+        # The plan's two hand-offs so far count too: one more message fills the hour.
+        for n in range(PER_LINK_PER_HOUR - 2):
+            box.send_message(ME, link_id, f"filler {n}")
+        with pytest.raises(MailboxError) as exc:
+            box.change_plan(ME, plan_id, cancel=True)
+        assert exc.value.code == "rate_limited"
+        assert box.get_plan(ME, plan_id)["state"] == "active"
+
+
+def test_step_owners_by_name_when_names_collide() -> None:
+    from scoped_drive_mcp.bridge.common import Assistant
+
+    box = _box()
+    them = Assistant("grant-them", "Them")
+    self_pair(box, them, CLAUDE)
+    with as_assistant(them):
+        plan = box.start_plan(
+            ME,
+            "Names",
+            [
+                {"title": "a", "owner": "them"},
+                {"title": "b", "owner": "Me"},
+                {"title": "c", "owner": "claude"},
+            ],
+        )
+    # "them" is always the other assistant, even for an assistant called Them.
+    assert [s["owner"] for s in plan["steps"]] == ["Claude", "Them", "Claude"]
+
+    twin = Assistant("grant-claude-2", "Claude")
+    self_pair(box, twin, CLAUDE)
+    with as_assistant(twin):
+        with pytest.raises(MailboxError) as exc:
+            box.start_plan(ME, "Twins", [{"title": "a", "owner": "Claude"}], to="Claude")
+        assert exc.value.code == "invalid_input" and "use me or them" in exc.value.message
+        mine = box.start_plan(ME, "Twins", [{"title": "a", "owner": "me"}], to="Claude")
+    assert mine["steps"][0]["yours"] is True

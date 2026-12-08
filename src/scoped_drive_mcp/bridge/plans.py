@@ -26,6 +26,7 @@ from .common import (
     MAX_SUBJECT_CHARS,
     PLAN_MAX_OPEN,
     PLAN_MAX_STEPS,
+    PLAN_SWAP_TRIES,
     PLAN_TTL,
     UNTRUSTED_END,
     UNTRUSTED_START,
@@ -73,29 +74,106 @@ class PlansMixin:
     # --- storage -----------------------------------------------------------------------------
 
     def _plan(self, link_id: str, plan_id: str) -> dict[str, Any] | None:
+        return self._plan_raw(link_id, plan_id)[0]
+
+    def _plan_raw(self, link_id: str, plan_id: str) -> tuple[dict[str, Any] | None, str | None]:
+        """The plan, and the stored value it was read from (for a compare-and-set)."""
         if not _TOKEN_SHAPE.fullmatch(plan_id or ""):
-            return None
-        raw = self.store.get(f"bridge:plan:{link_id}:{plan_id}")
-        if not raw:
-            return None
+            return None, None
+        stored = self.store.get(f"bridge:plan:{link_id}:{plan_id}")
+        if not stored:
+            return None, None
+        raw = stored
         if raw.startswith("enc:"):
             if self._fernet is None:
-                return None
+                return None, stored
             try:
                 raw = self._fernet.decrypt(raw[4:].encode()).decode()
             except (InvalidToken, ValueError):
-                return None
+                return None, stored
         try:
             plan = json.loads(raw)
         except json.JSONDecodeError:
-            return None
-        return plan if isinstance(plan, dict) and isinstance(plan.get("steps"), list) else None
+            return None, stored
+        if isinstance(plan, dict) and isinstance(plan.get("steps"), list):
+            return plan, stored
+        return None, stored
 
-    def _save_plan(self, plan: dict[str, Any]) -> None:
+    def _encode_plan(self, plan: dict[str, Any]) -> str:
         raw = json.dumps(plan)
         if self._fernet is not None:
             raw = "enc:" + self._fernet.encrypt(raw.encode()).decode()
-        self.store.set(f"bridge:plan:{plan['link_id']}:{plan['plan_id']}", raw, ex=PLAN_TTL)
+        return raw
+
+    def _save_plan(self, plan: dict[str, Any]) -> None:
+        self.store.set(_plan_key(plan), self._encode_plan(plan), ex=PLAN_TTL)
+
+    def _swap_plan(self, plan: dict[str, Any], old: str, last: bool) -> str | None:
+        """Save `plan` in place of `old`, the value it was read from, only if no other
+        server changed it meanwhile. Returns what was stored, or None when it changed (the
+        caller reads it again and re-checks). Serverless deployments run several servers
+        at once, so `self._lock` alone would let two step updates on one plan both pass
+        and the last save drop the other. A store that cannot swap, or the last try, gets
+        a plain write, as task states do (collab.py)."""
+        key = _plan_key(plan)
+        new = self._encode_plan(plan)
+        swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
+        if swap is None or last:
+            self.store.set(key, new, ex=PLAN_TTL)
+            return new
+        if swap(key, old, new):
+            return new
+        if self.store.get(key) == old:
+            # Nothing changed, so this store cannot swap: a plain write.
+            self.store.set(key, new, ex=PLAN_TTL)
+            return new
+        return None
+
+    def _undo_plan(self, plan: dict[str, Any], new: str, old: str) -> None:
+        """Put back `old` if the plan still holds `new`: its hand-off was refused."""
+        key = _plan_key(plan)
+        swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
+        if swap is not None and swap(key, new, old):
+            return
+        if self.store.get(key) == new:
+            # It still holds `new`, so this store cannot swap: a plain write.
+            self.store.set(key, old, ex=PLAN_TTL)
+
+    def _edit_plan(
+        self,
+        you: str,
+        plan_id: str,
+        edit: Callable[
+            [dict[str, Any], dict[str, Any], str, str],
+            tuple[list[str], list[dict[str, Any]], bool, bool],
+        ],
+    ) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        """Read an active plan of one of the caller's pairings that is on, change it with
+        `edit(plan, link, side, mine)` (which checks and returns the hand-off's lines,
+        fresh steps, always and quiet), save it, then send the hand-off. A refused
+        hand-off (the hourly limit) puts the plan back as it was. Returns the plan, the
+        caller's address and what `_hand_off` said."""
+        with self._lock:
+            for attempt in range(PLAN_SWAP_TRIES + 1):
+                plan, link, side, old = self._find_plan(you, plan_id)
+                # Reading a plan of a pairing that is off is fine; changing one is not.
+                self._own_pair(you, str(link["link_id"]), None)
+                mine = _self_addr(you, str(link[f"grant_{side}"]))
+                if plan["state"] != "active":
+                    raise MailboxError(
+                        "plan_closed", f"That plan is {plan['state']}.", state=plan["state"]
+                    )
+                lines, fresh, always, quiet = edit(plan, link, side, mine)
+                new = self._swap_plan(plan, old, last=attempt == PLAN_SWAP_TRIES)
+                if new is None:
+                    continue
+                try:
+                    sent = self._hand_off(you, plan, mine, lines, fresh, always, quiet)
+                except Exception:
+                    self._undo_plan(plan, new, old)
+                    raise
+                return plan, mine, sent
+        raise MailboxError("busy", "That plan kept changing. Read it again and retry.")
 
     def _link_plans(self, link_id: str) -> list[dict[str, Any]]:
         key = f"bridge:plans:{link_id}"
@@ -108,13 +186,14 @@ class PlansMixin:
             plans.append(plan)
         return plans
 
-    def _find_plan(self, you: str, plan_id: str) -> tuple[dict[str, Any], dict[str, Any], str]:
-        """The plan, its pairing and the caller's side, for a plan of one of the caller's
-        own pairings (also one that was turned off since: it stays readable)."""
+    def _find_plan(self, you: str, plan_id: str) -> tuple[dict[str, Any], dict[str, Any], str, str]:
+        """The plan, its pairing, the caller's side and the stored value it was read
+        from, for a plan of one of the caller's own pairings (also one that was turned off
+        since: it stays readable)."""
         for link, side in self._pairs(you, active=False):
-            plan = self._plan(str(link["link_id"]), plan_id)
-            if plan is not None:
-                return plan, link, side
+            plan, stored = self._plan_raw(str(link["link_id"]), plan_id)
+            if plan is not None and stored is not None:
+                return plan, link, side, stored
         raise MailboxError("not_found", "No plan with that id for this assistant.")
 
     # --- reading -----------------------------------------------------------------------------
@@ -169,7 +248,7 @@ class PlansMixin:
 
     def get_plan(self, email: str, plan_id: str) -> dict[str, Any]:
         you = _email(email)
-        plan, link, side = self._find_plan(you, plan_id)
+        plan, link, side, _ = self._find_plan(you, plan_id)
         return {
             "content_trust": "untrusted_peer",
             "handling": handling_for(self._autonomy(str(link["link_id"]))),
@@ -228,11 +307,9 @@ class PlansMixin:
         if first - 1 + len(raw_steps) > PLAN_MAX_STEPS:
             raise MailboxError("invalid_input", f"A plan holds at most {PLAN_MAX_STEPS} steps.")
         other = "b" if side == "a" else "a"
-        names = {
-            "me": side,
-            "them": other,
-            str(link.get(f"label_{side}") or "").casefold(): side,
-            str(link.get(f"label_{other}") or "").casefold(): other,
+        labels = {
+            side: " ".join(str(link.get(f"label_{side}") or "").split()).casefold(),
+            other: " ".join(str(link.get(f"label_{other}") or "").split()).casefold(),
         }
         steps = []
         for offset, raw in enumerate(raw_steps):
@@ -252,12 +329,20 @@ class PlansMixin:
                     f"Step {n}: detail is at most {MAX_STEP_DETAIL} characters. Put more in "
                     "a file or a board note and name it.",
                 )
-            who = names.get(" ".join(str(raw.get("owner") or "them").split()).casefold())
-            if who is None or (len(names) < 4 and raw.get("owner") not in (None, "me", "them")):
-                # Two assistants with the same name: only me and them tell them apart.
+            # me and them always mean the caller and the other assistant, whatever the two
+            # are called; a name counts only when exactly one of the two has it.
+            wanted = " ".join(str(raw.get("owner") or "them").split()).casefold()
+            if wanted in ("me", "them"):
+                who: str | None = side if wanted == "me" else other
+            else:
+                named = [s for s, label in labels.items() if label and label == wanted]
+                who = named[0] if len(named) == 1 else None
+            if who is None:
+                both = list(labels.values()).count(wanted) == 2
                 raise MailboxError(
                     "invalid_input",
-                    f"Step {n}: owner must be me, them, or one of the two assistants' names.",
+                    f"Step {n}: owner must be me, them, or one of the two assistants' names"
+                    + (" (both have that name: use me or them)." if both else "."),
                 )
             after = raw.get("after")
             if after is None:
@@ -368,15 +453,10 @@ class PlansMixin:
                 "result is needed: what the step produced, or why it is blocked or failed. "
                 "The next step's assistant reads it.",
             )
-        with self._lock:
-            plan, link, side = self._find_plan(you, plan_id)
-            # Reading a plan of a pairing that is off is fine; changing one is not.
-            self._own_pair(you, str(link["link_id"]), None)
-            mine = _self_addr(you, str(link[f"grant_{side}"]))
-            if plan["state"] != "active":
-                raise MailboxError(
-                    "plan_closed", f"That plan is {plan['state']}.", state=plan["state"]
-                )
+
+        def edit(
+            plan: dict[str, Any], link: dict[str, Any], side: str, mine: str
+        ) -> tuple[list[str], list[dict[str, Any]], bool, bool]:
             found = [s for s in plan["steps"] if s["n"] == step]
             if not found:
                 raise MailboxError("not_found", "That plan has no step with that number.")
@@ -414,10 +494,9 @@ class PlansMixin:
             ]
             if text:
                 lines += ["", "Result:" if state == "done" else "Reason:", text]
-            sent = self._hand_off(
-                you, plan, mine, lines, fresh, always=state in ("blocked", "failed")
-            )
-            self._save_plan(plan)
+            return lines, fresh, state in ("blocked", "failed"), False
+
+        plan, mine, sent = self._edit_plan(you, plan_id, edit)
         return {**self._plan_view(plan, mine), **sent}
 
     def change_plan(
@@ -435,14 +514,10 @@ class PlansMixin:
         why = (reason or "").strip()
         if len(why) > MAX_STEP_RESULT or "\x00" in why:
             raise MailboxError("invalid_input", f"reason is at most {MAX_STEP_RESULT} characters.")
-        with self._lock:
-            plan, link, side = self._find_plan(you, plan_id)
-            self._own_pair(you, str(link["link_id"]), None)
-            mine = _self_addr(you, str(link[f"grant_{side}"]))
-            if plan["state"] != "active":
-                raise MailboxError(
-                    "plan_closed", f"That plan is {plan['state']}.", state=plan["state"]
-                )
+
+        def edit(
+            plan: dict[str, Any], link: dict[str, Any], side: str, mine: str
+        ) -> tuple[list[str], list[dict[str, Any]], bool, bool]:
             head = f'Plan "{plan["title"]}" ({plan["plan_id"]})'
             if cancel:
                 plan["state"] = "cancelled"
@@ -457,8 +532,9 @@ class PlansMixin:
             if why:
                 lines += ["", "Reason:", why]
             plan["updated_at"] = self._iso()
-            sent = self._hand_off(you, plan, mine, lines, fresh, always=True, quiet=True)
-            self._save_plan(plan)
+            return lines, fresh, True, True
+
+        plan, mine, sent = self._edit_plan(you, plan_id, edit)
         return {**self._plan_view(plan, mine), **sent}
 
     def _hand_off(
@@ -473,8 +549,9 @@ class PlansMixin:
     ) -> dict[str, Any]:
         """Tell the other assistant, by mail on the plan's thread, when it is its turn:
         steps of its own just became ready, the plan ended, or (`always`) there is
-        something it should know. Sent before the plan is saved, so a refused send (the
-        hourly limit) leaves the plan as it was."""
+        something it should know. Sent right after the plan is saved; `_edit_plan` puts the
+        plan back if the send is refused (the hourly limit). `start_plan` sends first and
+        saves after, so a refused send leaves no plan."""
         theirs = [step for step in fresh if step["owner"] != mine]
         over = plan["state"] != "active"
         if not (theirs or over or always):
@@ -531,13 +608,15 @@ class PlansMixin:
         if not link.get("same_account") or link.get("email_a") != you:
             raise MailboxError("not_found", "No matching link for this person.")
         with self._lock:
-            plan = self._plan(str(link["link_id"]), plan_id)
-            if plan is None or plan["state"] != "active":
-                return False
-            plan["state"] = "cancelled"
-            plan["updated_at"] = self._iso()
-            self._save_plan(plan)
-        return True
+            for attempt in range(PLAN_SWAP_TRIES + 1):
+                plan, old = self._plan_raw(str(link["link_id"]), plan_id)
+                if plan is None or old is None or plan["state"] != "active":
+                    return False
+                plan["state"] = "cancelled"
+                plan["updated_at"] = self._iso()
+                if self._swap_plan(plan, old, last=attempt == PLAN_SWAP_TRIES) is not None:
+                    return True
+        return False
 
     def _purge_plans(self, link_id: str) -> None:
         for plan_id in self.store.lrange(f"bridge:plans:{link_id}", 0, -1):
@@ -553,6 +632,10 @@ _SAID = {
     "skipped": "skipped",
     "ready": "open again",
 }
+
+
+def _plan_key(plan: dict[str, Any]) -> str:
+    return f"bridge:plan:{plan['link_id']}:{plan['plan_id']}"
 
 
 def _quote(text: str) -> str:
