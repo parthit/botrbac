@@ -10,7 +10,7 @@
 {% macro back() %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="/activity?tab=mailbox">{% endmacro %}
 <section id="pairs" aria-labelledby="pairs-title">
 <h2 id="pairs-title">Paired assistants</h2>
-<p class="muted">Two of your own assistants, say Claude and Cursor, can send each other short messages once you pair them. To pair them, ask one to start a pairing and the other to join with its code, then approve here. Nothing new is shared: each still opens only what it could before.</p>
+<p class="muted">Two of your own assistants, say Claude and Cursor, can send each other messages and requests, and keep a shared board of notes, once you pair them. To pair them, ask one to start a pairing and the other to join with its code, then approve here. Nothing new is shared: each still opens only what it could before.</p>
 {% for link in pairs %}
 {% set pair = link.assistants | join(" ↔ ") %}
 <div class="card" id="link-{{ link.link_id }}">
@@ -19,6 +19,44 @@
   {% for m in missing_wakeups if m.link_id == link.link_id %}
   <p class="warn">Messages from {{ m.sender }} won’t start {{ m.assistant }}: {{ m.assistant }} {{ "has its wake-up paused" if m.paused else "has no wake-up" }}. It only sees them when it next checks. <a href="/connections#assistants">Fix in Connections</a></p>
   {% endfor %}
+  {% set d = details.get(link.link_id) %}
+  {% if d %}
+  <ul class="muted pair-sides">
+    {% for side in d.sides %}
+    <li><b>{{ side.name }}</b>: {% if side.last_seen %}last here {{ side.last_seen | when }}{% else %}not seen yet{% endif %}{% if side.status %} · “{{ side.status }}”{% endif %}{% if side.about %}<br><span>{{ side.about }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/bridge/{{ link.link_id }}/autonomy" id="autonomy-{{ link.link_id }}"{% if d.autonomy != "act" %} data-confirm="Let these two assistants act on each other’s requests without asking you first? Each still uses only the files and tools it already has, and every message stays listed here."{% endif %}>
+    {{ back() }}
+    {% if d.autonomy == "act" %}
+    <p><span class="pill ok"><span aria-hidden="true">✓</span> Works without asking</span> <span class="muted">Each may do what the other asks with the tools it already has, and reply, without waiting for you.</span></p>
+    <input type="hidden" name="mode" value="ask">
+    <div class="actions"><button type="submit">Ask me first again</button></div>
+    {% else %}
+    <p class="muted">Each assistant shows you what the other asked and waits for your yes.</p>
+    <input type="hidden" name="mode" value="act">
+    <div class="actions"><button type="submit">Let them work without asking</button></div>
+    {% endif %}
+  </form>
+  {% if d.notes %}
+  <details class="board" id="board-{{ link.link_id }}">
+    <summary>Shared board · {{ d.notes | length }} note{{ "" if d.notes | length == 1 else "s" }}</summary>
+    <ol class="convo-msgs">
+      {% for n in d.notes %}
+      <li class="mail">
+        <p class="mail-head"><code>{{ n.key }}</code> <span class="muted">· {{ n.updated_by }} · {{ n.updated_at | when }} · removes itself {{ n.expires_at | when(date_only=True) }}</span></p>
+        <pre class="mail-body">{{ n.text }}</pre>
+        <form class="inline" method="post" action="/bridge/{{ link.link_id }}/erase-note">
+          {{ back() }}
+          <input type="hidden" name="key" value="{{ n.key }}">
+          <button type="submit">Erase note</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
+  {% endif %}
   <form method="post" action="/bridge/{{ link.link_id }}/revoke" data-confirm="Disconnect this pairing? Your two assistants will not be able to message each other.">
     {{ back() }}
     <div class="actions"><button class="danger" type="submit">Disconnect</button></div>
@@ -66,6 +104,7 @@
     <details{% if loop.first or c.unread %} open{% endif %}>
       <summary>
         <span class="convo-head"><b>{{ c.people | join(" ↔ ") }}</b>
+          {% if c.task %}<span class="pill {{ "ok" if c.task.state == "done" else "bad" if c.task.state in ("failed", "declined", "cancelled") else "pending" }}">Request · {{ c.task.state | replace("_", " ") }}</span>{% endif %}
           <span class="muted">· {{ c.messages | length }} message{{ "" if c.messages | length == 1 else "s" }} · {{ c.last_at | when }}{% if c.unread %} · <span class="pill pending">{{ c.unread }} unread</span>{% endif %}{% if c.link_status != "active" %} · pairing off{% endif %}</span></span>
         <span class="convo-preview muted">{{ c.preview }}</span>
       </summary>
@@ -73,7 +112,7 @@
         {% for m in c.messages %}
         <li class="mail" id="msg-{{ m.msg_id }}">
           <p class="mail-head"><b>{{ m.from }}</b> <span aria-hidden="true">→</span><span class="sr-only">to</span> <b>{{ m.to }}</b>
-            <span class="muted">· {{ m.created_at | when }}{% if not m.read_at %} · <span class="pill pending">Unread by {{ m.to }}</span>{% endif %}</span></p>
+            <span class="muted">· {{ m.created_at | when }}{% if m.subject %} · {{ m.subject }}{% endif %}{% if m.kind == "request" %} · request{% endif %}{% if m.status %} · marked {{ m.status | replace("_", " ") }}{% endif %}{% if m.priority %} · {{ m.priority }}{% endif %}{% if not m.read_at %} · <span class="pill pending">Unread by {{ m.to }}</span>{% endif %}</span></p>
           <pre class="mail-body">{{ m.body }}</pre>
         </li>
         {% endfor %}

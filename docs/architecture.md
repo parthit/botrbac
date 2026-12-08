@@ -190,7 +190,8 @@ Sized for a personal or small-team deployment on free tiers. Where it stops scal
 
 Written down so it is a decision, not a surprise.
 
-- **`Mailbox` is one class in three files.** `bridge/` splits it into pairing, mail and webhooks
+- **`Mailbox` is one class in four files.** `bridge/` splits it into pairing, mail, working together
+  (`collab.py`: requests, presence, the shared board) and webhooks
   as mixins, with what each needs from the others declared. That made it reviewable without
   changing how anything calls it, but mixins are a step, not the end: the webhook part needs only
   the store and the wake settings (bar one report), and should become its own object that
@@ -206,7 +207,7 @@ Written down so it is a decision, not a surprise.
 - **Refresh rotation is not transactional.** If the store fails between retiring the old refresh
   token and saving the new one, the app's next refresh is treated as reuse and the app is
   disconnected. It fails closed; the person reconnects the app.
-- **"Read only" apps can use the mailbox** (`send_message`, `reply`, `set_webhook`). Those change
+- **"Read only" apps can use the mailbox** (`send_message`, `reply`, `set_webhook`, `write_board`). Those change
   state. Moving them to the edit role is a product decision.
 - **Terminal's enforcement is on the person's own computer.** A person who edits the cached policy
   and its signature key can widen their own role ([security.md](security.md) says so). It limits

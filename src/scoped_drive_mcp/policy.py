@@ -90,6 +90,14 @@ VIEWER_TOOLS: frozenset[str] = (
             "get_thread",
             "reply",
             "mark_read",
+            # Working together (bridge/collab.py): who is around, requests, the board.
+            "list_assistants",
+            "set_status",
+            "list_tasks",
+            "search_messages",
+            "read_board",
+            "write_board",
+            "erase_board",
             "get_webhook",
             "set_webhook",
             "clear_webhook",
@@ -172,6 +180,14 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
             "get_thread",
             "reply",
             "mark_read",
+            # Working together (bridge/collab.py): who is around, requests, the board.
+            "list_assistants",
+            "set_status",
+            "list_tasks",
+            "search_messages",
+            "read_board",
+            "write_board",
+            "erase_board",
             "get_webhook",
             "set_webhook",
             "clear_webhook",
@@ -256,7 +272,16 @@ _OPT_IN_NAMES: frozenset[str] = frozenset().union(*OPT_IN_TOOLS.values())
 # Activity: they are never folded or counted against the app's hourly row budget, so a
 # bot cannot hide them behind a burst of reads (store.records.ActivityLog).
 SENDING_TOOLS: frozenset[str] = frozenset(
-    {"request_access", "request_link", "send_message", "reply", "set_webhook", "clear_webhook"}
+    {
+        "request_access",
+        "request_link",
+        "send_message",
+        "reply",
+        "set_webhook",
+        "clear_webhook",
+        "write_board",
+        "erase_board",
+    }
 )
 
 

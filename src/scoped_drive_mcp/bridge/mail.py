@@ -16,8 +16,10 @@ from ..store import KeyValueStore, parse_inbox_token
 from .common import (
     _TOKEN_SHAPE,
     HANDLING,
+    HANDLING_MIXED,
     HOUR,
     LINK_REQUESTS_PER_HOUR,
+    MAX_WAIT_SECONDS,
     MESSAGE_TTL,
     PAGE_BODY_BYTES,
     PEER_MAIL_OFF,
@@ -29,17 +31,22 @@ from .common import (
     _email,
     _from_assistant,
     _id,
+    _idem_text,
     _iso,
     _labels,
     _limit,
+    _meta,
+    _meta_of,
     _parse_since,
     _parties,
     _pending_token,
+    _public_meta,
     _retry,
     _self_addr,
     _sent,
     _split_pending,
     _wake_view,
+    handling_for,
     present_untrusted,
     preview_untrusted,
 )
@@ -68,18 +75,38 @@ class MailMixin:
     _public_self_link: Callable[[dict[str, Any], str], dict[str, Any]]
     # From `WebhookMixin`: the ping after a message is queued (`_publish`).
     _maybe_wake: Callable[[dict[str, Any]], dict[str, Any]]
+    # From `CollabMixin` (collab.py): finding a pairing by the other assistant's name,
+    # requests and their states, the pairing's "work without asking" setting, the board.
+    _sleep: Callable[[float], None]
+    _resolve_link: Callable[..., str]
+    _check_task: Callable[[str, dict[str, Any], str | None, dict[str, Any]], None]
+    _apply_task: Callable[[dict[str, Any]], None]
+    _task_view: Callable[[str, str, set[str]], dict[str, Any] | None]
+    _autonomy: Callable[[str], str]
+    _purge_collab: Callable[[str], None]
 
     def send_message(
         self,
         email: str,
-        link_id: str,
+        link_id: str | None,
         body: str,
         thread_id: str | None = None,
         idempotency_key: str | None = None,
+        to: str | None = None,
+        kind: str | None = None,
+        subject: str | None = None,
+        priority: str | None = None,
+        file_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         you = _email(email)
+        meta = _meta(kind=kind, subject=subject, priority=priority, file_ids=file_ids)
         return self._deliver(
-            you, link_id, body, thread_id=thread_id, idempotency_key=idempotency_key
+            you,
+            self._resolve_link(you, link_id, to),
+            body,
+            thread_id=thread_id,
+            idempotency_key=idempotency_key,
+            meta=meta,
         )
 
     def reply(
@@ -89,8 +116,12 @@ class MailMixin:
         msg_id: str | None = None,
         thread_id: str | None = None,
         idempotency_key: str | None = None,
+        status: str | None = None,
+        priority: str | None = None,
+        file_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         you = _email(email)
+        meta = _meta(status=status, priority=priority, file_ids=file_ids)
         if not msg_id and not thread_id:
             raise MailboxError("invalid_input", "Provide msg_id or thread_id to reply.")
         if msg_id:
@@ -105,6 +136,7 @@ class MailMixin:
                 body,
                 thread_id=message["thread_id"],
                 idempotency_key=idempotency_key,
+                meta=meta,
             )
             # Answering a message means it was read. Only once the reply is queued, and only
             # mail addressed to this caller (mark_read applies its own checks). marked_read
@@ -121,6 +153,7 @@ class MailMixin:
             body,
             thread_id=thread_id,
             idempotency_key=idempotency_key,
+            meta=meta,
         )
         # A reply by thread_id answers no one message, so it marks nothing.
         sent["marked_read"] = False
@@ -193,26 +226,66 @@ class MailMixin:
         next_cursor = messages[-1]["msg_id"] if messages and index < len(entries) else None
         return {
             "content_trust": "untrusted_peer",
-            "handling": HANDLING,
+            "handling": self._page_handling(messages),
             "messages": [self._public_message(row) for row in messages],
             "next_cursor": next_cursor,
         }
 
+    def _page_handling(self, messages: list[dict[str, Any]]) -> str:
+        links = {str(message["link_id"]) for message in messages}
+        return HANDLING_MIXED if any(self._autonomy(link) == "act" for link in links) else HANDLING
+
     def check_messages(
-        self, email: str, since: str | None = None, full: bool = False
+        self,
+        email: str,
+        since: str | None = None,
+        full: bool = False,
+        wait_seconds: int = 0,
+        thread_id: str | None = None,
     ) -> dict[str, Any]:
+        """`wait_seconds` holds the call open until unread mail (on `thread_id`, when
+        given) is there or the time is up, so an assistant that just asked something can
+        get the answer in the same turn instead of polling."""
         you = _email(email)
+        if (
+            not isinstance(wait_seconds, int)
+            or isinstance(wait_seconds, bool)
+            or not 0 <= wait_seconds <= MAX_WAIT_SECONDS
+        ):
+            raise MailboxError(
+                "invalid_input", f"wait_seconds must be from 0 to {MAX_WAIT_SECONDS}."
+            )
+        if thread_id and not _TOKEN_SHAPE.fullmatch(thread_id):
+            raise MailboxError("not_found", "No matching thread for this person.")
         after = _parse_since(since) if since else None
+        deadline = self._now() + wait_seconds
+        waited = False
+        while True:
+            out = self._check_once(you, after, full, thread_id)
+            if out["latest_preview"] or self._now() >= deadline:
+                break
+            waited = True
+            self._sleep(min(1.0, max(deadline - self._now(), 0.05)))
+        if wait_seconds:
+            out["waited"] = waited
+            out["timed_out"] = not out["latest_preview"]
+        return out
+
+    def _check_once(
+        self, you: str, after: float | None, full: bool, thread_id: str | None
+    ) -> dict[str, Any]:
         entries = self._inbox_index(you, None, unread_only=True)
         visible = entries
         if after is not None:
             visible = [entry for entry in entries if entry["created"] > after]
         previews = []
         mine = self._mine(you)
+        acts = 0
+        on_thread = 0
         unloadable = 0
         used = 0
         for entry in visible:
-            if len(previews) == 5:
+            if len(previews) == 5 and not thread_id:
                 break
             message = self._message(entry["msg_id"])
             if message is None:
@@ -225,6 +298,16 @@ class MailMixin:
                 continue
             if message["to"] not in mine:
                 continue
+            if thread_id:
+                # The count is of this thread's unread mail, so the loop reads on past
+                # the five previews it shows.
+                if message["thread_id"] != thread_id:
+                    continue
+                on_thread += 1
+                if len(previews) == 5:
+                    continue
+            autonomy = self._autonomy(str(message["link_id"]))
+            acts += autonomy == "act"
             # Whole bodies only while they fit PAGE_BODY_BYTES; past that a preview says
             # body_omitted, and list_inbox or get_thread reads it.
             whole = full and (not previews or used + _body_size(message) <= PAGE_BODY_BYTES)
@@ -238,8 +321,18 @@ class MailMixin:
                     **_from_assistant(message),
                     "preview": preview_untrusted(message["body"]),
                     # Saves a list_inbox call to read what a preview cut short.
-                    **({"body": present_untrusted(message["body"])} if whole else {}),
+                    **(
+                        {"body": present_untrusted(message["body"], handling_for(autonomy))}
+                        if whole
+                        else {}
+                    ),
                     **({"body_omitted": True} if full and not whole else {}),
+                    **_public_meta(message),
+                    **(
+                        {"autonomy": "act", "handling": handling_for("act")}
+                        if autonomy == "act"
+                        else {}
+                    ),
                     "created_at": message["created_at"],
                     "thread_id": message["thread_id"],
                     "link_status": entry["link_status"],
@@ -247,8 +340,8 @@ class MailMixin:
             )
         return {
             "content_trust": "untrusted_peer",
-            "handling": HANDLING,
-            "unread_count": len(entries) - unloadable,
+            "handling": HANDLING_MIXED if acts else HANDLING,
+            "unread_count": on_thread if thread_id else len(entries) - unloadable,
             "latest_preview": previews,
         }
 
@@ -334,13 +427,15 @@ class MailMixin:
         page.reverse()
         status = self._status(link)
         view = self._public_self_link(link, you)
+        task = self._task_view(link_id, thread, mine)
         return {
             "content_trust": "untrusted_peer",
-            "handling": HANDLING,
+            "handling": handling_for(self._autonomy(link_id)),
             "link_id": link_id,
             "link_status": status,
             "with_assistant": view["peer_label"],
             "thread_id": thread,
+            **({"task": task} if task else {}),
             "messages": [self._thread_message(row, mine, status) for row in page],
             "next_cursor": next_cursor,
         }
@@ -393,7 +488,9 @@ class MailMixin:
         body: str,
         thread_id: str | None,
         idempotency_key: str | None,
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        meta = meta or {}
         key = (idempotency_key or "").strip() or None
         if key and not _TOKEN_SHAPE.fullmatch(key):
             raise MailboxError(
@@ -435,7 +532,10 @@ class MailMixin:
         if idem_key:
             existing = self.store.get(idem_key)
             if existing:
-                return self._finish_idem(existing, idem_key, you, link, peer, body, thread_id)
+                return self._finish_idem(existing, idem_key, you, link, peer, body, thread_id, meta)
+        # A request opens a task on its thread, and a status moves one: refused here,
+        # before anything is stored or counted, when the thread's task does not allow it.
+        self._check_task(you, link, thread_id, meta)
         thread = thread_id or _id("thr")
         now = self._now()
         message = {
@@ -449,8 +549,9 @@ class MailMixin:
             "created_at": _iso(now),
             "read_at": None,
             "expires_at": _iso(now + MESSAGE_TTL),
+            **meta,
         }
-        pending = _pending_token(message, thread_id or "", now, body)
+        pending = _pending_token(message, thread_id or "", now, _idem_text(body, meta))
         if idem_key and not self.store.set_if_absent(idem_key, pending, ex=MESSAGE_TTL):
             winner = self.store.get(idem_key) or ""
             if not winner:
@@ -458,7 +559,7 @@ class MailMixin:
                     "idempotency_conflict",
                     "That idempotency key was already used with a different message.",
                 )
-            return self._finish_idem(winner, idem_key, you, link, peer, body, thread_id)
+            return self._finish_idem(winner, idem_key, you, link, peer, body, thread_id, meta)
         try:
             self._charge_once(you, link["link_id"], message["msg_id"])
         except MailboxError:
@@ -467,7 +568,18 @@ class MailMixin:
         wake = self._keep_wake(message["msg_id"], _wake_view(self._publish(message), link, peer))
         if idem_key:
             self.store.set(idem_key, message["msg_id"], ex=MESSAGE_TTL)
-        return _sent(message, replay=False, wake=wake)
+        return self._sent_with_task(message, replay=False, wake=wake)
+
+    def _sent_with_task(
+        self, message: dict[str, Any], replay: bool, wake: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        out = _sent(message, replay=replay, wake=wake)
+        task = self._task_view(
+            str(message["link_id"]), str(message["thread_id"]), {str(message["from"])}
+        )
+        if task:
+            out["task"] = task
+        return out
 
     def _finish_idem(
         self,
@@ -478,13 +590,15 @@ class MailMixin:
         peer: str,
         body: str,
         thread_id: str | None,
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Finish or replay a reserved send. A pending key is not success until it is queued."""
+        meta = meta or {}
         pending = _split_pending(token)
         if pending is None:
-            return self._replay(token, you, link["link_id"], body, thread_id)
+            return self._replay(token, you, link["link_id"], body, thread_id, meta)
         msg_id, thread, client_thread, created, digest = pending
-        if _digest(link["link_id"], client_thread, body) != digest:
+        if _digest(link["link_id"], client_thread, _idem_text(body, meta)) != digest:
             raise MailboxError(
                 "idempotency_conflict",
                 "That idempotency key was already used with a different message.",
@@ -507,10 +621,12 @@ class MailMixin:
                 "created_at": _iso(created),
                 "read_at": None,
                 "expires_at": _iso(created + MESSAGE_TTL),
+                **meta,
             }
         elif (
             message["from"] != you
             or message["body"] != body
+            or _meta_of(message) != meta
             or message["link_id"] != link["link_id"]
             or message["thread_id"] != thread
         ):
@@ -527,7 +643,7 @@ class MailMixin:
             raise
         wake = self._keep_wake(msg_id, _wake_view(self._publish(message), link, peer))
         self.store.set(idem_key, msg_id, ex=MESSAGE_TTL)
-        return _sent(message, replay=already_queued, wake=wake)
+        return self._sent_with_task(message, replay=already_queued, wake=wake)
 
     def _release_pending(self, idem_key: str | None, pending: str, peer: str, msg_id: str) -> None:
         if idem_key and self.store.get(idem_key) == pending and not self._queued(peer, msg_id):
@@ -569,6 +685,10 @@ class MailMixin:
         self._push_once(f"bridge:linkmsgs:{link_id}", message["msg_id"], message["msg_id"])
         thread_key = f"bridge:threadmsgs:{link_id}:{thread}"
         self._push_once(thread_key, message["msg_id"], message["msg_id"])
+        self._apply_task(message)
+        if message.get("priority") == "low":
+            # An FYI: it waits for the recipient's next check instead of starting it.
+            return {"status": "skipped"}
         return self._maybe_wake(message)
 
     def _push_once(self, key: str, msg_id: str, value: str) -> None:
@@ -607,13 +727,20 @@ class MailMixin:
         self.store.set(f"bridge:row:{message['msg_id']}", read_token, ex=remaining)
 
     def _replay(
-        self, msg_id: str, you: str, link_id: str, body: str, thread_id: str | None
+        self,
+        msg_id: str,
+        you: str,
+        link_id: str,
+        body: str,
+        thread_id: str | None,
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         message = self._message(msg_id)
         same = (
             message is not None
             and message["from"] == you
             and message["body"] == body
+            and _meta_of(message) == (meta or {})
             and message["link_id"] == link_id
             and (not thread_id or message["thread_id"] == thread_id)
         )
@@ -622,7 +749,8 @@ class MailMixin:
                 "idempotency_conflict",
                 "That idempotency key was already used with a different message.",
             )
-        return _sent(message, replay=True, wake=self._kept_wake(msg_id))
+        assert message is not None
+        return self._sent_with_task(message, replay=True, wake=self._kept_wake(msg_id))
 
     def _keep_wake(self, msg_id: str, view: dict[str, Any]) -> dict[str, Any]:
         """Remember what the sender was told, so a retry with the same idempotency key
@@ -726,19 +854,24 @@ class MailMixin:
                     "created_at": message["created_at"],
                     "read_at": message.get("read_at"),
                     "link_status": row["link_status"],
+                    **_meta_of(message),
                 }
             )
         return out
 
     def _public_message(self, message: dict[str, Any]) -> dict[str, Any]:
+        autonomy = self._autonomy(str(message["link_id"]))
+        handling = handling_for(autonomy)
         return {
             "msg_id": message["msg_id"],
             "link_id": message["link_id"],
             "from": message["from"],
             **_from_assistant(message),
-            "body": present_untrusted(message["body"]),
-            "body_trust": "untrusted_peer",
-            "handling": HANDLING,
+            **_public_meta(message),
+            "body": present_untrusted(message["body"], handling),
+            "body_trust": "own_assistant" if autonomy == "act" else "untrusted_peer",
+            "autonomy": autonomy,
+            "handling": handling,
             "thread_id": message["thread_id"],
             "created_at": message["created_at"],
             "read_at": message.get("read_at"),
@@ -940,6 +1073,7 @@ class MailMixin:
                 for token in tokens:
                     self.store.lrem(inbox_key, token)
         self.store.delete(f"bridge:linkmsgs:{link_id}")
+        self._purge_collab(link_id)
         return deleted
 
 

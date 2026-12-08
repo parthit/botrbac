@@ -2280,3 +2280,7 @@ button.is-busy::after, .btn.is-busy::after {
 @media (max-width: 480px) {
   .card form > button.primary { white-space: normal; height: auto; min-height: 44px; padding-block: 10px; line-height: 1.25; text-align: center; }
 }
+.pair-sides { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
+.board { margin: 12px 0; }
+.board > summary { cursor: pointer; font-weight: 600; }
+.board form { margin-top: 8px; }
