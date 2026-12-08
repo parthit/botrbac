@@ -37,6 +37,9 @@ VALID_ARGS = {
     "request_access": {"description": "the budget sheet", "reason": "to answer a question"},
     "check_access_request": {"request_id": "A" * 32},
 }
+# What the person's assistants hold. Seeing the list is for every role; holding stops the
+# others' writes, so it is for a connection that may write.
+CHECKOUT_TOOLS = {"checkout", "checkin"}
 
 MAILBOX_TOOLS = {
     "request_link",
@@ -117,6 +120,7 @@ VIEWER_EXPECTED = (
         "export_file",
         "request_access",
         "check_access_request",
+        "list_checkouts",
     }
     | MAILBOX_TOOLS
     | SHARED_TOOLS
@@ -135,11 +139,14 @@ EXPECTED = {
         "update_file_content",
         "rename_file",
     }
+    | CHECKOUT_TOOLS
     | SHARED_WRITE_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
+    | {"list_checkouts"}
+    | CHECKOUT_TOOLS
     | MAILBOX_TOOLS
     | SHARED_TOOLS
     | SHARED_WRITE_TOOLS

@@ -18,13 +18,14 @@ from ..store import KeyValueStore, purpose_fernet
 from ..wake import WakeSettings
 from .collab import CollabMixin
 from .common import _iso
+from .holds import HoldsMixin
 from .mail import MailMixin
 from .pairing import PairingMixin
 from .plans import PlansMixin
 from .webhooks import WebhookMixin
 
 
-class Mailbox(PairingMixin, MailMixin, CollabMixin, PlansMixin, WebhookMixin):
+class Mailbox(PairingMixin, MailMixin, CollabMixin, PlansMixin, HoldsMixin, WebhookMixin):
     def __init__(
         self,
         store: KeyValueStore,

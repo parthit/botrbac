@@ -69,6 +69,12 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Checkouts between your own assistants.** `checkout(file_id)` holds a Google Drive file or folder for
+  one assistant; until it calls `checkin`, the hold runs out (one hour by default) or you press **Release**
+  on **Activity → Mailbox**, your other assistants' writes there are refused with `checked_out` and who
+  holds it. A held folder covers everything in it, reading is never stopped, and it adds no access. Only
+  an app allowed to edit can hold; `list_checkouts` shows what is held. See
+  [sharing.md](docs/sharing.md#checkouts-one-assistant-at-a-time-on-a-file).
 - Tools: `download_file` takes `byte_offset`, so a file over 1 MiB can be downloaded in parts; a cut-short
   result says where the next part starts (`next_byte_offset`).
 - Tools: named roles offer `export_file`, `save_export` and the chunked upload tools (`start_upload`,

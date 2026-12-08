@@ -190,8 +190,8 @@ Sized for a personal or small-team deployment on free tiers. Where it stops scal
 
 Written down so it is a decision, not a surprise.
 
-- **`Mailbox` is one class in five files.** `bridge/` splits it into pairing, mail, working together
-  (`collab.py`: requests, presence, the shared board), plans (`plans.py`) and webhooks
+- **`Mailbox` is one class in six files.** `bridge/` splits it into pairing, mail, working together
+  (`collab.py`: requests, presence, the shared board), plans (`plans.py`), checkouts (`holds.py`) and webhooks
   as mixins, with what each needs from the others declared. That made it reviewable without
   changing how anything calls it, but mixins are a step, not the end: the webhook part needs only
   the store and the wake settings (bar one report), and should become its own object that

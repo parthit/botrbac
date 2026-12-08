@@ -343,6 +343,38 @@ class ScopeGuard:
             raise OutOfScopeError(file_id)
         return ref
 
+    def chain_above(self, folder_id: str) -> tuple[list[str], bool]:
+        """`chain_ids` for a folder known only by id (the parent of a new file)."""
+        folder = self._ancestor(folder_id)
+        return self.chain_ids(folder) if folder is not None else ([], True)
+
+    def chain_ids(self, ref: FileRef) -> tuple[list[str], bool]:
+        """The ids of the folders above an item, nearest first, as far up as this sign-in
+        can see, and whether that is all of them. The walk is bounded like the scope
+        walk; False means it stopped early, so a folder further up may be missing. For
+        checkouts: a hold on a folder covers what is in it."""
+        seen = {ref.id}
+        chain: list[str] = []
+        frontier = list(ref.parents)
+        lookups = 0
+        for _depth in range(self.max_depth):
+            next_frontier: list[str] = []
+            for parent_id in frontier:
+                if parent_id in seen:
+                    continue
+                seen.add(parent_id)
+                chain.append(parent_id)
+                lookups += 1
+                if lookups > self.max_lookups:
+                    return chain, False
+                parent = self._ancestor(parent_id)
+                if parent is not None and parent.id == parent_id:
+                    next_frontier.extend(parent.parents)
+            frontier = [item for item in next_frontier if item not in seen]
+            if not frontier:
+                return chain, True
+        return chain, False
+
     # ---- scope checks --------------------------------------------------
 
     def _reaches_allowed(
