@@ -227,8 +227,9 @@
   the one it used longest ago, and a connection whose refresh token has ended is removed. `/oauth/register`
   and `/oauth/token` read at most 64 KB, refuse multipart bodies, and refuse (without counting it against
   the rate limit) a request a page on another website made a browser send: one whose `Origin` is
-  another website, or that the browser marks `Sec-Fetch-Site: cross-site` (a sandboxed frame on any
-  site sends `Origin: null`, as some desktop apps do).
+  another website, or whose `Origin` is `null` or missing while the browser marks it
+  `Sec-Fetch-Site: cross-site` (a sandboxed frame on any site sends `Origin: null`, as some desktop
+  apps do). An app's own origin, such as `vscode-file://`, is accepted whatever that header says.
   This server's own `/oauth/done` page is accepted only when `OAUTH_TEST_CALLBACK=1` (local testing). Leave
   it off in production: a code sent there lands in front of the person who clicked Allow.
 - **Audit log:** every tool call writes one JSON line to stdout, visible in Vercel's runtime logs. Each line has

@@ -10,7 +10,7 @@ version may include breaking changes; they are called out under **Changed** or *
 ### Security
 
 - `/oauth/register` and `/oauth/token` refuse, without counting it against the rate limit, a request a
-  browser marks `Sec-Fetch-Site: cross-site`. A sandboxed frame on any site (`Origin: null`) could use up
+  browser marks `Sec-Fetch-Site: cross-site` and that has a `null` or no `Origin`. A sandboxed frame on any site (`Origin: null`) could use up
   a visitor's allowance and lock out their own apps.
 - Notion: a token refresh that finishes after Disconnect or an admin reset is no longer saved, and the
   new tokens it got are revoked at Notion. Before, the connection came back after Disconnect.

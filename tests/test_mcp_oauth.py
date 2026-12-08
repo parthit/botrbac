@@ -1072,5 +1072,9 @@ def test_a_sandboxed_frame_on_another_site_cannot_spend_the_allowance(owner_c, m
         "/oauth/token", data={"grant_type": "x"}, headers={"sec-fetch-site": "cross-site"}
     )
     assert r.status_code == 403
+    # An app's own origin is let through even when its embedded browser marks it cross-site.
+    app = {"origin": "vscode-file://vscode-app", "sec-fetch-site": "cross-site"}
+    r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers=app)
+    assert r.status_code == 400
     assert refresh(owner_c, client_id, tokens["refresh_token"]).status_code == 200
     assert register(owner_c, GROK).status_code == 201

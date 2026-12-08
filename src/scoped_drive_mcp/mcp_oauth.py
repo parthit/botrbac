@@ -1723,12 +1723,14 @@ def _oauth_error(error: str, description: str, status: int) -> JSONResponse:
 def _from_another_site(request: Request, base_url: str) -> bool:
     """Whether a browser says a page on another website made this request. Browsers send
     `Origin` with every cross-site POST. Desktop apps that send some other kind of origin
-    (`vscode-file://`, `null`) are not websites and are left alone, unless the browser also
-    marks the request `Sec-Fetch-Site: cross-site`: a sandboxed frame on any site sends
-    `Origin: null` too, and only a browser sends that header."""
-    if request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
-        return True
+    (`vscode-file://`, `null`) are not websites and are left alone. A `null` or missing
+    origin is refused when the browser marks the request `Sec-Fetch-Site: cross-site`: a
+    sandboxed frame on any site sends `Origin: null` too. An app's own origin
+    (`vscode-file://`) is not checked against that header, which an embedded browser sends
+    for every request to this server."""
     origin = request.headers.get("origin", "").strip().rstrip("/").lower()
+    if origin in ("", "null"):
+        return request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site"
     if not origin.startswith(("http://", "https://")):
         return False
     own = {base_url.rstrip("/").lower(), str(request.base_url).rstrip("/").lower()}
