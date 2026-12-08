@@ -1,4 +1,6 @@
 (function () {
+  // Scripts run: the Menu button works, so the no-script menu link (base.html) is hidden.
+  document.documentElement.classList.add("js");
   // Services, Assistants and Roles moved from Settings to Connections. A browser never
   // sends the #part of a link, so old links such as /settings#assistants are moved here.
   if (location.pathname === "/settings" &&

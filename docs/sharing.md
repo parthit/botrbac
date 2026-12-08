@@ -227,7 +227,8 @@ a resume that any paired person's assistant may see.
   text across everything shared with you (on the results page, new results follow as you type). Google Docs and Slides download as `.txt`, the same export `read_shared_file` returns. Sheets download as `.xlsx` with every tab; one too large for that comes down as a `.csv` of its first tab. It uses the same guest checks as the tools below, and the owner's
   Activity page shows these reads as `guest:<you> (dashboard)`.
 - **Add or remove:** on **Files**, choose **Share** (or **Stop sharing**) on the **Paired people** line next
-  to a file or folder. **Sharing** lists what you share and who can currently read it. A folder includes what is inside it.
+  to a file or folder. **Sharing** lists what you share and who can currently read it. A folder includes what is inside it:
+  an item inside a shared folder says **Shared via folder "…"** on that line instead of a button.
 - **Who can see each item:** a new item is shared with everyone you are paired with. On **Sharing**, choose
   **Change** next to an item to share it only with the people you pick (from your active pairings), and
   optionally until a date (the last second of that day, UTC). Everyone else gets `not_shared` for it, in the

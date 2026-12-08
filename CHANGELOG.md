@@ -205,6 +205,26 @@ version may include breaking changes; they are called out under **Changed** or *
   instead of "Offline"; `botrbac verify` says "Nothing to verify yet" rather than "Record intact" when
   there were no rows to check; `botrbac hooks install <agent>` for an agent it cannot set up exits 2
   instead of 0; `botrbac check --format` has help text.
+- Inbox: the page says how many items wait for a decision and that this is the number beside Inbox in
+  the menu, while **Unread** also counts messages and files. The two numbers looked like they disagreed.
+- Inbox: when notifications are available but none of your browsers has them on, a short line links to
+  Settings to turn them on.
+- Files: an item shared through a folder above it says **Shared via folder "…"** on its **Paired people**
+  line, which was a label with nothing beside it.
+- Files: on a phone the tabs wrap onto a second line instead of pushing **Allowed** off the screen.
+- Dashboard: with JavaScript off, the phone **Menu** opens the menu (it did nothing).
+- Dashboard: the "You are signed out" page after a form has a **Sign in** button that brings you back.
+- Dashboard: a form sent from another web address says so, instead of "This page was open too long".
+- Admin: signed out, `/admin` goes to sign-in and back; signed in as someone else it is still a 404.
+- Connections: each assistant's card says the date its connection ends (30 days after approval).
+- Self-hosting: `/health` answers 503 with `"reason": "misconfigured"` or `"storage_missing"`, so you
+  know which to fix.
+- Self-hosting: start-up errors and the setup page name both Redis variable names
+  (`KV_REST_API_URL / UPSTASH_REDIS_REST_URL`), not only one you may never have set.
+- Self-hosting: the agent setup sets `CRON_SECRET` (`scripts/make_secrets.py --cron`), so the daily
+  clean-up cron no longer gets a 404; on Vercel the log warns at start-up when it is missing.
+- Self-hosting: capitals in the host or a `:443` in `APP_BASE_URL` no longer make every form fail.
+
 - Terminal: the hook (`botrbac check`) runs about three times faster, about 0.2 s instead of 0.5 to
   0.7 s, before every tool call an agent makes. It loaded the whole MCP SDK through the gateway, which
   it does not use.

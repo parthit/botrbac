@@ -291,6 +291,9 @@ class GrantView:
     agent_role: str | None = None
     # policy.FEATURES the owner left on for this app.
     features: dict[str, bool] = field(default_factory=dict)
+    # When the connection ends (seconds since 1970): REFRESH_TTL after approval, however
+    # often it is used. 0 when not known yet. The app must be approved again after it.
+    ends_at: int = 0
 
 
 # What a connected app may do, chosen by the owner on the consent page and changeable
@@ -1411,6 +1414,7 @@ class McpOAuth:
                         renamed=label is not None,
                         agent_role=grant.agent_role,
                         features=_features_from(side.features, grant.features_saved),
+                        ends_at=grant.refresh_until,
                     )
                 )
         views.sort(key=lambda item: item.created_at, reverse=True)
