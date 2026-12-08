@@ -4,7 +4,7 @@
 <div class="inbox-head" data-skeleton-keep>
   <h1>Inbox</h1>
   <nav class="inbox-filter" aria-label="Show">
-    <a href="/inbox" {% if not show %}aria-current="page"{% endif %}>Unread{% if unread_count %} <span class="inbox-n">{{ unread_count }}</span>{% endif %}</a>
+    <a href="/inbox" {% if not show %}aria-current="page"{% endif %}>Unread{% if unread_count %} <span class="inbox-n" aria-label="{{ unread_count }} unread">{{ unread_count }}</span>{% endif %}</a>
     <a href="/inbox?show=all" {% if show %}aria-current="page"{% endif %}>All</a>
   </nav>
   {% if any_unread %}
@@ -16,8 +16,14 @@
   </form>
   {% endif %}
 </div>
+{#- The menu's Inbox number counts only what waits for a decision; Unread above counts
+    everything not yet read (messages and files too). Say both, so they don't look at odds. -#}
+{% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
 <p class="muted" data-skeleton-keep>Everything that waits for you, from Requests, Sharing and Activity. Requests and pairings stay
-  unread until you decide them.</p>
+  unread until you decide them.{% if waiting %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision: that is the number beside Inbox in the menu. Unread also counts messages and files.</span>{% endif %}</p>
+{% if push_hint %}
+<p class="small muted inbox-push" data-skeleton-keep>Want to hear when something new arrives? <a href="/settings#push">Turn on notifications in Settings</a>.</p>
+{% endif %}
 {% if missing %}
 <div class="flash error">That item is no longer here. It may have been decided or expired.</div>
 {% endif %}

@@ -23,7 +23,7 @@ from .drive_client import (
 )
 from .notion_client import NotionApiError
 from .onedrive_client import OneDriveApiError
-from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
+from .scope import ForbiddenError, InvalidInputError, OutOfScopeError, TrashedError
 from .twitter_client import TwitterApiError
 
 logger = logging.getLogger(__name__)
@@ -252,9 +252,17 @@ AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
         "get_metadata",
         "read_file",
         "download_file",
+        "export_file",
+        "save_export",
         "create_folder",
         "create_doc",
         "upload_file",
+        # A file sent in pieces into the role's own folders. Into another person's folder
+        # (owner) or OneDrive these stay refused: that needs a tool a role does not carry.
+        "start_upload",
+        "append_chunk",
+        "finish_upload",
+        "cancel_upload",
         "update_file_content",
         "rename_file",
         "trash_file",
@@ -553,6 +561,9 @@ def require(
                     logger.exception("could not record an access request")
                     raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
                 return access_required_result(payload)  # type: ignore[return-value]
+            except TrashedError as exc:
+                audit(tool=tool, decision="deny", reason="trashed", **who, **ids)
+                raise CodedToolError("trashed", f"Not found: {exc}") from None
             except ForbiddenError as exc:
                 audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
                 raise CodedToolError("forbidden", f"Forbidden: {exc}") from None

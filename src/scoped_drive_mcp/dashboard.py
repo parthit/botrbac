@@ -1363,16 +1363,31 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         return RedirectResponse(f"/connect?{urlencode({'next': target})}", status_code=303)
 
     def refused(
-        request: Request, status: int, message: str, *, title: str | None = None
+        request: Request,
+        status: int,
+        message: str,
+        *,
+        title: str | None = None,
+        actions: list[dict[str, Any]] | None = None,
     ) -> Response:
         """An error for a dashboard request: JSON for a background row action (ui.js
-        shows the message next to the row), otherwise the styled error page."""
+        shows the message next to the row), otherwise the styled error page. `actions`
+        replaces the page's default buttons (href, label, primary)."""
         if wants_json(request):
             return JSONResponse(
                 {"ok": False, "kind": "error", "message": message, "changed": False},
                 status_code=status,
             )
-        return render(request, "error.html", status, message=message, title=title)
+        return render(request, "error.html", status, message=message, title=title, actions=actions)
+
+    def came_from(request: Request) -> str:
+        """The dashboard page a form was sent from (its Referer, when it is this site),
+        else "/". For a "Sign in" link that brings the person back there."""
+        referer = request.headers.get("referer") or ""
+        if not app_origin or origin_of(referer) != app_origin:
+            return "/"
+        rest = referer[len(app_origin) :]
+        return safe_next(rest) if rest.startswith("/") else "/"
 
     def safely(handler: Handler) -> Handler:
         """For pages that handle sign-in themselves: a store or network failure becomes
@@ -1397,11 +1412,15 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             email = await signed_in_user(request)
             if not email:
                 if request.method != "GET":
+                    # The session cookie may still name them, so the page would show the
+                    # dashboard menu and no way back in: give the sign-in link here.
+                    login_href = f"/login?{urlencode({'next': came_from(request)})}"
                     return refused(
                         request,
                         403,
                         "You are signed out. Sign in again, then repeat that step.",
                         title="Signed out",
+                        actions=[{"href": login_href, "label": "Sign in", "primary": True}],
                     )
                 target = request.url.path
                 if request.url.query:
@@ -1442,10 +1461,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
         return wrapped
 
-    async def check_csrf(request: Request) -> dict[str, str] | None:
+    async def check_csrf(request: Request) -> dict[str, str] | str:
+        """The form's fields, or why it was refused: "origin" (sent from another site
+        address) or "token" (the page's form token is missing or out of date)."""
         origin = request.headers.get("origin")
         if origin is not None and origin != app_origin:
-            return None
+            return "origin"
         form = await request.form()
         sent = form.get("csrf")
         expected = request.session.get("csrf")
@@ -1456,7 +1477,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             # Bytes: compare_digest raises TypeError on non-ASCII text.
             or not hmac.compare_digest(sent.encode(), expected.encode())
         ):
-            return None
+            return "token"
         return {k: v for k, v in form.items() if isinstance(v, str)}
 
     def csrf_protected(
@@ -1464,8 +1485,18 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     ) -> Handler:
         async def wrapped(request: Request) -> Response:
             form = await check_csrf(request)
-            if form is None:
-                audit_owner("csrf", "deny", path=request.url.path)
+            if isinstance(form, str):
+                audit_owner("csrf", "deny", path=request.url.path, reason=form)
+                if form == "origin":
+                    return refused(
+                        request,
+                        403,
+                        "This form was sent from a different web address than this site's "
+                        f"({app_origin}), so it was refused. Open the dashboard at that "
+                        "address and try again.",
+                        title="Wrong web address",
+                        actions=[{"href": "/", "label": "Open the dashboard", "primary": True}],
+                    )
                 return refused(
                     request,
                     403,

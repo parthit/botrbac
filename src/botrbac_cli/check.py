@@ -35,8 +35,7 @@ from typing import Any
 
 from . import agents, handoff, policy, provenance, state
 from .coverage import GATEWAY_NAME, is_gateway, known_configs, servers_in
-from .gateway import safe_tool
-from .patterns import COMMAND_SERVER, normalize_server
+from .patterns import COMMAND_SERVER, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
 from .sealing import describe
@@ -297,6 +296,8 @@ def run(agent: str, tool: str | None, block_unguarded: bool, fmt: str) -> int:
             allowed, reason = False, "botrbac could not read the tool call"
         else:
             allowed, reason = _check(agent, payload, tool, block_unguarded)
+    except state.Damaged as exc:  # one of botrbac's files: name it and the fix
+        allowed, reason = False, f"Blocked by Bot RBAC: {exc}"
     except Exception as exc:  # noqa: BLE001 - fail closed
         allowed, reason = False, f"Blocked by Bot RBAC: the check failed ({type(exc).__name__})"
     if fmt == "json":

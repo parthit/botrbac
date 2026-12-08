@@ -22,6 +22,7 @@ from .keys import (
     ALLOWLIST_KEY,
     BOT_TOKEN_KEY,
     GUEST_ROW_EVERY,
+    NOTION_EPOCH_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_EPOCH_KEY,
     ONEDRIVE_TOKEN_KEY,
@@ -293,9 +294,13 @@ class TokenVault:
         email: str,
         workspace_id: str = "",
         workspace_name: str = "",
-    ) -> None:
+        *,
+        epoch: str | None = None,
+    ) -> bool:
         """This person's Notion connection. Encrypted like the Drive token, and naming the
-        account it belongs to, so a record copied into another person's slot is refused."""
+        account it belongs to, so a record copied into another person's slot is refused.
+        `epoch` works as for set_onedrive: a refresh passes the epoch it read before calling
+        Notion, and its write is refused (False) once the connection was ended or replaced."""
         if self._fernet is None:
             raise RuntimeError("ENCRYPTION_KEY is not set")
         payload = {
@@ -307,9 +312,13 @@ class TokenVault:
         }
         if refresh_token:
             payload["r"] = refresh_token
-        self.store.set(
-            NOTION_TOKEN_KEY, self._fernet.encrypt(json.dumps(payload).encode()).decode()
-        )
+        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        if epoch is not None:
+            return self._put_refreshed(
+                NOTION_TOKEN_KEY, NOTION_EPOCH_KEY, epoch, access_token, blob
+            )
+        self._change(NOTION_EPOCH_KEY, lambda: self.store.set(NOTION_TOKEN_KEY, blob))
+        return True
 
     def notion(self) -> dict[str, str] | None:
         """The stored Notion connection for the current person, or None."""
@@ -324,12 +333,14 @@ class TokenVault:
         return record
 
     def clear_notion(self) -> None:
-        self.store.delete(NOTION_TOKEN_KEY)
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(NOTION_EPOCH_KEY, lambda: self.store.delete(NOTION_TOKEN_KEY))
 
-    # ---- connection epochs (OneDrive, X) -----------------------------------------------
+    # ---- connection epochs (Notion, OneDrive, X) ---------------------------------------
 
     def connection_epoch(self, key: str) -> str:
-        """The current epoch of a connection (ONEDRIVE_EPOCH_KEY or TWITTER_EPOCH_KEY)."""
+        """The current epoch of a connection (NOTION_EPOCH_KEY, ONEDRIVE_EPOCH_KEY or
+        TWITTER_EPOCH_KEY)."""
         return self.store.get(key) or ""
 
     def _new_epoch(self, key: str) -> None:

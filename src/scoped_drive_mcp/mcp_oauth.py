@@ -291,6 +291,9 @@ class GrantView:
     agent_role: str | None = None
     # policy.FEATURES the owner left on for this app.
     features: dict[str, bool] = field(default_factory=dict)
+    # When the connection ends (seconds since 1970): REFRESH_TTL after approval, however
+    # often it is used. 0 when not known yet. The app must be approved again after it.
+    ends_at: int = 0
 
 
 # What a connected app may do, chosen by the owner on the consent page and changeable
@@ -1411,6 +1414,7 @@ class McpOAuth:
                         renamed=label is not None,
                         agent_role=grant.agent_role,
                         features=_features_from(side.features, grant.features_saved),
+                        ends_at=grant.refresh_until,
                     )
                 )
         views.sort(key=lambda item: item.created_at, reverse=True)
@@ -1719,8 +1723,14 @@ def _oauth_error(error: str, description: str, status: int) -> JSONResponse:
 def _from_another_site(request: Request, base_url: str) -> bool:
     """Whether a browser says a page on another website made this request. Browsers send
     `Origin` with every cross-site POST. Desktop apps that send some other kind of origin
-    (`vscode-file://`, `null`) are not websites and are left alone."""
+    (`vscode-file://`, `null`) are not websites and are left alone. A `null` or missing
+    origin is refused when the browser marks the request `Sec-Fetch-Site: cross-site`: a
+    sandboxed frame on any site sends `Origin: null` too. An app's own origin
+    (`vscode-file://`) is not checked against that header, which an embedded browser sends
+    for every request to this server."""
     origin = request.headers.get("origin", "").strip().rstrip("/").lower()
+    if origin in ("", "null"):
+        return request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site"
     if not origin.startswith(("http://", "https://")):
         return False
     own = {base_url.rstrip("/").lower(), str(request.base_url).rstrip("/").lower()}

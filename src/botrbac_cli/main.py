@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import __version__, policy, state, vm
-from .api import DEFAULT_SERVER, Api, ApiError, KeyChanged, NotLoggedIn
+from .api import DEFAULT_SERVER, Api, ApiError, KeyChanged, NotLoggedIn, disconnected
 from .patterns import COMMAND_SERVER, normalize_server
 from .queue import KEEP_SENT, AuditQueue
 
@@ -153,6 +153,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             print("Not logged in. Run: botrbac login")
         return 1
     online = policy.refresh(_api(args)) is not None
+    gone = disconnected()
     cached = policy.load_cached() or cached
     pol = (cached or {}).get("policy", {})
     age = time.time() - float((cached or {}).get("fetched_at") or 0)
@@ -162,9 +163,11 @@ def cmd_status(args: argparse.Namespace) -> int:
             json.dumps(
                 {
                     "logged_in": True,
+                    "disconnected": gone,
+                    **({"fix": "botrbac login"} if gone else {}),
                     "server": creds.get("server"),
                     "account": pol.get("email"),
-                    "terminal": pol.get("terminal", {}).get("name"),
+                    "terminal": (pol.get("terminal") or {}).get("name"),
                     "role": pol.get("role", {}).get("name"),
                     "patterns": list(pol.get("role", {}).get("patterns") or []),
                     "policy_version": pol.get("version"),
@@ -181,16 +184,17 @@ def cmd_status(args: argparse.Namespace) -> int:
                 }
             )
         )
-        return 0
+        return 1 if gone else 0
     print(f"Server:   {creds.get('server')}")
-    print(
-        f"Account:  {pol.get('email', '?')} · terminal {pol.get('terminal', {}).get('name', '?')}"
-    )
+    if gone:
+        print("Login:    disconnected on the website. Run: botrbac login")
+    terminal = (pol.get("terminal") or {}).get("name", "?")
+    print(f"Account:  {pol.get('email', '?')} · terminal {terminal}")
     role = pol.get("role", {})
     print(
         f"Role:     {role.get('name', '?')} ({', '.join(role.get('patterns') or []) or 'no tools'})"
     )
-    reach = "online" if online else "offline"
+    reach = "disconnected" if gone else "online" if online else "offline"
     print(f"Policy:   v{pol.get('version', '?')}, {int(age // 60)} min old · {reach}")
     refused = queue.rejected()
     note = f", {refused} refused (botrbac sync --retry-rejected)" if refused else ""
@@ -200,7 +204,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"Session:  {session.get('id')} as {session.get('role_name')}")
     servers = load_servers()
     print(f"Servers:  {', '.join(servers) or 'none (botrbac servers add …)'}")
-    return 0
+    return 1 if gone else 0
 
 
 def _role_line(patterns: list[str], limit: int = 6) -> str:
@@ -273,9 +277,16 @@ def cmd_sync(args: argparse.Namespace) -> int:
     from .sync import sync
 
     queue = AuditQueue()
+    if not state.read_json("credentials.json"):
+        print(f"Not logged in, so nothing was sent ({queue.waiting()} rows waiting).")
+        print("Run: botrbac login")
+        return 1
     if args.retry_rejected:
         print(f"Sending {queue.requeue_rejected()} refused rows again.")
     result = sync(_api(args), queue)
+    if result.get("logged_out"):
+        print(f"{result['error']} ({result['waiting']} rows waiting)")
+        return 1
     if result.get("error"):
         print(f"Offline: {result['waiting']} rows waiting ({result['error']})")
         return 1
@@ -328,9 +339,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
         except (ApiError, NotLoggedIn, httpx.HTTPError):
             print("! could not reach the website; checking the last checkpoint kept here")
     checkpoint = (state.read_json("state.json", {}) or {}).get("checkpoint")
+    # After `botrbac logout` the website's key is still kept in state.json, so the last
+    # checkpoint can still be checked.
+    key = creds.get("policy_key") or (None if creds else _kept_policy_key())
+    compared = False
     if not checkpoint:
         print("! no checkpoint from the website yet (botrbac sync gets one)")
-    elif not chain.verify_checkpoint(creds.get("policy_key"), checkpoint):
+    elif not key and not creds:
+        print("! not logged in, and no website key is kept here: the checkpoint was not checked")
+        unverified = "there is no website key here to check the checkpoint with"
+    elif not chain.verify_checkpoint(key, checkpoint):
         problems += 1
         print("✗ the checkpoint's signature does not match the website's key pinned at login")
     else:
@@ -339,6 +357,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         when = datetime.fromtimestamp(float(checkpoint.get("ts") or 0)).strftime("%Y-%m-%d %H:%M")
         if creds.get("terminal_id") and checkpoint.get("terminal_id") != creds["terminal_id"]:
             print(f"! the checkpoint is from an earlier login ({checkpoint.get('terminal_id')})")
+        compared = True
         if local == signed:
             print(f"✓ row {seq} matches the website's signed checkpoint ({when})")
         elif local is None and seq <= pruned:
@@ -359,6 +378,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print(f"✗ row {seq} here is not the row the website signed ({when})")
     if problems:
         print(f"{problems} problem(s) found.")
+    elif not walked["count"] and not compared:
+        print("Nothing to verify yet: no rows have been recorded on this computer.")
     elif unverified:
         print(f"Not verified: {unverified}. Run botrbac sync for a newer checkpoint.")
     else:
@@ -366,6 +387,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # before they were sent (docs/terminal.md, record integrity).
         print("Record intact: no row missing, reordered or changed since it was written.")
     return 1 if problems else 0
+
+
+def _kept_policy_key() -> str | None:
+    """The website's key kept after logout (identity.remember_policy_key)."""
+    data = state.read_json("state.json", {})
+    key = data.get("policy_key") if isinstance(data, dict) else None
+    return key if isinstance(key, str) and key else None
 
 
 def cmd_gateway(args: argparse.Namespace) -> int:
@@ -519,9 +547,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     problems = 0
     creds = state.read_json("credentials.json")
+    if creds:
+        # Ask the website: a terminal disconnected there must not look healthy here.
+        policy.refresh(_api(args))
     cached = policy.load_cached()
-    say(("✓ logged in to " + creds.get("server", "?")) if creds else "✗ not logged in")
-    problems += 0 if creds else 1
+    if creds and disconnected():
+        say("✗ this terminal was disconnected on the website (its saved role still applies)")
+        say("    fix: botrbac login")
+        problems += 1
+    else:
+        say(("✓ logged in to " + str(creds.get("server", "?"))) if creds else "✗ not logged in")
+        problems += 0 if creds else 1
     if not creds:
         say("    fix: botrbac login")
     if cached:
@@ -761,7 +797,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="block MCP tools that do not come through botrbac gateway",
     )
-    p.add_argument("--format", choices=["exit", "json"], default="exit")
+    p.add_argument(
+        "--format",
+        choices=["exit", "json"],
+        default="exit",
+        help="exit: allow with exit code 0, block with 2 and the reason on stderr "
+        "(default); json: always exit 0 and print "
+        '{"decision": "allow"|"deny", "reason": ...}',
+    )
     p.set_defaults(fn=cmd_check)
     p = sub.add_parser(
         "hooks", help="add or remove the pre-tool hook: claude-code, codex, gemini, cursor"
@@ -814,6 +857,7 @@ def main(argv: list[str] | None = None) -> int:
             # Wins over BOTRBAC_HOME; children (an agent under `botrbac run`) get it too.
             state.set_home(args.home)
             os.environ["BOTRBAC_HOME"] = str(state.home_path())
+        state.require_intact(*_NEEDS_INTACT.get(args.cmd, ()))
         return int(args.fn(args) or 0)
     except BrokenPipeError:
         # `botrbac roles | head`: the reader left. Not an error worth a traceback.
@@ -830,6 +874,12 @@ def main(argv: list[str] | None = None) -> int:
     except httpx.HTTPError as exc:
         print(f"Could not reach the Bot RBAC website: {type(exc).__name__}", file=sys.stderr)
         return _failed(args)
+    except state.Damaged as exc:
+        if args.cmd == "check":
+            print(f"Blocked by Bot RBAC: {exc}", file=sys.stderr)
+        else:
+            print(str(exc), file=sys.stderr)
+        return _failed(args)
     except sqlite3.DatabaseError as exc:
         print(
             f"botrbac's record of calls ({state.home_path() / 'audit.db'}) could not be read: "
@@ -845,6 +895,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Blocked by Bot RBAC: the check could not run ({type(exc).__name__}: {exc}).",
               file=sys.stderr)  # fmt: skip
         return 2
+
+
+# The files each command cannot do without, checked before it runs, so a damaged one
+# is named with what to do rather than ending in a traceback. `check` and `gateway`
+# block every call instead (policy.Enforcer); `logout` removes the login whatever it
+# holds; `login` and `sync` write a new credentials.json and policy.json.
+_ALL = ("credentials.json", "policy.json", "state.json")
+_NEEDS_INTACT: dict[str, tuple[str, ...]] = {
+    "status": _ALL,
+    "roles": _ALL,
+    "doctor": _ALL,
+    "verify": ("credentials.json", "state.json"),
+    "run": _ALL,
+    "sync": ("credentials.json", "state.json"),
+    "login": ("state.json",),
+    "hooks": ("state.json",),
+    "trailer": ("credentials.json",),
+}
 
 
 def _failed(args: argparse.Namespace) -> int:

@@ -2,9 +2,11 @@
 
 What a connected assistant can call, by role. Pairing, the mailbox and sharing between people are in [sharing.md](sharing.md).
 
-Through a named role's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first six tools and the
-write tools for your own files (`create_folder`, `create_doc`, `upload_file`, `update_file_content`,
-`rename_file`, `trash_file`) are offered, at the lower of the connection's level and the role's. A role with
+Through a named role's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first seven tools, the
+write tools for your own files (`save_export`, `create_folder`, `create_doc`, `upload_file`,
+`update_file_content`, `rename_file`, `trash_file`) and the chunked upload tools (`start_upload`,
+`append_chunk`, `finish_upload`, `cancel_upload`, into the role's own folders only) are offered, at the lower
+of the connection's level and the role's. A role with
 **May message your other assistants** ticked also offers the mailbox tools, limited to pairings between your
 own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 
@@ -15,7 +17,7 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `list_folder(folder_id?, max_results?, page_token?)` (no folder_id: the items you shared) | ✓ | ✓ | ✓ |
 | `get_metadata(file_id)` | ✓ | ✓ | ✓ |
 | `read_file(file_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
-| `download_file(file_id)` | ✓ | ✓ | ✓ |
+| `download_file(file_id, byte_offset?)` | ✓ | ✓ | ✓ |
 | `export_file(file_id, format?)` (Google Docs, Sheets, Slides → PDF, Office, …) | ✓ | ✓ | ✓ |
 | `request_access(description, reason, file_id?, service?)` | ✓ | ✓ | ✓ |
 | `check_access_request(request_id)` | ✓ | ✓ | ✓ |
@@ -55,7 +57,7 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `upload_shared_file(owner, name, mime_type, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
 | `update_shared_file(owner, file_id, content)` |  | ✓ | ✓ |
 | `rename_shared_file(owner, file_id, new_name)` |  | ✓ | ✓ |
-| `list_drops(max_results?)` (files paired people sent you, [sharing.md](sharing.md#sending-a-file-to-a-paired-person)) | ✓ | ✓ | ✓ |
+| `list_drops(max_results?, page_token?)` (files paired people sent you, [sharing.md](sharing.md#sending-a-file-to-a-paired-person)) | ✓ | ✓ | ✓ |
 | `read_drop(drop_id)` | ✓ | ✓ | ✓ |
 | `download_drop(drop_id)` | ✓ | ✓ | ✓ |
 | `notion_list_pages()` (only when Notion is configured, [notion.md](notion.md)) | ✓ | ✓ | ✓ |
@@ -100,11 +102,15 @@ Google Docs and Slides are exported as plain text. Google Sheets are exported as
 permission) so every tab is returned, each headed `# <tab name>`; a workbook over Drive's 10 MB export
 limit or the byte cap falls back to CSV of the first tab, with a note saying so. PDF, Word
 (`.docx` and legacy `.doc`), PowerPoint (`.pptx`), Excel (`.xlsx`), RTF, CSV, Markdown, JSON, and other
-text files are extracted to plain text in the server process. Scanned PDFs and other files with no text
+text files are extracted to plain text in the server process. A text file is read as UTF-8, as UTF-16 or
+UTF-32 when it starts with a byte-order mark (or UTF-16 without one), and otherwise as Windows-1252 (Latin-1);
+`encoding` names the one used when it was not UTF-8. Scanned PDFs and other files with no text
 layer come back empty of content, with a note to call `download_file`. Images, archives, and anything else
-that cannot be turned into text are not inlined; `download_file` returns those bytes as base64, capped at
-1 MiB (and never above `MAX_BYTES`) so the response fits the host's body limit. `truncated` is true when
-either tool stops early. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed.
+that cannot be turned into text are not inlined; `download_file` returns those bytes as base64, 1 MiB at a
+time (and never above `MAX_BYTES`) so the response fits the host's body limit. When the file is longer,
+`truncated` is true and `next_byte_offset` says where the next part starts: call again with `byte_offset` set
+to it. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed. A file in the trash answers
+`trashed` (no approval link: approving would not bring it back).
 
 There are deliberately **no** tools to move files, share files, change permissions or permanently delete.
 A client only sees the tools its role allows (`tools/list` is filtered), and calls to anything else are refused.
@@ -142,6 +148,8 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | `access_required` | the item is not on the Allowed list | show `approval_url`, wait, retry |
 | `permission_denied` | the connection's role (or a switched-off tool) does not allow this tool | tell the human; do not retry |
 | `role_scope` | a named role does not include this item | tell the human; the owner edits the role, there is no approval link |
+| `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
+| `access_denied` | the owner denied a request for this item (also from `request_access`) | do not ask again; tell the human |
 | `forbidden` | the action is not allowed on this item (e.g. renaming an item granted directly), or the item is outside the Allowed list on a deployment without access requests | do not retry |
 | `invalid_input` | an argument is wrong | fix the argument and call again |
 | `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Connections**, under **Services** |
@@ -170,9 +178,11 @@ appear only in `list_shared_with_me`.
 ## Continuing a list, a search or a long read
 
 **Lists and searches.** When a result has `"truncated": true` and a `next_page_token`, call the same tool
-again with the same arguments plus `page_token` set to it. This works for `list_folder`, `search_files`,
-`list_shared_folder`, `search_shared_files` (when `owner` is given), `onedrive_list_folder`, `onedrive_search`
-and `notion_search`. `truncated` without a token means the listing cannot be continued further. The X tools
+again with the same arguments plus `page_token` set to it. This works for `list_folder` (the top level
+too, folders first and then by name), `search_files`, `list_shared_folder`, `search_shared_files` (when
+`owner` is given), `list_drops`, `onedrive_list_folder`, `onedrive_search` and `notion_search`. A search
+looks inside at most 5,000 shared folders; past that, `search_files` says `folder_limit_reached` and matches
+in the other folders are missing (browse them with `list_folder`). `truncated` without a token means the listing cannot be continued further. The X tools
 have no further pages: `twitter_read_timeline` and `twitter_search` return up to 100 posts in one call.
 
 A page token is not a cursor from Google, Microsoft or Notion, and it is not a pass:
@@ -197,12 +207,15 @@ A page token is not a cursor from Google, Microsoft or Notion, and it is not a p
 with `offset` set to it. `max_chars` on the call can lower the limit, never raise it. `truncated` without
 `next_offset` means the rest cannot be read as text (the file is over the size limit, or too large or complex
 to extract). The file is checked against the Allowed list on every call, whatever the offset; text can be
-reached up to ten times `max_chars` into a file.
+reached up to ten times `max_chars` into a file. Past that, the note names what the service has for the rest:
+`download_file` with `byte_offset` for Drive, opening the item in OneDrive or Notion for those. A Google
+Sheet cut inside a tab carries on into the later tabs through `next_offset`.
 
 ## Saving files an assistant made
 
 `upload_file` takes the whole file in one call, which is fine for text but not for a PDF, DOCX or image an
-assistant generated: it would have to copy every base64 character into the call. For those:
+assistant generated: it would have to copy every base64 character into the call. Its `content_base64` (like
+`append_chunk`'s) may be wrapped across lines; whitespace is ignored. For larger files:
 
 1. `start_upload(name, mime_type, size, sha256, parent_id?)` declares the file: its exact size in bytes and
    its SHA-256 as 64 hex characters. It returns an `upload_id`, `chunk_count` and `chunk_size`. The folder

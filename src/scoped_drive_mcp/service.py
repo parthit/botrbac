@@ -8,6 +8,7 @@ on create (see drive_client.check_create_metadata / check_update_metadata).
 
 import base64
 import binascii
+import codecs
 import contextlib
 import contextvars
 import logging
@@ -187,6 +188,7 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 MAX_NAME_LEN = 255
 MAX_QUERY_LEN = 200
+# The most allowed items the top level reads and sorts (list_folder pages through them).
 MAX_TOP_LEVEL = 500
 # How far a folder listing and a search can be paged (see paging.py). Each page reads
 # from the start again, so these bound the work one call can ask for.
@@ -230,6 +232,8 @@ TOP_LEVEL_NOTE = (
 # MCP returns the payload twice (text content and structured content), and base64 grows by
 # 4/3. 1 MiB of raw bytes stays under the 4.5 MB response limit on the current host.
 DOWNLOAD_BYTE_CAP = 1024 * 1024
+# How far into a file download_file can start (a part at a time, DOWNLOAD_BYTE_CAP each).
+MAX_BYTE_OFFSET = 1024 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -250,6 +254,94 @@ def is_text_like(mime_type: str, name: str = "") -> bool:
     if mime in ("", "application/octet-stream"):
         return posixpath.splitext(name.lower())[1] in TEXT_EXTENSIONS
     return False
+
+
+def _utf16_order(sample: bytes) -> str | None:
+    """ "utf-16-le" or "utf-16-be" when BOM-less bytes look like UTF-16 text: most of the
+    NUL bytes sit on one side of each pair (ASCII-range text). None otherwise."""
+    pairs = len(sample) // 2
+    if pairs < 2:
+        return None
+    even = sample[0 : pairs * 2 : 2].count(0)
+    odd = sample[1 : pairs * 2 : 2].count(0)
+    if odd >= pairs * 0.6 and even <= pairs * 0.1:
+        return "utf-16-le"
+    if even >= pairs * 0.6 and odd <= pairs * 0.1:
+        return "utf-16-be"
+    return None
+
+
+def decode_text(data: bytes) -> tuple[str, str] | None:
+    """(text, encoding) for a text file's bytes, or None when they look binary.
+
+    UTF-8 (with or without a BOM) first; UTF-16 and UTF-32 by their BOM, or UTF-16 by
+    its NUL pattern; otherwise Windows-1252, which covers Latin-1 text. `data` may be
+    cut short, so a character cut at the end is dropped rather than refused."""
+    data = data.removeprefix(codecs.BOM_UTF8)
+    for bom, codec in (
+        (codecs.BOM_UTF32_LE, "utf-32-le"),
+        (codecs.BOM_UTF32_BE, "utf-32-be"),
+        (codecs.BOM_UTF16_LE, "utf-16-le"),
+        (codecs.BOM_UTF16_BE, "utf-16-be"),
+    ):
+        if data.startswith(bom):
+            body = data[len(bom) :]
+            width = 4 if "32" in codec else 2
+            body = body[: len(body) - len(body) % width]
+            return body.decode(codec, errors="replace").replace("\x00", ""), codec
+    if b"\x00" in data[:8192]:
+        order = _utf16_order(data[:8192])
+        if order is None:
+            return None
+        text = data[: len(data) - len(data) % 2].decode(order, errors="replace")
+        if _mostly_controls(text):
+            return None
+        return text.replace("\x00", ""), order
+    try:
+        return codecs.getincrementaldecoder("utf-8")().decode(data, final=False), "utf-8"
+    except UnicodeDecodeError:
+        pass
+    # Mostly UTF-8 with a few bad bytes stays UTF-8 (bad bytes become U+FFFD).
+    text = data.decode("utf-8", errors="replace")
+    bad = text.count("\ufffd")
+    if sum(1 for c in text if c > "\x7f") - bad > bad:
+        return text, "utf-8"
+    try:
+        text, encoding = data.decode("cp1252"), "windows-1252"
+    except UnicodeDecodeError:
+        text, encoding = data.decode("latin-1"), "iso-8859-1"
+    # Binary with no NUL in its first 8 KB still reads as Windows-1252: refuse it the same way.
+    return None if _mostly_controls(text) else (text, encoding)
+
+
+def _mostly_controls(text: str) -> bool:
+    """More than one character in ten is a control character other than tab and newlines."""
+    controls = sum(1 for c in text if (c < " " or "\x7f" <= c < "\xa0") and c not in "\t\n\r")
+    return controls > len(text) // 10
+
+
+def text_or_note(data: bytes, result: dict[str, Any]) -> str | None:
+    """decode_text for a read tool: the text, or None with a note on `result`. Says which
+    encoding was used when it was not UTF-8."""
+    decoded = decode_text(data)
+    if decoded is None:
+        result["note"] = "file looks binary; content not returned"
+        return None
+    text, encoding = decoded
+    if encoding != "utf-8":
+        result["encoding"] = encoding
+    return text
+
+
+def strip_base64(value: str, max_bytes: int) -> str | None:
+    """`value` without whitespace (base64 wrapped across lines, as append_chunk takes it),
+    or None when it is longer than base64 of `max_bytes` bytes can be."""
+    most = (max_bytes * 4) // 3 + 8
+    # Line breaks add about 1 in 64; anything much longer is refused before it is copied.
+    if len(value) > most * 2:
+        return None
+    encoded = "".join(value.split())
+    return encoded if len(encoded) <= most else None
 
 
 def validate_name(value: Any, what: str = "name") -> str:
@@ -412,6 +504,12 @@ class DriveService:
         result: dict[str, Any] = {"files": files, "count": len(files)}
         if len(found) > offset + max_results:
             result["truncated"] = True
+        if self.guard.folder_cap_reached():
+            result["folder_limit_reached"] = True
+            result["note"] = (
+                f"Search looks inside at most {self.guard.max_folders} folders and there are "
+                "more, so matches in the rest are missing. Browse with list_folder to find them."
+            )
         return result
 
     def _fetch_metas(self, file_ids: list[str]) -> dict[str, dict[str, Any] | None]:
@@ -442,10 +540,14 @@ class DriveService:
             out[file_id] = meta
         return out
 
-    def list_top_level(self) -> dict[str, Any]:
+    def list_top_level(self, max_results: int | None = None, offset: int = 0) -> dict[str, Any]:
+        """The allowed items, folders first, then by name. With `max_results`, the page
+        from `offset` (tools: page_token); without, all of them. Up to MAX_TOP_LEVEL
+        items are read and sorted; past that, `truncated` and a note say so."""
         items: list[dict[str, Any]] = []
         memo: dict[str, bool] = {}
-        allowed = list(self.guard.allowed())[:MAX_TOP_LEVEL]
+        everything = list(self.guard.allowed())
+        allowed = sorted(everything)[:MAX_TOP_LEVEL]
         for file_id, meta in self._fetch_metas(allowed).items():
             if meta is None:
                 continue
@@ -453,8 +555,27 @@ class DriveService:
                 continue
             self.guard.remember(FileRef.from_api(meta))
             items.append(self._public(meta, memo))
-        items.sort(key=lambda m: (m.get("mimeType") != FOLDER_MIME, str(m.get("name", "")).lower()))
-        return {"folder": None, "files": items, "truncated": False, "note": TOP_LEVEL_NOTE}
+        items.sort(
+            key=lambda m: (
+                m.get("mimeType") != FOLDER_MIME,
+                str(m.get("name", "")).lower(),
+                str(m.get("id", "")),
+            )
+        )
+        over_cap = len(everything) > MAX_TOP_LEVEL
+        end = len(items) if max_results is None else offset + max_results
+        result: dict[str, Any] = {
+            "folder": None,
+            "files": items[offset:end],
+            "truncated": len(items) > end or over_cap,
+            "note": TOP_LEVEL_NOTE,
+        }
+        if over_cap and len(items) <= end:
+            result["note"] += (
+                f" Only {MAX_TOP_LEVEL} of the {len(everything)} allowed items can be listed "
+                "here; use search_files to find the others."
+            )
+        return result
 
     def list_folder(
         self, folder_id: str | None = None, max_results: int = 100, offset: int = 0
@@ -462,13 +583,13 @@ class DriveService:
         """`offset` skips children a caller was already given (tools: page_token). The
         folder is checked against the allowlist and listed from its start on every
         call; no Drive page token ever comes from a caller."""
+        max_results = max(1, min(int(max_results), 500))
+        offset = _page_offset(offset, MAX_LIST_OFFSET, "the items of a folder")
         if not folder_id:
-            return self.list_top_level()
+            return self.list_top_level(max_results, offset)
         meta = self._get_in_scope(folder_id)
         if meta.get("mimeType") != FOLDER_MIME:
             raise InvalidInputError("folder_id is not a folder")
-        max_results = max(1, min(int(max_results), 500))
-        offset = _page_offset(offset, MAX_LIST_OFFSET, "the items of a folder")
         wanted = offset + max_results
         q = f"'{escape_query_value(folder_id)}' in parents and trashed=false"
         items: list[dict[str, Any]] = []
@@ -575,10 +696,9 @@ class DriveService:
         if len(data) > self.max_bytes:
             data = data[: self.max_bytes]
             result["truncated"] = True
-        if b"\x00" in data[:8192]:
-            result["note"] = "file looks binary; content not returned"
+        text = text_or_note(data, result)
+        if text is None:
             return result
-        text = data.decode("utf-8", errors="replace")
         result["content"] = window(text, result, *span, furthest=read_reach(self.max_chars))
         return result
 
@@ -622,15 +742,20 @@ class DriveService:
             if len(text) > end:
                 cut_in = title
                 break
-        if cut_in is not None:
-            result["note"] = f"text cut off in tab {cut_in!r}; later tabs are not shown"
-        elif partial:
+        if partial and cut_in is None:
             result["truncated"] = True
             result["note"] = (
                 "the workbook is too large or complex to read whole; later rows are missing"
             )
         # xlsx_tabs already strips NUL characters
         result["content"] = window(text, result, offset, limit, furthest=read_reach(self.max_chars))
+        if cut_in is not None:
+            if "next_offset" in result:
+                cut = f"text cut off in tab {cut_in!r}; pass next_offset as offset for the rest"
+            else:
+                cut = f"text cut off in tab {cut_in!r}; later tabs are not shown"
+            before = result.get("note")
+            result["note"] = f"{cut}. {before}" if before else cut
         return result
 
     def _sheet_workbook(self, file_id: str, result: dict[str, Any]) -> bytes | None:
@@ -682,10 +807,9 @@ class DriveService:
         if len(data) > self.max_bytes:
             data = data[: self.max_bytes]
             result["truncated"] = True
-        if b"\x00" in data[:8192]:
-            result["note"] = "file looks binary; content not returned"
+        text = text_or_note(data, result)
+        if text is None:
             return result
-        text = data.decode("utf-8", errors="replace")
         if len(text) > self.max_chars:
             text = text[: self.max_chars]
             result["truncated"] = True
@@ -721,7 +845,8 @@ class DriveService:
                     "Use download_file for the leading bytes."
                 )
             else:
-                result["note"] = f"{exc}. Use download_file for the bytes."
+                reason = str(exc).removesuffix("; use download_file")
+                result["note"] = f"{reason}. Use download_file for the bytes."
             return result
         except Exception:
             logger.exception("text extraction failed for %s", kind)
@@ -756,8 +881,17 @@ class DriveService:
             return xlsx_tabs_isolated(data, char_limit=limit, memory_mb=self.extract_memory_mb)
         return read_xlsx_tabs(data, limit)
 
-    def download_file(self, file_id: str) -> dict[str, Any]:
-        """Raw bytes for a file inside the share. Google Workspace files have no media body."""
+    def download_file(self, file_id: str, byte_offset: int = 0) -> dict[str, Any]:
+        """Raw bytes for a file inside the share, from `byte_offset` on. Google Workspace
+        files have no media body. The file is checked against the allowlist on every call."""
+        if (
+            not isinstance(byte_offset, int)
+            or isinstance(byte_offset, bool)
+            or not 0 <= byte_offset <= MAX_BYTE_OFFSET
+        ):
+            raise InvalidInputError(
+                f"byte_offset must be a whole number from 0 to {MAX_BYTE_OFFSET}"
+            )
         meta = self._get_in_scope(file_id)
         mime = meta.get("mimeType", "")
         result: dict[str, Any] = {
@@ -775,11 +909,21 @@ class DriveService:
             result["note"] = "Google Workspace files have no raw bytes; use read_file"
             return result
         limit = min(self.max_bytes, DOWNLOAD_BYTE_CAP)
-        data = self.drive.download(file_id, limit + 1)
+        if byte_offset:
+            result["byte_offset"] = byte_offset
+            data = self.drive.download(file_id, limit + 1, start=byte_offset)
+        else:
+            data = self.drive.download(file_id, limit + 1)
         if len(data) > limit:
             data = data[:limit]
             result["truncated"] = True
-            result["note"] = f"returned the first {limit} bytes"
+            result["next_byte_offset"] = byte_offset + limit
+            result["note"] = (
+                f"returned {limit} bytes; call again with byte_offset={byte_offset + limit} "
+                "for the next part"
+            )
+        elif byte_offset and not data:
+            result["note"] = "byte_offset is at or past the end of the file"
         result["content_base64"] = base64.b64encode(data).decode("ascii")
         result["byte_count"] = len(data)
         return result
@@ -972,10 +1116,11 @@ class DriveService:
         else:
             if not isinstance(content_base64, str):
                 raise InvalidInputError("content_base64 must be a string")
-            if len(content_base64) > (self.max_bytes * 4) // 3 + 8:
+            encoded = strip_base64(content_base64, self.max_bytes)
+            if encoded is None:
                 raise InvalidInputError(f"content is larger than the {self.max_bytes}-byte limit")
             try:
-                data = base64.b64decode(content_base64, validate=True)
+                data = base64.b64decode(encoded, validate=True)
             except (binascii.Error, ValueError):
                 raise InvalidInputError("content_base64 is not valid base64") from None
             if len(data) > self.max_bytes:

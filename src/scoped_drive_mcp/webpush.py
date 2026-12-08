@@ -23,7 +23,7 @@ Sending never fails what caused it: a refused or slow push service is logged and
 waits in the Inbox as before. A subscription the push service says is gone (404 or 410) is
 deleted. A person's browsers are sent to at the same time, and the call that caused the
 push waits at most SEND_BUDGET for them. Each person gets at most HOURLY_LIMIT delivered
-pushes an hour.
+pushes an hour, of which paired people's items may use only two thirds.
 
 The cryptography is the standard's: VAPID (RFC 8292) signs a short-lived token with this
 server's P-256 key so push services know who sends; aes128gcm (RFC 8188, RFC 8291) encrypts
@@ -66,6 +66,12 @@ HOURLY_LIMIT = 12
 # down nothing is delivered, so without this cap every new item would wait SEND_BUDGET.
 TRIED_KEY = "push:tried"
 HOURLY_TRIES = 3 * HOURLY_LIMIT
+# Per person: what paired people's items (a peer request, a sent file) used of those two.
+# They may use only part of each, so a paired person cannot use up the pushes for "An
+# assistant is asking for access": a third of each limit is kept for those.
+PAIRED_COUNT_KEY = "push:sent:paired"
+PAIRED_TRIED_KEY = "push:tried:paired"
+PAIRED_KINDS = frozenset({"peer", "drop"})
 # Browsers one person may have subscribed at once.
 MAX_SUBSCRIPTIONS = 10
 SEND_TIMEOUT = 4.0
@@ -329,6 +335,11 @@ class PushNotifier:
     def subscriptions(self, person: str | None) -> PushSubscriptions:
         return PushSubscriptions(self.store_for(person))
 
+    @staticmethod
+    def _paired_share(limit: int) -> int:
+        """What paired people's items may use of `limit`: all but a third of it."""
+        return limit - limit // 3
+
     def notify(self, person: str | None, item: str) -> int:
         """Tell `person`'s browsers that `item` (an Inbox key) waits for them. Returns how
         many browsers took the message. Never raises."""
@@ -339,10 +350,18 @@ class PushNotifier:
             subs = PushSubscriptions(store).all()
             if not subs:
                 return 0
-            if int(store.get(COUNT_KEY) or 0) >= self.hourly_limit:
+            paired = item.split(":", 1)[0] in PAIRED_KINDS
+            tries = max(HOURLY_TRIES, self.hourly_limit)
+            if int(store.get(COUNT_KEY) or 0) >= self.hourly_limit or (
+                paired
+                and int(store.get(PAIRED_COUNT_KEY) or 0) >= self._paired_share(self.hourly_limit)
+            ):
                 logger.info("push skipped: hourly limit reached")
                 return 0
-            if store.incr(TRIED_KEY, 3600) > max(HOURLY_TRIES, self.hourly_limit):
+            if paired and store.incr(PAIRED_TRIED_KEY, 3600) > self._paired_share(tries):
+                logger.info("push skipped: too many tries this hour")
+                return 0
+            if store.incr(TRIED_KEY, 3600) > tries:
                 logger.info("push skipped: too many tries this hour")
                 return 0
             payload = json.dumps({"item": item}, separators=(",", ":")).encode()
@@ -358,6 +377,8 @@ class PushNotifier:
                     logger.info("push service answered %s", status)
             if sent:
                 store.incr(COUNT_KEY, 3600)
+                if paired:
+                    store.incr(PAIRED_COUNT_KEY, 3600)
             return sent
         except Exception as exc:
             # The class only: an error can repeat a push address, which works as a secret.

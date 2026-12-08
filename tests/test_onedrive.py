@@ -1,6 +1,7 @@
 """OneDrive: an optional connection with Microsoft's OAuth, its own allowlist, read
 tools for every role and write tools for editors and admins."""
 
+import base64
 import io
 import re
 import time
@@ -23,6 +24,7 @@ from scoped_drive_mcp.onedrive_client import (
     scopes_can_write,
     validate_item_name,
 )
+from scoped_drive_mcp.paging import READ_TO_THE_END_ONEDRIVE
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import KEY_PREFIX, ONEDRIVE_ALLOWLIST_KEY, ONEDRIVE_TOKEN_KEY
 from tests.conftest import OWNER_EMAIL, TOKENS, make_settings
@@ -2071,3 +2073,38 @@ def test_a_onedrive_search_gives_no_token_it_would_refuse(allowed, drive, monkey
     body = last["structuredContent"]
     assert body["truncated"] is True and "next_page_token" not in body
     assert "Narrow the request" in body["note"]
+
+
+@pytest.fixture
+def roomy(p2_settings):
+    """Read up to 64 KiB of a file, so a text can run past the furthest part. Listed
+    before `allowed`, so the app is built with it."""
+    p2_settings.max_bytes = 64 * 1024
+    return p2_settings
+
+
+def test_a_file_too_long_to_read_in_parts_points_to_onedrive_not_drive(
+    roomy, allowed, drive
+) -> None:
+    """Audit 2026-12-07: the note past the furthest part named download_file, a Drive tool."""
+    drive.content[ESSAY] = b"x" * 30_000
+    out = result(allowed, "onedrive_read_file", file_id=ESSAY, offset=20_000)["structuredContent"]
+    assert out["truncated"] is True and "next_offset" not in out
+    assert out["note"] == READ_TO_THE_END_ONEDRIVE
+
+
+def test_a_utf16_onedrive_file_reads_as_text(allowed, drive) -> None:
+    drive.content[ESSAY] = "Grüße aus Köln".encode("utf-16")
+    out = result(allowed, "onedrive_read_file", file_id=ESSAY)["structuredContent"]
+    assert "Grüße aus Köln" in out["content"] and out["encoding"] == "utf-16-le"
+
+
+def test_inline_content_takes_base64_wrapped_across_lines() -> None:
+    """Audit 2026-12-03 U16: append_chunk took line-wrapped base64, the inline upload did not."""
+    from scoped_drive_mcp.onedrive import OneDriveService
+
+    svc = OneDriveService(lambda: None, None, None, max_bytes=200)  # type: ignore[arg-type]
+    data = b"wrapped bytes " * 8
+    wrapped = base64.encodebytes(data).decode()
+    assert "\n" in wrapped.strip()
+    assert svc._content(None, wrapped) == data

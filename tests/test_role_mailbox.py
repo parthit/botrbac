@@ -231,6 +231,11 @@ def test_the_mailbox_stays_off_for_a_role_until_its_owner_turns_it_on(owner_c) -
     _c, tokens = role_connect(owner_c, "quiet")
     token = tokens["access_token"]
     assert tools_at(owner_c, "quiet", token) == set(AGENT_ROLE_TOOLS) - {
+        "save_export",
+        "start_upload",
+        "append_chunk",
+        "finish_upload",
+        "cancel_upload",
         "create_folder",
         "create_doc",
         "upload_file",

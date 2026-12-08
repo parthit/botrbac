@@ -492,10 +492,31 @@ class ExternalShares:
                 "not_shared", "Writing into what other people share is not available here."
             )
 
+        def run() -> dict[str, Any]:
+            try:
+                return fn(service)
+            except OutOfScopeError:
+                # Not editable. If it is shared read-only, say that rather than not_shared.
+                if file_id and self._readable(file_id):
+                    raise SharedAccessError(
+                        "read_only",
+                        "That item is shared with you read-only, so it cannot be changed or "
+                        "written into. Ask the owner to mark it editable on their Sharing page.",
+                        owner=normalize_email(owner),
+                    ) from None
+                raise
+
         # The hourly quota is charged by `service` itself (see _charge), after the scope
         # checks and the checks in `fn` passed: a refused write costs nothing.
-        result = self._as_guest(caller, owner, tool, file_id, lambda: fn(service))
+        result = self._as_guest(caller, owner, tool, file_id, run)
         return {"owner": normalize_email(owner), **result}
+
+    def _readable(self, file_id: str) -> bool:
+        """Whether the current guest may read `file_id` (inside `guest_of`)."""
+        try:
+            return self.service.guard.is_in_scope(file_id)
+        except Exception:  # noqa: BLE001 - only picks the wording of a refusal
+            return False
 
     def create_doc(
         self, caller: str, owner: str, title: str, content: str = "", parent_id: str | None = None

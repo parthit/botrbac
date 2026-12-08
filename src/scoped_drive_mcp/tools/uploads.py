@@ -165,6 +165,11 @@ def register(
         }
 
     def write_onedrive(meta: dict[str, Any], data: bytes) -> dict[str, Any]:
+        # The same level (and named-role) check as onedrive_start_upload, at the finish too.
+        try:
+            check_permission(current_principal.get(), "onedrive_start_upload")
+        except PermissionDeniedError as exc:
+            raise ToolError(f"Permission denied: {exc}") from None
         if onedrive is None:
             # OneDrive was turned off on the server after this upload started.
             raise PayloadToolError(

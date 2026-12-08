@@ -930,6 +930,7 @@ class TerminalFeature:
                 q=request.query_params,
                 export_query=urlencode(filters),
                 link_filters=LINK_FILTERS,
+                max_helper_depth=present.MAX_HELPER_DEPTH,
             )
 
         async def activity_export(request: Request) -> Response:

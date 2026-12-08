@@ -24,7 +24,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from . import __version__, handoff, policy, state
-from .patterns import normalize_server
+from .patterns import normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
 from .sealing import describe
@@ -32,17 +32,12 @@ from .sealing import describe
 logger = logging.getLogger("botrbac.gateway")
 SEPARATOR = "__"
 SYNC_EVERY = 60.0
-_UNSAFE = re.compile(r"[^A-Za-z0-9_.:-]")
 
 
 def load_config() -> dict[str, Any]:
     data = state.read_json("config.json", {}) or {}
     servers = data.get("servers")
     return {"servers": servers if isinstance(servers, dict) else {}}
-
-
-def safe_tool(name: str) -> str:
-    return (_UNSAFE.sub("_", name) or "tool")[:128]
 
 
 @dataclass

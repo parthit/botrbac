@@ -259,3 +259,31 @@ def test_helpers_naming_each_other_as_parent_still_render() -> None:
     shown += sum(len(list(present._all(h["steps"]))) for st in stories
                  for h in st.get("threads", []))  # fmt: skip
     assert shown == 4  # every row once
+
+
+def _nesting(steps) -> int:
+    return max((1 + _nesting(s["helper"]["steps"]) for s in steps if s.get("helper")), default=0)
+
+
+def test_a_long_chain_of_helpers_is_not_nested_past_the_cap() -> None:
+    """Audit 2026-12-07: about 120 chained helpers made the Activity page's templates
+    recurse past their limit. Nesting stops at MAX_HELPER_DEPTH; the rest of the chain
+    is still shown, each row once."""
+    chain = 130
+    rows = [_hook_row(0, tool="claude-code/Task", tool_use_id="t-main")]
+    for n in range(chain):
+        parent = {"parent_agent_id": f"h{n - 1}"} if n else {"agent_type": "general"}
+        rows.append(
+            _hook_row(2 * n + 1, tool="claude-code/Task", tool_use_id=f"t{n}",
+                      agent_id=f"h{n}", **parent)
+        )  # fmt: skip
+    rows.reverse()  # newest first, as stored
+    stories = present.stories(rows)
+    depth = max(_nesting(st["steps"]) for st in stories)
+    depth = max([depth, *(1 + _nesting(h["steps"]) for st in stories
+                          for h in st.get("threads", []))])  # fmt: skip
+    assert 1 < depth <= present.MAX_HELPER_DEPTH <= 20
+    shown = sum(len(list(present._all(st["steps"]))) for st in stories)
+    shown += sum(len(list(present._all(h["steps"]))) for st in stories
+                 for h in st.get("threads", []))  # fmt: skip
+    assert shown == chain + 1

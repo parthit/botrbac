@@ -145,12 +145,15 @@
 </div>
 {% endif %}
 
+{% if assistants %}
+<p class="small muted conn-ends-note">Each connection ends 30 days after you approved it, even if the assistant uses it every day: the date is on its card. After that, the assistant asks you to approve it again.</p>
+{% endif %}
 {% for a in assistants %}
 <article class="card" id="app-{{ a.id }}">
   <div class="card-head">
     <h3>{{ assistant_name(a) }}</h3>
   </div>
-  <p class="muted">{% if a.renamed %}registered as {{ a.app_name }} · {% endif %}added {{ a.created_at | when(date_only=True) }} · last used {{ a.last_used | when("never") }}</p>
+  <p class="muted">{% if a.renamed %}registered as {{ a.app_name }} · {% endif %}added {{ a.created_at | when(date_only=True) }} · last used {{ a.last_used | when("never") }}{% if a.ends_at %} · <span class="conn-ends">ends on {{ a.ends_at | epoch | when(date_only=True) }}</span>{% endif %}</p>
   <details class="disclosure-form" id="rename-{{ a.id }}"><summary>Rename<span class="sr-only"> {{ a.name }}</span></summary>
     <p class="muted">Pick the name you and your other assistants see for this connection, such as Grok Bot. Leave it empty to go back to {{ a.app_name }}.</p>
     <form class="stack" method="post" action="/oauth/grants/rename">

@@ -8,7 +8,7 @@ from pydantic import Field
 
 from ..access import AccessService
 from ..auth import current_principal
-from ..policy import require
+from ..policy import PayloadToolError, require
 from .common import READ_ONLY, WRITE, _run
 
 
@@ -34,7 +34,7 @@ def register(mcp: FastMCP, access: AccessService | None) -> None:
         if access is None:
             raise ToolError("access requests are not configured (APP_BASE_URL is not set)")
         principal = current_principal.get()
-        return await _run(
+        result = await _run(
             access.request_access,
             description,
             reason,
@@ -42,6 +42,10 @@ def register(mcp: FastMCP, access: AccessService | None) -> None:
             token_name=principal.token_name if principal else None,
             service=service,
         )
+        if result.get("error") == "access_denied":
+            # The owner said no: an error, like the same answer on any other tool.
+            raise PayloadToolError(result)
+        return result
 
     @mcp.tool(annotations=READ_ONLY)
     @require("check_access_request")

@@ -22,7 +22,7 @@ tools work the same way.
 | --- | --- | --- |
 | Files | Everything on your allowed list | Only the allowed items the role lists, plus the ones you marked for every assistant (a folder covers what is inside) |
 | Level | The connection's level | The lower of the connection's level and the role's |
-| Tools | All tools for that level | Only the tools for your own Drive files, plus the mailbox if you turn it on for the role |
+| Tools | All tools for that level | Only the tools for your own Drive files (reading, exporting, writing and chunked uploads into the role's folders), plus the mailbox if you turn it on for the role |
 | Out-of-scope file | `access_required` with an approval link | Refused. You add the file to the role in Connections |
 
 A role only narrows. It lists items from your allowed list, so it can never reach a file you have not allowed,
