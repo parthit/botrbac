@@ -101,7 +101,8 @@ markers around the text are not counted, as for files). A longer post is read in
 
 - `twitter_read_post(post_id, offset?)` answers `"truncated": true` and a `next_offset`. Call it again with
   `offset` set to that for the next part, until an answer has no `next_offset`. A part that has more after
-  it ends at the end of a line. Every call checks the allowlist and reads the post from X again. The
+  it ends at the end of a line when there is one in the second half of the part; otherwise it is cut at
+  the limit. Every call checks the allowlist and reads the post from X again. The
   furthest `offset` is ten times `MAX_CHARS`; past that the answer has a note and no `next_offset`.
 - `twitter_read_timeline` and `twitter_search` keep whole posts: one that would not fit is left out with the
   ones after it, and the answer says `"truncated": true`. Only a first post that is too long by itself is

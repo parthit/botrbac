@@ -1443,3 +1443,36 @@ def test_an_article_with_no_known_text_field_is_logged_by_field_name_only(x, cap
     with caplog.at_level("WARNING", logger="scoped_drive_mcp.twitter"):
         _service(x).read_post("1001")
     assert "X article" not in caplog.text
+
+
+def test_a_post_of_exactly_the_limit_is_whole_and_not_marked(x) -> None:
+    svc = _service(x, max_chars=1000)
+    x.posts = {"1018": {"id": "1018", "author_id": BOB, "text": ""}}
+    header = len(_inside(svc.read_post("1018")["content"]))
+    x.posts["1018"]["text"] = "a" * (1000 - header)
+    for limit in (1000, 999):
+        svc = _service(x, max_chars=limit)
+        line = svc.read_timeline("user:" + BOB)
+        one = svc.read_post("1018")
+        cut = limit < 1000
+        assert line["truncated"] is cut and one["truncated"] is cut
+        assert ("next_offset" in line["posts"][0]) is cut and ("next_offset" in one) is cut
+        assert len(_inside(line["content"])) == len(_inside(one["content"])) == limit
+    # Two posts that fill the limit exactly, with the newline between them, both fit.
+    x.posts["1019"] = {"id": "1019", "author_id": BOB, "text": "b"}
+    both = len(_inside(_service(x).read_timeline("user:" + BOB)["content"]))
+    fits = _service(x, max_chars=both).read_timeline("user:" + BOB)
+    assert fits["truncated"] is False and len(fits["posts"]) == 2
+    short = _service(x, max_chars=both - 1).read_timeline("user:" + BOB)
+    assert short["truncated"] is True and [p["id"] for p in short["posts"]] == ["1018"]
+    assert "next_offset" not in short["posts"][0]
+
+
+def test_an_offset_past_the_end_of_a_post_says_so(x) -> None:
+    svc = _service(x)
+    whole = _inside(svc.read_post("1001")["content"])
+    for offset in (len(whole), len(whole) + 50):
+        out = svc.read_post("1001", offset)
+        assert out["truncated"] is False and "next_offset" not in out
+        assert out["offset"] == offset and "past the end" in out["note"]
+        assert "bob says hi" not in out["content"]

@@ -620,16 +620,19 @@ class TwitterService:
             if limit is not None and len(posts) >= limit:
                 break
             meta, block = self._entry(post, users)
-            # Each block is followed by one more newline when they are joined.
-            if size + len(block) + 1 > self.max_chars:
+            # Blocks are joined by one newline: none before the first.
+            joined = len(block) + (1 if lines else 0)
+            if size + joined > self.max_chars:
                 truncated = True
                 if lines:
                     break
+                # Longer than max_chars on its own, so something is always cut here.
                 kept = self._part(block, 0, self.max_chars)
                 block = block[:kept]
+                joined = kept
                 meta["truncated"] = True
                 meta["next_offset"] = kept
-            size += len(block) + 1
+            size += joined
             lines.append(block)
             posts.append(meta)
             if truncated:
@@ -755,7 +758,8 @@ class TwitterService:
             result: dict[str, Any] = {**meta, "truncated": False}
             part = window(block, result, start, self._part(block, start, limit))
             if result.get("next_offset", 0) > read_reach(self.max_chars):
-                # The next call would refuse that offset.
+                # The next call would refuse that offset. Not window(furthest=...): its
+                # note sends the reader to download_file, which X posts do not have.
                 del result["next_offset"]
                 result["note"] = "The rest of this post is further than it can be read in parts."
             result["content"] = wrap(part, UNTRUSTED_START, UNTRUSTED_END)
