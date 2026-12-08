@@ -502,7 +502,7 @@ def test_a_paired_person_can_upload_into_a_folder_they_may_edit(setup, world) ->
         )
 
     # Read-only until the owner marks the folder editable.
-    assert _error(start())["error"] == "not_shared"
+    assert _error(start())["error"] == "read_only"
     _set(owner, "proj")
     assert _error(start(parent="priv"))["error"] == "not_shared"
 

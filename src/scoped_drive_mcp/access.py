@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from .onedrive_client import normalize_item_id
-from .scope import InvalidInputError, validate_drive_id
+from .scope import ForbiddenError, InvalidInputError, TrashedError, validate_drive_id
 from .store import KeyValueStore, read_many, utc_now
 
 logger = logging.getLogger(__name__)
@@ -576,7 +576,14 @@ class AccessService:
             raise InvalidInputError('service must be "google_drive" or "onedrive"')
         if file_id is not None and file_id != "":
             validate_drive_id(file_id)
-            if self.guard.is_in_scope(file_id):
+            try:
+                self.guard.assert_in_scope(file_id)
+            except TrashedError:
+                # In the trash inside the scope: approving a request would not help.
+                raise
+            except (ForbiddenError, InvalidInputError):
+                pass
+            else:
                 return {
                     "status": "already_allowed",
                     "file_id": file_id,

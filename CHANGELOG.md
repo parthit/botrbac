@@ -53,6 +53,12 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Tools: `download_file` takes `byte_offset`, so a file over 1 MiB can be downloaded in parts; a cut-short
+  result says where the next part starts (`next_byte_offset`).
+- Tools: named roles offer `export_file`, `save_export` and the chunked upload tools (`start_upload`,
+  `append_chunk`, `finish_upload`, `cancel_upload`), as [roles.md](docs/roles.md) promised: at the role's
+  level and only into the role's own folders, never into another person's folder or OneDrive.
+
 - Mailbox: your own paired assistants can work together, not just exchange text
   ([sharing.md](docs/sharing.md#working-together)).
   - **By name.** `list_assistants` shows who an assistant can reach, when each was last there, whether a
@@ -189,6 +195,28 @@ version may include breaking changes; they are called out under **Changed** or *
   call.
 
 ### Fixed
+
+- Tools: a trashed file inside the allowed items answers `trashed` instead of filing an approval request
+  nobody could approve (from any tool and from `request_access`).
+- Tools: writing into a folder a paired person shares read-only answers `read_only`, saying the share is
+  read-only, instead of `not_shared`.
+- Tools: `request_access` for an item the owner denied is now an error (`access_denied`), like the same
+  answer from every other tool.
+- Tools: `list_drops` says when there are more files (`truncated`) and continues with `page_token`; files
+  past the 100 newest could not be read or saved before.
+- Tools: UTF-16 and UTF-32 text files (with a byte-order mark, or UTF-16 without one) and Latin-1 /
+  Windows-1252 text files read as text instead of "looks binary" or replacement characters, in Drive,
+  OneDrive and files sent to you. `encoding` names the one used when it was not UTF-8.
+- Tools: the note on a file too long to read in parts names that service's own way on (OneDrive and Notion
+  no longer point to Drive's `download_file`).
+- Tools: `list_folder` without a folder sorted and returned at most 500 allowed items with `truncated:
+  false`; it now pages through them (folders first, then by name) with `page_token`.
+- Tools: `search_files` says when it stopped at the 5,000-folder limit (`folder_limit_reached` and a note)
+  instead of quietly missing files in the other folders.
+- Tools: `upload_file` and `onedrive_upload_file` accept base64 wrapped across lines, as `append_chunk`
+  does.
+- Tools: a Google Sheet cut inside a tab no longer says "later tabs are not shown" while giving
+  `next_offset`; it says to read on.
 
 - Terminal: the hook (`botrbac check`) runs about three times faster, about 0.2 s instead of 0.5 to
   0.7 s, before every tool call an agent makes. It loaded the whole MCP SDK through the gateway, which

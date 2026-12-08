@@ -302,9 +302,9 @@ class FakeDrive:
             raise export
         return export
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
         self.content_calls.append(file_id)
-        return self._get(file_id).content[:max_bytes]
+        return self._get(file_id).content[start : start + max_bytes]
 
     def create(
         self, metadata: dict[str, Any], content: bytes | None, content_mime: str | None, fields: str

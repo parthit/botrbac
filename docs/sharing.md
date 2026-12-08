@@ -365,7 +365,8 @@ yours) and `saved` (it is in Drive now; use `read_file` with the returned `file_
 
 ## Errors
 
-Errors: `not_linked` (no active pairing with that owner), `not_shared`, `own_drive` (use the normal tools for
-your own Drive), `owner_unavailable` (the owner's Google sign-in is missing), `invalid_input`.
+Errors: `not_linked` (no active pairing with that owner), `not_shared`, `read_only` (a write into an item that
+is shared with you but not marked editable), `own_drive` (use the normal tools for your own Drive),
+`owner_unavailable` (the owner's Google sign-in is missing), `invalid_input`.
 
 Later: asking the owner for an item that is not shared.

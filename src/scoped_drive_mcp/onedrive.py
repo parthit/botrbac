@@ -59,10 +59,10 @@ from .onedrive_client import (
     scopes_can_write,
     validate_item_name,
 )
-from .paging import read_reach, read_window, window
+from .paging import READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
 from .policy import PayloadToolError
 from .scope import InvalidInputError
-from .service import DOWNLOAD_BYTE_CAP, is_text_like
+from .service import DOWNLOAD_BYTE_CAP, is_text_like, strip_base64, text_or_note
 from .store import ONEDRIVE_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from .untrusted import register, wrap
 
@@ -507,11 +507,18 @@ class OneDriveService:
                 if text is None:
                     return result
             else:
-                if b"\x00" in data[:8192]:
-                    result["note"] = "file looks binary; content not returned"
+                decoded = text_or_note(data, result)
+                if decoded is None:
                     return result
-                text = data.decode("utf-8", errors="replace")
-            text = window(text, result, start, limit, furthest=read_reach(self.max_chars))
+                text = decoded
+            text = window(
+                text,
+                result,
+                start,
+                limit,
+                furthest=read_reach(self.max_chars),
+                rest=READ_TO_THE_END_ONEDRIVE,
+            )
             result["content"] = wrap(text, UNTRUSTED_START, UNTRUSTED_END)
             return result
 
@@ -533,7 +540,8 @@ class OneDriveService:
             result["note"] = str(exc)
             return None
         except ExtractError as exc:
-            result["note"] = f"text could not be read ({exc}). Use onedrive_download_file."
+            reason = str(exc).removesuffix("; use download_file")
+            result["note"] = f"text could not be read ({reason}). Use onedrive_download_file."
             return None
         if extracted.truncated:
             result["truncated"] = True
@@ -729,10 +737,11 @@ class OneDriveService:
                 raise PayloadToolError(
                     {"error": "invalid_input", "message": "content_base64 must be a string"}
                 )
-            if len(content_base64) > (self.max_bytes * 4) // 3 + 8:
+            encoded = strip_base64(content_base64, self.max_bytes)
+            if encoded is None:
                 raise too_big
             try:
-                data = base64.b64decode(content_base64, validate=True)
+                data = base64.b64decode(encoded, validate=True)
             except (binascii.Error, ValueError):
                 raise PayloadToolError(
                     {"error": "invalid_input", "message": "content_base64 is not valid base64"}

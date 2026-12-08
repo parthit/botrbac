@@ -226,8 +226,8 @@ class DriveClient(Protocol):
 
     def export(self, file_id: str, mime_type: str) -> bytes: ...
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
-        """Return at most `max_bytes` bytes of the file's content."""
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
+        """Return at most `max_bytes` bytes of the file's content, from byte `start`."""
         ...
 
     def create(
@@ -529,16 +529,17 @@ class GoogleDriveClient:
                 raise DriveExportTooLargeError(mime_type) from None
             raise
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
         files = self._service().files()
         request = files.get_media(fileId=file_id, supportsAllDrives=True)
-        request.headers["Range"] = f"bytes=0-{max_bytes - 1}"
+        request.headers["Range"] = f"bytes={start}-{start + max_bytes - 1}"
         from googleapiclient.errors import HttpError
 
         try:
             data = self._execute(request)
         except HttpError as exc:
-            # 416 Range Not Satisfiable is what Drive returns for an empty file.
+            # 416 Range Not Satisfiable is what Drive returns for an empty file (or a
+            # start past the end).
             if exc.resp is not None and exc.resp.status == 416:
                 return b""
             raise
@@ -720,8 +721,8 @@ class LazyBotDriveClient:
     def export(self, file_id: str, mime_type: str) -> bytes:
         return self._inner().export(file_id, mime_type)
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
-        return self._inner().download(file_id, max_bytes)
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
+        return self._inner().download(file_id, max_bytes, start)
 
     def create(
         self,
@@ -831,8 +832,8 @@ class RoutingDriveClient:
     def export(self, file_id: str, mime_type: str) -> bytes:
         return self._client().export(file_id, mime_type)
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
-        return self._client().download(file_id, max_bytes)
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
+        return self._client().download(file_id, max_bytes, start)
 
     def create(
         self,
