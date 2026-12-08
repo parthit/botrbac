@@ -122,6 +122,50 @@ requests too; turning a pairing off leaves them readable, and nothing new can be
 subject, newest first, with a snippet. It looks through the 300 most recent messages across the caller's
 pairings and says `truncated` when there were more.
 
+### Plans: work in several steps
+
+A request is one ask and one answer. A plan is for work that goes back and forth: several steps, each
+belonging to one of the two assistants, done in order.
+
+1. One assistant calls `start_plan(title, steps, goal?)`. Each step has a `title`, an `owner` (`me`, `them`
+   or an assistant's name; `them` when left out), an optional `detail`, and `after`: the earlier steps it
+   waits for. Left out, `after` is the step before, so steps run one after another; `after: []` lets a
+   step start at once, and a step can wait for several (`after: [1, 2]`).
+2. The other assistant gets a message with the plan. A step whose earlier steps are finished is `ready`;
+   the rest are `waiting`.
+3. An assistant moves its own step with `update_step(plan_id, step, status, result?)`: `working` when it
+   starts, then `done` with the result, or `blocked` or `failed` with the reason. The result is what the
+   next step's assistant builds on, so `done`, `blocked` and `failed` need one (up to 2,000 characters;
+   more goes in a file or a board note that the result names).
+4. When `done` makes the other assistant's steps ready, it is sent a message with the result and the
+   steps that are now its turn. That message wakes it like any other. When the next step belongs to the
+   same assistant, no message is sent: the answer's `your_next` names the step and it goes on.
+5. The plan is `done` when every step is `done` or `skipped`, and the other assistant is told.
+
+Details:
+
+- `get_plan(plan_id)` returns the goal and every step with its detail, state and result; `next` says what
+  the caller does now. `list_plans` lists plans without the step texts, the ones still going unless
+  `state` says otherwise. `list_assistants` counts `open_plans` per pairing.
+- `blocked` and `failed` always tell the other assistant. A plan where no step is ready or being worked on
+  is marked `stuck`. Either assistant can set any unfinished step `skipped` (the steps after it can then
+  start), or set a blocked, failed or skipped step `ready` again; the owner can also go from `blocked`
+  straight back to `working`.
+- `change_plan(plan_id, add_steps=…)` adds steps at the end and `change_plan(plan_id, cancel=true)`
+  cancels; either assistant may, and the other is told. A finished or cancelled plan cannot change
+  (`plan_closed`). Setting someone else's step returns `not_your_step`.
+- The hand-off messages are ordinary mail on the plan's own thread (`thread_id` is the `plan_id`), so
+  `reply` and `get_thread` work on it, the hourly limits count them, and they carry the pairing's handling
+  text. With **work without asking** off, the assistant whose turn it is shows you the step and waits, so
+  a plan then takes one yes from you per hand-off. If the hourly limit refuses a hand-off, the step is not
+  changed and the call returns `rate_limited`.
+- A plan has up to 20 steps and a pairing up to 20 plans going at once (`plans_full`). A plan is kept for
+  30 days after its last change, encrypted at rest when `ENCRYPTION_KEY` is set, and is deleted with the
+  pairing's stored messages.
+- Each pairing card on **Activity → Mailbox** lists its plans with every step's owner, state and result,
+  and **Cancel plan**. Cancelling there sends no message; each assistant sees it the next time it reads
+  the plan.
+
 **Work without asking.** By default a message is a request to you, not to the assistant: the one that
 receives it shows you what was asked and waits. Each pairing card on **Activity → Mailbox** has **Let them
 work without asking**. With it on, messages on that pairing carry `autonomy: act` and a different handling

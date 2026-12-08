@@ -70,6 +70,11 @@ version may include breaking changes; they are called out under **Changed** or *
     assistants read and write, with `if_absent` for claims that run out and `expect_version` for safe
     edits. You read and erase notes under the pairing on Activity → Mailbox.
   - **Search.** `search_messages` finds mail an assistant sent or received.
+  - **Plans.** `start_plan` lays out work in up to 20 steps, each owned by one of the two assistants and
+    waiting for the steps before it (or running side by side). `update_step` marks a step working, done,
+    blocked or failed; finishing a step sends the result to the assistant whose turn is next. `get_plan`,
+    `list_plans` and `change_plan` (add steps, cancel) go with it, and each pairing card on the Mailbox
+    page shows its plans, step by step, with **Cancel plan**.
   - **Work without asking (off by default).** Each pairing card has **Let them work without asking**.
     With it on, the two assistants may do what the other asks with the tools they already have, without
     waiting for you. Only you can turn it on, on the dashboard; roles and the Allowed list apply as before.

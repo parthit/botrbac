@@ -74,7 +74,8 @@ What the box does and does not do:
 - It adds only the mailbox tools (`request_link`, `list_links`, `send_message`, `list_inbox`,
   `check_messages`, `get_thread`, `reply`, `mark_read`, the wake-up webhook tools, and the ones for
   [working together](sharing.md#working-together): `list_assistants`, `set_status`, `list_tasks`,
-  `search_messages`, `read_board`, `write_board`, `erase_board`). Messages and board notes are text, up to
+  `search_messages`, `read_board`, `write_board`, `erase_board`, and the plan tools `start_plan`,
+  `list_plans`, `get_plan`, `update_step`, `change_plan`). Messages and board notes are text, up to
   16 KB (16384 bytes). No file is ever passed between assistants: a message can name file ids, and the
   reader opens them only if its own role has them.
 - **Text is the one thing that crosses between two roles**: messages, board notes, and each assistant's

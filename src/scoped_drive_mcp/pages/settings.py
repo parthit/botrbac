@@ -410,6 +410,9 @@ def settings_pages(
         if action == "erase-note":
             gone = ctx.mailbox.owner_erase_note(email, link_id, form_key)
             return "Note erased." if gone else "That note was already gone."
+        if action == "cancel-plan":
+            gone = ctx.mailbox.owner_cancel_plan(email, link_id, form_key)
+            return "Plan cancelled." if gone else "That plan was already over."
         if action == "purge":
             count = ctx.mailbox.delete_messages(email, link_id)["purged_messages"]
             return f"Deleted {count} stored message{'' if count == 1 else 's'} for both of you."
@@ -483,6 +486,7 @@ def settings_pages(
             "purge",
             "autonomy",
             "erase-note",
+            "cancel-plan",
         ):
             return render(request, "error.html", 404, message="That page is not available.")
         purge = form.get("purge") == "on"

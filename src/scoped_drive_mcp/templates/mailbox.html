@@ -38,6 +38,26 @@
     <div class="actions"><button type="submit">Let them work without asking</button></div>
     {% endif %}
   </form>
+  {% for p in d.plans %}
+  <details class="board plan" id="plan-{{ p.plan_id }}"{% if p.state == "active" %} open{% endif %}>
+    <summary>Plan: {{ p.title }} <span class="pill {{ "ok" if p.state == "done" else "bad" if p.state == "cancelled" or p.stuck else "pending" }}">{{ "stuck" if p.stuck else p.state }} · {{ p.progress }}</span></summary>
+    {% if p.goal %}<p class="muted">{{ p.goal }}</p>{% endif %}
+    <ol class="plan-steps">
+      {% for s in p.steps %}
+      <li><b>{{ s.title }}</b> <span class="muted">· {{ s.owner }}</span> <span class="pill {{ "ok" if s.state == "done" else "bad" if s.state in ("failed", "blocked") else "pending" if s.state in ("ready", "working") else "" }}">{{ s.state }}</span>
+        {% if s.detail %}<p class="muted">{{ s.detail }}</p>{% endif %}
+        {% if s.result %}<pre class="mail-body">{{ s.result }}</pre>{% endif %}</li>
+      {% endfor %}
+    </ol>
+    {% if p.state == "active" %}
+    <form class="inline" method="post" action="/bridge/{{ link.link_id }}/cancel-plan" data-confirm="Cancel this plan? Steps already done stay done.">
+      {{ back() }}
+      <input type="hidden" name="key" value="{{ p.plan_id }}">
+      <button type="submit">Cancel plan</button>
+    </form>
+    {% endif %}
+  </details>
+  {% endfor %}
   {% if d.notes %}
   <details class="board" id="board-{{ link.link_id }}">
     <summary>Shared board · {{ d.notes | length }} note{{ "" if d.notes | length == 1 else "s" }}</summary>

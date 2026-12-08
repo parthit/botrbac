@@ -2284,3 +2284,5 @@ button.is-busy::after, .btn.is-busy::after {
 .board { margin: 12px 0; }
 .board > summary { cursor: pointer; font-weight: 600; }
 .board form { margin-top: 8px; }
+.plan-steps { padding-left: 1.4em; margin: 8px 0; display: grid; gap: 8px; }
+.plan-steps p { margin: 2px 0; }

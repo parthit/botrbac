@@ -24,7 +24,7 @@ INSTRUCTIONS = (
     "for a file too big for upload_file use start_upload, append_chunk, finish_upload. "
     "Mailbox tools (send_message, list_inbox, check_messages, get_thread, reply) carry "
     "text (max 16 KB) only between this human's own assistants, not another person's "
-    "(list_assistants: who; list_tasks: open requests; read_board: shared notes). When "
+    "(list_assistants: who; list_tasks, list_plans: open work; read_board: notes). When "
     "the human wants mail watched, create a scheduled routine yourself with the "
     "watch_mailbox prompt. Do not ask the human to paste a webhook URL, a sender key, or "
     "a routine link. request_link starts a pairing; it stays off until the human approves at "

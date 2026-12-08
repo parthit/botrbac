@@ -34,6 +34,11 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `read_board(key?, to?, link_id?)` | ✓ | ✓ | ✓ |
 | `write_board(key, text, to?, link_id?, if_absent?, expect_version?, ttl_seconds?)` | ✓ | ✓ | ✓ |
 | `erase_board(key, to?, link_id?)` | ✓ | ✓ | ✓ |
+| `start_plan(title, steps, goal?, to?, link_id?)` (work in several steps, [sharing.md](sharing.md#plans-work-in-several-steps)) | ✓ | ✓ | ✓ |
+| `list_plans(state?, to?, link_id?, limit?)` | ✓ | ✓ | ✓ |
+| `get_plan(plan_id)` | ✓ | ✓ | ✓ |
+| `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
+| `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
 | `get_webhook()` | ✓ | ✓ | ✓ |
 | `set_webhook(url, sender_key?, auth_scheme?, enabled?)` | ✓ | ✓ | ✓ |
 | `clear_webhook()` | ✓ | ✓ | ✓ |

@@ -43,6 +43,13 @@ TASK_FINAL = frozenset({"done", "failed", "declined", "cancelled"})
 ASSIGNEE_STATES = frozenset({"working", "needs_input", "done", "failed", "declined"})
 MAX_SUBJECT_CHARS = 120
 MAX_FILE_IDS = 10
+# A plan (plans.py): several steps, each one assistant's, done in order.
+PLAN_MAX_STEPS = 20
+PLAN_MAX_OPEN = 20
+PLAN_TTL = 30 * DAY
+MAX_STEP_DETAIL = 1000
+MAX_STEP_RESULT = 2000
+STEP_STATES = ("waiting", "ready", "working", "blocked", "done", "failed", "skipped")
 # check_messages(wait_seconds=…) holds one call open at most this long.
 MAX_WAIT_SECONDS = 20
 # The shared board of one pairing (collab.py): how many notes, and how long one lives.
@@ -329,7 +336,8 @@ def _next_step(
 
 # What a message may carry besides its body. Only values that are not the default are
 # stored, so a plain note is the same record it always was.
-META_FIELDS = ("kind", "subject", "priority", "file_ids", "status")
+# plan_id is set only by the server, on the hand-off mail a plan sends (plans.py).
+META_FIELDS = ("kind", "subject", "priority", "file_ids", "status", "plan_id")
 
 
 def _meta(

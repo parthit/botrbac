@@ -89,6 +89,10 @@ class CollabMixin:
     # From `MailMixin`.
     _message: Callable[[str], dict[str, Any] | None]
     _read_inbox: Callable[..., None]
+    # From `PlansMixin` (plans.py).
+    _link_plans: Callable[[str], list[dict[str, Any]]]
+    owner_plans: Callable[[str, str], list[dict[str, Any]]]
+    _purge_plans: Callable[[str], None]
     # From `WebhookMixin`.
     _hook: Callable[[str], dict[str, Any] | None]
     wake: Any
@@ -534,6 +538,9 @@ class CollabMixin:
                         "asked_of_you": sum(task["your_role"] == "assignee" for task in live),
                     },
                     "board_notes": len(self._board_notes(link_id)),
+                    "open_plans": sum(
+                        plan["state"] == "active" for plan in self._link_plans(link_id)
+                    ),
                 }
             )
         rows.sort(key=lambda row: str(row["name"]).casefold())
@@ -772,6 +779,7 @@ class CollabMixin:
                     {**self._note_view(note), "text": str(note["text"])}
                     for note in self._board_notes(link_id)
                 ],
+                "plans": self.owner_plans(you, link_id),
             }
         return out
 
@@ -839,6 +847,7 @@ class CollabMixin:
         for key in self.store.hgetall(index):
             self.store.delete(f"bridge:note:{link_id}:{key}")
             self.store.hdel(index, key)
+        self._purge_plans(link_id)
 
 
 _REACH = {

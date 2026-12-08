@@ -98,6 +98,12 @@ VIEWER_TOOLS: frozenset[str] = (
             "read_board",
             "write_board",
             "erase_board",
+            # Work in several steps (bridge/plans.py).
+            "start_plan",
+            "list_plans",
+            "get_plan",
+            "update_step",
+            "change_plan",
             "get_webhook",
             "set_webhook",
             "clear_webhook",
@@ -188,6 +194,12 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
             "read_board",
             "write_board",
             "erase_board",
+            # Work in several steps (bridge/plans.py).
+            "start_plan",
+            "list_plans",
+            "get_plan",
+            "update_step",
+            "change_plan",
             "get_webhook",
             "set_webhook",
             "clear_webhook",
@@ -281,6 +293,9 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "clear_webhook",
         "write_board",
         "erase_board",
+        "start_plan",
+        "update_step",
+        "change_plan",
     }
 )
 
@@ -309,6 +324,7 @@ _AUDITED_ID_ARGS = (
     "msg_id",
     "thread_id",
     "link_id",
+    "plan_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.

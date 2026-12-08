@@ -1,6 +1,6 @@
-"""The `Mailbox` class: the constructor, the clock, and the four parts put together.
+"""The `Mailbox` class: the constructor, the clock, and the five parts put together.
 
-Pairing, mail, working together (collab.py) and wake-up webhooks each live in their own
+Pairing, mail, working together (collab.py), plans and wake-up webhooks each live in their own
 module as a mixin. They are one object on purpose: they share one store, one lock and
 one clock, and they call each other's methods through `self` (each mixin lists what it
 borrows).
@@ -20,10 +20,11 @@ from .collab import CollabMixin
 from .common import _iso
 from .mail import MailMixin
 from .pairing import PairingMixin
+from .plans import PlansMixin
 from .webhooks import WebhookMixin
 
 
-class Mailbox(PairingMixin, MailMixin, CollabMixin, WebhookMixin):
+class Mailbox(PairingMixin, MailMixin, CollabMixin, PlansMixin, WebhookMixin):
     def __init__(
         self,
         store: KeyValueStore,
