@@ -47,9 +47,11 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 | `tests/` | The test suite: a fake Drive (`tests/fake_drive.py`) and an in-memory store, no network |
 | `docs/` | User and developer documentation |
 
-The Python package is called `scoped_drive_mcp` (and the distribution `scoped-drive-mcp`) because that
-was the project's first name. The product, the CLI and the repository are "Bot RBAC" / `botrbac`. They are
-the same project; please do not rename the package in a pull request.
+The product, the CLI, the repository and the distribution on PyPI are "Bot RBAC" / `botrbac`. The server's
+import package is still called `scoped_drive_mcp`, the project's first name, and so was the distribution
+before 0.2.0 (`scoped-drive-mcp`; installs made then are listed under that name, and the Terminal hook
+keeps refusing an agent's attempt to uninstall either). They are the same project; please do not rename
+the import package in a pull request.
 
 Start with [docs/architecture.md](docs/architecture.md) for how a tool call travels through the role and
 allowlist checks. Each module's docstring says what it is for.
@@ -115,7 +117,9 @@ explicitly about that.
 
 ## Releasing
 
-For maintainers. Releases are tags on `main`; nothing is published to a package index yet.
+For maintainers. A release is a tag `vX.Y.Z` on `main`; pushing it publishes `botrbac` to PyPI and creates
+the GitHub release. [docs/releasing.md](docs/releasing.md) is the full runbook: what the workflow does, what
+to do when a step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
 
 1. Choose the version (`X.Y.Z`, [Semantic Versioning](https://semver.org/)). Below 1.0, a breaking change
    bumps the minor version.
@@ -123,9 +127,17 @@ For maintainers. Releases are tags on `main`; nothing is published to a package 
    (what `botrbac --version` prints). Run `uv lock` so `uv.lock` records it.
 3. In [CHANGELOG.md](CHANGELOG.md), rename **Unreleased** to `[X.Y.Z] - YYYY-MM-DD`, start a new empty
    **Unreleased** section, and update the links at the bottom.
-4. Open a pull request with those changes and merge it once CI passes.
-5. Tag the merge commit on `main` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-6. Create a GitHub release from the tag with that version's changelog section as the notes.
+4. Run `python3 scripts/release.py check vX.Y.Z` and `scripts/check`.
+5. Open a pull request with those changes and merge it once CI passes.
+6. Tag the merge commit on `main` and push the tag:
+   `git tag -a vX.Y.Z -m "Bot RBAC X.Y.Z" && git push origin vX.Y.Z`.
+7. The **Release** workflow does the rest: it checks the tag against the version, runs CI's checks,
+   builds and inspects the package, attaches build provenance, publishes to PyPI (Trusted Publishing, no
+   token) and creates the GitHub release with that version's changelog section as the notes. Approve the
+   `pypi` environment when it asks.
+
+A published version cannot be replaced. To withdraw one, yank it on PyPI and release the next version
+([how](docs/releasing.md#yank-a-release)); never delete or move a release tag.
 
 A pull request that changes `src/` or `api/` needs a line under **Unreleased** in the changelog; CI
 fails without one. If nobody will notice the change, put `Changelog: none` in a commit message.

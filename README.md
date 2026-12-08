@@ -1,6 +1,9 @@
 # Bot RBAC
 
 [![CI](https://github.com/parthit/botrbac/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/parthit/botrbac/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/parthit/botrbac/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/parthit/botrbac/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/parthit/botrbac/badge)](https://scorecard.dev/viewer/?uri=github.com/parthit/botrbac)
+[![PyPI](https://img.shields.io/pypi/v/botrbac.svg)](https://pypi.org/project/botrbac/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 
@@ -26,7 +29,7 @@ Assistant ──▶ Bot RBAC /mcp ──▶ role check ──▶ allowlist check
 
 ## What to know before you trust it
 
-- **It is new.** The repository is a few weeks old, at version 0.1.0, and one person maintains it and
+- **It is new.** The repository is a few weeks old, at version 0.2.0, and one person maintains it and
   runs the hosted site. No external security audit has been done. The reports in
   [docs/audits/](docs/audits/README.md) are self-reviews, not independent audits.
 - **Google keeps the rest of your Drive closed.** Bot RBAC asks Google only for the files you pick in
@@ -149,8 +152,8 @@ known debt, read [architecture](docs/architecture.md). When something goes wrong
 
 ## Project status
 
-Version 0.1.0, with one tagged release (`v0.1.0`). The hosted site runs the `main` branch of this
-repository, which is ahead of that tag. Behaviour, tools and environment variables can still change
+Version 0.2.0. Releases are tags on `main` ([how a release is made](docs/releasing.md)). The hosted site
+runs the `main` branch of this repository, which can be ahead of the newest tag. Behaviour, tools and environment variables can still change
 between commits, so if you run your own copy, note the commit you deployed and read
 [CHANGELOG.md](CHANGELOG.md) before you update.
 

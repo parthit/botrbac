@@ -14,7 +14,7 @@
 
 <h2 id="who">Who builds and maintains Bot RBAC?</h2>
 <p class="answer">Bot RBAC is developed in the open on {% if on_github %}GitHub{% else %}a public repository{% endif %}{% if owner_handle %} and maintained by the account that owns the repository, <a href="https://github.com/{{ owner_handle }}" rel="noopener">{{ owner_handle }}</a>{% endif %}. Every change to the code that checks your calls is public in its commit history. Anyone can read it, file issues, send pull requests, or run their own copy under the MIT License.</p>
-<p>The hosted site runs the <code>main</code> branch of <a href="{{ site.repo_url }}" rel="noopener">the repository</a>. The project is young: version 0.1.0, with no tagged releases yet, so behaviour and tools can still change between commits. Changes a person will notice are recorded in the <a href="{{ repo_file }}CHANGELOG.md" rel="noopener">changelog</a>.</p>
+<p>The hosted site runs the <code>main</code> branch of <a href="{{ site.repo_url }}" rel="noopener">the repository</a>. The project is young: its version is below 1.0, so behaviour and tools can still change between releases. Changes a person will notice are recorded in the <a href="{{ repo_file }}CHANGELOG.md" rel="noopener">changelog</a>.</p>
 
 <h2 id="why">Why does Bot RBAC exist?</h2>
 <p class="answer">Because connecting an AI assistant to a file service usually gives it the whole account. Most people want something narrower: one project folder for one assistant, read-only for another, nothing for the rest. Bot RBAC makes that the default, and puts a check you can read in front of every call rather than trusting each assistant to hold back.</p>

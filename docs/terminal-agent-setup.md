@@ -42,10 +42,19 @@ Rules:
 Check what is available, then install with the first that works:
 
 ```sh
-uv --version && uv tool install git+https://github.com/parthit/botrbac
+uv --version && uv tool install botrbac
 # or, without uv:
-pipx --version && pipx install git+https://github.com/parthit/botrbac
+pipx --version && pipx install botrbac
 ```
+
+If PyPI does not have `botrbac`, install the same code from the repository instead:
+`uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+https://github.com/parthit/botrbac`).
+
+If uv answers `Executable already exists: botrbac`, an install from before 0.2.0 is still there under
+the package's old name, `scoped-drive-mcp`. Ask the person to run `uv tool uninstall scoped-drive-mcp`
+(or `pipx uninstall scoped-drive-mcp`) themselves, then install again: botrbac's hook refuses that
+command from an agent. The one-line installer at https://botrbac.com/terminal/install.sh, run by the person,
+moves such an install over by itself.
 
 If neither `uv` nor `pipx` is installed, ask the person whether to install uv with Astral's installer
 (`curl -LsSf https://astral.sh/uv/install.sh | sh`, into `~/.local/bin`, no sudo), then open a new shell
@@ -194,9 +203,10 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool install --upgrade git+https://github.com/parthit/botrbac` (or `pipx install --force git+https://github.com/parthit/botrbac`).
+1. Update it if they ask: `uv tool install --upgrade botrbac` (or `pipx install --force botrbac`).
    This installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
-   pinned install (the package is named `scoped-drive-mcp`, the command `botrbac`).
+   pinned install. The package and the command are both named `botrbac`; installs from before 0.2.0
+   are listed as `scoped-drive-mcp` (`uv tool list`); section 1 says how to move one over.
 2. `botrbac status`: which account and site, the role, and how many rows are waiting to be sent.
 3. `botrbac doctor`: run each `fix:` command it prints (ask first only for `botrbac wrap`). After an
    update it usually asks to run `botrbac hooks install <agent> --user --allow-unguarded` and
