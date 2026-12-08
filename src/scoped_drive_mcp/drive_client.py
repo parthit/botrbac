@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
 from .config import Settings
+from .observability import upstream_call
 from .request_memo import DRIVE_SIGN_IN, forget, recall
 
 # googleapiclient logs a warning with the full request URL before each retry, and a list
@@ -396,7 +397,8 @@ class GoogleDriveClient:
         from googleapiclient.errors import HttpError
 
         try:
-            return request.execute(num_retries=2)
+            with upstream_call("drive"):  # timed for the request's metric line
+                return request.execute(num_retries=2)
         except HttpError as exc:
             if exc.resp is not None and exc.resp.status == 404:
                 raise DriveNotFoundError(str(exc.resp.status)) from None

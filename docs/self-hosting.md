@@ -157,6 +157,10 @@ HTTP 503 says which of two problems it is in `"reason"`:
 - `{"status":"unavailable","reason":"storage_missing"}`: no database is connected. Connect Upstash for Redis
   or Neon Postgres under the project's **Storage** tab, then redeploy.
 
+`/healthz` answers the same as `/health`. `/health/ready` (alias `/readyz`) also checks that the store
+answers; point an uptime monitor at that one. What to watch once it is running, the log format and
+backups are in [operations.md](operations.md).
+
 A setting that
 is missing altogether shows a "Setup incomplete" page that lists what to add. After you sign in,
 **Settings → Server** lists anything still missing, such as the file picker's two settings.
@@ -443,6 +447,8 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | none | overrides the admin's dashboard Drive connection (from `scripts/bootstrap_oauth.py`, which needs a Desktop client). Every access token it yields is limited to `drive.file` |
 | `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required | Google's file picker, which is how files are added. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
 | `CRON_SECRET` | unset | a random string of 16+ characters (`openssl rand -hex 32`). Vercel sends it with the daily clean-up cron in `vercel.json` (`/internal/sweep`: expired Postgres rows, expired held-file pieces, unfinished app approvals). Unset: the route does not exist, the cron gets a 404, clean-up only happens during ordinary requests, and on Vercel the log says `CRON_SECRET is not set` at start-up. `scripts/make_secrets.py --cron --write-env .env` writes one into `.env` |
+| `METRICS_TOKEN` | unset | a random string of 32+ characters (`openssl rand -hex 32`). Set: `GET /internal/metrics` returns the Operations totals in Prometheus text format to a caller that sends `Authorization: Bearer <value>`. Unset or shorter: the route does not exist. See [operations.md](operations.md#the-operations-numbers) |
+| `METRICS_COUNTERS` | 1 | `0` stops the server keeping its few operational totals in the store (one extra write per tool call). `/admin` → Operations then shows zeros; the metric log lines are still written |
 | `MAX_BYTES` | 5242880 | bytes fetched per read |
 | `MAX_CHARS` | 100000 | characters returned per read |
 | `DROP_HOLD_HOURS` | 24 | hours a file a paired person sent is held for its recipient to save (24 to 168); then it is deleted |

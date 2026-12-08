@@ -84,7 +84,8 @@ def test_status_and_doctor_say_a_disconnected_terminal_is_disconnected(connected
     assert "disconnected on the website" in out and "botrbac login" in out
     assert "online" not in out
     assert main(["status", "--json"]) == 1
-    report = json.loads(capsys.readouterr().out)
+    # The last line: the in-process server's own log lines share this stdout.
+    report = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert report["disconnected"] is True and report["fix"] == "botrbac login"
 
     assert main(["doctor"]) == 1
@@ -92,7 +93,7 @@ def test_status_and_doctor_say_a_disconnected_terminal_is_disconnected(connected
     assert "✗ this terminal was disconnected on the website" in out
     assert "✓ logged in" not in out
     assert main(["doctor", "--json"]) == 1
-    first = json.loads(capsys.readouterr().out)["checks"][0]
+    first = json.loads(capsys.readouterr().out.splitlines()[-1])["checks"][0]
     assert first["status"] == "fail" and first["fix"] == ["botrbac login"]
 
     # Logging in again clears it.

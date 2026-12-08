@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from ..auth import current_actor
+from ..observability import note_store_op
 from .backends import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
 from .keys import (
     AGENT_ROLES_KEY,
@@ -38,12 +39,14 @@ class PrefixedStore:
         method = getattr(self.inner, name)
 
         def call(key: str, *args: Any, **kwargs: Any) -> Any:
+            note_store_op()
             return method(self.prefix + key, *args, **kwargs)
 
         return call
 
     # The two calls that name more than one key.
     def read_many(self, reads: list[Read]) -> list[str | None]:
+        note_store_op()
         return read_many(self.inner, [(self.prefix + key, field) for key, field in reads])
 
     def log_row(
@@ -56,6 +59,7 @@ class PrefixedStore:
         budgets: tuple[Budget, ...] = (),
         over: OverNote | None = None,
     ) -> str:
+        note_store_op()
         return log_row(
             self.inner,
             self.prefix + key,

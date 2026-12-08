@@ -83,6 +83,7 @@ api/index.py ──▶ server.py            build_app(): the one place everythin
                    │    └─ pages/    one module per group of pages
                    ├─ bridge/, external.py, drops.py            pairing, mail, sharing with people
                    ├─ ops.py         readiness and scheduled clean-up
+                   ├─ observability.py, metrics.py   request ids, metric log lines, store counters
                    └─ store/         backends ─ wrappers (prefix, signing, per-person) ─ records
 ```
 
@@ -169,7 +170,8 @@ statement on Postgres. `tests/test_round_trips.py` pins how many round trips a r
 | Record tampered with in the store | Reads as missing; the call is refused |
 | A document that tries to exhaust the parser | The child process hits its memory, CPU or time limit and is killed; the tool returns no text |
 | Misconfiguration at start | A 503 app that logs the setting names. On Vercel with no store configured it refuses to serve instead of using per-instance memory |
-| Clean-up job fails | Reported, the other jobs still run, the cron run is marked failed. Nothing depends on clean-up for correctness |
+| Clean-up job fails | Reported, the other jobs still run, the cron run is marked failed and `/admin` → Operations shows it. Nothing depends on clean-up for correctness |
+| An exception nothing caught | A plain 500 that names the request id; one `error` log line with the id and the exception's class. The Operations counters and log lines never fail a request: a counter that cannot be written is logged and dropped |
 
 ## Limits
 
@@ -179,7 +181,9 @@ Sized for a personal or small-team deployment on free tiers. Where it stops scal
    ancestor. Listing the top level with many allowed items reads each one. Google's per-user quota
    is the first ceiling a heavy user meets.
 2. **Store round-trips per call.** About ten for a tool call (token, grant, rate limit, allowlist,
-   activity). Upstash REST is one HTTPS request each; Postgres reuses a connection for them.
+   activity), plus one counter written after the answer is sent ([operations.md](operations.md#the-operations-numbers);
+   `METRICS_COUNTERS=0` removes it). Upstash REST is one HTTPS request each; Postgres reuses a
+   connection for them. Each request's log line says how many it made (`store_ops`).
 3. **Activity is one list per person**, capped at 500. It is a recent-history view, not an audit
    archive. For retention, drain the JSON audit lines from the function's logs.
 4. **Fixed-window rate limits** allow up to twice the limit across a window boundary.
@@ -224,7 +228,7 @@ would change".
 | OAuth and sessions | 9 | Exact redirect match, S256 only, atomic single-use codes, rotation with reuse detection, CSRF on every form. Non-transactional rotation (above) costs the point |
 | Untrusted input | 9 | Documents parsed in a limited child process; Drive queries built from a fixed template; webhook targets allowlisted and pinned to a public address |
 | Data layer | 8.5 | One contract over three backends, tested against real servers; atomic primitives; expiry and sweep on all of them. The interface gap above keeps it from higher |
-| Reliability and operations | 8.5 | Liveness and readiness, scheduled clean-up, fail-closed startup, errors labelled by cause. No tracing or metrics beyond logs and Vercel's own |
+| Reliability and operations | 8.5 | Liveness and readiness, scheduled clean-up, fail-closed startup, errors labelled by cause. A request id on every log line and error page, one metric line per request and tool call with a stable schema, and a few store counters for the admin ([operations.md](operations.md)). No spans across services and no built-in alerting: an uptime monitor and a log drain are left to the operator |
 | Performance and cost | 8.5 | Static assets served from the CDN, pooled store connections, bounded Drive fan-out, blocking work off the event loop. Top-level listing is still one read per allowed item |
 | Testing | 9 | Over 3,000 tests with no network, a fake Drive that enforces the same query grammar, backend contract tests, a Node suite for the signer |
 | Delivery | 8.5 | Locked dependencies, pinned actions, drift check for the deploy manifest, dependabot. mypy covers only the CLI so far |
