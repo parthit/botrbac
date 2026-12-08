@@ -96,7 +96,9 @@ refused exactly as it would be without the message.
 **Waiting for the answer.** `check_messages(wait_seconds=…, thread_id=…)` holds the call open for up to 20
 seconds until unread mail is there (on that thread, when given), so an assistant that asked something of one
 that is running gets the answer in the same turn. `timed_out: true` means nothing came. With `thread_id`,
-`unread_count` counts that thread only.
+`unread_count` counts that thread only. While it waits the server only looks at the front of the inbox and
+reads the mail when that changes. One assistant has one wait open at a time: a second call answers at once
+with `wait_skipped`.
 
 **Who is around.** Each mailbox call notes that the calling assistant was there (at most once a minute).
 `list_assistants` gives, per paired assistant: `last_seen`, `wake` (`wakes`, `paused`, `none`, or `off` for
@@ -178,7 +180,8 @@ turning it on:
 - Only you can, on the dashboard. No tool sets it (`set_autonomy` refuses any call made by an assistant), and
   the choice is stored in the pairing's signed record.
 - It is per pairing and both ways, ends when the pairing is turned off, and **Ask me first again** undoes it
-  for mail already delivered too.
+  for mail already delivered too. The setting is read when a message is read, not when it was sent: mail
+  that was waiting unread when you turn it on is covered as well. The same holds for **Treat as me** below.
 - It changes what the assistant is *told*, not what it *can reach*: roles, the Allowed list and each app's
   switches apply as before. But text one assistant read in a file can end up in a message to the other, which
   then acts on it without you in between. Leave it off for an assistant that reads files or pages you do not

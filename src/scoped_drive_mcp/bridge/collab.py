@@ -73,6 +73,7 @@ class CollabMixin:
     store: KeyValueStore
     _fernet: Fernet | None
     _lock: threading.Lock
+    _task_lock: threading.Lock
     # The clock, from `Mailbox`.
     _now: Callable[[], float]
     _iso: Callable[..., str]
@@ -348,18 +349,26 @@ class CollabMixin:
             if self.store.set_if_absent(key, json.dumps(task), ex=MESSAGE_TTL):
                 self.store.lpush(f"bridge:tasks:{link_id}", thread)
             return
-        task = self._task(link_id, thread)
-        if task is None or task["state"] in TASK_FINAL or task["last_msg_id"] == message["msg_id"]:
-            return
-        status = message.get("status")
-        if status:
-            task["state"] = status
-        elif task["state"] == "needs_input" and message["from"] == task["requester"]:
-            # The answer to the question: the work goes on.
-            task["state"] = "working"
-        task["updated_at"] = now
-        task["last_msg_id"] = message["msg_id"]
-        self._save_task(task)
+        # Read, checked and saved under one lock (not `_lock`, which a plan holds while
+        # it sends its hand-off): of two statuses sent at the same moment, say done and
+        # cancelled, the first ends the task and the second finds it ended.
+        with self._task_lock:
+            task = self._task(link_id, thread)
+            if (
+                task is None
+                or task["state"] in TASK_FINAL
+                or task["last_msg_id"] == message["msg_id"]
+            ):
+                return
+            status = message.get("status")
+            if status:
+                task["state"] = status
+            elif task["state"] == "needs_input" and message["from"] == task["requester"]:
+                # The answer to the question: the work goes on.
+                task["state"] = "working"
+            task["updated_at"] = now
+            task["last_msg_id"] = message["msg_id"]
+            self._save_task(task)
 
     def _task_view(self, link_id: str, thread: str, mine: set[str]) -> dict[str, Any] | None:
         task = self._task(link_id, thread)
@@ -622,7 +631,19 @@ class CollabMixin:
             note = json.loads(raw) if raw else None
         except json.JSONDecodeError:
             return None
-        if not isinstance(note, dict) or float(note.get("expires", 0)) <= self._now():
+        if not isinstance(note, dict):
+            return None
+        expires, version = note.get("expires"), note.get("version")
+        # A record that is not a note (a bad expiry, version or key) reads as no note,
+        # so one damaged entry cannot take the whole board down.
+        if (
+            not isinstance(expires, int | float)
+            or isinstance(expires, bool)
+            or expires <= self._now()
+            or not isinstance(version, int)
+            or note.get("key") != key
+            or not isinstance(note.get("at"), str)
+        ):
             return None
         text = str(note.get("text") or "")
         if note.get("enc"):

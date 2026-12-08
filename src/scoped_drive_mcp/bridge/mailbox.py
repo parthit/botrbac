@@ -40,6 +40,8 @@ class Mailbox(PairingMixin, MailMixin, CollabMixin, PlansMixin, WebhookMixin):
         self.base_url = base_url.rstrip("/")
         self.clock = clock or time.time
         self._lock = threading.Lock()
+        # A request's state changes under its own lock (collab.py `_apply_task`).
+        self._task_lock = threading.Lock()
         # check_messages(wait_seconds=…) sleeps between looks; tests replace this.
         self._sleep: Callable[[float], None] = time.sleep
         # Mail has its own key, derived from ENCRYPTION_KEY. The Drive sign-in vault uses

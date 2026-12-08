@@ -707,3 +707,108 @@ def test_treat_as_me_is_only_for_own_active_pairings_and_ends_with_them() -> Non
     with as_assistant(CLAUDE):
         [mail] = box.list_inbox(ME)["messages"]
     assert mail["autonomy"] == "ask" and HANDLING in mail["body"]
+
+
+# --- from review ---------------------------------------------------------------------------------
+
+
+def test_every_preview_carries_its_own_handling_when_pairings_differ() -> None:
+    box = _box()
+    acts = self_pair(box)
+    asks = self_pair(box, CURSOR, CLAUDE)
+    box.set_autonomy(ME, acts, "act")
+    with as_assistant(GROK):
+        box.send_message(ME, acts, "from the pairing that works without asking")
+    with as_assistant(CURSOR):
+        box.send_message(ME, asks, "from the pairing that asks first")
+    with as_assistant(CLAUDE):
+        previews = box.check_messages(ME)["latest_preview"]
+    by_sender = {p["from_assistant"]: p for p in previews}
+    assert by_sender["Cursor"]["autonomy"] == "ask" and by_sender["Cursor"]["handling"] == HANDLING
+    assert by_sender["Grok"]["handling"] == HANDLING_ACT
+
+
+def test_a_wait_reads_the_mail_only_when_the_inbox_changed_and_one_at_a_time() -> None:
+    clock = Clock()
+    box = _box(clock)
+    self_pair(box)
+    clock.step = 0
+    scans: list[int] = []
+    real = box._check_once
+
+    def counted(*args, **kwargs):
+        scans.append(1)
+        return real(*args, **kwargs)
+
+    box._check_once = counted
+
+    def nap(seconds: float) -> None:
+        clock.now += seconds
+        # A second wait of the same assistant, started while the first is open.
+        if clock.now % 5 == 0:
+            again = box.check_messages(ME, wait_seconds=10)
+            assert again["wait_skipped"] and again["waited"] is False
+
+    box._sleep = nap
+    with as_assistant(GROK):
+        got = box.check_messages(ME, wait_seconds=10)
+        assert got["timed_out"] is True
+        # One read at the start of each call; none while nothing arrived.
+        assert len(scans) == 1 + 2
+        # The slot is free again afterwards.
+        box._sleep = lambda seconds: setattr(clock, "now", clock.now + seconds)
+        assert "wait_skipped" not in box.check_messages(ME, wait_seconds=1)
+
+
+def test_a_damaged_note_does_not_break_the_board() -> None:
+    import json
+
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        box.write_board(ME, "good", "fine")
+    for key, record in (
+        ("bad-expiry", {"key": "bad-expiry", "text": "x", "version": 1, "at": "t", "expires": "x"}),
+        ("bad-version", {"key": "bad-version", "text": "x", "at": "t", "expires": 9e12}),
+        ("not-json", None),
+    ):
+        raw = json.dumps(record) if record else "{{{"
+        box.store.set(f"bridge:note:{link_id}:{key}", raw)
+        box.store.hset(f"bridge:board:{link_id}", key, "1")
+    with as_assistant(CLAUDE):
+        assert [n["key"] for n in box.read_board(ME)["notes"]] == ["good"]
+        assert box.list_assistants(ME)["assistants"][0]["board_notes"] == 1
+        assert box.write_board(ME, "bad-expiry", "replaced")["version"] == 1
+
+
+def test_two_statuses_at_once_leave_the_first_end_state() -> None:
+    import threading
+
+    box = _box()
+    self_pair(box)
+    asked = _ask(box)
+    thread = asked["thread_id"]
+    errors: list[str] = []
+
+    def send(who, status: str) -> None:
+        try:
+            with as_assistant(who):
+                box.reply(ME, status, thread_id=thread, status=status)
+        except MailboxError as exc:
+            errors.append(exc.code)
+
+    workers = [
+        threading.Thread(target=send, args=(CLAUDE, "done")),
+        threading.Thread(target=send, args=(GROK, "cancelled")),
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+    with as_assistant(GROK):
+        task = box.get_thread(ME, thread_id=thread)["task"]
+        statuses = [m.get("status") for m in box.get_thread(ME, thread_id=thread)["messages"]]
+    # Whichever arrived first decided it, and it did not change afterwards.
+    first = next(s for s in statuses if s)
+    assert task["state"] == first and task["final"] is True
+    assert set(errors) <= {"task_closed"}

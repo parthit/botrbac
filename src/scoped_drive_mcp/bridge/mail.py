@@ -262,18 +262,41 @@ class MailMixin:
         if thread_id and not _TOKEN_SHAPE.fullmatch(thread_id):
             raise MailboxError("not_found", "No matching thread for this person.")
         after = _parse_since(since) if since else None
-        deadline = self._now() + wait_seconds
+        out = self._check_once(you, after, full, thread_id)
+        if not wait_seconds:
+            return out
         waited = False
-        while True:
-            out = self._check_once(you, after, full, thread_id)
-            if out["latest_preview"] or self._now() >= deadline:
-                break
-            waited = True
-            self._sleep(min(1.0, max(deadline - self._now(), 0.05)))
-        if wait_seconds:
-            out["waited"] = waited
-            out["timed_out"] = not out["latest_preview"]
+        # One open wait per assistant: a second one answers at once instead of holding
+        # another worker.
+        slot = f"bridge:waiting:{'|'.join(sorted(self._mine(you)))}"
+        if not out["latest_preview"] and self.store.set_if_absent(
+            slot, "1", ex=MAX_WAIT_SECONDS + 5
+        ):
+            try:
+                deadline = self._now() + wait_seconds
+                heads = self._inbox_heads(you)
+                while not out["latest_preview"] and self._now() < deadline:
+                    waited = True
+                    self._sleep(min(1.0, max(deadline - self._now(), 0.05)))
+                    # New mail is pushed to the front of an inbox list, so its first
+                    # row changes: only then is the inbox read and its mail loaded.
+                    now_heads = self._inbox_heads(you)
+                    if now_heads != heads:
+                        heads = now_heads
+                        out = self._check_once(you, after, full, thread_id)
+            finally:
+                self.store.delete(slot)
+        elif not out["latest_preview"]:
+            out["wait_skipped"] = "Another wait of this assistant is still open."
+        out["waited"] = waited
+        out["timed_out"] = not out["latest_preview"]
         return out
+
+    def _inbox_heads(self, you: str) -> list[list[str]]:
+        return [
+            self.store.lrange(f"bridge:inbox:{address}", 0, 0)
+            for address in sorted(self._mine(you))
+        ]
 
     def _check_once(
         self, you: str, after: float | None, full: bool, thread_id: str | None
@@ -333,11 +356,10 @@ class MailMixin:
                     **({"body": _shown(message["body"], autonomy, sender)} if whole else {}),
                     **({"body_omitted": True} if full and not whole else {}),
                     **_public_meta(message),
-                    **(
-                        {"autonomy": autonomy, "handling": handling_for(autonomy, sender)}
-                        if autonomy != "ask"
-                        else {}
-                    ),
+                    # On every preview, so a page that mixes pairings never leaves one
+                    # without its own rule.
+                    "autonomy": autonomy,
+                    "handling": handling_for(autonomy, sender),
                     "created_at": message["created_at"],
                     "thread_id": message["thread_id"],
                     "link_status": entry["link_status"],
