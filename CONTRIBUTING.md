@@ -69,6 +69,12 @@ the Node signer's checks. Tests marked `wall_clock` assert a time bound, so they
 `-n` they are skipped with the command that runs them. If one fails on a busy machine, rerun it alone
 before you suspect your change.
 
+The parallel part also measures line coverage of `src/` (`--cov`) and fails below `fail_under` in
+`pyproject.toml`. The serial `wall_clock` part is not measured, so code that only it reaches (all of
+`tests/test_extract.py`) needs a test outside it to count. The Postgres and Redis backends are tested
+only when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as CI does, so the local total is a little
+lower than CI's; the threshold leaves room for that. `--cov-report=term-missing` lists the lines.
+
 Rules that used to be written here are tests now (`tests/test_repo_guards.py`): `requirements.txt`
 matches `uv.lock`, npm dependencies are pinned exactly, no secret files are tracked, and
 `docs/tools.md` matches the role map. A failing test says what to do.
