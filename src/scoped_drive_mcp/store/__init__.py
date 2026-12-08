@@ -7,10 +7,11 @@ its REST API, and `PostgresStore` talks to Neon when `DATABASE_URL` or `POSTGRES
 All keys are prefixed with `sdm:`. The admin keeps the original key names. Every other person
 is stored under `u:{email}:` on that same prefixed store.
 
-The code is split by layer: `backends` (the protocol and the three stores), `keys` (key
-names and limits), `wrappers` (prefixed, signed and per-person views), `records` (allowlist,
-token vault, activity) and `tenancy` (each person's store and sessions). Choosing the store
-and the one-off Redis-to-Postgres copy live here. Import from `store`, not from the parts.
+The code is split by layer: `protocol`, `memory`, `redis` and `backends` (the protocol and
+the three stores; Postgres is the one in `backends`), `keys` (key names and limits),
+`wrappers` (prefixed, signed and per-person views), `records` (allowlist, token vault,
+activity) and `tenancy` (each person's store and sessions). Choosing the store and the
+one-off Redis-to-Postgres copy live here. Import from `store`, not from the parts.
 """
 
 import json
@@ -18,24 +19,7 @@ import logging
 import time  # noqa: F401 - kept as an attribute of this module, as it was before the split
 from typing import Any
 
-from .backends import (
-    _HSWAP_SCRIPT,
-    _INBOX_TOKEN,
-    _INCR_SCRIPT,
-    _LDROP_EXPIRED_SCRIPT,
-    _LREPLACE_SCRIPT,
-    _PG_INCR_SQL,
-    _REPLACE_LIST_SCRIPT,
-    _SWAP_SCRIPT,
-    KeyValueStore,
-    MemoryStore,
-    PostgresStore,
-    RedisStore,
-    log_row,
-    parse_inbox_token,
-    read_many,
-    utc_now,
-)
+from .backends import _PG_INCR_SQL, PostgresStore
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -65,6 +49,15 @@ from .keys import (
     TWITTER_TOKEN_KEY,
     USERS_INDEX,
 )
+from .memory import MemoryStore
+from .protocol import (
+    _INBOX_TOKEN,
+    KeyValueStore,
+    log_row,
+    parse_inbox_token,
+    read_many,
+    utc_now,
+)
 from .records import (
     FIRST_READ_EVERY,
     FIRST_READS_KEY,
@@ -77,6 +70,15 @@ from .records import (
     HiddenFiles,
     TokenVault,
     _audience,
+)
+from .redis import (
+    _HSWAP_SCRIPT,
+    _INCR_SCRIPT,
+    _LDROP_EXPIRED_SCRIPT,
+    _LREPLACE_SCRIPT,
+    _REPLACE_LIST_SCRIPT,
+    _SWAP_SCRIPT,
+    RedisStore,
 )
 from .tenancy import (
     ACCOUNT_BOUND,

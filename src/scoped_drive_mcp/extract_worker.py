@@ -2,7 +2,7 @@
 
 pypdf and openpyxl parse untrusted bytes, and some of their work cannot be bounded from
 outside: building every font a page names, expanding a string through a font's
-ToUnicode map, joining styles. The budgets in extract.py cover the cases known so far;
+ToUnicode map, joining styles. The budgets in extract_budget.py cover the cases known so far;
 this module is the backstop for the rest. Each file is read by a fresh Python process
 that first lowers its own limits (address space, CPU seconds, file size, open files)
 and only then imports the parsers. The parent sends the bytes on stdin, reads one
@@ -26,7 +26,7 @@ Concurrency: at most MAX_CHILDREN children run at once in a server process, and 
 one per caller (the person, or API token, the call is made for), so one caller's slow
 files cannot hold every slot. A read waits WAIT_SECONDS at most for a slot and then
 fails at once with a "busy, try again" message; once it has a slot the child gets its
-whole TIMEOUT_SECONDS. With the PDF deadline in extract.py that keeps a read, and a
+whole TIMEOUT_SECONDS. With the PDF deadline in extract_pdf.py that keeps a read, and a
 Google Sheet's CSV fallback after it, well inside the function's 60 seconds.
 
 Bytecode: the host may ship no .pyc files (Vercel installs dependencies with
@@ -242,7 +242,7 @@ def _run(request: dict, data: bytes, memory_mb: int, timeout: float, caller: str
         raise _garbled("reply is not an object")
     error = reply.get("error")
     if error is not None:
-        # The child only sends messages written in extract.py (safe to show), but keep
+        # The child only sends messages written in the extract modules (safe to show), but keep
         # a confused child from sending anything long or odd.
         if not isinstance(error, str) or len(error) > 300 or not error.isprintable():
             raise _garbled("reply has a malformed error")
