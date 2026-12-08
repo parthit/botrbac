@@ -107,7 +107,7 @@ asks you for the right thing:
 | `github/create_issue is not in role 'Dev'` … "add github/create_issue to this computer's role" | The computer's role does not list the tool. | Add the pattern, or use the "To allow it" link on **Activity**. |
 | `… is not in role 'Reviewer', a role this run was narrowed to with botrbac run --role` | The computer's role allows it; a `--role` does not. The message names the role that refused, not just the innermost one. | Start the run with a wider `--role`, or add the pattern to that role. |
 | `running cmd/head is not in role …` "The shell here runs only: git, ls." | A role with `cmd/` patterns does not list that program. | Add `cmd/head`, or the agent runs only listed programs. |
-| `botrbac does not check …` / `could not read this command` … "no role change is needed" | The command uses `$(…)`, a loop, a heredoc or similar, which a role with `cmd/` patterns cannot check. | Nothing on the site: the agent runs it again as plain commands. |
+| `botrbac does not check …` / `could not read this command` … "no role change is needed" | The command uses `$(…)` outside single quotes, a loop, a heredoc or similar, which a role with `cmd/` patterns cannot check. | Nothing on the site: the agent runs it again as plain commands. |
 | `not logged in` / `offline for more than N days` / `this session was revoked` … "Every tool is blocked until that is fixed" | No usable login, policy or session. | `botrbac login`, `botrbac sync`, or a new run. A wider role changes nothing. |
 | `… does not go through the botrbac gateway` | An unguarded server, with the hook's `--block-unguarded`. | You run `botrbac wrap` (an agent may not change its own MCP settings). |
 
@@ -315,7 +315,25 @@ reason says why. Also blocked: heredocs (`<<`, `<<-`; `<<<` is fine), ANSI-C and
 `$[…]`, `$x[…]`, and any `${…}` other than `${NAME}`, `${#NAME}` and the plain substitution and trimming
 forms (`${NAME:-text}`, `${NAME%.txt}`, `${NAME//a/b}` …), so offsets (`${x:1}`), subscripts, `${!x}`,
 `@` operators (`${x@P}`) and zsh flags (`${(e)x}`) are blocked. A word that holds `$(` or a backtick
-after its quotes and backslashes are removed is blocked too. A `#` at the start of a word starts a comment to the end of the line,
+after its quotes and backslashes are removed is blocked too, unless that text is inert:
+
+- **Single quotes:** bash never expands what is inside them, so `echo 'cost: $(5)'` and
+  `grep -n '$(' src` are read as plain text. This applies only to real single quotes, not to a `'`
+  inside double quotes or after a backslash.
+- **Claude Code's commit message:** `git commit -m "$(cat <<'EOF'`, the message, a line holding only
+  `EOF`, then `)"`. The heredoc marker is quoted, so nothing in the message is expanded, and the only
+  thing that runs is `cat`, which the role must allow (`cmd/cat`) along with `cmd/git`. Any other shape
+  (an unquoted marker, anything after `cat`, text after the closing `EOF` line) is blocked as before.
+  The message must also read the same to bash before 4.0 (macOS's `/bin/bash`), which scans it as shell
+  text to find the closing `)`: no `$`, backticks or backslashes, and balanced quotes and parentheses
+  (`Fix it (#123)` is blocked, since that scan may read `#123)` as a comment). For such a message, put
+  it in single quotes: `git commit -m 'Fix it (#123)'`.
+
+Inert text is still blocked when it could be kept or run: in an assignment (`X='$(…)'`,
+`env 'BASH_ENV=$(…)'`, `PS4='$(…)'`), or in a command that starts a shell or any shell builtin except
+`echo`, `true`, `false` and `pwd`. The shell reads a builtin's arguments itself and some evaluate them
+(`test -v 'a[$(…)]'`, `let`, `read`); an external program such as `git` or `grep` only receives the
+text. A `#` at the start of a word starts a comment to the end of the line,
 as in bash, and the lines after it are still checked. A number is a file descriptor only when it touches
 the redirect (`2>f`); in `2 >f`, `2` is the program. An MCP server named `cmd` is checked as
 `cmd-upstream/<tool>`, so it can never match `cmd/` patterns. The row's reason names programs only; the command itself is recorded
