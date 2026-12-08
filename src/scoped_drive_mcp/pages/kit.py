@@ -26,7 +26,8 @@ FormHandler = Callable[[Request, dict[str, str]], Awaitable[Response]]
 
 @dataclass(frozen=True)
 class Kit:
-    """What `build_dashboard` shares with the pages (all defined in dashboard.py).
+    """What `build_dashboard` shares with the pages (made in dashboard.py, or in
+    rendering.py for the template helpers).
 
     The route wrappers (`safely`, `owner_only`, `csrf_protected`) are not here: the route
     table in `build_dashboard` applies them, so every route's checks are read in one place.

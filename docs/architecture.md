@@ -201,15 +201,16 @@ Written down so it is a decision, not a surprise.
   changing how anything calls it, but mixins are a step, not the end: the webhook part needs only
   the store and the wake settings (bar one report), and should become its own object that
   `Mailbox` holds.
-- **The largest modules left** are `mcp_oauth.py` (the OAuth server, one class) and `extract.py`
-  (one parser per file format). Each does one job. `extract.py` would split by format, but its
-  tests set the work allowances on `extract` itself and the shared budget and the PDF reader look
-  them up there, so the split waits on those tests naming the new modules. `dashboard.py` and
-  `store/backends.py` were split along the seams they had: `dashboard.py` keeps the session, CSRF
-  and error wrappers and the route table (`build_dashboard` is one long function on purpose, so
-  every route's checks are read in one place), with the rest in `dashboard_context.py`,
-  `rendering.py`, `security_headers.py`, `static_assets.py` and `public_site.py`; the store has a
-  module per backend. Every name is still importable from where it was.
+- **The largest modules left** are single classes: `mcp_oauth.py` (the OAuth server),
+  `onedrive.py`, `service.py` and the like. Each does one job, and none splits by moving code:
+  cutting a class up means mixins or new objects, which is a design change (see `Mailbox` above).
+  The modules that had seams were split along them. `dashboard.py` keeps the session, CSRF and
+  error wrappers and the route table (`build_dashboard` is one long function on purpose, so every
+  route's checks are read in one place), with the rest in `dashboard_context.py`, `rendering.py`,
+  `security_headers.py`, `static_assets.py` and `public_site.py`. `extract.py` chooses the parser;
+  the parsers are in `extract_pdf.py`, `extract_ooxml.py` and `extract_legacy.py` over the shared
+  budget in `extract_budget.py`, and each work allowance is defined only in the module that reads
+  it. The store has a module per backend.
 - **Atomic operations are not all in the store interface.** `swap`, `getdel` and `replace_list` exist
   on every backend but are reached with `getattr`, and `replace` exists only on `SignedStore`.
   Without `ENCRYPTION_KEY` (static-token deployments only) two pairing updates fall back to
