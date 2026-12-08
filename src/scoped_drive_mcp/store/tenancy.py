@@ -9,12 +9,12 @@ import secrets
 import time
 from typing import Any
 
-from .backends import (
-    KeyValueStore,
-    utc_now,
-)
 from .keys import (
     USERS_INDEX,
+)
+from .protocol import (
+    KeyValueStore,
+    utc_now,
 )
 from .records import (
     TokenVault,

@@ -10,7 +10,6 @@ import time
 from typing import Any
 
 from ..auth import current_actor
-from .backends import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
 from .keys import (
     AGENT_ROLES_KEY,
     ALLOWLIST_KEY,
@@ -21,6 +20,7 @@ from .keys import (
     TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
 )
+from .protocol import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")
