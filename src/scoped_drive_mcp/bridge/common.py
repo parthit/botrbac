@@ -46,6 +46,9 @@ HOLD_MIN_TTL = 60
 HOLD_MAX_TTL = 24 * 3600
 HOLD_MAX = 20
 MAX_HOLD_NOTE = 200
+# The short store lock around one checkout, and how often a waiting one looks again.
+HOLD_TURN_SECONDS = 10
+HOLD_TURN_TRIES = 40
 # How often a task update is retried when another server changed the task meanwhile.
 TASK_SWAP_TRIES = 4
 ASSIGNEE_STATES = frozenset({"working", "needs_input", "done", "failed", "declined"})

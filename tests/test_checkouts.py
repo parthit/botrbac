@@ -271,3 +271,20 @@ def test_an_item_too_deep_to_walk_is_refused_and_not_let_through(world, memstore
         )
     finally:
         ScopeGuard.chain_ids = real  # type: ignore[method-assign]
+
+
+def test_checkouts_of_one_account_take_turns_across_servers() -> None:
+    box, _clock = _box()
+    naps: list[float] = []
+    box._sleep = naps.append
+    # Another server is in the middle of a checkout for this account.
+    box.store.set(f"bridge:holdturn:{ME}", "elsewhere", ex=10)
+    with pytest.raises(MailboxError) as exc:
+        _hold(box, GROK, "doc")
+    assert exc.value.code == "busy" and naps and box.owner_holds(ME) == []
+    box.store.delete(f"bridge:holdturn:{ME}")
+    assert _hold(box, GROK, "doc")["yours"] is True
+    # The turn is given back, also after a refusal.
+    with pytest.raises(MailboxError):
+        _hold(box, CLAUDE, "doc")
+    assert box.store.get(f"bridge:holdturn:{ME}") is None

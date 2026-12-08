@@ -201,8 +201,10 @@ out, and nothing is written. Reading is never stopped. `checkin(file_id)` releas
 - An item under more folders than the server walks (64 levels, 256 lookups) cannot be held, and while
   another assistant holds anything, a write to such an item is refused with `checkout_unknown` and is not
   let through unchecked.
-- Google Drive only for now: OneDrive and Notion writes are not checked against holds. On one server the
-  check is exact; two `checkout` calls that reach two servers in the same instant can both succeed.
+- Google Drive only for now: OneDrive and Notion writes are not checked against holds. Checkouts of one
+  account are taken one at a time, also across several servers sharing a store, so two assistants cannot
+  both get overlapping holds. A write that was already past its check when a checkout landed still goes
+  through.
 
 **Work without asking.** By default a message is a request to you, not to the assistant: the one that
 receives it shows you what was asked and waits. Each pairing card on **Activity → Mailbox** has **Let them

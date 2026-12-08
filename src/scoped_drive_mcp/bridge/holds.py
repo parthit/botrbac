@@ -14,6 +14,8 @@ from .common import (
     HOLD_MAX_TTL,
     HOLD_MIN_TTL,
     HOLD_TTL,
+    HOLD_TURN_SECONDS,
+    HOLD_TURN_TRIES,
     MAX_HOLD_NOTE,
     MailboxError,
     _email,
@@ -105,40 +107,54 @@ class HoldsMixin:
         if note is not None and ("\x00" in note or len(note.strip()) > MAX_HOLD_NOTE):
             raise MailboxError("invalid_input", f"note must be at most {MAX_HOLD_NOTE} characters.")
         mine = _self_addr(you, assistant.grant_id)
-        with self._lock:
-            rows = self._hold_rows(you, prune=True)
-            for row in rows.values():
-                if row["holder"] != mine and self._overlaps(row, file_id, chain):
+        # One checkout at a time per account, also across servers that share the store:
+        # the overlap check and the write below must not interleave with another's.
+        turn = f"bridge:holdturn:{you}"
+        for _try in range(HOLD_TURN_TRIES):
+            if self.store.set_if_absent(turn, mine, ex=HOLD_TURN_SECONDS):
+                break
+            self._sleep(0.05)
+        else:
+            raise MailboxError(
+                "busy", "Another checkout for this account is in progress. Try again."
+            )
+        try:
+            with self._lock:
+                rows = self._hold_rows(you, prune=True)
+                for row in rows.values():
+                    if row["holder"] != mine and self._overlaps(row, file_id, chain):
+                        raise MailboxError(
+                            "checked_out",
+                            "Another of this person's assistants holds that item, a folder above "
+                            "it, or something inside it. Wait until it is checked in or runs "
+                            "out, or ask that assistant; the person can release it on the "
+                            "dashboard.",
+                            checkout=self._hold_view(row, mine),
+                        )
+                held = [row for row in rows.values() if row["holder"] == mine]
+                if file_id not in rows and len(held) >= HOLD_MAX:
                     raise MailboxError(
-                        "checked_out",
-                        "Another of this person's assistants holds that item, a folder above "
-                        "it, or something inside it. Wait until it is checked in or runs "
-                        "out, or ask that assistant; the person can release it on the "
-                        "dashboard.",
-                        checkout=self._hold_view(row, mine),
+                        "too_many_checkouts",
+                        f"One assistant holds at most {HOLD_MAX} items. Check one in first.",
                     )
-            held = [row for row in rows.values() if row["holder"] == mine]
-            if file_id not in rows and len(held) >= HOLD_MAX:
-                raise MailboxError(
-                    "too_many_checkouts",
-                    f"One assistant holds at most {HOLD_MAX} items. Check one in first.",
-                )
-            now = self._now()
-            previous = rows.get(file_id) or {}
-            row = {
-                "file_id": file_id,
-                "name": " ".join(str(name).split())[:_MAX_NAME],
-                "folder": bool(is_folder),
-                "holder": mine,
-                "label": assistant.label,
-                "note": " ".join(note.split())
-                if note is not None
-                else str(previous.get("note") or ""),
-                "at": previous.get("at") or int(now),
-                "expires": int(now) + ttl,
-                "chain": [str(item) for item in chain],
-            }
-            self.store.hset(f"bridge:holds:{you}", file_id, json.dumps(row))
+                now = self._now()
+                previous = rows.get(file_id) or {}
+                row = {
+                    "file_id": file_id,
+                    "name": " ".join(str(name).split())[:_MAX_NAME],
+                    "folder": bool(is_folder),
+                    "holder": mine,
+                    "label": assistant.label,
+                    "note": " ".join(note.split())
+                    if note is not None
+                    else str(previous.get("note") or ""),
+                    "at": previous.get("at") or int(now),
+                    "expires": int(now) + ttl,
+                    "chain": [str(item) for item in chain],
+                }
+                self.store.hset(f"bridge:holds:{you}", file_id, json.dumps(row))
+        finally:
+            self.store.delete(turn)
         return {"renewed": bool(previous), **self._hold_view(row, mine)}
 
     def checkin(self, email: str, file_id: str) -> dict[str, Any]:
