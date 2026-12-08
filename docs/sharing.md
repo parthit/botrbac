@@ -170,6 +170,9 @@ Details:
   (a serverless deployment runs several): each save is a compare-and-set in the store, and a change that
   finds the plan changed meanwhile reads it again and re-checks. On a custom store that cannot swap, this
   is exact on one server only.
+- A step change is saved first and its hand-off sent right after. If the server stops between the two,
+  the plan shows the change and the other assistant is not told; it sees its turn the next time it calls
+  `get_plan` or `list_plans`.
 - A plan has up to 20 steps and a pairing up to 20 plans going at once (`plans_full`). A plan is kept for
   30 days after it was started, encrypted at rest when `ENCRYPTION_KEY` is set, and is deleted with the
   pairing's stored messages.

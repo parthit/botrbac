@@ -117,6 +117,10 @@ class PlansMixin:
         a plain write, as task states do (collab.py)."""
         key = _plan_key(plan)
         new = self._encode_plan(plan)
+        if self.store.get(key) is None:
+            # Deleted meanwhile (the human deleted the pairing's messages): a write here
+            # would bring it back.
+            raise MailboxError("not_found", "No plan with that id for this assistant.")
         swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
         if swap is None or last:
             self.store.set(key, new, ex=PLAN_TTL)
@@ -130,7 +134,9 @@ class PlansMixin:
         return None
 
     def _undo_plan(self, plan: dict[str, Any], new: str, old: str) -> None:
-        """Put back `old` if the plan still holds `new`: its hand-off was refused."""
+        """Put back `old` if the plan still holds `new`: its hand-off was refused. When
+        another server changed the plan in between, its change stays and this one is not
+        undone; the caller still gets the refusal."""
         key = _plan_key(plan)
         swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
         if swap is not None and swap(key, new, old):
@@ -173,6 +179,7 @@ class PlansMixin:
                     self._undo_plan(plan, new, old)
                     raise
                 return plan, mine, sent
+        # Not reached: the last try always writes. Kept so the function cannot fall through.
         raise MailboxError("busy", "That plan kept changing. Read it again and retry.")
 
     def _link_plans(self, link_id: str) -> list[dict[str, Any]]:

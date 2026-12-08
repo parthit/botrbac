@@ -418,3 +418,26 @@ def test_step_owners_by_name_when_names_collide() -> None:
         assert exc.value.code == "invalid_input" and "use me or them" in exc.value.message
         mine = box.start_plan(ME, "Twins", [{"title": "a", "owner": "me"}], to="Claude")
     assert mine["steps"][0]["yours"] is True
+
+
+def test_a_plan_deleted_meanwhile_is_not_brought_back() -> None:
+    box = _box()
+    link_id = self_pair(box)
+    plan_id = _start(box)["plan_id"]
+    real_get = box.store.get
+    calls = {"n": 0}
+
+    def get(key: str):
+        # The plan is read, then deleted before the save.
+        if key == f"bridge:plan:{link_id}:{plan_id}":
+            calls["n"] += 1
+            if calls["n"] == 2:
+                box._purge_plans(link_id)
+        return real_get(key)
+
+    box.store.get = get  # type: ignore[method-assign]
+    with as_assistant(CLAUDE), pytest.raises(MailboxError) as exc:
+        box.update_step(ME, plan_id, 1, "working")
+    assert exc.value.code == "not_found"
+    box.store.get = real_get  # type: ignore[method-assign]
+    assert box.store.get(f"bridge:plan:{link_id}:{plan_id}") is None
