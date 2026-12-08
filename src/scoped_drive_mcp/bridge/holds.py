@@ -7,6 +7,7 @@ person. It changes nothing in Drive and adds no access; the scope, role and feat
 checks run before it as they always did."""
 
 import json
+import secrets
 from typing import Any
 
 from .common import (
@@ -110,13 +111,15 @@ class HoldsMixin:
         # One checkout at a time per account, also across servers that share the store:
         # the overlap check and the write below must not interleave with another's.
         turn = f"bridge:holdturn:{you}"
+        token = secrets.token_urlsafe(12)
         for _try in range(HOLD_TURN_TRIES):
-            if self.store.set_if_absent(turn, mine, ex=HOLD_TURN_SECONDS):
+            if self.store.set_if_absent(turn, token, ex=HOLD_TURN_SECONDS):
                 break
             self._sleep(0.05)
         else:
             raise MailboxError(
-                "busy", "Another checkout for this account is in progress. Try again."
+                "busy",
+                "Another checkout for this account is in progress. Try again in a few seconds.",
             )
         try:
             with self._lock:
@@ -154,7 +157,10 @@ class HoldsMixin:
                 }
                 self.store.hset(f"bridge:holds:{you}", file_id, json.dumps(row))
         finally:
-            self.store.delete(turn)
+            # Give back this call's own turn only: if it ran past the expiry, the turn
+            # now belongs to another checkout and must stay.
+            if self.store.get(turn) == token:
+                self.store.delete(turn)
         return {"renewed": bool(previous), **self._hold_view(row, mine)}
 
     def checkin(self, email: str, file_id: str) -> dict[str, Any]:

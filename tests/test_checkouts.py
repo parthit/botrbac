@@ -288,3 +288,21 @@ def test_checkouts_of_one_account_take_turns_across_servers() -> None:
     with pytest.raises(MailboxError):
         _hold(box, CLAUDE, "doc")
     assert box.store.get(f"bridge:holdturn:{ME}") is None
+
+
+def test_a_checkout_that_outlived_its_turn_leaves_the_next_ones_turn_alone() -> None:
+    box, _clock = _box()
+    turn = f"bridge:holdturn:{ME}"
+    real_hset = box.store.hset
+
+    def slow_hset(key: str, field: str, value: str) -> None:
+        # This checkout ran so long that its turn ran out and another server took it.
+        box.store.set(turn, "the-next-checkout", ex=10)
+        real_hset(key, field, value)
+
+    box.store.hset = slow_hset  # type: ignore[method-assign]
+    try:
+        _hold(box, GROK, "doc")
+    finally:
+        box.store.hset = real_hset  # type: ignore[method-assign]
+    assert box.store.get(turn) == "the-next-checkout"
