@@ -83,6 +83,7 @@ class MailMixin:
     _apply_task: Callable[[dict[str, Any]], None]
     _task_view: Callable[[str, str, set[str]], dict[str, Any] | None]
     _autonomy: Callable[[str], str]
+    _trust: Callable[[dict[str, Any]], str]
     _purge_collab: Callable[[str], None]
 
     def send_message(
@@ -232,8 +233,11 @@ class MailMixin:
         }
 
     def _page_handling(self, messages: list[dict[str, Any]]) -> str:
-        links = {str(message["link_id"]) for message in messages}
-        return HANDLING_MIXED if any(self._autonomy(link) == "act" for link in links) else HANDLING
+        levels = {self._trust(message) for message in messages}
+        if levels <= {"ask"}:
+            return HANDLING
+        # One handling for the page only when every message on it has that one.
+        return handling_for("act") if levels == {"act"} else HANDLING_MIXED
 
     def check_messages(
         self,
@@ -306,8 +310,9 @@ class MailMixin:
                 on_thread += 1
                 if len(previews) == 5:
                     continue
-            autonomy = self._autonomy(str(message["link_id"]))
-            acts += autonomy == "act"
+            autonomy = self._trust(message)
+            sender = str(message.get("from_assistant") or "your other assistant")
+            acts += autonomy != "ask"
             # Whole bodies only while they fit PAGE_BODY_BYTES; past that a preview says
             # body_omitted, and list_inbox or get_thread reads it.
             whole = full and (not previews or used + _body_size(message) <= PAGE_BODY_BYTES)
@@ -319,18 +324,18 @@ class MailMixin:
                     "link_id": message["link_id"],
                     "from": message["from"],
                     **_from_assistant(message),
-                    "preview": preview_untrusted(message["body"]),
-                    # Saves a list_inbox call to read what a preview cut short.
-                    **(
-                        {"body": present_untrusted(message["body"], handling_for(autonomy))}
-                        if whole
-                        else {}
+                    "preview": (
+                        _plain_preview(message["body"])
+                        if autonomy == "me"
+                        else preview_untrusted(message["body"])
                     ),
+                    # Saves a list_inbox call to read what a preview cut short.
+                    **({"body": _shown(message["body"], autonomy, sender)} if whole else {}),
                     **({"body_omitted": True} if full and not whole else {}),
                     **_public_meta(message),
                     **(
-                        {"autonomy": "act", "handling": handling_for("act")}
-                        if autonomy == "act"
+                        {"autonomy": autonomy, "handling": handling_for(autonomy, sender)}
+                        if autonomy != "ask"
                         else {}
                     ),
                     "created_at": message["created_at"],
@@ -430,7 +435,7 @@ class MailMixin:
         task = self._task_view(link_id, thread, mine)
         return {
             "content_trust": "untrusted_peer",
-            "handling": handling_for(self._autonomy(link_id)),
+            "handling": self._page_handling(page),
             "link_id": link_id,
             "link_status": status,
             "with_assistant": view["peer_label"],
@@ -860,16 +865,17 @@ class MailMixin:
         return out
 
     def _public_message(self, message: dict[str, Any]) -> dict[str, Any]:
-        autonomy = self._autonomy(str(message["link_id"]))
-        handling = handling_for(autonomy)
+        autonomy = self._trust(message)
+        sender = str(message.get("from_assistant") or "your other assistant")
+        handling = handling_for(autonomy, sender)
         return {
             "msg_id": message["msg_id"],
             "link_id": message["link_id"],
             "from": message["from"],
             **_from_assistant(message),
             **_public_meta(message),
-            "body": present_untrusted(message["body"], handling),
-            "body_trust": "own_assistant" if autonomy == "act" else "untrusted_peer",
+            "body": _shown(message["body"], autonomy, sender),
+            "body_trust": _BODY_TRUST[autonomy],
             "autonomy": autonomy,
             "handling": handling,
             "thread_id": message["thread_id"],
@@ -1075,6 +1081,22 @@ class MailMixin:
         self.store.delete(f"bridge:linkmsgs:{link_id}")
         self._purge_collab(link_id)
         return deleted
+
+
+_BODY_TRUST = {"ask": "untrusted_peer", "act": "own_assistant", "me": "as_your_human"}
+
+
+def _shown(body: str, autonomy: str, sender: str) -> str:
+    """A message body as its reader gets it: as it was written when their human has this
+    sender treated as themselves, otherwise wrapped as untrusted data."""
+    if autonomy == "me":
+        return str(body)
+    return present_untrusted(body, handling_for(autonomy, sender))
+
+
+def _plain_preview(body: str, limit: int = 140) -> str:
+    flat = " ".join(str(body).split())
+    return flat if len(flat) <= limit else f"{flat[: limit - 1]}…"
 
 
 def _body_size(message: dict[str, Any]) -> int:

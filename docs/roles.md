@@ -67,7 +67,8 @@ Claude's role) and replies. Grok still cannot open anything in Folder B itself, 
 Folder A. So each request between them takes one yes from you, in the assistant that received it; if
 that assistant is woken by a routine, the question waits in that session for you. To skip that yes for
 one pair, turn on **Let them work without asking** on its card under Activity → Mailbox
-([what it does](sharing.md#working-together)).
+([what it does](sharing.md#working-together)). **Treat as me**, next to it, goes further for one direction:
+the receiving assistant then takes the other's messages as asked by you, without the untrusted mark.
 
 What the box does and does not do:
 

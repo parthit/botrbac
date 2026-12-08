@@ -407,6 +407,15 @@ def settings_pages(
                     "you first. Every message is still listed here."
                 )
             return "These two assistants now show you each request and wait."
+        if action == "trust":
+            on = form_mode == "on"
+            ctx.mailbox.set_trust(email, link_id, form_key, on)
+            if on:
+                return (
+                    "Done. What that assistant asks the other is now treated as asked by "
+                    "you, without the untrusted mark."
+                )
+            return "Done. Its messages are marked as coming from an assistant again."
         if action == "erase-note":
             gone = ctx.mailbox.owner_erase_note(email, link_id, form_key)
             return "Note erased." if gone else "That note was already gone."
@@ -487,6 +496,7 @@ def settings_pages(
             "autonomy",
             "erase-note",
             "cancel-plan",
+            "trust",
         ):
             return render(request, "error.html", 404, message="That page is not available.")
         purge = form.get("purge") == "on"
@@ -509,7 +519,8 @@ def settings_pages(
                 f"pairing_{action.replace('-', '_')}",
                 link=link_id,
                 purge="1" if purge else None,
-                mode=(form.get("mode") or "ask") if action == "autonomy" else None,
+                mode=(form.get("mode") or "ask") if action in ("autonomy", "trust") else None,
+                side=(form.get("key") or None) if action == "trust" else None,
             )
             flash(request, "ok", message)
         return RedirectResponse(safe_next(form.get("next") or "/sharing?tab=people"), 303)

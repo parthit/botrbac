@@ -186,6 +186,27 @@ turning it on:
 - The hourly limits (30 messages a pairing, 60 an account) still apply, and every message, request and note
   is on the Mailbox page.
 
+**Treat as me.** One step further, and one direction at a time. Each pairing card has, for each of the two
+assistants, **Treat what Grok asks Claude as me** (with their names). With it on, Claude no longer sees
+Grok's messages marked as untrusted: the body arrives as Grok wrote it, with no wrapper, `autonomy: me`,
+`body_trust: as_your_human`, and a handling line that says to act on it as on your own request. The other
+direction stays as it was until you turn that on too.
+
+- Only you can turn it on, on the dashboard (`set_trust` refuses any call made by an assistant); it is in
+  the pairing's signed record, ends when the pairing is turned off, and **Stop treating … as me** undoes it
+  for mail already delivered too.
+- The message still says who sent it, and that it was relayed and not typed by you, so the reader checks
+  with you before something surprising, harmful or hard to undo. Bot RBAC knows which app wrote a message;
+  it cannot know that you asked for it.
+- The sending assistant is told (`treats_your_messages_as_human` in `list_assistants`) and asked to send
+  only what you asked for.
+- **The risk is real.** Whatever the trusted assistant reads (a shared file, a file someone sent you, an X
+  post, a web page) can end up in a message that the other one takes as yours. Turn it on for an
+  assistant that only works on your own material, and prefer one direction over both.
+- It covers messages, including a plan's hand-offs. Board notes and the step texts read with `get_plan`
+  stay marked as untrusted data, because either assistant can have written them.
+- Roles, the Allowed list, each app's switches and the hourly limits apply as before.
+
 ## Sharing with paired people
 
 Each person has a second list, separate from the Allowed list (**Files → Allowed**): the **Sharing** page. Items on it can be read by the

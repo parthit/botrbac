@@ -38,6 +38,20 @@
     <div class="actions"><button type="submit">Let them work without asking</button></div>
     {% endif %}
   </form>
+  {% for side in d.sides %}
+  <form method="post" action="/bridge/{{ link.link_id }}/trust" id="trust-{{ link.link_id }}-{{ side.side }}"{% if not side.as_me %} data-confirm="Treat what {{ side.name }} asks {{ side.other }} as asked by you? {{ side.other }} will no longer see {{ side.name }}’s messages marked as untrusted, and may act on them as on your own request. Anything {{ side.name }} read in a file, page or post could reach {{ side.other }} this way. Don’t turn this on if {{ side.name }} reads things you don’t trust."{% endif %}>
+    {{ back() }}
+    <input type="hidden" name="key" value="{{ side.side }}">
+    {% if side.as_me %}
+    <p><span class="pill ok"><span aria-hidden="true">✓</span> Treated as you</span> <span class="muted">{{ side.other }} takes what {{ side.name }} asks as asked by you.</span></p>
+    <input type="hidden" name="mode" value="off">
+    <div class="actions"><button type="submit">Stop treating {{ side.name }} as me</button></div>
+    {% else %}
+    <input type="hidden" name="mode" value="on">
+    <div class="actions"><button type="submit">Treat what {{ side.name }} asks {{ side.other }} as me</button></div>
+    {% endif %}
+  </form>
+  {% endfor %}
   {% for p in d.plans %}
   <details class="board plan" id="plan-{{ p.plan_id }}"{% if p.state == "active" %} open{% endif %}>
     <summary>Plan: {{ p.title }} <span class="pill {{ "ok" if p.state == "done" else "bad" if p.state == "cancelled" or p.stuck else "pending" }}">{{ "stuck" if p.stuck else p.state }} · {{ p.progress }}</span></summary>

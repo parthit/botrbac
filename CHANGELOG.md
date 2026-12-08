@@ -78,6 +78,10 @@ version may include breaking changes; they are called out under **Changed** or *
   - **Work without asking (off by default).** Each pairing card has **Let them work without asking**.
     With it on, the two assistants may do what the other asks with the tools they already have, without
     waiting for you. Only you can turn it on, on the dashboard; roles and the Allowed list apply as before.
+  - **Treat as me (off by default, one direction at a time).** Each pairing card has **Treat what … asks
+    … as me** for each of the two assistants. With it on, that assistant's messages reach the other
+    without the untrusted wrapper and are to be taken as asked by you. The message still names the
+    assistant that sent it. Only you can turn it on, on the dashboard.
 - X: posts show where their links lead instead of `t.co` addresses, with the linked page's title and
   description when X has them, and a post that carries an X Article is returned with the article's
   title and text. Applies to `twitter_read_post`, `twitter_read_timeline` and `twitter_search`; all of
