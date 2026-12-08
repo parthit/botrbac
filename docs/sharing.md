@@ -196,6 +196,11 @@ out, and nothing is written. Reading is never stopped. `checkin(file_id)` releas
 - Only the holder checks in. You see every hold under **Checked out** on **Activity → Mailbox**, and
   **Release** frees one at once. Disconnecting an app frees what it held.
 - Names and notes in the list are untrusted data, like messages.
+- A hold remembers the folders above the item as they were at checkout. If the item is moved, check it
+  out again (that renews the hold and reads the folders afresh).
+- An item under more folders than the server walks (64 levels, 256 lookups) cannot be held, and while
+  another assistant holds anything, a write to such an item is refused with `checkout_unknown` and is not
+  let through unchecked.
 - Google Drive only for now: OneDrive and Notion writes are not checked against holds. On one server the
   check is exact; two `checkout` calls that reach two servers in the same instant can both succeed.
 

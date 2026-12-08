@@ -29,9 +29,10 @@ _MAX_NAME = 200
 class HoldsMixin:
     """Mixed into Mailbox (uses its store, clock and lock)."""
 
-    def _hold_rows(self, you: str) -> dict[str, dict[str, Any]]:
-        """The live holds of one account by file id. Expired and malformed rows are
-        removed as they are found."""
+    def _hold_rows(self, you: str, prune: bool = False) -> dict[str, dict[str, Any]]:
+        """The live holds of one account by file id. `prune` also removes expired and
+        malformed rows: only for a caller that holds `_lock` and is about to write, so a
+        read never deletes a hold that was renewed a moment ago."""
         key = f"bridge:holds:{you}"
         now = self._now()
         out: dict[str, dict[str, Any]] = {}
@@ -48,10 +49,10 @@ class HoldsMixin:
                 and row["expires"] > now
                 and isinstance(row.get("chain"), list)
             )
-            if not live:
+            if live:
+                out[file_id] = row
+            elif prune:
                 self.store.hdel(key, file_id)
-                continue
-            out[file_id] = row
         return out
 
     def _hold_view(self, row: dict[str, Any], mine: str | None) -> dict[str, Any]:
@@ -105,7 +106,7 @@ class HoldsMixin:
             raise MailboxError("invalid_input", f"note must be at most {MAX_HOLD_NOTE} characters.")
         mine = _self_addr(you, assistant.grant_id)
         with self._lock:
-            rows = self._hold_rows(you)
+            rows = self._hold_rows(you, prune=True)
             for row in rows.values():
                 if row["holder"] != mine and self._overlaps(row, file_id, chain):
                     raise MailboxError(
@@ -170,9 +171,15 @@ class HoldsMixin:
         return {"checkouts": views, "count": len(views)}
 
     def has_holds(self, email: str) -> bool:
-        """Whether this account has any hold at all (one read; a write checks this before
-        it looks up the folders above its target)."""
-        return bool(self.store.hgetall(f"bridge:holds:{_email(email)}"))
+        """Whether this account has any live hold at all."""
+        return bool(self._hold_rows(_email(email)))
+
+    def others_hold(self, email: str, grant_id: str | None) -> bool:
+        """Whether an assistant other than this one holds anything (one read; a write
+        checks this before it looks up the folders above its target)."""
+        you = _email(email)
+        mine = _self_addr(you, grant_id) if grant_id else None
+        return any(row["holder"] != mine for row in self._hold_rows(you).values())
 
     def blocking(
         self,

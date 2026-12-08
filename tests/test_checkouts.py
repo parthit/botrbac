@@ -129,11 +129,13 @@ def test_a_disconnected_assistant_holds_nothing() -> None:
     assert [h["file_id"] for h in box.owner_holds(ME)] == ["other"]
 
 
-def test_a_malformed_row_is_dropped() -> None:
+def test_a_malformed_row_is_ignored_and_then_dropped() -> None:
     box, _clock = _box()
     box.store.hset(f"bridge:holds:{ME}", "doc", "not json")
     box.store.hset(f"bridge:holds:{ME}", "two", '{"holder": 5}')
     assert box.list_checkouts(ME)["count"] == 0 and box.has_holds(ME) is False
+    _hold(box, GROK, "real")
+    assert set(box.store.hgetall(f"bridge:holds:{ME}")) == {"real"}
 
 
 # --- through the server ------------------------------------------------------------------------
@@ -218,3 +220,54 @@ def test_a_read_only_app_cannot_check_out(world, memstore, oauth) -> None:
     viewer = _grok(owner, "Grok Ada")
     assert _mcp(owner, viewer, "checkout", file_id="proj-notes")["isError"] is True
     assert _mcp(owner, viewer, "list_checkouts")["structuredContent"]["count"] == 0
+
+
+def test_a_read_does_not_delete_rows_and_a_checkout_prunes_them() -> None:
+    box, clock = _box()
+    _hold(box, GROK, "doc", ttl_seconds=60)
+    clock.now += 61
+    key = f"bridge:holds:{ME}"
+    # Expired: no longer live, but a read leaves the row alone (a renewal that lands at
+    # the same moment must not be deleted by it).
+    assert box.blocking(ME, CLAUDE.grant_id, ["doc"]) is None
+    assert box.list_checkouts(ME)["count"] == 0 and box.owner_holds(ME) == []
+    assert "doc" in box.store.hgetall(key)
+    _hold(box, CLAUDE, "other")
+    assert set(box.store.hgetall(key)) == {"other"}
+    assert box.others_hold(ME, GROK.grant_id) is True
+    assert box.others_hold(ME, CLAUDE.grant_id) is False
+
+
+def test_an_item_too_deep_to_walk_is_refused_and_not_let_through(world, memstore, oauth) -> None:
+    app = _app(world, memstore, oauth)
+    owner = client(app)
+    assert login(owner).status_code == 303
+    assert post(owner, "/grant", file_id="proj").status_code == 303
+    grok, claude = _editor(owner, "Grok Ada"), _editor(owner, "Claude Ada")
+    assert _mcp(owner, grok, "checkout", file_id="proj-notes")["isError"] is False
+
+    from scoped_drive_mcp.scope import ScopeGuard
+
+    real = ScopeGuard.chain_ids
+
+    def cut_short(self, ref):
+        chain, _complete = real(self, ref)
+        return chain[:1], False
+
+    ScopeGuard.chain_ids = cut_short  # type: ignore[method-assign]
+    try:
+        before = world.files["proj-deep-doc"].content
+        refused = _mcp(owner, claude, "update_file_content", file_id="proj-deep-doc", content="x")
+        assert refused["structuredContent"]["error"] == "checkout_unknown"
+        assert world.files["proj-deep-doc"].content == before
+        deep = _mcp(owner, claude, "checkout", file_id="proj-deep-doc")
+        assert deep["isError"] is True and deep["structuredContent"]["error"] == "invalid_input"
+        # The holder itself is not stopped when no other assistant holds anything.
+        assert (
+            _mcp(owner, grok, "update_file_content", file_id="proj-deep-doc", content="g")[
+                "isError"
+            ]
+            is False
+        )
+    finally:
+        ScopeGuard.chain_ids = real  # type: ignore[method-assign]

@@ -24,16 +24,20 @@ P_HOLD_NOTE = Field(
 )
 
 
-def write_gate(box: Mailbox) -> Callable[[Callable[[], list[str]], str | None], None]:
+def write_gate(
+    box: Mailbox,
+) -> Callable[[Callable[[], tuple[list[str], bool]], str | None], None]:
     """What the Drive service calls before a write: refuse it when another of this
     person's assistants holds the target or a folder above it."""
 
-    def gate(ids: Callable[[], list[str]], inside: str | None) -> None:
+    def gate(ids: Callable[[], tuple[list[str], bool]], inside: str | None) -> None:
         principal = current_principal.get()
         email = principal.email if principal else None
-        if not email or not box.has_holds(email):
+        grant_id = principal.grant_id if principal else None
+        if not email or not box.others_hold(email, grant_id):
             return
-        hold = box.blocking(email, principal.grant_id if principal else None, ids(), inside)
+        chain, complete = ids()
+        hold = box.blocking(email, grant_id, chain, inside)
         if hold is not None:
             raise PayloadToolError(
                 {
@@ -44,6 +48,18 @@ def write_gate(box: Mailbox) -> Callable[[Callable[[], list[str]], str | None], 
                         "your human can release it on the dashboard (Activity → Mailbox)."
                     ),
                     "checkout": hold,
+                }
+            )
+        if not complete:
+            # Too many folders above it to see them all: one of them may be held.
+            raise PayloadToolError(
+                {
+                    "error": "checkout_unknown",
+                    "message": (
+                        "This item is nested too deeply to tell whether another assistant "
+                        "holds a folder above it, and one of them holds something. Nothing "
+                        "was written. Try again once list_checkouts is empty."
+                    ),
                 }
             )
 
@@ -75,7 +91,13 @@ def register(mcp: FastMCP, guarded: Guarded, service: DriveService, box: Mailbox
         email: str, file_id: str, ttl_seconds: int | None, note: str | None
     ) -> dict[str, Any]:
         # The scope check of a read: an assistant holds only what it can reach.
-        name, is_folder, chain = service.checkout_target(file_id)
+        name, is_folder, chain, complete = service.checkout_target(file_id)
+        if not complete:
+            raise MailboxError(
+                "invalid_input",
+                "That item is nested too deeply to hold: not every folder above it could "
+                "be checked.",
+            )
         return box.checkout(email, file_id, name, is_folder, chain, ttl_seconds, note)
 
     @mcp.tool(annotations=WRITE)
