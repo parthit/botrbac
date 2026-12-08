@@ -82,6 +82,10 @@ version may include breaking changes; they are called out under **Changed** or *
     … as me** for each of the two assistants. With it on, that assistant's messages reach the other
     without the untrusted wrapper and are to be taken as asked by you. The message still names the
     assistant that sent it. Only you can turn it on, on the dashboard.
+- X: a post too long for one answer (a long X Article) can be read in parts. `twitter_read_post` takes
+  `offset` and answers `next_offset`, like `read_file`; parts end at the end of a line. In a timeline or
+  search, a post cut short says so in its own entry (`truncated`, `next_offset`), and the answer's text
+  no longer passes `MAX_CHARS`.
 - X: posts show where their links lead instead of `t.co` addresses, with the linked page's title and
   description when X has them, and a post that carries an X Article is returned with the article's
   title and text. Applies to `twitter_read_post`, `twitter_read_timeline` and `twitter_search`; all of

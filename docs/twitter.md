@@ -68,7 +68,7 @@ What each tool may read:
 |---|---|
 | `twitter_list_allowed` | The allowed accounts and lists (from Bot RBAC's store; X is not called) |
 | `twitter_read_timeline(source, max_results?)` | Recent posts of one allowed account, or of one allowed list |
-| `twitter_read_post(post_id)` | One post, only when its author is an allowed **account** |
+| `twitter_read_post(post_id, offset?)` | One post, only when its author is an allowed **account** |
 | `twitter_search(query, max_results?)` | X's recent search (about seven days), limited to allowed **accounts** |
 
 `source` may be an id from `twitter_list_allowed` (`user:<id>` or `list:<id>`), an `@handle` or an x.com
@@ -90,9 +90,24 @@ again with the page's title and description when X has them, so an assistant oft
 page. A link X says nothing about stays as its `t.co` address.
 
 When a post carries an **X Article**, its title and text follow the post on an `[article]` line, and the
-post's entry has `"article": true`. X decides how much of an article its API returns: the whole text when it
-sends it, else the preview. An article longer than the size limit is cut and the answer says
-`"truncated": true`.
+post's entry has `"article": true`. X decides how much of an article its API returns: the whole text
+(`article.plain_text`) when it sends it, else the preview. If X sends an article with no text where Bot RBAC
+looks, the server logs the names of the fields X sent (never their contents).
+
+### Long posts and articles
+
+One answer holds at most `MAX_CHARS` characters of text (100,000 unless the operator changed it; the
+markers around the text are not counted, as for files). A longer post is read in parts:
+
+- `twitter_read_post(post_id, offset?)` answers `"truncated": true` and a `next_offset`. Call it again with
+  `offset` set to that for the next part, until an answer has no `next_offset`. A part that has more after
+  it ends at the end of a line when there is one in the second half of the part; otherwise it is cut at
+  the limit. Every call checks the allowlist and reads the post from X again. The
+  furthest `offset` is ten times `MAX_CHARS`; past that the answer has a note and no `next_offset`.
+- `twitter_read_timeline` and `twitter_search` keep whole posts: one that would not fit is left out with the
+  ones after it, and the answer says `"truncated": true`. Only a first post that is too long by itself is
+  cut. Its entry in `posts` then has `"truncated": true` and `next_offset`, and `note` says to continue it
+  with `twitter_read_post`.
 
 All of this is in the same untrusted block as the post text. Bot RBAC never opens a link itself; it only
 passes on what X returns for a post that already passed the allowlist check.
