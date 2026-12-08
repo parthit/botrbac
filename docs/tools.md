@@ -21,12 +21,24 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `check_access_request(request_id)` | ✓ | ✓ | ✓ |
 | `request_link(invite_code?, new_invite?)` | ✓ | ✓ | ✓ |
 | `list_links()` | ✓ | ✓ | ✓ |
-| `send_message(link_id, body, thread_id?, idempotency_key?)` | ✓ | ✓ | ✓ |
+| `send_message(body, to?, link_id?, kind?, subject?, priority?, file_ids?, thread_id?, idempotency_key?)` | ✓ | ✓ | ✓ |
 | `list_inbox(link_id?, unread_only?, limit?, cursor?)` | ✓ | ✓ | ✓ |
-| `check_messages(since?, full?)` | ✓ | ✓ | ✓ |
+| `check_messages(since?, full?, wait_seconds?, thread_id?)` | ✓ | ✓ | ✓ |
 | `get_thread(thread_id?, msg_id?, limit?, cursor?)` | ✓ | ✓ | ✓ |
-| `reply(body, msg_id?, thread_id?, idempotency_key?)` | ✓ | ✓ | ✓ |
+| `reply(body, msg_id?, thread_id?, status?, priority?, file_ids?, idempotency_key?)` | ✓ | ✓ | ✓ |
 | `mark_read(msg_ids)` | ✓ | ✓ | ✓ |
+| `list_assistants()` (your other assistants you can reach, [sharing.md](sharing.md#working-together)) | ✓ | ✓ | ✓ |
+| `set_status(status?, about?)` | ✓ | ✓ | ✓ |
+| `list_tasks(role?, state?, to?, link_id?, limit?)` | ✓ | ✓ | ✓ |
+| `search_messages(query, limit?)` | ✓ | ✓ | ✓ |
+| `read_board(key?, to?, link_id?)` | ✓ | ✓ | ✓ |
+| `write_board(key, text, to?, link_id?, if_absent?, expect_version?, ttl_seconds?)` | ✓ | ✓ | ✓ |
+| `erase_board(key, to?, link_id?)` | ✓ | ✓ | ✓ |
+| `start_plan(title, steps, goal?, to?, link_id?)` (work in several steps, [sharing.md](sharing.md#plans-work-in-several-steps)) | ✓ | ✓ | ✓ |
+| `list_plans(state?, to?, link_id?, limit?)` | ✓ | ✓ | ✓ |
+| `get_plan(plan_id)` | ✓ | ✓ | ✓ |
+| `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
+| `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
 | `get_webhook()` | ✓ | ✓ | ✓ |
 | `set_webhook(url, sender_key?, auth_scheme?, enabled?)` | ✓ | ✓ | ✓ |
 | `clear_webhook()` | ✓ | ✓ | ✓ |

@@ -362,9 +362,15 @@ class SignedStore:
         caller that retries ends with a plain write either way."""
         raw = self.inner.get(key)
         swap = getattr(self.inner, "swap", None)
-        if raw is None or swap is None or self._open(key, None, raw) != old:
+        if raw is None or swap is None:
             return False
-        return bool(swap(key, raw, self._seal(key, None, new) if signs(key) else new))
+        if not signs(key):
+            # Read as `get` reads it: a record of a kind that is never signed is not
+            # refused for having no signature.
+            return bool(swap(key, old, new))
+        if self._open(key, None, raw) != old:
+            return False
+        return bool(swap(key, raw, self._seal(key, None, new)))
 
     def hreplace(self, key: str, field: str, old: str, new: str) -> bool:
         """Change one hash field from `old` to `new` only if it still says `old`."""

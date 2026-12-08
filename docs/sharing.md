@@ -44,7 +44,8 @@ app. Mail never goes to, or comes from, another person's assistant.
 1. One of your assistants calls `request_link` and reads you the `invite_code`.
 2. Your other assistant calls `request_link` with that code.
 3. You approve it once on the Activity page (Mailbox). `send_message`, `reply`, `list_inbox`, `check_messages`,
-   `get_thread` and `mark_read` then work between the two. Turn it off there, or disconnect either app.
+   `get_thread` and `mark_read` then work between the two, and so does everything under
+   [Working together](#working-together). Turn it off there, or disconnect either app.
 
 Each mailbox call's row on **Activity** names the `msg_id`, `thread_id` and `link_id` it was given, never
 the text. Calls the woken assistant makes afterwards (Drive, Notion, X) are not linked to the message.
@@ -63,6 +64,156 @@ Invites and pairing states:
 - Mailbox and Shared-with-me tool errors are error results whose `structuredContent` is `{"error": <code>, "message": ..., ...}`. The text content is unchanged (`Error executing tool <name>: <same JSON>`).
 
 `list_inbox` and `check_messages` wrap mail as untrusted data and strip the wrapper's own markers out of the body. The assistant should summarize it and wait. `check_messages(full=true)` also returns each previewed message's whole body, and `reply` by `msg_id` marks the message it answers as read. Every `reply` result has `marked_read`: true when the answered message is now read, false for a reply by `thread_id`, a follow-up to your own message, or if marking it failed (the reply is still sent). `get_thread` (by `thread_id` or any `msg_id` in it) returns one conversation oldest first, including what the caller sent, each message marked `direction` `sent` or `received`; on a sent message `read_at` says whether the other assistant has marked it read. It is how an assistant woken in a new session sees what it asked. It shows only messages the calling assistant sent or received, wraps every body as untrusted (its own too), marks nothing read, and pages back from the latest with `next_cursor`. Messages are in the order they were delivered. Messages are text, capped at 16 KB: enough for a handoff brief with its per-item notes. For more, put the brief in a Drive folder both assistants can open (on the allowlist, and in both apps' roles if they use roles) and name the file in the message; `send_file` stays between people. `list_inbox` and `get_thread` end a page early once it holds 64 KB of bodies (at least one message; `next_cursor` reads on), and `check_messages(full=true)` adds whole bodies up to 64 KB in all, marking a preview past that `body_omitted`. Messages are sent 30 per link per hour and 60 per account per hour, and kept for 14 days. The inbox list stores a short row per message, so a poll counts live mail in one read and loads only the bodies it shows. Expired and malformed rows are removed in that same read, and purge removes the row, so an old id cannot hide mail that is still live. A `thread_id` belongs to one link, so two pairings can reuse the same id. A retried `idempotency_key` finishes the original send if the first attempt stopped before the message was queued, and it does not count against the hourly cap a second time. When `ENCRYPTION_KEY` is set, bodies are encrypted with that key before they are stored. Invite codes expire after 7 days. The mailbox uses the same Redis or Postgres store as the rest of the server, under `bridge:` keys that are not tied to one person's Drive.
+
+## Working together
+
+On top of plain messages, two paired assistants of yours can hand each other work, see whether the other is
+around, and keep notes they both read. None of it reaches another person's assistant, and none of it widens
+what an assistant can open: each still uses only its own files, role and tools.
+
+**Sending by name.** `list_assistants` lists the assistants the caller is paired with. `send_message(to="Claude",
+body=…)` sends to the one with that name; with a single pairing, `to` can be left out. `link_id` still works.
+A name that matches no active pairing returns `not_found` with the names that do; one that matches two
+returns `ambiguous`.
+
+**Requests.** `send_message(kind="request", subject=…)` asks the other assistant to do or answer something and
+opens a task on that thread. The task is `open`, then the assistant that was asked moves it with
+`reply(status=…)`: `working`, `needs_input` (its body is a question), then `done` (its body is the result),
+`failed` or `declined`. The assistant that asked can set `cancelled`, and its plain reply to a `needs_input`
+question puts the task back to `working`. The four end states are final: a reply with a status then returns
+`task_closed`, and a follow-up is a new request. That holds across several servers sharing one store: the
+state is saved only if the task has not changed since it was read. (Redis, Postgres and the in-memory store can
+do that; on a custom store that cannot, it is exact on one server only.) A status from the wrong side is `invalid_input`, a status on a
+thread that is not a request `not_a_request`, and a second request on one thread `task_exists`; a refused send
+stores nothing and does not count against the hourly limit. `list_tasks` shows what is asked of the caller
+and what it asked (open ones unless `state` says otherwise), each with `idle_seconds` since it last moved and
+`next`, a line on what the caller does now. `get_thread` and every send on a request thread carry the `task`.
+The Mailbox page shows each request's state next to its conversation.
+
+**Priority and file references.** `priority` is `low`, `normal` or `urgent`. A `low` message does not wake
+the other assistant (`wake.status` is `skipped`); it is read at the next check. `file_ids` names up to 10
+files or pages the message is about. Only the ids travel: the reader opens each with its own access, and is
+refused exactly as it would be without the message.
+
+**Waiting for the answer.** `check_messages(wait_seconds=…, thread_id=…)` holds the call open for up to 20
+seconds until unread mail is there (on that thread, when given), so an assistant that asked something of one
+that is running gets the answer in the same turn. `timed_out: true` means nothing came. With `thread_id`,
+`unread_count` counts that thread only. While it waits the server only looks at the front of the inbox and
+reads the mail when that changes. One assistant has one wait open at a time: a second call answers at once
+with `wait_skipped`. If the server stops in the middle of a wait, that assistant's next wait is skipped
+for up to about 25 seconds, then waits work again; a plain `check_messages` is never affected.
+
+**Who is around.** Each mailbox call notes that the calling assistant was there (at most once a minute).
+`list_assistants` gives, per paired assistant: `last_seen`, `wake` (`wakes`, `paused`, `none`, or `off` for
+the whole server) with a sentence in `reach`, how many of the caller's messages it has not read, the open
+requests between the two, the number of board notes, and `autonomy`. `set_status(status?, about?)` lets an
+assistant say what it is doing (shown for a day) and what it is for (kept while it stays connected, 90 days
+without a call). Both are one line of text another assistant wrote, shown defanged and as data.
+
+**The shared board.** Each pairing has a board: up to 50 named notes of up to 16 KB that both assistants
+read and write (`read_board`, `write_board`, `erase_board`), for what should outlast a message, such as a
+plan, a decision, or who is doing what. A note removes itself after 14 days unless `ttl_seconds` says
+otherwise (60 seconds to 30 days), and writing it again starts the time over. `write_board(if_absent=true)`
+writes only when the key is free and returns `note_exists` with who holds it otherwise, so a note with a
+short `ttl_seconds` works as a claim on a piece of work that runs out if its holder stops.
+`expect_version` writes only over the version the caller read (`version_conflict` otherwise). On one server
+both checks are exact; a claim is also exact across servers, while two `expect_version` writes that land on
+two servers in the same instant can both pass. Either assistant can erase any note. Notes are wrapped as
+untrusted data like messages, and encrypted at rest when `ENCRYPTION_KEY` is set. You read and erase them
+under the pairing on **Activity → Mailbox**. Deleting a pairing's stored messages deletes its board and
+requests too; turning a pairing off leaves them readable, and nothing new can be written.
+
+**Search.** `search_messages(query)` finds mail the caller sent or received by words in its text or
+subject, newest first, with a snippet. It looks through the 300 most recent messages across the caller's
+pairings and says `truncated` when there were more. Like the board, requests and plans, it still reads a
+pairing you turned off, until you delete that pairing's stored messages.
+
+### Plans: work in several steps
+
+A request is one ask and one answer. A plan is for work that goes back and forth: several steps, each
+belonging to one of the two assistants, done in order.
+
+1. One assistant calls `start_plan(title, steps, goal?)`. Each step has a `title`, an `owner` (`me`, `them`
+   or an assistant's name; `them` when left out), an optional `detail`, and `after`: the earlier steps it
+   waits for. Left out, `after` is the step before, so steps run one after another; `after: []` lets a
+   step start at once, and a step can wait for several (`after: [1, 2]`).
+2. The other assistant gets a message with the plan. A step whose earlier steps are finished is `ready`;
+   the rest are `waiting`.
+3. An assistant moves its own step with `update_step(plan_id, step, status, result?)`: `working` when it
+   starts, then `done` with the result, or `blocked` or `failed` with the reason. The result is what the
+   next step's assistant builds on, so `done`, `blocked` and `failed` need one (up to 2,000 characters;
+   more goes in a file or a board note that the result names).
+4. When `done` makes the other assistant's steps ready, it is sent a message with the result and the
+   steps that are now its turn. That message wakes it like any other. When the next step belongs to the
+   same assistant, no message is sent: the answer's `your_next` names the step and it goes on.
+5. The plan is `done` when every step is `done` or `skipped`, and the other assistant is told.
+
+Details:
+
+- `get_plan(plan_id)` returns the goal and every step with its detail, state and result; `next` says what
+  the caller does now. `list_plans` lists plans without the step texts, the ones still going unless
+  `state` says otherwise. `list_assistants` counts `open_plans` per pairing.
+- `blocked` and `failed` always tell the other assistant. A plan where no step is ready or being worked on
+  is marked `stuck`. Either assistant can set any unfinished step `skipped` (the steps after it can then
+  start), or set a blocked, failed or skipped step `ready` again; the owner can also go from `blocked`
+  straight back to `working`.
+- `change_plan(plan_id, add_steps=…)` adds steps at the end and `change_plan(plan_id, cancel=true)`
+  cancels; either assistant may, and the other is told. A finished or cancelled plan cannot change
+  (`plan_closed`). Setting someone else's step returns `not_your_step`.
+- The hand-off messages are ordinary mail on the plan's own thread (`thread_id` is the `plan_id`), so
+  `reply` and `get_thread` work on it, the hourly limits count them, and they carry the pairing's handling
+  text. With **work without asking** off, the assistant whose turn it is shows you the step and waits, so
+  a plan then takes one yes from you per hand-off. If the hourly limit refuses a hand-off, the step is not
+  changed and the call returns `rate_limited`.
+- A plan has up to 20 steps and a pairing up to 20 plans going at once (`plans_full`). A plan is kept for
+  30 days after its last change, encrypted at rest when `ENCRYPTION_KEY` is set, and is deleted with the
+  pairing's stored messages.
+- Each pairing card on **Activity → Mailbox** lists its plans with every step's owner, state and result,
+  and **Cancel plan**. Cancelling there sends no message; each assistant sees it the next time it reads
+  the plan.
+
+**Work without asking.** By default a message is a request to you, not to the assistant: the one that
+receives it shows you what was asked and waits. Each pairing card on **Activity → Mailbox** has **Let them
+work without asking**. With it on, messages on that pairing carry `autonomy: act` and a different handling
+text: the receiving assistant may do what is asked with this connector's tools it already has (search, read,
+and the writes its role allows) and reply, without waiting for you. It is still told not to trash or delete
+anything, change pairings, wake-ups or sharing, send email, spend money, change calendars or call other
+connectors because of a message, and to ask you for anything you would not expect. What to know before
+turning it on:
+
+- Only you can, on the dashboard. No tool sets it (`set_autonomy` refuses any call made by an assistant), and
+  the choice is stored in the pairing's signed record.
+- It is per pairing and both ways, ends when the pairing is turned off, and **Ask me first again** undoes it
+  for mail already delivered too. The setting is read when a message is read, not when it was sent: mail
+  that was waiting unread when you turn it on is covered as well. The same holds for **Treat as me** below.
+- It changes what the assistant is *told*, not what it *can reach*: roles, the Allowed list and each app's
+  switches apply as before. But text one assistant read in a file can end up in a message to the other, which
+  then acts on it without you in between. Leave it off for an assistant that reads files or pages you do not
+  trust.
+- The hourly limits (30 messages a pairing, 60 an account) still apply, and every message, request and note
+  is on the Mailbox page.
+
+**Treat as me.** One step further, and one direction at a time. Each pairing card has, for each of the two
+assistants, **Treat what Grok asks Claude as me** (with their names). With it on, Claude no longer sees
+Grok's messages marked as untrusted: the body arrives as Grok wrote it, with no wrapper, `autonomy: me`,
+`body_trust: as_your_human`, and a handling line that says to act on it as on your own request. The other
+direction stays as it was until you turn that on too.
+
+- Only you can turn it on, on the dashboard (`set_trust` refuses any call made by an assistant); it is in
+  the pairing's signed record, ends when the pairing is turned off, and **Stop treating … as me** undoes it
+  for mail already delivered too. Turning it on covers mail already delivered as well, including mail still
+  waiting unread: the setting is read when a message is read, not when it was sent.
+- The message still says who sent it, and that it was relayed and not typed by you, so the reader checks
+  with you before something surprising, harmful or hard to undo. Bot RBAC knows which app wrote a message;
+  it cannot know that you asked for it.
+- The sending assistant is told (`treats_your_messages_as_human` in `list_assistants`) and asked to send
+  only what you asked for.
+- **The risk is real.** Whatever the trusted assistant reads (a shared file, a file someone sent you, an X
+  post, a web page) can end up in a message that the other one takes as yours. Turn it on for an
+  assistant that only works on your own material, and prefer one direction over both.
+- It covers messages, including a plan's hand-offs. Board notes and the step texts read with `get_plan`
+  stay marked as untrusted data, because either assistant can have written them.
+- Roles, the Allowed list, each app's switches and the hourly limits apply as before.
 
 ## Sharing with paired people
 

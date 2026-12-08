@@ -13,10 +13,13 @@ signed in with the same Google account). Its sides are OAuth grants, not emails:
 is addressed to `email#grant_id`, so each assistant has its own inbox. The human
 approves it once.
 
-The package is one `Mailbox` class assembled from three parts:
+The package is one `Mailbox` class assembled from five parts:
 
 - `pairing.py`  (`PairingMixin`): links, invites, approvals, status, ending a pairing
 - `mail.py`     (`MailMixin`): sending, inboxes, threads, read marks, purging, hourly limits
+- `collab.py`   (`CollabMixin`): sending by name, requests and their states, who is around,
+  the shared board, search, and a pairing's "work without asking" setting
+- `plans.py`    (`PlansMixin`): work in several steps, handed from one assistant to the other
 - `webhooks.py` (`WebhookMixin`): wake-up webhooks and the pings sent through them
 - `mailbox.py`  (`Mailbox`): the constructor and the clock the three parts share
 - `common.py`: constants, `MailboxError`, `Assistant`, untrusted-text wrapping, helpers
@@ -31,6 +34,8 @@ from .common import (
     _TOKEN_SHAPE,
     DAY,
     HANDLING,
+    HANDLING_ACT,
+    HANDLING_ME,
     HOUR,
     INVITE_TTL,
     LINK_REQUESTS_PER_HOUR,
@@ -79,6 +84,8 @@ __all__ = [
     "Assistant",
     "DAY",
     "HANDLING",
+    "HANDLING_ACT",
+    "HANDLING_ME",
     "HOUR",
     "INVITE_TTL",
     "LINK_REQUESTS_PER_HOUR",

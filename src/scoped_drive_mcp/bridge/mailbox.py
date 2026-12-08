@@ -1,8 +1,9 @@
-"""The `Mailbox` class: the constructor, the clock, and the three parts put together.
+"""The `Mailbox` class: the constructor, the clock, and the five parts put together.
 
-Pairing, mail and wake-up webhooks each live in their own module as a mixin. They are
-one object on purpose: they share one store, one lock and one clock, and they call each
-other's methods through `self` (each mixin lists what it borrows).
+Pairing, mail, working together (collab.py), plans and wake-up webhooks each live in their own
+module as a mixin. They are one object on purpose: they share one store, one lock and
+one clock, and they call each other's methods through `self` (each mixin lists what it
+borrows).
 """
 
 import threading
@@ -15,13 +16,15 @@ from cryptography.fernet import Fernet
 
 from ..store import KeyValueStore, purpose_fernet
 from ..wake import WakeSettings
+from .collab import CollabMixin
 from .common import _iso
 from .mail import MailMixin
 from .pairing import PairingMixin
+from .plans import PlansMixin
 from .webhooks import WebhookMixin
 
 
-class Mailbox(PairingMixin, MailMixin, WebhookMixin):
+class Mailbox(PairingMixin, MailMixin, CollabMixin, PlansMixin, WebhookMixin):
     def __init__(
         self,
         store: KeyValueStore,
@@ -37,6 +40,10 @@ class Mailbox(PairingMixin, MailMixin, WebhookMixin):
         self.base_url = base_url.rstrip("/")
         self.clock = clock or time.time
         self._lock = threading.Lock()
+        # A request's state changes under its own lock (collab.py `_apply_task`).
+        self._task_lock = threading.Lock()
+        # check_messages(wait_seconds=…) sleeps between looks; tests replace this.
+        self._sleep: Callable[[float], None] = time.sleep
         # Mail has its own key, derived from ENCRYPTION_KEY. The Drive sign-in vault uses
         # ENCRYPTION_KEY itself, so with one shared key a message body swapped in the
         # store for a vault record would be decrypted and shown, and a message could be

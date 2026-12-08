@@ -53,6 +53,35 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Mailbox: your own paired assistants can work together, not just exchange text
+  ([sharing.md](docs/sharing.md#working-together)).
+  - **By name.** `list_assistants` shows who an assistant can reach, when each was last there, whether a
+    message starts it, and what is open between them. `send_message(to="Claude", …)` sends by name, and
+    with one pairing neither `to` nor `link_id` is needed. `set_status` lets an assistant say what it is
+    doing and what it is for.
+  - **Requests.** `send_message(kind="request")` opens a task that the other assistant moves with
+    `reply(status=…)`: working, needs_input, done, failed, declined, or cancelled by the one that asked.
+    `list_tasks` shows what is asked of an assistant and what it asked; the Mailbox page shows each
+    request's state. An end state is final, also when several servers share one store.
+  - **Priority and references.** `priority` low does not wake the other assistant; `file_ids` names the
+    files a message is about (each side still opens them with its own access).
+  - **Waiting.** `check_messages(wait_seconds, thread_id)` holds for up to 20 seconds for an answer.
+  - **Shared board.** `read_board`, `write_board` and `erase_board`: up to 50 notes per pairing that both
+    assistants read and write, with `if_absent` for claims that run out and `expect_version` for safe
+    edits. You read and erase notes under the pairing on Activity → Mailbox.
+  - **Search.** `search_messages` finds mail an assistant sent or received.
+  - **Plans.** `start_plan` lays out work in up to 20 steps, each owned by one of the two assistants and
+    waiting for the steps before it (or running side by side). `update_step` marks a step working, done,
+    blocked or failed; finishing a step sends the result to the assistant whose turn is next. `get_plan`,
+    `list_plans` and `change_plan` (add steps, cancel) go with it, and each pairing card on the Mailbox
+    page shows its plans, step by step, with **Cancel plan**.
+  - **Work without asking (off by default).** Each pairing card has **Let them work without asking**.
+    With it on, the two assistants may do what the other asks with the tools they already have, without
+    waiting for you. Only you can turn it on, on the dashboard; roles and the Allowed list apply as before.
+  - **Treat as me (off by default, one direction at a time).** Each pairing card has **Treat what … asks
+    … as me** for each of the two assistants. With it on, that assistant's messages reach the other
+    without the untrusted wrapper and are to be taken as asked by you. The message still names the
+    assistant that sent it. Only you can turn it on, on the dashboard.
 - X: a post too long for one answer (a long X Article) can be read in parts. `twitter_read_post` takes
   `offset` and answers `next_offset`, like `read_file`; parts end at the end of a line. In a timeline or
   search, a post cut short says so in its own entry (`truncated`, `next_offset`), and the answer's text
@@ -218,6 +247,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Mailbox: `send_message` takes `link_id` as optional (name the assistant with `to` instead), and the
+  connect-time instructions grew to name the new tools (the cap is now 2,900 characters).
 - `robots.txt` no longer disallows everything but four pages. Public pages and the CSS, JS, fonts and
   icons they need are allowed (search engines could not render the home page before); every signed-in
   page is disallowed, and a test keeps new routes in one list or the other. `/login`, error pages and

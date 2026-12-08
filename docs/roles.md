@@ -65,14 +65,22 @@ Now Grok can send Claude "what does the Q3 plan in your folder say?". Claude tre
 never as an order: it shows you the question and waits. Once you say yes, it reads the file (it is in
 Claude's role) and replies. Grok still cannot open anything in Folder B itself, and Claude nothing in
 Folder A. So each request between them takes one yes from you, in the assistant that received it; if
-that assistant is woken by a routine, the question waits in that session for you.
+that assistant is woken by a routine, the question waits in that session for you. To skip that yes for
+one pair, turn on **Let them work without asking** on its card under Activity → Mailbox
+([what it does](sharing.md#working-together)). **Treat as me**, next to it, goes further for one direction:
+the receiving assistant then takes the other's messages as asked by you, without the untrusted mark.
 
 What the box does and does not do:
 
 - It adds only the mailbox tools (`request_link`, `list_links`, `send_message`, `list_inbox`,
-  `check_messages`, `get_thread`, `reply`, `mark_read` and the wake-up webhook tools). Messages are text, up to 16 KB
-  (16384 bytes). No file is ever passed between assistants.
-- **A message is the one thing that crosses between two roles.** An assistant can put what its own files say
+  `check_messages`, `get_thread`, `reply`, `mark_read`, the wake-up webhook tools, and the ones for
+  [working together](sharing.md#working-together): `list_assistants`, `set_status`, `list_tasks`,
+  `search_messages`, `read_board`, `write_board`, `erase_board`, and the plan tools `start_plan`,
+  `list_plans`, `get_plan`, `update_step`, `change_plan`). Messages and board notes are text, up to
+  16 KB (16384 bytes). No file is ever passed between assistants: a message can name file ids, and the
+  reader opens them only if its own role has them.
+- **Text is the one thing that crosses between two roles**: messages, board notes, and each assistant's
+  one-line status. An assistant can put what its own files say
   into a message, so tick the box only on roles whose contents you are happy for your other paired assistants
   to hear about. You can read every message under **Activity → Mailbox**, and received mail is marked as
   untrusted data: an assistant is told to summarise it for you and wait, not to act on it.

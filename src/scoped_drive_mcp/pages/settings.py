@@ -353,6 +353,12 @@ def settings_pages(
         messages = await blocking(ctx.mailbox.owner_messages, email)
         links = await blocking(ctx.mailbox.list_links, email)
         missing = await blocking(ctx.mailbox.missing_wakeups, email)
+        details = await blocking(ctx.mailbox.pair_details, email)
+        tasks = await blocking(ctx.mailbox.owner_tasks, email)
+        conversations = group_conversations(messages)
+        for convo in conversations:
+            first = convo["messages"][0]
+            convo["task"] = tasks.get((str(first.get("link_id")), str(first.get("thread_id"))))
         return render(
             request,
             "mailbox.html",
@@ -361,7 +367,8 @@ def settings_pages(
             pairs=[link for link in links["links"] if is_own_pairing(link)],
             missing_wakeups=missing,
             messages=messages,
-            conversations=group_conversations(messages),
+            conversations=conversations,
+            details=details,
         )
 
     def moved(path: str, **extra: str) -> Handler:
@@ -381,6 +388,8 @@ def settings_pages(
         action: str,
         purge: bool = False,
         expect_peer: str | None = None,
+        form_mode: str = "",
+        form_key: str = "",
     ) -> str:
         email = str(request.session.get("owner") or "")
         if action == "cancel":
@@ -389,6 +398,30 @@ def settings_pages(
         if action == "dismiss":
             ctx.mailbox.dismiss(email, link_id)
             return "Removed from your list."
+        if action == "autonomy":
+            mode = "act" if form_mode == "act" else "ask"
+            ctx.mailbox.set_autonomy(email, link_id, mode)
+            if mode == "act":
+                return (
+                    "These two assistants now act on each other's requests without asking "
+                    "you first. Every message is still listed here."
+                )
+            return "These two assistants now show you each request and wait."
+        if action == "trust":
+            on = form_mode == "on"
+            ctx.mailbox.set_trust(email, link_id, form_key, on)
+            if on:
+                return (
+                    "Done. What that assistant asks the other is now treated as asked by "
+                    "you, without the untrusted mark."
+                )
+            return "Done. Its messages are marked as coming from an assistant again."
+        if action == "erase-note":
+            gone = ctx.mailbox.owner_erase_note(email, link_id, form_key)
+            return "Note erased." if gone else "That note was already gone."
+        if action == "cancel-plan":
+            gone = ctx.mailbox.owner_cancel_plan(email, link_id, form_key)
+            return "Plan cancelled." if gone else "That plan was already over."
         if action == "purge":
             count = ctx.mailbox.delete_messages(email, link_id)["purged_messages"]
             return f"Deleted {count} stored message{'' if count == 1 else 's'} for both of you."
@@ -453,18 +486,42 @@ def settings_pages(
             return render(request, "error.html", 404, message="The mailbox is not configured.")
         link_id = request.path_params["link_id"]
         action = request.path_params["action"]
-        if action not in ("approve", "deny", "revoke", "cancel", "dismiss", "purge"):
+        if action not in (
+            "approve",
+            "deny",
+            "revoke",
+            "cancel",
+            "dismiss",
+            "purge",
+            "autonomy",
+            "erase-note",
+            "cancel-plan",
+            "trust",
+        ):
             return render(request, "error.html", 404, message="That page is not available.")
         purge = form.get("purge") == "on"
         try:
             message = await blocking(
-                _bridge_act, request, link_id, action, purge, form.get("peer") or None
+                _bridge_act,
+                request,
+                link_id,
+                action,
+                purge,
+                form.get("peer") or None,
+                form.get("mode") or "",
+                form.get("key") or "",
             )
         except MailboxError as exc:
             flash(request, "error", exc.message)
         else:
             # Pairings decide who can read the Sharing list, so every change is on record.
-            audit_owner(f"pairing_{action}", link=link_id, purge="1" if purge else None)
+            audit_owner(
+                f"pairing_{action.replace('-', '_')}",
+                link=link_id,
+                purge="1" if purge else None,
+                mode=(form.get("mode") or "ask") if action in ("autonomy", "trust") else None,
+                side=(form.get("key") or None) if action == "trust" else None,
+            )
             flash(request, "ok", message)
         return RedirectResponse(safe_next(form.get("next") or "/sharing?tab=people"), 303)
 
