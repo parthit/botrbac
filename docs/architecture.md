@@ -196,10 +196,10 @@ Written down so it is a decision, not a surprise.
   changing how anything calls it, but mixins are a step, not the end: the webhook part needs only
   the store and the wake settings (bar one report), and should become its own object that
   `Mailbox` holds.
-- **The largest modules left** are `mcp_oauth.py` (1,550 lines, the OAuth server), `extract.py`
-  (1,400, one parser per file format) and `dashboard.py` (1,200: the session, CSRF and error
-  wrappers, security headers, static assets and the route table). Each does one job; `extract.py`
-  would split by format if it grows.
+- **A few modules are still large.** The biggest are `dashboard.py` (the session, CSRF and error
+  wrappers, security headers, static assets and the route table), `mcp_oauth.py` (the OAuth server)
+  and `extract.py` (one parser per file format). `wc -l src/scoped_drive_mcp/*.py` gives the current
+  sizes. `dashboard.py` and `extract.py` are due to be split; `extract.py` splits by format.
 - **Atomic operations are not all in the store interface.** `swap`, `getdel` and `replace_list` exist
   on every backend but are reached with `getattr`, and `replace` exists only on `SignedStore`.
   Without `ENCRYPTION_KEY` (static-token deployments only) two pairing updates fall back to
@@ -212,21 +212,3 @@ Written down so it is a decision, not a surprise.
 - **Terminal's enforcement is on the person's own computer.** A person who edits the cached policy
   and its signature key can widen their own role ([security.md](security.md) says so). It limits
   agents, not the human who owns the machine.
-
-## Scorecard
-
-Scored against what a design review would ask of a system this size. 10 is "nothing a reviewer
-would change".
-
-| Area | Score | Why |
-|---|---|---|
-| Access control correctness | 9.5 | Role and allowlist checks cannot be skipped: registration enforces the first, every service method goes through the guard, and both fail closed. Signed records, hashed tokens, per-tenant key prefixes |
-| OAuth and sessions | 9 | Exact redirect match, S256 only, atomic single-use codes, rotation with reuse detection, CSRF on every form. Non-transactional rotation (above) costs the point |
-| Untrusted input | 9 | Documents parsed in a limited child process; Drive queries built from a fixed template; webhook targets allowlisted and pinned to a public address |
-| Data layer | 8.5 | One contract over three backends, tested against real servers; atomic primitives; expiry and sweep on all of them. The interface gap above keeps it from higher |
-| Reliability and operations | 8.5 | Liveness and readiness, scheduled clean-up, fail-closed startup, errors labelled by cause. No tracing or metrics beyond logs and Vercel's own |
-| Performance and cost | 8.5 | Static assets served from the CDN, pooled store connections, bounded Drive fan-out, blocking work off the event loop. Top-level listing is still one read per allowed item |
-| Testing | 9 | Over 3,000 tests with no network, a fake Drive that enforces the same query grammar, backend contract tests, a Node suite for the signer |
-| Delivery | 8.5 | Locked dependencies, pinned actions, drift check for the deploy manifest, dependabot. mypy covers the server and the CLI |
-| Documentation | 9 | Threat model, self-hosting, every tool and every setting, and this document |
-| Code organisation | 8.5 | One composition root (`server.build_app`); tools, pages, store and pairing each split by concern, with no module over 1,550 lines and most under 900. `Mailbox` as mixins and the three large single-purpose modules (above) keep it from higher |

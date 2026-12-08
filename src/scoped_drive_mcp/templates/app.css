@@ -981,6 +981,8 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   border: solid var(--ok); border-width: 0 0 2px 2px; transform: rotate(-45deg);
 }
 .roles { margin: 24px 0 20px; }
+/* The home page has a section.roles with its own top padding; a form's role list takes none. */
+fieldset.roles { padding-top: 0; }
 .roles legend { padding: 0; font-size: 18px; letter-spacing: -0.01em; margin-bottom: 12px; }
 .role {
   display: flex; align-items: flex-start; gap: 12px; padding: 13px 16px; margin: 0 0 8px;

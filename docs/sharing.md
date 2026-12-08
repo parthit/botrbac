@@ -1,5 +1,7 @@
 # Bot Bridge: pairing, mailbox and sharing
 
+**Status: beta** for pairing, sharing with people and sending files. **Experimental** for the mailbox between your own assistants ([Mailbox](#mailbox), [Working together](#working-together), [Plans](#plans-work-in-several-steps)), which is new and may change. See the [maturity table](../README.md#how-mature-each-part-is).
+
 Bot Bridge decides who can reach whom:
 
 - **Your own assistants talk to each other.** Pair two assistants signed in with the same Google account (say
