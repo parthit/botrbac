@@ -2,6 +2,8 @@
 their states, priority, who is around, the shared board, search, waiting for an answer,
 and the pairing's "work without asking" setting."""
 
+import json
+
 import pytest
 
 from scoped_drive_mcp.bridge import (
@@ -812,3 +814,43 @@ def test_two_statuses_at_once_leave_the_first_end_state() -> None:
     first = next(s for s in statuses if s)
     assert task["state"] == first and task["final"] is True
     assert set(errors) <= {"task_closed"}
+
+
+def test_a_status_from_another_server_is_not_overwritten() -> None:
+    """Two servers share the store but not the lock: the save is a compare-and-set, so a
+    task another server ended while this one was deciding stays ended."""
+    box = _box()
+    self_pair(box)
+    asked = _ask(box)
+    thread = asked["thread_id"]
+    link_id = next(iter(box.owner_tasks(ME)))[0]
+    key = f"bridge:task:{link_id}:{thread}"
+    real_get = box.store.get
+    raced: list[str] = []
+
+    def get(name: str):
+        raw = real_get(name)
+        if name == key and raw and not raced:
+            # The other server ends the task between this server's read and its save.
+            raced.append(raw)
+            ended = {**json.loads(raw), "state": "cancelled", "last_msg_id": "elsewhere"}
+            box.store.set(key, json.dumps(ended), ex=3600)
+        return raw
+
+    task = box._task(link_id, thread)
+    message = {
+        "link_id": link_id,
+        "thread_id": thread,
+        "msg_id": "late",
+        "from": task["assignee"],
+        "to": task["requester"],
+        "status": "done",
+    }
+    box.store.get = get  # type: ignore[method-assign]
+    try:
+        box._apply_task(message)
+    finally:
+        box.store.get = real_get  # type: ignore[method-assign]
+    assert raced
+    after = box._task(link_id, thread)
+    assert after["state"] == "cancelled" and after["last_msg_id"] == "elsewhere"

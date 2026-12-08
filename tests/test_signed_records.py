@@ -607,3 +607,16 @@ def test_mail_and_held_file_records_cannot_be_rewritten_or_moved(monkeypatch) ->
     assert signed.hgetall("allowlist") == {}
     monkeypatch.setattr(store_module.time, "time", lambda: store_module.UNSIGNED_CONTENT_UNTIL + 1)
     assert signed.get("bridge:msg:old") is None
+
+
+def test_replace_works_on_a_record_that_is_never_signed() -> None:
+    """With REQUIRE_SIGNED_RECORDS on, `replace` reads a never-signed kind as `get` does,
+    and still refuses an unsigned record of a signed kind."""
+    raw, store = _signed(require=True)
+    store.set("bridge:task:lnk_1:thr_1", "one")
+    assert store.replace("bridge:task:lnk_1:thr_1", "two", "three") is False
+    assert store.replace("bridge:task:lnk_1:thr_1", "one", "two") is True
+    assert store.get("bridge:task:lnk_1:thr_1") == "two" == raw.get("bridge:task:lnk_1:thr_1")
+    raw.set("bridge:link:lnk_1", "unsigned")
+    assert store.replace("bridge:link:lnk_1", "unsigned", "changed") is False
+    assert raw.get("bridge:link:lnk_1") == "unsigned"

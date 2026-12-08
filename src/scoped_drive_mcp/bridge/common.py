@@ -40,6 +40,8 @@ PRIORITIES = ("low", "normal", "urgent")
 # one that asked may cancel. The last four are final: a follow-up is a new request.
 TASK_STATES = ("open", "working", "needs_input", "done", "failed", "declined", "cancelled")
 TASK_FINAL = frozenset({"done", "failed", "declined", "cancelled"})
+# How often a task update is retried when another server changed the task meanwhile.
+TASK_SWAP_TRIES = 4
 ASSIGNEE_STATES = frozenset({"working", "needs_input", "done", "failed", "declined"})
 MAX_SUBJECT_CHARS = 120
 MAX_FILE_IDS = 10

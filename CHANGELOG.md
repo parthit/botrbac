@@ -62,7 +62,7 @@ version may include breaking changes; they are called out under **Changed** or *
   - **Requests.** `send_message(kind="request")` opens a task that the other assistant moves with
     `reply(status=…)`: working, needs_input, done, failed, declined, or cancelled by the one that asked.
     `list_tasks` shows what is asked of an assistant and what it asked; the Mailbox page shows each
-    request's state.
+    request's state. An end state is final, also when several servers share one store.
   - **Priority and references.** `priority` low does not wake the other assistant; `file_ids` names the
     files a message is about (each side still opens them with its own access).
   - **Waiting.** `check_messages(wait_seconds, thread_id)` holds for up to 20 seconds for an answer.

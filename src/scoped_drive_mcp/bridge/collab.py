@@ -8,6 +8,7 @@ none of it.
 """
 
 import json
+import logging
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -33,6 +34,7 @@ from .common import (
     STATUS_TTL,
     TASK_FINAL,
     TASK_STATES,
+    TASK_SWAP_TRIES,
     MailboxError,
     _check_body,
     _email,
@@ -351,24 +353,40 @@ class CollabMixin:
             return
         # Read, checked and saved under one lock (not `_lock`, which a plan holds while
         # it sends its hand-off): of two statuses sent at the same moment, say done and
-        # cancelled, the first ends the task and the second finds it ended.
+        # cancelled, the first ends the task and the second finds it ended. The lock
+        # covers this process; the save is also a compare-and-set in the store, so two
+        # servers sharing it cannot both end one task.
+        key = f"bridge:task:{link_id}:{thread}"
+        swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
         with self._task_lock:
-            task = self._task(link_id, thread)
-            if (
-                task is None
-                or task["state"] in TASK_FINAL
-                or task["last_msg_id"] == message["msg_id"]
-            ):
-                return
-            status = message.get("status")
-            if status:
-                task["state"] = status
-            elif task["state"] == "needs_input" and message["from"] == task["requester"]:
-                # The answer to the question: the work goes on.
-                task["state"] = "working"
-            task["updated_at"] = now
-            task["last_msg_id"] = message["msg_id"]
-            self._save_task(task)
+            for _ in range(TASK_SWAP_TRIES):
+                raw = self.store.get(key)
+                task = self._task(link_id, thread)
+                if (
+                    task is None
+                    or task["state"] in TASK_FINAL
+                    or task["last_msg_id"] == message["msg_id"]
+                ):
+                    return
+                status = message.get("status")
+                if status:
+                    task["state"] = status
+                elif task["state"] == "needs_input" and message["from"] == task["requester"]:
+                    # The answer to the question: the work goes on.
+                    task["state"] = "working"
+                task["updated_at"] = now
+                task["last_msg_id"] = message["msg_id"]
+                if swap is None or raw is None:
+                    self._save_task(task)
+                    return
+                if swap(key, raw, json.dumps(task)):
+                    return
+                if self.store.get(key) == raw:
+                    # Nothing changed, so this store cannot swap: a plain write.
+                    self._save_task(task)
+                    return
+                # It changed in between (another server): read it again and re-check.
+            logging.getLogger(__name__).warning("task_update_lost_race")
 
     def _task_view(self, link_id: str, thread: str, mine: set[str]) -> dict[str, Any] | None:
         task = self._task(link_id, thread)
