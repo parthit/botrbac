@@ -33,7 +33,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from .auth import current_principal
+from .paging import read_reach, read_window, window
 from .policy import PayloadToolError, may_call
+from .scope import InvalidInputError
 from .store import TWITTER_EPOCH_KEY, AllowEntry, Allowlist, KeyValueStore, TokenVault
 from .twitter_client import (
     BY_HANDLE,
@@ -52,12 +54,12 @@ from .twitter_client import (
     TwitterOAuthUnavailableError,
     TwitterRateLimitedError,
     TwitterUnauthorizedError,
+    article_fields,
+    expand_post,
     has_scope,
     normalize_tweet_id,
     parse_source,
     post_article,
-    post_links,
-    post_text,
     post_url,
     users_by_id,
 )
@@ -534,6 +536,62 @@ class TwitterService:
 
     # ---- text ----------------------------------------------------------------------
 
+    def _entry(
+        self, post: dict[str, Any], users: dict[str, dict[str, Any]]
+    ) -> tuple[dict[str, Any], str]:
+        """(metadata, text) of one post. The text is everything an assistant reads of
+        it: a header line, the post, where its links lead, and an X Article's text. A
+        website or the author wrote all of it, so it only ever goes out wrapped."""
+        author = users.get(str(post.get("author_id") or "")) or {}
+        username = author.get("username") if isinstance(author.get("username"), str) else None
+        text, links = expand_post(post)
+        header = f"[post {post['id']}] @{username or post.get('author_id')}"
+        if post.get("created_at"):
+            header += f", {post['created_at']}"
+        block = f"{header}\n{text}\n"
+        for link in links:
+            about = " – ".join(link[k] for k in ("title", "description") if k in link)
+            block += f"[link] {link['url']}" + (f" ({about})" if about else "") + "\n"
+        article = post_article(post)
+        if article:
+            block += f"[article] {article[0]}\n{article[1]}\n"
+        if isinstance(post.get("article"), dict) and not (article and article[1]):
+            # X sent an article with no text where Bot RBAC looks: the field names (never
+            # their values) say what to read instead.
+            logger.warning("X article without readable text; fields: %s", article_fields(post))
+        meta: dict[str, Any] = {
+            "id": post["id"],
+            "author_id": post.get("author_id"),
+            "author": f"@{username}" if username else None,
+            "created_at": post.get("created_at"),
+            "url": post_url(username, post["id"]),
+        }
+        metrics = post.get("public_metrics")
+        if isinstance(metrics, dict):
+            meta["metrics"] = {
+                k: v for k, v in metrics.items() if isinstance(v, int) and k.endswith("count")
+            }
+        refs = post.get("referenced_tweets")
+        if isinstance(refs, list):
+            meta["references"] = [
+                {"type": r.get("type"), "id": r.get("id")}
+                for r in refs
+                if isinstance(r, dict) and isinstance(r.get("id"), str)
+            ]
+        if article:
+            meta["article"] = True
+        return meta, block
+
+    @staticmethod
+    def _part(text: str, start: int, limit: int) -> int:
+        """How many characters to return from `start`: `limit`, or fewer so that a part
+        with more after it ends at the end of a line (when one is in its second half)."""
+        end = start + limit
+        if len(text) <= end:
+            return limit
+        newline = text.rfind("\n", start + limit // 2, end)
+        return newline + 1 - start if newline != -1 else limit
+
     def _posts(
         self,
         page: dict[str, Any],
@@ -541,7 +599,13 @@ class TwitterService:
         limit: int | None = None,
     ) -> tuple[list[dict[str, Any]], str, bool]:
         """(metadata per post, their text as one wrapped block, truncated). At most
-        `limit` posts: X returns at least 5 (timelines) or 10 (search) whatever is asked."""
+        `limit` posts: X returns at least 5 (timelines) or 10 (search) whatever is asked.
+
+        The text is at most `max_chars` characters (the markers around it are not
+        counted, as for files). A post that would pass that is left out, with the ones
+        after it. A first post that is longer on its own (a long article) is cut at the
+        end of a line instead, and its metadata says so: `truncated`, and the
+        `next_offset` that twitter_read_post continues from."""
         users = users_by_id(page)
         posts: list[dict[str, Any]] = []
         lines: list[str] = []
@@ -555,55 +619,40 @@ class TwitterService:
                 continue
             if limit is not None and len(posts) >= limit:
                 break
-            author = users.get(str(post.get("author_id") or "")) or {}
-            username = author.get("username") if isinstance(author.get("username"), str) else None
-            text = post_text(post)
-            header = f"[post {post['id']}] @{username or post.get('author_id')}"
-            if post.get("created_at"):
-                header += f", {post['created_at']}"
-            block = f"{header}\n{text}\n"
-            # Where each link leads, and an X Article's text, go inside the untrusted
-            # block with the post: a website or the author wrote them.
-            links = post_links(post)
-            for link in links:
-                about = " – ".join(link[k] for k in ("title", "description") if k in link)
-                block += f"[link] {link['url']}" + (f" ({about})" if about else "") + "\n"
-            article = post_article(post)
-            if article:
-                block += f"[article] {article[0]}\n{article[1]}\n"
-            if size + len(block) > self.max_chars:
+            meta, block = self._entry(post, users)
+            # Blocks are joined by one newline: none before the first.
+            joined = len(block) + (1 if lines else 0)
+            if size + joined > self.max_chars:
                 truncated = True
                 if lines:
                     break
-                # One post longer than the limit (a long article): its start, not nothing.
-                block = block[: self.max_chars]
-            size += len(block)
+                # Longer than max_chars on its own, so something is always cut here.
+                kept = self._part(block, 0, self.max_chars)
+                block = block[:kept]
+                joined = kept
+                meta["truncated"] = True
+                meta["next_offset"] = kept
+            size += joined
             lines.append(block)
-            meta: dict[str, Any] = {
-                "id": post["id"],
-                "author_id": post.get("author_id"),
-                "author": f"@{username}" if username else None,
-                "created_at": post.get("created_at"),
-                "url": post_url(username, post["id"]),
-            }
-            metrics = post.get("public_metrics")
-            if isinstance(metrics, dict):
-                meta["metrics"] = {
-                    k: v for k, v in metrics.items() if isinstance(v, int) and k.endswith("count")
-                }
-            refs = post.get("referenced_tweets")
-            if isinstance(refs, list):
-                meta["references"] = [
-                    {"type": r.get("type"), "id": r.get("id")}
-                    for r in refs
-                    if isinstance(r, dict) and isinstance(r.get("id"), str)
-                ]
-            if article:
-                meta["article"] = True
             posts.append(meta)
             if truncated:
                 break
         return posts, wrap("\n".join(lines), UNTRUSTED_START, UNTRUSTED_END), truncated
+
+    @staticmethod
+    def _cut_note(posts: list[dict[str, Any]]) -> str:
+        """What to do about an answer that did not hold everything."""
+        cut = next((p for p in posts if p.get("next_offset")), None)
+        if cut is not None:
+            return (
+                f"Post {cut['id']} is longer than one answer holds. Read the rest with "
+                f"twitter_read_post, post_id {cut['id']} and offset {cut['next_offset']}. "
+                "Posts after it were left out; ask for them with twitter_read_post."
+            )
+        return (
+            "Not every post fitted in one answer. Ask for fewer, or read one with "
+            "twitter_read_post."
+        )
 
     # ---- tools -------------------------------------------------------------------
 
@@ -658,7 +707,7 @@ class TwitterService:
                 # Gone, suspended, protected or private now: the same as not allowed.
                 raise self._not_allowed(str(source)) from None
             posts, content, truncated = self._posts(page, limit=limit)
-            return {
+            out = {
                 "source": entry.id,
                 "name": entry.name,
                 "type": kind,
@@ -666,6 +715,9 @@ class TwitterService:
                 "truncated": truncated,
                 "content": content,
             }
+            if truncated:
+                out["note"] = self._cut_note(posts)
+            return out
 
         return self._run(run)
 
@@ -683,10 +735,17 @@ class TwitterService:
             raise self._not_allowed(post_id)
         return page
 
-    def read_post(self, post: str) -> dict[str, Any]:
+    def read_post(self, post: str, offset: int = 0) -> dict[str, Any]:
+        """One post by an allowed account. `offset` continues a post longer than one
+        answer holds (a long X Article) from the `next_offset` of the part before. The
+        post is checked against the allowlist and read again on every call."""
         post_id = normalize_tweet_id(post)
         if post_id is None:
             raise _invalid("post must be an X post id or an x.com post link.")
+        try:
+            start, limit = read_window(offset, None, self.max_chars)
+        except InvalidInputError as exc:
+            raise _invalid(str(exc)) from None
         self._require_action("read")
         if not self._allowed_users():
             if not self._vault().twitter():
@@ -695,12 +754,16 @@ class TwitterService:
 
         def run(api: TwitterApi) -> dict[str, Any]:
             page = self._readable_post(api, post_id)
-            posts, content, truncated = self._posts({**page, "data": [page["data"]]})
-            return {
-                **(posts[0] if posts else {"id": post_id}),
-                "truncated": truncated,
-                "content": content,
-            }
+            meta, block = self._entry(page["data"], users_by_id(page))
+            result: dict[str, Any] = {**meta, "truncated": False}
+            part = window(block, result, start, self._part(block, start, limit))
+            if result.get("next_offset", 0) > read_reach(self.max_chars):
+                # The next call would refuse that offset. Not window(furthest=...): its
+                # note sends the reader to download_file, which X posts do not have.
+                del result["next_offset"]
+                result["note"] = "The rest of this post is further than it can be read in parts."
+            result["content"] = wrap(part, UNTRUSTED_START, UNTRUSTED_END)
+            return result
 
         return self._run(run)
 
@@ -769,6 +832,7 @@ class TwitterService:
             out["note"] = " ".join(notes)
             if truncated:
                 out["truncated"] = True
+                out["note"] += " " + self._cut_note(posts)
             return out
 
         return self._run(run)
