@@ -2,6 +2,7 @@
 
 import io
 import json
+import subprocess
 import sys
 
 import pytest
@@ -208,3 +209,17 @@ def test_hooks_remove_cleans_up_an_emptied_section(home) -> None:
     install_claude_code(settings)
     remove_claude_code(settings)
     assert json.loads(settings.read_text()) == {}
+
+
+def test_the_hook_does_not_load_the_mcp_sdk():
+    # Agents run `botrbac check` before every tool call. Loading the MCP SDK (through
+    # `gateway`) cost about half a second each time; the check needs none of it.
+    probe = (
+        "import sys, botrbac_cli.main, botrbac_cli.check\n"
+        "heavy = ('mcp', 'botrbac_cli.gateway', 'pydantic', 'anyio')\n"
+        "print(','.join(m for m in heavy if m in sys.modules))"
+    )
+    out = subprocess.run(  # noqa: S603 - our own interpreter and a fixed script
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == ""

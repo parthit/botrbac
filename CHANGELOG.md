@@ -190,6 +190,9 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Fixed
 
+- Terminal: the hook (`botrbac check`) runs about three times faster, about 0.2 s instead of 0.5 to
+  0.7 s, before every tool call an agent makes. It loaded the whole MCP SDK through the gateway, which
+  it does not use.
 - Tools: text holding half of a surrogate pair (`"\ud800"` in JSON) is refused with `invalid_input`.
   It used to be stored, and every dashboard page that showed it (the Inbox, Requests and Activity, and
   for a file sent with such a name, the other person's Inbox and Sharing pages) then answered with a
