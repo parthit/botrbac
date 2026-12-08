@@ -338,6 +338,12 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Terminal: `cmd/` roles read `$(…)` and backticks inside single quotes as the plain text they are
+  (`echo 'cost: $(5)'`, `grep -n '$(' src`), and allow Claude Code's commit form
+  `git commit -m "$(cat <<'EOF' … EOF\n)"` when the role allows `cmd/git` and `cmd/cat`. Such text is
+  still blocked in an assignment or next to a builtin that could run it later (`let`, `trap`, `read`,
+  `PS4=…`, a shell). Before, both were refused with "command substitution".
+
 - Mailbox: `send_message` takes `link_id` as optional (name the assistant with `to` instead), and the
   connect-time instructions grew to name the new tools (the cap is now 2,900 characters).
 - `robots.txt` no longer disallows everything but four pages. Public pages and the CSS, JS, fonts and
