@@ -142,6 +142,41 @@ def test_activity_page_links_to_older_rows(site_with_rows) -> None:
     assert 'id="activity-older"' not in second.text
 
 
+def test_a_long_chain_of_helpers_renders_with_capped_nesting(world, memstore, oauth) -> None:
+    """Audit 2026-12-07: chained helper rows nest the page's templates one level each.
+    Past MAX_HELPER_DEPTH they are shown after the prompt's steps, and the page says why."""
+    from scoped_drive_mcp.terminal.present import MAX_HELPER_DEPTH
+
+    browser = dash.client(terminal_app(world, memstore, oauth))
+    dash.login(browser)
+    issued = connect_terminal(browser)
+    now = time.time() - 1000
+
+    def row(i: int, **extra) -> dict:
+        return {
+            "event_id": uuid.uuid4().hex,
+            "ts": now + i,
+            "agent": "claude-code",
+            "tool": "claude-code/Task",
+            "decision": "allow",
+            "reason": "ok",
+            "role": "full",
+            "prompt_id": "p1",
+            **extra,
+        }
+
+    rows = [row(0, tool_use_id="t-main")]
+    for n in range(60):
+        parent = {"parent_agent_id": f"h{n - 1}"} if n else {"agent_type": "general"}
+        rows.append(row(2 * n + 1, tool_use_id=f"t{n}", agent_id=f"h{n}", **parent))
+    sent = browser.post("/api/terminal/audit", json={"rows": rows}, headers=bearer(issued))
+    assert sent.json()["accepted"] == len(rows)
+    page = browser.get("/terminal/activity")
+    assert page.status_code == 200
+    assert page.text.count('class="helper-steps thread"') == 60
+    assert f"more than {MAX_HELPER_DEPTH} deep" in page.text
+
+
 def test_rows_from_one_upload_share_an_arrival_time_and_all_show() -> None:
     store = MemoryStore()
     log = TerminalActivity(store, clock=lambda: NOW)

@@ -358,7 +358,9 @@ are off`.
   push service sees an app name, a file name or anyone's words ([security.md](security.md)).
 - Messages go only to Google's, Mozilla's, Apple's and Microsoft's push services, over HTTPS, without
   following redirects. At most 12 an hour per person, of all kinds together (an assistant that files many
-  requests can use them up; the rest still wait in the Inbox), and 10 browsers per person.
+  requests can use them up; the rest still wait in the Inbox), and 10 browsers per person. Paired
+  people's items (their requests and sent files) may use only 8 of the 12 (and 24 of the 36 tries below),
+  so a paired person cannot use up the pushes for "An assistant is asking for access".
 - The push is sent during the call that caused it, to all of the person's browsers at once, and that call
   waits at most 3 seconds for it. A push service slower than that is not waited for. If a push fails, the
   call answers as usual and the item waits in the Inbox. Only pushes a browser took count toward the 12 (a burst at the same moment can go a few over), and

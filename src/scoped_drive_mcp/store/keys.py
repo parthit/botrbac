@@ -34,10 +34,11 @@ BOT_TOKEN_KEY = "vault:bot_refresh_token"  # noqa: S105 - a key name
 NOTION_TOKEN_KEY = "vault:notion_token"  # noqa: S105 - a key name
 ONEDRIVE_TOKEN_KEY = "vault:onedrive_token"  # noqa: S105 - a key name
 TWITTER_TOKEN_KEY = "vault:twitter_token"  # noqa: S105 - a key name
-# A random value that changes whenever a OneDrive or X connection is made or ended. A token
-# refresh reads it before calling the service and checks it again around its write, so a
+# A random value that changes whenever a Notion, OneDrive or X connection is made or ended. A
+# token refresh reads it before calling the service and checks it again around its write, so a
 # refresh that finishes after a disconnect (or a new connection) cannot bring the old
-# connection back (TokenVault.set_onedrive / set_twitter with `epoch`).
+# connection back (TokenVault.set_notion / set_onedrive / set_twitter with `epoch`).
+NOTION_EPOCH_KEY = "vault:notion_epoch"
 ONEDRIVE_EPOCH_KEY = "vault:onedrive_epoch"
 TWITTER_EPOCH_KEY = "vault:twitter_epoch"
 USERS_INDEX = "users:index"

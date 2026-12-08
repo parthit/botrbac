@@ -161,7 +161,8 @@
   to the browser (RFC 8291), and the service worker shows fixed words for its kind and opens the Inbox,
   where the person reads the rest signed in. Pushes go only to the browsers' own push services (an exact
   list of hosts, HTTPS, no redirects, checked when a browser subscribes and again before each send), so a
-  signed-in browser cannot make the server send requests elsewhere. At most 12 an hour per person, and
+  signed-in browser cannot make the server send requests elsewhere. At most 12 an hour per person, of
+  which a paired person's items may use only 8, so they cannot crowd out an assistant asking for access;
   errors are logged by type, since a push address works as a secret. The service worker has no `fetch`
   handler: it never answers or caches a page.
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
@@ -224,7 +225,9 @@
   expired (5 minutes). One account holds at most 25 connections: approving another disconnects
   the one it used longest ago, and a connection whose refresh token has ended is removed. `/oauth/register`
   and `/oauth/token` read at most 64 KB, refuse multipart bodies, and refuse (without counting it against
-  the rate limit) a request a page on another website made a browser send.
+  the rate limit) a request a page on another website made a browser send: one whose `Origin` is
+  another website, or that the browser marks `Sec-Fetch-Site: cross-site` (a sandboxed frame on any
+  site sends `Origin: null`, as some desktop apps do).
   This server's own `/oauth/done` page is accepted only when `OAUTH_TEST_CALLBACK=1` (local testing). Leave
   it off in production: a code sent there lands in front of the person who clicked Allow.
 - **Audit log:** every tool call writes one JSON line to stdout, visible in Vercel's runtime logs. Each line has

@@ -238,8 +238,8 @@ class DropBox:
     def _storage_full(self) -> SharedAccessError:
         return SharedAccessError(
             "storage_full",
-            "Sending files is paused for now: this app's file storage is near its limit. "
-            "Try again later.",
+            "Sending files is paused for now: this app's file storage is near its limit, or "
+            "you have sent a lot of files lately. Try again later.",
         )
 
     def _budget(self, row_or_layout: dict[str, Any]) -> BlobBudget | None:
@@ -584,7 +584,7 @@ class DropBox:
         refusal = None
         if budget is not None:
             budget.maybe_sweep()
-            if not budget.allows(layout["parts"]):
+            if not budget.allows(layout["parts"], you):
                 refusal = self._storage_full()
         if refusal is None:
             refusal = self._refusal(you, them, size)
@@ -592,7 +592,7 @@ class DropBox:
             refusal is None
             and budget is not None
             and charge
-            and not budget.reserve(layout["parts"])
+            and not budget.reserve(layout["parts"], you)
         ):
             refusal = self._storage_full()
         if refusal is not None:
@@ -778,7 +778,7 @@ class DropBox:
                 # is still charged (the counters are never decremented); that keeps the
                 # count an upper bound on what Blob was asked to store.
                 budget = self._budget(row)
-                if budget is not None and not budget.reserve(len(puts)):
+                if budget is not None and not budget.reserve(len(puts), you):
                     for claim in claims:
                         self.store.delete(claim)
                     audit(
@@ -846,7 +846,7 @@ class DropBox:
                         "invalid_input", "That part of the file already arrived."
                     )
                 budget = self._budget(row)
-                if budget is not None and not budget.reserve(1):
+                if budget is not None and not budget.reserve(1, you):
                     raise self._storage_full()
                 try:
                     self._put_piece(row, n, data)

@@ -33,6 +33,7 @@ Rules:
 import re
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -52,6 +53,17 @@ REF_FIELDS = "id,parents,trashed,mimeType"
 NOT_IN_SCOPE = "file not found or not shared with the assistant"
 PROTECTED = "items the owner granted directly cannot be renamed or trashed"
 HOLDS_PROTECTED = "this folder holds an item the owner granted directly, so it cannot be trashed"
+# Cache partitions (an actor, or an actor and a guest) a guard keeps; the least recently
+# stored goes first. Each keeps at most max_folders + max_lookups folders.
+MAX_PARTITIONS = 64
+
+
+def _lru_put[K, V](cache: OrderedDict[K, V], key: K, value: V, limit: int) -> None:
+    """Store `key` as the newest entry, dropping the oldest entries past `limit`."""
+    cache[key] = value
+    cache.move_to_end(key)
+    while len(cache) > limit:
+        cache.popitem(last=False)
 
 
 class ForbiddenError(Exception):
@@ -162,9 +174,16 @@ class ScopeGuard:
         # Caches are partitioned by the actor email. An unset actor shares one cache so
         # single-tenant tests keep their current behavior. User A's allowlist must not
         # satisfy user B's scope check.
-        self._ancestors: dict[str, dict[str, tuple[float, FileRef | None]]] = {}
-        self._folders: dict[str, tuple[float, frozenset[str], tuple[str, ...]]] = {}
-        self._allowed: dict[str, tuple[float, dict[str, str]]] = {}
+        # Each is bounded (MAX_PARTITIONS partitions, least recently stored out first), so a
+        # warm instance that sees many people does not grow without end.
+        self._ancestors: OrderedDict[str, OrderedDict[str, tuple[float, FileRef | None]]] = (
+            OrderedDict()
+        )
+        self._folders: OrderedDict[str, tuple[float, frozenset[str], tuple[str, ...]]] = (
+            OrderedDict()
+        )
+        self._allowed: OrderedDict[str, tuple[float, dict[str, str]]] = OrderedDict()
+        self.max_partitions = MAX_PARTITIONS
 
     def partition_by(
         self, partition: Callable[[], str], *, protected: ProtectedSource | None = None
@@ -240,7 +259,7 @@ class ScopeGuard:
         if root:
             items[root] = FOLDER_MIME
         with self._lock:
-            self._allowed[who] = (now + self.allowlist_ttl, items)
+            _lru_put(self._allowed, who, (now + self.allowlist_ttl, items), self.max_partitions)
         return items
 
     def invalidate_allowlist(self) -> None:
@@ -276,15 +295,22 @@ class ScopeGuard:
                 return cached[1]
         ref = self._fetch(folder_id)
         with self._lock:
-            self._ancestors.setdefault(who, {})[folder_id] = (now + self.ttl, ref)
+            self._put_ancestor(who, folder_id, (now + self.ttl, ref))
         return ref
+
+    def _put_ancestor(self, who: str, folder_id: str, entry: tuple[float, FileRef | None]) -> None:
+        """Under the lock: cache one folder, within the partition and folder bounds."""
+        bucket = self._ancestors.get(who)
+        if bucket is None:
+            bucket = OrderedDict()
+        _lru_put(self._ancestors, who, bucket, self.max_partitions)
+        _lru_put(bucket, folder_id, entry, self.max_folders + self.max_lookups)
 
     def remember(self, ref: FileRef) -> None:
         """Seed the ancestor cache with a folder we just saw from Drive."""
         if ref.is_folder:
             with self._lock:
-                bucket = self._ancestors.setdefault(self._who(), {})
-                bucket[ref.id] = (self._clock() + self.ttl, ref)
+                self._put_ancestor(self._who(), ref.id, (self._clock() + self.ttl, ref))
 
     def invalidate(self, file_id: str | None = None) -> None:
         with self._lock:
@@ -514,7 +540,7 @@ class ScopeGuard:
 
         folders = tuple(seen)
         with self._lock:
-            self._folders[who] = (now + self.ttl, key, folders)
+            _lru_put(self._folders, who, (now + self.ttl, key, folders), self.max_partitions)
         return folders
 
     def individual_files(self) -> set[str]:
