@@ -82,7 +82,8 @@ opens a task on that thread. The task is `open`, then the assistant that was ask
 `failed` or `declined`. The assistant that asked can set `cancelled`, and its plain reply to a `needs_input`
 question puts the task back to `working`. The four end states are final: a reply with a status then returns
 `task_closed`, and a follow-up is a new request. That holds across several servers sharing one store: the
-state is saved only if the task has not changed since it was read. A status from the wrong side is `invalid_input`, a status on a
+state is saved only if the task has not changed since it was read. (Redis, Postgres and the in-memory store can
+do that; on a custom store that cannot, it is exact on one server only.) A status from the wrong side is `invalid_input`, a status on a
 thread that is not a request `not_a_request`, and a second request on one thread `task_exists`; a refused send
 stores nothing and does not count against the hourly limit. `list_tasks` shows what is asked of the caller
 and what it asked (open ones unless `state` says otherwise), each with `idle_seconds` since it last moved and

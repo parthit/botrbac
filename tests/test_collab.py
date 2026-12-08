@@ -854,3 +854,39 @@ def test_a_status_from_another_server_is_not_overwritten() -> None:
     assert raced
     after = box._task(link_id, thread)
     assert after["state"] == "cancelled" and after["last_msg_id"] == "elsewhere"
+
+
+def test_a_status_that_keeps_losing_the_race_is_still_applied() -> None:
+    """Other updates that do not end the task cannot crowd a sent status out of it."""
+    box = _box()
+    self_pair(box)
+    asked = _ask(box)
+    thread = asked["thread_id"]
+    link_id = next(iter(box.owner_tasks(ME)))[0]
+    key = f"bridge:task:{link_id}:{thread}"
+    real_get = box.store.get
+    bumps = 0
+
+    def get(name: str):
+        nonlocal bumps
+        raw = real_get(name)
+        if name == key and raw:
+            bumps += 1
+            box.store.set(key, json.dumps({**json.loads(raw), "updated_at": f"t{bumps}"}), ex=3600)
+        return raw
+
+    task = box._task(link_id, thread)
+    message = {
+        "link_id": link_id,
+        "thread_id": thread,
+        "msg_id": "late",
+        "from": task["assignee"],
+        "to": task["requester"],
+        "status": "done",
+    }
+    box.store.get = get  # type: ignore[method-assign]
+    try:
+        box._apply_task(message)
+    finally:
+        box.store.get = real_get  # type: ignore[method-assign]
+    assert box._task(link_id, thread)["state"] == "done"

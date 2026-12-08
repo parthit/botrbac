@@ -8,7 +8,6 @@ none of it.
 """
 
 import json
-import logging
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -359,7 +358,7 @@ class CollabMixin:
         key = f"bridge:task:{link_id}:{thread}"
         swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
         with self._task_lock:
-            for _ in range(TASK_SWAP_TRIES):
+            for attempt in range(TASK_SWAP_TRIES + 1):
                 raw = self.store.get(key)
                 task = self._task(link_id, thread)
                 if (
@@ -376,7 +375,10 @@ class CollabMixin:
                     task["state"] = "working"
                 task["updated_at"] = now
                 task["last_msg_id"] = message["msg_id"]
-                if swap is None or raw is None:
+                if swap is None or raw is None or attempt == TASK_SWAP_TRIES:
+                    # No compare-and-set here, or it lost every try to other updates:
+                    # a plain write, right after the check above, so a reply that was
+                    # sent is not left out of its task.
                     self._save_task(task)
                     return
                 if swap(key, raw, json.dumps(task)):
@@ -386,7 +388,6 @@ class CollabMixin:
                     self._save_task(task)
                     return
                 # It changed in between (another server): read it again and re-check.
-            logging.getLogger(__name__).warning("task_update_lost_race")
 
     def _task_view(self, link_id: str, thread: str, mine: set[str]) -> dict[str, Any] | None:
         task = self._task(link_id, thread)
