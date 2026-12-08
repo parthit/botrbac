@@ -585,7 +585,7 @@ def _join_cells(cells: list[str], room: int) -> tuple[str, bool]:
     return "".join(out), False
 
 
-def _workbook_tabs(workbook, budget: _Budget) -> list[tuple[str, str]]:
+def _workbook_tabs(workbook: Any, budget: _Budget) -> list[tuple[str, str]]:
     sheets = list(workbook.worksheets)
     tabs: list[tuple[str, str]] = []
     multi = len(sheets) > 1
@@ -624,7 +624,7 @@ def _workbook_tabs(workbook, budget: _Budget) -> list[tuple[str, str]]:
 class _MeteredReader:
     """A zip member stream that counts the XML tags read through it."""
 
-    def __init__(self, source, budget: _Budget, strings: bool = False) -> None:
+    def __init__(self, source: Any, budget: _Budget, strings: bool = False) -> None:
         self._source = source
         self._budget = budget
         self._strings = strings
@@ -643,7 +643,7 @@ class _MeteredReader:
     def __exit__(self, *exc_info: object) -> None:
         self.close()
 
-    def __getattr__(self, name: str):
+    def __getattr__(self, name: str) -> Any:
         return getattr(self._source, name)
 
 
@@ -661,22 +661,22 @@ class _MeteredZip:
         self._budget = budget
         self.reading_strings = False
 
-    def open(self, name, *args, **kwargs) -> _MeteredReader:
+    def open(self, name: str, *args: Any, **kwargs: Any) -> _MeteredReader:
         source = self._archive.open(name, *args, **kwargs)
         return _MeteredReader(source, self._budget, strings=self.reading_strings)
 
-    def read(self, name, *args, **kwargs) -> bytes:
+    def read(self, name: str, *args: Any, **kwargs: Any) -> bytes:
         data = self._archive.read(name, *args, **kwargs)
         self._budget.xml_bytes(data)
         if name == "xl/styles.xml":  # the path openpyxl reads styles from
             data = _XLSX_NAMED_STYLES.sub(b"", data)
         return data
 
-    def __getattr__(self, name: str):
+    def __getattr__(self, name: str) -> Any:
         return getattr(self._archive, name)
 
 
-def _load_workbook(data: bytes, budget: _Budget):
+def _load_workbook(data: bytes, budget: _Budget) -> Any:
     """openpyxl.load_workbook(read_only=True, data_only=True) with the file's budget applied.
 
     workbook.xml may point many sheets at one part; each sheet is read once. External
@@ -685,7 +685,9 @@ def _load_workbook(data: bytes, budget: _Budget):
     from openpyxl.reader.excel import ExcelReader
 
     class _Reader(ExcelReader):
-        def __init__(self, *args, **kwargs) -> None:
+        archive: Any  # openpyxl's zip, then the metered one below
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             self.archive = _MeteredZip(self.archive, budget)
 
@@ -705,7 +707,7 @@ def _load_workbook(data: bytes, budget: _Budget):
     return reader.wb
 
 
-def _unique_sheets(parser) -> list:
+def _unique_sheets(parser: Any) -> list[Any]:
     sheets = list(parser.sheets)
     if len(sheets) > _PART_CAP:
         raise ExtractError("spreadsheet has too many sheets to extract; use download_file")
@@ -801,7 +803,7 @@ def _watch_parsing() -> None:
                 self._deadline = getattr(_parse_deadline, "value", None)
                 self._left = remaining_budget
 
-            @property  # type: ignore[override]
+            @property
             def remaining_budget(self) -> int:
                 return self._left
 
@@ -813,7 +815,7 @@ def _watch_parsing() -> None:
                 if crossed and self._deadline is not None and time.monotonic() > self._deadline:
                     raise _PdfStop
 
-        _data_structures.StreamParsingBudget = _ClockedBudget
+        _data_structures.StreamParsingBudget = _ClockedBudget  # type: ignore[misc]
 
 
 class _PdfPages:
@@ -848,7 +850,7 @@ class _PdfPages:
         self.operator_pending = 0
         self.pieces: list[str] = []
 
-    def read(self, reader) -> list[str]:
+    def read(self, reader: Any) -> list[str]:
         pages: list[str] = []
         seen: set[tuple[int, int]] = set()
         try:
@@ -874,7 +876,7 @@ class _PdfPages:
             self.budget.stop(ExtractError("could not read PDF"))
         return pages
 
-    def page_text(self, page) -> str:
+    def page_text(self, page: Any) -> str:
         self.page_chars = 0
         self.pending = 0
         self.operator_pending = 0
@@ -885,7 +887,7 @@ class _PdfPages:
             self.expansion = [self.resource_cost(_pdf_resources(page))]
             original = page.extract_xform_text
 
-            def xform_text(xform, *args, **kwargs):
+            def xform_text(xform: Any, *args: Any, **kwargs: Any) -> Any:
                 nonlocal draws
                 draws += 1
                 if draws >= _PDF_FORM_CAP:  # pypdf skips any form drawn after this one
@@ -943,7 +945,7 @@ class _PdfPages:
             self.pieces.append(text)
         self.pending = self.operator_pending
 
-    def fit(self, value):
+    def fit(self, value: Any) -> Any:
         """The string, cut so the text it may become fits what is still wanted."""
         expansion = self.expansion[-1]
         allowed = min(expansion, _PDF_EXPANSION_ALLOWED)
@@ -960,7 +962,7 @@ class _PdfPages:
         self.budget.reason = self.budget.reason or "PDF text was cut"
         return _cut_pdf_string(value, keep)
 
-    def resource_cost(self, resources) -> int:
+    def resource_cost(self, resources: Any) -> int:
         """Charge for the fonts pypdf will build from `resources`; their expansion."""
         fonts = _pdf_entry(resources, "/Font")
         if not isinstance(fonts, dict):
@@ -1005,7 +1007,7 @@ class _PdfPages:
         self.costs[id(font)] = (font, cost)
         return cost
 
-    def font_expansion(self, font: dict) -> int:
+    def font_expansion(self, font: Any) -> int:
         """The most characters pypdf may turn one string byte into with this font: an
         encoding entry may name a glyph, and a ToUnicode entry may map each character
         of that to up to 256 more."""
@@ -1031,7 +1033,7 @@ class _PdfPages:
         self.costs.setdefault(id(font), (font, _PDF_FONT_COST))
         return expansion
 
-    def stream_cost(self, stream) -> int:
+    def stream_cost(self, stream: Any) -> int:
         """What parsing a form's content stream costs, from its decoded size."""
         known = self.costs.get(id(stream))
         if known is not None:
@@ -1041,14 +1043,14 @@ class _PdfPages:
         return cost
 
 
-def _pdf_object(value):
+def _pdf_object(value: Any) -> Any:
     try:
         return value.get_object() if value is not None else None
     except Exception:
         return None
 
 
-def _pdf_resources(obj):
+def _pdf_resources(obj: Any) -> Any:
     """The /Resources pypdf reads text with, inherited from the page tree as it does."""
     try:
         return obj.get_inherited("/Resources", None)
@@ -1056,14 +1058,14 @@ def _pdf_resources(obj):
         return None
 
 
-def _pdf_entry(dictionary, key: str):
+def _pdf_entry(dictionary: Any, key: str) -> Any:
     dictionary = _pdf_object(dictionary)
     if not isinstance(dictionary, dict):
         return None
     return _pdf_object(dictionary.get(key))
 
 
-def _pdf_items(array) -> int:
+def _pdf_items(array: Any) -> int:
     """Entries in an array, counting one level of nested arrays (as in a /W array)."""
     array = _pdf_object(array)
     if not isinstance(array, list):
@@ -1071,7 +1073,7 @@ def _pdf_items(array) -> int:
     return len(array) + sum(len(item) for item in array if isinstance(item, list))
 
 
-def _pdf_stream_size(stream) -> int:
+def _pdf_stream_size(stream: Any) -> int:
     """How many bytes a stream decodes to, at most `_PDF_STREAM_BYTES`.
 
     A Flate stream (nearly all of them) is inflated from its raw bytes into a buffer
@@ -1100,13 +1102,13 @@ def _pdf_stream_size(stream) -> int:
         return 0
 
 
-def _is_pdf_string(value) -> bool:
+def _is_pdf_string(value: Any) -> bool:
     from pypdf.generic import NameObject
 
     return isinstance(value, (str, bytes)) and not isinstance(value, NameObject)
 
 
-def _cut_pdf_string(value, keep: int):
+def _cut_pdf_string(value: Any, keep: int) -> Any:
     from pypdf.generic import ByteStringObject, TextStringObject
 
     if isinstance(value, ByteStringObject):
@@ -1392,7 +1394,7 @@ def _doc_text(word: bytes, table: bytes, char_limit: int) -> str:
 
 # Paragraph, line and page marks become newlines, a cell mark a tab; other control
 # characters are dropped.
-_WORD_CHARS = {code: None for code in range(32) if chr(code) not in "\n\t"}
+_WORD_CHARS: dict[int, str | None] = {code: None for code in range(32) if chr(code) not in "\n\t"}
 _WORD_CHARS.update({ord("\r"): "\n", 0x0B: "\n", 0x0C: "\n", 0x07: "\t"})
 
 

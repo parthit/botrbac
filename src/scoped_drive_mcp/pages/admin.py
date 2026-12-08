@@ -11,6 +11,7 @@ from ..auth import current_actor
 from ..humanize import parse_ts
 from ..store import SignedStore, sign_existing_records
 from .kit import FormHandler, Handler, Kit
+from .metrics import metrics_of, operations_summary
 
 
 @dataclass(frozen=True)
@@ -48,13 +49,14 @@ def admin_pages(kit: Kit) -> AdminPages:
         try:
             await remember_pending(request)
             people = await blocking(_directory_rows)
+            ops = await blocking(operations_summary, metrics_of(request))
         finally:
             current_actor.reset(reset)
         signing = None
         if isinstance(ctx.store, SignedStore):
             signing = {"required": ctx.store.require}
         legacy = sum(1 for person in people if person["legacy"])
-        return render(request, "admin.html", people=people, signing=signing, legacy=legacy)
+        return render(request, "admin.html", people=people, signing=signing, legacy=legacy, ops=ops)
 
     async def admin_revoke_legacy(request: Request, form: dict[str, str]) -> Response:
         """Revoke and delete every stored full-Drive (or unstamped) token, for everyone.

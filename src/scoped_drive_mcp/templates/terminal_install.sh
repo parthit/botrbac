@@ -20,14 +20,69 @@ SERVER='{{ server }}'
 # What gets installed. PINNED is the exact version (a git commit or tag) this site asks
 # for, normally the one it runs itself. Empty: the site named none, and the newest code on
 # the repository's default branch is installed.
+# PYPI is the same version as a release on PyPI (botrbac==X.Y.Z), set only when PINNED is
+# a release tag of the upstream repository. It is tried first; if PyPI does not have that
+# version, SOURCE (the same tag, from git) is installed instead.
 SOURCE='{{ source }}'
 PINNED='{{ ref }}'
+PYPI='{{ pypi }}'
+# Before 0.2.0 the package was named scoped-drive-mcp (the command was always botrbac).
+OLD_NAME='scoped-drive-mcp'
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
 run() { printf '    $ %s\n' "$*"; "$@" </dev/null; }
 fail() { printf 'botrbac install failed: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# install_one uv|pipx <old install present: yes|no> <what to install>
+install_one() {
+  if [ "$1" = pipx ]; then
+    run pipx install --force "$3"
+  elif [ "$2" = yes ]; then
+    # --force: the botrbac command there now belongs to the old package.
+    run uv tool install --upgrade --force "$3"
+  else
+    run uv tool install --upgrade "$3"
+  fi
+}
+
+# install_with uv|pipx: install botrbac, from PyPI when this version is a release there,
+# and from the repository otherwise or when PyPI does not have it.
+#
+# An install from before 0.2.0 is listed under the old package name and owns the botrbac
+# command. The new package is put in over it first and only then is the old one taken out,
+# so a failed install leaves the botrbac already there untouched. uv removes the command
+# along with the old package, so it is linked again as the last step.
+install_with() {
+  tool=$1
+  old=no
+  if [ "$tool" = uv ]; then
+    uv tool list </dev/null 2>/dev/null | grep -q "^$OLD_NAME " && old=yes
+  else
+    pipx list --short </dev/null 2>/dev/null | grep -q "^$OLD_NAME " && old=yes
+  fi
+  if [ "$old" = yes ]; then
+    say "Found an install under the old package name ($OLD_NAME); moving it to botrbac."
+  fi
+  installed=$SOURCE
+  if [ -z "$PYPI" ]; then
+    install_one "$tool" "$old" "$SOURCE" || fail "$tool could not install botrbac"
+  elif install_one "$tool" "$old" "$PYPI"; then
+    installed=$PYPI
+  else
+    say "PyPI does not have $PYPI (or could not be reached), so this installs the same"
+    say "version from $SOURCE instead."
+    install_one "$tool" "$old" "$SOURCE" || fail "$tool could not install botrbac"
+  fi
+  if [ "$old" = yes ] && [ "$tool" = uv ]; then
+    run uv tool uninstall "$OLD_NAME" || fail "could not remove the old $OLD_NAME install"
+    run uv tool install --upgrade "$installed" \
+      || fail "the old install is gone but botrbac could not be linked; run this again"
+  elif [ "$old" = yes ]; then
+    run pipx uninstall "$OLD_NAME" || fail "could not remove the old $OLD_NAME install"
+  fi
+}
 
 main() {
   agent=claude-code
@@ -54,7 +109,12 @@ main() {
   export PATH
 
   step "Install botrbac"
-  say "Installs the botrbac command from $SOURCE"
+  if [ -n "$PYPI" ]; then
+    say "Installs the botrbac command from PyPI ($PYPI), or the same version from"
+    say "$SOURCE if PyPI does not have it,"
+  else
+    say "Installs the botrbac command from $SOURCE"
+  fi
   say "into your user account (~/.local/bin), using uv or pipx."
   if [ -n "$PINNED" ]; then
     say "Version: $PINNED, the one $SERVER asks for. Running this again later moves"
@@ -64,9 +124,9 @@ main() {
     say "repository's default branch, whatever it is right now."
   fi
   if have uv; then
-    run uv tool install --upgrade "$SOURCE" || fail "uv could not install botrbac"
+    install_with uv
   elif have pipx; then
-    run pipx install --force "$SOURCE" || fail "pipx could not install botrbac"
+    install_with pipx
   else
     have curl || fail "neither uv nor pipx is installed, and curl is needed to install uv"
     say "Neither uv nor pipx is installed, so this installs uv first:"
@@ -79,7 +139,7 @@ main() {
     PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
     export PATH
     have uv || fail "uv was installed but is not on PATH; open a new shell and run this again"
-    run uv tool install --upgrade "$SOURCE" || fail "uv could not install botrbac"
+    install_with uv
   fi
   have botrbac || fail "botrbac was installed but is not on PATH (try: uv tool update-shell)"
   botrbac=$(command -v botrbac)

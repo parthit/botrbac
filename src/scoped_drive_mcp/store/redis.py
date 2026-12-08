@@ -189,12 +189,12 @@ class RedisStore:
 
     def ldrop_expired(self, key: str, now: int) -> int:
         """Remove expired or malformed inbox rows inside one script. New pushes stay."""
-        value = self._redis.eval(_LDROP_EXPIRED_SCRIPT, keys=[key], args=[now])
+        value = self._redis.eval(_LDROP_EXPIRED_SCRIPT, keys=[key], args=[now])  # type: ignore[list-item]
         return int(value or 0)
 
     def incr(self, key: str, ex: int) -> int:
         """INCR and, on the first hit, EXPIRE. One script so the TTL cannot be skipped."""
-        value = self._redis.eval(_INCR_SCRIPT, keys=[key], args=[ex])
+        value = self._redis.eval(_INCR_SCRIPT, keys=[key], args=[ex])  # type: ignore[list-item]
         return int(value)
 
     def set_if_absent(self, key: str, value: str, ex: int) -> bool:

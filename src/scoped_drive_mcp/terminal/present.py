@@ -528,8 +528,8 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
         if row.get("decision") in ("result", "session", "prompt"):
             steps.append((row, None))
             continue
-        item = _step(row, results)
-        steps.append((row, item))
+        made = _step(row, results)
+        steps.append((row, made))
         if is_helper(row):
             aid = str(row["agent_id"])
             helper = helpers.setdefault(
@@ -545,7 +545,7 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             helper["parent_agent_id"] = (
                 helper["parent_agent_id"] or row.get("parent_agent_id") or ""
             )
-            helper["steps"].append(item)
+            helper["steps"].append(made)
     for helper in helpers.values():
         helper["steps"].reverse()  # oldest first
         times = [s.get("ts") or 0 for s in helper["steps"]]

@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: "23 5 * * 1"
   workflow_dispatch:
+  # The release workflow runs these same jobs on the tagged commit before it publishes.
+  workflow_call:
 
 permissions:
   contents: read
@@ -63,7 +65,7 @@ jobs:
       - name: Format
         run: uv run ruff format --check .
 
-      # The botrbac CLI only for now ([tool.mypy] in pyproject.toml).
+      # The whole codebase: src (the server and the botrbac CLI) and api ([tool.mypy] in pyproject.toml).
       - name: Type check
         run: uv run mypy
 

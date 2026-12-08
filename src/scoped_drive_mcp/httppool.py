@@ -18,6 +18,8 @@ import urllib.request
 
 import httpx
 
+from .observability import upstream_call
+
 # Written down rather than left to httpx's defaults: up to 20 idle connections per pool are
 # kept for 30 s, enough for a page's parallel lookups and the next page after it.
 LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30.0)
@@ -49,12 +51,14 @@ class SharedTransport(httpx.BaseTransport):
         # With its port when the address names one, so a NO_PROXY entry such as
         # "host:8443" matches only that port, as urllib reads it.
         target = url.host if url.port is None else f"{url.host}:{url.port}"
-        if not self._proxied or urllib.request.proxy_bypass_environment(target, self._env):
+        # typeshed does not list urllib's proxy_bypass_environment.
+        if not self._proxied or urllib.request.proxy_bypass_environment(target, self._env):  # type: ignore[attr-defined]
             return self._inner
         return self._proxied.get(url.scheme) or self._proxied.get("all") or self._inner
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        return self.transport_for(request.url).handle_request(request)
+        with upstream_call(request.url.host):  # timed for the request's metric line
+            return self.transport_for(request.url).handle_request(request)
 
     def close(self) -> None:
         """Left open on purpose: other clients are using it."""

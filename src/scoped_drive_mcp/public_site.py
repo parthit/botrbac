@@ -6,6 +6,7 @@ robots.txt says; tests/test_site_seo.py checks every GET route is in one of them
 """
 
 import datetime as dt
+from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
 from starlette.requests import Request
@@ -112,6 +113,7 @@ PRIVATE_PREFIXES = (
     "/api/",
     "/internal/",
     "/health",
+    "/readyz",
 )
 # Allowed on purpose: the MCP endpoint and its OAuth discovery, registration and token
 # addresses. Assistants' own backends fetch those, and some agents honour robots.txt for
@@ -140,7 +142,8 @@ LEGAL_UPDATED = dt.date(2026, 12, 7)
 
 
 def _site_base() -> str:
-    return str(_env.globals["site"]["base_url"])
+    site: Any = _env.globals["site"]
+    return str(site["base_url"])
 
 
 def robots(_: Request) -> Response:

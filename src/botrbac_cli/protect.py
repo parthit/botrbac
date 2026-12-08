@@ -174,7 +174,9 @@ _NAME_WORDS = frozenset({"list", "glob", "ls", "stat"})
 _TEXT_KEYS = frozenset({"pattern", "query", "regex", "regexp", "content", "text", "prompt"})
 # Taking botrbac itself out with a package manager leaves the hook's command missing,
 # and most agents then let every call through. `uv tool uninstall scoped-drive-mcp`,
-# `pip uninstall -y botrbac`, `python -m pip uninstall …`, `pipx uninstall …`.
+# `pip uninstall -y botrbac`, `python -m pip uninstall …`, `pipx uninstall …`. Both names
+# stay: the distribution is `botrbac` from 0.2.0, and installs made before that are still
+# listed as `scoped-drive-mcp`.
 _UNINSTALL_COMMAND = re.compile(
     r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b[^;&|\n]*?\b(?:uninstall|remove)\b"
     r"[^;&|\n]*?\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"

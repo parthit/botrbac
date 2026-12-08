@@ -1,0 +1,3 @@
+# Who is asked to review a pull request. With "Require review from Code Owners" on for
+# main (docs/releasing.md), nothing merges without that review. The last matching line wins.
+*   @parthit

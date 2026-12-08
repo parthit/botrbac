@@ -172,6 +172,12 @@ class Settings(BaseSettings):
     # You set it in Vercel (Project → Settings → Environment Variables); its cron sends it as
     # `Authorization: Bearer …`. The daily clean-up route exists only when this is set.
     cron_secret: SecretStr | None = None
+    # A scraper sends it as `Authorization: Bearer …` to /internal/metrics (Prometheus text).
+    # That route exists only when this is set to 32 or more characters (metrics.py).
+    metrics_token: SecretStr | None = None
+    # The few operational counters kept in the store (metrics.py): one extra write per tool
+    # call. 0 turns them off; the metric log lines are written either way.
+    metrics_counters: bool = True
     # Wake-up pings to paired assistants are on whenever WEBHOOK_KEK is set.
     webhook_kek: SecretStr | None = None
     webhook_host_allowlist: str = "api2.cursor.sh,api.anthropic.com"

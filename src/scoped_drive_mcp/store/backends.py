@@ -224,7 +224,8 @@ class PostgresStore:
             return
         with self._lock:
             if self._ready:
-                return
+                # Another thread may have finished while this one waited for the lock.
+                return  # type: ignore[unreachable]
             # CREATE ... IF NOT EXISTS is not safe when two sessions run it at the same
             # moment on a database that has no tables yet: one of them fails with a
             # unique violation on the catalog. That happens when several instances (or

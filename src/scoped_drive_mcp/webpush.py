@@ -105,7 +105,7 @@ def b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def unb64url(text: str) -> bytes:
+def unb64url(text: object) -> bytes:
     if not isinstance(text, str) or not _B64URL.fullmatch(text):
         raise PushError("Not base64url.")
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
