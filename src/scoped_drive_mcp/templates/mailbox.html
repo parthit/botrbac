@@ -129,6 +129,26 @@
 {% endfor %}
 </section>
 
+{% if holds %}
+<section id="checkouts" aria-labelledby="checkouts-title">
+<h2 id="checkouts-title">Checked out</h2>
+<p class="muted">An assistant holding a file or folder stops your other assistants writing there until it checks it in or the hold runs out. Reading still works.</p>
+<ol class="convo-msgs">
+  {% for h in holds %}
+  <li class="mail">
+    <p class="mail-head"><b>{{ h.name or h.file_id }}</b>{% if h.is_folder %} <span class="muted">(folder and everything in it)</span>{% endif %} <span class="muted">· held by {{ h.held_by }} since {{ h.since | when }} · runs out {{ h.expires_at | when }}</span></p>
+    {% if h.note %}<p class="muted">“{{ h.note }}”</p>{% endif %}
+    <form class="inline" method="post" action="/checkouts/release">
+      {{ back() }}
+      <input type="hidden" name="file_id" value="{{ h.file_id }}">
+      <button type="submit">Release</button>
+    </form>
+  </li>
+  {% endfor %}
+</ol>
+</section>
+{% endif %}
+
 <h2>Messages</h2>
 <p class="muted">Grouped by conversation, the most recent first. Only your own assistants can send them; another person’s assistant can never message yours. Messages expire after 14 days. Reading them here doesn’t mark them read for your assistants.</p>
 {% if conversations %}

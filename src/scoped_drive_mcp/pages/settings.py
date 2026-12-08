@@ -95,6 +95,7 @@ class SettingsPages:
     bridge_webhook: FormHandler
     bridge_decide: FormHandler
     bridge_invite: FormHandler
+    checkout_release: FormHandler
     bridge_join: FormHandler
     oauth_grant_role: FormHandler
     oauth_grant_features: FormHandler
@@ -355,6 +356,7 @@ def settings_pages(
         missing = await blocking(ctx.mailbox.missing_wakeups, email)
         details = await blocking(ctx.mailbox.pair_details, email)
         tasks = await blocking(ctx.mailbox.owner_tasks, email)
+        holds = await blocking(ctx.mailbox.owner_holds, email)
         conversations = group_conversations(messages)
         for convo in conversations:
             first = convo["messages"][0]
@@ -369,6 +371,7 @@ def settings_pages(
             messages=messages,
             conversations=conversations,
             details=details,
+            holds=holds,
         )
 
     def moved(path: str, **extra: str) -> Handler:
@@ -524,6 +527,27 @@ def settings_pages(
             )
             flash(request, "ok", message)
         return RedirectResponse(safe_next(form.get("next") or "/sharing?tab=people"), 303)
+
+    async def checkout_release(request: Request, form: dict[str, str]) -> Response:
+        """The person releases what one of their assistants checked out."""
+        if ctx.mailbox is None:
+            return render(request, "error.html", 404, message="The mailbox is not configured.")
+        email = str(request.session.get("owner") or "")
+        file_id = form.get("file_id") or ""
+        try:
+            gone = await blocking(ctx.mailbox.owner_release, email, file_id)
+        except MailboxError as exc:
+            flash(request, "error", exc.message)
+        else:
+            audit_owner("checkout_release", file_id=file_id)
+            flash(
+                request,
+                "ok",
+                "Released. Your other assistants can write there again."
+                if gone
+                else "That was already released.",
+            )
+        return RedirectResponse(safe_next(form.get("next") or "/activity?tab=mailbox"), 303)
 
     def _open_invites(email: str) -> int:
         """Invites made here that someone could still join. Codes the person's assistants
@@ -942,6 +966,7 @@ def settings_pages(
         bridge_webhook=bridge_webhook,
         bridge_decide=bridge_decide,
         bridge_invite=bridge_invite,
+        checkout_release=checkout_release,
         bridge_join=bridge_join,
         oauth_grant_role=oauth_grant_role,
         oauth_grant_features=oauth_grant_features,

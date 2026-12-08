@@ -288,10 +288,28 @@ class DriveService:
         # Called after every check of a write has passed and right before the Drive call
         # (the paired-person service charges its hourly quota here). It may raise to stop it.
         self.before_write: Callable[[], None] | None = None
+        # Checkouts between the owner's own assistants (bridge/holds.py). Called once the
+        # scope checks of a write have passed, with a function that returns the target's
+        # id and the folders above it, and the folder itself when it is being trashed. It
+        # raises to stop a write to something another assistant holds.
+        self.write_gate: Callable[[Callable[[], list[str]], str | None], None] | None = None
 
     def _about_to_write(self) -> None:
         if self.before_write is not None:
             self.before_write()
+
+    def _gate(self, ref: FileRef, *, trashing: bool = False) -> None:
+        if self.write_gate is not None:
+            self.write_gate(
+                lambda: [ref.id, *self.guard.chain_ids(ref)], ref.id if trashing else None
+            )
+
+    def checkout_target(self, file_id: str) -> tuple[str, bool, list[str]]:
+        """For a checkout: the item's name, whether it is a folder, and the folders above
+        it, after the same scope check as a read."""
+        meta = self._get_in_scope(file_id)
+        ref = FileRef.from_api(meta)
+        return str(meta.get("name") or ""), ref.is_folder, self.guard.chain_ids(ref)
 
     def _fetch_meta(self, file_id: str) -> dict[str, Any]:
         validate_drive_id(file_id)
@@ -842,6 +860,8 @@ class DriveService:
         parent_id: str | None,
     ) -> dict[str, Any]:
         parent = self.resolve_parent(parent_id)
+        if self.write_gate is not None:
+            self.write_gate(lambda: [parent, *self.guard.chain_above(parent)], None)
         metadata = {**metadata, "parents": [parent], **self._stamp(created=True)}
         self._about_to_write()
         created = self.drive.create(metadata, content, mime, fields=META_FIELDS)
@@ -965,6 +985,7 @@ class DriveService:
             upload_mime = mime or "text/plain"
         else:
             raise InvalidInputError("binary files cannot be updated with text content")
+        self._gate(FileRef.from_api(meta))
         self._about_to_write()
         updated = self.drive.update(
             file_id, self._stamp() or None, data, upload_mime, fields=META_FIELDS
@@ -987,6 +1008,7 @@ class DriveService:
             for source in ("appProperties", "properties"):
                 if (meta.get(source) or {}).get(RENAMER_PROPERTY):
                     metadata[source] = {RENAMER_PROPERTY: None}
+        self._gate(FileRef.from_api(meta))
         self._about_to_write()
         updated = self.drive.update(file_id, metadata, None, None, fields=META_FIELDS)
         return self._public(updated)
@@ -1000,6 +1022,7 @@ class DriveService:
             # that sit further down (an allowlisted file inside a subfolder of an
             # allowlisted folder). Those are protected like the granted items themselves.
             self.guard.assert_not_above_allowed(file_id)
+        self._gate(FileRef.from_api(meta), trashing=True)
         self._about_to_write()
         updated = self.drive.update(file_id, {"trashed": True}, None, None, fields=META_FIELDS)
         self.guard.invalidate(file_id)

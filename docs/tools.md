@@ -39,6 +39,9 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `get_plan(plan_id)` | ✓ | ✓ | ✓ |
 | `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
 | `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
+| `list_checkouts()` (what your assistants hold, [sharing.md](sharing.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
+| `checkout(file_id, ttl_seconds?, note?)` | ✗ | ✓ | ✓ |
+| `checkin(file_id)` | ✗ | ✓ | ✓ |
 | `get_webhook()` | ✓ | ✓ | ✓ |
 | `set_webhook(url, sender_key?, auth_scheme?, enabled?)` | ✓ | ✓ | ✓ |
 | `clear_webhook()` | ✓ | ✓ | ✓ |

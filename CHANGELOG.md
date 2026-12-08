@@ -53,6 +53,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Checkouts between your own assistants.** `checkout(file_id)` holds a Google Drive file or folder for
+  one assistant; until it calls `checkin`, the hold runs out (one hour by default) or you press **Release**
+  on **Activity → Mailbox**, your other assistants' writes there are refused with `checked_out` and who
+  holds it. A held folder covers everything in it, reading is never stopped, and it adds no access. Only
+  an app allowed to edit can hold; `list_checkouts` shows what is held. See
+  [sharing.md](docs/sharing.md#checkouts-one-assistant-at-a-time-on-a-file).
+
 - Mailbox: your own paired assistants can work together, not just exchange text
   ([sharing.md](docs/sharing.md#working-together)).
   - **By name.** `list_assistants` shows who an assistant can reach, when each was last there, whether a

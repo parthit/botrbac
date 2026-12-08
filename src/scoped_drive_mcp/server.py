@@ -117,6 +117,7 @@ from .store import (
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
 from .tools import access as access_tools
+from .tools import checkouts as checkout_tools
 from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
@@ -262,6 +263,8 @@ def create_mcp(
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
     mailbox_tools.register(mcp, guarded, box)
+    checkout_tools.register(mcp, guarded, service, box)
+    service.write_gate = checkout_tools.write_gate(box)
     shared_tools.register(mcp, run_shared)
     upload_tools.register(mcp, guarded, service, sessions, run_shared, onedrive)
     drop_tools.register(mcp, drops)

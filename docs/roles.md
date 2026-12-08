@@ -79,6 +79,9 @@ What the box does and does not do:
   `list_plans`, `get_plan`, `update_step`, `change_plan`). Messages and board notes are text, up to
   16 KB (16384 bytes). No file is ever passed between assistants: a message can name file ids, and the
   reader opens them only if its own role has them.
+- A [checkout](sharing.md#checkouts-one-assistant-at-a-time-on-a-file) belongs to the connected app, not
+  to the role: a role holds only a file it can reach, the hold stops your other apps' writes there, and
+  two roles used through the same app share that app's holds.
 - **Text is the one thing that crosses between two roles**: messages, board notes, and each assistant's
   one-line status. An assistant can put what its own files say
   into a message, so tick the box only on roles whose contents you are happy for your other paired assistants
