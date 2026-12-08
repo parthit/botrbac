@@ -29,7 +29,8 @@
   random id the server also keeps: Sign out deletes the id, and it expires 8 hours after sign-in however
   recently the cookie was used. Signing in again, as the same or another account, ends the browser's
   previous session on the server, so an old copy of the cookie stops working. Every form has a CSRF token
-  and a same-origin check. Addresses that contain `:`, whitespace, control characters or `*?[]\` are
+  and a same-origin check; the refusal says which failed (a different web address, or a page open too
+  long). A signed-out visit to `/admin` goes to sign-in; signed in as anyone but the admin it is a 404. Addresses that contain `:`, whitespace, control characters or `*?[]\` are
   refused at sign-in (and in `OWNER_EMAIL`, `ALLOWED_EMAILS` and pairing addresses), because each
   person's records are stored under `u:{email}:`.
 - **An address belongs to one Google account.** Sign-in goes by the verified address, and also by

@@ -135,7 +135,7 @@ async def test_misconfigured_app_health(monkeypatch) -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         r = await c.get("/health")
         assert r.status_code == 503
-        assert r.json() == {"status": "unavailable"}
+        assert r.json() == {"status": "unavailable", "reason": "misconfigured"}
         assert "do-not-leak-this" not in r.text
         assert "API_TOKENS" not in r.text and "problems" not in r.text
         # The page says where the reason is, without repeating it.
@@ -188,7 +188,7 @@ async def test_vercel_without_redis_refuses_to_serve(monkeypatch, no_redis_env, 
     async with httpx.AsyncClient(transport=transport, base_url="https://x.vercel.app") as c:
         r = await c.get("/health")
         assert r.status_code == 503
-        assert r.json() == {"status": "unavailable"}
+        assert r.json() == {"status": "unavailable", "reason": "storage_missing"}
         assert "redis" not in r.text.lower()
         assert REFRESH_TOKEN not in r.text and CLIENT_SECRET not in r.text
         r = await c.post("/mcp", json=INIT, headers=auth("admin"))

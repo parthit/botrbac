@@ -203,6 +203,9 @@
           <input type="hidden" name="next" value="{{ here }}">
           <button type="submit">{{ "Share the target" if r.is_shortcut else "Share" }}<span class="sr-only"> {{ r.name }} with paired people</span></button>
         </form>
+        {% else %}
+        {#- Shared through a folder above it: nothing to do on this row, so say why. -#}
+        <span class="muted" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}>Shared via folder “{{ r.shared_by }}”</span>
         {% endif %}
         </div>
         {% endif %}

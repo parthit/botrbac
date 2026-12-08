@@ -187,6 +187,7 @@ def settings_pages(
                     "agent_role": g.agent_role,
                     "created_at": g.created_at,
                     "last_used": g.last_used,
+                    "ends_at": g.ends_at,
                     "paired_with": ", ".join(m["name"] for m in mates.get(g.id, [])) or None,
                     "mates": mates.get(g.id, []),
                     "hook": box.get_webhook(email, g.id) if wake_on else None,

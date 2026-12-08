@@ -80,8 +80,8 @@ def test_phase2_env(monkeypatch) -> None:
         "GOOGLE_OAUTH_CLIENT_SECRET",
         "SESSION_SECRET",
         "ENCRYPTION_KEY",
-        "UPSTASH_REDIS_REST_URL",
-        "UPSTASH_REDIS_REST_TOKEN",
+        "KV_REST_API_URL / UPSTASH_REDIS_REST_URL",
+        "KV_REST_API_TOKEN / UPSTASH_REDIS_REST_TOKEN",
         "GOOGLE_PICKER_API_KEY",
         "GOOGLE_CLOUD_PROJECT_NUMBER",
     ]
