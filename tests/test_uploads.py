@@ -227,6 +227,38 @@ def test_open_uploads_are_capped_until_one_ends_or_expires(sessions, clock) -> N
         _start(sessions, b"x" * 10)
 
 
+def test_starts_that_arrive_together_cannot_pass_the_open_limit(sessions, monkeypatch) -> None:
+    """Audit C1: the limit is checked in the same step that records the upload. Here every
+    other start lands while the first one is part-way through its own."""
+    started: list[str] = []
+    refused: list[str] = []
+    incr = sessions.store.incr
+    racing = [True]
+
+    def start_one() -> None:
+        try:
+            started.append(_start(sessions, b"x" * 10)["upload_id"])
+        except UploadError as exc:
+            refused.append(exc.code)
+
+    def incr_with_others_meanwhile(key: str, ex: int) -> int:
+        if racing[0]:
+            racing[0] = False
+            for _ in range(MAX_OPEN):
+                start_one()
+        return incr(key, ex)
+
+    monkeypatch.setattr(sessions.store, "incr", incr_with_others_meanwhile)
+    start_one()
+    assert len(started) == MAX_OPEN
+    assert refused == ["too_many_uploads"]
+    assert sessions._open_uploads(OWNER_EMAIL) == MAX_OPEN
+    # Ending one frees its place.
+    sessions.cancel(ME, started[0])
+    start_one()
+    assert len(started) == MAX_OPEN + 1
+
+
 def test_chunk_count_is_capped(clock) -> None:
     big = UploadSessions(MemoryStore(clock), max_bytes=4 * 1024 * 1024, clock=clock)
     size = MAX_CHUNKS * 1024 + 1

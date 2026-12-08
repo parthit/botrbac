@@ -572,7 +572,9 @@ under the handoff made by its parent (the main agent when it names none) on the 
 session and prompt, of the helper's kind when the recorded input names it, before the helper's first step
 and, once the handoff finished, after its last. Only when exactly one handoff fits. Helpers started
 together are told apart as they finish (each handoff ends after its own helper's last step) or by their
-kind; until then they are threads after their prompt's steps, with a note saying so. A helper whose
+kind; until then they are threads after their prompt's steps, with a note saying so. Threads nest at
+most 8 deep (a helper's helper's helper ...): a helper that would go deeper is a thread after its
+prompt's steps too, with a note saying why, so a long chain cannot break the page. A helper whose
 prompt isn't shown (its handoff aged out, or the agent didn't send ids) is a card of its own, labelled as
 a helper agent.
 

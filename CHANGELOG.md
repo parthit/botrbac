@@ -9,6 +9,22 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Security
 
+- `/oauth/register` and `/oauth/token` refuse, without counting it against the rate limit, a request a
+  browser marks `Sec-Fetch-Site: cross-site`. A sandboxed frame on any site (`Origin: null`) could use up
+  a visitor's allowance and lock out their own apps.
+- Notion: a token refresh that finishes after Disconnect or an admin reset is no longer saved, and the
+  new tokens it got are revoked at Notion. Before, the connection came back after Disconnect.
+- Notion: an @-mention of a page or database the allowlist does not cover reads as `[page mention]`
+  instead of showing that page's title.
+- Sent files: each sender may use at most a quarter of the Blob budget, so one person's abandoned direct
+  sends (counted when their upload links are issued) can no longer pause everyone's sends.
+- Notifications: a paired person's items may use only 8 of the 12 pushes an hour (and 24 of the 36
+  tries), so "An assistant is asking for access" is no longer skipped after a paired person used them up.
+- Assistant uploads: the limit of 3 open uploads is checked in the same step that records a new one, so
+  starts that arrive together can no longer pass it.
+- Drive: the scope checker's caches are bounded (64 people, each at most `max_folders` plus lookups
+  folders), so memory no longer grows on a long-running instance.
+
 - Terminal: `botrbac login` no longer replaces the pinned role-signing key. A server that sends a
   different key is refused and nothing is saved; `botrbac login --new-key` accepts it after a person
   confirms at a terminal (it refuses to run through an agent). Before this, an agent able to start a
@@ -225,6 +241,8 @@ version may include breaking changes; they are called out under **Changed** or *
   clean-up cron no longer gets a 404; on Vercel the log warns at start-up when it is missing.
 - Self-hosting: capitals in the host or a `:443` in `APP_BASE_URL` no longer make every form fail.
 
+- Terminal Activity: helper agents nest at most 8 deep. A deeper helper is shown after its prompt's
+  steps with a note, so a long chain of helpers can no longer break the page.
 - Terminal: the hook (`botrbac check`) runs about three times faster, about 0.2 s instead of 0.5 to
   0.7 s, before every tool call an agent makes. It loaded the whole MCP SDK through the gateway, which
   it does not use.

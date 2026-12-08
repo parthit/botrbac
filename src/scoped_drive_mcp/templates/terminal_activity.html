@@ -123,7 +123,7 @@
   {% if s.kind == 'helper' %}{{ helper_steps(s.helper) }}
   {% elif s.steps %}<ol class="steps">{% for r in s.steps %}{{ step(r) }}{% endfor %}</ol>{% endif %}
   {% if s.threads %}<div class="story-threads">
-    <p class="small muted">{% if s.threads | length == 1 %}A helper agent{% else %}{{ s.threads | length }} helper agents{% endif %} from this prompt. Several started at the same moment, so Bot RBAC can't tell yet which “Started a helper agent” step began which; it can once they finish.</p>
+    <p class="small muted">{% if s.threads | length == 1 %}A helper agent{% else %}{{ s.threads | length }} helper agents{% endif %} from this prompt. {% if s.threads | selectattr("too_deep") | list %}Helpers started by helpers more than {{ max_helper_depth }} deep are shown here, after the prompt's steps, instead of inside the one that started them.{% else %}Several started at the same moment, so Bot RBAC can't tell yet which “Started a helper agent” step began which; it can once they finish.{% endif %}</p>
     {% for h in s.threads %}{{ helper_steps(h) }}{% endfor %}
   </div>{% endif %}
 </article>

@@ -23,7 +23,9 @@ To share more pages with Bot RBAC, use **Pick pages in Notion** on the same tab.
 screen.
 
 Disconnecting Notion clears the list of allowed Notion pages, and so does connecting a different
-workspace. A copy of a synced block shows content from another page; it is read only when that page is
+workspace. A token refresh that finishes after Disconnect (or an admin reset) is not saved, and the
+new tokens it got are revoked at Notion, so the connection cannot come back. An @-mention of a page or
+database that the list does not cover reads as `[page mention]`, without its title. A copy of a synced block shows content from another page; it is read only when that page is
 allowed too.
 
 ## Tools

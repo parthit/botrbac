@@ -1591,3 +1591,82 @@ def test_a_notion_search_gives_no_token_it_would_refuse(allowed, notion, monkeyp
             break
     assert sizes == [2, 2]
     assert page["truncated"] is True and "Narrow the request" in page["note"]
+
+
+def test_a_refresh_that_finishes_after_disconnect_does_not_bring_the_token_back(
+    allowed, notion, app, memstore
+) -> None:
+    """Audit S5: Disconnect lands while Notion answers a refresh. The refreshed pair is
+    not written back, and it is revoked at Notion, since Disconnect never saw it."""
+    from scoped_drive_mcp.auth import current_actor
+
+    notion.tokens.clear()
+    vault = app.state.dashboard.vault
+    oauth = app.state.dashboard.notion.oauth
+    refresh = oauth.refresh
+
+    def disconnected_meanwhile(token):
+        tokens = refresh(token)
+        reset = current_actor.set(OWNER_EMAIL)
+        try:
+            vault.clear_notion()  # what Disconnect and the admin reset both do
+        finally:
+            current_actor.reset(reset)
+        return tokens
+
+    oauth.refresh = disconnected_meanwhile
+    out = result(allowed, "notion_read_page", page_id=TOP)["structuredContent"]
+    assert out["error"] == "notion_not_connected"
+    assert memstore.get(f"{KEY_PREFIX}{NOTION_TOKEN_KEY}") is None
+    assert {"notion-access-2", "notion-refresh-2"} <= set(oauth.revoked)
+    assert "welcome to the wiki" not in str(out)
+    listed = result(allowed, "notion_list_pages")["structuredContent"]
+    assert listed["error"] == "notion_not_connected"
+
+
+def _mention(kind: str, target: str, title: str) -> dict:
+    return {
+        "type": "mention",
+        "mention": {"type": kind, kind: {"id": target}},
+        "plain_text": title,
+    }
+
+
+def test_mentions_name_only_pages_the_allowlist_covers(allowed, notion) -> None:
+    """Audit S6: an allowed page that @-mentions a page outside the allowlist must not
+    reveal that page's title. Mentions of allowed pages still read as their titles."""
+    notion.children[TOP] = [
+        {
+            "object": "block",
+            "id": "m1",
+            "type": "paragraph",
+            "has_children": False,
+            "paragraph": {
+                "rich_text": [
+                    {"type": "text", "plain_text": "see "},
+                    _mention("page", OTHER, "Private diary"),
+                    {"type": "text", "plain_text": ", "},
+                    _mention("page", HIDDEN.replace("-", ""), "Hidden plans"),
+                    {"type": "text", "plain_text": " and "},
+                    _mention("page", CHILD, "Onboarding"),
+                    {"type": "text", "plain_text": " and "},
+                    _mention("database", DB, "Tasks"),
+                    {"type": "text", "plain_text": " by "},
+                    {"type": "mention", "mention": {"type": "user"}, "plain_text": "@Ada"},
+                ]
+            },
+        }
+    ]
+    notion.objects[ROW]["properties"]["Notes"] = {
+        "type": "rich_text",
+        "rich_text": [_mention("page", OTHER, "Private diary")],
+    }
+    top = result(allowed, "notion_read_page", page_id=TOP)["structuredContent"]["content"]
+    assert "Private diary" not in top and "Hidden plans" not in top
+    assert "see [page mention], [page mention] and Onboarding and Tasks by @Ada" in top
+    db = result(allowed, "notion_read_page", page_id=DB)["structuredContent"]["content"]
+    assert "Private diary" not in db and "Notes: [page mention]" in db
+    # With no check at all (the helpers' default), every page mention is hidden.
+    assert property_text({"type": "rich_text", "rich_text": [_mention("page", CHILD, "x")]}) == (
+        "[page mention]"
+    )

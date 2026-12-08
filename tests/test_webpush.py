@@ -256,6 +256,33 @@ def test_only_delivered_pushes_count_toward_the_hourly_limit() -> None:
     assert notifier.notify(OWNER_EMAIL, "drop:d10") == 0  # the one delivered push used it
 
 
+def test_paired_people_cannot_use_up_the_pushes_for_assistant_requests() -> None:
+    """Audit 2026-12-07: one push budget for every source let a paired person's sends use
+    up the hour, so "An assistant is asking" was skipped. A third is kept for requests."""
+    post = Recorder()
+    notifier, store = _notifier(post)
+    PushSubscriptions(store).add(Subscription.parse(Browser().subscription()))
+    limit = webpush.HOURLY_LIMIT
+    paired = [notifier.notify(OWNER_EMAIL, f"drop:d{i}") for i in range(limit)]
+    paired += [notifier.notify(OWNER_EMAIL, f"peer:p{i}") for i in range(3)]
+    assert sum(paired) == limit - limit // 3
+    requests = [notifier.notify(OWNER_EMAIL, f"request:r{i}") for i in range(limit)]
+    assert sum(requests) == limit // 3  # the hour's total is unchanged
+    assert len(post.sent) == limit
+
+
+def test_a_paired_flood_with_the_push_service_down_leaves_tries_for_requests() -> None:
+    post = Recorder(503)
+    notifier, store = _notifier(post)
+    PushSubscriptions(store).add(Subscription.parse(Browser().subscription()))
+    for i in range(webpush.HOURLY_TRIES):
+        notifier.notify(OWNER_EMAIL, f"peer:p{i}")
+    tried = len(post.sent)
+    assert tried < webpush.HOURLY_TRIES
+    notifier.post = Recorder()
+    assert notifier.notify(OWNER_EMAIL, "request:r1") == 1
+
+
 def test_a_push_service_that_is_down_is_tried_only_so_often() -> None:
     post = Recorder(503)
     notifier, store = _notifier(post)

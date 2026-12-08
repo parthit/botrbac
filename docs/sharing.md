@@ -329,7 +329,9 @@ needs nothing on the recipient's Sharing list, and the sender gets no access to 
   derived from `ENCRYPTION_KEY`. If the signer is not set up or fails, or the browser cannot encrypt or
   reach Blob, the send goes through the server and its pieces are encrypted there. Each piece's upload
   URL is issued once and counts against the Blob budget when it is issued (an upload that is started
-  and abandoned is still counted). After a signer error, each server instance skips the signer for 5
+  and abandoned is still counted). So that one person's abandoned sends cannot pause everyone's, each
+  sender may use at most a quarter of each Blob cap (below); a sender with nothing counted may still send
+  one file larger than that. After a signer error, each server instance skips the signer for 5
   minutes (best effort, per instance).
 - **Held, not stored:** Bot RBAC is not file storage. A sent file is held for `DROP_HOLD_HOURS` (24 by
   default, 24 to 168) and then deleted. With a Vercel Blob store connected (a private one), the pieces go
@@ -337,7 +339,8 @@ needs nothing on the recipient's Sharing list, and the sender gets no access to 
   runs at most every 6 hours, on a send, deletes the rest. Without Blob they go to the key-value store, where
   every piece carries the expiry, so the store deletes it even if nothing else runs. To stay inside the free
   Blob tier (2,000 uploads a month, 1 GB), sends are refused with `storage_full` past
-  `DROP_BLOB_MONTHLY_UPLOADS` or `DROP_BLOB_STORAGE_MB`. Each piece is counted as it arrives and can
+  `DROP_BLOB_MONTHLY_UPLOADS` or `DROP_BLOB_STORAGE_MB`, and a sender's own sends are refused the same way
+  past a quarter of either. Each piece is counted as it arrives and can
   arrive only once, so an upload that is started and never sent costs nothing; uploads in progress count
   toward the recipient's waiting-files cap. The hold starts when the last piece arrives. When `ENCRYPTION_KEY` is set, pieces are encrypted with a key derived from it; without
   it they are stored unencrypted (still deleted at the end of the hold) and the server logs a warning at

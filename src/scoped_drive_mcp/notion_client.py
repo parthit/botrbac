@@ -14,6 +14,7 @@ moves or deletes what is already in Notion.
 import base64
 import contextlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import urlencode
@@ -301,11 +302,33 @@ class HttpNotionApi:
 # ---- reading Notion objects ------------------------------------------------------
 
 
-def plain(rich: object) -> str:
-    """The plain text of a rich-text array."""
+# Whether a mentioned page or database (kind, id) may be named: the allowlist covers it.
+MentionCheck = Callable[[str, str], bool]
+# What a page or database mention reads as when the allowlist does not cover it.
+HIDDEN_MENTION = "[page mention]"
+
+
+def _piece(r: dict[str, Any], mentions: MentionCheck | None) -> str:
+    """One rich-text object as text. A page or database mention carries the mentioned
+    item's title, so it is named only when `mentions` says the allowlist covers it."""
+    if r.get("type") == "mention":
+        mention = r.get("mention")
+        kind = mention.get("type") if isinstance(mention, dict) else None
+        if isinstance(mention, dict) and kind in (PAGE, DATABASE):
+            target = mention.get(kind)
+            raw = target.get("id") if isinstance(target, dict) else None
+            target_id = normalize_notion_id(raw) if isinstance(raw, str) else None
+            if mentions is None or target_id is None or not mentions(kind, target_id):
+                return HIDDEN_MENTION
+    return str(r.get("plain_text") or "")
+
+
+def plain(rich: object, mentions: MentionCheck | None = None) -> str:
+    """The plain text of a rich-text array. Page and database mentions read as
+    HIDDEN_MENTION unless `mentions` says the allowlist covers them."""
     if not isinstance(rich, list):
         return ""
-    return "".join(str(r.get("plain_text") or "") for r in rich if isinstance(r, dict))
+    return "".join(_piece(r, mentions) for r in rich if isinstance(r, dict))
 
 
 def title_of(obj: dict[str, Any]) -> str:
@@ -351,7 +374,7 @@ _PREFIX = {
 }
 
 
-def block_line(block: dict[str, Any]) -> str | None:
+def block_line(block: dict[str, Any], mentions: MentionCheck | None = None) -> str | None:
     """One block as a line of Markdown-like text. None for blocks with no text."""
     kind = str(block.get("type") or "")
     body = block.get(kind)
@@ -368,7 +391,7 @@ def block_line(block: dict[str, Any]) -> str | None:
     if kind in ("bookmark", "embed", "link_preview"):
         url = body.get("url")
         return f"<{url}>" if url else None
-    text = plain(body.get("rich_text"))
+    text = plain(body.get("rich_text"), mentions)
     if kind == "to_do":
         return f"[{'x' if body.get('checked') else ' '}] {text}"
     if kind == "code":
@@ -378,17 +401,17 @@ def block_line(block: dict[str, Any]) -> str | None:
     if kind == "table_row":
         cells = body.get("cells")
         if isinstance(cells, list):
-            return " | ".join(plain(c) for c in cells)
+            return " | ".join(plain(c, mentions) for c in cells)
         return None
     return text or None
 
 
-def property_text(prop: dict[str, Any]) -> str:
+def property_text(prop: dict[str, Any], mentions: MentionCheck | None = None) -> str:
     """A database row's property value as short text."""
     kind = prop.get("type")
     value = prop.get(kind) if isinstance(kind, str) else None
     if kind in ("title", "rich_text"):
-        return plain(value)
+        return plain(value, mentions)
     if kind in ("select", "status") and isinstance(value, dict):
         return str(value.get("name") or "")
     if kind == "multi_select" and isinstance(value, list):
