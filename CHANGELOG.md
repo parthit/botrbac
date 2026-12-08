@@ -190,6 +190,21 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Fixed
 
+- Terminal: a terminal disconnected on the website no longer looks healthy here. `botrbac status`
+  says it was disconnected (and exits 1; `--json` has `"disconnected": true`), and `botrbac doctor`
+  asks the website and shows `✗ this terminal was disconnected on the website` with `fix: botrbac login`.
+- Terminal: `botrbac doctor` no longer calls a gateway entry it has just written "from an older
+  botrbac" when `botrbac` is not on `PATH` (the entry runs `python -m botrbac_cli --home …`), and
+  `add-gateway` no longer rewrites such an entry every time it runs.
+- Terminal: a damaged `credentials.json`, `policy.json` or `state.json` no longer ends a command in a
+  traceback. The command names the file and what to do (`botrbac login`, `botrbac sync`, or rename
+  `state.json`). The hook and the gateway block every call while one is damaged, and say which file.
+- Terminal: `botrbac verify` no longer reports a forged checkpoint after `botrbac logout`: it checks the
+  kept checkpoint with the site's key that logout leaves in `state.json`.
+- Terminal: `botrbac sync` says "Not logged in" (or that the terminal was disconnected on the website)
+  instead of "Offline"; `botrbac verify` says "Nothing to verify yet" rather than "Record intact" when
+  there were no rows to check; `botrbac hooks install <agent>` for an agent it cannot set up exits 2
+  instead of 0; `botrbac check --format` has help text.
 - Terminal: the hook (`botrbac check`) runs about three times faster, about 0.2 s instead of 0.5 to
   0.7 s, before every tool call an agent makes. It loaded the whole MCP SDK through the gateway, which
   it does not use.

@@ -130,8 +130,19 @@ def blocked_text(what: str, decision: Decision, pattern: str | None = None) -> s
 
 
 def load_cached() -> dict[str, Any] | None:
+    """policy.json, or None when it is not there or damaged (state.problem)."""
+    if state.problem("policy.json"):
+        return None
     data = state.read_json("policy.json")
     return data if isinstance(data, dict) and "policy" in data else None
+
+
+def _damaged(name: str, what: str) -> str:
+    """The reason every tool is blocked while one of botrbac's files is damaged, or ""."""
+    why = state.problem(name)
+    if not why:
+        return ""
+    return f"{what} ({name}) is damaged ({why}). {state.FIXES[name].rstrip('.')}"
 
 
 NEWEST = "policy_issued_at"  # in state.json: the newest signed policy accepted here
@@ -169,6 +180,11 @@ def check_policy(policy: Any, creds: Any = None) -> str:
         return "not logged in: run botrbac login"
     if not isinstance(policy, dict):
         return "no policy yet: run botrbac login"
+    # It keeps a copy of the website's key and the newest role accepted here: while it
+    # cannot be read, neither can be checked.
+    damaged = _damaged("state.json", "botrbac's state file")
+    if damaged:
+        return damaged
     keys = pinned_keys(creds)
     if not (keys or policy.get("signature") or _default_server(creds)):
         return ""  # a self-hosted server without a signing key, never seen with one
@@ -226,7 +242,10 @@ def refresh(api: Any) -> dict[str, Any] | None:
         return None
     if not isinstance(policy, dict):
         return None
-    if save(policy):
+    refused = save(policy)
+    if refused and state.problem("state.json"):
+        print(f"botrbac: {refused}", file=sys.stderr)
+    elif refused:
         # Most often the site's signing key changed (its ENCRYPTION_KEY was replaced),
         # so this computer no longer recognises it. Say so rather than fail quietly.
         print(
@@ -255,12 +274,16 @@ class Enforcer:
     clock: Any = time.time
 
     def _state(self) -> tuple[dict[str, Any] | None, str]:
+        damaged = _damaged("credentials.json", "botrbac's login file")
+        if damaged:
+            return None, damaged
         creds = state.read_json("credentials.json")
         if not isinstance(creds, dict):
             return None, "not logged in: run botrbac login"
         cached = load_cached()
         if cached is None:
-            return None, "no policy yet: run botrbac login"
+            damaged = _damaged("policy.json", "botrbac's saved role")
+            return None, damaged or "no policy yet: run botrbac login"
         policy = cached["policy"]
         why = check_policy(policy, creds)
         if why:
