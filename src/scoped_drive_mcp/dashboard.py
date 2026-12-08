@@ -64,7 +64,9 @@ from .errors import report_exception
 from .grants import GrantError, GrantService
 from .humanize import assistant_label, human_size, when
 from .mcp_oauth import McpOAuth
+from .metrics import ADMIN_METRICS_PATH
 from .oauth import OAuthClient, refresh_access_token
+from .observability import current_request_id
 from .pages.admin import admin_pages
 
 # These moved to pages/common.py. Some are used below; the rest (attachment_disposition,
@@ -93,6 +95,7 @@ from .pages.drops import drop_pages
 from .pages.files import file_pages
 from .pages.inbox import inbox_pages
 from .pages.kit import Handler, Kit
+from .pages.metrics import metrics_pages
 from .pages.push import push_pages
 from .pages.requests import request_pages
 from .pages.settings import settings_pages
@@ -180,6 +183,7 @@ def observability_on() -> bool:
 
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
+_env.globals["request_id"] = current_request_id
 _env.globals["site"] = {
     "base_url": "",
     "contact": None,
@@ -1049,6 +1053,7 @@ PRIVATE_PREFIXES = (
     "/api/",
     "/internal/",
     "/health",
+    "/readyz",
 )
 # Allowed on purpose: the MCP endpoint and its OAuth discovery, registration and token
 # addresses. Assistants' own backends fetch those, and some agents honour robots.txt for
@@ -1376,7 +1381,13 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         replaces the page's default buttons (href, label, primary)."""
         if wants_json(request):
             return JSONResponse(
-                {"ok": False, "kind": "error", "message": message, "changed": False},
+                {
+                    "ok": False,
+                    "kind": "error",
+                    "message": message,
+                    "changed": False,
+                    "request_id": current_request_id(),
+                },
                 status_code=status,
             )
         return render(request, "error.html", status, message=message, title=title, actions=actions)
@@ -1679,6 +1690,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/bridge/join", csrf_protected(prefs.bridge_join), methods=["POST"]),
         Route("/bridge/{link_id}/{action}", csrf_protected(prefs.bridge_decide), methods=["POST"]),
         Route("/admin", safely(admin.admin_page), methods=["GET"]),
+        Route(ADMIN_METRICS_PATH, safely(metrics_pages(kit).admin_metrics), methods=["GET"]),
         Route("/admin/sign-records", csrf_protected(admin.admin_sign_records), methods=["POST"]),
         Route("/admin/reset-account", csrf_protected(admin.admin_reset_account), methods=["POST"]),
         Route(

@@ -83,6 +83,7 @@ api/index.py ──▶ server.py            build_app(): the one place everythin
                    │    └─ pages/    one module per group of pages
                    ├─ bridge/, external.py, drops.py            pairing, mail, sharing with people
                    ├─ ops.py         readiness and scheduled clean-up
+                   ├─ observability.py, metrics.py   request ids, metric log lines, store counters
                    └─ store/         backends ─ wrappers (prefix, signing, per-person) ─ records
 ```
 
@@ -169,7 +170,8 @@ statement on Postgres. `tests/test_round_trips.py` pins how many round trips a r
 | Record tampered with in the store | Reads as missing; the call is refused |
 | A document that tries to exhaust the parser | The child process hits its memory, CPU or time limit and is killed; the tool returns no text |
 | Misconfiguration at start | A 503 app that logs the setting names. On Vercel with no store configured it refuses to serve instead of using per-instance memory |
-| Clean-up job fails | Reported, the other jobs still run, the cron run is marked failed. Nothing depends on clean-up for correctness |
+| Clean-up job fails | Reported, the other jobs still run, the cron run is marked failed and `/admin` → Operations shows it. Nothing depends on clean-up for correctness |
+| An exception nothing caught | A plain 500 that names the request id; one `error` log line with the id and the exception's class. The Operations counters and log lines never fail a request: a counter that cannot be written is logged and dropped |
 
 ## Limits
 
@@ -179,7 +181,9 @@ Sized for a personal or small-team deployment on free tiers. Where it stops scal
    ancestor. Listing the top level with many allowed items reads each one. Google's per-user quota
    is the first ceiling a heavy user meets.
 2. **Store round-trips per call.** About ten for a tool call (token, grant, rate limit, allowlist,
-   activity). Upstash REST is one HTTPS request each; Postgres reuses a connection for them.
+   activity), plus one counter written after the answer is sent ([operations.md](operations.md#the-operations-numbers);
+   `METRICS_COUNTERS=0` removes it). Upstash REST is one HTTPS request each; Postgres reuses a
+   connection for them. Each request's log line says how many it made (`store_ops`).
 3. **Activity is one list per person**, capped at 500. It is a recent-history view, not an audit
    archive. For retention, drain the JSON audit lines from the function's logs.
 4. **Fixed-window rate limits** allow up to twice the limit across a window boundary.

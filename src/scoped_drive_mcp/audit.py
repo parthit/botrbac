@@ -13,6 +13,8 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from .observability import stamp
+
 logger = logging.getLogger(__name__)
 
 Decision = Literal["allow", "deny", "error"]
@@ -66,6 +68,7 @@ def _emit(record: dict[str, Any]) -> None:
     actor = _actor()
     if actor and "actor" not in line:
         line["actor"] = actor
+    stamp(line)  # request_id (and trace_id), so this line can be tied to its request
     sys.stdout.write(json.dumps(line, separators=(",", ":")) + "\n")
     sys.stdout.flush()
     for sink in list(_sinks):

@@ -148,7 +148,8 @@ tunnel. The test suite needs no Google account: `uv run pytest`.
 Everything is in [docs/](docs/). Start with [self-hosting](docs/self-hosting.md),
 [tools and roles](docs/tools.md) and [security](docs/security.md). For how it is built, its limits and
 known debt, read [architecture](docs/architecture.md). When something goes wrong:
-[incident response](docs/incident-response.md).
+[incident response](docs/incident-response.md). Running a copy day to day:
+[operations](docs/operations.md).
 
 ## Project status
 

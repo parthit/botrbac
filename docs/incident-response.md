@@ -1,7 +1,9 @@
 # Incident response
 
 A one-page runbook for when an assistant misbehaves, a token or key may have leaked, or
-someone reports a problem ([SECURITY.md](../SECURITY.md) says how to report one).
+someone reports a problem ([SECURITY.md](../SECURITY.md) says how to report one). Day-to-day
+running (health checks, the log schema, alerts, backups, upgrades) is in
+[operations.md](operations.md).
 
 ## 1. Stop access (minutes)
 
@@ -34,7 +36,9 @@ files for 30 days.
   action. `actor` is a 12-character tag of the account (`audit.actor_tag(email)`), `app` a
   tag of the connection (`audit.app_tag(grant_id)`). It never holds file contents, names,
   search text, message bodies, tokens or email addresses (each address is replaced by its tag). To find one person's
-  lines, compute their tag in a Python shell and search for it.
+  lines, compute their tag in a Python shell and search for it. Every line of one request shares a
+  `request_id`, which is also the reference an error page shows: search for it to see the whole
+  request ([operations.md](operations.md#request-ids)).
 
 ## 3. Rotate secrets (operator)
 
@@ -46,6 +50,7 @@ files for 30 days.
 | `GOOGLE_OAUTH_CLIENT_SECRET` | It leaked | Rotate in Google Cloud Console, then update Vercel |
 | `REDIS_URL` / `KV_*`, `BLOB_READ_WRITE_TOKEN` | Store credentials leaked | Rotate in the Vercel storage integration. Signed records stop a writer without `ENCRYPTION_KEY` from adding access |
 | `CRON_SECRET` | Any time | None |
+| `METRICS_TOKEN` | Any time | A scraper needs the new value |
 
 ## 4. Afterwards
 

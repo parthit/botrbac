@@ -75,6 +75,28 @@
   <p>None stored. Every Google Drive connection is limited to the files people pick.</p>
   {% endif %}
 </section>
+<section class="card" id="operations">
+  <h2>Operations</h2>
+  {% if ops %}
+  {% set calls = ops.tool_calls %}
+  <p class="muted">Tool calls by every assistant on this server in the last {{ ops.window_hours }} hours. Totals only: no accounts, files or tool names are counted. <a href="/admin/metrics.json">The same numbers as JSON</a>.</p>
+  {% if not ops.counters_enabled %}<p><code>METRICS_COUNTERS=0</code> is set, so nothing is being counted. The log lines are still written.</p>{% endif %}
+  <table class="cards">
+    <tbody>
+      <tr><th scope="row">Tool calls</th><td>{{ calls.total }}</td></tr>
+      <tr><th scope="row">Refused</th><td>{{ calls.refusals.role }} by role, {{ calls.refusals.allowlist }} outside the allowed list, {{ calls.refusals.other }} other</td></tr>
+      <tr><th scope="row">Rate limited</th><td>{{ calls.rate_limited }}</td></tr>
+      <tr><th scope="row">Failed on this server</th><td>{{ calls.errors }}</td></tr>
+      <tr><th scope="row">Failed at Google, Notion, Microsoft or X</th><td>{{ calls.upstream_failures }}</td></tr>
+      <tr><th scope="row">Time per call</th><td>{% if calls.latency.p50 %}half {{ "within %d ms" % calls.latency.p50.le_ms if calls.latency.p50.le_ms else "over %d ms" % calls.latency.p50.gt_ms }}, 95 in 100 {{ "within %d ms" % calls.latency.p95.le_ms if calls.latency.p95.le_ms else "over %d ms" % calls.latency.p95.gt_ms }}{% else %}No calls yet{% endif %}</td></tr>
+      <tr><th scope="row">Pages and requests that failed (5xx)</th><td>{{ ops.http.errors }}</td></tr>
+      <tr><th scope="row">Daily clean-up</th><td>{% set sweep = ops.jobs.sweep %}{% if sweep %}{{ "Worked" if sweep.ok else "Failed" }} {{ sweep.at | when }}, took {{ sweep.duration_ms }} ms{% if sweep.failed %} (failed: {{ sweep.failed | join(", ") }}){% endif %}{% else %}No run recorded. It needs <code>CRON_SECRET</code>{% endif %}</td></tr>
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">The counters could not be read just now.</p>
+  {% endif %}
+</section>
 {% if signing %}
 <section class="card">
   <h2>Signed records</h2>
