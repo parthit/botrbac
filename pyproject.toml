@@ -61,6 +61,7 @@ botrbac = "botrbac_cli.main:main"
 dev = [
     "mypy>=1.13",
     "pytest>=8.3",
+    "pytest-cov>=6.0",
     "pytest-xdist>=3.6",
     "ruff>=0.7",
 ]
@@ -95,6 +96,21 @@ markers = [
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
+
+# Line coverage of src/, measured by the parallel test run (`--cov` in scripts/check and CI) and
+# only there: the serial wall_clock run is not traced, because tracing slows the very code whose
+# time those tests bound. Code reached only by that run (tests/test_extract.py is all wall_clock)
+# needs a test outside it to count.
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+# CI measures 92.5% (with its Postgres and Redis services; about 91.8% without them, as on a
+# laptop, because tests/test_store_backends.py skips). Raise this when the total rises; a change
+# that lowers it needs tests, not a lower number.
+fail_under = 91
+precision = 2
+skip_covered = true
 
 # Type checking covers everything that ships: the botrbac CLI, the server package
 # (src/scoped_drive_mcp) and the Vercel entry point (api). All of it is clean under these settings.
