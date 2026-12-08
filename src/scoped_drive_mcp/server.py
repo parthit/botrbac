@@ -45,7 +45,7 @@ from .auth import (
 )
 from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
-from .config import Settings
+from .config import Settings, setting_name
 from .dashboard import (
     DashboardContext,
     SecurityHeadersMiddleware,
@@ -148,6 +148,10 @@ MCP_PATH = "/mcp"
 # The same endpoint, narrowed to one of the caller's named roles (agent_roles.py).
 ROLE_MCP_PATH = f"{MCP_PATH}/role/{{{ROLE_PATH_PARAM}}}"
 HEALTH_PATH = "/health"
+# /health's "reason" when it answers 503. A setting with a value the app can't use (the
+# function logs say which: search for "misconfigured"), or no database on Vercel.
+HEALTH_MISCONFIGURED = "misconfigured"
+HEALTH_STORAGE_MISSING = "storage_missing"
 
 
 class UnguardedToolError(TypeError):
@@ -301,14 +305,20 @@ class StatelessMCPEndpoint:
 
 def _misconfigured_app(exc: ValidationError) -> Starlette:
     problems = [
-        {"setting": ".".join(str(p) for p in err["loc"]).upper() or "settings", "error": err["msg"]}
+        {
+            "setting": setting_name(".".join(str(p) for p in err["loc"])) or "settings",
+            "error": err["msg"],
+        }
         for err in exc.errors(include_input=False, include_url=False)
     ]
     logger.error("scoped-drive-mcp is misconfigured: %s", problems)
 
     async def health(_: Request) -> JSONResponse:
-        # Names and messages stay in the log. The public body is only a status.
-        return JSONResponse({"status": "unavailable"}, status_code=503)
+        # Names and messages stay in the log. The public body is only a status and which
+        # of the two startup problems it is, so the operator knows what to look for.
+        return JSONResponse(
+            {"status": "unavailable", "reason": HEALTH_MISCONFIGURED}, status_code=503
+        )
 
     async def unavailable(_: Request) -> JSONResponse:
         return JSONResponse({"error": "server misconfigured"}, status_code=503)
@@ -352,7 +362,9 @@ def _storage_missing_app(settings: Settings) -> Starlette:
     logger.error("scoped-drive-mcp: %s", STORAGE_MISSING)
 
     async def health(_: Request) -> JSONResponse:
-        return JSONResponse({"status": "unavailable"}, status_code=503)
+        return JSONResponse(
+            {"status": "unavailable", "reason": HEALTH_STORAGE_MISSING}, status_code=503
+        )
 
     async def unavailable(_: Request) -> JSONResponse:
         return JSONResponse(
@@ -1082,6 +1094,14 @@ def build_app(
     cron_secret = usable_cron_secret(
         settings.cron_secret.get_secret_value() if settings.cron_secret else None
     )
+    if not cron_secret and running_on_vercel():
+        # vercel.json schedules a daily call to /internal/sweep, which only exists with a
+        # secret: without one that cron gets a 404 every day.
+        logger.warning(
+            "scoped-drive-mcp: CRON_SECRET is not set (or shorter than 16 characters), so "
+            "the daily clean-up cron (/internal/sweep) gets a 404. Set it to the output of "
+            "`openssl rand -hex 32` and redeploy."
+        )
     if cron_secret:
         # Each of these also runs inside ordinary requests. The cron covers a deployment
         # nobody is writing to: expired rows, held-file pieces and dead approvals still go.

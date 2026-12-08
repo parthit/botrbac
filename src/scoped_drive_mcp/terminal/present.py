@@ -44,6 +44,10 @@ VERBS = {
 
 # An agent's own tools that hand work to a helper (subagent).
 HANDOFF = frozenset({"Agent", "Task"})
+# How many helpers deep the page nests (a helper's helper's ...). A helper that would go
+# deeper is shown on its own instead, so a long chain cannot make the page's templates
+# recurse past their limit.
+MAX_HELPER_DEPTH = 8
 _LABEL = re.compile(r"[A-Za-z0-9 _.:-]{1,64}")
 MAX_ASKED = 4000
 _PROGRAMS = re.compile(r"running (.+?) is not in role (.+)", re.DOTALL)
@@ -437,6 +441,27 @@ def _link(tasks: list[dict[str, Any]], helpers: list[dict[str, Any]]) -> None:
             found = owner.get(id(above)) if above is not None else None
         return True  # a loop already: treat as inside
 
+    def depth(task: dict[str, Any]) -> int:
+        """How many helpers `task` sits inside."""
+        found = owner.get(id(task))
+        levels = 0
+        while found is not None and levels <= MAX_HELPER_DEPTH:
+            levels += 1
+            above = found.get("started_by")
+            found = owner.get(id(above)) if above is not None else None
+        return levels
+
+    def height(helper: dict[str, Any], room: int = MAX_HELPER_DEPTH) -> int:
+        """How many helpers deep the helpers already linked under `helper` go."""
+        if room <= 0:
+            return 0
+        below = [
+            h
+            for h in helpers
+            if h.get("started_by") is not None and owner.get(id(h["started_by"])) is helper
+        ]
+        return max((1 + height(h, room - 1) for h in below), default=0)
+
     changed = True
     while changed:
         changed = False
@@ -454,6 +479,10 @@ def _link(tasks: list[dict[str, Any]], helpers: list[dict[str, Any]]) -> None:
                 continue  # two helpers, one handoff: nothing says which
             if inside(task, helper):
                 choices[id(helper)] = []
+                continue
+            if depth(task) + 1 + height(helper) > MAX_HELPER_DEPTH:
+                choices[id(helper)] = []
+                helper["too_deep"] = True  # the page says why it stands on its own
                 continue
             task["helper"] = helper
             helper["linked"] = True

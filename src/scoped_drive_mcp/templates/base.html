@@ -70,14 +70,18 @@
     {#- One decision on this page (consent.html): nothing here leads away from it. -#}
     {% elif owner %}
     <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    {#- Without JavaScript the button above does nothing: this link opens the menu instead
+        (#site-nav:target in app.css). ui.js marks the page and the button takes over. -#}
+    <a class="btn nav-menu-link" href="#site-nav">Menu</a>
     <nav id="site-nav" aria-label="Dashboard">
+      <div class="nav-menu-close"><a href="#main">Close menu</a></div>
       {#- While Drive is still being connected, the other pages have nothing to show yet. -#}
       {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
       <a href="/overview" {{ current(nav == '/overview') }}>Overview</a>
       {#- One count for everything that waits on a decision: requests from assistants and
           people, and pairings to approve. The pages they live on no longer carry it. -#}
       {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
-      <a href="/inbox" {{ current(nav.startswith('/inbox')) }}>Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting">{{ waiting }}</span>{% endif %}</a>
+      <a href="/inbox" {{ current(nav.startswith('/inbox')) }}>Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
       <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>Connections</a>
       <a href="/requests" {{ current(nav.startswith('/requests')) }}>Requests</a>

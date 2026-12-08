@@ -1054,3 +1054,27 @@ def test_another_site_cannot_spend_a_visitors_token_allowance(owner_c, monkeypat
     # A desktop app's own kind of origin is not a website.
     r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers={"origin": "null"})
     assert r.status_code == 400
+
+
+def test_a_sandboxed_frame_on_another_site_cannot_spend_the_allowance(owner_c, monkeypatch) -> None:
+    """Audit S4: a sandboxed frame sends `Origin: null`, as desktop apps do. The browser marks
+    it `Sec-Fetch-Site: cross-site`, so it is refused before it is counted."""
+    client_id, tokens = connect(owner_c)
+    monkeypatch.setattr(owner_c.app.state.dashboard.mcp_oauth, "rate_limit", (3, 600))
+    framed = {"origin": "null", "sec-fetch-site": "cross-site"}
+    for _ in range(10):
+        r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers=framed)
+        assert r.status_code == 403
+        r = owner_c.post("/oauth/register", json={"redirect_uris": [GROK]}, headers=framed)
+        assert r.status_code == 403
+    # With no Origin at all, the browser's marking is enough.
+    r = owner_c.post(
+        "/oauth/token", data={"grant_type": "x"}, headers={"sec-fetch-site": "cross-site"}
+    )
+    assert r.status_code == 403
+    # An app's own origin is let through even when its embedded browser marks it cross-site.
+    app = {"origin": "vscode-file://vscode-app", "sec-fetch-site": "cross-site"}
+    r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers=app)
+    assert r.status_code == 400
+    assert refresh(owner_c, client_id, tokens["refresh_token"]).status_code == 200
+    assert register(owner_c, GROK).status_code == 201

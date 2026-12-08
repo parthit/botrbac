@@ -176,6 +176,32 @@ def test_injection_attempts_stay_literal(drive, guard: ScopeGuard, payload: str)
     assert "'outside-folder' in parents" not in q
 
 
+def test_scope_caches_are_bounded(drive, clock) -> None:
+    """Audit C2: the caches keep at most `max_partitions` people, and each at most
+    max_folders + max_lookups folders, so a warm instance does not grow without end."""
+    from scoped_drive_mcp.auth import current_actor
+
+    guard = ScopeGuard(drive, ROOT, ttl=60, clock=clock, max_folders=6, max_lookups=4)
+    guard.max_partitions = 3
+    for n in range(10):
+        reset = current_actor.set(f"user{n}@example.com")
+        try:
+            guard.allowed()
+            guard.folders_in_scope()
+            guard.is_in_scope("doc-deep")
+        finally:
+            current_actor.reset(reset)
+    assert len(guard._allowed) == len(guard._folders) == len(guard._ancestors) == 3
+    assert "user9@example.com" in guard._ancestors and "user0@example.com" not in guard._allowed
+    for n in range(40):
+        drive.add(f"many-{n}", f"m{n}", FOLDER_MIME, [ROOT])
+    guard.max_partitions = 64
+    guard.folders_in_scope()
+    assert all(len(bucket) <= 10 for bucket in guard._ancestors.values())
+    # Still answers correctly after evicting.
+    assert guard.is_in_scope("doc-deep") and not guard.is_in_scope("outside-file")
+
+
 def test_folder_cap_stops_later_groups_on_the_same_level(drive, clock) -> None:
     """Once max_folders is hit, sibling parent groups at that depth are not listed."""
     drive.add("cap-a", "A", FOLDER_MIME, [ROOT])

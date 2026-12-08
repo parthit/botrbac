@@ -144,12 +144,14 @@ def window(
     *,
     more: bool = False,
     furthest: int | None = None,
+    rest: str | None = None,
 ) -> str:
     """The part of `text` from `offset`, at most `limit` characters. Marks the result
     truncated, with `next_offset`, when text follows that a later call can reach.
     `more` says the text handed in was itself cut short of the whole. `furthest` is the
     furthest offset the read tool accepts (`read_reach`): past it there is no
-    `next_offset`, because the next call would refuse it, only a note."""
+    `next_offset`, because the next call would refuse it, only a note: `rest`, which
+    names the calling service's own tools (READ_TO_THE_END, for Drive, by default)."""
     end = offset + limit
     if offset:
         result["offset"] = offset
@@ -158,7 +160,7 @@ def window(
         if furthest is None or end <= furthest:
             result["next_offset"] = end
         else:
-            add_note(result, READ_TO_THE_END)
+            add_note(result, rest or READ_TO_THE_END)
     elif more:
         result["truncated"] = True
     if offset and offset >= len(text):
@@ -191,8 +193,17 @@ def read_reach(cap: int) -> int:
     return READ_REACH * cap
 
 
-# Said when a file has more text than can be reached by reading it in parts.
+# Said when a file has more text than can be reached by reading it in parts, one for
+# each service, so the note names a tool that service has.
 READ_TO_THE_END = (
     "The rest of this file is further than it can be read in parts. Use download_file "
-    "(or export_file) for the whole file."
+    "with byte_offset for its bytes (export_file for a Google file)."
+)
+READ_TO_THE_END_ONEDRIVE = (
+    "The rest of this file is further than it can be read in parts. Ask your human to "
+    "open it in OneDrive."
+)
+READ_TO_THE_END_NOTION = (
+    "The rest of this page is further than it can be read in parts. Ask your human to "
+    "open it in Notion."
 )

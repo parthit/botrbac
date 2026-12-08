@@ -7,6 +7,7 @@ from mcp.server.fastmcp import FastMCP
 from ..paging import add_next, start_offset
 from ..service import MAX_SEARCH_OFFSET, DriveService
 from .common import (
+    BYTE_OFFSET,
     CONTENT_BASE64,
     CONTENT_TEXT,
     DESTRUCTIVE,
@@ -89,13 +90,16 @@ def register(mcp: FastMCP, guarded: Guarded, service: DriveService) -> None:
 
     @mcp.tool(annotations=READ_ONLY)
     @guarded("download_file")
-    async def download_file(file_id: Annotated[str, FILE_ID]) -> dict[str, Any]:
+    async def download_file(
+        file_id: Annotated[str, FILE_ID], byte_offset: Annotated[int, BYTE_OFFSET] = 0
+    ) -> dict[str, Any]:
         """Download a shared file's bytes as base64. Use this for images, archives, and other
         files read_file cannot turn into text. The same share check as read_file applies.
-        Results are capped at 1 MiB (and never above MAX_BYTES); truncated is true when the
-        file is longer. Google Docs, Sheets, and Slides have no raw bytes (use read_file).
-        Shortcuts are not followed."""
-        return await _run(service.download_file, file_id)
+        Results are capped at 1 MiB (and never above MAX_BYTES); when the file is longer,
+        truncated is true: pass next_byte_offset as byte_offset for the next part. Google
+        Docs, Sheets, and Slides have no raw bytes (use read_file). Shortcuts are not
+        followed."""
+        return await _run(service.download_file, file_id, byte_offset)
 
     @mcp.tool(annotations=READ_ONLY)
     @guarded("export_file")

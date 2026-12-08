@@ -9,6 +9,22 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Security
 
+- `/oauth/register` and `/oauth/token` refuse, without counting it against the rate limit, a request a
+  browser marks `Sec-Fetch-Site: cross-site` and that has a `null` or no `Origin`. A sandboxed frame on any site (`Origin: null`) could use up
+  a visitor's allowance and lock out their own apps.
+- Notion: a token refresh that finishes after Disconnect or an admin reset is no longer saved, and the
+  new tokens it got are revoked at Notion. Before, the connection came back after Disconnect.
+- Notion: an @-mention of a page or database the allowlist does not cover reads as `[page mention]`
+  instead of showing that page's title.
+- Sent files: each sender may use at most a quarter of the Blob budget, so one person's abandoned direct
+  sends (counted when their upload links are issued) can no longer pause everyone's sends.
+- Notifications: a paired person's items may use only 8 of the 12 pushes an hour (and 24 of the 36
+  tries), so "An assistant is asking for access" is no longer skipped after a paired person used them up.
+- Assistant uploads: the limit of 3 open uploads is checked in the same step that records a new one, so
+  starts that arrive together can no longer pass it.
+- Drive: the scope checker's caches are bounded (64 people, each at most `max_folders` plus lookups
+  folders), so memory no longer grows on a long-running instance.
+
 - Terminal: `botrbac login` no longer replaces the pinned role-signing key. A server that sends a
   different key is refused and nothing is saved; `botrbac login --new-key` accepts it after a person
   confirms at a terminal (it refuses to run through an agent). Before this, an agent able to start a
@@ -52,6 +68,12 @@ version may include breaking changes; they are called out under **Changed** or *
   already did.
 
 ### Added
+
+- Tools: `download_file` takes `byte_offset`, so a file over 1 MiB can be downloaded in parts; a cut-short
+  result says where the next part starts (`next_byte_offset`).
+- Tools: named roles offer `export_file`, `save_export` and the chunked upload tools (`start_upload`,
+  `append_chunk`, `finish_upload`, `cancel_upload`), as [roles.md](docs/roles.md) promised: at the role's
+  level and only into the role's own folders, never into another person's folder or OneDrive.
 
 - Mailbox: your own paired assistants can work together, not just exchange text
   ([sharing.md](docs/sharing.md#working-together)).
@@ -189,6 +211,66 @@ version may include breaking changes; they are called out under **Changed** or *
   call.
 
 ### Fixed
+
+- Terminal: a terminal disconnected on the website no longer looks healthy here. `botrbac status`
+  says it was disconnected (and exits 1; `--json` has `"disconnected": true`), and `botrbac doctor`
+  asks the website and shows `✗ this terminal was disconnected on the website` with `fix: botrbac login`.
+- Terminal: `botrbac doctor` no longer calls a gateway entry it has just written "from an older
+  botrbac" when `botrbac` is not on `PATH` (the entry runs `python -m botrbac_cli --home …`), and
+  `add-gateway` no longer rewrites such an entry every time it runs.
+- Terminal: a damaged `credentials.json`, `policy.json` or `state.json` no longer ends a command in a
+  traceback. The command names the file and what to do (`botrbac login`, `botrbac sync`, or rename
+  `state.json`). The hook and the gateway block every call while one is damaged, and say which file.
+- Terminal: `botrbac verify` no longer reports a forged checkpoint after `botrbac logout`: it checks the
+  kept checkpoint with the site's key that logout leaves in `state.json`.
+- Terminal: `botrbac sync` says "Not logged in" (or that the terminal was disconnected on the website)
+  instead of "Offline"; `botrbac verify` says "Nothing to verify yet" rather than "Record intact" when
+  there were no rows to check; `botrbac hooks install <agent>` for an agent it cannot set up exits 2
+  instead of 0; `botrbac check --format` has help text.
+- Inbox: the page says how many items wait for a decision and that this is the number beside Inbox in
+  the menu, while **Unread** also counts messages and files. The two numbers looked like they disagreed.
+- Inbox: when notifications are available but none of your browsers has them on, a short line links to
+  Settings to turn them on.
+- Files: an item shared through a folder above it says **Shared via folder "…"** on its **Paired people**
+  line, which was a label with nothing beside it.
+- Files: on a phone the tabs wrap onto a second line instead of pushing **Allowed** off the screen.
+- Dashboard: with JavaScript off, the phone **Menu** opens the menu (it did nothing).
+- Dashboard: the "You are signed out" page after a form has a **Sign in** button that brings you back.
+- Dashboard: a form sent from another web address says so, instead of "This page was open too long".
+- Admin: signed out, `/admin` goes to sign-in and back; signed in as someone else it is still a 404.
+- Connections: each assistant's card says the date its connection ends (30 days after approval).
+- Self-hosting: `/health` answers 503 with `"reason": "misconfigured"` or `"storage_missing"`, so you
+  know which to fix.
+- Self-hosting: start-up errors and the setup page name both Redis variable names
+  (`KV_REST_API_URL / UPSTASH_REDIS_REST_URL`), not only one you may never have set.
+- Self-hosting: the agent setup sets `CRON_SECRET` (`scripts/make_secrets.py --cron`), so the daily
+  clean-up cron no longer gets a 404; on Vercel the log warns at start-up when it is missing.
+- Self-hosting: capitals in the host or a `:443` in `APP_BASE_URL` no longer make every form fail.
+
+- Terminal Activity: helper agents nest at most 8 deep. A deeper helper is shown after its prompt's
+  steps with a note, so a long chain of helpers can no longer break the page.
+- Tools: a trashed file inside the allowed items answers `trashed` instead of filing an approval request
+  nobody could approve (from any tool and from `request_access`).
+- Tools: writing into a folder a paired person shares read-only answers `read_only`, saying the share is
+  read-only, instead of `not_shared`.
+- Tools: `request_access` for an item the owner denied is now an error (`access_denied`), like the same
+  answer from every other tool.
+- Tools: `list_drops` says when there are more files (`truncated`) and continues with `page_token`; files
+  past the 100 newest could not be read or saved before.
+- Tools: UTF-16 and UTF-32 text files (with a byte-order mark, or UTF-16 without one) and Latin-1 /
+  Windows-1252 text files read as text instead of "looks binary" or replacement characters, in Drive,
+  OneDrive and files sent to you. `encoding` names the one used when it was not UTF-8.
+- Tools: the note on a file too long to read in parts names that service's own way on (OneDrive and Notion
+  no longer point to Drive's `download_file`).
+- Tools: `list_folder` without a folder sorted and returned at most 500 allowed items with `truncated:
+  false`; it now pages through them (folders first, then by name) with `page_token`. Past 500 it says
+  `truncated` and points to `search_files`.
+- Tools: `search_files` says when it stopped at the 5,000-folder limit (`folder_limit_reached` and a note)
+  instead of quietly missing files in the other folders.
+- Tools: `upload_file` and `onedrive_upload_file` accept base64 wrapped across lines, as `append_chunk`
+  does.
+- Tools: a Google Sheet cut inside a tab no longer says "later tabs are not shown" while giving
+  `next_offset`; it says to read on.
 
 - Terminal: the hook (`botrbac check`) runs about three times faster, about 0.2 s instead of 0.5 to
   0.7 s, before every tool call an agent makes. It loaded the whole MCP SDK through the gateway, which

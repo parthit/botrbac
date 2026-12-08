@@ -77,13 +77,16 @@ awk -F= '/^[A-Z_]+=/{print $1 ": " (length($2) ? "set" : "EMPTY")}' .env
 ### B. Secrets and .env
 
 1. `cp .env.example .env`
-2. Run `uv run python scripts/make_secrets.py --write-env .env`. It writes `SESSION_SECRET` and
-   `ENCRYPTION_KEY` into `.env` and prints only their names, so the values never reach your output.
+2. Run `uv run python scripts/make_secrets.py --cron --write-env .env`. It writes `SESSION_SECRET`,
+   `ENCRYPTION_KEY` and `CRON_SECRET` into `.env` and prints only their names, so the values never
+   reach your output. `CRON_SECRET` is for the daily clean-up cron in `vercel.json`: without it
+   `/internal/sweep` does not exist and that cron gets a 404 every day.
    A name that already has a value is kept (`kept (already set)`), so running it again is safe. Do not
    run the script without `--write-env`: that prints both secrets.
 3. Set `OWNER_EMAIL` (and `ALLOWED_EMAILS` if given) in `.env`.
 
-**Check:** the `awk` line above shows `SESSION_SECRET`, `ENCRYPTION_KEY` and `OWNER_EMAIL` as `set`, and
+**Check:** the `awk` line above shows `SESSION_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET` and `OWNER_EMAIL`
+as `set`, and
 `git status --short .env` prints nothing (the file is ignored).
 
 ### C. Google Cloud (the human does this; you guide)
@@ -149,8 +152,8 @@ reach the sign-in, so `ALLOWED_EMAILS` should list who may use this copy.
 ### E. Environment variables and deploy
 
 1. For each of `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_PICKER_API_KEY`,
-   `GOOGLE_CLOUD_PROJECT_NUMBER`, `OWNER_EMAIL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, and
-   `ALLOWED_EMAILS` if set, pipe the value from `.env` into
+   `GOOGLE_CLOUD_PROJECT_NUMBER`, `OWNER_EMAIL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET`,
+   and `ALLOWED_EMAILS` if set, pipe the value from `.env` into
    `vercel env add <NAME> production` (e.g. `printf '%s' "$VALUE" | vercel env add NAME production`)
    so it is not shown on screen. Use the **same** `SESSION_SECRET` / `ENCRYPTION_KEY` as `.env` or new
    ones, either is fine, but never rotate `ENCRYPTION_KEY` later without warning the human.
@@ -159,8 +162,10 @@ reach the sign-in, so `ALLOWED_EMAILS` should list who may use this copy.
    changed (`vercel env rm <NAME> production`, then add it again).
 2. Add `APP_BASE_URL` = `https://<domain>` (no trailing slash).
 3. `vercel deploy --prod`.
-4. `curl -s https://<domain>/health` must return `{"status":"ok"}`. If it returns 503, read
-   `vercel logs <domain>` for the setting name and fix it.
+4. `curl -s https://<domain>/health` must return `{"status":"ok"}`. A 503 carries a `"reason"`:
+   - `"misconfigured"`: a variable has a value the app can't use. Search `vercel logs <domain>` for
+     `misconfigured`; the line names the setting (never its value). Fix it and redeploy.
+   - `"storage_missing"`: no database is connected. Redo step D.4, then redeploy.
 
 **Check:** `/health` only says the app started. Also run these two; both must print `200` and `401`:
 

@@ -13,6 +13,9 @@ OneDrive) again in Settings.
 VAPID_PRIVATE_KEY; set VAPID_SUBJECT to mailto:you@example.com yourself). Changing the pair
 turns notifications off in every browser until each person turns them on again.
 
+`--cron` also makes CRON_SECRET, which Vercel sends with the daily clean-up cron in
+vercel.json (/internal/sweep). Without it that route does not exist and the cron gets a 404.
+
 `--write-env FILE` is for a coding agent (or a script): the values go into FILE and are
 never shown. A variable that already has a value there is kept, so running it twice
 changes nothing.
@@ -38,6 +41,10 @@ def new_secrets() -> dict[str, str]:
         "SESSION_SECRET": secrets.token_urlsafe(48),
         "ENCRYPTION_KEY": Fernet.generate_key().decode(),
     }
+
+
+def new_cron() -> dict[str, str]:
+    return {"CRON_SECRET": secrets.token_hex(32)}
 
 
 def new_vapid() -> dict[str, str]:
@@ -117,8 +124,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--push", action="store_true", help="also make a VAPID key pair for push notifications"
     )
+    parser.add_argument(
+        "--cron", action="store_true", help="also make CRON_SECRET for the daily clean-up cron"
+    )
     args = parser.parse_args(argv)
     values = new_secrets()
+    if args.cron:
+        values.update(new_cron())
     if args.push:
         values.update(new_vapid())
     if args.write_env:

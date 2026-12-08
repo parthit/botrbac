@@ -37,7 +37,12 @@ def admin_pages(kit: Kit) -> AdminPages:
 
     async def admin_page(request: Request) -> Response:
         email = await signed_in_user(request)
+        if not email:
+            # Signed out: sign in first, as on every other dashboard page. Who is the admin
+            # is only decided after that, so this tells a stranger nothing.
+            return RedirectResponse("/login?next=%2Fadmin", status_code=303)
         if email != settings.owner_email:
+            # Signed in as someone else: the page is not there for them at all.
             return render(request, "error.html", 404, message="Page not found.")
         reset = current_actor.set(email)
         try:

@@ -203,6 +203,9 @@ header {
 .brand:hover { color: var(--ink); }
 .mark { display: block; flex: none; }
 .nav-toggle { margin-left: auto; display: none; }
+/* The no-script stand-ins for the Menu button (base.html): shown only on narrow screens
+   when scripts did not run, where the button cannot open the menu. */
+header .nav-menu-link, #site-nav > .nav-menu-close { display: none; }
 .nav-signin { margin-left: 8px; }
 .nav-github {
   margin-left: auto;
@@ -790,6 +793,10 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
     border-bottom: 1px solid var(--line);
   }
   #site-nav.open { display: flex; }
+  html:not(.js) .nav-toggle { display: none; }
+  html:not(.js) .nav-menu-link { display: inline-flex; margin-left: auto; }
+  html:not(.js) #site-nav:target { display: flex; }
+  html:not(.js) #site-nav > .nav-menu-close { display: block; }
   #site-nav a { width: 100%; }
   .account { margin: 8px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
   .account summary { display: flex; align-items: center; gap: 10px; padding: 4px 6px; color: var(--ink2); font-size: 14px; }
@@ -1003,9 +1010,9 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
 }
 
 /* ---- Navigation restructure (Files · Requests · Sharing, Settings) -------------- */
-/* One row at every width: on a phone the row scrolls sideways instead of wrapping, so
-   switching tabs never moves the underline to another line. The base line is an inset
-   shadow because overflow would clip a tab border pulled over a real border. */
+/* One row on wider screens; if it still does not fit it scrolls sideways. Phones wrap it
+   instead (below), so no tab is hidden off the edge. The base line is an inset shadow
+   because overflow would clip a tab border pulled over a real border. */
 .tabs {
   display: flex;
   gap: 4px;
@@ -1455,6 +1462,13 @@ form.searching input[type="search"] { border-color: var(--accent); }
 @media (max-width: 420px) {
   .tabs { gap: 0; }
   .tabs a { padding: 0 8px; }
+}
+/* Phones: every tab stays in view. A row that does not fit wraps onto a second line
+   instead of scrolling a tab (often Allowed) off the edge. Each tab carries its own
+   base line, so a wrapped row is underlined too. */
+@media (max-width: 720px) {
+  .tabs { flex-wrap: wrap; overflow-x: visible; box-shadow: none; row-gap: 0; }
+  .tabs a { box-shadow: inset 0 -1px 0 var(--line); }
 }
 
 /* ---- Tick several, act once (_batch.html) ---------------------------------------- */
