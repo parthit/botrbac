@@ -7,6 +7,22 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+### Highlights
+
+A summary of this release; each item is described in full below.
+
+- **Published as `botrbac`** on PyPI (the package was `scoped-drive-mcp`); see **Changed** to move an install.
+- **Security:** an agent can no longer uninstall botrbac, read its login or signing key, or replace the
+  pinned role-signing key; fixes to OAuth registration, Notion, sent files, uploads and wake-ups.
+- **Inbox** and **push notifications**: one page for everything that waits for you.
+- **Mailbox:** your own assistants work together (requests, plans, presence, a shared board), in threads.
+- **X:** you choose what assistants may do there; long posts are read in parts and links show where they lead.
+- **Terminal:** agent swarms on Activity, a hook about three times faster, and a sandbox prototype (`botrbac vm run`).
+- **Public site:** guides, FAQ and About readable without signing in, with `/sitemap.xml` and `/llms.txt`.
+- **Tools:** downloads in parts (`byte_offset`), and many fixes to paging, truncation notes and error codes.
+
 ### Security
 
 - `/oauth/register` and `/oauth/token` refuse, without counting it against the rate limit, a request a
@@ -69,6 +85,20 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Releases are published to PyPI as `botrbac`: `uv tool install botrbac` or `pipx install botrbac`
+  installs the newest one, and installing from the repository (`git+https://github.com/parthit/botrbac`)
+  still works. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks that the tag
+  matches the version, runs the same checks as CI, builds and inspects the package, publishes it
+  through PyPI Trusted Publishing (no stored token), attaches a build-provenance attestation and
+  creates the GitHub release from that version's section of this file
+  ([docs/releasing.md](docs/releasing.md)).
+- Terminal installer: when the site names a release tag of the upstream repository
+  (`TERMINAL_INSTALL_REF=v0.2.0`), `/terminal/install.sh` installs that exact release from PyPI
+  (`botrbac==0.2.0`) and falls back to the same tag from the repository when PyPI does not have it. A
+  commit, a branch or a fork is installed from git as before
+  ([terminal.md](docs/terminal.md#which-version-gets-installed)).
+- CodeQL analysis (Python and JavaScript) on pull requests, on `main` and weekly; an OpenSSF Scorecard
+  run with published results; a `CODEOWNERS` file.
 - Tools: `download_file` takes `byte_offset`, so a file over 1 MiB can be downloaded in parts; a cut-short
   result says where the next part starts (`next_byte_offset`).
 - Tools: named roles offer `export_file`, `save_export` and the chunked upload tools (`start_upload`,
@@ -332,6 +362,30 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- **The package is named `botrbac`** (it was `scoped-drive-mcp`, the project's first name). The command
+  was always `botrbac` and nothing about it changes; the server's import package is still
+  `scoped_drive_mcp`. If you installed Terminal before 0.2.0, `uv tool list` or `pipx list` shows it under
+  the old name:
+  - Run the site's install command again
+    (`curl -fsSL https://botrbac.com/terminal/install.sh | sh -s -- --agent claude-code`). It installs
+    `botrbac` over the old package and, once that has worked, removes `scoped-drive-mcp`. Your login,
+    roles, hooks and activity log stay.
+  - Or by hand, yourself and not through an agent:
+    `uv tool uninstall scoped-drive-mcp && uv tool install botrbac` (with pipx:
+    `pipx uninstall scoped-drive-mcp && pipx install botrbac`). Without the first half, uv stops with
+    `Executable already exists: botrbac`.
+  - The Terminal hook still refuses an agent's attempt to uninstall botrbac under either name.
+  - To remove the program later: `uv tool uninstall botrbac`
+    ([terminal.md](docs/terminal.md#which-version-gets-installed)).
+- The agent setup guide (`/terminal/setup.md`, [docs/terminal-agent-setup.md](docs/terminal-agent-setup.md))
+  installs from PyPI where the site's version is a release there, with the repository as the fallback,
+  and says what to do about an install under the old name.
+- The source distribution holds the code, licence, readme and this changelog only, not the tests, the
+  docs or the repository's own tooling.
+- Releasing is a runbook ([docs/releasing.md](docs/releasing.md)): bump, changelog, tag, and the workflow
+  does the rest. A pull request that cuts a release (adds a `## [X.Y.Z] - date` heading here) passes the
+  changelog check without a line under **Unreleased**.
+- The About page no longer names a version number.
 - Mailbox: `send_message` takes `link_id` as optional (name the assistant with `to` instead), and the
   connect-time instructions grew to name the new tools (the cap is now 2,900 characters).
 - `robots.txt` no longer disallows everything but four pages. Public pages and the CSS, JS, fonts and
@@ -406,5 +460,6 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.1.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.2.0...main
+[0.2.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0

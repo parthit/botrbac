@@ -168,6 +168,22 @@ def install_source(repo: str | None = None, ref: str | None = None) -> str:
     return f"{source}@{pinned}" if pinned else source
 
 
+# The name botrbac is published under on PyPI, and the shape of a release tag there.
+PYPI_NAME = "botrbac"
+_RELEASE_TAG = re.compile(r"v(\d{1,5}\.\d{1,5}\.\d{1,5})")
+
+
+def pypi_requirement(repo: str | None = None, ref: str | None = None) -> str:
+    """The same version as a PyPI requirement (`botrbac==0.2.0`), or "" when there is none.
+
+    Only the upstream repository publishes to PyPI under this name, and only tagged
+    releases (`vX.Y.Z`): a fork, a branch or a single commit is installed from git."""
+    if safe_repo(repo) != DEFAULT_SOURCE_REPO:
+        return ""
+    match = _RELEASE_TAG.fullmatch(safe_ref(ref))
+    return f"{PYPI_NAME}=={match.group(1)}" if match else ""
+
+
 def install_script(base: str, repo: str | None = None, ref: str | None = None) -> str:
     """/terminal/install.sh with this site's address, repository and version filled in.
     Every value has passed a pattern with no quote, space or shell character in it, and
@@ -176,6 +192,7 @@ def install_script(base: str, repo: str | None = None, ref: str | None = None) -
         INSTALL_SH.read_text(encoding="utf-8")
         .replace("{{ server }}", safe_site(base))
         .replace("{{ source }}", install_source(repo, ref))
+        .replace("{{ pypi }}", pypi_requirement(repo, ref))
         .replace("{{ ref }}", safe_ref(ref))
     )
 
@@ -190,16 +207,31 @@ def setup_markdown(base: str, repo: str | None = None, ref: str | None = None) -
     """The setup steps a coding agent follows (/terminal/setup.md), for this site."""
     base = safe_site(base)
     pinned = safe_ref(ref)
+    source = install_source(repo, ref)
+    # From PyPI first where this version is published there (a release of the upstream
+    # repository; with no version named, its newest release), with git as the way on.
+    primary = pypi_requirement(repo, ref)
+    mark = primary.removeprefix(PYPI_NAME) or f"@{pinned}"
     note = (
-        f" (`@{pinned}` is the version this site runs; keep it, so botrbac matches the site)"
+        f" (`{mark}` is the version this site runs; keep it, so botrbac matches the site)"
         if pinned
+        else ""
+    )
+    if not primary and not pinned and safe_repo(repo) == DEFAULT_SOURCE_REPO:
+        primary = PYPI_NAME
+    fallback = (
+        f"\nIf PyPI does not have `{primary}`, install the same code from the repository "
+        f"instead:\n`uv tool install {source}` (or `pipx install {source}`).\n"
+        if primary
         else ""
     )
     text = SETUP_MD.read_text(encoding="utf-8")
     return (
         text.replace("{{ server }}", base)
         .replace("{{ login }}", login_command(base))
-        .replace("{{ source }}", install_source(repo, ref))
+        .replace("{{ install }}", primary or source)
+        .replace("{{ install_fallback }}", fallback)
+        .replace("{{ source }}", source)
         .replace("{{ repo }}", safe_repo(repo))
         .replace("{{ pin_note }}", note)
     )

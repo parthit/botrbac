@@ -1,6 +1,9 @@
 # Bot RBAC
 
 [![CI](https://github.com/parthit/botrbac/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/parthit/botrbac/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/parthit/botrbac/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/parthit/botrbac/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/parthit/botrbac/badge)](https://scorecard.dev/viewer/?uri=github.com/parthit/botrbac)
+[![PyPI](https://img.shields.io/pypi/v/botrbac.svg)](https://pypi.org/project/botrbac/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 
