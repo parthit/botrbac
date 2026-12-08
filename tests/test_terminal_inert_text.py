@@ -3,8 +3,10 @@
 Text in single quotes is never expanded, and Claude Code writes every commit message as
 `git commit -m "$(cat <<'EOF' … EOF\\n)"`, whose quoted heredoc is never expanded either.
 Both used to be refused as "command substitution". They pass now, as long as the text is
-only handed to a program: kept in a variable, or in a command that starts a builtin that
-can run a stored value later, it is still refused.
+only handed to a program: in an assignment, or in a command that starts a shell builtin
+(bash evaluates some builtins' arguments, as in `test -v 'a[$(…)]'`), it is still refused.
+The commit text must also read the same to bash before 4.0, which scans it as shell text
+to find the closing `)`: no `$`, backticks or backslashes, balanced quotes and parentheses.
 """
 
 import json
@@ -32,7 +34,13 @@ def commit(body: str, marker: str = "'EOF'", after: str = "") -> str:
         ("grep -n '$(' src", ["grep"]),
         ("git log --format='%H $(x)'", ["git"]),
         ("echo \\''$(x)'\\'", ["echo"]),  # \' is a literal quote; the middle is quoted
-        (commit("Fix the bug\n\nIt used $(x), `y`, ${z} and 'quotes'."), ["git", "cat"]),
+        (
+            commit(
+                "Fix the login bug\n\nIt's Bob's \"fix\" (see notes).\n\nCo-Authored-By: A <a@b.c>"
+            ),
+            ["git", "cat"],
+        ),
+        ("echo '$(x)' && true && pwd", ["echo", "true", "pwd"]),
         (commit(""), ["git", "cat"]),
         (commit("msg", marker='"EOF"'), ["git", "cat"]),
         (commit("msg", marker="'EOF'", after=" && git push"), ["git", "cat"]),
@@ -60,6 +68,16 @@ def test_inert_text_passes(command, found) -> None:
         "git commit -m \"$(bash <<'EOF'\ntouch PWNED\nEOF\n)\"",
         commit("x", after=' -m "$(touch PWNED)"'),
         "cat <<'EOF'\n$(touch PWNED)\nEOF",
+        # Text an older bash would scan differently when it looks for the closing `)`.
+        commit("It used $(x)"),
+        commit("It used `x`"),
+        commit("It used ${HOME}"),
+        commit("a back\\slash"),
+        commit("don't"),
+        commit("an extra )"),
+        commit("an open ("),
+        commit('a stray "'),
+        commit("Fix it (#123)"),  # a `#` scan reads `#123)` as a comment
         # The heredoc's text as the program.
         "\"$(cat <<'EOF'\ntouch\nEOF\n)\" PWNED",
         "sudo \"$(cat <<'EOF'\ntouch\nEOF\n)\" PWNED",
@@ -77,6 +95,15 @@ def test_inert_text_passes(command, found) -> None:
         ". '$(x)'",
         "bash script.sh '$(x)'",
         "time read X <<< '$(x)'",
+        # Builtins evaluate some arguments themselves.
+        "test -v 'a[$(touch PWNED)]'",
+        "getopts ab 'a[$(touch PWNED)]'",
+        "unset 'a[$(touch PWNED)]'",
+        "kill '$(x)'",
+        "cd '$(x)'",
+        "print '$(x)'",
+        "command grep '$(x)' f",
+        "/usr/bin/test -v 'a[$(x)]'",
     ],
 )
 def test_text_bash_may_run_is_still_refused(command) -> None:
@@ -97,6 +124,10 @@ def test_text_bash_may_run_is_still_refused(command) -> None:
         "echo \\''$(touch PWNED)'\\'",
         commit("$(touch PWNED) `touch PWNED` ${PWNED:=x}"),
         "echo '$(x)'\ntouch PWNED",
+        "test -v 'a[$(touch PWNED)]'",
+        "let 'a[$(touch PWNED)]'",
+        "read 'a[$(touch PWNED)]' <<< x",
+        "echo 'a[$(touch PWNED)]'; true 'a[$(touch PWNED)]'; pwd 'a[$(touch PWNED)]'",
     ],
 )
 def test_what_bash_runs_is_what_botrbac_found(command, tmp_path) -> None:
@@ -128,7 +159,7 @@ def _bash(command: str) -> str:
 
 
 def test_the_hook_allows_the_commit_form_only_with_cmd_cat(home) -> None:
-    message = commit("Fix the login bug\n\nIt read $(HOME) literally.")
+    message = commit("Fix the login bug\n\nIt is fixed (finally).")
     cache_policy(["claude-code/Bash", "cmd/git"], name="Git only")
     assert not check("claude-code", _bash(message), None, False)[0]
     cache_policy(["claude-code/Bash", "cmd/git", "cmd/cat"], name="Git and cat")

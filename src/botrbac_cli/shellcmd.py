@@ -9,9 +9,9 @@ caller blocks the call. A `#` that starts a word is a comment to the end of its 
 Two kinds of text are inert and pass even though they hold `$(` or backticks: text in
 single quotes (bash never expands it), and a commit message written the way Claude Code
 writes it, `git commit -m "$(cat <<'EOF' … EOF\n)"` (a quoted heredoc is never expanded;
-`cat` only prints it, and must itself be allowed). Inert text that is stored rather
-than passed (an assignment, or a command with `read`, `let`, `trap` and other builtins
-that can run a stored value later) is refused as before.
+`cat` only prints it, and must itself be allowed). Inert text is refused as before when
+it is assigned, or when the command starts a shell builtin other than `echo`, `true`,
+`false` and `pwd` (bash evaluates some builtins' arguments: `test -v 'a[$(…)]'`).
 
 It reads names, not binaries: `/tmp/gh` counts as `gh`. And a program that starts other
 programs itself (`make`, `npm run`, `find -exec`, a script) runs whatever it runs. This
@@ -135,15 +135,31 @@ _SAFE_PARAMETER = re.compile(
 )
 
 
-# Builtins that store a value or run one later (`let` and `declare -i` evaluate it as
-# arithmetic, `trap` and `PS4` run it, `read`/`mapfile`/`printf -v` keep it for a later
-# call), plus the shells. A command holding inert `$(` text and any of these words is
-# refused, so inert text is only ever passed to a program, never kept or evaluated.
-_KEEPS_OR_RUNS = frozenset(
-    {"eval", "let", "trap", "source", ".", "builtin", "declare", "typeset", "local",
-     "export", "readonly", "alias", "read", "mapfile", "readarray", "printf", "set",
-     "shopt", "enable", "fc", "bind", "complete", "compgen", "hash"}
-) | SHELLS  # fmt: skip
+# The shells' own builtins (bash's `compgen -b`, and zsh's). The shell reads their
+# arguments itself, and many evaluate one: `let`, `test -v 'a[…]'`, `printf -v`, `read`,
+# `trap`, `getopts`… An external program only receives the text. So inert `$(` text is
+# allowed only when every program the command starts is external or one of
+# _VETTED_BUILTINS, an allowlist: a builtin missing from it is refused, never trusted.
+_BUILTINS = frozenset(
+    {".", ":", "[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command",
+     "compgen", "complete", "compopt", "continue", "declare", "dirs", "disown", "echo",
+     "enable", "eval", "exec", "exit", "export", "false", "fc", "fg", "getopts", "hash",
+     "help", "history", "jobs", "kill", "let", "local", "logout", "mapfile", "popd",
+     "printf", "pushd", "pwd", "read", "readarray", "readonly", "return", "set", "shift",
+     "shopt", "source", "suspend", "test", "times", "trap", "true", "type", "typeset",
+     "ulimit", "umask", "unalias", "unset", "wait",
+     # zsh's, beyond bash's
+     "-", "autoload", "bindkey", "bye", "cap", "chdir", "clone", "compadd", "compcall",
+     "compctl", "compdef", "compdescribe", "compfiles", "compgroups", "compquote",
+     "comptags", "comptry", "compvalues", "disable", "echotc", "echoti", "emulate",
+     "float", "functions", "getcap", "getln", "integer", "limit", "log", "nocorrect",
+     "noglob", "print", "private", "pushln", "r", "rehash", "sched", "setcap", "setopt",
+     "stat", "strftime", "ttyctl", "unfunction", "unhash", "unlimit", "unsetopt", "vared",
+     "whence", "where", "which", "zcompile", "zformat", "zle", "zmodload", "zparseopts",
+     "zprof", "zpty", "zregexparse", "zsocket", "zstyle", "ztcp"}
+)  # fmt: skip
+# Builtins that only print or do nothing, whatever their arguments: checked in bash.
+_VETTED_BUILTINS = frozenset({"echo", "true", "false", "pwd"})
 # NAME= or NAME[…]= or NAME+=, as bash reads an assignment (or `env` and `export` take it).
 _ASSIGNMENT_SHAPED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
 # Claude Code's commit message: `"$(cat <<'EOF'` and a newline, just inside a double
@@ -217,10 +233,42 @@ class _Scan(NamedTuple):
     masked: str
 
 
+def _reads_the_same_in_old_bash(text: str) -> bool:
+    """Whether a commit heredoc's text ends the `$(…)` where bash 5 ends it in every
+    bash. Before bash 4, the closing `)` of `$(…)` is found by scanning the heredoc's
+    text as shell text: a stray quote or `)` there makes old bash end it elsewhere and
+    run what botrbac read as text. So: no `$`, backticks or backslashes, and quotes and
+    parentheses balanced, whether or not that scan treats `#` as a comment."""
+    if any(c in text for c in "$`\\"):
+        return False
+    for comments in (False, True):
+        depth, quote, in_comment, previous = 0, "", False, "\n"
+        for c in text:
+            if in_comment:
+                in_comment = c != "\n"
+            elif quote:
+                quote = "" if c == quote else quote
+            elif c in "'\"":
+                quote = c
+            elif comments and c == "#" and previous in " \t\n;&|()":
+                in_comment = True
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth < 0:
+                    return False
+            previous = c
+        if quote or depth:
+            return False
+    return True
+
+
 def _commit_heredoc(command: str, i: int) -> int | None:
     """At command[i], just inside a double quote: `$(cat <<'EOF'`, a newline, the text,
     a line holding only the marker, then `)"`. The index just past that closing quote,
-    or None when the command does not have exactly that shape."""
+    or None when the command does not have exactly that shape, or its text could read
+    differently in an older bash (_reads_the_same_in_old_bash)."""
     match = _COMMIT_HEREDOC.match(command, i)
     if not match:
         return None
@@ -230,7 +278,10 @@ def _commit_heredoc(command: str, i: int) -> int | None:
         if newline < 0:
             return None
         if command[line:newline] == marker:
-            return newline + 3 if command.startswith(')"', newline + 1) else None
+            if not command.startswith(')"', newline + 1):
+                return None
+            text = command[match.end() : line]
+            return newline + 3 if _reads_the_same_in_old_bash(text) else None
         line = newline + 1
 
 
@@ -374,10 +425,11 @@ def _inert(tokens: list[_Token], found: list[str]) -> None:
         raise CommandError(
             "botrbac does not store $(…) or backticks in a variable, even in single quotes"
         )
-    if any(name in _KEEPS_OR_RUNS for name in found):
+    risky = [n for n in found if (n in _BUILTINS or n in SHELLS) and n not in _VETTED_BUILTINS]
+    if risky:
         raise CommandError(
-            "botrbac does not pass $(…) or backticks, even in single quotes, to a command "
-            "that also uses eval, let, read, trap or a shell"
+            "botrbac passes $(…) or backticks in single quotes only to programs, not to "
+            f"shell builtins or shells, which can run them ({risky[0]})"
         )
 
 
