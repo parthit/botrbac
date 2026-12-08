@@ -426,3 +426,24 @@ def test_refused_writes_do_not_use_up_the_quota(shared, monkeypatch) -> None:
     assert first["isError"] is False, first
     second = as_eve("create_shared_doc", title="ok2", content="ok", parent_id="proj")
     assert _error(second)["error"] == "rate_limited"
+
+
+def test_chain_ids_lists_the_folders_above_and_says_when_it_stopped_early(drive, clock) -> None:
+    parent = ROOT
+    for i in range(10):
+        drive.add(f"walk-{i:02d}", f"w{i}", FOLDER_MIME, [parent])
+        parent = f"walk-{i:02d}"
+    drive.add("walk-leaf", "leaf.txt", "text/plain", [parent])
+    full = ScopeGuard(drive, ROOT, ttl=60, clock=clock)
+    chain, complete = full.chain_ids(full.resolve("walk-leaf"))
+    assert complete is True
+    assert chain[:10] == [f"walk-{i:02d}" for i in range(9, -1, -1)] and ROOT in chain
+    assert full.chain_above("walk-09") == (chain[1:], True)
+    for caps in ({"max_depth": 5}, {"max_lookups": 3}):
+        short = ScopeGuard(drive, ROOT, ttl=60, clock=clock, **caps)
+        cut, complete = short.chain_ids(short.resolve("walk-leaf"))
+        assert complete is False and "walk-00" not in cut
+    # A loop of folders ends, and is not reported as cut short.
+    looped = ScopeGuard(drive, ROOT, ttl=60, clock=clock)
+    chain, complete = looped.chain_ids(looped.resolve("cycle-file"))
+    assert complete is True and set(chain) == {"cycle-a", "cycle-b"}

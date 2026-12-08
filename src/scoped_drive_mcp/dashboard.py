@@ -1675,6 +1675,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/bridge", prefs.moved("/sharing", tab="people"), methods=["GET"]),
         Route("/bridge/webhook", csrf_protected(prefs.bridge_webhook), methods=["POST"]),
         Route("/bridge/invite", csrf_protected(prefs.bridge_invite), methods=["POST"]),
+        Route("/checkouts/release", csrf_protected(prefs.checkout_release), methods=["POST"]),
         Route("/bridge/join", csrf_protected(prefs.bridge_join), methods=["POST"]),
         Route("/bridge/{link_id}/{action}", csrf_protected(prefs.bridge_decide), methods=["POST"]),
         Route("/admin", safely(admin.admin_page), methods=["GET"]),

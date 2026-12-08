@@ -172,6 +172,40 @@ Details:
   and **Cancel plan**. Cancelling there sends no message; each assistant sees it the next time it reads
   the plan.
 
+### Checkouts: one assistant at a time on a file
+
+Two assistants that can both edit the same Google Drive folder can overwrite each other. A checkout stops
+that. `checkout(file_id, ttl_seconds?, note?)` holds one file or folder for the assistant that calls it; a
+held folder covers everything in it. While the hold lasts, every other assistant of yours that tries
+`update_file_content`, `rename_file`, `trash_file`, `create_doc`, `create_folder`, `upload_file`,
+`finish_upload` or `save_export` there gets `checked_out`, with who holds it, its note and when it runs
+out, and nothing is written. Reading is never stopped. `checkin(file_id)` releases it.
+
+- A hold lasts one hour unless `ttl_seconds` says otherwise (60 seconds to 24 hours), and checking out again
+  renews it. An assistant that stops leaves nothing locked for longer than that. One assistant holds up to
+  20 items.
+- `checkout` returns `checked_out` when another assistant already holds the item, a folder above it, or
+  something inside it. Trashing a folder is refused while another assistant holds something in it;
+  renaming the folder is not.
+- It is per account, not per pairing: a hold stops all your other connected apps, paired or not, and a
+  call made with a shared server token. It does not stop you, other people you paired with, or edits made
+  in Google Drive itself.
+- It adds no access. An assistant holds only what it can already reach, and only an app allowed to edit can
+  hold (a read-only app cannot block the others). `list_checkouts` is for every role. These three tools are
+  not part of the Mailbox switch.
+- Only the holder checks in. You see every hold under **Checked out** on **Activity → Mailbox**, and
+  **Release** frees one at once. Disconnecting an app frees what it held.
+- Names and notes in the list are untrusted data, like messages.
+- A hold remembers the folders above the item as they were at checkout. If the item is moved, check it
+  out again (that renews the hold and reads the folders afresh).
+- An item under more folders than the server walks (64 levels, 256 lookups) cannot be held, and while
+  another assistant holds anything, a write to such an item is refused with `checkout_unknown` and is not
+  let through unchecked.
+- Google Drive only for now: OneDrive and Notion writes are not checked against holds. Checkouts of one
+  account are taken one at a time, also across several servers sharing a store, so two assistants cannot
+  both get overlapping holds. A write that was already past its check when a checkout landed still goes
+  through.
+
 **Work without asking.** By default a message is a request to you, not to the assistant: the one that
 receives it shows you what was asked and waits. Each pairing card on **Activity → Mailbox** has **Let them
 work without asking**. With it on, messages on that pairing carry `autonomy: act` and a different handling

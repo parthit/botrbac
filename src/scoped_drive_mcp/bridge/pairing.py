@@ -455,6 +455,7 @@ class PairingMixin:
         self.store.delete(f"bridge:hookerr:{slot}")
         self.store.delete(f"bridge:hooklast:{slot}")
         self._index_hook(you, slot, present=False)
+        self._drop_holds(you, grant_id)
         ended = 0
         for link_id in self._user_link_ids(you):
             link = self._link(link_id)

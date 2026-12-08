@@ -104,6 +104,8 @@ VIEWER_TOOLS: frozenset[str] = (
             "get_plan",
             "update_step",
             "change_plan",
+            # What the person's assistants hold (bridge/holds.py).
+            "list_checkouts",
             "get_webhook",
             "set_webhook",
             "clear_webhook",
@@ -159,6 +161,10 @@ EDITOR_TOOLS: frozenset[str] = (
         "upload_file",
         "update_file_content",
         "rename_file",
+        # Holding a file or folder stops the other assistants' writes to it, so only a
+        # connection that may write can hold one.
+        "checkout",
+        "checkin",
     }
 )
 ADMIN_TOOLS: frozenset[str] = EDITOR_TOOLS | {"trash_file"}
@@ -304,6 +310,8 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "start_plan",
         "update_step",
         "change_plan",
+        "checkout",
+        "checkin",
     }
 )
 
