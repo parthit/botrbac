@@ -46,14 +46,8 @@ from .auth import (
 from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
 from .config import Settings, setting_name
-from .dashboard import (
-    DashboardContext,
-    SecurityHeadersMiddleware,
-    TimingMiddleware,
-    build_dashboard,
-    legal_routes,
-    render_plain,
-)
+from .dashboard import build_dashboard
+from .dashboard_context import DashboardContext
 from .drive_client import (
     BotNotConnectedError,
     DriveClient,
@@ -88,9 +82,12 @@ from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .ops import readiness_route, sweep_route, usable_cron_secret
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
 from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
+from .public_site import legal_routes
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
+from .rendering import render_plain
 from .request_memo import RequestMemoMiddleware
 from .scope import ScopeGuard
+from .security_headers import SecurityHeadersMiddleware, TimingMiddleware
 from .service import DriveService
 from .shared_sources import DriveSharedSource, SharedWithMe
 from .store import (

@@ -18,7 +18,7 @@ from ..oauth import OAuthClient
 from ..peer_requests import PeerRequestService
 
 if TYPE_CHECKING:
-    from ..dashboard import DashboardContext
+    from ..dashboard_context import DashboardContext
 
 Handler = Callable[[Request], Awaitable[Response]]
 FormHandler = Callable[[Request, dict[str, str]], Awaitable[Response]]

@@ -79,7 +79,8 @@ api/index.py ──▶ server.py            build_app(): the one place everythin
                    ├─ auth.py, ratelimit.py, mcp_oauth.py      who is calling
                    ├─ tools/        one module per group of MCP tools; each tool wrapped by policy.require
                    │    └─ service.py ─▶ scope.py ─▶ drive_client.py     allowlist check, then Google
-                   ├─ dashboard.py   session, CSRF and error wrappers, headers, assets, route table
+                   ├─ dashboard.py   session, CSRF and error wrappers, route table
+                   │    ├─ rendering.py, security_headers.py, static_assets.py, public_site.py
                    │    └─ pages/    one module per group of pages
                    ├─ bridge/, external.py, drops.py            pairing, mail, sharing with people
                    ├─ ops.py         readiness and scheduled clean-up
@@ -196,10 +197,13 @@ Written down so it is a decision, not a surprise.
   changing how anything calls it, but mixins are a step, not the end: the webhook part needs only
   the store and the wake settings (bar one report), and should become its own object that
   `Mailbox` holds.
-- **The largest modules left** are `mcp_oauth.py` (1,550 lines, the OAuth server), `extract.py`
-  (1,400, one parser per file format) and `dashboard.py` (1,200: the session, CSRF and error
-  wrappers, security headers, static assets and the route table). Each does one job; `extract.py`
-  would split by format if it grows.
+- **The largest modules left** are `mcp_oauth.py` (the OAuth server) and `extract.py` (one parser
+  per file format). Each does one job; `extract.py` would split by format if it grows.
+  `dashboard.py` was split along the seams it had: it keeps the session, CSRF and error wrappers
+  and the route table (`build_dashboard` is one long function on purpose, so every route's checks
+  are read in one place), and the rest is in `dashboard_context.py`, `rendering.py`,
+  `security_headers.py`, `static_assets.py` and `public_site.py`. Every name is still importable
+  from `dashboard.py`.
 - **Atomic operations are not all in the store interface.** `swap`, `getdel` and `replace_list` exist
   on every backend but are reached with `getattr`, and `replace` exists only on `SignedStore`.
   Without `ENCRYPTION_KEY` (static-token deployments only) two pairing updates fall back to
