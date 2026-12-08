@@ -457,7 +457,7 @@ class GoogleDriveClient:
             else:
                 # As in _execute: the error's text would include the request URL.
                 if hasattr(exception, "uri"):
-                    exception.uri = None  # type: ignore[attr-defined]
+                    exception.uri = None
                 out[file_id] = exception
 
         for start in range(0, len(ids), BATCH_GET_LIMIT):

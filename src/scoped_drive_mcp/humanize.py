@@ -5,7 +5,7 @@ lists and requests) and passes them in, so the audit log itself still holds only
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -769,7 +769,7 @@ def is_onedrive_record(record: Mapping[str, Any]) -> bool:
     return name.startswith("onedrive_")
 
 
-def item_ids(records: list[Mapping[str, Any]]) -> list[str]:
+def item_ids(records: Sequence[Mapping[str, Any]]) -> list[str]:
     """Ids from the person's own Drive that a page of records mentions (not other people's
     shared items, which carry `owner`)."""
     seen: list[str] = []

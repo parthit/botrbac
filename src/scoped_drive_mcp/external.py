@@ -209,7 +209,7 @@ class ExternalShares:
         *,
         is_known_user: Callable[[str], bool] | None = None,
         once: Callable[[str, int], bool] | None = None,
-        first_read: Callable[[str, str, str | None], None] | None = None,
+        first_read: Callable[[str, str, str | None], object] | None = None,
         write_service: DriveService | None = None,
         charge_write: Callable[[str], int] | None = None,
         owner_protected: Callable[[], Collection[str]] | None = None,

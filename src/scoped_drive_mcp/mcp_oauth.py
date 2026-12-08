@@ -628,7 +628,7 @@ class McpOAuth:
         self.resource = resource_identifier(self.base_url)
         self.metadata_url = protected_resource_metadata_url(self.base_url)
         # Called with (email, grant_id) after any grant is removed, whatever the reason.
-        self.on_revoke: Callable[[str, str], None] | None = None
+        self.on_revoke: Callable[[str, str], object] | None = None
 
     def _may_act(self, email: str | None) -> bool:
         if not email:

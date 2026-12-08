@@ -49,6 +49,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 from .extract import Extracted, ExtractError, clean_text
 
@@ -402,8 +403,8 @@ def _pump(
     view = memoryview(payload)
     written = 0
     with selectors.DefaultSelector() as selector:
-        for stream in (child.stdin, child.stdout, child.stderr):
-            os.set_blocking(stream.fileno(), False)
+        for pipe in (child.stdin, child.stdout, child.stderr):
+            os.set_blocking(pipe.fileno(), False)
         selector.register(child.stdin, selectors.EVENT_WRITE)
         selector.register(child.stdout, selectors.EVENT_READ)
         selector.register(child.stderr, selectors.EVENT_READ)
@@ -481,7 +482,7 @@ def _set_limits(memory_bytes: int, cpu_seconds: int) -> None:
         _lower(resource, name, soft, hard)
 
 
-def _lower(resource, name: str, soft: int, hard: int) -> bool:
+def _lower(resource: Any, name: str, soft: int, hard: int) -> bool:
     limit = getattr(resource, name, None)
     if limit is None:
         return False

@@ -13,7 +13,7 @@ import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
 from http.client import HTTPSConnection
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -208,7 +208,8 @@ def _post(request: dict[str, str], timeout: float = 4.0) -> int:
     class Pinned(HTTPSConnection):
         def connect(self) -> None:
             raw = socket.create_connection((request["address"], 443), self.timeout)
-            context = self._context or ssl.create_default_context()
+            # typeshed does not list HTTPSConnection's private context.
+            context = self._context or ssl.create_default_context()  # type: ignore[attr-defined]
             self.sock = context.wrap_socket(raw, server_hostname=self.host)
 
     conn = Pinned(request["hostname"], timeout=timeout)
@@ -274,7 +275,7 @@ def _public(address: str) -> bool:
     except ValueError:
         return False
     if parsed.version == 6 and getattr(parsed, "ipv4_mapped", None) is not None:
-        parsed = parsed.ipv4_mapped
+        parsed = cast(ipaddress.IPv4Address, parsed.ipv4_mapped)  # not None: checked above
     if any(parsed.version == net.version and parsed in net for net in _NEVER_PUBLIC):
         return False
     # The explicit flags say what is meant and are the backstop; `not is_global` below

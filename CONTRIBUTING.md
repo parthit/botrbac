@@ -63,9 +63,8 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 scripts/check     # everything CI's lint-and-test job runs, in the same order
 ```
 
-It runs ruff, mypy (the `botrbac` CLI only, for now: `uv run mypy src api` shows what is left in the
-server), the test suite in two parts, the `requirements.txt` drift check and, when npm is installed,
-the Node signer's checks. Tests marked `wall_clock` assert a time bound, so they run serially; under
+It runs ruff, mypy (over all of `src` and `api`: the server and the `botrbac` CLI), the test suite in
+two parts, the `requirements.txt` drift check and, when npm is installed, the Node signer's checks. Tests marked `wall_clock` assert a time bound, so they run serially; under
 `-n` they are skipped with the command that runs them. If one fails on a busy machine, rerun it alone
 before you suspect your change.
 

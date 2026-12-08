@@ -331,7 +331,7 @@ class CollabMixin:
         now = self._iso()
         if message.get("kind") == "request":
             link = self._link(link_id) or {}
-            task = {
+            opened = {
                 "task_id": thread,
                 "link_id": link_id,
                 "subject": message.get("subject") or "",
@@ -347,7 +347,7 @@ class CollabMixin:
                 "last_msg_id": message["msg_id"],
             }
             key = f"bridge:task:{link_id}:{thread}"
-            if self.store.set_if_absent(key, json.dumps(task), ex=MESSAGE_TTL):
+            if self.store.set_if_absent(key, json.dumps(opened), ex=MESSAGE_TTL):
                 self.store.lpush(f"bridge:tasks:{link_id}", thread)
             return
         # Read, checked and saved under one lock (not `_lock`, which a plan holds while

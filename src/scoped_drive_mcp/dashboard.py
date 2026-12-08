@@ -1077,7 +1077,8 @@ LEGAL_UPDATED = dt.date(2026, 12, 7)
 
 
 def _site_base() -> str:
-    return str(_env.globals["site"]["base_url"])
+    site: Any = _env.globals["site"]
+    return str(site["base_url"])
 
 
 def robots(_: Request) -> Response:

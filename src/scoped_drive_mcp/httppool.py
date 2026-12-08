@@ -49,7 +49,8 @@ class SharedTransport(httpx.BaseTransport):
         # With its port when the address names one, so a NO_PROXY entry such as
         # "host:8443" matches only that port, as urllib reads it.
         target = url.host if url.port is None else f"{url.host}:{url.port}"
-        if not self._proxied or urllib.request.proxy_bypass_environment(target, self._env):
+        # typeshed does not list urllib's proxy_bypass_environment.
+        if not self._proxied or urllib.request.proxy_bypass_environment(target, self._env):  # type: ignore[attr-defined]
             return self._inner
         return self._proxied.get(url.scheme) or self._proxied.get("all") or self._inner
 

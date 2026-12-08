@@ -85,17 +85,22 @@ filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
 
-# Type checking covers the botrbac CLI, which is clean under these settings. The server package
-# (src/scoped_drive_mcp) is not checked yet: `uv run mypy src api` lists what is left there.
+# Type checking covers everything that ships: the botrbac CLI, the server package
+# (src/scoped_drive_mcp) and the Vercel entry point (api). All of it is clean under these settings.
 [tool.mypy]
 python_version = "3.12"
-files = ["src/botrbac_cli"]
+files = ["src", "api"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_unreachable = true
+
+# Libraries that ship neither inline types nor a py.typed marker: what they return is Any.
+[[tool.mypy.overrides]]
+module = ["defusedxml.*", "googleapiclient.*", "olefile.*", "openpyxl.*"]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100

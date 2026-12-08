@@ -168,7 +168,10 @@ class ScopedFastMCP(FastMCP):
     to start instead of serving a tool nothing checks.
     """
 
-    def add_tool(self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any) -> None:
+    # The rest of FastMCP.add_tool's keywords pass through as they are.
+    def add_tool(  # type: ignore[override]
+        self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any
+    ) -> None:
         tool = name or fn.__name__
         if guarded_tool(fn) != tool:
             raise UnguardedToolError(
@@ -595,6 +598,10 @@ def _mcp_endpoint(
     mcp_oauth: McpOAuth | None,
     base_url: str | None,
 ) -> AuthFailureLimitApp:
+    resource_metadata: str | None = None
+    if mcp_oauth is not None:
+        assert base_url is not None  # create_app builds McpOAuth only with a base URL
+        resource_metadata = protected_resource_metadata_url(base_url)
     # Outside auth: bearers that are refused (401) are counted per address, and only
     # those are turned away once an address keeps failing. Inside auth: every accepted
     # caller is counted per connection, so a shared address never throttles a valid token.
@@ -610,9 +617,7 @@ def _mcp_endpoint(
             tokens=settings.api_tokens,
             exempt_paths=(),
             oauth_resolve=None if mcp_oauth is None else mcp_oauth.resolve_access,
-            resource_metadata=(
-                None if mcp_oauth is None else protected_resource_metadata_url(base_url)
-            ),
+            resource_metadata=resource_metadata,
             owner_email=settings.owner_email,
         ),
         kv,
@@ -718,7 +723,7 @@ def build_app(
     """Build the ASGI app. Tests inject `settings`, fake Drive clients, a store and OAuth."""
     if settings is None:
         try:
-            settings = Settings()  # type: ignore[call-arg]
+            settings = Settings()
         except ValidationError as exc:
             return _misconfigured_app(exc)
 
@@ -730,8 +735,9 @@ def build_app(
     ):
         return _storage_missing_app(settings)
 
-    kv = PrefixedStore(store) if store is not None else build_store(settings)
-    backend = kv.inner  # the store itself, under the key prefix and the signing
+    prefixed = PrefixedStore(store) if store is not None else build_store(settings)
+    backend = prefixed.inner  # the store itself, under the key prefix and the signing
+    kv: KeyValueStore = prefixed
     enc_key = settings.encryption_key.get_secret_value() if settings.encryption_key else None
     if enc_key:
         # Everything below reads and writes through this, whichever account it is for.

@@ -85,7 +85,7 @@ class PairingMixin:
                 side = "a" if you == link["email_a"] else "b"
                 if not self._approved(link_id, side, link=link):
                     needs += 1
-        unread = len(self._inbox_index(you, None, unread_only=True))
+        unread = len(self._inbox_index(you, None, True))
         return {
             "needs_approval": needs,
             "active": active,
@@ -302,7 +302,7 @@ class PairingMixin:
                 link_id = _id("lnk")
                 if not self.store.set_if_absent(f"bridge:invite:{code}", link_id, ex=INVITE_TTL):
                     continue
-                link = {
+                link: dict[str, Any] = {
                     "link_id": link_id,
                     "email_a": you,
                     "invite_code": code,
@@ -454,7 +454,7 @@ class PairingMixin:
         self.store.delete(f"bridge:hook:{slot}")
         self.store.delete(f"bridge:hookerr:{slot}")
         self.store.delete(f"bridge:hooklast:{slot}")
-        self._index_hook(you, slot, present=False)
+        self._index_hook(you, slot, False)
         ended = 0
         for link_id in self._user_link_ids(you):
             link = self._link(link_id)

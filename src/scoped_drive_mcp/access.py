@@ -417,7 +417,7 @@ class AccessService:
         return f"{self.app_base_url}/requests/{request_id}"
 
     def _payload(self, req: AccessRequest) -> dict[str, Any]:
-        out = {
+        out: dict[str, Any] = {
             "error": "access_required",
             "request_id": req.id,
             "approval_url": self.approval_url(req.id),

@@ -65,7 +65,7 @@ def link(row: dict[str, Any], seq: int, prev_hash: str) -> dict[str, Any]:
     return row
 
 
-def is_hash(value: Any) -> bool:
+def is_hash(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and bool(_HEX64.match(value))
 
 

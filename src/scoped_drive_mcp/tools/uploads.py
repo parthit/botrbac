@@ -74,7 +74,7 @@ def register(
             "grant_id": principal.grant_id if principal else None,
         }
 
-    def run_upload(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    def run_upload[T](fn: Callable[[], T]) -> T:
         try:
             return fn()
         except UploadError as exc:

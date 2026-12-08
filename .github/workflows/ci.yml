@@ -63,7 +63,7 @@ jobs:
       - name: Format
         run: uv run ruff format --check .
 
-      # The botrbac CLI only for now ([tool.mypy] in pyproject.toml).
+      # The whole codebase: src (the server and the botrbac CLI) and api ([tool.mypy] in pyproject.toml).
       - name: Type check
         run: uv run mypy
 

@@ -570,14 +570,14 @@ def require(
                     # A named role gets no request, as for Drive above.
                     if on_onedrive_denied is not None and not named_role and item_id:
                         try:
-                            payload = await anyio.to_thread.run_sync(
+                            denied = await anyio.to_thread.run_sync(
                                 on_onedrive_denied, str(item_id), tool, who["token_name"]
                             )
                         except Exception:
                             logger.exception("could not record a OneDrive access request")
-                            payload = None
-                        if payload is not None:
-                            return access_required_result(payload)  # type: ignore[return-value]
+                            denied = None
+                        if denied is not None:
+                            return access_required_result(denied)  # type: ignore[return-value]
                 return payload_error_result(tool, exc.payload)  # type: ignore[return-value]
             except ToolError as exc:
                 audit(tool=tool, decision="error", reason=str(exc), **who, **ids)
