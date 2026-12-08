@@ -206,7 +206,8 @@ This adds a `PreToolUse` hook that runs `botrbac check --agent claude-code --blo
 tool call. The call is checked as `claude-code/<Tool>`, so give roles the tools you want, such as
 `claude-code/Read`, `claude-code/Edit` or `claude-code/*`. With `--block-unguarded`, MCP tools that do not
 come through `botrbac gateway` are blocked; pass `--allow-unguarded` to check them as `<server>/<tool>`
-instead.
+instead. The check reads only files on the computer, so it adds about 0.2 s to a tool call (most of it
+Python starting up).
 
 Claude Code also gets `UserPromptSubmit`, `PostToolUse` and `PostToolUseFailure` hooks running the same command.
 `botrbac check` reads `hook_event_name` from the payload: `PreToolUse` (or no event) is the check above;

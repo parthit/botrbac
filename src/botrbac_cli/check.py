@@ -35,8 +35,7 @@ from typing import Any
 
 from . import agents, handoff, policy, provenance, state
 from .coverage import GATEWAY_NAME, is_gateway, known_configs, servers_in
-from .gateway import safe_tool
-from .patterns import COMMAND_SERVER, normalize_server
+from .patterns import COMMAND_SERVER, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
 from .sealing import describe
