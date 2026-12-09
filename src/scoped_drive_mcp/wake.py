@@ -209,7 +209,11 @@ def _post(request: dict[str, str], timeout: float = 4.0) -> int:
         def connect(self) -> None:
             raw = socket.create_connection((request["address"], 443), self.timeout)
             # typeshed does not list HTTPSConnection's private context.
-            context = self._context or ssl.create_default_context()  # type: ignore[attr-defined]
+            context = self._context  # type: ignore[attr-defined]
+            if context is None:
+                context = ssl.create_default_context()
+            # Python's default already refuses anything older; said here so it cannot drift.
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             self.sock = context.wrap_socket(raw, server_hostname=self.host)
 
     conn = Pinned(request["hostname"], timeout=timeout)

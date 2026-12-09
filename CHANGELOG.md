@@ -93,6 +93,8 @@ A summary of this release; each item is described in full below.
 - Metric lines and counters hold no paths, arguments, file names, addresses or tokens. An inbound
   `traceparent` or `x-vercel-id` is used only when exactly well-formed. Anonymous traffic cannot drive
   counter writes beyond 30 a minute per instance.
+- Wake-up calls, mail to the mail server and the sandbox's outbound connections set TLS 1.2 as the
+  oldest version they accept, instead of relying on Python's default, which is already that.
 
 ### Added
 
