@@ -456,3 +456,15 @@ def test_a_note_that_cannot_be_saved_does_not_fail_the_sweep(store, caplog) -> N
     assert r.status_code == 200 and r.json() == {"status": "ok"}
     assert "could not save the sweep run note (ConnectionError)" in caplog.text
     assert "hunter2" not in caplog.text
+
+
+def test_a_note_that_raises_does_not_fail_the_sweep_either(caplog) -> None:
+    def note(name: str, **how: object) -> None:
+        raise RuntimeError("store at https://user:hunter2@kv.example is away")
+
+    route = ops.sweep_route(CRON, {"good": lambda: 1}, note=note)
+    c = TestClient(Starlette(routes=[route]))
+    r = c.get("/internal/sweep", headers={"Authorization": f"Bearer {CRON}"})
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert "could not note the sweep run (RuntimeError)" in caplog.text
+    assert "hunter2" not in caplog.text
