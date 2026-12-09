@@ -107,8 +107,10 @@ def blocked_text(what: str, decision: Decision, pattern: str | None = None) -> s
         return (
             f"{head}{reason}. {_shell_runs(decision.programs)}This role limits which "
             "programs the shell runs, so botrbac must be able to read the command: plain "
-            "commands joined by ; && || or |, with no $(…), backticks, loops, heredocs or "
-            "subshells. Run it again in that form; no role change is needed."
+            "commands joined by ; && || or |, with no $(…) or backticks outside single "
+            "quotes, and no loops, heredocs or subshells. A commit message may use "
+            "git commit -m \"$(cat <<'EOF' … EOF\n)\" (it needs cmd/cat). Run it again "
+            "in that form; no role change is needed."
         )
     said = reason if reason.startswith("running ") else f"{what} is {reason}"
     pattern = pattern or what

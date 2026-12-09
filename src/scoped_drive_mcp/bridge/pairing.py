@@ -46,6 +46,8 @@ class PairingMixin:
     _purge: Callable[[str], int]
     # From `WebhookMixin`: an assistant that is removed loses its wake-up webhook.
     _index_hook: Callable[[str, str, bool], None]
+    # From `HoldsMixin`: an assistant that is removed gives up the files it held.
+    _drop_holds: Callable[[str, str], None]
 
     def request_link(
         self, email: str, invite_code: str | None = None, new_invite: bool = False
@@ -455,6 +457,7 @@ class PairingMixin:
         self.store.delete(f"bridge:hookerr:{slot}")
         self.store.delete(f"bridge:hooklast:{slot}")
         self._index_hook(you, slot, False)
+        self._drop_holds(you, grant_id)
         ended = 0
         for link_id in self._user_link_ids(you):
             link = self._link(link_id)

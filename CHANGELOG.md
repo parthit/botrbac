@@ -109,6 +109,12 @@ A summary of this release; each item is described in full below.
   install from git exactly as before ([terminal.md](docs/terminal.md#which-version-gets-installed)).
 - CodeQL analysis (Python and JavaScript) on pull requests, on `main` and weekly; an OpenSSF Scorecard
   run with published results; a `CODEOWNERS` file.
+- **Checkouts between your own assistants.** `checkout(file_id)` holds a Google Drive file or folder for
+  one assistant; until it calls `checkin`, the hold runs out (one hour by default) or you press **Release**
+  on **Activity → Mailbox**, your other assistants' writes there are refused with `checked_out` and who
+  holds it. A held folder covers everything in it, reading is never stopped, and it adds no access. Only
+  an app allowed to edit can hold; `list_checkouts` shows what is held. See
+  [sharing.md](docs/sharing.md#checkouts-one-assistant-at-a-time-on-a-file).
 - Tools: `download_file` takes `byte_offset`, so a file over 1 MiB can be downloaded in parts; a cut-short
   result says where the next part starts (`next_byte_offset`).
 - Tools: named roles offer `export_file`, `save_export` and the chunked upload tools (`start_upload`,
@@ -415,6 +421,13 @@ A summary of this release; each item is described in full below.
   does the rest. A pull request that cuts a release (adds the `## [X.Y.Z] - date` heading for the version
   in `pyproject.toml`) passes the changelog check without a line under **Unreleased**.
 - The About page no longer names a version number.
+- Terminal: `cmd/` roles read `$(…)` and backticks inside single quotes as the plain text they are
+  (`echo 'cost: $(5)'`, `grep -n '$(' src`), and allow Claude Code's commit form
+  `git commit -m "$(cat <<'EOF' … EOF\n)"` when the role allows `cmd/git` and `cmd/cat` and the message
+  has no `$`, backticks or backslashes and balanced quotes and parentheses (so it reads the same in
+  macOS's bash 3.2). Such text is still blocked in an assignment, or when the command starts a shell or
+  a shell builtin other than `echo`, `true`, `false` and `pwd` (`test -v 'a[$(…)]'` runs it). Before,
+  both were refused with "command substitution".
 - Mailbox: `send_message` takes `link_id` as optional (name the assistant with `to` instead), and the
   connect-time instructions grew to name the new tools (the cap is now 2,900 characters).
 - `robots.txt` no longer disallows everything but four pages. Public pages and the CSS, JS, fonts and
