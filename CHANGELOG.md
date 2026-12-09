@@ -473,6 +473,14 @@ A summary of this release; each item is described in full below.
 - A tool call makes one more store round-trip (a counter, written after the answer is sent).
 - The plain 500 body is now `Internal Server Error` followed by `Reference: <id>`.
 
+- Docs: `docs/security.md` opens with a one-page threat model; `docs/launch.md` lists the launch
+  blockers and the real branch rules; new `docs/good-first-issues.md` with starter tasks.
+- README: the first tier is called "Core" instead of "Stable", and it says everything is pre-1.0. The
+  screenshots were regenerated with realistic timestamps.
+- For contributors: the test run measures coverage of `src/` and fails below the threshold in
+  `pyproject.toml`. `dashboard.py`, `extract.py` and `store/backends.py` are split into smaller modules;
+  every name is still importable from where it was.
+
 ## [0.1.0] - 2026-11-30
 
 The state of `main` before releases were tracked. This entry summarises what the project does at that
