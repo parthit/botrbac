@@ -166,3 +166,19 @@ def test_the_hook_allows_the_commit_form_only_with_cmd_cat(home) -> None:
     assert check("claude-code", _bash(message), None, False)[0]
     # The same role still refuses a heredoc that bash would expand.
     assert not check("claude-code", _bash(commit("$(rm -rf x)", marker="EOF")), None, False)[0]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_every_bash_builtin_is_known() -> None:
+    """Inert text may go to any program botrbac does not know as a builtin. A builtin a
+    newer bash adds must be listed in _BUILTINS, or it would count as an external program
+    and could evaluate the text (as `test -v 'a[$(…)]'` does)."""
+    from botrbac_cli.shellcmd import _BUILTINS
+
+    bash = shutil.which("bash")
+    assert bash
+    listed = subprocess.run(  # noqa: S603 - bash listing its own builtins
+        [bash, "-c", "compgen -b"], capture_output=True, text=True, check=True, timeout=20
+    ).stdout.split()
+    assert listed, "compgen -b listed nothing"
+    assert set(listed) <= _BUILTINS, sorted(set(listed) - _BUILTINS)
