@@ -6,6 +6,7 @@
 <div class="card empty" role="alert">
   <h1>{{ heading }}</h1>
   {% if not (not_found and message == "Page not found.") %}<p>{{ message }}</p>{% endif %}
+  {% if status_code is defined and status_code >= 500 and request_id() %}<p class="muted" id="error-reference">If you report this, include this reference: <code>{{ request_id() }}</code></p>{% endif %}
   <div class="actions">
     {% if actions %}
     {% for a in actions %}

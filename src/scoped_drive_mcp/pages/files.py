@@ -875,18 +875,18 @@ def file_pages(kit: Kit) -> FilePages:
                         names.append(entry.name)
                         unhide(fid, entry.id)
                     elif action == "remove":
-                        entry = ctx.allowlist.get(fid)
-                        if entry is None:
+                        listed_own = ctx.allowlist.get(fid)
+                        if listed_own is None:
                             continue
-                        names.append(entry.name)
+                        names.append(listed_own.name)
                         own.revoke(fid)
                         changed.append(fid)
                     elif action == "unshare":
                         assert ext is not None and ctx.ext_allowlist is not None
-                        entry = ctx.ext_allowlist.get(fid)
-                        if entry is None:
+                        listed_shared = ctx.ext_allowlist.get(fid)
+                        if listed_shared is None:
                             continue
-                        names.append(entry.name)
+                        names.append(listed_shared.name)
                         ext.revoke(fid)
                         changed.append(fid)
                     else:  # forget: off both lists, then off this list

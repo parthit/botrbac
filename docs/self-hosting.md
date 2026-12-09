@@ -157,6 +157,10 @@ HTTP 503 says which of two problems it is in `"reason"`:
 - `{"status":"unavailable","reason":"storage_missing"}`: no database is connected. Connect Upstash for Redis
   or Neon Postgres under the project's **Storage** tab, then redeploy.
 
+`/healthz` answers the same as `/health`. `/health/ready` (alias `/readyz`) also checks that the store
+answers; point an uptime monitor at that one. What to watch once it is running, the log format and
+backups are in [operations.md](operations.md).
+
 A setting that
 is missing altogether shows a "Setup incomplete" page that lists what to add. After you sign in,
 **Settings → Server** lists anything still missing, such as the file picker's two settings.
@@ -443,6 +447,8 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | none | overrides the admin's dashboard Drive connection (from `scripts/bootstrap_oauth.py`, which needs a Desktop client). Every access token it yields is limited to `drive.file` |
 | `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required | Google's file picker, which is how files are added. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
 | `CRON_SECRET` | unset | a random string of 16+ characters (`openssl rand -hex 32`). Vercel sends it with the daily clean-up cron in `vercel.json` (`/internal/sweep`: expired Postgres rows, expired held-file pieces, unfinished app approvals). Unset: the route does not exist, the cron gets a 404, clean-up only happens during ordinary requests, and on Vercel the log says `CRON_SECRET is not set` at start-up. `scripts/make_secrets.py --cron --write-env .env` writes one into `.env` |
+| `METRICS_TOKEN` | unset | a random string of 32+ characters (`openssl rand -hex 32`). Set: `GET /internal/metrics` returns the Operations totals in Prometheus text format to a caller that sends `Authorization: Bearer <value>`. Unset or shorter: the route does not exist. See [operations.md](operations.md#the-operations-numbers) |
+| `METRICS_COUNTERS` | 1 | `0` stops the server keeping its few operational totals in the store (one extra write per tool call). `/admin` → Operations then shows zeros; the metric log lines are still written |
 | `MAX_BYTES` | 5242880 | bytes fetched per read |
 | `MAX_CHARS` | 100000 | characters returned per read |
 | `DROP_HOLD_HOURS` | 24 | hours a file a paired person sent is held for its recipient to save (24 to 168); then it is deleted |
@@ -474,7 +480,8 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `TWITTER_ALLOW_ENGAGE` | off | On (`1`), `editor` and `admin` connections get `twitter_like` and `twitter_repost` ([twitter.md](twitter.md#liking-and-reposting)) |
 | `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([sharing.md](sharing.md)) |
 | `SOURCE_REPO_URL` | `https://github.com/parthit/botrbac` | the repository this copy's code comes from: the site's source links, and what the Terminal installer installs `botrbac` from. A plain `https://` repository address with no user name, token, query or spaces; anything else stops the server from starting. Automatic pinning needs it written exactly as `https://github.com/<owner>/<repo>` ([What a fork must change](#what-a-fork-must-change)) |
-| `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch ([terminal.md](terminal.md#which-version-gets-installed)) |
+| `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch. ([terminal.md](terminal.md#which-version-gets-installed)) |
+| `TERMINAL_INSTALL_FROM_PYPI` | `false` | `true`: when `TERMINAL_INSTALL_REF` is a release tag (`v0.2.0`) of `https://github.com/parthit/botrbac`, the installer and the setup guide try that exact release on PyPI (`botrbac==0.2.0`) before git. Turn it on only once that release is on PyPI: whoever holds the name there decides what such an install runs ([releasing.md](releasing.md#after-the-first-release)). No effect for a commit, a branch, a fork or no version |
 | `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG` | set by Vercel | read to pin the Terminal installer to the running commit. Vercel sets them for a deployment made from git while **Automatically expose System Environment Variables** is on (the default). Never set them by hand |
 | `VERCEL_OBSERVABILITY` | on | `off` removes Vercel Speed Insights and Web Analytics scripts. On, Web Analytics also gets custom events named by `data-track` on a few links (Sign in, See how it works, GitHub) and on the "Exactly what Bot RBAC can see" disclosure; Vercel shows custom events only on plans that include them. Signed-in people land on `/overview`, so `/` in Web Analytics is the public home page alone |
 | `OAUTH_TEST_CALLBACK` | off | `1` accepts this server's own `/oauth/done` as an OAuth redirect, for local testing only |

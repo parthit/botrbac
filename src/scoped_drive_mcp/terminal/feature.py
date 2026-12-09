@@ -61,7 +61,8 @@ KEY_PREFIX = "term:"
 
 @dataclass
 class Kit:
-    """The dashboard helpers these pages use (all defined in dashboard.py)."""
+    """The dashboard helpers these pages use (the wrappers are made in dashboard.py,
+    `render` and `flash` are in rendering.py)."""
 
     owner_only: Callable[[Handler], Handler]
     csrf_protected: Callable[[FormHandler], Handler]
@@ -168,7 +169,30 @@ def install_source(repo: str | None = None, ref: str | None = None) -> str:
     return f"{source}@{pinned}" if pinned else source
 
 
-def install_script(base: str, repo: str | None = None, ref: str | None = None) -> str:
+# The name botrbac is published under on PyPI, and the shape of a release tag there.
+PYPI_NAME = "botrbac"
+_RELEASE_TAG = re.compile(r"v(\d{1,5}\.\d{1,5}\.\d{1,5})")
+
+
+def pypi_requirement(
+    repo: str | None = None, ref: str | None = None, from_pypi: bool = False
+) -> str:
+    """The same version as a PyPI requirement (`botrbac==0.2.0`), or "" when there is none.
+
+    Off unless the deployment says so (TERMINAL_INSTALL_FROM_PYPI): whoever holds the
+    `botrbac` name on PyPI decides what such an install runs, so a site turns this on only
+    once the release it names is published there by this project. Even then only the
+    upstream repository's tagged releases (`vX.Y.Z`) qualify: a fork, a branch, a single
+    commit or no version at all is installed from git."""
+    if not from_pypi or safe_repo(repo) != DEFAULT_SOURCE_REPO:
+        return ""
+    match = _RELEASE_TAG.fullmatch(safe_ref(ref))
+    return f"{PYPI_NAME}=={match.group(1)}" if match else ""
+
+
+def install_script(
+    base: str, repo: str | None = None, ref: str | None = None, from_pypi: bool = False
+) -> str:
     """/terminal/install.sh with this site's address, repository and version filled in.
     Every value has passed a pattern with no quote, space or shell character in it, and
     the script holds each one in single quotes."""
@@ -176,6 +200,7 @@ def install_script(base: str, repo: str | None = None, ref: str | None = None) -
         INSTALL_SH.read_text(encoding="utf-8")
         .replace("{{ server }}", safe_site(base))
         .replace("{{ source }}", install_source(repo, ref))
+        .replace("{{ pypi }}", pypi_requirement(repo, ref, from_pypi))
         .replace("{{ ref }}", safe_ref(ref))
     )
 
@@ -186,20 +211,35 @@ def login_command(base: str) -> str:
     return "botrbac login" if base == DEFAULT_SERVER else f"botrbac login --server {base}"
 
 
-def setup_markdown(base: str, repo: str | None = None, ref: str | None = None) -> str:
+def setup_markdown(
+    base: str, repo: str | None = None, ref: str | None = None, from_pypi: bool = False
+) -> str:
     """The setup steps a coding agent follows (/terminal/setup.md), for this site."""
     base = safe_site(base)
     pinned = safe_ref(ref)
+    source = install_source(repo, ref)
+    # From PyPI first only where the site opted in and names a release published there,
+    # with git as the way on. Otherwise git alone, always at the site's version.
+    primary = pypi_requirement(repo, ref, from_pypi)
+    mark = primary.removeprefix(PYPI_NAME) or f"@{pinned}"
     note = (
-        f" (`@{pinned}` is the version this site runs; keep it, so botrbac matches the site)"
+        f" (`{mark}` is the version this site runs; keep it, so botrbac matches the site)"
         if pinned
+        else ""
+    )
+    fallback = (
+        f"\nIf PyPI does not have `{primary}`, install the same code from the repository "
+        f"instead:\n`uv tool install {source}` (or `pipx install {source}`).\n"
+        if primary
         else ""
     )
     text = SETUP_MD.read_text(encoding="utf-8")
     return (
         text.replace("{{ server }}", base)
         .replace("{{ login }}", login_command(base))
-        .replace("{{ source }}", install_source(repo, ref))
+        .replace("{{ install }}", primary or source)
+        .replace("{{ install_fallback }}", fallback)
+        .replace("{{ source }}", source)
         .replace("{{ repo }}", safe_repo(repo))
         .replace("{{ pin_note }}", note)
     )
@@ -269,6 +309,8 @@ class TerminalFeature:
     # SOURCE_REPO_URL, and what the installer is pinned to (Settings.install_ref).
     source_repo: str = DEFAULT_SOURCE_REPO
     install_ref: str | None = None
+    # TERMINAL_INSTALL_FROM_PYPI: try PyPI first for a pinned upstream release.
+    install_from_pypi: bool = False
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
@@ -575,7 +617,9 @@ class TerminalFeature:
             site = self.own_site(request)
             if site is None:
                 return no_address()
-            text = await _run(setup_markdown, site, self.source_repo, self.install_ref)
+            text = await _run(
+                setup_markdown, site, self.source_repo, self.install_ref, self.install_from_pypi
+            )
             return PlainTextResponse(
                 text, media_type="text/markdown", headers={"cache-control": "no-cache"}
             )
@@ -584,7 +628,9 @@ class TerminalFeature:
             site = self.own_site(request)
             if site is None:
                 return no_address()
-            text = await _run(install_script, site, self.source_repo, self.install_ref)
+            text = await _run(
+                install_script, site, self.source_repo, self.install_ref, self.install_from_pypi
+            )
             return PlainTextResponse(
                 text, media_type="text/x-shellscript", headers={"cache-control": "no-cache"}
             )

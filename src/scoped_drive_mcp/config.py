@@ -172,6 +172,12 @@ class Settings(BaseSettings):
     # You set it in Vercel (Project → Settings → Environment Variables); its cron sends it as
     # `Authorization: Bearer …`. The daily clean-up route exists only when this is set.
     cron_secret: SecretStr | None = None
+    # A scraper sends it as `Authorization: Bearer …` to /internal/metrics (Prometheus text).
+    # That route exists only when this is set to 32 or more characters (metrics.py).
+    metrics_token: SecretStr | None = None
+    # The few operational counters kept in the store (metrics.py): one extra write per tool
+    # call. 0 turns them off; the metric log lines are written either way.
+    metrics_counters: bool = True
     # Wake-up pings to paired assistants are on whenever WEBHOOK_KEK is set.
     webhook_kek: SecretStr | None = None
     webhook_host_allowlist: str = "api2.cursor.sh,api.anthropic.com"
@@ -220,6 +226,11 @@ class Settings(BaseSettings):
     # Optional: the git tag, branch or commit the Terminal installer installs. Unset, a
     # Vercel deployment built from SOURCE_REPO_URL installs the commit it is running.
     terminal_install_ref: str | None = None
+    # Off by default. On, the Terminal installer tries PyPI (`botrbac==X.Y.Z`) before git
+    # when TERMINAL_INSTALL_REF is a release tag (vX.Y.Z) of the upstream repository. Turn
+    # it on only once that release is on PyPI: whoever holds the `botrbac` name there
+    # decides what such an install runs (docs/releasing.md).
+    terminal_install_from_pypi: bool = False
     # Set by Vercel for a deployment made from git ("Automatically expose System
     # Environment Variables", on by default). Never set these by hand.
     vercel_git_commit_sha: str | None = None

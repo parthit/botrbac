@@ -1,5 +1,7 @@
 # Notion
 
+**Status: beta.** Works and is tested against a fake Notion; newer than the Drive core, and details may change. See the [maturity table](../README.md#how-mature-each-part-is).
+
 Notion is an optional second connection, next to Google Drive. Assistants can **read** the Notion pages and
 databases a person allows. They cannot edit Notion.
 

@@ -239,7 +239,12 @@ def refresh_access_token(
         raise OAuthError("could not reach Google") from None
     if resp.status_code != 200:
         raise OAuthError("Google did not give a token limited to picked files")
-    body = resp.json()
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise OAuthError("Google did not refresh the sign-in")
     token = body.get("access_token")
     if not isinstance(token, str) or not token:
         raise OAuthError("Google did not refresh the sign-in")

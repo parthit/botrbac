@@ -315,7 +315,7 @@ class PlansMixin:
                     "cancel one first.",
                 )
             now = self._iso()
-            plan = {
+            plan: dict[str, Any] = {
                 "plan_id": _id("pln"),
                 "link_id": link_id,
                 "title": name,

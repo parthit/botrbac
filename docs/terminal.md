@@ -1,5 +1,7 @@
 # Bot RBAC Terminal
 
+**Status: beta.** The two self-reviews in [audits/](audits/README.md) found ways for an agent to get around a Terminal role; the ones found are fixed, and [what it can and cannot guarantee](#what-it-can-and-cannot-guarantee) lists the limits that remain. See the [maturity table](../README.md#how-mature-each-part-is).
+
 Roles defined on the website, enforced on your own computers by the `botrbac` CLI, for any agent that
 speaks MCP: Claude Code, Codex, Cursor, Gemini CLI and others. Coding agents setting it up: follow
 [terminal-agent-setup.md](terminal-agent-setup.md). It sits next to the hosted Drive server and
@@ -77,6 +79,15 @@ Then put MCP servers behind the gateway so their tools follow the role:
 exact version into `/terminal/install.sh`, `/terminal/setup.md` and the install command on the **Terminal**
 page: `git+<repository>@<version>`. The script prints it (`Version: …`) before it installs anything.
 
+Everything is installed from the repository, with git. **PyPI is off unless a site turns it on.** Releases
+are meant to be published to PyPI under the name `botrbac` from 0.2.0 on, but whoever holds that name there
+decides what an install from it runs, so nothing here uses it until the project's own release is there.
+Once it is, a site that names a release tag of `https://github.com/parthit/botrbac`
+(`TERMINAL_INSTALL_REF=v0.2.0`) can set `TERMINAL_INSTALL_FROM_PYPI=true`: its script then tries that exact
+release on PyPI first and says so, and installs the same tag from the repository if PyPI does not have it
+or cannot be reached. A commit, a branch, another repository or a site that names no version is installed
+from git whatever the setting ([self-hosting.md](self-hosting.md#reference-all-environment-variables)).
+
 - **On Vercel** the version is the commit the site itself is running, so the CLI always matches the server.
   This applies when the deployment was built from the repository named in `SOURCE_REPO_URL`
   (by default `https://github.com/parthit/botrbac`).
@@ -89,6 +100,19 @@ page: `git+<repository>@<version>`. The script prints it (`Version: …`) before
 **Upgrading.** Run the site's install command again. It installs the version the site names now, moving an
 existing install forward (or back) to it, and skips the steps that are already done. `uv tool upgrade` and
 `pipx upgrade` do not move a pinned install: it stays on its commit until the installer runs again.
+
+**Installed before 0.2.0?** The package was then named `scoped-drive-mcp` (the command was always
+`botrbac`), and `uv tool list` or `pipx list` still shows it under that name. The site's install command
+moves it over: it installs `botrbac` over the old package, and only once that has worked removes
+`scoped-drive-mcp`, so a failed install leaves the botrbac you have. The `botrbac` command is kept in
+place while the old package is removed, so an agent's hook never finds it missing, even with no network.
+Your login, roles, hooks and activity log stay as they are. By hand, the safe order is the same, run by
+you and not by an agent (the hook refuses an agent's attempt to uninstall botrbac under either name):
+install the new package over the old one with `--force`, using the install command from the **Terminal**
+page (`uv tool install --force git+https://github.com/parthit/botrbac@<commit>`), and prefer the site's
+install command for the rest. Without `--force` uv stops with `Executable already exists: botrbac`.
+`uv tool uninstall scoped-drive-mcp` on its own deletes the `botrbac` command, new package or not, and
+leaves agents unguarded until it is installed again.
 
 The version has to be something the computer can fetch: the repository must be readable without signing
 in, and the commit must still be in it. If the site runs a commit that was since removed from the
@@ -665,7 +689,8 @@ missing program.
    `claude mcp remove botrbac --scope user` removes the gateway.
 3. If you added `eval "$(botrbac shell-init)"` to your shell's startup file, delete that line.
 4. `botrbac logout`, then **Disconnect** the computer on **Terminal → Terminals** on the website.
-5. Remove the program: `uv tool uninstall scoped-drive-mcp` (or `pipx uninstall scoped-drive-mcp`). Delete
+5. Remove the program: `uv tool uninstall botrbac` (or `pipx uninstall botrbac`). An install from before
+   0.2.0 is named `scoped-drive-mcp` instead (`uv tool list` or `pipx list` shows which you have). Delete
    `~/.config/botrbac` if you no longer want the local activity log.
 
 ## Commands

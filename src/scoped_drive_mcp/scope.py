@@ -305,7 +305,7 @@ class ScopeGuard:
         who = self._who()
         now = self._clock()
         with self._lock:
-            cached = self._ancestors.get(who, {}).get(folder_id)
+            cached = self._ancestors.get(who, OrderedDict()).get(folder_id)
             if cached is not None and cached[0] > now:
                 return cached[1]
         ref = self._fetch(folder_id)
@@ -331,7 +331,7 @@ class ScopeGuard:
         with self._lock:
             if file_id is not None:
                 for key in self._owned_keys(self._ancestors):
-                    self._ancestors.get(key, {}).pop(file_id, None)
+                    self._ancestors.get(key, OrderedDict()).pop(file_id, None)
             for key in self._owned_keys(self._folders):
                 self._folders.pop(key, None)
 

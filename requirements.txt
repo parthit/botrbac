@@ -30,28 +30,28 @@ click==8.5.1
     # via uvicorn
 cryptography==50.0.2
     # via
+    #   botrbac
     #   google-auth
     #   pyjwt
-    #   scoped-drive-mcp
 defusedxml==0.7.1
-    # via scoped-drive-mcp
+    # via botrbac
 et-xmlfile==2.0.0
     # via openpyxl
 google-api-core==2.44.0
     # via google-api-python-client
 google-api-python-client==2.202.0
-    # via scoped-drive-mcp
+    # via botrbac
 google-auth==2.63.1
     # via
+    #   botrbac
     #   google-api-core
     #   google-api-python-client
     #   google-auth-httplib2
     #   google-auth-oauthlib
-    #   scoped-drive-mcp
 google-auth-httplib2==0.4.4
     # via google-api-python-client
 google-auth-oauthlib==1.5.0
-    # via scoped-drive-mcp
+    # via botrbac
 googleapis-common-protos==1.76.0
     # via google-api-core
 h11==0.16.0
@@ -69,8 +69,8 @@ httplib2==0.32.1
     #   google-auth-httplib2
 httpx==0.29.0
     # via
+    #   botrbac
     #   mcp
-    #   scoped-drive-mcp
     #   upstash-redis
 httpx-sse==0.4.3
     # via mcp
@@ -88,9 +88,9 @@ idna==3.20
     #   httpx2
     #   requests
 itsdangerous==2.2.0
-    # via scoped-drive-mcp
+    # via botrbac
 jinja2==3.1.6
-    # via scoped-drive-mcp
+    # via botrbac
 jsonschema==4.26.0
     # via mcp
 jsonschema-specifications==2025.9.1
@@ -98,13 +98,13 @@ jsonschema-specifications==2025.9.1
 markupsafe==3.0.4
     # via jinja2
 mcp==1.30.0
-    # via scoped-drive-mcp
+    # via botrbac
 oauthlib==4.0.1
     # via requests-oauthlib
 olefile==0.47
-    # via scoped-drive-mcp
+    # via botrbac
 openpyxl==3.1.5
-    # via scoped-drive-mcp
+    # via botrbac
 opentelemetry-api==1.45.2
     # via google-api-core
 proto-plus==1.29.0
@@ -115,7 +115,7 @@ protobuf==7.36.2
     #   googleapis-common-protos
     #   proto-plus
 psycopg==3.3.9
-    # via scoped-drive-mcp
+    # via botrbac
 psycopg-binary==3.3.9 ; implementation_name != 'pypy'
     # via psycopg
 pyasn1==0.6.5
@@ -133,20 +133,20 @@ pydantic-core==2.50.5
     # via pydantic
 pydantic-settings==2.16.3
     # via
+    #   botrbac
     #   mcp
-    #   scoped-drive-mcp
 pyjwt==2.15.1
     # via mcp
 pyparsing==3.3.3
     # via httplib2
 pypdf==7.2.0
-    # via scoped-drive-mcp
+    # via botrbac
 python-dotenv==1.2.4
     # via pydantic-settings
 python-multipart==0.0.34
     # via
+    #   botrbac
     #   mcp
-    #   scoped-drive-mcp
 pywin32==312 ; sys_platform == 'win32'
     # via mcp
 referencing==0.37.0
@@ -167,11 +167,11 @@ sse-starlette==3.7.1
     # via mcp
 starlette==1.10.0
     # via
+    #   botrbac
     #   mcp
-    #   scoped-drive-mcp
     #   sse-starlette
 striprtf==0.0.35
-    # via scoped-drive-mcp
+    # via botrbac
 truststore==0.10.5 ; sys_platform != 'emscripten'
     # via
     #   httpcore2
@@ -197,17 +197,17 @@ typing-inspection==0.4.5
 tzdata==2026.6 ; sys_platform == 'win32'
     # via psycopg
 upstash-redis==1.10.0
-    # via scoped-drive-mcp
+    # via botrbac
 uritemplate==4.2.0
     # via google-api-python-client
 urllib3==2.8.0
     # via requests
 uvicorn==0.55.0
     # via
+    #   botrbac
     #   mcp
-    #   scoped-drive-mcp
 vercel-blob==0.6.2
-    # via scoped-drive-mcp
+    # via botrbac
 vercel-headers==0.8.0
     # via vercel-oidc
 vercel-internal-core==0.3.2

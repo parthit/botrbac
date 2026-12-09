@@ -258,8 +258,8 @@ def page_for(path: str) -> SitePage | None:
 
 
 def site_routes() -> list[Route]:
-    # Imported here: dashboard imports this module for the sitemap.
-    from .dashboard import render, render_plain
+    # Imported here: rendering imports this module for the page menu.
+    from .rendering import render, render_plain
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
         async def endpoint(request: Request) -> Response:

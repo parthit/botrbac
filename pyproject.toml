@@ -1,6 +1,6 @@
 [project]
-name = "scoped-drive-mcp"
-version = "0.1.0"
+name = "botrbac"
+version = "0.2.0"
 description = "MCP server that gives AI assistants only the Google Drive, Notion and OneDrive items you allow"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -52,6 +52,7 @@ Homepage = "https://botrbac.com"
 Repository = "https://github.com/parthit/botrbac"
 Documentation = "https://github.com/parthit/botrbac#documentation"
 Issues = "https://github.com/parthit/botrbac/issues"
+Changelog = "https://github.com/parthit/botrbac/blob/main/CHANGELOG.md"
 
 [project.scripts]
 botrbac = "botrbac_cli.main:main"
@@ -60,6 +61,7 @@ botrbac = "botrbac_cli.main:main"
 dev = [
     "mypy>=1.13",
     "pytest>=8.3",
+    "pytest-cov>=6.0",
     "pytest-xdist>=3.6",
     "ruff>=0.7",
 ]
@@ -71,6 +73,16 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/scoped_drive_mcp", "src/botrbac_cli"]
+# Hatchling writes the newest metadata version it knows (2.5 today), which upload tools a
+# few months old refuse. Nothing here needs more than 2.4 (the PEP 639 licence fields).
+core-metadata-version = "2.4"
+
+# The source distribution on PyPI: the code and what describes it (hatchling adds
+# pyproject.toml, the readme and the licence). The tests, docs, audits and the repository's
+# own tooling stay in the repository.
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/CHANGELOG.md"]
+core-metadata-version = "2.4"
 
 [tool.vercel]
 entrypoint = "api.index:app"
@@ -85,17 +97,39 @@ filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
 
-# Type checking covers the botrbac CLI, which is clean under these settings. The server package
-# (src/scoped_drive_mcp) is not checked yet: `uv run mypy src api` lists what is left there.
+# Line coverage of src/, measured by the parallel test run (`--cov` in scripts/check and CI) and
+# only there: the serial wall_clock run is not traced, because tracing slows the very code whose
+# time those tests bound. Code reached only by that run (tests/test_extract.py is all wall_clock)
+# needs a test outside it to count.
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+# Lines and branches together (`branch = true` above): a line whose `if` only ever went one way
+# counts as partly covered. CI measures 92.1% (93.7% of lines, 87.4% of branches) with its Postgres
+# and Redis services; about 91.5% without them, as on a laptop, because tests/test_store_backends.py
+# skips. Raise this when the total rises; a change that lowers it needs tests, not a lower number.
+fail_under = 91
+precision = 2
+skip_covered = true
+
+# Type checking covers everything that ships: the botrbac CLI, the server package
+# (src/scoped_drive_mcp) and the Vercel entry point (api). All of it is clean under these settings.
 [tool.mypy]
 python_version = "3.12"
-files = ["src/botrbac_cli"]
+files = ["src", "api"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_unreachable = true
+
+# Libraries that ship neither inline types nor a py.typed marker: what they return is Any.
+[[tool.mypy.overrides]]
+module = ["defusedxml.*", "googleapiclient.*", "olefile.*", "openpyxl.*"]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100

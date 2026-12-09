@@ -1,8 +1,53 @@
 # Security
 
+## Assurance
+
+No external security audit or penetration test of Bot RBAC has been done yet. What exists: the test
+suite (it runs in CI with lint, a type check and a dependency audit), and two self-reviews the
+maintainer ran with AI coding agents, in [audits/](audits/README.md). Those are not independent
+audits; that page says what they exercised and what they did not. If you review the code or the
+hosted site yourself, findings are welcome: [SECURITY.md](../SECURITY.md) says how to report them.
+
+## Threat model in one page
+
+**What is protected:** the files, pages and accounts a person connected, and the tokens that reach
+them. An assistant should get the items its person allowed, at the level they chose, and nothing else.
+
+**The two enforcement points.** Both run on every tool call, before anything is fetched.
+
+1. The **role check**: an app or named role can call only the tools its level allows
+   ([How the restriction works](#how-the-restriction-works), [named roles](#named-roles)).
+2. The **allowlist check**: the item, or a folder above it, must be on the person's list. It is
+   looked up fresh and fails closed ([two walls](#two-walls)). For Drive, Google is a wall in front
+   of both: the server's token only opens files the person picked.
+
+**Who it defends against**
+
+| Attacker | What stops them |
+| --- | --- |
+| An assistant that misbehaves or was steered by a document | The two checks above. No tool moves, shares or permanently deletes. A refusal becomes a request the person decides ([prompt injection](#prompt-injection)) |
+| Another user of the same server | Each person's records sit under their own key prefix, and records that decide access are signed, so one cannot be copied to another person ([signed records](#signed-records), [architecture](architecture.md#data-model)). Paired people see only a separate Sharing list ([requests between people](#requests-between-people)) |
+| An attacker on the network or another website | HTTPS with HSTS, a strict Content-Security-Policy, CSRF tokens on every form, exact OAuth redirect matching with PKCE ([security headers](#security-headers), [OAuth for assistants](#oauth-for-assistants)) |
+| Someone holding a leaked assistant token | The token carries one app's role and that person's list and is stored only as a hash. An OAuth token expires and is ended by Disconnect ([tokens](#tokens)). A leaked Drive token opens only picked files ([stored secrets](#stored-secrets)) |
+| Someone who can write to the store but has no `ENCRYPTION_KEY` | A record that fails its signature reads as missing, and missing never means allowed ([signed records](#signed-records)) |
+
+**What it does not protect against**
+
+- **Whoever operates the server.** They hold `ENCRYPTION_KEY` and can read every item a person
+  connected: for Drive, the picked files and no more ([stored secrets](#stored-secrets)). On
+  botrbac.com that is the maintainer. Run your own copy to be the operator.
+- **Prompt injection inside allowed files.** A document on the list can still tell an assistant
+  what to do with the other allowed files. Read-only roles limit the damage; nothing removes it
+  ([prompt injection](#prompt-injection)).
+- **Whole-account scope on OneDrive and X.** The permissions Microsoft and X give the server reach
+  the whole account, so there the allowlist is the only wall ([OneDrive](#onedrive),
+  [X](#x-twitter)). Notion is in between ([Notion](#notion)).
+- **The owner of the computer, for Terminal.** The `botrbac` CLI limits agents, not the person
+  who can edit its files ([Terminal](#terminal)).
+
 ## Security notes
 
-- **Two walls.** Google is the first: connecting Drive grants only `drive.file`, so Google opens to this
+- <a id="two-walls"></a>**Two walls.** Google is the first: connecting Drive grants only `drive.file`, so Google opens to this
   server only the files a person picked in Google's file picker and the files the app created. The rest
   of the Drive is closed by Google, whatever this server does. The allowlist is the second: an assistant
   is refused anything not on the person's list, even among the files Google has opened. A file that isn't
@@ -86,7 +131,7 @@
     that verified address. Google's full-page file picker returns a token that cannot be asked for
     `sub`, so a pick is still matched by address only; nothing from it is stored, and what was picked
     is opened with the connection the person already has.
-- **Security headers.** Every response gets a strict Content-Security-Policy: scripts, images and
+- <a id="security-headers"></a>**Security headers.** Every response gets a strict Content-Security-Policy: scripts, images and
   connections from this site only, no `unsafe-eval`, no frames, `frame-ancestors 'none'`, `base-uri
   'none'`, `object-src 'none'`, plus `X-Frame-Options: DENY`, `nosniff`, `no-store` and HSTS. Only the
   pages that can open the Google Picker (Files, Allowed files and a single access request), and only when
@@ -112,7 +157,7 @@
   site's own page: a request a browser marks as coming from another site is refused before Google is
   asked for a token. Every answer also sends a `Permissions-Policy` that switches off camera,
   microphone, location and similar device features.
-- **Stored secrets:** the Drive refresh token is encrypted with `ENCRYPTION_KEY` (Fernet) before it goes into
+- <a id="stored-secrets"></a>**Stored secrets:** the Drive refresh token is encrypted with `ENCRYPTION_KEY` (Fernet) before it goes into
   the store. Anyone with `ENCRYPTION_KEY` *and* store access could use it, so keep both private. Because the
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
   The operator is in the same position: they can reach picked files, never the rest of the Drive.
@@ -126,7 +171,7 @@
   needs the key again, so an assistant cannot point a wake-up at another path on an allowed host and
   have your key sent there. Neither `get_webhook` nor `set_webhook` shows an assistant the URL or the
   key's last characters.
-- **Named roles** (`/mcp/role/<role>`, [roles.md](roles.md)) only narrow a call: the files are the allowlist
+- <a id="named-roles"></a>**Named roles** (`/mcp/role/<role>`, [roles.md](roles.md)) only narrow a call: the files are the allowlist
   entries the role lists, the level is the lower of the connection's and the role's, and only the tools for
   your own Drive files are offered. Role records are signed like the allowlist, and a role that is missing or
   unreadable refuses the call instead of falling back to the whole list. An app that signs in through a
@@ -177,7 +222,7 @@
   Under a named role this covers the whole allowlist, not only the role's items. A
   parent folder Google doesn't open to the app ends that walk, so an item reachable only through such a
   folder isn't seen by this check.
-- **Prompt injection:** documents are untrusted input. Every `read_file` result says `content_trust`
+- <a id="prompt-injection"></a>**Prompt injection:** documents are untrusted input. Every `read_file` result says `content_trust`
   (`untrusted`, or `untrusted_peer` for a paired person's file), and text from other people, Notion,
   OneDrive and X is wrapped in start and end markers. Inside such text, anything a model would read as one of
   the server's markers becomes `[removed-marker]`, judged after removing invisible characters, folding
@@ -195,12 +240,12 @@
   exactly one, scope-checked parent.
 - **Multiple parents:** a file is in scope if *any* of its parent chains reaches an allowlisted item. That's
   The allowlist is what keeps a file with several parents from widening access.
-- **Tokens:** only SHA-256 hashes are stored on the server and compared in constant time. Tokens you give to
+- <a id="tokens"></a>**Tokens:** only SHA-256 hashes are stored on the server and compared in constant time. Tokens you give to
   xAI are stored by xAI as part of your requests. Use long random tokens (the script makes 256-bit ones) and
   rotate them by editing `API_TOKENS`. To hash a token you already have, run
   `scripts/make_token.py --hash-only` and type or pipe the token on stdin; it is never taken as a
   command-line argument, so it doesn't land in shell history.
-- **OAuth for assistants:** remote MCP clients that cannot hold a static bearer register themselves and send you
+- <a id="oauth-for-assistants"></a>**OAuth for assistants:** remote MCP clients that cannot hold a static bearer register themselves and send you
   through a consent page. Access tokens last about an hour and refresh tokens about 30 days; only their
   SHA-256 hashes are stored. The connection acts on `/mcp` with the role you choose on the consent page
   (Read only unless you pick more) and still cannot pass the allowlist. The consent page also has a box each
@@ -264,7 +309,7 @@
   from it keep working, and a request with no token always gets its 401, so clients can always find
   where to sign in. Counters use a fixed window on every store (Redis, Postgres,
   memory).
-- **Records that decide access are signed.** Allowlist and Sharing entries, connected apps (their roles,
+- <a id="signed-records"></a>**Records that decide access are signed.** Allowlist and Sharing entries, connected apps (their roles,
   tokens and codes) and pairings are stored with a signature made from `ENCRYPTION_KEY`, over the record and
   the place it is stored. Someone who can write to Redis or Postgres but does not have that key cannot add
   one, change one, or copy one to another person. Signed records can still be read by someone who can read
@@ -353,7 +398,7 @@
     the meantime, so a sender can put a piece back for up to 15 minutes. Nobody can read it (no record
     points at it), and Blob's expiry and the sweep delete it. A browser without Web Crypto, or one
     that cannot reach Blob, sends through the app, which encrypts with `ENCRYPTION_KEY` as before.
-- **Requests between people stay between people.** A paired person can ask you for something from their
+- <a id="requests-between-people"></a>**Requests between people stay between people.** A paired person can ask you for something from their
   dashboard ([sharing.md](sharing.md#asking-a-paired-person-for-something)). Those requests are kept apart
   from assistants' access requests and no MCP tool reads them, so another person's words never reach your
   assistant this way. A described request takes text only, and the answer to sending one never changes, so
@@ -753,7 +798,17 @@ and is wrapped in a function so a download cut short runs nothing.
 **What the installer trusts.** It installs `botrbac` from the source repository at the pinned version, so a
 computer runs the code of one known commit (normally the one the site runs) instead of whatever the default
 branch holds that day ([terminal.md](terminal.md#which-version-gets-installed)). A full commit id cannot be
-moved; a tag or branch in `TERMINAL_INSTALL_REF` can be, by anyone who can push to the repository. The pin
+moved; a tag or branch in `TERMINAL_INSTALL_REF` can be, by anyone who can push to the repository. PyPI is
+not used unless the site turns it on (`TERMINAL_INSTALL_FROM_PYPI`, off by default): the name `botrbac`
+there is only as trustworthy as whoever holds it, so it stays off until the project's own release is
+published ([releasing.md](releasing.md#after-the-first-release)). With it on, and the pin a release tag of
+the upstream repository (`v0.2.0`), the installer first asks PyPI for that exact release (`botrbac==0.2.0`)
+and uses the tag from git only if PyPI does not have it; then it also trusts PyPI and whoever can publish
+the `botrbac` project there. The version is pinned but the file's hash is not checked: `uv tool install` and
+`pipx install` have no hash-pinned form, and a check run after installing would be run by the code being
+checked. When releases are published, the repository's release workflow does it through PyPI Trusted
+Publishing, with no stored token, and attaches a build-provenance attestation
+([releasing.md](releasing.md)). A fork, a branch or a single commit never goes through PyPI. The pin
 covers `botrbac` itself, not its dependencies, which uv or pipx resolve from PyPI at install time. Anyone
 who controls the site controls the script it serves, as with any `curl … | sh` installer: read it first at
 the same address. With no pin (a deployment that names no version) the installer says so and installs the

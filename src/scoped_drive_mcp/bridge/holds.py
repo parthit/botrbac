@@ -8,8 +8,11 @@ checks run before it as they always did."""
 
 import json
 import secrets
+import threading
+from collections.abc import Callable
 from typing import Any
 
+from ..store.protocol import KeyValueStore
 from .common import (
     HOLD_MAX,
     HOLD_MAX_TTL,
@@ -31,6 +34,13 @@ _MAX_NAME = 200
 
 class HoldsMixin:
     """Mixed into Mailbox (uses its store, clock and lock)."""
+
+    # Set by `Mailbox.__init__` (mailbox.py).
+    store: KeyValueStore
+    _lock: threading.Lock
+    # The clock, from `Mailbox`.
+    _now: Callable[[], float]
+    _sleep: Callable[[float], None]
 
     def _hold_rows(self, you: str, prune: bool = False) -> dict[str, dict[str, Any]]:
         """The live holds of one account by file id. `prune` also removes expired and

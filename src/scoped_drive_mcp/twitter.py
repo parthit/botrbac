@@ -901,7 +901,8 @@ class TwitterService:
                         ),
                     }
                 ) from None
-            data = made.get("data") if isinstance(made.get("data"), dict) else {}
+            found = made.get("data")
+            data = found if isinstance(found, dict) else {}
             post_id = str(data.get("id") or "")
             return {
                 "id": post_id or None,

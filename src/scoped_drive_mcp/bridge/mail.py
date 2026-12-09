@@ -305,7 +305,7 @@ class MailMixin:
         visible = entries
         if after is not None:
             visible = [entry for entry in entries if entry["created"] > after]
-        previews = []
+        previews: list[dict[str, Any]] = []
         mine = self._mine(you)
         acts = 0
         on_thread = 0

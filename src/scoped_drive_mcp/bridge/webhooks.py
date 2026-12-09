@@ -131,6 +131,9 @@ class WebhookMixin:
             # a routine's token only starts that one routine, and a relay host serves
             # other people's paths too.
             current = {}
+        ciphertext: str | None
+        nonce: str | None
+        saved_hint: str | None
         if key:
             ciphertext, nonce = seal(key, self.wake.kek or b"", owner)
             saved_hint = hint(key)

@@ -46,14 +46,8 @@ from .auth import (
 from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
 from .config import Settings, setting_name
-from .dashboard import (
-    DashboardContext,
-    SecurityHeadersMiddleware,
-    TimingMiddleware,
-    build_dashboard,
-    legal_routes,
-    render_plain,
-)
+from .dashboard import build_dashboard
+from .dashboard_context import DashboardContext
 from .drive_client import (
     BotNotConnectedError,
     DriveClient,
@@ -78,19 +72,29 @@ from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
+from .metrics import Metrics, prometheus_route, usable_metrics_token
 from .notify import MailSettings, RequestNotifier, send_smtp
 from .notify import Sender as MailSender
 from .notion import NotionService
 from .notion_client import HttpNotionApi, NotionApi, NotionOAuth
 from .oauth import GoogleOAuthClient, OAuthClient
+from .observability import (
+    ObservabilityMiddleware,
+    install_log_record_ids,
+    server_error,
+    tool_call,
+)
 from .onedrive import OneDriveService
 from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
-from .ops import readiness_route, sweep_route, usable_cron_secret
+from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
 from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
+from .public_site import legal_routes
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
+from .rendering import render_plain
 from .request_memo import RequestMemoMiddleware
 from .scope import ScopeGuard
+from .security_headers import SecurityHeadersMiddleware, TimingMiddleware
 from .service import DriveService
 from .shared_sources import DriveSharedSource, SharedWithMe
 from .store import (
@@ -149,6 +153,9 @@ MCP_PATH = "/mcp"
 # The same endpoint, narrowed to one of the caller's named roles (agent_roles.py).
 ROLE_MCP_PATH = f"{MCP_PATH}/role/{{{ROLE_PATH_PARAM}}}"
 HEALTH_PATH = "/health"
+# The names probes and load balancers try first: the same two answers.
+LIVE_ALIAS = "/healthz"
+READY_ALIAS = "/readyz"
 # /health's "reason" when it answers 503. A setting with a value the app can't use (the
 # function logs say which: search for "misconfigured"), or no database on Vercel.
 HEALTH_MISCONFIGURED = "misconfigured"
@@ -169,7 +176,10 @@ class ScopedFastMCP(FastMCP):
     to start instead of serving a tool nothing checks.
     """
 
-    def add_tool(self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any) -> None:
+    # The rest of FastMCP.add_tool's keywords pass through as they are.
+    def add_tool(  # type: ignore[override]
+        self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any
+    ) -> None:
         tool = name or fn.__name__
         if guarded_tool(fn) != tool:
             raise UnguardedToolError(
@@ -192,10 +202,12 @@ class ScopedFastMCP(FastMCP):
         return [t for t in tools if self._guarded(t.name) and may_call(principal, t.name)]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-        if self._tool_manager.get_tool(name) is not None and not self._guarded(name):
-            logger.error("refused tool %r: it has no role check", name)
-            raise ToolError(f"Permission denied: '{name}' is not available")
-        return await super().call_tool(name, arguments)
+        # Observed only (observability.py): the call's result and errors pass through.
+        with tool_call(name, known=self._tool_manager.get_tool(name) is not None) as seen:
+            if self._tool_manager.get_tool(name) is not None and not self._guarded(name):
+                logger.error("refused tool %r: it has no role check", name)
+                raise ToolError(f"Permission denied: '{name}' is not available")
+            return seen.done(await super().call_tool(name, arguments))
 
     def _setup_handlers(self) -> None:
         super()._setup_handlers()
@@ -339,12 +351,24 @@ def _misconfigured_app(exc: ValidationError) -> Starlette:
 
     return Starlette(
         routes=[
-            Route(HEALTH_PATH, health, methods=["GET"]),
+            *_probe_routes(health, health),
             Route(MCP_PATH, unavailable, methods=["GET", "POST", "DELETE"]),
             *legal_routes(),
             Route("/{path:path}", dashboard_unavailable, methods=["GET", "POST"]),
-        ]
+        ],
+        middleware=[Middleware(ObservabilityMiddleware, on_vercel=running_on_vercel)],
+        exception_handlers={500: server_error},
     )
+
+
+def _probe_routes(live: Any, ready: Any) -> list[Route]:
+    """Liveness and readiness, each under its own name and the conventional alias."""
+    return [
+        Route(HEALTH_PATH, live, methods=["GET"]),
+        Route(LIVE_ALIAS, live, methods=["GET"]),
+        Route(READY_PATH, ready, methods=["GET"]),
+        Route(READY_ALIAS, ready, methods=["GET"]),
+    ]
 
 
 def running_on_vercel() -> bool:
@@ -379,11 +403,13 @@ def _storage_missing_app(settings: Settings) -> Starlette:
 
     return Starlette(
         routes=[
-            Route(HEALTH_PATH, health, methods=["GET"]),
+            *_probe_routes(health, health),
             Route(MCP_PATH, unavailable, methods=["GET", "POST", "DELETE"]),
             *legal_routes(),
             Route("/{path:path}", dashboard_unavailable, methods=["GET", "POST"]),
-        ]
+        ],
+        middleware=[Middleware(ObservabilityMiddleware, on_vercel=running_on_vercel)],
+        exception_handlers={500: server_error},
     )
 
 
@@ -598,6 +624,10 @@ def _mcp_endpoint(
     mcp_oauth: McpOAuth | None,
     base_url: str | None,
 ) -> AuthFailureLimitApp:
+    resource_metadata: str | None = None
+    if mcp_oauth is not None:
+        assert base_url is not None  # create_app builds McpOAuth only with a base URL
+        resource_metadata = protected_resource_metadata_url(base_url)
     # Outside auth: bearers that are refused (401) are counted per address, and only
     # those are turned away once an address keeps failing. Inside auth: every accepted
     # caller is counted per connection, so a shared address never throttles a valid token.
@@ -613,9 +643,7 @@ def _mcp_endpoint(
             tokens=settings.api_tokens,
             exempt_paths=(),
             oauth_resolve=None if mcp_oauth is None else mcp_oauth.resolve_access,
-            resource_metadata=(
-                None if mcp_oauth is None else protected_resource_metadata_url(base_url)
-            ),
+            resource_metadata=resource_metadata,
             owner_email=settings.owner_email,
         ),
         kv,
@@ -721,7 +749,7 @@ def build_app(
     """Build the ASGI app. Tests inject `settings`, fake Drive clients, a store and OAuth."""
     if settings is None:
         try:
-            settings = Settings()  # type: ignore[call-arg]
+            settings = Settings()
         except ValidationError as exc:
             return _misconfigured_app(exc)
 
@@ -733,12 +761,16 @@ def build_app(
     ):
         return _storage_missing_app(settings)
 
-    kv = PrefixedStore(store) if store is not None else build_store(settings)
-    backend = kv.inner  # the store itself, under the key prefix and the signing
+    prefixed = PrefixedStore(store) if store is not None else build_store(settings)
+    backend = prefixed.inner  # the store itself, under the key prefix and the signing
+    kv: KeyValueStore = prefixed
     enc_key = settings.encryption_key.get_secret_value() if settings.encryption_key else None
     if enc_key:
         # Everything below reads and writes through this, whichever account it is for.
         kv = SignedStore(kv, signing_key(enc_key), require=settings.require_signed_records)
+    # Operational counters (metrics.py): numbers only, under the app's own key prefix.
+    metrics = Metrics(kv, enabled=settings.metrics_counters)
+    install_log_record_ids()
     directory = TenantDirectory(kv, settings.owner_email, enc_key)
     actor_kv = directory.actor_store()
     allowlist = Allowlist(actor_kv)
@@ -1046,6 +1078,7 @@ def build_app(
         activity_rows_per_day=settings.terminal_activity_rows_per_day,
         source_repo=settings.source_repo_url,
         install_ref=settings.install_ref,
+        install_from_pypi=settings.terminal_install_from_pypi,
     )
     ctx = DashboardContext(
         settings=settings,
@@ -1082,15 +1115,16 @@ def build_app(
         folder_memo_ttl=settings.scope_cache_ttl,
     )
     dashboard = build_dashboard(ctx)
+    dashboard.state.metrics = metrics  # /admin's Operations section and /admin/metrics.json
 
     async def health(_: Request) -> JSONResponse:
         # Liveness only. Configuration and connection flags stay off this public route.
         return JSONResponse({"status": "ok"})
 
     mcp_endpoint = _mcp_endpoint(mcp, settings, kv, agent_roles, mcp_oauth, base_url)
+    ready = readiness_route(lambda: backend.get(f"{KEY_PREFIX}meta:ready"))
     routes: list[Any] = [
-        Route(HEALTH_PATH, health, methods=["GET"]),
-        readiness_route(lambda: backend.get(f"{KEY_PREFIX}meta:ready")),
+        *_probe_routes(health, ready.endpoint),
         Route(MCP_PATH, mcp_endpoint),
         Route(ROLE_MCP_PATH, mcp_endpoint),
     ]
@@ -1115,7 +1149,13 @@ def build_app(
             jobs["held_file_pieces"] = drop_budget.sweep_now
         if mcp_oauth is not None:
             jobs["unused_approvals"] = mcp_oauth.prune
-        routes.append(sweep_route(cron_secret, jobs))
+        routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
+    metrics_token = usable_metrics_token(
+        settings.metrics_token.get_secret_value() if settings.metrics_token else None
+    )
+    if metrics_token:
+        # For a scraper, in Prometheus text. Off unless METRICS_TOKEN is a long secret.
+        routes.append(prometheus_route(metrics_token, metrics))
     if mcp_oauth is not None:
         routes.extend(mcp_oauth.routes())
     routes.extend(terminal.api_routes())
@@ -1125,14 +1165,19 @@ def build_app(
     app = Starlette(
         routes=routes,
         middleware=[
-            # Outermost: every request, on every route, starts with an empty memo.
+            # Outermost: every request gets its id and its metric line (observability.py).
+            Middleware(ObservabilityMiddleware, sink=metrics, on_vercel=running_on_vercel),
+            # Every request, on every route, starts with an empty memo.
             Middleware(RequestMemoMiddleware),
             Middleware(TimingMiddleware),
             Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies),
             # Innermost, so its 413 carries the security headers like any other answer.
             Middleware(BodyLimitMiddleware, limit_for=body_limit_for(settings.max_bytes)),
         ],
+        # The plain 500 for an exception nothing caught, with the request id to quote.
+        exception_handlers={500: server_error},
     )
+    app.state.metrics = metrics
     app.state.mcp = mcp
     app.state.mailbox = mailbox
     app.state.service = service

@@ -1,0 +1,5 @@
+# Who GitHub asks to review a pull request. This file only requests the review: nothing
+# requires it yet. The ruleset on main asks for a pull request and a passing "Lint and test"
+# check, with no approving review. Turning on "Require review from Code Owners" for main
+# (docs/releasing.md) is what would make this review required. The last matching line wins.
+*   @parthit

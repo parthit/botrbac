@@ -7,8 +7,32 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+### Highlights
+
+A summary of this release; each item is described in full below.
+
+- **The package is named `botrbac`** (it was `scoped-drive-mcp`), with a release workflow ready to publish it;
+  see **Changed** to move an install.
+- **Security:** an agent can no longer uninstall botrbac, read its login or signing key, or replace the
+  pinned role-signing key; fixes to OAuth registration, Notion, sent files, uploads and wake-ups.
+- **Inbox** and **push notifications**: one page for everything that waits for you.
+- **Mailbox:** your own assistants work together (requests, plans, presence, a shared board), in threads.
+- **X:** you choose what assistants may do there; long posts are read in parts and links show where they lead.
+- **Terminal:** agent swarms on Activity, a hook about three times faster, and a sandbox prototype (`botrbac vm run`).
+- **Public site:** guides, FAQ and About readable without signing in, with `/sitemap.xml` and `/llms.txt`.
+- **Tools:** downloads in parts (`byte_offset`), and many fixes to paging, truncation notes and error codes.
+
 ### Security
 
+- Request ids are always made by the server. Off Vercel, a caller's W3C `traceparent` used to become
+  the `request_id`, so a caller could choose the id written on audit lines or reuse another request's.
+  The caller's value is still carried, as `trace_id` only ([operations.md](docs/operations.md)).
+- Terminal installer: moving an install off the old package name never leaves the `botrbac` command
+  missing. uv deletes the command when the old package is uninstalled, and an agent whose hook command
+  is missing lets every call through; the installer now keeps the command in place across that step, with
+  or without a network.
 - `/oauth/register` and `/oauth/token` refuse, without counting it against the rate limit, a request a
   browser marks `Sec-Fetch-Site: cross-site` and that has a `null` or no `Origin`. A sandboxed frame on any site (`Origin: null`) could use up
   a visitor's allowance and lock out their own apps.
@@ -66,9 +90,27 @@ version may include breaking changes; they are called out under **Changed** or *
 - Requests: text an assistant wrote about a file is no longer shown as the file's name. The Requests
   list and the page of a refused file say "a file it describes as …" when only the assistant named it, as the Inbox
   already did.
+- Metric lines and counters hold no paths, arguments, file names, addresses or tokens. An inbound
+  `traceparent` or `x-vercel-id` is used only when exactly well-formed. Anonymous traffic cannot drive
+  counter writes beyond 30 a minute per instance.
+- Wake-up calls, mail to the mail server and the sandbox's outbound connections set TLS 1.2 as the
+  oldest version they accept, instead of relying on Python's default, which is already that.
 
 ### Added
 
+- A release workflow. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks that
+  the tag matches the version, runs the same checks as CI, builds and inspects the package, attaches a
+  build-provenance attestation, publishes it to PyPI as `botrbac` through Trusted Publishing (no stored
+  token) and creates the GitHub release from that version's section of this file
+  ([docs/releasing.md](docs/releasing.md)). Nothing has been published yet, and nothing installs from
+  PyPI until it has: the install commands on the site and in the docs are the repository ones, as before.
+- `TERMINAL_INSTALL_FROM_PYPI` (off by default), for after a release is on PyPI. With it on, a site
+  that names a release tag of the upstream repository (`TERMINAL_INSTALL_REF=v0.2.0`) serves an
+  installer and a setup guide that try that exact release from PyPI first (`botrbac==0.2.0`) and fall
+  back to the same tag from the repository. Off, or for a commit, a branch, a fork or no version, they
+  install from git exactly as before ([terminal.md](docs/terminal.md#which-version-gets-installed)).
+- CodeQL analysis (Python and JavaScript) on pull requests, on `main` and weekly; an OpenSSF Scorecard
+  run with published results; a `CODEOWNERS` file.
 - **Checkouts between your own assistants.** `checkout(file_id)` holds a Google Drive file or folder for
   one assistant; until it calls `checkin`, the hold runs out (one hour by default) or you press **Release**
   on **Activity → Mailbox**, your other assistants' writes there are refused with `checked_out` and who
@@ -215,9 +257,25 @@ version may include breaking changes; they are called out under **Changed** or *
   `read_at` shows whether the other assistant has read it.
 - `check_messages(full=true)` returns each previewed message's whole body, so reading new mail takes one
   call.
+- Every response carries `X-Request-Id`, and every log line of that request carries the same
+  `request_id`. 5xx error pages, failed dashboard actions and `internal_error` tool results show it as a
+  reference to quote in a bug report.
+- One structured log line per request (`http_request`) and per tool call (`tool_metric`), with a stable
+  schema: see `docs/operations.md`.
+- `/admin` has an Operations section (tool calls, refusals by kind, errors, upstream failures, latency, the
+  last clean-up run); the same numbers are at `/admin/metrics.json` for the admin.
+- Optional `GET /internal/metrics` in Prometheus text format, on only when `METRICS_TOKEN` is set (32 or
+  more characters). `METRICS_COUNTERS=0` turns the store counters off.
+- `/healthz` and `/readyz` answer as `/health` and `/health/ready` do; a server that could not start
+  answers its 503 on the readiness paths too.
+- `docs/operations.md`: a runbook for running a copy, including what the hosted site does and does not
+  promise.
 
 ### Fixed
 
+- Sandbox network proxy (`botrbac vm egress`): a descriptor handed over that is not a socket is closed
+  and skipped. It used to end the hand-over task, so no later socket was accepted and `vm isolate`
+  refused to start.
 - Terminal: a terminal disconnected on the website no longer looks healthy here. `botrbac status`
   says it was disconnected (and exits 1; `--json` has `"disconnected": true`), and `botrbac doctor`
   asks the website and shows `✗ this terminal was disconnected on the website` with `fix: botrbac login`.
@@ -336,8 +394,35 @@ version may include breaking changes; they are called out under **Changed** or *
 - Unread mail that can no longer be shown (after `ENCRYPTION_KEY` changes) no longer keeps
   `unread_count` above zero for good: its inbox row is marked read, and nothing is deleted.
 
+- Consent page ("Allow <app>?") and the Terminal device page: removed a blank gap above the role choices.
+- A stored app or client record that is valid JSON but not an object is treated as corrupt (the app is
+  refused as unknown) instead of answering 500, and an answer from Google that is not JSON refuses the
+  file-picker token with its usual error instead of a 500. Nothing was issued either way.
+
 ### Changed
 
+- **The package is named `botrbac`** (it was `scoped-drive-mcp`, the project's first name). The command
+  was always `botrbac` and nothing about it changes; the server's import package is still
+  `scoped_drive_mcp`. If you installed Terminal before 0.2.0, `uv tool list` or `pipx list` shows it under
+  the old name:
+  - Run the site's install command again
+    (`curl -fsSL https://botrbac.com/terminal/install.sh | sh -s -- --agent claude-code`). It installs
+    `botrbac` over the old package and, once that has worked, removes `scoped-drive-mcp`. Your login,
+    roles, hooks and activity log stay.
+  - Do not run `uv tool uninstall scoped-drive-mcp` on its own: uv deletes the `botrbac` command with
+    it, and an agent whose hook command is missing runs unguarded. The installer keeps the command in
+    place while it removes the old package.
+  - The Terminal hook still refuses an agent's attempt to uninstall botrbac under either name.
+  - To remove the program later: `uv tool uninstall botrbac`
+    ([terminal.md](docs/terminal.md#which-version-gets-installed)).
+- The agent setup guide (`/terminal/setup.md`, [docs/terminal-agent-setup.md](docs/terminal-agent-setup.md))
+  says what to do about an install under the old name: the person runs the site's installer.
+- The source distribution holds the code, licence, readme and this changelog only, not the tests, the
+  docs or the repository's own tooling.
+- Releasing is a runbook ([docs/releasing.md](docs/releasing.md)): bump, changelog, tag, and the workflow
+  does the rest. A pull request that cuts a release (adds the `## [X.Y.Z] - date` heading for the version
+  in `pyproject.toml`) passes the changelog check without a line under **Unreleased**.
+- The About page no longer names a version number.
 - Terminal: `cmd/` roles read `$(…)` and backticks inside single quotes as the plain text they are
   (`echo 'cost: $(5)'`, `grep -n '$(' src`), and allow Claude Code's commit form
   `git commit -m "$(cat <<'EOF' … EOF\n)"` when the role allows `cmd/git` and `cmd/cat` and the message
@@ -345,7 +430,6 @@ version may include breaking changes; they are called out under **Changed** or *
   macOS's bash 3.2). Such text is still blocked in an assignment, or when the command starts a shell or
   a shell builtin other than `echo`, `true`, `false` and `pwd` (`test -v 'a[$(…)]'` runs it). Before,
   both were refused with "command substitution".
-
 - Mailbox: `send_message` takes `link_id` as optional (name the assistant with `to` instead), and the
   connect-time instructions grew to name the new tools (the cap is now 2,900 characters).
 - `robots.txt` no longer disallows everything but four pages. Public pages and the CSS, JS, fonts and
@@ -394,6 +478,28 @@ version may include breaking changes; they are called out under **Changed** or *
 - [docs/roles.md](docs/roles.md#roles-that-message-each-other) no longer suggests one assistant answers
   another on its own: each request waits for the human's yes, as the mailbox's handling rule says.
 
+- README: leads with the Google Drive allowlist, says what to know before trusting the hosted site, and
+  labels each part stable, beta or experimental. The Notion, OneDrive, roles, Terminal, sharing, X and
+  sandbox pages carry the same label. Screenshots and a short demo come from the real dashboard
+  (`scripts/make_screenshots.py`).
+- The two audit reports moved to `docs/audits/` and are labelled as what they are: self-reviews run by the
+  maintainer with AI coding agents, not independent audits. `SECURITY.md` and `docs/security.md` say no
+  external audit has been done yet.
+- `docs/architecture.md` no longer grades itself: the scorecard is removed. New `docs/launch.md`, a
+  maintainer's checklist for a public launch.
+- For contributors: mypy now checks the whole codebase (`src` and `api`), not only the `botrbac` CLI.
+- A tool call makes one more store round-trip (a counter, written after the answer is sent).
+- The plain 500 body is now `Internal Server Error` followed by `Reference: <id>`. It carries
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Cache-Control: no-store`.
+
+- Docs: `docs/security.md` opens with a one-page threat model; `docs/launch.md` lists the launch
+  blockers and the real branch rules; new `docs/good-first-issues.md` with starter tasks.
+- README: the first tier is called "Core" instead of "Stable", and it says everything is pre-1.0. The
+  screenshots were regenerated with realistic timestamps.
+- For contributors: the test run measures coverage of `src/` and fails below the threshold in
+  `pyproject.toml`. `dashboard.py`, `extract.py` and `store/backends.py` are split into smaller modules;
+  every name is still importable from where it was.
+
 ## [0.1.0] - 2026-11-30
 
 The state of `main` before releases were tracked. This entry summarises what the project does at that
@@ -420,5 +526,6 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.1.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.2.0...main
+[0.2.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0

@@ -12,7 +12,6 @@ from typing import Any
 
 from ..auth import current_actor
 from ..request_memo import DRIVE_SIGN_IN, forget
-from .backends import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -30,6 +29,7 @@ from .keys import (
     TWITTER_EPOCH_KEY,
     TWITTER_TOKEN_KEY,
 )
+from .protocol import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")

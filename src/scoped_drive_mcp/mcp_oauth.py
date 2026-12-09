@@ -214,6 +214,8 @@ class OAuthClientRecord:
     @classmethod
     def from_json(cls, raw: str) -> "OAuthClientRecord":
         data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("client record is corrupt")
         uris = data.get("redirect_uris")
         if not isinstance(uris, list) or not all(isinstance(u, str) for u in uris):
             raise ValueError("client record is corrupt")
@@ -254,6 +256,8 @@ class OAuthGrant:
     @classmethod
     def from_json(cls, raw: str) -> "OAuthGrant":
         data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("grant record is corrupt")
         hashes = data.get("access_hashes") or []
         if not isinstance(hashes, list):
             raise ValueError("grant record is corrupt")
@@ -628,7 +632,7 @@ class McpOAuth:
         self.resource = resource_identifier(self.base_url)
         self.metadata_url = protected_resource_metadata_url(self.base_url)
         # Called with (email, grant_id) after any grant is removed, whatever the reason.
-        self.on_revoke: Callable[[str, str], None] | None = None
+        self.on_revoke: Callable[[str, str], object] | None = None
 
     def _may_act(self, email: str | None) -> bool:
         if not email:
