@@ -29,9 +29,11 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
   Leave out tokens, `.env` contents and the names or contents of private files.
 - **Fix the docs.** If a step in [docs/](docs/) was wrong or unclear when you followed it, a small pull
   request is the best report.
-- **Pick up an issue.** Look for the
+- **Pick up a starter task.** [docs/good-first-issues.md](docs/good-first-issues.md) lists small,
+  well-scoped ones, each with the files to look at and how to know it is done. The
   [`good first issue`](https://github.com/parthit/botrbac/labels/good%20first%20issue) and
-  [`help wanted`](https://github.com/parthit/botrbac/labels/help%20wanted) labels. The "Known debt" section
+  [`help wanted`](https://github.com/parthit/botrbac/labels/help%20wanted) labels are for issues filed
+  from that list; they may be empty. The "Known debt" section
   of [docs/architecture.md](docs/architecture.md#known-debt) lists larger pieces of work.
 - **Before a large change** (a new service, a new tool, anything that changes what an assistant can
   reach), open an issue first so the approach can be agreed before you write it.
@@ -47,7 +49,7 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 | `tests/` | The test suite: a fake Drive (`tests/fake_drive.py`) and an in-memory store, no network |
 | `docs/` | User and developer documentation |
 
-The product, the CLI, the repository and the distribution on PyPI are "Bot RBAC" / `botrbac`. The server's
+The product, the CLI, the repository and the distribution are "Bot RBAC" / `botrbac`. The server's
 import package is still called `scoped_drive_mcp`, the project's first name, and so was the distribution
 before 0.2.0 (`scoped-drive-mcp`; installs made then are listed under that name, and the Terminal hook
 keeps refusing an agent's attempt to uninstall either). They are the same project; please do not rename
@@ -123,9 +125,11 @@ explicitly about that.
 
 ## Releasing
 
-For maintainers. A release is a tag `vX.Y.Z` on `main`; pushing it publishes `botrbac` to PyPI and creates
-the GitHub release. [docs/releasing.md](docs/releasing.md) is the full runbook: what the workflow does, what
-to do when a step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
+For maintainers. A release is a tag `vX.Y.Z` on `main`; pushing it runs the release workflow, which
+publishes `botrbac` to PyPI and creates the GitHub release. That workflow has not made a release yet, and
+nothing is on PyPI until it does: the one-time setup comes first.
+[docs/releasing.md](docs/releasing.md) is the full runbook: what the workflow does, what to do when a
+step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
 
 1. Choose the version (`X.Y.Z`, [Semantic Versioning](https://semver.org/)). Below 1.0, a breaking change
    bumps the minor version.

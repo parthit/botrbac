@@ -52,11 +52,13 @@ The full list is in [docs/security.md](docs/security.md). Found a vulnerability?
 
 | Status | Parts |
 | --- | --- |
-| **Stable**: the core; not expected to change shape | The Google Drive allowlist, a role for each connected app, approval links, the activity log, self-hosting |
+| **Core**: what the project is, and the most tested; a change in behaviour goes in the changelog | The Google Drive allowlist, a role for each connected app, approval links, the activity log, self-hosting |
 | **Beta**: works and is tested, but newer; details may change | [Notion](docs/notion.md), [OneDrive](docs/onedrive.md), [named roles](docs/roles.md), [Terminal CLI](docs/terminal.md), [pairing, sharing and sending files](docs/sharing.md), the Inbox and push notifications |
 | **Experimental**: new or off by default; may change or be removed | [X (Twitter)](docs/twitter.md), the [mailbox and plans between your own assistants](docs/sharing.md#mailbox), the [sandbox VM](docs/sandbox-vm.md) |
 
-Start with Drive. The test suite runs against fakes of every service, Drive included, not the live APIs.
+All of it is pre-1.0: any part, the core included, can change between releases, and [CHANGELOG.md](CHANGELOG.md)
+says when it does. Start with Drive. The test suite runs against fakes of every service, Drive included, not
+the live APIs.
 
 ## What you get
 

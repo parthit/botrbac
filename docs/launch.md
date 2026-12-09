@@ -4,25 +4,47 @@ For the maintainer, before posting Bot RBAC somewhere public (Hacker News, Produ
 what is ready, what is known to be open, and plain answers to the questions people will ask. Update the
 facts here before each launch; do not post an answer this page cannot back.
 
+## Blockers: do these first
+
+1. **Publish `botrbac` to PyPI, or stop pointing at it.** The name is not registered yet
+   (`https://pypi.org/pypi/botrbac/json` answers 404), so anyone could take it. Until the owner
+   holds the name, nobody should be told to install from it, and the README's PyPI badge shows
+   nothing. The steps are in [releasing.md](releasing.md#one-time-setup): add the trusted
+   publisher, then make the first release soon after, because a pending publisher does not
+   reserve the name.
+2. **Turn on private vulnerability reporting.** It is off
+   (`gh api repos/parthit/botrbac/private-vulnerability-reporting` answers `{"enabled":false}`),
+   and [SECURITY.md](../SECURITY.md) sends reporters to that form. Only the owner can turn it on:
+   **Settings → Code security → Private vulnerability reporting**.
+3. **Merge and deploy what the docs already describe.** The CodeQL, Scorecard and Release workflows
+   exist in `.github/workflows/` but have not run on `main`, so their README badges are empty until
+   they do. `/healthz` and `/readyz` answer only after the next deploy; `/health` and
+   `/health/ready` work today.
+
 ## Ready
 
 - The core: the Google Drive allowlist, a role for each connected app, approval links, the activity
   log, self-hosting. The [README](../README.md#how-mature-each-part-is) labels everything else beta or
-  experimental.
-- `scripts/check` passes on `main`, and CI runs it on every pull request and push.
-- The README shows the real dashboard (`scripts/make_screenshots.py` regenerates the pictures).
-- A private way to report vulnerabilities ([SECURITY.md](../SECURITY.md)) and a runbook for incidents
-  ([incident-response.md](incident-response.md)).
-- Limits and known debt are written down ([architecture.md](architecture.md#limits)).
+  experimental, and says all of it is pre-1.0.
+- `scripts/check` runs what CI's "Lint and test" job runs: lint, format, a strict type check of all of
+  `src/` and `api/`, the test suite (over 4,000 tests, no network) with a line-coverage floor, and the
+  Node signer's tests. CI also audits the pinned dependencies.
+- The README shows the real dashboard (`scripts/make_screenshots.py` regenerates the pictures from
+  made-up data).
+- A runbook for incidents ([incident-response.md](incident-response.md)) and one for running a copy
+  ([operations.md](operations.md)).
+- Limits and known debt are written down ([architecture.md](architecture.md#limits)), and so is the
+  threat model ([security.md](security.md#threat-model-in-one-page)).
 
 ## Check on the day
 
+- [ ] The three blockers above are done.
 - [ ] `main` is green and botrbac.com runs it (`/health/ready` answers 200).
 - [ ] Sign in with a fresh Google account, allow one file, connect one assistant, get one refusal and
       approve it. The same on a self-hosted copy from [agent-setup.md](agent-setup.md).
 - [ ] The screenshots still match the dashboard. Regenerate them if a page they show has changed.
 - [ ] Google OAuth verification status is what [google-verification.md](google-verification.md) says.
-- [ ] GitHub private vulnerability reporting is on, and issue templates work.
+- [ ] Issue templates work, and a test report through the vulnerability form arrives.
 - [ ] Someone is watching the logs, the inbox for security reports and the store's usage limits for the
       first day.
 
@@ -30,11 +52,17 @@ facts here before each launch; do not post an answer this page cannot back.
 
 - **No external audit.** Only self-reviews ([audits/](audits/README.md)).
 - **One maintainer** runs the hosted site. There is no on-call rota and no uptime promise.
-- **`main` is not a protected branch.** CI runs on every pull request, but nothing stops a merge when
-  it fails. Turn on required status checks before the launch.
-- **The type check covers only part of the code** (see `[tool.mypy]` in `pyproject.toml`).
+- **`main` is protected, but lightly.** A GitHub ruleset, "Protect main", requires a pull request and a
+  passing "Lint and test" check, and blocks force pushes and deletion. It asks for 0 approving reviews,
+  does not require review from code owners, does not require the "Dependency audit" or CodeQL checks,
+  and lets a repository admin bypass it on a pull request. So nothing but the maintainer's own care
+  stands between an agent-written pull request and `main`. To tighten: require the other checks once
+  they have run, and require one review ([releasing.md](releasing.md#one-time-setup), step 5).
+  A second ruleset, "Protect tags", stops tags being moved or deleted.
 - **Tests run against fakes** of Drive, Notion, Microsoft Graph and X, not the live services. The
   Redis and Postgres stores are tested against real servers in CI.
+- **The first experimental feature a new person meets is on by default.** The consent page ticks
+  "Message your other assistants" (the mailbox) unless the person unticks it.
 - **The items each audit left open**, listed at the end of
   [AUDIT-2026-12-07.md](audits/AUDIT-2026-12-07.md#still-open).
 - **Known debt** in [architecture.md](architecture.md#known-debt).
@@ -62,10 +90,12 @@ and most of the maintainer's own commits are merges of agent pull requests. The 
 what is built and merges it.
 
 **Then how is it reviewed and tested?**
-By checks that do not depend on who wrote the code. The test suite (about 3,600 tests, no network)
+By checks that do not depend on who wrote the code. The test suite (over 4,000 tests, no network)
 covers the tools, the dashboard, the OAuth server and the CLI against fakes, and the store against real
-Redis and Postgres in CI. CI also runs lint, a type check and a dependency audit, and an automated
-review comments on each pull request. Structural rules are tests too: a tool cannot be registered
+Redis and Postgres in CI. CI also runs lint, a strict type check of all of `src/` and `api/`, a
+line-coverage floor and a dependency audit, and an automated review comments on each pull request.
+A pull request cannot merge into `main` without the "Lint and test" check passing, though no human
+approval is required. Structural rules are tests too: a tool cannot be registered
 without the role check, and `docs/tools.md` must match the role map. None of that replaces a human
 security review by someone outside the project, and none has happened yet.
 

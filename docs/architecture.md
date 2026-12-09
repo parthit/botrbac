@@ -10,7 +10,12 @@ speaks MCP on one side and the Drive API on the other, and refuses every call th
 the person allowed. Two things follow from that:
 
 - **It must fail closed.** If it cannot tell whether a file is allowed, the answer is no.
-- **It must stay small enough to audit.** One function, one store, no background workers.
+- **The part that decides access must stay small enough to read.** The repository is not small:
+  it also holds the dashboard, the other connections, sharing, the Terminal CLI and a sandbox. What
+  a reviewer has to trust is narrower. Every tool call passes the role check (`policy.py`), the
+  allowlist check (`scope.py`, called from `service.py`) and the signed records they read
+  (`store/`), and every caller is identified by `auth.py` and the OAuth server (`mcp_oauth.py`).
+  The rest sits behind those. One function, one store, no background workers.
 
 ## System
 

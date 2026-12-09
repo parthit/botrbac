@@ -1,14 +1,15 @@
 # Security policy
 
-Bot RBAC holds tokens for the services a person connects (Google Drive, and optionally Notion and
-OneDrive), so security reports are taken seriously.
+Bot RBAC holds tokens for the services a person connects (Google Drive, and optionally Notion,
+OneDrive and X), so security reports are taken seriously.
 
 ## Supported versions
 
 Fixes land on `main`, which is also what the hosted instance runs, and go out in the next release
-(`botrbac` on PyPI; [CHANGELOG.md](CHANGELOG.md)). Only the newest release and `main` get fixes: if you run
-your own copy, update to the latest `main`, and update the `botrbac` command by running your site's install
-command again.
+([CHANGELOG.md](CHANGELOG.md)). A release is a tag on `main`. Nothing is on PyPI yet: publishing there
+starts with the first release made by the release workflow ([docs/releasing.md](docs/releasing.md)).
+Only the newest release and `main` get fixes: if you run your own copy, update to the latest `main`, and
+update the `botrbac` command by running your site's install command again.
 
 ## Reporting a vulnerability
 
@@ -30,3 +31,10 @@ within the allowlist is a known limit, see [docs/security.md](docs/security.md))
 reports from automated scanners without a working impact.
 
 How the allowlist check works: [docs/security.md](docs/security.md).
+
+## Assurance
+
+No external security audit or penetration test has been done yet. The dated reports in
+[docs/audits/](docs/audits/README.md) are self-reviews the maintainer ran with AI coding agents, not
+independent audits. Independent review is welcome: read the code, test your own copy or the hosted
+instance within the scope above, and report what you find as described here.
