@@ -8,8 +8,8 @@ facts here before each launch; do not post an answer this page cannot back.
 
 1. **Publish `botrbac` to PyPI, or stop pointing at it.** The name is not registered yet
    (`https://pypi.org/pypi/botrbac/json` answers 404), so anyone could take it. Until the owner
-   holds the name, nobody should be told to install from it, and the README's PyPI badge shows
-   nothing. The steps are in [releasing.md](releasing.md#one-time-setup): add the trusted
+   holds the name, nobody should be told to install from it (the docs install from git, and the
+   installer uses PyPI only when a site turns it on). The steps are in [releasing.md](releasing.md#one-time-setup): add the trusted
    publisher, then make the first release soon after, because a pending publisher does not
    reserve the name.
 2. **Turn on private vulnerability reporting.** It is off
@@ -17,8 +17,8 @@ facts here before each launch; do not post an answer this page cannot back.
    and [SECURITY.md](../SECURITY.md) sends reporters to that form. Only the owner can turn it on:
    **Settings → Code security → Private vulnerability reporting**.
 3. **Merge and deploy what the docs already describe.** The CodeQL, Scorecard and Release workflows
-   exist in `.github/workflows/` but have not run on `main`, so their README badges are empty until
-   they do. `/healthz` and `/readyz` answer only after the next deploy; `/health` and
+   exist in `.github/workflows/` but have not run on `main`. Their badges were left out of the README
+   until each has a green run ([releasing.md](releasing.md#after-the-first-release)). `/healthz` and `/readyz` answer only after the next deploy; `/health` and
    `/health/ready` work today.
 
 ## Ready
@@ -27,7 +27,7 @@ facts here before each launch; do not post an answer this page cannot back.
   log, self-hosting. The [README](../README.md#how-mature-each-part-is) labels everything else beta or
   experimental, and says all of it is pre-1.0.
 - `scripts/check` runs what CI's "Lint and test" job runs: lint, format, a strict type check of all of
-  `src/` and `api/`, the test suite (over 4,000 tests, no network) with a line-coverage floor, and the
+  `src/` and `api/`, the test suite (over 4,000 tests, no network) with a coverage floor (lines and branches), and the
   Node signer's tests. CI also audits the pinned dependencies.
 - The README shows the real dashboard (`scripts/make_screenshots.py` regenerates the pictures from
   made-up data).
@@ -93,7 +93,7 @@ what is built and merges it.
 By checks that do not depend on who wrote the code. The test suite (over 4,000 tests, no network)
 covers the tools, the dashboard, the OAuth server and the CLI against fakes, and the store against real
 Redis and Postgres in CI. CI also runs lint, a strict type check of all of `src/` and `api/`, a
-line-coverage floor and a dependency audit, and an automated review comments on each pull request.
+coverage floor and a dependency audit, and an automated review comments on each pull request.
 A pull request cannot merge into `main` without the "Lint and test" check passing, though no human
 approval is required. Structural rules are tests too: a tool cannot be registered
 without the role check, and `docs/tools.md` must match the role map. None of that replaces a human
