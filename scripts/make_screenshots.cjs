@@ -82,7 +82,8 @@ const callTool = async (name, args) => {
   await open('/activity');
   await still('activity', 'li.activity-row:nth-child(12)', 1);
   await open(cfg.consent_url);
-  await still('app-role', '.card.consent');
+  // Down to the role choice. Below it the page offers optional extras, which are not the core.
+  await still('app-role', '#consent-role', 20);
 
   // ---- the demo: refused, approved, read -----------------------------------------------
   await page.setViewportSize({ width: 1280, height: 760 });

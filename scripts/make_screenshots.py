@@ -8,6 +8,8 @@ an in-memory store, the fake Drive from `tests/fake_drive.py` and the fake Googl
 from `tests/conftest.py`. It is served on a free local port and seeded over HTTP with
 made-up data (every name is fictional, every address is at example.com): a person signs
 in, allows some files, connects two assistants, and the assistants make real `/mcp` calls.
+The time stamped on each record is moved back as this goes (see `Backdate`), so the history
+reads like a few days of use.
 A headless Chromium, driven by Playwright for Node, then opens the pages.
 
 Needs, besides `uv sync`: Node with the `playwright` package and a Chromium it can launch
@@ -31,6 +33,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -41,11 +44,12 @@ from cryptography.fernet import Fernet
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
+from scoped_drive_mcp import audit  # noqa: E402
 from scoped_drive_mcp.config import Settings  # noqa: E402
 from scoped_drive_mcp.drive_client import FOLDER_MIME  # noqa: E402
 from scoped_drive_mcp.server import build_app  # noqa: E402
 from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME  # noqa: E402
-from scoped_drive_mcp.store import MemoryStore  # noqa: E402
+from scoped_drive_mcp.store import MemoryStore, protocol  # noqa: E402
 from tests.conftest import FakeOAuth  # noqa: E402
 from tests.fake_drive import FakeDrive  # noqa: E402
 
@@ -263,32 +267,81 @@ def refused(base: str, token: str, file_id: str) -> str:
     return str(error["approval_url"]).rstrip("/").rsplit("/", 1)[1]
 
 
+class Backdate:
+    """Moves the time the app stamps on new records into the past, so the seeded history
+    reads like a few days of use and not like one second. Two stamps are moved: the audit
+    row's (what Activity shows) and `utc_now()` (list entries and requests). Expiry checks
+    that use `time.time()` keep the real clock, so `records` stays at zero while an
+    assistant signs in: the OAuth server compares the two."""
+
+    def __init__(self) -> None:
+        self.seconds = 0.0
+        self.records = True
+        backdate = self
+
+        class Then(datetime):
+            @classmethod
+            def now(cls, tz=None):  # type: ignore[no-untyped-def,override]
+                return datetime.now(tz) - timedelta(seconds=backdate.seconds)
+
+        class ThenRecords(datetime):
+            @classmethod
+            def now(cls, tz=None):  # type: ignore[no-untyped-def,override]
+                shift = backdate.seconds if backdate.records else 0
+                return datetime.now(tz) - timedelta(seconds=shift)
+
+        audit.datetime = Then  # type: ignore[attr-defined]
+        protocol.datetime = ThenRecords  # type: ignore[attr-defined]
+
+    def ago(self, *, days: float = 0, hours: float = 0, minutes: float = 0) -> None:
+        self.seconds = days * 86400 + hours * 3600 + minutes * 60
+
+
 def seed(base: str) -> dict:
     """Sign in, allow files, connect assistants and let them work. Returns what the
     browser script needs."""
+    clock = Backdate()
+    clock.ago(days=6)
     sam = Person(base)
     sam.sign_in_and_connect_drive()
     for file_id in (PLANNING, BRIEFS, BUDGET):
         sam.post("/grant", file_id=file_id)
+    clock.records = False
+    clock.ago(days=5)
     claude = sam.connect_app(CLAUDE, "viewer")
+    clock.ago(days=3)
     chatgpt = sam.connect_app(CHATGPT, "editor")
+    clock.records = True
 
     # What the Activity log shows: ordinary reads, a search, an edit and refusals.
+    clock.ago(days=2, hours=3)
     call_tool(base, claude, "list_allowed")
     call_tool(base, claude, "list_folder", folder_id=PLANNING)
+    clock.ago(days=2, hours=2)
     call_tool(base, claude, "read_file", file_id=CHECKLIST)
+    clock.ago(days=1, hours=5)
     call_tool(base, claude, "search_files", query="brief")
     # Two refusals the person has already decided: one approved, one denied.
-    sam.decide(refused(base, chatgpt, PRESS), "approve")
-    sam.decide(refused(base, claude, SALARY), "deny")
+    clock.ago(hours=26)
+    press = refused(base, chatgpt, PRESS)
+    clock.ago(hours=25)
+    sam.decide(press, "approve")
     call_tool(base, chatgpt, "read_file", file_id=PRESS)
+    clock.ago(hours=7)
+    salary = refused(base, claude, SALARY)
+    clock.ago(hours=6)
+    sam.decide(salary, "deny")
+    clock.ago(hours=4)
     call_tool(base, chatgpt, "read_file", file_id=BUDGET)
     call_tool(
         base, chatgpt, "create_doc", title="Launch summary", content="Draft", parent_id=PLANNING
     )
+    clock.ago(hours=1, minutes=10)
     call_tool(base, claude, "read_file", file_id=NOTES)
     # Two more that still wait for the person.
+    clock.ago(minutes=42)
     refused(base, chatgpt, PAYROLL)
+    clock.ago(minutes=9)
     call_tool(
         base,
         claude,
@@ -297,6 +350,7 @@ def seed(base: str) -> dict:
         reason="To check the renewal dates you asked about for the Q1 plan.",
         file_id=CONTRACTS,
     )
+    clock.ago()
     sam.c.get("/files")  # shows, and so uses up, the "Allowed ..." notice from the last change
 
     name, redirect = CURSOR
