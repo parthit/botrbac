@@ -45,9 +45,10 @@ the log for it.
 
 - On Vercel the id is Vercel's own (`x-vercel-id`), so it is also what the Vercel log viewer shows
   for the request.
-- Elsewhere, a caller that sends a valid W3C `traceparent` header gets its trace id as the request id.
-  Lines of that request also carry `trace_id`.
-- Otherwise the server makes one (32 hex characters).
+- Elsewhere the server makes one (32 hex characters). It is never taken from the caller, so a caller
+  cannot choose the id on an audit line or reuse another request's.
+- A caller that sends a valid W3C `traceparent` header gets its trace id on the lines of that request
+  as `trace_id`, beside the request id.
 
 A header that is not exactly the expected shape is ignored, so nothing a caller sends ends up in a log
 line or a response header as written. Python `logging` records also get a `request_id` attribute

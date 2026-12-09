@@ -60,18 +60,23 @@ def test_every_answer_carries_a_fresh_well_formed_id(c) -> None:
     assert len(seen) == 5
 
 
-def test_a_w3c_trace_id_is_used_as_the_request_id(c, capsys) -> None:
-    r = c.get("/health", headers={"traceparent": TRACEPARENT})
-    assert r.headers["x-request-id"] == TRACE
-    (line,) = lines(capsys, "http_request")
-    assert line["request_id"] == TRACE and line["trace_id"] == TRACE
+def test_a_w3c_trace_id_is_carried_beside_a_request_id_made_here(c, capsys) -> None:
+    """A caller cannot choose the id on audit lines, or reuse another request's."""
+    first = c.get("/health", headers={"traceparent": TRACEPARENT})
+    second = c.get("/health", headers={"traceparent": TRACEPARENT})
+    ids = [first.headers["x-request-id"], second.headers["x-request-id"]]
+    assert TRACE not in ids and ids[0] != ids[1] and all(HEX32.fullmatch(i) for i in ids)
+    one, two = lines(capsys, "http_request")
+    assert [one["request_id"], two["request_id"]] == ids
+    assert one["trace_id"] == two["trace_id"] == TRACE
 
 
 def test_vercels_id_is_used_only_on_vercel(c, monkeypatch, capsys) -> None:
     headers = {"x-vercel-id": VERCEL_ID, "traceparent": TRACEPARENT}
     monkeypatch.delenv("VERCEL", raising=False)
     # Off Vercel anyone can send that header, so it is not believed.
-    assert c.get("/health", headers=headers).headers["x-request-id"] == TRACE
+    off = c.get("/health", headers=headers).headers["x-request-id"]
+    assert off not in (VERCEL_ID, TRACE) and HEX32.fullmatch(off)
     monkeypatch.setenv("VERCEL", "1")
     assert c.get("/health", headers=headers).headers["x-request-id"] == VERCEL_ID
     last = lines(capsys, "http_request")[-1]
@@ -177,7 +182,7 @@ def test_the_first_of_two_traceparent_headers_wins_and_both_must_be_valid_alone(
         ],
         on_vercel=False,
     )
-    assert rid == trace == TRACE
+    assert trace == TRACE and rid != TRACE and HEX32.fullmatch(rid)
 
 
 # ---- every line of the request carries it ----

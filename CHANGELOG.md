@@ -13,7 +13,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 A summary of this release; each item is described in full below.
 
-- **Published as `botrbac`** on PyPI (the package was `scoped-drive-mcp`); see **Changed** to move an install.
+- **The package is named `botrbac`** (it was `scoped-drive-mcp`), with a release workflow ready to publish it;
+  see **Changed** to move an install.
 - **Security:** an agent can no longer uninstall botrbac, read its login or signing key, or replace the
   pinned role-signing key; fixes to OAuth registration, Notion, sent files, uploads and wake-ups.
 - **Inbox** and **push notifications**: one page for everything that waits for you.
@@ -25,6 +26,13 @@ A summary of this release; each item is described in full below.
 
 ### Security
 
+- Request ids are always made by the server. Off Vercel, a caller's W3C `traceparent` used to become
+  the `request_id`, so a caller could choose the id written on audit lines or reuse another request's.
+  The caller's value is still carried, as `trace_id` only ([operations.md](docs/operations.md)).
+- Terminal installer: moving an install off the old package name never leaves the `botrbac` command
+  missing. uv deletes the command when the old package is uninstalled, and an agent whose hook command
+  is missing lets every call through; the installer now keeps the command in place across that step, with
+  or without a network.
 - `/oauth/register` and `/oauth/token` refuse, without counting it against the rate limit, a request a
   browser marks `Sec-Fetch-Site: cross-site` and that has a `null` or no `Origin`. A sandboxed frame on any site (`Origin: null`) could use up
   a visitor's allowance and lock out their own apps.
@@ -88,18 +96,17 @@ A summary of this release; each item is described in full below.
 
 ### Added
 
-- Releases are published to PyPI as `botrbac`: `uv tool install botrbac` or `pipx install botrbac`
-  installs the newest one, and installing from the repository (`git+https://github.com/parthit/botrbac`)
-  still works. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks that the tag
-  matches the version, runs the same checks as CI, builds and inspects the package, publishes it
-  through PyPI Trusted Publishing (no stored token), attaches a build-provenance attestation and
-  creates the GitHub release from that version's section of this file
-  ([docs/releasing.md](docs/releasing.md)).
-- Terminal installer: when the site names a release tag of the upstream repository
-  (`TERMINAL_INSTALL_REF=v0.2.0`), `/terminal/install.sh` installs that exact release from PyPI
-  (`botrbac==0.2.0`) and falls back to the same tag from the repository when PyPI does not have it. A
-  commit, a branch or a fork is installed from git as before
-  ([terminal.md](docs/terminal.md#which-version-gets-installed)).
+- A release workflow. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks that
+  the tag matches the version, runs the same checks as CI, builds and inspects the package, attaches a
+  build-provenance attestation, publishes it to PyPI as `botrbac` through Trusted Publishing (no stored
+  token) and creates the GitHub release from that version's section of this file
+  ([docs/releasing.md](docs/releasing.md)). Nothing has been published yet, and nothing installs from
+  PyPI until it has: the install commands on the site and in the docs are the repository ones, as before.
+- `TERMINAL_INSTALL_FROM_PYPI` (off by default), for after a release is on PyPI. With it on, a site
+  that names a release tag of the upstream repository (`TERMINAL_INSTALL_REF=v0.2.0`) serves an
+  installer and a setup guide that try that exact release from PyPI first (`botrbac==0.2.0`) and fall
+  back to the same tag from the repository. Off, or for a commit, a branch, a fork or no version, they
+  install from git exactly as before ([terminal.md](docs/terminal.md#which-version-gets-installed)).
 - CodeQL analysis (Python and JavaScript) on pull requests, on `main` and weekly; an OpenSSF Scorecard
   run with published results; a `CODEOWNERS` file.
 - Tools: `download_file` takes `byte_offset`, so a file over 1 MiB can be downloaded in parts; a cut-short
@@ -258,6 +265,9 @@ A summary of this release; each item is described in full below.
 
 ### Fixed
 
+- Sandbox network proxy (`botrbac vm egress`): a descriptor handed over that is not a socket is closed
+  and skipped. It used to end the hand-over task, so no later socket was accepted and `vm isolate`
+  refused to start.
 - Terminal: a terminal disconnected on the website no longer looks healthy here. `botrbac status`
   says it was disconnected (and exits 1; `--json` has `"disconnected": true`), and `botrbac doctor`
   asks the website and shows `✗ this terminal was disconnected on the website` with `fix: botrbac login`.
@@ -388,21 +398,19 @@ A summary of this release; each item is described in full below.
     (`curl -fsSL https://botrbac.com/terminal/install.sh | sh -s -- --agent claude-code`). It installs
     `botrbac` over the old package and, once that has worked, removes `scoped-drive-mcp`. Your login,
     roles, hooks and activity log stay.
-  - Or by hand, yourself and not through an agent:
-    `uv tool uninstall scoped-drive-mcp && uv tool install botrbac` (with pipx:
-    `pipx uninstall scoped-drive-mcp && pipx install botrbac`). Without the first half, uv stops with
-    `Executable already exists: botrbac`.
+  - Do not run `uv tool uninstall scoped-drive-mcp` on its own: uv deletes the `botrbac` command with
+    it, and an agent whose hook command is missing runs unguarded. The installer keeps the command in
+    place while it removes the old package.
   - The Terminal hook still refuses an agent's attempt to uninstall botrbac under either name.
   - To remove the program later: `uv tool uninstall botrbac`
     ([terminal.md](docs/terminal.md#which-version-gets-installed)).
 - The agent setup guide (`/terminal/setup.md`, [docs/terminal-agent-setup.md](docs/terminal-agent-setup.md))
-  installs from PyPI where the site's version is a release there, with the repository as the fallback,
-  and says what to do about an install under the old name.
+  says what to do about an install under the old name: the person runs the site's installer.
 - The source distribution holds the code, licence, readme and this changelog only, not the tests, the
   docs or the repository's own tooling.
 - Releasing is a runbook ([docs/releasing.md](docs/releasing.md)): bump, changelog, tag, and the workflow
-  does the rest. A pull request that cuts a release (adds a `## [X.Y.Z] - date` heading here) passes the
-  changelog check without a line under **Unreleased**.
+  does the rest. A pull request that cuts a release (adds the `## [X.Y.Z] - date` heading for the version
+  in `pyproject.toml`) passes the changelog check without a line under **Unreleased**.
 - The About page no longer names a version number.
 - Mailbox: `send_message` takes `link_id` as optional (name the assistant with `to` instead), and the
   connect-time instructions grew to name the new tools (the cap is now 2,900 characters).

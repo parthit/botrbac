@@ -42,19 +42,17 @@ Rules:
 Check what is available, then install with the first that works:
 
 ```sh
-uv --version && uv tool install botrbac
+uv --version && uv tool install git+https://github.com/parthit/botrbac
 # or, without uv:
-pipx --version && pipx install botrbac
+pipx --version && pipx install git+https://github.com/parthit/botrbac
 ```
 
-If PyPI does not have `botrbac`, install the same code from the repository instead:
-`uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+https://github.com/parthit/botrbac`).
-
 If uv answers `Executable already exists: botrbac`, an install from before 0.2.0 is still there under
-the package's old name, `scoped-drive-mcp`. Ask the person to run `uv tool uninstall scoped-drive-mcp`
-(or `pipx uninstall scoped-drive-mcp`) themselves, then install again: botrbac's hook refuses that
-command from an agent. The one-line installer at https://botrbac.com/terminal/install.sh, run by the person,
-moves such an install over by itself.
+the package's old name, `scoped-drive-mcp`. Do not uninstall it: that deletes the `botrbac` command, and
+an agent whose hook command is missing runs unguarded (botrbac's hook refuses the uninstall from an agent
+for that reason). Ask the person to run the one-line installer themselves,
+`curl -fsSL https://botrbac.com/terminal/install.sh | sh -s -- --agent <agent>`: it puts the new package in over
+the old one, keeps the command in place throughout, and then removes the old package.
 
 If neither `uv` nor `pipx` is installed, ask the person whether to install uv with Astral's installer
 (`curl -LsSf https://astral.sh/uv/install.sh | sh`, into `~/.local/bin`, no sudo), then open a new shell
@@ -203,7 +201,7 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool install --upgrade botrbac` (or `pipx install --force botrbac`).
+1. Update it if they ask: `uv tool install --upgrade git+https://github.com/parthit/botrbac` (or `pipx install --force git+https://github.com/parthit/botrbac`).
    This installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
    pinned install. The package and the command are both named `botrbac`; installs from before 0.2.0
    are listed as `scoped-drive-mcp` (`uv tool list`); section 1 says how to move one over.

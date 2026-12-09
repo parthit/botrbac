@@ -1138,12 +1138,27 @@ async def _accept_handoffs(
             except OSError:
                 continue
             for fd in fds:
-                sock = socket.socket(fileno=fd)
-                if sock.type != socket.SOCK_STREAM or not stat.S_ISSOCK(os.fstat(fd).st_mode):
+                # Each descriptor on its own: one that is not a listening stream socket is
+                # closed and skipped, and never ends this task or strands the ones after it.
+                # fstat first: socket.socket(fileno=) raises on anything that is no socket.
+                try:
+                    if not stat.S_ISSOCK(os.fstat(fd).st_mode):
+                        os.close(fd)
+                        continue
+                    sock = socket.socket(fileno=fd)
+                except OSError:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
+                    continue
+                try:
+                    if sock.type != socket.SOCK_STREAM:
+                        sock.close()
+                        continue
+                    sock.setblocking(False)
+                    server = await asyncio.start_server(proxy.handle, sock=sock, limit=MAX_HEAD + 1)
+                except (OSError, ValueError):
                     sock.close()
                     continue
-                sock.setblocking(False)
-                server = await asyncio.start_server(proxy.handle, sock=sock, limit=MAX_HEAD + 1)
                 started.append(server)
             with contextlib.suppress(OSError):
                 conn.sendall(b"K")

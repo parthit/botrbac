@@ -96,9 +96,11 @@ def ids_for(headers: list[tuple[bytes, bytes]], *, on_vercel: bool) -> tuple[str
     """(request id, trace id) for a request with these headers.
 
     The request id is Vercel's own id when this runs on Vercel (the platform writes that
-    header, and its log viewer is searched by it), else the caller's W3C trace id, else a
-    new one. Anything not exactly the expected shape is ignored, so a header value can
-    never put a line break, a quote or a long string into a log line or a response."""
+    header, and its log viewer is searched by it), else a new one made here. It is never
+    taken from the caller, who could otherwise choose the id on audit lines or reuse
+    someone else's: the caller's W3C trace id is carried beside it as the trace id only.
+    Anything not exactly the expected shape is ignored, so a header value can never put a
+    line break, a quote or a long string into a log line or a response."""
     found: dict[bytes, str] = {}
     for key, value in headers:
         name = key.lower()
@@ -106,7 +108,7 @@ def ids_for(headers: list[tuple[bytes, bytes]], *, on_vercel: bool) -> tuple[str
             found[name] = value.decode("latin-1")
     trace_id = trace_id_from(found.get(b"traceparent"))
     vercel_id = vercel_id_from(found.get(b"x-vercel-id")) if on_vercel else None
-    return vercel_id or trace_id or new_id(), trace_id
+    return vercel_id or new_id(), trace_id
 
 
 # ---- what one request knows about itself ----------------------------------------

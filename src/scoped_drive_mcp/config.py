@@ -226,6 +226,11 @@ class Settings(BaseSettings):
     # Optional: the git tag, branch or commit the Terminal installer installs. Unset, a
     # Vercel deployment built from SOURCE_REPO_URL installs the commit it is running.
     terminal_install_ref: str | None = None
+    # Off by default. On, the Terminal installer tries PyPI (`botrbac==X.Y.Z`) before git
+    # when TERMINAL_INSTALL_REF is a release tag (vX.Y.Z) of the upstream repository. Turn
+    # it on only once that release is on PyPI: whoever holds the `botrbac` name there
+    # decides what such an install runs (docs/releasing.md).
+    terminal_install_from_pypi: bool = False
     # Set by Vercel for a deployment made from git ("Automatically expose System
     # Environment Variables", on by default). Never set these by hand.
     vercel_git_commit_sha: str | None = None

@@ -47,7 +47,7 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 | `tests/` | The test suite: a fake Drive (`tests/fake_drive.py`) and an in-memory store, no network |
 | `docs/` | User and developer documentation |
 
-The product, the CLI, the repository and the distribution on PyPI are "Bot RBAC" / `botrbac`. The server's
+The product, the CLI, the repository and the distribution are "Bot RBAC" / `botrbac`. The server's
 import package is still called `scoped_drive_mcp`, the project's first name, and so was the distribution
 before 0.2.0 (`scoped-drive-mcp`; installs made then are listed under that name, and the Terminal hook
 keeps refusing an agent's attempt to uninstall either). They are the same project; please do not rename

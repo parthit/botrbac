@@ -1470,13 +1470,6 @@ def test_a_datagram_socket_is_not_served(tmp_path, monkeypatch):
     assert served[0].startswith(b"HTTP/1.1 403")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="egress._accept_handoffs: socket.socket(fileno=fd) raises OSError (ENOTSOCK) for a "
-    "descriptor that is not a socket, before the S_ISSOCK check that was meant to skip it; the "
-    "error ends the hand-over task, so no later socket is accepted (the proxy keeps serving "
-    "the ones it has, and `vm isolate` then refuses to start: fails closed)",
-)
 def test_a_descriptor_that_is_not_a_socket_is_skipped(tmp_path, monkeypatch):
     monkeypatch.setattr(egress, "struct", Creds(0))
 

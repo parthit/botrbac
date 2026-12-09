@@ -1,6 +1,7 @@
 """Releases: the distribution's name and version, the installer's PyPI and git paths, moving
 an install off the old package name, and the workflows that publish (docs/releasing.md)."""
 
+import os
 import re
 import stat
 import subprocess
@@ -13,14 +14,16 @@ import pytest
 
 import botrbac_cli
 from botrbac_cli.protect import refusal
-from scoped_drive_mcp.config import DEFAULT_SOURCE_REPO
+from scoped_drive_mcp.config import DEFAULT_SOURCE_REPO, Settings
 from scoped_drive_mcp.terminal.feature import (
     install_script,
     install_source,
     pypi_requirement,
     setup_markdown,
 )
-from tests.conftest import BASE_URL
+from tests import dash
+from tests.conftest import BASE_URL, make_settings
+from tests.terminal_helpers import terminal_app
 
 REPO = Path(__file__).resolve().parent.parent
 WORKFLOWS = REPO / ".github" / "workflows"
@@ -143,46 +146,148 @@ def test_the_wheel_check_refuses_what_should_not_ship(tmp_path) -> None:
     assert "not botrbac-0.2.0-py3-none-any.whl" in release.wheel_problems(old_name, "0.2.0")[0]
 
 
-# ---- PyPI first, git as the fallback ---------------------------------------------------
+# ---- PyPI is strictly opt-in -----------------------------------------------------------
+#
+# Until the project's own release is on PyPI, the name `botrbac` there is whoever
+# registers it. So the default (TERMINAL_INSTALL_FROM_PYPI unset) must behave exactly as
+# before PyPI was thought of: git, at the site's version, and no document says otherwise.
 
 
-def test_only_a_release_tag_of_the_upstream_repository_names_a_pypi_version() -> None:
-    assert pypi_requirement(None, TAG) == PYPI
-    assert pypi_requirement(DEFAULT_SOURCE_REPO, "v12.0.3") == "botrbac==12.0.3"
-    # A fork does not publish under this name; a commit or a branch is no release.
-    assert pypi_requirement(FORK, TAG) == ""
+def test_the_flag_is_off_by_default_and_read_from_the_environment(monkeypatch) -> None:
+    assert Settings.model_fields["terminal_install_from_pypi"].default is False
+    assert make_settings().terminal_install_from_pypi is False
+    monkeypatch.setenv("TERMINAL_INSTALL_FROM_PYPI", "true")
+    assert Settings().terminal_install_from_pypi is True
+    for path in (".env.example", "docs/self-hosting.md", "docs/releasing.md", "docs/terminal.md"):
+        assert "TERMINAL_INSTALL_FROM_PYPI" in (REPO / path).read_text(), path
+
+
+def test_without_the_flag_nothing_names_pypi() -> None:
+    for repo, ref in ((None, None), (None, TAG), (None, SHA), (FORK, TAG), (FORK, SHA)):
+        assert pypi_requirement(repo, ref) == ""
+        script = install_script(BASE_URL, repo, ref)
+        assert "PYPI=''" in script and "'botrbac==" not in script and "{{" not in script
+        guide = setup_markdown(BASE_URL, repo, ref)
+        source = install_source(repo, ref)
+        assert f"uv --version && uv tool install {source}\n" in guide
+        assert f"pipx --version && pipx install {source}\n" in guide
+        assert f"`uv tool install --upgrade {source}` (or `pipx install --force {source}`)" in guide
+        assert "PyPI" not in guide and "botrbac==" not in guide and "{{" not in guide
+        assert not _BARE_PYPI.search(guide)
+    assert "(`@v0.2.0` is the version this site runs" in setup_markdown(BASE_URL, None, TAG)
+
+
+def test_with_the_flag_only_a_release_tag_of_the_upstream_repository_names_pypi() -> None:
+    assert pypi_requirement(None, TAG, True) == PYPI
+    assert pypi_requirement(DEFAULT_SOURCE_REPO, "v12.0.3", True) == "botrbac==12.0.3"
+    # A fork does not publish under this name; a commit or a branch is no release; and
+    # with no version named there is nothing exact to ask PyPI for.
+    assert pypi_requirement(FORK, TAG, True) == ""
     for ref in (None, "", SHA, "main", "0.2.0", "v0.2", "v0.2.0rc1", "release/0.2.0", "v0.2.0-fix"):
-        assert pypi_requirement(None, ref) == "", ref
+        assert pypi_requirement(None, ref, True) == "", ref
     # Never something a shell would read: the ref has passed clean_install_ref first.
     for ref in ("v0.2.0; id", "v0.2.0$(id)", "v0.2.0'", "v0.2.0\n"):
-        assert pypi_requirement(None, ref) in ("", PYPI) and "id" not in pypi_requirement(None, ref)
+        assert "id" not in pypi_requirement(None, ref, True)
     # The git form is what it was.
     assert install_source(None, TAG) == GIT
 
 
-def test_the_script_carries_the_pypi_version_only_when_there_is_one() -> None:
-    assert f"PYPI='{PYPI}'" in install_script(BASE_URL, None, TAG)
-    assert f"SOURCE='{GIT}'" in install_script(BASE_URL, None, TAG)
+def test_with_the_flag_the_script_carries_the_pypi_version_only_when_there_is_one() -> None:
+    assert f"PYPI='{PYPI}'" in install_script(BASE_URL, None, TAG, True)
+    assert f"SOURCE='{GIT}'" in install_script(BASE_URL, None, TAG, True)
     for script in (
-        install_script(BASE_URL),
-        install_script(BASE_URL, None, SHA),
-        install_script(BASE_URL, FORK, TAG),
+        install_script(BASE_URL, from_pypi=True),
+        install_script(BASE_URL, None, SHA, True),
+        install_script(BASE_URL, FORK, TAG, True),
     ):
         assert "PYPI=''" in script and "{{" not in script
-    for script in (install_script(BASE_URL, None, TAG), install_script(BASE_URL, FORK, SHA)):
+    for script in (install_script(BASE_URL, None, TAG, True), install_script(BASE_URL, FORK, SHA)):
         result = subprocess.run(  # noqa: S603 - the script this repo serves
             ["/bin/sh", "-n"], input=script, text=True, capture_output=True
         )
         assert result.returncode == 0, result.stderr
 
 
-# Stand-ins for uv, pipx, claude and botrbac that record how they were called. `uv` and
-# `pipx` fail any install whose words match $STUB_FAIL, and list $STUB_TOOLS as installed.
+def test_the_site_serves_pypi_only_when_its_setting_says_so(world, memstore, oauth) -> None:
+    off = dash.client(terminal_app(world, memstore, oauth, terminal_install_ref=TAG))
+    script, guide = off.get("/terminal/install.sh").text, off.get("/terminal/setup.md").text
+    assert "PYPI=''" in script and f"SOURCE='{GIT}'" in script
+    assert f"uv tool install {GIT}" in guide and "PyPI" not in guide
+    on = dash.client(
+        terminal_app(
+            world, memstore, oauth, terminal_install_ref=TAG, terminal_install_from_pypi=True
+        )
+    )
+    script, guide = on.get("/terminal/install.sh").text, on.get("/terminal/setup.md").text
+    assert f"PYPI='{PYPI}'" in script and f"SOURCE='{GIT}'" in script
+    assert f"uv tool install {PYPI}" in guide and f"`uv tool install {GIT}`" in guide
+    # The setting changes nothing for a site pinned to a commit, or one that names no version.
+    for extra in ({"terminal_install_ref": SHA}, {}):
+        c = dash.client(
+            terminal_app(world, memstore, oauth, terminal_install_from_pypi=True, **extra)
+        )
+        assert "PYPI=''" in c.get("/terminal/install.sh").text
+        assert "PyPI" not in c.get("/terminal/setup.md").text
+
+
+# A line that tells someone to install the unpinned name from PyPI.
+_BARE_PYPI = re.compile(r"(?:uv tool|pipx|pip3?|uvx)\s+install\s+(?:-\S+\s+)*botrbac(?![\w=./@-])")
+
+
+_PINNED_PYPI = re.compile(r"(?:uv tool|pipx|pip3?)\s+install\s+(?:-\S+\s+)*botrbac==")
+
+
+def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_to_off() -> None:
+    """docs/releasing.md ("After the first release") says when this guard may change."""
+    assert Settings.model_fields["terminal_install_from_pypi"].default is False
+    assert _BARE_PYPI.search("then run `uv tool install botrbac`.")
+    assert _BARE_PYPI.search("pipx install --force botrbac")
+    assert not _BARE_PYPI.search("uv tool install botrbac==0.2.0")
+    assert not _BARE_PYPI.search(f"uv tool install git+{DEFAULT_SOURCE_REPO}")
+    files = [REPO / "README.md", REPO / "llms.txt", REPO / "SECURITY.md", REPO / "CONTRIBUTING.md"]
+    files += sorted((REPO / "docs").rglob("*.md"))
+    files += sorted(
+        p for p in (REPO / "src" / "scoped_drive_mcp" / "templates").rglob("*") if p.is_file()
+    )
+    found = []
+    for path in files:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for number, line in enumerate(text.splitlines(), 1):
+            if _BARE_PYPI.search(line) or _PINNED_PYPI.search(line):
+                found.append(f"{path.relative_to(REPO)}:{number}: {line.strip()[:90]}")
+    # The runbook's own post-publish check, run by the maintainer who just published.
+    found = [f for f in found if not (f.startswith("docs/releasing.md") and "uvx" in f)]
+    assert found == []
+    readme = (REPO / "README.md").read_text()
+    for badge in ("img.shields.io/pypi", "pypi.org/project", "codeql.yml/badge", "scorecard.dev"):
+        assert badge not in readme, f"{badge}: add it after its first green run (docs/releasing.md)"
+    # The changelog does not say the package is published.
+    section = release.changelog_section(_project()["version"])[1]
+    assert "Nothing has been published yet" in section
+    assert not _BARE_PYPI.search(section) and "Published as" not in section
+
+
+# ---- the script, run against stand-ins --------------------------------------------------
+
+# uv and pipx as far as the script can tell, and as real uv behaves (checked by hand with
+# uv 0.11.32, see docs/terminal.md): every call is recorded; `uv tool uninstall` deletes
+# the botrbac command, whichever package it belonged to; an install puts it back; an
+# install whose words match $STUB_FAIL fails, and with $STUB_OFFLINE so does every install
+# after the uninstall (no network for the re-link). $STUB_TOOLS is what is listed.
 _INSTALLER = """#!/bin/sh
 echo "{name} $*" >> "$STUB_LOG"
+bin=$(dirname "$0")
 case "$*" in
+  "tool dir --bin") echo "$bin" ;;
   "tool list"|"list --short") [ -z "${{STUB_TOOLS:-}}" ] || echo "$STUB_TOOLS" ;;
-  *install*) [ -z "${{STUB_FAIL:-}}" ] || case "$*" in *"$STUB_FAIL"*) exit 1 ;; esac ;;
+  "tool uninstall "*)
+    rm -f "$bin/botrbac"
+    [ -e "$bin/botrbac" ] || [ -L "$bin/botrbac" ] || echo gone >> "$STUB_LOG.absent"
+    : > "$STUB_LOG.uninstalled" ;;
+  *install*)
+    [ -z "${{STUB_FAIL:-}}" ] || case "$*" in *"$STUB_FAIL"*) exit 1 ;; esac
+    if [ -n "${{STUB_OFFLINE:-}}" ] && [ -e "$STUB_LOG.uninstalled" ]; then exit 2; fi
+    [ -e "$bin/botrbac" ] || ln -s "$bin/botrbac.real" "$bin/botrbac" ;;
 esac
 exit 0
 """
@@ -197,11 +302,13 @@ def _run(
     stubs = {name: _INSTALLER.format(name=name) for name in tools}
     stubs["claude"] = _OTHER.format(name="claude", body="")
     status = f'[ "$1" = status ] && echo "Server:   {BASE_URL}"'
-    stubs["botrbac"] = _OTHER.format(name="botrbac", body=status)
+    # The command is a link into the package, as uv and pipx make it.
+    stubs["botrbac.real"] = _OTHER.format(name="botrbac", body=status)
     for name, text in stubs.items():
         path = bin_dir / name
         path.write_text(text)
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    (bin_dir / "botrbac").symlink_to(bin_dir / "botrbac.real")
     home = tmp_path / "home"
     home.mkdir()
     log = tmp_path / "calls.log"
@@ -224,8 +331,15 @@ def _run(
     return result, calls
 
 
-def test_a_release_is_installed_from_pypi_when_pypi_has_it(tmp_path) -> None:
+def test_a_release_tag_is_installed_from_git_when_the_flag_is_off(tmp_path) -> None:
     result, calls = _run(tmp_path, install_script(BASE_URL, None, TAG))
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert calls == ["uv tool list", f"uv tool install --upgrade {GIT}"]
+    assert "PyPI" not in result.stdout and f"Version: {TAG}" in result.stdout
+
+
+def test_a_release_is_installed_from_pypi_when_the_flag_is_on_and_pypi_has_it(tmp_path) -> None:
+    result, calls = _run(tmp_path, install_script(BASE_URL, None, TAG, True))
     assert result.returncode == 0, result.stderr + result.stdout
     assert calls == ["uv tool list", f"uv tool install --upgrade {PYPI}"]
     assert f"from PyPI ({PYPI})" in result.stdout and f"Version: {TAG}" in result.stdout
@@ -233,8 +347,8 @@ def test_a_release_is_installed_from_pypi_when_pypi_has_it(tmp_path) -> None:
 
 
 def test_a_release_pypi_does_not_have_is_installed_from_its_git_tag(tmp_path) -> None:
-    """Today's case: the tag exists and the PyPI release does not (yet)."""
-    result, calls = _run(tmp_path, install_script(BASE_URL, None, TAG), STUB_FAIL="botrbac==")
+    script = install_script(BASE_URL, None, TAG, True)
+    result, calls = _run(tmp_path, script, STUB_FAIL="botrbac==")
     assert result.returncode == 0, result.stderr + result.stdout
     assert calls == [
         "uv tool list",
@@ -245,22 +359,27 @@ def test_a_release_pypi_does_not_have_is_installed_from_its_git_tag(tmp_path) ->
     assert "botrbac doctor" in (tmp_path / "calls.log").read_text()  # and the setup went on
 
 
-def test_pipx_takes_the_same_two_paths(tmp_path) -> None:
-    script = install_script(BASE_URL, None, TAG)
-    one = tmp_path / "one"
-    one.mkdir()
-    result, calls = _run(one, script, tools=("pipx",))
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert calls == ["pipx list --short", f"pipx install --force {PYPI}"]
-    two = tmp_path / "two"
-    two.mkdir()
-    result, calls = _run(two, script, tools=("pipx",), STUB_FAIL="botrbac==")
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert calls[1:] == [f"pipx install --force {PYPI}", f"pipx install --force {GIT}"]
+def test_pipx_takes_the_same_paths(tmp_path) -> None:
+    for name, script, env, wanted in (
+        ("off", install_script(BASE_URL, None, TAG), {}, [f"pipx install --force {GIT}"]),
+        ("on", install_script(BASE_URL, None, TAG, True), {}, [f"pipx install --force {PYPI}"]),
+        (
+            "miss",
+            install_script(BASE_URL, None, TAG, True),
+            {"STUB_FAIL": "botrbac=="},
+            [f"pipx install --force {PYPI}", f"pipx install --force {GIT}"],
+        ),
+    ):
+        folder = tmp_path / name
+        folder.mkdir()
+        result, calls = _run(folder, script, tools=("pipx",), **env)
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert calls == ["pipx list --short", *wanted]
 
 
 def test_an_install_that_fails_both_ways_stops_before_anything_else(tmp_path) -> None:
-    result, calls = _run(tmp_path, install_script(BASE_URL, None, TAG), STUB_FAIL="install")
+    script = install_script(BASE_URL, None, TAG, True)
+    result, calls = _run(tmp_path, script, STUB_FAIL="install")
     assert result.returncode == 1 and "uv could not install botrbac" in result.stderr
     assert len(calls) == 3
     assert "botrbac" not in (tmp_path / "calls.log").read_text().replace(PYPI, "").replace(GIT, "")
@@ -271,7 +390,7 @@ def test_an_install_that_fails_both_ways_stops_before_anything_else(tmp_path) ->
     [(None, SHA, f"git+{DEFAULT_SOURCE_REPO}@{SHA}"), (FORK, TAG, f"git+{FORK}@{TAG}")],
 )
 def test_a_commit_or_a_fork_never_goes_through_pypi(tmp_path, repo, ref, source) -> None:
-    result, calls = _run(tmp_path, install_script(BASE_URL, repo, ref))
+    result, calls = _run(tmp_path, install_script(BASE_URL, repo, ref, True))
     assert result.returncode == 0, result.stderr + result.stdout
     assert calls == ["uv tool list", f"uv tool install --upgrade {source}"]
     assert "PyPI" not in result.stdout
@@ -280,39 +399,83 @@ def test_a_commit_or_a_fork_never_goes_through_pypi(tmp_path, repo, ref, source)
 # ---- an install under the old package name ---------------------------------------------
 
 OLD = "scoped-drive-mcp v0.1.0"
+SOURCE = f"git+{DEFAULT_SOURCE_REPO}@{SHA}"
+
+
+def _command(tmp_path: Path) -> Path:
+    return tmp_path / "bin" / "botrbac"
 
 
 def test_an_old_install_is_replaced_first_and_removed_only_after(tmp_path) -> None:
     script = install_script(BASE_URL, None, SHA)
-    source = f"git+{DEFAULT_SOURCE_REPO}@{SHA}"
     result, calls = _run(tmp_path, script, STUB_TOOLS=f"ruff v0.9.0\n- ruff\n{OLD}\n- botrbac")
     assert result.returncode == 0, result.stderr + result.stdout
     assert calls == [
         "uv tool list",
         # Over the old package's `botrbac` command, which a plain install refuses to touch.
-        f"uv tool install --upgrade --force {source}",
+        f"uv tool install --upgrade --force {SOURCE}",
+        "uv tool dir --bin",
         "uv tool uninstall scoped-drive-mcp",
-        # uv took the command out with the old package: link it again.
-        f"uv tool install --upgrade {source}",
+        # So uv records the command as the new package's again; the command is back already.
+        f"uv tool install --upgrade {SOURCE}",
     ]
     assert "old package name (scoped-drive-mcp)" in result.stdout
+    assert _command(tmp_path).is_symlink() and os.access(_command(tmp_path), os.X_OK)
+    assert sorted(p.name for p in (tmp_path / "bin").iterdir() if "keep" in p.name) == []
+
+
+def test_the_command_survives_the_uninstall_with_no_network_for_the_relink(tmp_path) -> None:
+    """uv deletes `botrbac` when the old package goes, and a hook whose command is missing
+    lets every call through. With no network the re-link fails: the command must be there
+    anyway, working, and the rest of the setup (the hook, doctor) must still run."""
+    script = install_script(BASE_URL, None, SHA)
+    result, calls = _run(tmp_path, script, STUB_TOOLS=OLD, STUB_OFFLINE="1")
+    # The stand-in really did what uv does: the command was gone when uninstall returned.
+    assert (tmp_path / "calls.log.absent").read_text() == "gone\n"
+    assert calls[-2:] == [
+        "uv tool uninstall scoped-drive-mcp",
+        f"uv tool install --upgrade {SOURCE}",
+    ]
+    assert result.returncode == 0, result.stderr + result.stdout
+    command = _command(tmp_path)
+    assert command.is_symlink() and command.resolve() == tmp_path / "bin" / "botrbac.real"
+    assert subprocess.run([str(command), "status"], capture_output=True).returncode == 0  # noqa: S603
+    assert "The botrbac command is in" in result.stdout
+    log = (tmp_path / "calls.log").read_text()
+    assert "botrbac hooks install claude-code" in log and "botrbac doctor" in log
+    assert not [p for p in (tmp_path / "bin").iterdir() if "keep" in p.name]
+
+
+def test_the_command_is_put_back_when_the_script_is_stopped_mid_uninstall(tmp_path) -> None:
+    """The copy is restored on the way out too, so no exit leaves the command missing."""
+    script = install_script(BASE_URL, None, SHA).replace(
+        'run uv tool uninstall "$OLD_NAME" || removed=no',
+        'run uv tool uninstall "$OLD_NAME" || removed=no; exit 7',
+    )
+    assert "exit 7" in script
+    result, _ = _run(tmp_path, script, STUB_TOOLS=OLD)
+    assert result.returncode == 7
+    assert (tmp_path / "calls.log.absent").exists()
+    assert _command(tmp_path).is_symlink() and os.access(_command(tmp_path), os.X_OK)
 
 
 def test_an_old_install_stays_when_the_new_one_cannot_be_installed(tmp_path) -> None:
-    script = install_script(BASE_URL, None, TAG)
+    script = install_script(BASE_URL, None, TAG, True)
     result, calls = _run(tmp_path, script, STUB_TOOLS=OLD, STUB_FAIL="install")
     assert result.returncode == 1
     assert not any("uninstall" in call for call in calls), calls
+    assert _command(tmp_path).is_symlink()
 
 
 def test_an_old_install_moves_to_the_pypi_release_or_its_tag(tmp_path) -> None:
-    script = install_script(BASE_URL, None, TAG)
+    script = install_script(BASE_URL, None, TAG, True)
     one = tmp_path / "one"
     one.mkdir()
     result, calls = _run(one, script, STUB_TOOLS=OLD)
     assert result.returncode == 0, result.stderr + result.stdout
     assert calls[1:] == [
         f"uv tool install --upgrade --force {PYPI}",
+        "uv tool dir --bin",
         "uv tool uninstall scoped-drive-mcp",
         f"uv tool install --upgrade {PYPI}",
     ]
@@ -320,10 +483,11 @@ def test_an_old_install_moves_to_the_pypi_release_or_its_tag(tmp_path) -> None:
     two.mkdir()
     result, calls = _run(two, script, STUB_TOOLS=OLD, STUB_FAIL="botrbac==")
     assert result.returncode == 0, result.stderr + result.stdout
-    # Linked again from what was really installed, not from PyPI.
+    # Checked again from what was really installed, not from PyPI.
     assert calls[1:] == [
         f"uv tool install --upgrade --force {PYPI}",
         f"uv tool install --upgrade --force {GIT}",
+        "uv tool dir --bin",
         "uv tool uninstall scoped-drive-mcp",
         f"uv tool install --upgrade {GIT}",
     ]
@@ -335,7 +499,7 @@ def test_pipx_moves_an_old_install_too(tmp_path) -> None:
     assert result.returncode == 0, result.stderr + result.stdout
     assert calls == [
         "pipx list --short",
-        f"pipx install --force git+{DEFAULT_SOURCE_REPO}@{SHA}",
+        f"pipx install --force {SOURCE}",
         "pipx uninstall scoped-drive-mcp",
     ]
 
@@ -350,11 +514,10 @@ def test_a_tool_that_only_mentions_the_old_name_is_not_an_old_install(tmp_path) 
 @pytest.mark.parametrize(
     "command",
     [
-        # The new name, every way the docs and the installer spell it.
+        # The new name.
         "uv tool uninstall botrbac",
         "pipx uninstall botrbac",
         "uv tool uninstall scoped-drive-mcp && uv tool install botrbac",
-        "pipx uninstall scoped-drive-mcp && pipx install botrbac",
         "pip uninstall -y botrbac==0.2.0",
         # The old name still names a real install on computers set up before 0.2.0.
         "uv tool uninstall scoped-drive-mcp",
@@ -371,10 +534,9 @@ def test_an_agent_cannot_uninstall_botrbac_under_either_name(command) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "uv tool install botrbac",
         "uv tool install --upgrade botrbac==0.2.0",
-        "pipx install --force botrbac",
         f"uv tool install --upgrade {GIT}",
+        f"uv tool install --upgrade --force {GIT}",
     ],
 )
 def test_installing_or_upgrading_botrbac_is_not_refused(command) -> None:
@@ -384,31 +546,84 @@ def test_installing_or_upgrading_botrbac_is_not_refused(command) -> None:
 # ---- the guides ------------------------------------------------------------------------
 
 
-def test_the_agent_guide_installs_from_pypi_where_it_can_with_git_as_the_way_on() -> None:
-    guide = setup_markdown(BASE_URL, None, TAG)
+def test_with_the_flag_the_agent_guide_asks_pypi_first_with_git_as_the_way_on() -> None:
+    guide = setup_markdown(BASE_URL, None, TAG, True)
     assert f"uv tool install {PYPI}" in guide and f"pipx install {PYPI}" in guide
     assert f"`uv tool install {GIT}` (or `pipx install {GIT}`)" in guide
     assert "(`==0.2.0` is the version this site runs" in guide
-    # No version named: the newest release, or the repository.
-    plain = setup_markdown(BASE_URL)
-    assert "uv tool install botrbac\n" in plain and "pipx install botrbac\n" in plain
-    assert f"`uv tool install git+{DEFAULT_SOURCE_REPO}`" in plain
-    # A commit or a fork: git only, as before.
-    for guide in (setup_markdown(BASE_URL, None, SHA), setup_markdown(BASE_URL, FORK, TAG)):
-        assert "PyPI" not in guide and "uv tool install git+" in guide
-    for guide in (plain, setup_markdown(BASE_URL, FORK, SHA)):
-        assert "{{" not in guide
-        assert "uv tool uninstall scoped-drive-mcp" in guide and "themselves" in guide
+    assert not _BARE_PYPI.search(guide)
+    # No version, a commit or a fork: git only, flag or no flag.
+    for guide in (
+        setup_markdown(BASE_URL, from_pypi=True),
+        setup_markdown(BASE_URL, None, SHA, True),
+        setup_markdown(BASE_URL, FORK, TAG, True),
+    ):
+        assert "PyPI" not in guide and "uv tool install git+" in guide and "{{" not in guide
 
 
-def test_the_docs_name_the_package_botrbac() -> None:
+def test_the_guides_never_send_anyone_to_uninstall_the_old_package_by_hand() -> None:
+    """`uv tool uninstall scoped-drive-mcp` deletes the botrbac command, leaving agents
+    unguarded: the way to move an old install is the installer, which keeps the command."""
+    guide = setup_markdown(BASE_URL)
+    assert "Do not uninstall it" in guide and "/terminal/install.sh | sh -s --" in guide
+    assert "uv tool uninstall scoped-drive-mcp" not in guide
     terminal = (REPO / "docs" / "terminal.md").read_text()
-    assert "`uv tool install botrbac` (or `pipx install botrbac`)" in terminal
-    assert "uv tool install git+https://github.com/parthit/botrbac@<commit>" in terminal
+    assert "on its own deletes the `botrbac` command" in terminal
+    assert "uv tool uninstall scoped-drive-mcp &&" not in terminal
     assert "Remove the program: `uv tool uninstall botrbac`" in terminal
-    assert "`uv tool uninstall scoped-drive-mcp && uv tool install botrbac`" in terminal
     for path in ("docs/terminal.md", "docs/terminal-agent-setup.md", "CONTRIBUTING.md"):
         assert "the package is named `scoped-drive-mcp`" not in (REPO / path).read_text(), path
+
+
+# ---- scripts/changelog-required --------------------------------------------------------
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(  # noqa: S603
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],  # noqa: S607
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("heading", "passes"),
+    [
+        ("## [0.3.0] - 2026-12-20", True),  # the version pyproject.toml now carries
+        ("## [9.9.9] - 2026-12-20", False),  # some other version: not a release of this tree
+        ("## [0.2.0] - 2026-12-20", False),
+        ("## [0.3.0]", False),
+    ],
+)
+def test_only_the_heading_of_pyprojects_version_stands_in_for_a_changelog_line(
+    tmp_path, heading, passes
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "a.py").write_text("x = 1\n")
+    (repo / "pyproject.toml").write_text('[project]\nname = "botrbac"\nversion = "0.2.0"\n')
+    (repo / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n\n- Old line.\n")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    _git(repo, "switch", "-q", "-c", "work")
+    (repo / "src" / "a.py").write_text("x = 2\n")
+    (repo / "pyproject.toml").write_text('[project]\nname = "botrbac"\nversion = "0.3.0"\n')
+    (repo / "CHANGELOG.md").write_text(
+        f"# Changelog\n\n## [Unreleased]\n\n{heading}\n\n- Old line.\n"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "release")
+    result = subprocess.run(  # noqa: S603
+        ["bash", str(REPO / "scripts" / "changelog-required"), "main"],  # noqa: S607
+        cwd=repo,
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) is passes, result.stdout + result.stderr
+    if passes:
+        assert "changelog: a release (0.3.0)" in result.stdout
 
 
 # ---- the workflows ---------------------------------------------------------------------

@@ -53,11 +53,8 @@ browser.
 - **Paste into your agent:** `Set up Bot RBAC Terminal for me by following https://botrbac.com/terminal/setup.md`.
   The agent follows [terminal-agent-setup.md](terminal-agent-setup.md) (the same text the site serves).
 - **Step by step:**
-  1. `uv tool install botrbac` (or `pipx install botrbac`) installs the newest release from PyPI
-     (releases from 0.2.0 on are published there). To get exactly the version the site runs, copy the
-     command from the **Terminal** page instead: it installs from the repository with the site's version
-     added, `uv tool install git+https://github.com/parthit/botrbac@<commit>` (or `pipx install git+…`).
-     That form also works when PyPI does not have the release.
+  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`). The **Terminal**
+     page shows this command with the site's version added (`…@<commit>`); copy it from there.
   2. `botrbac login`. Open the link it prints, check the code matches, pick a role and approve. It connects
      to `https://botrbac.com` unless you give `--server URL` or set `BOTRBAC_SERVER`; the page shows the
      right command for the site you are on.
@@ -82,11 +79,14 @@ Then put MCP servers behind the gateway so their tools follow the role:
 exact version into `/terminal/install.sh`, `/terminal/setup.md` and the install command on the **Terminal**
 page: `git+<repository>@<version>`. The script prints it (`Version: …`) before it installs anything.
 
-When that version is a release tag of `https://github.com/parthit/botrbac` (`TERMINAL_INSTALL_REF=v0.2.0`),
-the same release is on PyPI as `botrbac==0.2.0`. The script tries PyPI first and says so; if PyPI does not
-have that version or cannot be reached, it installs the same tag from the repository. A commit, a branch
-or another repository is always installed from git: only tagged releases of the upstream repository are
-published to PyPI under this name.
+Everything is installed from the repository, with git. **PyPI is off unless a site turns it on.** Releases
+are meant to be published to PyPI under the name `botrbac` from 0.2.0 on, but whoever holds that name there
+decides what an install from it runs, so nothing here uses it until the project's own release is there.
+Once it is, a site that names a release tag of `https://github.com/parthit/botrbac`
+(`TERMINAL_INSTALL_REF=v0.2.0`) can set `TERMINAL_INSTALL_FROM_PYPI=true`: its script then tries that exact
+release on PyPI first and says so, and installs the same tag from the repository if PyPI does not have it
+or cannot be reached. A commit, a branch, another repository or a site that names no version is installed
+from git whatever the setting ([self-hosting.md](self-hosting.md#reference-all-environment-variables)).
 
 - **On Vercel** the version is the commit the site itself is running, so the CLI always matches the server.
   This applies when the deployment was built from the repository named in `SOURCE_REPO_URL`
@@ -104,12 +104,15 @@ existing install forward (or back) to it, and skips the steps that are already d
 **Installed before 0.2.0?** The package was then named `scoped-drive-mcp` (the command was always
 `botrbac`), and `uv tool list` or `pipx list` still shows it under that name. The site's install command
 moves it over: it installs `botrbac` over the old package, and only once that has worked removes
-`scoped-drive-mcp`, so a failed install leaves the botrbac you have. Your login, roles, hooks and activity
-log stay as they are. By hand it is one line, run by you and not by an agent (the hook refuses an agent's
-attempt to uninstall botrbac under either name):
-`uv tool uninstall scoped-drive-mcp && uv tool install botrbac` (with pipx:
-`pipx uninstall scoped-drive-mcp && pipx install botrbac`). Without the first half uv stops with
-`Executable already exists: botrbac`.
+`scoped-drive-mcp`, so a failed install leaves the botrbac you have. The `botrbac` command is kept in
+place while the old package is removed, so an agent's hook never finds it missing, even with no network.
+Your login, roles, hooks and activity log stay as they are. By hand, the safe order is the same, run by
+you and not by an agent (the hook refuses an agent's attempt to uninstall botrbac under either name):
+install the new package over the old one with `--force`, using the install command from the **Terminal**
+page (`uv tool install --force git+https://github.com/parthit/botrbac@<commit>`), and prefer the site's
+install command for the rest. Without `--force` uv stops with `Executable already exists: botrbac`.
+`uv tool uninstall scoped-drive-mcp` on its own deletes the `botrbac` command, new package or not, and
+leaves agents unguarded until it is installed again.
 
 The version has to be something the computer can fetch: the repository must be readable without signing
 in, and the commit must still be in it. If the site runs a commit that was since removed from the

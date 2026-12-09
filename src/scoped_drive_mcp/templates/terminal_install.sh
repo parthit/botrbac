@@ -20,9 +20,9 @@ SERVER='{{ server }}'
 # What gets installed. PINNED is the exact version (a git commit or tag) this site asks
 # for, normally the one it runs itself. Empty: the site named none, and the newest code on
 # the repository's default branch is installed.
-# PYPI is the same version as a release on PyPI (botrbac==X.Y.Z), set only when PINNED is
-# a release tag of the upstream repository. It is tried first; if PyPI does not have that
-# version, SOURCE (the same tag, from git) is installed instead.
+# PYPI is empty unless this site turned it on (TERMINAL_INSTALL_FROM_PYPI) and PINNED is a
+# release tag of the upstream repository: then it is that release on PyPI (botrbac==X.Y.Z),
+# tried first, with SOURCE (the same tag, from git) installed if PyPI does not have it.
 SOURCE='{{ source }}'
 PINNED='{{ ref }}'
 PYPI='{{ pypi }}'
@@ -52,8 +52,7 @@ install_one() {
 #
 # An install from before 0.2.0 is listed under the old package name and owns the botrbac
 # command. The new package is put in over it first and only then is the old one taken out,
-# so a failed install leaves the botrbac already there untouched. uv removes the command
-# along with the old package, so it is linked again as the last step.
+# so a failed install leaves the botrbac already there untouched.
 install_with() {
   tool=$1
   old=no
@@ -76,11 +75,55 @@ install_with() {
     install_one "$tool" "$old" "$SOURCE" || fail "$tool could not install botrbac"
   fi
   if [ "$old" = yes ] && [ "$tool" = uv ]; then
-    run uv tool uninstall "$OLD_NAME" || fail "could not remove the old $OLD_NAME install"
-    run uv tool install --upgrade "$installed" \
-      || fail "the old install is gone but botrbac could not be linked; run this again"
+    remove_old_uv_tool "$installed"
   elif [ "$old" = yes ]; then
     run pipx uninstall "$OLD_NAME" || fail "could not remove the old $OLD_NAME install"
+  fi
+}
+
+# uv deletes the botrbac command together with the old package, although by now the command
+# is the new package's. An agent's hook whose command is missing lets every call through in
+# most agents, so the command must not stay gone: a copy is kept beside it and put back as
+# soon as uv has finished (and if this script is stopped in between). That needs no network.
+# The install that follows only lets uv record the command as its own again; the command
+# works whether or not that succeeds.
+KEEP=''
+LAUNCHER=''
+restore_launcher() {
+  [ -n "$KEEP" ] || return 0
+  if [ -e "$LAUNCHER" ] || [ -L "$LAUNCHER" ]; then
+    rm -f "$KEEP"
+  else
+    mv -f "$KEEP" "$LAUNCHER"
+  fi
+  KEEP=''
+}
+
+remove_old_uv_tool() {
+  bin_dir=$(uv tool dir --bin </dev/null 2>/dev/null) || bin_dir=''
+  LAUNCHER="$bin_dir/botrbac"
+  if [ -z "$bin_dir" ] || [ ! -e "$LAUNCHER" ]; then
+    LAUNCHER=$(command -v botrbac) || fail "botrbac was installed but is not on PATH"
+  fi
+  trap restore_launcher EXIT
+  trap 'exit 130' INT TERM HUP
+  KEEP="$LAUNCHER.keep.$$"
+  # -P: uv's command is a link into the new package, and is kept as that link.
+  if ! cp -P "$LAUNCHER" "$KEEP"; then
+    KEEP=''
+    say "Could not keep a copy of $LAUNCHER, so the old $OLD_NAME package was left in place."
+    say "botrbac works. Do not uninstall $OLD_NAME by hand; run this again instead."
+    return 0
+  fi
+  removed=yes
+  run uv tool uninstall "$OLD_NAME" || removed=no
+  restore_launcher
+  [ -x "$LAUNCHER" ] || fail "the botrbac command is missing after removing $OLD_NAME; run this again"
+  if [ "$removed" = no ]; then
+    say "Could not remove the old $OLD_NAME package; it is still listed. botrbac works."
+  elif ! run uv tool install --upgrade "$1"; then
+    say "uv could not check the new install again (no network?). The botrbac command is in"
+    say "place and works; run this again later."
   fi
 }
 

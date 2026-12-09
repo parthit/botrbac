@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI, on pull requests: a change to src/ or api/ needs a line under Unreleased in CHANGELOG.md.
 # Opt out for a change nobody will notice with "Changelog: none" in a commit message.
-# A new release heading (## [X.Y.Z] - date) counts too.
+# A new release heading (## [X.Y.Z] - date) for pyproject.toml's version counts too.
 # Usage: scripts/changelog-required <base-ref>
 set -euo pipefail
 base="${1:?usage: scripts/changelog-required <base-ref>}"
@@ -22,8 +22,12 @@ if [ -z "$added" ]; then
 fi
 # A pull request that cuts a release moves the lines from Unreleased under a new version
 # heading (docs/releasing.md), so that heading is its changelog line.
-if grep -qE '^## \[[0-9]+\.[0-9]+\.[0-9]+\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$' <<<"$added"; then
-  echo "changelog: a release ($(grep -m1 -E '^## \[[0-9]' <<<"$added"))"
+# Only the heading of the version pyproject.toml now carries counts: any other
+# `## [x.y.z] - date` line is not a release.
+version="$(sed -n 's/^version = "\([0-9][0-9.]*\)"$/\1/p' pyproject.toml | head -n 1)"
+if [ -n "$version" ] && grep -E '^## \[[0-9]+\.[0-9]+\.[0-9]+\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$' <<<"$added" \
+  | grep -qF -- "## [$version] - "; then
+  echo "changelog: a release ($version)"
   exit 0
 fi
 unreleased="$(awk '/^## \[?Unreleased/{on=1; next} /^## \[/{on=0} on' CHANGELOG.md)"

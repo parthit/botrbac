@@ -6,7 +6,7 @@ OneDrive), so security reports are taken seriously.
 ## Supported versions
 
 Fixes land on `main`, which is also what the hosted instance runs, and go out in the next release
-(`botrbac` on PyPI; [CHANGELOG.md](CHANGELOG.md)). Only the newest release and `main` get fixes: if you run
+([CHANGELOG.md](CHANGELOG.md)). Only the newest release and `main` get fixes: if you run
 your own copy, update to the latest `main`, and update the `botrbac` command by running your site's install
 command again.
 

@@ -10,6 +10,7 @@ and no PyPI token is stored anywhere.
 - [When something goes wrong](#when-something-goes-wrong)
 - [Yank a release](#yank-a-release)
 - [One-time setup](#one-time-setup)
+- [After the first release](#after-the-first-release)
 
 ## Cut a release
 
@@ -56,7 +57,8 @@ and no PyPI token is stored anywhere.
 
 The hosted site does not wait for a release: on Vercel the Terminal installer is pinned to the commit the
 site runs ([terminal.md](terminal.md#which-version-gets-installed)). A site that sets
-`TERMINAL_INSTALL_REF=vX.Y.Z` installs that release from PyPI, and from the tag when PyPI does not have it.
+`TERMINAL_INSTALL_REF=vX.Y.Z` installs that tag from the repository; with `TERMINAL_INSTALL_FROM_PYPI=true`
+as well, it tries the release on PyPI first ([after the first release](#after-the-first-release)).
 
 ## What the workflow does
 
@@ -98,7 +100,7 @@ in a published release is fixed by the next version.
 ## Yank a release
 
 Yank a release that should not be installed (it is broken, or it has a security bug). Yanking hides it from
-`uv tool install botrbac` and `pip install botrbac`; it does not delete it, and an exact pin
+installs that name no version; it does not delete it, and an exact pin
 (`botrbac==X.Y.Z`) still installs it.
 
 1. On PyPI: **Your projects → botrbac → Manage → Releases → X.Y.Z → Options → Yank**, with a one-line
@@ -134,8 +136,9 @@ steps 1 and 2 are done.
    | Environment name | `pypi` |
 
    A pending publisher does not reserve the name: until the first release is published, anyone could still
-   register `botrbac` on PyPI. Do the first release soon after this step, and before pointing anyone at
-   `uv tool install botrbac`. Turn on two-factor authentication for the PyPI account if it is not on.
+   register `botrbac` on PyPI. That is why nothing in the code or the docs installs from PyPI yet
+   ([after the first release](#after-the-first-release)). Do the first release soon after this step.
+   Turn on two-factor authentication for the PyPI account if it is not on.
 
 2. **The `pypi` environment**, limited to release tags:
 
@@ -234,5 +237,40 @@ steps 1 and 2 are done.
    point: it cannot happen by accident.
 
 7. **Check it took.** `gh api repos/parthit/botrbac/branches/main/protection --jq '.required_status_checks.checks[].context'`
-   lists the four checks, and the Scorecard badge in the README updates after the next run of
+   lists the four checks. Scorecard picks the change up at the next run of
    [`scorecard.yml`](../.github/workflows/scorecard.yml) on `main`.
+
+## After the first release
+
+Until the project's own release is on PyPI, the name `botrbac` there belongs to nobody, and whoever
+registers it decides what an install from it runs. So everything ships with PyPI switched off: the
+installer and the setup guide install from the repository, the docs show the repository commands, and the
+README has no PyPI badge. Do these only once "Publish to PyPI" has passed and
+<https://pypi.org/project/botrbac/> shows the release, with this repository as its trusted publisher:
+
+1. **Check what PyPI serves is what the workflow built:**
+
+   ```bash
+   mkdir /tmp/botrbac-check && cd /tmp/botrbac-check
+   uvx pip download botrbac==X.Y.Z --no-deps -d .
+   gh attestation verify botrbac-X.Y.Z-py3-none-any.whl --repo parthit/botrbac
+   ```
+2. **Let a site use it**, if you want its installer to try PyPI first: on a deployment that sets
+   `TERMINAL_INSTALL_REF=vX.Y.Z`, also set `TERMINAL_INSTALL_FROM_PYPI=true` and redeploy. The hosted
+   site is pinned to a commit, not a release tag, and keeps installing from the repository either way.
+3. **Say so in the docs.** In [terminal.md](terminal.md) ("Set up" and "Which version gets installed"),
+   the package-name paragraph of the changelog's next release and `SECURITY.md`, change "once it is
+   published" to the fact, and add the PyPI command (a line naming a version, `botrbac==X.Y.Z`) next to
+   the repository one. `tests/test_release_packaging.py` has a guard that fails on a bare PyPI install
+   command in the docs while `TERMINAL_INSTALL_FROM_PYPI` defaults to off: update the guard in the same
+   pull request, on purpose.
+4. **Add the badges** to the README's badge lines, each once its target exists (a badge for something
+   that has not happened shows an error image):
+
+   ```markdown
+   [![PyPI](https://img.shields.io/pypi/v/botrbac.svg)](https://pypi.org/project/botrbac/)
+   [![CodeQL](https://github.com/parthit/botrbac/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/parthit/botrbac/actions/workflows/codeql.yml)
+   [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/parthit/botrbac/badge)](https://scorecard.dev/viewer/?uri=github.com/parthit/botrbac)
+   ```
+
+   PyPI: after the first publish. CodeQL and Scorecard: after each workflow's first green run on `main`.

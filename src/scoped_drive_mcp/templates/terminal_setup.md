@@ -48,10 +48,11 @@ pipx --version && pipx install {{ install }}
 ```
 {{ install_fallback }}
 If uv answers `Executable already exists: botrbac`, an install from before 0.2.0 is still there under
-the package's old name, `scoped-drive-mcp`. Ask the person to run `uv tool uninstall scoped-drive-mcp`
-(or `pipx uninstall scoped-drive-mcp`) themselves, then install again: botrbac's hook refuses that
-command from an agent. The one-line installer at {{ server }}/terminal/install.sh, run by the person,
-moves such an install over by itself.
+the package's old name, `scoped-drive-mcp`. Do not uninstall it: that deletes the `botrbac` command, and
+an agent whose hook command is missing runs unguarded (botrbac's hook refuses the uninstall from an agent
+for that reason). Ask the person to run the one-line installer themselves,
+`curl -fsSL {{ server }}/terminal/install.sh | sh -s -- --agent <agent>`: it puts the new package in over
+the old one, keeps the command in place throughout, and then removes the old package.
 
 If neither `uv` nor `pipx` is installed, ask the person whether to install uv with Astral's installer
 (`curl -LsSf https://astral.sh/uv/install.sh | sh`, into `~/.local/bin`, no sudo), then open a new shell
