@@ -103,11 +103,13 @@ filterwarnings = [
 # needs a test outside it to count.
 [tool.coverage.run]
 source = ["src"]
+branch = true
 
 [tool.coverage.report]
-# CI measures 92.5% (with its Postgres and Redis services; about 91.8% without them, as on a
-# laptop, because tests/test_store_backends.py skips). Raise this when the total rises; a change
-# that lowers it needs tests, not a lower number.
+# Lines and branches together (`branch = true` above): a line whose `if` only ever went one way
+# counts as partly covered. CI measures 92.1% (93.7% of lines, 87.4% of branches) with its Postgres
+# and Redis services; about 91.5% without them, as on a laptop, because tests/test_store_backends.py
+# skips. Raise this when the total rises; a change that lowers it needs tests, not a lower number.
 fail_under = 91
 precision = 2
 skip_covered = true

@@ -87,11 +87,12 @@ two parts, the `requirements.txt` drift check and, when npm is installed, the No
 `-n` they are skipped with the command that runs them. If one fails on a busy machine, rerun it alone
 before you suspect your change.
 
-The parallel part also measures line coverage of `src/` (`--cov`) and fails below `fail_under` in
-`pyproject.toml`. The serial `wall_clock` part is not measured, so code that only it reaches (all of
+The parallel part also measures line and branch coverage of `src/` (`--cov`, with `branch = true`
+in `pyproject.toml`) and fails when the two together are below `fail_under` there. The serial `wall_clock` part is not measured, so code that only it reaches (all of
 `tests/test_extract.py`) needs a test outside it to count. The Postgres and Redis backends are tested
 only when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as CI does, so the local total is a little
-lower than CI's; the threshold leaves room for that. `--cov-report=term-missing` lists the lines.
+lower than CI's; the threshold leaves room for that. `--cov-report=term-missing` lists the lines, and
+the branches never taken as `from->to` line numbers.
 
 The README's screenshots and demo animation come from the real dashboard with made-up data. After a
 change to a page they show, regenerate them: `uv run python scripts/make_screenshots.py` (the top of the
