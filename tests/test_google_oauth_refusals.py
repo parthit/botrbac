@@ -230,13 +230,6 @@ def test_no_picker_token_is_handed_out_unless_google_says_it_is_narrow(
         refresh_access_token("client-id", SECRET, "rt")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=(ValueError, AttributeError),
-    reason="refresh_access_token calls resp.json() and body.get() unguarded: a 200 from Google "
-    "that is not a JSON object raises ValueError/AttributeError instead of OAuthError, so "
-    "/picker/token answers 500 rather than its 502 (no token is issued either way)",
-)
 @pytest.mark.parametrize("body", [{"text": "<html>"}, {"json": ["access_token"]}])
 def test_a_refresh_answer_that_is_not_a_json_object_is_a_plain_refusal(
     google: Google, body: dict[str, Any]

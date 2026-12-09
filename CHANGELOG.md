@@ -387,6 +387,9 @@ A summary of this release; each item is described in full below.
   `unread_count` above zero for good: its inbox row is marked read, and nothing is deleted.
 
 - Consent page ("Allow <app>?") and the Terminal device page: removed a blank gap above the role choices.
+- A stored app or client record that is valid JSON but not an object is treated as corrupt (the app is
+  refused as unknown) instead of answering 500, and an answer from Google that is not JSON refuses the
+  file-picker token with its usual error instead of a 500. Nothing was issued either way.
 
 ### Changed
 

@@ -214,6 +214,8 @@ class OAuthClientRecord:
     @classmethod
     def from_json(cls, raw: str) -> "OAuthClientRecord":
         data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("client record is corrupt")
         uris = data.get("redirect_uris")
         if not isinstance(uris, list) or not all(isinstance(u, str) for u in uris):
             raise ValueError("client record is corrupt")
@@ -254,6 +256,8 @@ class OAuthGrant:
     @classmethod
     def from_json(cls, raw: str) -> "OAuthGrant":
         data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("grant record is corrupt")
         hashes = data.get("access_hashes") or []
         if not isinstance(hashes, list):
             raise ValueError("grant record is corrupt")

@@ -310,16 +310,7 @@ def test_a_signed_client_names_only_redirects_the_server_still_knows() -> None:
     "stored",
     [
         "{not json",
-        pytest.param(
-            "[]",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AttributeError,
-                reason="OAuthClientRecord.from_json calls .get on JSON that is not an object; "
-                "client() catches ValueError/KeyError/TypeError only, so the token endpoint "
-                "answers 500 server_error instead of 401 invalid_client (nothing is issued)",
-            ),
-        ),
+        "[]",
         json.dumps({"client_id": "legacy-1", "redirect_uris": GROK}),
         json.dumps({"client_id": "legacy-1", "redirect_uris": [GROK, 5]}),
         json.dumps({"redirect_uris": [GROK]}),  # no id
@@ -1194,9 +1185,10 @@ def test_only_an_allowed_redirect_can_be_parked_and_only_by_someone_who_may_act(
 
 def test_a_parked_redirect_is_given_once_to_the_person_who_parked_it() -> None:
     o = server(signed_in=lambda email: True)
-    good = GROK + "?code=abc&state=s"
+    # A code that cannot turn up by chance in a hex hash or in base64 ciphertext.
+    good = GROK + "?code=the~one~time~code&state=s"
     ticket = o.park_completion(good, OWNER)
-    assert "abc" not in repr(o.store._values)  # the code is not readable in the store
+    assert "the~one~time~code" not in repr(o.store._values)  # the code is not readable in the store
     assert o.take_completion(ticket, OTHER) is None  # and asking as someone else spends it
     assert o.take_completion(ticket, OWNER) is None
     ticket = o.park_completion(good, OWNER)
@@ -1416,8 +1408,8 @@ def test_a_page_on_another_site_cannot_use_the_endpoints_or_spend_their_allowanc
 def test_the_test_page_exists_only_when_switched_on_and_never_shows_markup() -> None:
     assert http(server()).get("/oauth/done").status_code == 404
     page = http(server(test_callback=True)).get(
-        "/oauth/done", params={"error": "<script>x</script>", "code": "abc"}
+        "/oauth/done", params={"error": "<script>x</script>", "code": "the~one~time~code"}
     )
     assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
     assert "<script>" not in page.text and "&lt;script&gt;" in page.text
-    assert "abc" not in page.text  # the code is never shown
+    assert "the~one~time~code" not in page.text  # the code is never shown
