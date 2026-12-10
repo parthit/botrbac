@@ -33,6 +33,7 @@ class FaqItem:
 
 
 _UPDATED = dt.date(2026, 12, 7)
+_NEW = dt.date(2026, 12, 10)
 
 # The order is the order of the guides menu and of the previous / next links.
 SITE_PAGES: list[SitePage] = [
@@ -55,6 +56,15 @@ SITE_PAGES: list[SitePage] = [
         "How it works",
     ),
     SitePage(
+        "/docs/access-control-for-ai-assistants",
+        "site/access_control.html",
+        "Access control for AI assistants and MCP",
+        "Role-based access control for AI assistants and MCP servers: limit which files and tools "
+        "Claude, ChatGPT, Grok or coding agents reach, checked on every call.",
+        _NEW,
+        "Access control for AI",
+    ),
+    SitePage(
         "/docs/connect",
         "site/connect.html",
         "Connect Claude, ChatGPT or Grok to Bot RBAC",
@@ -62,6 +72,42 @@ SITE_PAGES: list[SitePage] = [
         "choose a role, and check that unlisted files are refused.",
         _UPDATED,
         "Connect an assistant",
+    ),
+    SitePage(
+        "/docs/limit-google-drive-access",
+        "site/limit_drive.html",
+        "Limit ChatGPT or Claude to some Drive files",
+        "How to give ChatGPT, Claude or another AI assistant one Google Drive folder or a few "
+        "files, read only, while the rest of your Drive stays closed to it.",
+        _NEW,
+        "Limit Drive access",
+    ),
+    SitePage(
+        "/docs/notion-ai-assistant-access",
+        "site/limit_notion.html",
+        "Limit an AI assistant to some Notion pages",
+        "How to let Claude, ChatGPT or another AI assistant read only chosen Notion pages and "
+        "databases, with the rest of your workspace out of its reach.",
+        _NEW,
+        "Limit Notion access",
+    ),
+    SitePage(
+        "/docs/onedrive-ai-assistant-access",
+        "site/limit_onedrive.html",
+        "Limit ChatGPT or Claude to one OneDrive folder",
+        "How to give ChatGPT, Claude or another AI assistant one OneDrive folder, read only or "
+        "with editing, while the rest of your OneDrive stays closed.",
+        _NEW,
+        "Limit OneDrive access",
+    ),
+    SitePage(
+        "/docs/compare",
+        "site/compare.html",
+        "Bot RBAC vs other ways to limit AI Drive access",
+        "Built-in connectors, Google's Drive MCP server, a second account, hosted gateways and "
+        "Bot RBAC compared: what an AI assistant can reach in your Drive.",
+        _NEW,
+        "Compare options",
     ),
     SitePage(
         "/docs/roles",
@@ -82,6 +128,15 @@ SITE_PAGES: list[SitePage] = [
         "Terminal",
     ),
     SitePage(
+        "/docs/claude-code-permissions",
+        "site/claude_code_permissions.html",
+        "Claude Code permissions: allow and deny tools",
+        "How Claude Code's allow and deny permission rules work, where they stop short, and how "
+        "to add one role per computer with checked shell programs and a log.",
+        _NEW,
+        "Claude Code permissions",
+    ),
+    SitePage(
         "/docs/security",
         "site/security.html",
         "Bot RBAC security model and its limits",
@@ -89,6 +144,15 @@ SITE_PAGES: list[SitePage] = [
         "on every call, no stored file contents, and the limits to know.",
         _UPDATED,
         "Security",
+    ),
+    SitePage(
+        "/docs/prompt-injection-mcp",
+        "site/prompt_injection.html",
+        "Prompt injection and MCP: what a gateway stops",
+        "How prompt injection steers AI assistants through MCP tools, what an access-control "
+        "gateway like Bot RBAC limits, and what it can never stop.",
+        _NEW,
+        "Prompt injection",
     ),
     SitePage(
         "/docs/sharing",

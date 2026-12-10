@@ -16,9 +16,11 @@ and no PyPI token is stored anywhere.
 
 1. **Choose the version** `X.Y.Z` ([Semantic Versioning](https://semver.org/)). Below 1.0 a breaking change
    bumps the minor version; anything else bumps the patch.
-2. **Set it in two files**, then refresh the lock file:
+2. **Set it in three files**, then refresh the lock file:
    - `version` in `pyproject.toml`
    - `__version__` in `src/botrbac_cli/__init__.py` (what `botrbac --version` prints)
+   - `version` in `server.json` (the [MCP Registry](https://registry.modelcontextprotocol.io) entry;
+     publish it after the release, see [listings.md](listings.md#official-mcp-registry))
 
    ```bash
    uv lock
@@ -66,7 +68,7 @@ In order; a failed job stops everything after it.
 
 | Job | What it does |
 | --- | --- |
-| **Tag matches the version** | `scripts/release.py check`: the tag equals `version` in `pyproject.toml`, `__version__`, and the version in `uv.lock`; CHANGELOG.md has a dated section for it and its link. The tagged commit is on `main`. |
+| **Tag matches the version** | `scripts/release.py check`: the tag equals `version` in `pyproject.toml`, `__version__`, the version in `uv.lock` and `version` in `server.json`; CHANGELOG.md has a dated section for it and its link. The tagged commit is on `main`. |
 | **Checks** | Every job of [`ci.yml`](../.github/workflows/ci.yml) on the tagged commit: lint, format, types, the tests, `requirements.txt`, the Node signer, and the dependency audit. |
 | **Build and inspect** | `uv build` (the source distribution, then the wheel from it). `twine check --strict`. `scripts/release.py wheel`: only the two packages, the templates and the licence are in the wheel, no tests or secret-looking files, and `botrbac` is its entry point. Installs the wheel into an empty environment and runs `botrbac --version`, `botrbac --help` and an import of the server. |
 | **Build provenance** | Signs a statement that these exact files were built by this workflow from this commit ([`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance)). |

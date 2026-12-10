@@ -7,8 +7,31 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Added
+
+- Two public guides for the searches people type: [Access control for AI
+  assistants](https://botrbac.com/docs/access-control-for-ai-assistants) and [Limit ChatGPT or Claude
+  to some Drive files](https://botrbac.com/docs/limit-google-drive-access). Both are in the guides
+  menu, the sitemap and `llms.txt`.
+- Five more public guides: [Compare options](https://botrbac.com/docs/compare) (built-in connectors,
+  Google's Drive MCP server, a second account, hosted gateways and Bot RBAC),
+  [Limit Notion access](https://botrbac.com/docs/notion-ai-assistant-access),
+  [Limit OneDrive access](https://botrbac.com/docs/onedrive-ai-assistant-access),
+  [Claude Code permissions](https://botrbac.com/docs/claude-code-permissions) and
+  [Prompt injection and MCP](https://botrbac.com/docs/prompt-injection-mcp).
+- Tests that fail when the code stops matching what the guides promise: no tool shares, moves or
+  permanently deletes, only Full can trash, and revoking takes about two seconds. `scripts/release.py
+  check` also checks the version in `server.json`.
+- The site's structured data gives the other ways the name is written (`botrbac`, "Bot RBAC MCP
+  server") and keywords for the software entry.
+- `server.json`, the entry for the official MCP Registry, and `glama.json` for Glama. How to publish
+  them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
+
 ### Changed
 
+- The home page title and description say "AI assistants", not only "AI agents": "Bot RBAC:
+  Role-based access control for AI assistants".
+- The question list at the top of the FAQ has larger tap targets on phones (at least 24px tall).
 - For contributors: each optional feature is a package of its own. The sandbox VM modules moved to
   `src/botrbac_cli/sandbox/`, and Notion, OneDrive and X to `src/scoped_drive_mcp/notion/`,
   `onedrive/` and `twitter/` (`service.py` and `client.py` in each). Import paths changed and

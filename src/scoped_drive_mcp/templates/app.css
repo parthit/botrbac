@@ -2169,7 +2169,9 @@ details.faq-item > p { padding: 0 0 16px; }
 /* /faq */
 .guide-toc { border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 8px 0 8px; background: var(--card); }
 .guide-toc ul { list-style: none; margin: 0; padding: 0; columns: 2 260px; column-gap: 28px; }
-.guide-toc li { break-inside: avoid; padding: 3px 0; font-size: 15px; }
+.guide-toc li { break-inside: avoid; padding: 0; font-size: 15px; }
+/* A tap target at least 24px tall on phones (WCAG 2.2 target size). */
+.guide-toc li a { display: inline-block; padding: 5px 0; }
 .guide-body section.faq-item > h2:first-child { margin-top: 48px; }
 /* Previous / next and the closing call to action. */
 .guide-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 56px 0 0; }
