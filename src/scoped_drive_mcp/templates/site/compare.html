@@ -14,11 +14,11 @@
   <caption id="options-caption">Options for limiting an assistant’s Google Drive access, as documented on December 10, 2026</caption>
   <thead><tr><th scope="col">Option</th><th scope="col">What the assistant can reach</th><th scope="col">One folder only?</th><th scope="col">Role per assistant</th><th scope="col">Effort and cost</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Built-in Drive connector (Claude, ChatGPT)</th><td>Usually everything your account can open</td><td>Not offered for personal use</td><td>No</td><td>None; included in the plan</td></tr>
-    <tr><th scope="row">Google’s Drive MCP server</th><td>Files your account can read, through Google’s own remote MCP server</td><td>Not described in Google’s documentation</td><td>No; it acts as you</td><td>A paid Claude plan; a Google Cloud project and OAuth client for a personal account</td></tr>
+    <tr><th scope="row">Built-in Drive connector (<a href="https://support.claude.com/en/articles/10166901-use-google-workspace-connectors" rel="noopener">Claude</a>, <a href="https://help.openai.com/en/articles/10929079-google-drive-app-and-setup-in-chatgpt" rel="noopener">ChatGPT</a>)</th><td>Files your Google account can open, per each vendor’s documentation</td><td>Not offered for personal use</td><td>No</td><td>None; included in the plan</td></tr>
+    <tr><th scope="row"><a href="https://developers.google.com/workspace/drive/api/guides/configure-mcp-server" rel="noopener">Google’s Drive MCP server</a></th><td>Files your account can read, through Google’s own remote MCP server</td><td>Not described in Google’s documentation</td><td>No; it acts as you</td><td>A paid Claude plan; a Google Cloud project and OAuth client for a personal account</td></tr>
     <tr><th scope="row">Upload files into the chat</th><td>Only the copies you upload</td><td>Yes, by hand</td><td>Not applicable</td><td>None, but copies go stale and nothing is written back</td></tr>
     <tr><th scope="row">A second Google account with one shared folder</th><td>The folder you share with that account</td><td>Yes</td><td>No; one account per boundary</td><td>Another account to sign in to and keep tidy</td></tr>
-    <tr><th scope="row">Hosted scoped-Drive gateways (PortEden is one)</th><td>Depends on the product</td><td>Check the vendor’s documentation</td><td>Check the vendor’s documentation</td><td>Usually a subscription</td></tr>
+    <tr><th scope="row">Hosted scoped-Drive gateways (PortEden is one)</th><td>Depends on the product</td><td>Check the vendor’s documentation</td><td>Check the vendor’s documentation</td><td>See the vendor’s pricing</td></tr>
     <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you tick, and Google opens only the files you picked</td><td>Yes</td><td>Yes: Read only, Read and edit, Full, or a named role</td><td>Free and open source; hosted, or self-hosted on Vercel’s free plan</td></tr>
   </tbody>
 </table>

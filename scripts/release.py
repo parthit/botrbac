@@ -8,6 +8,7 @@ Standard library only, so it runs before anything is installed. docs/releasing.m
 """
 
 import argparse
+import json
 import re
 import sys
 import tomllib
@@ -39,6 +40,12 @@ def cli_version(root: Path = ROOT) -> str:
     text = (root / "src" / "botrbac_cli" / "__init__.py").read_text()
     match = re.search(r'^__version__ = "([^"]+)"$', text, re.MULTILINE)
     return match.group(1) if match else ""
+
+
+def registry_version(root: Path = ROOT) -> str:
+    """`version` in server.json, the official MCP Registry entry; "" when there is no entry."""
+    path = root / "server.json"
+    return str(json.loads(path.read_text()).get("version", "")) if path.is_file() else ""
 
 
 def locked_version(root: Path = ROOT) -> str:
@@ -80,6 +87,7 @@ def problems(tag: str, root: Path = ROOT) -> list[str]:
         ("pyproject.toml", project_version(root)),
         ("src/botrbac_cli/__init__.py (__version__)", cli_version(root)),
         ("uv.lock (run `uv lock`)", locked_version(root)),
+        ("server.json (the MCP Registry entry)", registry_version(root)),
     ):
         if found != version:
             out.append(f"{where} says {found or 'nothing'}, the tag says {version}")

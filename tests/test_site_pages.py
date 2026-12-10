@@ -208,3 +208,58 @@ def test_site_pages_render_without_a_github_repo(world, memstore) -> None:
         r = c.get(page.path)
         assert r.status_code == 200, page.path
         assert "github.com/" not in _main(r.text) or page.path == "/docs/connect", page.path
+
+
+# --- What the public guides promise ---------------------------------------------------------------
+# The guides tell people what an assistant can never do and how fast revoking works. These tests
+# fail when the code changes under those sentences, so the pages are corrected in the same change.
+
+_PROMISES = ("limit_drive.html", "roles.html", "compare.html", "prompt_injection.html")
+
+
+def _every_tool() -> set[str]:
+    from scoped_drive_mcp import policy
+
+    names: set[str] = set()
+    for attr, value in vars(policy).items():
+        if attr.endswith("TOOLS") and isinstance(value, frozenset):
+            names |= value
+    for group in (policy.ROLE_TOOLS, policy.OPT_IN_TOOLS):
+        for tools in group.values():
+            names |= set(tools)
+    return names
+
+
+def test_no_tool_shares_moves_or_deletes() -> None:
+    names = _every_tool()
+    assert "read_file" in names and "trash_file" in names, "found no tools; read policy.py"
+    risky = sorted(t for t in names if re.search(r"(^|_)(share|permissions?|delete|move)(_|$)", t))
+    assert not risky, (
+        f"{risky}: the public guides ({', '.join(_PROMISES)}) say no role can share, change "
+        "permissions, move or permanently delete. Change those sentences in the same change."
+    )
+
+
+def test_only_full_can_trash() -> None:
+    from scoped_drive_mcp.config import Role
+    from scoped_drive_mcp.policy import ROLE_TOOLS
+
+    can_trash = {role for role, tools in ROLE_TOOLS.items() if "trash_file" in tools}
+    assert can_trash == {Role.ADMIN}, (
+        "the guides say only Full can move a file to Drive's trash; update roles.html, "
+        "limit_drive.html and prompt_injection.html with the new rule"
+    )
+
+
+def test_revoking_takes_about_two_seconds() -> None:
+    from scoped_drive_mcp.config import Settings
+
+    ttl = Settings.model_fields["allowlist_cache_ttl"].default
+    pages = sorted(
+        p.name for p in TEMPLATES.glob("site/*.html") if "about two seconds" in p.read_text()
+    )
+    assert pages, "no guide mentions how fast revoking works any more; drop this test"
+    assert ttl == 2.0, (
+        f"ALLOWLIST_CACHE_TTL now defaults to {ttl}s, but {pages} say revoking takes about "
+        "two seconds. Change those pages in the same change."
+    )

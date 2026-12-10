@@ -88,7 +88,7 @@ def test_every_changelog_version_has_its_link() -> None:
 
 
 def test_release_check_names_what_disagrees(tmp_path) -> None:
-    for name in ("pyproject.toml", "uv.lock", "CHANGELOG.md"):
+    for name in ("pyproject.toml", "uv.lock", "CHANGELOG.md", "server.json"):
         (tmp_path / name).write_text((REPO / name).read_text())
     cli = tmp_path / "src" / "botrbac_cli"
     cli.mkdir(parents=True)
@@ -98,7 +98,8 @@ def test_release_check_names_what_disagrees(tmp_path) -> None:
         f"src/botrbac_cli/__init__.py (__version__) says 9.9.9, the tag says {version}"
     ]
     wrong = release.problems("v9.9.9", tmp_path)
-    assert len(wrong) == 4 and any("CHANGELOG.md has no `## [9.9.9]" in line for line in wrong)
+    assert len(wrong) == 5 and any("CHANGELOG.md has no `## [9.9.9]" in line for line in wrong)
+    assert f"server.json (the MCP Registry entry) says {version}, the tag says 9.9.9" in wrong
     for tag in ("0.2.0", "v0.2", "v0.2.0rc1", "release", "v1.2.3; id"):
         assert release.problems(tag, tmp_path) == [
             f"the tag is {tag!r}; a release tag looks like v1.2.3"

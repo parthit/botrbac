@@ -68,7 +68,7 @@ In order; a failed job stops everything after it.
 
 | Job | What it does |
 | --- | --- |
-| **Tag matches the version** | `scripts/release.py check`: the tag equals `version` in `pyproject.toml`, `__version__`, and the version in `uv.lock`; CHANGELOG.md has a dated section for it and its link. The tagged commit is on `main`. |
+| **Tag matches the version** | `scripts/release.py check`: the tag equals `version` in `pyproject.toml`, `__version__`, the version in `uv.lock` and `version` in `server.json`; CHANGELOG.md has a dated section for it and its link. The tagged commit is on `main`. |
 | **Checks** | Every job of [`ci.yml`](../.github/workflows/ci.yml) on the tagged commit: lint, format, types, the tests, `requirements.txt`, the Node signer, and the dependency audit. |
 | **Build and inspect** | `uv build` (the source distribution, then the wheel from it). `twine check --strict`. `scripts/release.py wheel`: only the two packages, the templates and the licence are in the wheel, no tests or secret-looking files, and `botrbac` is its entry point. Installs the wheel into an empty environment and runs `botrbac --version`, `botrbac --help` and an import of the server. |
 | **Build provenance** | Signs a statement that these exact files were built by this workflow from this commit ([`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance)). |

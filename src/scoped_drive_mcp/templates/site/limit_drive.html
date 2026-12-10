@@ -34,7 +34,7 @@
   <caption>Common ways to narrow an assistant’s Drive access</caption>
   <thead><tr><th scope="col">Approach</th><th scope="col">What the assistant can reach</th><th scope="col">Trade-off</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Built-in Drive connector</th><td>Usually the whole Drive</td><td>Easiest; no per-folder choice</td></tr>
+    <tr><th scope="row">Built-in Drive connector (<a href="https://support.claude.com/en/articles/10166901-use-google-workspace-connectors" rel="noopener">Claude</a>, <a href="https://help.openai.com/en/articles/10929079-google-drive-app-and-setup-in-chatgpt" rel="noopener">ChatGPT</a>)</th><td>Files your Google account can open</td><td>Easiest; no per-folder choice</td></tr>
     <tr><th scope="row">Upload files to the chat</th><td>Only what you upload</td><td>Copies go stale; nothing can be written back</td></tr>
     <tr><th scope="row">A second Google account with one shared folder</th><td>That folder</td><td>Another account to manage; no per-assistant roles or log</td></tr>
     <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you tick</td><td>One more sign-in; a server you trust or run yourself</td></tr>
