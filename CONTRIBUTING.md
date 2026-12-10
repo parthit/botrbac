@@ -43,7 +43,9 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 | Path | What is there |
 | --- | --- |
 | `src/scoped_drive_mcp/` | The server: MCP tools, the allowlist and role checks, the dashboard, the stores |
+| `src/scoped_drive_mcp/notion/`, `onedrive/`, `twitter/`, `bridge/` | The optional features, a package each: Notion, OneDrive, X, and pairing with the mailbox |
 | `src/botrbac_cli/` | The `botrbac` command (Terminal) |
+| `src/botrbac_cli/sandbox/` | The sandbox VM (`botrbac vm`), experimental |
 | `api/index.py` | The Vercel entry point for the Python app |
 | `api/blob-sign.mjs` | A small Node.js function that signs Vercel Blob URLs |
 | `tests/` | The test suite: a fake Drive (`tests/fake_drive.py`) and an in-memory store, no network |

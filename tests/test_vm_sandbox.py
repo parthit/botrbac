@@ -20,11 +20,11 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import confine
-from botrbac_cli.fsrules import Access, FileRules, RuleError
 from botrbac_cli.main import main
-from botrbac_cli.policyfs import Audit, PolicyOps, RulesFile
-from botrbac_cli.vm import bind
+from botrbac_cli.sandbox import confine
+from botrbac_cli.sandbox.fsrules import Access, FileRules, RuleError
+from botrbac_cli.sandbox.policyfs import Audit, PolicyOps, RulesFile
+from botrbac_cli.sandbox.vm import bind
 
 linux_only = pytest.mark.skipif(sys.platform != "linux", reason="the sandbox filesystem is Linux")
 
@@ -491,7 +491,7 @@ def test_seccomp_program_shape(machine):
 def test_seccomp_filter_blocks_namespaces_and_mounts_only():
     child = """
 import ctypes, os, subprocess, sys, threading
-from botrbac_cli import confine
+from botrbac_cli.sandbox import confine
 confine.apply()
 libc = ctypes.CDLL(None, use_errno=True)
 def call(fn, *args):

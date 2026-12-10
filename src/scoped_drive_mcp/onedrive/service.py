@@ -32,9 +32,15 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from contextvars import copy_context
 from typing import Any
 
-from .extract import Extracted, ExtractError, document_kind, extract
-from .extract_worker import ExtractBusy, extract_isolated
-from .onedrive_client import (
+from ..extract import Extracted, ExtractError, document_kind, extract
+from ..extract_worker import ExtractBusy, extract_isolated
+from ..paging import READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
+from ..policy import PayloadToolError
+from ..scope import InvalidInputError
+from ..service import DOWNLOAD_BYTE_CAP, is_text_like, strip_base64, text_or_note
+from ..store import ONEDRIVE_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
+from ..untrusted import register, wrap
+from .client import (
     FILE,
     FOLDER,
     PACKAGE,
@@ -59,12 +65,6 @@ from .onedrive_client import (
     scopes_can_write,
     validate_item_name,
 )
-from .paging import READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
-from .policy import PayloadToolError
-from .scope import InvalidInputError
-from .service import DOWNLOAD_BYTE_CAP, is_text_like, strip_base64, text_or_note
-from .store import ONEDRIVE_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
-from .untrusted import register, wrap
 
 logger = logging.getLogger(__name__)
 

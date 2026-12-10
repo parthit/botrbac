@@ -28,7 +28,7 @@ from scoped_drive_mcp.store import (
     TWITTER_TOKEN_KEY,
     MemoryStore,
 )
-from scoped_drive_mcp.twitter_client import (
+from scoped_drive_mcp.twitter.client import (
     API_BASE,
     BY_HANDLE,
     BY_ID,
@@ -157,7 +157,7 @@ class FakeTwitterApi:
         self._check("search", query)
         self.world.searches.append(query)
         if self.world.search_forbidden:
-            from scoped_drive_mcp.twitter_client import TwitterForbiddenError
+            from scoped_drive_mcp.twitter.client import TwitterForbiddenError
 
             raise TwitterForbiddenError(403, "client-not-enrolled")
         # Answers as if the query were ignored: every post. Bot RBAC must filter.
@@ -622,7 +622,7 @@ def test_an_expired_token_is_refreshed(allowed, x, x_oauth, memstore) -> None:
 
 
 def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth, monkeypatch) -> None:
-    import scoped_drive_mcp.twitter as twitter_module
+    import scoped_drive_mcp.twitter.service as twitter_module
 
     monkeypatch.setattr(twitter_module, "REFRESH_RACE_WAITS", (0,))
     x.tokens = set()
@@ -636,7 +636,7 @@ def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth, monkeypatch) -
 
 
 def test_a_refresh_that_loses_a_race_uses_the_winners_token(allowed, x, x_oauth, monkeypatch):
-    import scoped_drive_mcp.twitter as twitter_module
+    import scoped_drive_mcp.twitter.service as twitter_module
 
     ctx = allowed.app.state.dashboard
     x.tokens = {"x-access-won"}
@@ -1293,7 +1293,7 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
 
 def _service(x, max_chars: int = 100_000):
     from scoped_drive_mcp.store import AllowEntry, Allowlist
-    from scoped_drive_mcp.twitter import USER_MIME, TwitterActions, TwitterService, user_key
+    from scoped_drive_mcp.twitter.service import USER_MIME, TwitterActions, TwitterService, user_key
 
     store = MemoryStore()
     allowlist = Allowlist(store, "t:x:allow")

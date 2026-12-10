@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import denials
-from botrbac_cli.denials import Denials
-from botrbac_cli.fsrules import Access, FileRules, RuleError
 from botrbac_cli.main import main
-from botrbac_cli.policyfs import Audit, PolicyOps
+from botrbac_cli.sandbox import denials
+from botrbac_cli.sandbox.denials import Denials
+from botrbac_cli.sandbox.fsrules import Access, FileRules, RuleError
+from botrbac_cli.sandbox.policyfs import Audit, PolicyOps
 
 ROOT = Path(__file__).resolve().parent.parent
 

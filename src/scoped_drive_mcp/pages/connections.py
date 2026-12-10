@@ -19,16 +19,16 @@ from ..audit import audit_owner
 from ..auth import current_actor
 from ..connections import get_connection
 from ..mcp_oauth import AuthorizeError, QueryMapping
-from ..notion_client import NotionApiError, NotionOAuthError
-from ..onedrive import can_write as onedrive_can_write
-from ..onedrive_client import READ_SCOPES as ONEDRIVE_READ_SCOPES
-from ..onedrive_client import SCOPES as ONEDRIVE_SCOPES
-from ..onedrive_client import WRITE_SCOPE as ONEDRIVE_WRITE_SCOPE
-from ..onedrive_client import OneDriveApiError, OneDriveOAuthError
-from ..onedrive_client import normalize_item_id as normalize_onedrive_id
-from ..onedrive_client import normalize_scopes as normalize_onedrive_scopes
-from ..onedrive_client import scopes_acceptable as onedrive_scopes_acceptable
-from ..onedrive_client import scopes_can_write as onedrive_scopes_can_write
+from ..notion.client import NotionApiError, NotionOAuthError
+from ..onedrive.client import READ_SCOPES as ONEDRIVE_READ_SCOPES
+from ..onedrive.client import SCOPES as ONEDRIVE_SCOPES
+from ..onedrive.client import WRITE_SCOPE as ONEDRIVE_WRITE_SCOPE
+from ..onedrive.client import OneDriveApiError, OneDriveOAuthError
+from ..onedrive.client import normalize_item_id as normalize_onedrive_id
+from ..onedrive.client import normalize_scopes as normalize_onedrive_scopes
+from ..onedrive.client import scopes_acceptable as onedrive_scopes_acceptable
+from ..onedrive.client import scopes_can_write as onedrive_scopes_can_write
+from ..onedrive.service import can_write as onedrive_can_write
 from ..policy import PayloadToolError
 from .common import STATE_MAX_AGE, beside
 from .kit import FormHandler, Handler, Kit

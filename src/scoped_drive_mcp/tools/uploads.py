@@ -11,7 +11,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from ..auth import current_principal
-from ..onedrive import OneDriveService
+from ..onedrive.service import OneDriveService
 from ..policy import PayloadToolError, PermissionDeniedError, check_permission, require
 from ..service import DriveService
 from ..uploads import DEFAULT_CHUNK, UploadError, UploadSessions

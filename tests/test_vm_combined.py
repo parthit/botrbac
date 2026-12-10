@@ -61,14 +61,14 @@ def test_clone_copy_refuses_a_broken_org_layer(tmp_path, monkeypatch, home, caps
 
 
 def test_a_refused_line_removes_the_secret_file(tmp_path, monkeypatch, home, capsys):
-    from botrbac_cli import vmsafe
+    from botrbac_cli.sandbox import vmsafe
 
     def refuse(args):
         raise vmsafe.UnsafeArgs("refused for the test")
 
     monkeypatch.setenv("API_KEY", "sk-very-secret-value")
-    monkeypatch.setattr("botrbac_cli.vm._engine", lambda name: "docker")
-    monkeypatch.setattr("botrbac_cli.vm.vmsafe.check_docker_args", refuse)
+    monkeypatch.setattr("botrbac_cli.sandbox.vm._engine", lambda name: "docker")
+    monkeypatch.setattr("botrbac_cli.sandbox.vm.vmsafe.check_docker_args", refuse)
     folder = tmp_path / "p"
     folder.mkdir()
     (tmp_path / "r").mkdir()
@@ -111,7 +111,7 @@ def test_vm_why_waits_for_a_refusal_still_being_written(tmp_path, monkeypatch, c
         slept.append(seconds)
         target.write_text('# header\n23:00:00Z  ENOENT  lookup  ".env": hidden\n')
 
-    monkeypatch.setattr("botrbac_cli.vm.time.sleep", fake_sleep)
+    monkeypatch.setattr("botrbac_cli.sandbox.vm.time.sleep", fake_sleep)
     assert main(["vm", "why", "--file", str(target)]) == 0
     assert slept and slept[0] >= 0.2
     assert ".env" in capsys.readouterr().out

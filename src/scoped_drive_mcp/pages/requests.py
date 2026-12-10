@@ -34,7 +34,7 @@ from ..humanize import (
     item_ids,
     matches,
 )
-from ..onedrive_client import OneDriveApiError, normalize_item_id
+from ..onedrive.client import OneDriveApiError, normalize_item_id
 from ..policy import PayloadToolError
 from ..ratelimit import allow
 from ..scope import InvalidInputError, validate_drive_id

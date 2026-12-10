@@ -4,8 +4,8 @@ Signing in (step 1) only proves who someone is. Each entry here is a separate,
 explicit step 2: the person chooses **Connect**, Google (or later, another provider)
 shows the wider permission, and the refresh token that comes back is stored for that
 person. Google Drive is the first connection; Notion, OneDrive and X are optional (each
-offered only when its OAuth client is configured, see notion.py, onedrive.py and
-twitter.py).
+offered only when its OAuth client is configured, see the notion/, onedrive/ and
+twitter/ packages).
 Adding another service means adding an entry here, a token slot for it, and the tools
 that use it; the sign-in step does not change.
 """
@@ -14,12 +14,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from .drive_client import ACCEPTABLE_SCOPES, DRIVE_FILE_SCOPE
-from .onedrive_client import ALLOWED_SCOPES as ONEDRIVE_ALLOWED_SCOPES
-from .onedrive_client import REQUIRED_SCOPE as ONEDRIVE_REQUIRED_SCOPE
-from .onedrive_client import SCOPES as ONEDRIVE_SCOPES
-from .twitter_client import POST_SCOPES as TWITTER_POST_SCOPES
-from .twitter_client import READ_SCOPES as TWITTER_READ_SCOPES
-from .twitter_client import requested_scopes as twitter_scopes
+from .onedrive.client import ALLOWED_SCOPES as ONEDRIVE_ALLOWED_SCOPES
+from .onedrive.client import REQUIRED_SCOPE as ONEDRIVE_REQUIRED_SCOPE
+from .onedrive.client import SCOPES as ONEDRIVE_SCOPES
+from .twitter.client import POST_SCOPES as TWITTER_POST_SCOPES
+from .twitter.client import READ_SCOPES as TWITTER_READ_SCOPES
+from .twitter.client import requested_scopes as twitter_scopes
 
 
 @dataclass(frozen=True)

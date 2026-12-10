@@ -8,10 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import state, vmsafe
+from botrbac_cli import state
 from botrbac_cli.main import main
-from botrbac_cli.vm import docker_args
-from botrbac_cli.vmsafe import UnsafeArgs, check_docker_args, folder_problems
+from botrbac_cli.sandbox import vmsafe
+from botrbac_cli.sandbox.vm import docker_args
+from botrbac_cli.sandbox.vmsafe import UnsafeArgs, check_docker_args, folder_problems
 
 
 @pytest.fixture

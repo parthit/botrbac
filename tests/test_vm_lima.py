@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import state, vmlima
+from botrbac_cli import state
 from botrbac_cli.main import main
+from botrbac_cli.sandbox import vmlima
 
 REPO = Path(__file__).resolve().parents[1]
 

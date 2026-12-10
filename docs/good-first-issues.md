@@ -70,7 +70,7 @@ so (or the maintainer can file them under the `good first issue` label), then fo
 - **What:** find out what Notion's API answers when a database id is fetched as a page: 404
   `object_not_found`, or 400 `validation_error`. The code that allows and reads databases depends
   on the answer, and it has only been run against a fake.
-- **Where:** `src/scoped_drive_mcp/notion.py` and `notion_client.py`; item U19 in
+- **Where:** `src/scoped_drive_mcp/notion/` (`service.py` and `client.py`); item U19 in
   [audits/AUDIT-2026-12-03.md](audits/AUDIT-2026-12-03.md), still open in the second review.
 - **Why:** if the answer is 400, a database cannot be allowed or read. You need a free Notion
   workspace and an internal integration; no change to the hosted site.

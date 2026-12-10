@@ -17,10 +17,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__, policy, state, vm
+from . import __version__, policy, state
 from .api import DEFAULT_SERVER, Api, ApiError, KeyChanged, NotLoggedIn, disconnected
 from .patterns import COMMAND_SERVER, normalize_server
 from .queue import KEEP_SENT, AuditQueue
+from .sandbox import vm
 
 
 def _api(_args: argparse.Namespace) -> Api:

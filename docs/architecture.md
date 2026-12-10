@@ -79,22 +79,54 @@ Blocking work (the Google client, the store) runs in worker threads; context var
 
 ## Where the code is
 
+The server, `src/scoped_drive_mcp/`. Files at the top level are the core; each optional feature
+is a package of its own, and its `__init__.py` says what it is, its tier and its docs page.
+
 ```
 api/index.py ──▶ server.py            build_app(): the one place everything is wired together
-                   ├─ auth.py, ratelimit.py, mcp_oauth.py      who is calling
-                   ├─ tools/        one module per group of MCP tools; each tool wrapped by policy.require
-                   │    └─ service.py ─▶ scope.py ─▶ drive_client.py     allowlist check, then Google
-                   ├─ dashboard.py   session, CSRF and error wrappers, route table
-                   │    ├─ rendering.py, security_headers.py, static_assets.py, public_site.py
-                   │    └─ pages/    one module per group of pages
-                   ├─ bridge/, external.py, drops.py            pairing, mail, sharing with people
-                   ├─ ops.py         readiness and scheduled clean-up
-                   ├─ observability.py, metrics.py   request ids, metric log lines, store counters
-                   └─ store/         backends ─ wrappers (prefix, signing, per-person) ─ records
+
+Core
+  auth.py, ratelimit.py, mcp_oauth.py      who is calling
+  policy.py                                roles: which tools a caller may use
+  tools/        one module per group of MCP tools; each tool wrapped by policy.require
+    └─ service.py ─▶ scope.py ─▶ drive_client.py     allowlist check, then Google Drive
+  extract.py    text from PDF and Office files (extract_*.py, in a child: extract_worker.py)
+  dashboard.py  session, CSRF and error wrappers, route table
+    ├─ rendering.py, security_headers.py, static_assets.py, public_site.py
+    └─ pages/   one module per group of pages
+  ops.py        readiness and scheduled clean-up
+  observability.py, metrics.py   request ids, metric log lines, store counters
+  store/        backends ─ wrappers (prefix, signing, per-person) ─ records
+
+Optional features, each offered only when it is configured
+  notion/       Beta           Notion pages and databases            docs/notion.md
+  onedrive/     Beta           OneDrive files and folders            docs/onedrive.md
+  terminal/     Beta           the server side of the botrbac CLI    docs/terminal.md
+  external.py, drops.py, peer_requests.py
+                Beta           sharing and sending files to people   docs/sharing.md
+  bridge/       Beta / Experimental
+                               pairing (Beta); the mailbox and plans between your own
+                               assistants (Experimental)             docs/sharing.md
+  twitter/      Experimental   X (Twitter)                           docs/twitter.md
+```
+
+A connection package holds `service.py` (the allowlist and what each tool returns) and
+`client.py` (the provider's API). Its tools stay in `tools/` and its pages in `pages/`, with the
+other tools and pages.
+
+The CLI, `src/botrbac_cli/` (Beta, [terminal.md](terminal.md)):
+
+```
+main.py        the botrbac command
+  check.py, protect.py, shellcmd.py, policy.py, patterns.py   the hook: is this tool call allowed
+  gateway.py, hooks.py, agents.py, coverage.py                 wiring agents and MCP servers
+  queue.py, chain.py, sync.py, signing.py, sealing.py          the signed audit log
+  sandbox/     Experimental   the sandbox VM (botrbac vm)       docs/sandbox-vm.md
 ```
 
 Dependencies point down and to the right: tools and pages call services, services call the store
-and the Drive client, and nothing below `server.py` imports it.
+and the Drive client, and nothing below `server.py` imports it. The CLI never imports the server,
+and nothing in the CLI imports `sandbox/` except `main.py`.
 
 ## Data model
 
@@ -207,7 +239,7 @@ Written down so it is a decision, not a surprise.
   the store and the wake settings (bar one report), and should become its own object that
   `Mailbox` holds.
 - **The largest modules left** are single classes: `mcp_oauth.py` (the OAuth server),
-  `onedrive.py`, `service.py` and the like. Each does one job, and none splits by moving code:
+  `onedrive/service.py`, `service.py` and the like. Each does one job, and none splits by moving code:
   cutting a class up means mixins or new objects, which is a design change (see `Mailbox` above).
   The modules that had seams were split along them. `dashboard.py` keeps the session, CSRF and
   error wrappers and the route table (`build_dashboard` is one long function on purpose, so every

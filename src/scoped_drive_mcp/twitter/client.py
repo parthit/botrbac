@@ -27,7 +27,7 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 
-from .httppool import SharedTransport
+from ..httppool import SharedTransport
 
 API_BASE = "https://api.x.com/2"
 AUTHORIZE_URL = "https://x.com/i/oauth2/authorize"

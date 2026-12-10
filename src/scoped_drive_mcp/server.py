@@ -75,8 +75,8 @@ from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
 from .notify import MailSettings, RequestNotifier, send_smtp
 from .notify import Sender as MailSender
-from .notion import NotionService
-from .notion_client import HttpNotionApi, NotionApi, NotionOAuth
+from .notion.client import HttpNotionApi, NotionApi, NotionOAuth
+from .notion.service import NotionService
 from .oauth import GoogleOAuthClient, OAuthClient
 from .observability import (
     ObservabilityMiddleware,
@@ -84,8 +84,8 @@ from .observability import (
     server_error,
     tool_call,
 )
-from .onedrive import OneDriveService
-from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
+from .onedrive.client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
+from .onedrive.service import OneDriveService
 from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
 from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
@@ -140,8 +140,8 @@ from .tools.instructions import (
     TWITTER_POST_INSTRUCTIONS,
 )
 from .tools.instructions import WATCH_MAIL as WATCH_MAIL  # imported from here by tests
-from .twitter import TwitterActions, TwitterService
-from .twitter_client import HttpTwitterApi, TwitterApi, TwitterOAuth
+from .twitter.client import HttpTwitterApi, TwitterApi, TwitterOAuth
+from .twitter.service import TwitterActions, TwitterService
 from .uploads import DirectUploads, UploadSessions
 from .wake import DEFAULT_ALLOWLIST, WakeSettings, decode_kek
 from .webpush import PushError, PushNotifier, VapidKeys

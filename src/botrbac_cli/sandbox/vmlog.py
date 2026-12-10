@@ -109,7 +109,7 @@ def format_rows(rows: list[dict[str, Any]]) -> list[str]:
 
 
 def cmd_log(args: argparse.Namespace) -> int:
-    from . import state
+    from .. import state
 
     folder = Path(args.audit_dir or state.home_path() / "vm-audit").expanduser()
     if not folder.is_dir():

@@ -1,5 +1,8 @@
 """Pairings between people, and the mailbox between one person's own assistants.
 
+Tier: pairing with people is Beta; the mailbox and plans between your own assistants are
+Experimental. Docs: docs/sharing.md.
+
 Each person is their Google account. The record lives on the root key-value store
 (global `bridge:` keys), not in one person's actor prefix.
 

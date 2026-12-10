@@ -22,8 +22,8 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import egress
-from botrbac_cli.egress import (
+from botrbac_cli.sandbox import egress
+from botrbac_cli.sandbox.egress import (
     PLACEHOLDER_PREFIX,
     BadRequest,
     CertAuthority,
@@ -35,7 +35,7 @@ from botrbac_cli.egress import (
     copy_body,
     sni_from_client_hello,
 )
-from botrbac_cli.policyfs import Audit
+from botrbac_cli.sandbox.policyfs import Audit
 from tests.test_vm_egress import (
     FakeDNS,
     Origin,

@@ -28,7 +28,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
-from .httppool import SharedTransport
+from ..httppool import SharedTransport
 
 AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
 AUTHORIZE_URL = f"{AUTHORITY}/authorize"

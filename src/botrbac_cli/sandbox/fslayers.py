@@ -274,7 +274,7 @@ def role_layers(role_name: str | None = None) -> list[tuple[str, list[str]]]:
     newest issue time, offline grace). Raises `LayerError` when that policy cannot be used,
     since then nobody can tell whether the role would hide more.
     """
-    from . import policy, session
+    from .. import policy, session
 
     enforcer = policy.Enforcer()
     layers, _name, why = enforcer.layers()

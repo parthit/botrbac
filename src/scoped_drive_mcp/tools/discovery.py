@@ -13,11 +13,11 @@ from ..drive_client import (
     is_connection_ended,
     is_drive_unavailable,
 )
-from ..notion import NotionService
-from ..onedrive import OneDriveService
+from ..notion.service import NotionService
+from ..onedrive.service import OneDriveService
 from ..policy import PayloadToolError, may_call, require
 from ..service import DriveService
-from ..twitter import TwitterService
+from ..twitter.service import TwitterService
 from .common import READ_ONLY, _run
 
 # How many top-level items of each service are shown. The service's own list tool has all.
