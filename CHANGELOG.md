@@ -18,8 +18,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
-- The home page title and description say "AI assistants": "Bot RBAC: Access control for AI
-  assistants and agents".
+- The home page title and description say "AI assistants", not only "AI agents": "Bot RBAC:
+  Role-based access control for AI assistants".
 
 - For contributors: each optional feature is a package of its own. The sandbox VM modules moved to
   `src/botrbac_cli/sandbox/`, and Notion, OneDrive and X to `src/scoped_drive_mcp/notion/`,

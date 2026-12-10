@@ -142,4 +142,13 @@ limit an assistant's Drive access, written as an answer first and a link second.
 - Guide pages for the searches people type: `/docs/access-control-for-ai-assistants` and
   `/docs/limit-google-drive-access`, in the sitemap and `llms.txt`.
 - The homepage title and description say "AI assistants", not only "AI agents".
+
+## 7. Who already ranks, and where to be mentioned
+
+On 10 December 2026 a search for limiting ChatGPT or Claude to one Drive folder returned Google's own
+Drive MCP docs, PortEden (a commercial scoped Drive MCP server, listed on mcp.so), and comparison
+articles such as Activepieces' "Google Drive MCP server options compared 2026", fast.io's "What data
+can Claude access through connectors?" and Composio's Google Drive MCP guide. Ask the authors of the
+comparison articles to consider Bot RBAC for their next update: one short, polite email each, with
+the guide link and what is different (open source, `drive.file`, a role per assistant).
 - `server.json` (MCP Registry) and `glama.json` (Glama ownership).
