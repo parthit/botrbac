@@ -82,6 +82,18 @@
      Connections to delete the tokens and ask X to revoke them, or remove Bot RBAC on X under
      Settings → Security and account access → Apps and sessions.</p>
 
+  <h2>Gmail data we access</h2>
+  <p>Connecting Gmail is optional, and only offered to the accounts this deployment lists.
+     Google then asks you to let Bot RBAC read your email. Google can’t limit that to some
+     messages, so this app lets an assistant read only mail under the Gmail labels you allow
+     on Files, never mail in spam or trash, and only for the assistants you turn Gmail on
+     for. This app never sends, drafts, labels, moves or deletes mail. Your mailbox address
+     is used only to check it is your own. The Gmail tokens are stored encrypted, like the
+     Google refresh token. Messages are read only to answer an assistant’s request and are
+     not stored; humans don’t read your mail. Disconnect Gmail in Connections to delete the
+     tokens and ask Google to revoke them, or remove Bot RBAC at
+     myaccount.google.com/connections.</p>
+
   <h2>How we use it</h2>
   <p>Google user data is used only to provide the features on the home page and in the
      dashboard:</p>

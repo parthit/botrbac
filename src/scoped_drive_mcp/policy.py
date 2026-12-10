@@ -21,6 +21,7 @@ from .drive_client import (
     is_connection_ended,
     is_drive_unavailable,
 )
+from .gmail.client import GmailApiError
 from .notion.client import NotionApiError
 from .observability import reference_note
 from .onedrive.client import OneDriveApiError
@@ -66,11 +67,18 @@ TWITTER_ENGAGE_TOOLS: frozenset[str] = frozenset({"twitter_like", "twitter_repos
 # (twitter.ACTIONS, Files → From X); the service checks it on every call.
 TWITTER_WRITE_TOOLS: frozenset[str] = TWITTER_POST_TOOLS | TWITTER_ENGAGE_TOOLS
 
+# Reading the person's own Gmail, limited to the labels they allowed (gmail/service.py).
+# Read-only: nothing sends, drafts, labels or deletes mail.
+GMAIL_TOOLS: frozenset[str] = frozenset(
+    {"gmail_list_allowed", "gmail_search", "gmail_read_message", "gmail_read_thread"}
+)
+
 VIEWER_TOOLS: frozenset[str] = (
     GUEST_TOOLS
     | NOTION_TOOLS
     | ONEDRIVE_TOOLS
     | TWITTER_TOOLS
+    | GMAIL_TOOLS
     | frozenset(
         {
             # What this connection can reach, in one call (tools/discovery.py).
@@ -219,11 +227,14 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # reposting on X for this app (what the person also turned on on Files → From X).
     "x": TWITTER_TOOLS | TWITTER_WRITE_TOOLS,
     "x_write": TWITTER_WRITE_TOOLS,
+    # "gmail": reading the person's Gmail (the labels they allowed) for this app.
+    "gmail": GMAIL_TOOLS,
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # A part with no saved choice for an app is on, as for every app connected before the
-# switches existed, except these: acting on X in the person's name is chosen per app.
-FEATURE_DEFAULTS: dict[str, bool] = {"x_write": False}
+# switches existed, except these: acting on X in the person's name, and reading their
+# mail, are chosen per app.
+FEATURE_DEFAULTS: dict[str, bool] = {"x_write": False, "gmail": False}
 
 
 def feature_default(name: str) -> bool:
@@ -624,6 +635,14 @@ def require(
                 raise CodedToolError(
                     "upstream_error",
                     "X request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
+            except GmailApiError as exc:
+                audit(tool=tool, decision="error", reason="gmail_error", **who, **ids)
+                logger.warning("tool %s: %s", tool, exc)
+                raise CodedToolError(
+                    "upstream_error",
+                    "Gmail request failed. Try again in a moment.",
                     retryable=True,
                 ) from None
             except Exception as exc:

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_tabs.html" import files_tabs %}
+{% block title %}Mail from Gmail{% endblock %}
+{% block content %}
+<h1>Files</h1>
+{{ files_tabs('gmail', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab) }}
+{% if not gmail_connected %}
+<div class="card empty" id="gmail-connect">
+  <h2>Gmail isn’t connected</h2>
+  <p>Connect Gmail, then come back here and <b>Allow</b> the labels your assistants may read. Only mail under an allowed label is reachable, and only to read: Bot RBAC never sends, drafts, labels or deletes mail.</p>
+  <p class="muted small" id="gmail-unverified">Google first shows “Google hasn’t verified this app”. This deployment’s Gmail access isn’t verified by Google. To continue, choose <b>Advanced</b>, then <b>Go to</b> the app.</p>
+  <form method="post" action="/connect/gmail">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="/files?tab=gmail">
+    <button class="primary" type="submit">Connect Gmail</button>
+  </form>
+</div>
+{% else %}
+<p class="muted lead">Your assistants can read only mail under the labels you <b>Allow</b> here, and only if you turn <b>Gmail</b> on for them under <a href="/connections#assistants">Connections</a>. Mail in spam or trash stays closed. Bot RBAC never sends, drafts, labels or deletes mail.{% if mailbox %} Mailbox: <b>{{ mailbox }}</b>.{% endif %}</p>
+
+<h2>Allowed <span class="count neutral">{{ allowed | length }}</span></h2>
+{% if allowed %}
+<table class="cards" data-list>
+  <thead><tr><th>Label</th><th>Added</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for e in allowed %}
+  <tr data-row>
+    <td data-label="Label">{{ e.name }}</td>
+    <td data-label="Added" class="muted">{{ e.granted_at | when }}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/gmail/remove" data-confirm="Stop assistants reading mail under this label?" data-confirm-action="Remove">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="label" value="{{ e.id }}">
+        <button class="danger" type="submit">Remove<span class="sr-only"> {{ e.name }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="gmail-none-allowed">No labels are allowed yet. Allow one of yours below.</p>
+{% endif %}
+
+<h2>Your labels</h2>
+<p class="muted small">Only labels you made in Gmail can be allowed. Make one, such as “Assistant”, and put on it the mail your assistants may read; a Gmail filter can do that for you.</p>
+{% if gmail_error %}
+<div class="warn" role="alert" id="gmail-error">{{ gmail_error }}</div>
+{% elif own_labels %}
+<table class="cards">
+  <thead><tr><th>Label</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for l in own_labels %}
+  <tr>
+    <td data-label="Label">{{ l.name }}</td>
+    <td data-label="Action">
+      {% if l.allowed %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed</span>
+      {% else %}
+      <form class="inline" method="post" action="/gmail/allow">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="label" value="{{ l.id }}">
+        <button type="submit">Allow<span class="sr-only"> {{ l.name }}</span></button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="gmail-no-labels">You haven’t made any labels in Gmail yet. Make one in Gmail, then reload this page.</p>
+{% endif %}
+
+<h2>Disconnect</h2>
+<form method="post" action="/connect/gmail/disconnect" data-confirm="Disconnect Gmail? Assistants lose access to it immediately, and your list of allowed labels is cleared." data-confirm-action="Disconnect">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="danger" type="submit">Disconnect Gmail</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -7,11 +7,21 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Added
+
+- **Gmail** (experimental, off unless configured): assistants can read and search the mail you put
+  under Gmail labels you allow on Files → From Gmail, and nothing else. Read-only: nothing sends,
+  drafts, labels or deletes mail. Spam and trash stay closed. Each app needs its own **Gmail** switch,
+  which starts off. Offered only to the addresses in `GMAIL_ALLOWED_ACCOUNTS`, through a Google OAuth
+  client of its own (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`). See
+  [docs/gmail.md](docs/gmail.md).
+
 ### Changed
 
 - For contributors: each optional feature is a package of its own. The sandbox VM modules moved to
   `src/botrbac_cli/sandbox/`, and Notion, OneDrive and X to `src/scoped_drive_mcp/notion/`,
-  `onedrive/` and `twitter/` (`service.py` and `client.py` in each). Import paths changed and
+  `onedrive/` and `twitter/` (`service.py` and `client.py` in each). Gmail follows the same layout in
+  `gmail/`. Import paths changed and
   nothing else did; each package's `__init__.py` gives its tier and docs page.
 
 ## [0.2.0] - 2026-12-08

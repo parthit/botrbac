@@ -73,7 +73,7 @@ know.
 | `outcome` | `ok` (under 400), `client_error` (4xx), `unauthenticated` (401), `rate_limited` (429), `error` (5xx), `exception` (raised before answering) |
 | `duration_ms` | whole milliseconds, start to end of the answer |
 | `store_ops` | store round-trips the request made |
-| `upstream`, `upstream_ms`, `upstream_calls` | only when the request called out: `drive`, `notion`, `onedrive`, `twitter`, `other` or `mixed`; the time of those calls added up (parallel calls add up to more than the wall-clock time); how many |
+| `upstream`, `upstream_ms`, `upstream_calls` | only when the request called out: `drive`, `notion`, `onedrive`, `twitter`, `gmail`, `other` or `mixed`; the time of those calls added up (parallel calls add up to more than the wall-clock time); how many |
 | `error_class` | only when the request raised: the exception's class name |
 
 `event: "tool_metric"`, one per MCP tool call (a tool call also writes its `http_request` line, with
@@ -87,7 +87,7 @@ the same `request_id`):
 | `role` | the connection's role (`viewer`, `editor`, `admin`), or `none` |
 | `outcome` | `ok`, `refused_role` (the role may not call this tool), `refused_allowlist` (outside what the person allowed), `refused_other`, `invalid_input`, `not_connected` (the person has not connected the service, or must reconnect), `rate_limited`, `upstream_error` (Google, Notion, Microsoft or X failed), `tool_error` (the tool's own refusal with no code, or arguments that do not fit it), `error` (a bug or an outage here) |
 | `duration_ms`, `store_ops` | for this call alone |
-| `upstream` | which service the tool works against: `drive`, `notion`, `onedrive`, `twitter`, or `none` |
+| `upstream` | which service the tool works against: `drive`, `notion`, `onedrive`, `twitter`, `gmail`, or `none` |
 | `upstream_ms`, `upstream_calls` | when the call went out. Drive calls made through the batch and download paths are not timed |
 | `error_class` | only with `outcome: "error"`: the exception's class name |
 

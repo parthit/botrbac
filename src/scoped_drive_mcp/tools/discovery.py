@@ -13,6 +13,7 @@ from ..drive_client import (
     is_connection_ended,
     is_drive_unavailable,
 )
+from ..gmail.service import GmailService
 from ..notion.service import NotionService
 from ..onedrive.service import OneDriveService
 from ..policy import PayloadToolError, may_call, require
@@ -25,7 +26,7 @@ ROOTS = 25
 
 
 def _stored(list_roots: Any, list_tool: str) -> dict[str, Any]:
-    """A service whose allowed list is stored here (OneDrive, Notion, X): its first items."""
+    """A service whose allowed list is stored here (OneDrive, Notion, X, Gmail): its first items."""
     try:
         items = list_roots().get("items") or []
     except PayloadToolError as exc:
@@ -45,6 +46,7 @@ def register(
     notion: NotionService | None,
     onedrive: OneDriveService | None,
     twitter: TwitterService | None = None,
+    gmail: GmailService | None = None,
 ) -> None:
     def drive_roots() -> dict[str, Any]:
         try:
@@ -86,6 +88,9 @@ def register(
         if twitter is not None and may_call(principal, "twitter_list_allowed"):
             # X accounts and lists, not files: read them with twitter_read_timeline.
             services["x"] = _stored(twitter.list_allowed, "twitter_list_allowed")
+        if gmail is not None and may_call(principal, "gmail_list_allowed"):
+            # Gmail labels, not files: search them with gmail_search.
+            services["gmail"] = _stored(gmail.list_allowed, "gmail_list_allowed")
         if may_call(principal, "list_shared_with_me"):
             # Who shares what is not repeated here: that tool tells each owner it was read.
             services["shared_with_me"] = {"list_tool": "list_shared_with_me"}

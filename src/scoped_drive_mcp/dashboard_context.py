@@ -73,6 +73,8 @@ class DashboardContext:
     # TWITTER_ALLOW_ENGAGE: assistants that may edit can like and repost. Like
     # twitter_post, it changes the pages and the scopes Connect X asks for.
     twitter_engage: bool = False
+    # Gmail (gmail.GmailService), when its OAuth client is configured. None hides it.
+    gmail: Any = None
     # Files paired people send this person (drops.DropBox). None hides sending.
     drops: Any = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
@@ -242,6 +244,16 @@ class DashboardContext:
             return None
         return self.vault.twitter()
 
+    def gmail_record(self) -> dict[str, str] | None:
+        """This person's stored Gmail connection, when Gmail is offered here."""
+        if self.gmail is None or not self.vault.enabled:
+            return None
+        return self.vault.gmail()
+
+    def gmail_offered(self) -> bool:
+        """Gmail is set up here and the signed-in person is on GMAIL_ALLOWED_ACCOUNTS."""
+        return self.gmail is not None and self.gmail.may_connect(current_actor.get() or "")
+
     def allowed_total(self, drive_count: int | None = None) -> int:
         """How many items the Allowed tab lists: Drive, plus OneDrive and Notion when offered."""
         total = len(self.allowlist.entries()) if drive_count is None else drive_count
@@ -273,6 +285,14 @@ class DashboardContext:
                 connected = record is not None
                 if record and record.get("account"):
                     detail = f"Account: {record['account']}"
+                needs_upgrade = False
+            elif conn.provider == "gmail":
+                if not self.gmail_offered():
+                    continue
+                record = self.gmail_record()
+                connected = record is not None
+                if record and record.get("email"):
+                    detail = f"Mailbox: {record['email']}"
                 needs_upgrade = False
             elif conn.provider == "twitter":
                 if self.twitter is None:

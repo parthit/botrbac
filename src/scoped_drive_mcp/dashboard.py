@@ -69,6 +69,7 @@ from .pages.connections import connection_pages
 from .pages.consent import consent_pages
 from .pages.drops import drop_pages
 from .pages.files import file_pages
+from .pages.gmail import gmail_pages
 from .pages.inbox import inbox_pages
 from .pages.kit import Handler, Kit
 from .pages.metrics import metrics_pages
@@ -522,11 +523,13 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
     signin = signin_pages(kit, picked)
     x_pages = twitter_pages(kit)
+    mail_pages = gmail_pages(kit)
     conn = connection_pages(
         kit,
         start_oauth=signin.start_oauth,
         login_rate_limited=signin.login_rate_limited,
         twitter=x_pages,
+        gmail=mail_pages,
     )
     files = file_pages(kit)
     share = sharing_pages(kit, still_covered=files.still_covered)
@@ -544,6 +547,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         notion_files=conn.notion_files,
         onedrive_files=conn.onedrive_files,
         twitter_files=x_pages.twitter_files,
+        gmail_files=mail_pages.gmail_files,
         sharing=share.sharing,
         shared_overview=drops.shared_overview,
         activity=reqs.activity,
@@ -581,6 +585,9 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/twitter/allow", csrf_protected(x_pages.twitter_allow), methods=["POST"]),
         Route("/twitter/remove", csrf_protected(x_pages.twitter_remove), methods=["POST"]),
         Route("/twitter/actions", csrf_protected(x_pages.twitter_actions), methods=["POST"]),
+        Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
+        Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),
+        Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
         Route("/overview", owner_only(files.overview), methods=["GET"]),

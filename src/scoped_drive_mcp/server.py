@@ -70,6 +70,8 @@ from .drop_storage import (
 )
 from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
+from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi, parse_accounts
+from .gmail.service import GmailService
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
@@ -99,6 +101,7 @@ from .service import DriveService
 from .shared_sources import DriveSharedSource, SharedWithMe
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
+    GMAIL_ALLOWLIST_KEY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
@@ -125,6 +128,7 @@ from .tools import checkouts as checkout_tools
 from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
+from .tools import gmail as gmail_tools
 from .tools import mailbox as mailbox_tools
 from .tools import notion as notion_tools
 from .tools import onedrive as onedrive_tools
@@ -132,6 +136,7 @@ from .tools import shared as shared_tools
 from .tools import twitter as twitter_tools
 from .tools import uploads as upload_tools
 from .tools.instructions import (
+    GMAIL_INSTRUCTIONS,
     INSTRUCTIONS,
     NOTION_CREATE_INSTRUCTIONS,
     NOTION_INSTRUCTIONS,
@@ -245,6 +250,7 @@ def create_mcp(
     twitter: TwitterService | None = None,
     twitter_post: bool = False,
     twitter_engage: bool = False,
+    gmail: GmailService | None = None,
 ) -> ScopedFastMCP:
     mcp = ScopedFastMCP(
         "scoped-drive",
@@ -257,7 +263,8 @@ def create_mcp(
             TWITTER_POST_INSTRUCTIONS
             if twitter is not None and (twitter_post or twitter_engage)
             else ""
-        ),
+        )
+        + (GMAIL_INSTRUCTIONS if gmail is not None else ""),
         stateless_http=True,
         json_response=True,
         streamable_http_path=MCP_PATH,
@@ -275,7 +282,7 @@ def create_mcp(
     run_shared = shared_tools.shared_runner(shares)
 
     # Clients see the tools in the order they are registered here.
-    discovery_tools.register(mcp, service, notion, onedrive, twitter)
+    discovery_tools.register(mcp, service, notion, onedrive, twitter, gmail)
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
     mailbox_tools.register(mcp, guarded, box)
@@ -287,6 +294,7 @@ def create_mcp(
     notion_tools.register(mcp, notion, notion_create)
     onedrive_tools.register(mcp, guarded, onedrive)
     twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
+    gmail_tools.register(mcp, gmail)
 
     return mcp
 
@@ -583,6 +591,37 @@ def _twitter_service(
     )
 
 
+def _gmail_service(
+    settings: Settings,
+    vault: TokenVault,
+    actor_kv: KeyValueStore,
+    api_factory: Callable[[str], GmailApi] | None,
+    gmail_oauth: GmailOAuth | None,
+) -> GmailService | None:
+    # Gmail: offered only when its own OAuth client is configured (or a test injects one).
+    if gmail_oauth is None and settings.gmail_configured:
+        assert settings.gmail_oauth_client_id is not None
+        assert settings.gmail_oauth_client_secret is not None
+        gmail_oauth = GmailOAuth(
+            settings.gmail_oauth_client_id.get_secret_value().strip(),
+            settings.gmail_oauth_client_secret.get_secret_value().strip(),
+            f"{settings.app_base_url}/connect/gmail/callback",
+        )
+    return (
+        GmailService(
+            lambda: vault,
+            Allowlist(actor_kv, GMAIL_ALLOWLIST_KEY),
+            api_factory or HttpGmailApi,
+            gmail_oauth,
+            allowed_accounts=parse_accounts(settings.gmail_allowed_accounts),
+            base_url=settings.app_base_url,
+            max_chars=settings.max_chars,
+        )
+        if gmail_oauth is not None
+        else None
+    )
+
+
 def _onedrive_service(
     settings: Settings,
     vault: TokenVault,
@@ -742,6 +781,8 @@ def build_app(
     onedrive_oauth: OneDriveOAuth | None = None,
     twitter_api_factory: Callable[[str], TwitterApi] | None = None,
     twitter_oauth: TwitterOAuth | None = None,
+    gmail_api_factory: Callable[[str], GmailApi] | None = None,
+    gmail_oauth: GmailOAuth | None = None,
     blob_api: BlobApi | None = None,
     blob_signer: BlobSigner | None = None,
     mail_sender: MailSender | None = None,
@@ -1002,6 +1043,7 @@ def build_app(
     )
     notion = _notion_service(settings, vault, actor_kv, notion_api_factory, notion_oauth)
     twitter = _twitter_service(settings, vault, actor_kv, twitter_api_factory, twitter_oauth)
+    gmail = _gmail_service(settings, vault, actor_kv, gmail_api_factory, gmail_oauth)
     # Upload links (start_upload with direct): the same Blob store and signer as held
     # files, inside the same free-tier budget.
     direct_uploads = (
@@ -1027,6 +1069,7 @@ def build_app(
         twitter=twitter,
         twitter_post=settings.twitter_allow_post,
         twitter_engage=settings.twitter_allow_engage,
+        gmail=gmail,
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
@@ -1108,6 +1151,7 @@ def build_app(
         twitter=twitter,
         twitter_post=twitter is not None and settings.twitter_allow_post,
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
+        gmail=gmail,
         drops=drop_box,
         terminal=terminal,
         notifier=notifier,

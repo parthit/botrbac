@@ -3,9 +3,9 @@
 Signing in (step 1) only proves who someone is. Each entry here is a separate,
 explicit step 2: the person chooses **Connect**, Google (or later, another provider)
 shows the wider permission, and the refresh token that comes back is stored for that
-person. Google Drive is the first connection; Notion, OneDrive and X are optional (each
-offered only when its OAuth client is configured, see the notion/, onedrive/ and
-twitter/ packages).
+person. Google Drive is the first connection; Notion, OneDrive, X and Gmail are optional
+(each offered only when its OAuth client is configured, see the notion/, onedrive/,
+twitter/ and gmail/ packages).
 Adding another service means adding an entry here, a token slot for it, and the tools
 that use it; the sign-in step does not change.
 """
@@ -14,6 +14,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from .drive_client import ACCEPTABLE_SCOPES, DRIVE_FILE_SCOPE
+from .gmail.client import ALLOWED_SCOPES as GMAIL_ALLOWED_SCOPES
+from .gmail.client import READONLY_SCOPE as GMAIL_READONLY_SCOPE
+from .gmail.client import SCOPES as GMAIL_SCOPES
 from .onedrive.client import ALLOWED_SCOPES as ONEDRIVE_ALLOWED_SCOPES
 from .onedrive.client import REQUIRED_SCOPE as ONEDRIVE_REQUIRED_SCOPE
 from .onedrive.client import SCOPES as ONEDRIVE_SCOPES
@@ -29,7 +32,8 @@ class Connection:
     name: str
     """What the person sees, e.g. "Google Drive"."""
     provider: str
-    """Who runs the consent screen: "google", "notion", "microsoft" or "twitter"."""
+    """Who runs the consent screen: "google", "notion", "microsoft", "twitter" or "gmail"
+    (Google too, with Gmail's own OAuth client)."""
     scopes: tuple[str, ...]
     """Scopes requested in addition to the sign-in scopes."""
     required_scope: str
@@ -165,7 +169,27 @@ def twitter_connection(allow_post: bool, allow_engage: bool) -> Connection:
     )
 
 
-CONNECTIONS: dict[str, Connection] = {c.key: c for c in (GOOGLE_DRIVE, NOTION, ONEDRIVE, TWITTER)}
+GMAIL = Connection(
+    key="gmail",
+    name="Gmail",
+    provider="gmail",
+    scopes=GMAIL_SCOPES,
+    required_scope=GMAIL_READONLY_SCOPE,
+    allowed_scopes=GMAIL_ALLOWED_SCOPES,
+    summary="Only the Gmail labels you allow, and only to read.",
+    disclosure=(
+        "Google will ask you to let Bot RBAC read your email. Google can't limit that to "
+        "some messages, so Bot RBAC holds assistants to the labels you allow on Files: "
+        "label the mail they may read. Bot RBAC never sends, drafts, labels or deletes "
+        "mail. Google shows a “Google hasn’t verified this app” screen first: this "
+        "deployment's Gmail access is not verified by Google. Choose Advanced, then Go to "
+        "the app, to continue."
+    ),
+)
+
+CONNECTIONS: dict[str, Connection] = {
+    c.key: c for c in (GOOGLE_DRIVE, NOTION, ONEDRIVE, TWITTER, GMAIL)
+}
 
 
 def get_connection(key: str | None) -> Connection | None:

@@ -176,6 +176,10 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "twitter_create_post": ("posted on X for you", "post on X for you"),
     "twitter_like": ("liked a post on X for you", "like a post on X for you"),
     "twitter_repost": ("reposted a post on X for you", "repost a post on X for you"),
+    "gmail_list_allowed": ("listed your allowed Gmail labels", "list your Gmail labels"),
+    "gmail_search": ("searched your allowed Gmail labels", "search your Gmail"),
+    "gmail_read_message": ("read an email", "read an email"),
+    "gmail_read_thread": ("read an email conversation", "read an email conversation"),
     "create_shared_doc": ("created a doc in {item}", "create a doc in {item}"),
     "create_shared_folder": ("created a folder in {item}", "create a folder in {item}"),
     "upload_shared_file": ("uploaded a file to {item}", "upload a file to {item}"),
@@ -399,6 +403,12 @@ _REFUSALS = {
     "twitter_action_off": "you haven’t turned that on for assistants on X",
     "twitter_post_refused": "X refused the post",
     "twitter_unavailable": "X didn’t answer; the post may or may not exist",
+    "gmail_not_allowed": "that email isn’t under a label you allowed",
+    "gmail_not_connected": "Gmail isn’t connected",
+    "gmail_reconnect": "Gmail needs to be connected again",
+    "gmail_error": "Gmail returned an error",
+    "gmail_rate_limited": "Gmail was limiting calls",
+    "gmail_unavailable": "Google didn’t answer",
 }
 
 
@@ -627,6 +637,16 @@ def _owner_row(
             f"You removed the X account or list {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
+        "gmail_connect": ("You connected Gmail.", Badge("ok", "Connected", "✓")),
+        "gmail_disconnect": ("You disconnected Gmail.", Badge("", "Disconnected", "–")),
+        "gmail_allow": (
+            f"You allowed the Gmail label {notion_name} for your assistants.",
+            _ALLOWED,
+        ),
+        "gmail_remove": (
+            f"You removed the Gmail label {notion_name} from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
         "twitter_actions": (
             "You changed what assistants may do on X"
             + _x_actions_changed(record.get("on"), record.get("off"))
@@ -643,6 +663,16 @@ def _owner_row(
                 "Connecting Google Drive was refused: Google returned a different account."
             ),
             "csrf": "A form was refused because it didn’t come from this site.",
+            "gmail_connect": (
+                "Connecting Gmail was refused"
+                + (
+                    ": Google returned a different account."
+                    if reason == "other_account"
+                    else ": this account isn’t on the list allowed to connect Gmail."
+                    if reason == "not_offered"
+                    else "."
+                )
+            ),
             "oauth_ended": (
                 f"{client} was disconnected: a sign-in token was used twice, which means a "
                 "copy of it may have been taken. Connect it again if it was yours."

@@ -3,7 +3,7 @@
 {% block title %}Files from X{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('twitter', allow_count, notion_tab, onedrive_tab, twitter_tab) }}
+{{ files_tabs('twitter', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab) }}
 {% if not twitter_connected %}
 <div class="card empty" id="twitter-connect">
   <h2>X isn’t connected</h2>

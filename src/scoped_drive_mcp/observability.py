@@ -171,13 +171,14 @@ def note_store_op() -> None:
 
 
 # The services a call can go out to. A fixed set: these are label values.
-UPSTREAMS = ("drive", "notion", "onedrive", "twitter")
+UPSTREAMS = ("drive", "notion", "onedrive", "twitter", "gmail")
 _UPSTREAM_HOSTS = {
     "api.notion.com": "notion",
     "graph.microsoft.com": "onedrive",
     "login.microsoftonline.com": "onedrive",
     "api.x.com": "twitter",
     "api.twitter.com": "twitter",
+    "gmail.googleapis.com": "gmail",
 }
 
 
@@ -304,6 +305,7 @@ _OUTCOME_BY_CODE = {
     "not_shared": "refused_allowlist",
     "onedrive_not_allowed": "refused_allowlist",
     "twitter_not_allowed": "refused_allowlist",
+    "gmail_not_allowed": "refused_allowlist",
     "trashed": "refused_allowlist",
     "invalid_input": "invalid_input",
     "too_large": "invalid_input",
@@ -312,6 +314,7 @@ _OUTCOME_BY_CODE = {
     "rate_limited": "rate_limited",
     "too_many_requests": "rate_limited",
     "twitter_rate_limited": "rate_limited",
+    "gmail_rate_limited": "rate_limited",
     "row_budget_exceeded": "rate_limited",
     "busy": "rate_limited",
     "upstream_error": "upstream_error",
@@ -335,7 +338,7 @@ def outcome_for_code(code: object) -> str:
 
 
 def _upstream_of(tool: str) -> str:
-    for prefix in ("notion", "onedrive", "twitter"):
+    for prefix in ("notion", "onedrive", "twitter", "gmail"):
         if tool.startswith(prefix + "_"):
             return prefix
     return "drive" if tool in _DRIVE_TOOLS else "none"

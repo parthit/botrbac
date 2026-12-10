@@ -1283,7 +1283,7 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
     # A record saved before X existed (no x keys) reads the same way.
     oauth.store.set(f"oauth:features:{gid}", '{"mailbox": true, "shared": true}')
     assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
-                                      "x_write": False}  # fmt: skip
+                                      "x_write": False, "gmail": False}  # fmt: skip
     assert "twitter_read_timeline" in _x_tools(c, token)
     assert "twitter_like" not in _x_tools(c, token)
 
