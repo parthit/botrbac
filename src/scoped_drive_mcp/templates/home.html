@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Roles for your AI agents{% endblock %}
 {#- The brand leads the homepage title, so it is not appended a second time. -#}
-{% block full_title %}Bot RBAC: Role-based access control for AI agents{% endblock %}
+{% block full_title %}Bot RBAC: Access control for AI assistants and agents{% endblock %}
 {% block og_title %}Bot RBAC: Pick what agents see. Refuse the rest.{% endblock %}
 {% block canonical_path %}/{% endblock %}
-{% block description %}Give AI agents only what you choose. Connect Claude, ChatGPT or Cursor to Google Drive, Notion or OneDrive; they open only files you allow. Open source, free.{% endblock %}
+{% block description %}Access control for AI assistants. Connect Claude, ChatGPT or Cursor to Google Drive, Notion or OneDrive; they open only files you allow. Free and open source.{% endblock %}
 {% block meta %}
 {%- import "_jsonld.html" as ld with context %}
 {{ ld.org_and_site() }}

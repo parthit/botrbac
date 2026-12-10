@@ -7,7 +7,19 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Added
+
+- Two public guides for the searches people type: [Access control for AI
+  assistants](https://botrbac.com/docs/access-control-for-ai-assistants) and [Limit ChatGPT or Claude
+  to some Drive files](https://botrbac.com/docs/limit-google-drive-access). Both are in the guides
+  menu, the sitemap and `llms.txt`.
+- `server.json`, the entry for the official MCP Registry, and `glama.json` for Glama. How to publish
+  them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
+
 ### Changed
+
+- The home page title and description say "AI assistants": "Bot RBAC: Access control for AI
+  assistants and agents".
 
 - For contributors: each optional feature is a package of its own. The sandbox VM modules moved to
   `src/botrbac_cli/sandbox/`, and Notion, OneDrive and X to `src/scoped_drive_mcp/notion/`,

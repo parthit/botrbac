@@ -1,0 +1,58 @@
+{% extends "site/_layout.html" %}
+{%- set home = site.base_url or "https://botrbac.com" -%}
+{%- set mcp_url = home ~ "/mcp" -%}
+{%- set howto_steps = [
+  "Sign in at " ~ home ~ " and connect Google Drive. Google asks only for the drive.file permission.",
+  "On Files, choose Add from Google Drive and pick the folder or files the assistant may use.",
+  "Add " ~ mcp_url ~ " to Claude, ChatGPT, Grok or Cursor as a custom connector, sign in, and choose Read only.",
+  "Turn off the assistant's built-in Google Drive connector so it cannot go around the list.",
+  "Ask for a file you did not allow and check that it is refused with an approval link.",
+] -%}
+{% block jsonld %}{{ ld.article(page) }}{{ ld.howto("Limit an AI assistant to chosen Google Drive files", howto_steps) }}{% endblock %}
+{% block eyebrow %}How to{% endblock %}
+{% block h1 %}Give ChatGPT or Claude only some of your Google Drive{% endblock %}
+{% block lede %}How to let an AI assistant use one folder or a few files in Google Drive, read only, while the rest of your Drive stays closed to it.{% endblock %}
+{% block body %}
+<h2 id="problem">Why does my assistant see my whole Google Drive?</h2>
+<p class="answer">Most built-in Google Drive connectors ask Google for broad Drive permission, so the assistant can search and open anything in the account. The choice is all or nothing: you cannot tick one folder. Anything in your Drive can then end up in a chat, including files you forgot were there or documents written to steer the assistant.</p>
+
+<h2 id="answer">How do I limit an assistant to one folder?</h2>
+<p class="answer">Connect the assistant through Bot RBAC instead of its built-in Drive connector. Bot RBAC asks Google only for the drive.file permission, so Google opens just the files and folders you pick. You then tick what the assistant may use and give it a role, and every call is checked against that list before anything comes back.</p>
+<ol class="guide-steps">
+  <li><b>Sign in</b> at <a href="/login">{{ home }}</a> and connect Google Drive. The Google screen asks only for <code>drive.file</code>.</li>
+  <li><b>Pick the folder.</b> On <b>Files</b>, choose <b>Add from Google Drive</b> and pick it in Google’s own window. A folder includes what is inside it.</li>
+  <li><b>Add the address</b> <code>{{ mcp_url }}</code> to your assistant as a custom connector or remote MCP server, then sign in and choose <b>Read only</b>.</li>
+  <li><b>Turn off the built-in Drive connector</b>, so the assistant cannot go around your list.</li>
+  <li><b>Test it.</b> Ask for a file you did not allow. It should be refused, with an approval link for you.</li>
+</ol>
+<p>Where each assistant keeps its connector settings is in <a href="/docs/connect#clients">Connect an assistant</a>.</p>
+
+<h2 id="which-assistants">Which assistants can I limit this way?</h2>
+<p class="answer">Any assistant that can add a remote MCP server with OAuth sign-in. Claude on the web, desktop and mobile, ChatGPT in developer mode, Grok, Cursor and Muse all can, and each connection gets its own role. Coding agents on your computer, such as Claude Code or Codex, can also be limited with Bot RBAC Terminal.</p>
+<table class="gtable">
+  <caption>Common ways to narrow an assistant’s Drive access</caption>
+  <thead><tr><th scope="col">Approach</th><th scope="col">What the assistant can reach</th><th scope="col">Trade-off</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Built-in Drive connector</th><td>Usually the whole Drive</td><td>Easiest; no per-folder choice</td></tr>
+    <tr><th scope="row">Upload files to the chat</th><td>Only what you upload</td><td>Copies go stale; nothing can be written back</td></tr>
+    <tr><th scope="row">A second Google account with one shared folder</th><td>That folder</td><td>Another account to manage; no per-assistant roles or log</td></tr>
+    <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you tick</td><td>One more sign-in; a server you trust or run yourself</td></tr>
+  </tbody>
+</table>
+
+<h2 id="read-only">Can the assistant still change or delete files?</h2>
+<p class="answer">Only if you allow it. Read only, the default, lets an assistant list, search and read your allowed items and nothing else. Read and edit adds creating and updating files inside allowed folders. Full adds moving a file to Drive’s trash, which can be undone there for 30 days. No role can change sharing, permissions or permanently delete anything.</p>
+<p>The <a href="/docs/roles">roles guide</a> lists every tool each role may call.</p>
+
+<h2 id="safety">Is Bot RBAC safe to put between my assistant and my Drive?</h2>
+<p class="answer">For Drive, Google enforces the first limit: Bot RBAC can only open files you picked, so even a bug or a leaked token cannot reach the rest of your Drive. It does hold an encrypted token for the files you picked. It is new, has one maintainer and no external audit, so you can also run your own copy.</p>
+<p>Read the <a href="/docs/security">security guide</a> for the threat model, and <a href="/docs/self-hosting">self-hosting</a> to run a copy on Vercel’s free plan so the tokens stay with you.</p>
+
+<h2 id="revoke">How do I take access back?</h2>
+<p class="answer">Untick the folder or file on Files, or disconnect the assistant under Connections. The next call is refused, within about two seconds on every server instance. Activity shows every call the assistant made and every refusal. Anything it already read in an earlier chat is not recalled, which is one more reason to start with Read only.</p>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Limit your first assistant</h2>
+<p>It takes a few minutes: sign in, pick one folder, connect one assistant. Free and open source.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/how-it-works">See how it works</a></p>
+{% endblock %}

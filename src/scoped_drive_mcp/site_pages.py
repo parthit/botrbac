@@ -33,6 +33,7 @@ class FaqItem:
 
 
 _UPDATED = dt.date(2026, 12, 7)
+_NEW = dt.date(2026, 12, 10)
 
 # The order is the order of the guides menu and of the previous / next links.
 SITE_PAGES: list[SitePage] = [
@@ -55,6 +56,15 @@ SITE_PAGES: list[SitePage] = [
         "How it works",
     ),
     SitePage(
+        "/docs/access-control-for-ai-assistants",
+        "site/access_control.html",
+        "Access control for AI assistants and MCP",
+        "Role-based access control for AI assistants and MCP servers: limit which files and tools "
+        "Claude, ChatGPT, Grok or coding agents reach, checked on every call.",
+        _NEW,
+        "Access control for AI",
+    ),
+    SitePage(
         "/docs/connect",
         "site/connect.html",
         "Connect Claude, ChatGPT or Grok to Bot RBAC",
@@ -62,6 +72,15 @@ SITE_PAGES: list[SitePage] = [
         "choose a role, and check that unlisted files are refused.",
         _UPDATED,
         "Connect an assistant",
+    ),
+    SitePage(
+        "/docs/limit-google-drive-access",
+        "site/limit_drive.html",
+        "Limit ChatGPT or Claude to some Drive files",
+        "How to give ChatGPT, Claude or another AI assistant one Google Drive folder or a few "
+        "files, read only, while the rest of your Drive stays closed to it.",
+        _NEW,
+        "Limit Drive access",
     ),
     SitePage(
         "/docs/roles",

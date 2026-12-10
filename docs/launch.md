@@ -4,6 +4,9 @@ For the maintainer, before posting Bot RBAC somewhere public (Hacker News, Produ
 what is ready, what is known to be open, and plain answers to the questions people will ask. Update the
 facts here before each launch; do not post an answer this page cannot back.
 
+Getting listed in search engines and MCP directories, with text ready to paste, is in
+[listings.md](listings.md).
+
 ## Blockers: do these first
 
 1. **Publish `botrbac` to PyPI, or stop pointing at it.** The name is not registered yet

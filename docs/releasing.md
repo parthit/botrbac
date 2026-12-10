@@ -16,9 +16,11 @@ and no PyPI token is stored anywhere.
 
 1. **Choose the version** `X.Y.Z` ([Semantic Versioning](https://semver.org/)). Below 1.0 a breaking change
    bumps the minor version; anything else bumps the patch.
-2. **Set it in two files**, then refresh the lock file:
+2. **Set it in three files**, then refresh the lock file:
    - `version` in `pyproject.toml`
    - `__version__` in `src/botrbac_cli/__init__.py` (what `botrbac --version` prints)
+   - `version` in `server.json` (the [MCP Registry](https://registry.modelcontextprotocol.io) entry;
+     publish it after the release, see [listings.md](listings.md#official-mcp-registry))
 
    ```bash
    uv lock

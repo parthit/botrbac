@@ -1,0 +1,54 @@
+{% extends "site/_layout.html" %}
+{% block eyebrow %}Concepts{% endblock %}
+{% block h1 %}Access control for AI assistants{% endblock %}
+{% block lede %}Role-based access control (RBAC) for AI assistants and MCP servers: which files and tools Claude, ChatGPT, Grok or a coding agent may reach, checked on every call.{% endblock %}
+{% block body %}
+<h2 id="what-is-it">What is access control for AI assistants?</h2>
+<p class="answer">It is a rule, checked by something other than the model, that says which files, pages and tools an AI assistant may use. The assistant asks; a gateway compares the request with the assistant’s role and an allowed list, and refuses anything outside it. The model’s own judgement is never the thing standing between it and your data.</p>
+<p>Assistants such as Claude, ChatGPT and Grok reach your data through connectors, which today are mostly <a href="https://modelcontextprotocol.io" rel="noopener">MCP</a> servers: programs that offer tools like <code>read_file</code> or <code>search_files</code>. Whatever the connector can reach, the assistant can reach. Access control narrows that to what you meant to give.</p>
+
+<h2 id="two-kinds">Isn’t that what my AI platform’s RBAC already does?</h2>
+<p class="answer">Usually not. The RBAC in ChatGPT Enterprise, Grafana Assistant or a developer portal decides which people in a company may use an assistant or a feature. Bot RBAC answers the other question: once a person uses an assistant, which of that person’s files and tools may the assistant itself reach. Many teams need both.</p>
+<table class="gtable">
+  <caption>Two different questions, both called RBAC</caption>
+  <thead><tr><th scope="col"></th><th scope="col">Workspace RBAC in an AI platform</th><th scope="col">Bot RBAC</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Who gets a role</th><td>People in the workspace</td><td>Each connected assistant, agent or computer</td></tr>
+    <tr><th scope="row">What it limits</th><td>Which features and connectors a person may turn on</td><td>Which files, pages, folders and tools the assistant may call</td></tr>
+    <tr><th scope="row">Where it is checked</th><td>Inside the AI platform</td><td>In an MCP gateway, before the call reaches Google Drive, Notion or OneDrive</td></tr>
+    <tr><th scope="row">Who sets it</th><td>A workspace admin</td><td>The person whose files they are</td></tr>
+  </tbody>
+</table>
+
+<h2 id="why-needed">Why can’t I just tell the assistant which files to use?</h2>
+<p class="answer">Because an instruction in a chat is a request, not a limit. A model can misread it, forget it in a long chat, or be steered by text inside a document it reads, which is called prompt injection. A check outside the model holds whatever the model was told, so a mistake or a trick ends in a refusal.</p>
+<p>Built-in connectors make this sharper. Connecting an assistant straight to Google Drive usually lets it search and open everything in that account. A coding agent on your computer can usually run any shell command your user account can. Access control turns “everything” into a short list you chose.</p>
+
+<h2 id="how-bot-rbac">How does Bot RBAC apply access control?</h2>
+<p class="answer">Bot RBAC is an open-source MCP server between your assistant and your services. Each assistant connects to one address and signs in, and you give that connection a role. Every call then passes two checks, the role and your Allowed list, before anything is read. Anything else is refused, and Drive and OneDrive refusals come with an approval link.</p>
+<ol class="guide-steps">
+  <li><b>Role check.</b> Read only, Read and edit or Full decide which tools the connection may call at all. <a href="/docs/roles">Named roles</a> narrow one agent to part of your list.</li>
+  <li><b>Allowlist check.</b> The file, folder or page must be on your list for that service. A folder includes what is inside it.</li>
+  <li><b>The service’s own wall.</b> For Google Drive, Google itself opens only the files you picked to Bot RBAC, through the <code>drive.file</code> permission. Notion opens only the pages you share with it.</li>
+  <li><b>A log.</b> Every allowed and refused call is written to Activity, without file contents.</li>
+</ol>
+<p>The full sequence, with how fast revoking takes effect, is in <a href="/docs/how-it-works">How it works</a>.</p>
+
+<h2 id="coding-agents">Does it work for coding agents too?</h2>
+<p class="answer">Yes, through Bot RBAC Terminal. The botrbac command runs Claude Code, Codex, Cursor or Gemini CLI on your computer behind a role you define on the website: which tools they may call and which shell programs they may run. Each allowed or blocked call is logged, and a computer joins only after you approve its code in the browser.</p>
+<p>See the <a href="/docs/terminal">Terminal guide</a> for setup and the exact rules for shell commands.</p>
+
+<h2 id="choosing">What should I look for in an access-control tool for AI?</h2>
+<p class="answer">Look for a check that runs outside the model on every call, deny by default, a role per assistant rather than one for everybody, a way to revoke that takes effect at once, and a log of refusals. Prefer tools whose code you can read and run yourself, and that ask the service for the narrowest permission it offers.</p>
+<ul>
+  <li><b>Deny by default.</b> Anything not on the list is refused, not merely discouraged.</li>
+  <li><b>Narrow upstream permission.</b> The gateway itself should not hold more than it needs. Bot RBAC asks Google for <code>drive.file</code>, not your whole Drive.</li>
+  <li><b>Fast, visible revoking.</b> In Bot RBAC, unticking an item refuses the next call within about two seconds.</li>
+  <li><b>Honest limits.</b> No gateway can stop a model from misusing text it was allowed to read. The <a href="/docs/security">security guide</a> lists Bot RBAC’s.</li>
+</ul>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Try it on one folder</h2>
+<p>Bot RBAC is free and MIT-licensed. Sign in, allow one folder, connect an assistant, and ask it for something you did not allow.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/connect">Connect an assistant</a></p>
+{% endblock %}

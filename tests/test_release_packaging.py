@@ -1,6 +1,7 @@
 """Releases: the distribution's name and version, the installer's PyPI and git paths, moving
 an install off the old package name, and the workflows that publish (docs/releasing.md)."""
 
+import json
 import os
 import re
 import stat
@@ -63,6 +64,15 @@ def test_the_version_is_the_same_everywhere_it_lives() -> None:
     released = re.findall(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog, re.MULTILINE)
     assert released and released[0] == version, "see docs/releasing.md, step 2 and 3"
     assert release.problems(f"v{version}") == []
+
+
+def test_the_mcp_registry_entry_matches_the_release() -> None:
+    """server.json is what the official MCP Registry lists; publish it with each release."""
+    entry = json.loads((REPO / "server.json").read_text())
+    assert entry["version"] == _project()["version"], "docs/releasing.md, step 2"
+    assert entry["name"] == "io.github.parthit/botrbac"
+    assert len(entry["description"]) <= 100  # the registry's limit
+    assert entry["remotes"] == [{"type": "streamable-http", "url": "https://botrbac.com/mcp"}]
 
 
 def test_every_changelog_version_has_its_link() -> None:
