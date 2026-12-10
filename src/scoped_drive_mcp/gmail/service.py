@@ -396,9 +396,9 @@ class GmailService:
 
         def run(api: GmailApi) -> dict[str, Any]:
             ids: list[str] = []
-            for label in searched:
+            for label_id in searched:
                 try:
-                    page = api.list_messages(query, label, limit)
+                    page = api.list_messages(query, label_id, limit)
                 except GmailNotFoundError:
                     # A label deleted in Gmail, or a query Gmail could not read.
                     continue

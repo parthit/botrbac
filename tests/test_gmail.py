@@ -832,3 +832,19 @@ def test_an_admin_reset_ends_gmail(world, memstore, oauth, g, g_oauth) -> None:
     with as_actor(EVE):
         assert app.state.dashboard.vault.gmail() is None
         assert app.state.dashboard.gmail.allowlist.entries() == {}
+
+
+def test_search_says_when_not_every_allowed_label_was_searched(allowed, g, memstore) -> None:
+    from scoped_drive_mcp.gmail.service import MAX_SEARCH_LABELS
+
+    for n in range(MAX_SEARCH_LABELS):
+        label_id = f"Label_x{n}"
+        g.labels[label_id] = {"id": label_id, "name": f"Extra {n:02d}", "type": "user"}
+        assert allow(allowed, label_id).status_code == 303
+    g.calls.clear()
+    out = sc(allowed, "gmail_search", query="hello")
+    assert len([c for c in g.calls if c[0] == "list"]) == MAX_SEARCH_LABELS
+    assert f"Only {MAX_SEARCH_LABELS} of {MAX_SEARCH_LABELS + 1} allowed labels" in out["note"]
+    # Naming one label searches just that one, with no such note.
+    one = sc(allowed, "gmail_search", query="hello", label=ASSISTANT)
+    assert "allowed labels were searched" not in one["note"]
