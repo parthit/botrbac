@@ -276,6 +276,8 @@ def test_homepage_structured_data(c) -> None:
     org = next(item for item in graph if item["@type"] == "Organization")
     assert org["url"] == f"{BASE}/" and org["logo"]["url"] == f"{BASE}/icons/icon-512.png"
     assert org["sameAs"] and org["sameAs"][0].startswith("https://")
+    # The name is written several ways; say they are one thing.
+    assert "botrbac" in org["alternateName"]
     app = next(b for b in blocks if b.get("@type") == "SoftwareApplication")
     assert app["applicationCategory"] == "SecurityApplication"
     assert app["offers"] == {"@type": "Offer", "price": "0", "priceCurrency": "USD"}

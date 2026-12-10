@@ -26,6 +26,7 @@
   <li><b>Test it.</b> Ask for a file you did not allow. It should be refused, with an approval link for you.</li>
 </ol>
 <p>Where each assistant keeps its connector settings is in <a href="/docs/connect#clients">Connect an assistant</a>.</p>
+<p>Other ways to do this, such as a second Google account or Google’s own Drive MCP server, are compared in <a href="/docs/compare">Compare options</a>. The same approach works for <a href="/docs/notion-ai-assistant-access">Notion pages</a> and <a href="/docs/onedrive-ai-assistant-access">OneDrive folders</a>.</p>
 
 <h2 id="which-assistants">Which assistants can I limit this way?</h2>
 <p class="answer">Any assistant that can add a remote MCP server with OAuth sign-in. Claude on the web, desktop and mobile, ChatGPT in developer mode, Grok, Cursor and Muse all can, and each connection gets its own role. Coding agents on your computer, such as Claude Code or Codex, can also be limited with Bot RBAC Terminal.</p>
@@ -39,6 +40,14 @@
     <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you tick</td><td>One more sign-in; a server you trust or run yourself</td></tr>
   </tbody>
 </table>
+
+<h2 id="two-assistants">Can two assistants get different folders?</h2>
+<p class="answer">Yes. Each assistant you connect is its own connection with its own role, so Claude can have Read and edit while ChatGPT has Read only. To narrow one assistant to part of your list, such as a single project folder, give it a named role that lists only those items. Calls outside its part are refused.</p>
+<p>Named roles are explained in the <a href="/docs/roles">roles guide</a>. They suit coding subagents too: one role per job, each with the smallest list that works.</p>
+
+<h2 id="folder-contents">Does allowing a folder include the files already in it?</h2>
+<p class="answer">On Bot RBAC’s list, yes: a folder includes everything inside it, and files an assistant creates there stay reachable. Google is stricter. Picking a folder in Google’s file picker may not open every file already inside it, and Google then answers “not found” for those files until you pick them as well.</p>
+<p>If an assistant says it cannot find a file you can see in an allowed folder, open <b>Files</b>, choose <b>Add from Google Drive</b> again and pick the file itself. <b>Activity</b> lists every refused call with its reason, which tells you which wall said no.</p>
 
 <h2 id="read-only">Can the assistant still change or delete files?</h2>
 <p class="answer">Only if you allow it. Read only, the default, lets an assistant list, search and read your allowed items and nothing else. Read and edit adds creating and updating files inside allowed folders. Full adds moving a file to Drive’s trash, which can be undone there for 30 days. No role can change sharing, permissions or permanently delete anything.</p>

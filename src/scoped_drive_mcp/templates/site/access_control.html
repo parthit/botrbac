@@ -34,9 +34,21 @@
 </ol>
 <p>The full sequence, with how fast revoking takes effect, is in <a href="/docs/how-it-works">How it works</a>.</p>
 
+<h2 id="services">Which services can it protect?</h2>
+<p class="answer">Google Drive, Notion and OneDrive for assistants such as Claude, ChatGPT, Grok and Cursor, each with its own Allowed list, and the tools of coding agents on your own computers through Terminal. The strength differs by service: Google and Notion add their own wall, while for personal OneDrive Bot RBAC’s list is the only check.</p>
+<ul>
+  <li><a href="/docs/limit-google-drive-access">Limit Drive access</a>: one folder for ChatGPT or Claude.</li>
+  <li><a href="/docs/notion-ai-assistant-access">Limit Notion access</a>: chosen pages and databases, read only.</li>
+  <li><a href="/docs/onedrive-ai-assistant-access">Limit OneDrive access</a>: one folder, read only or with editing.</li>
+</ul>
+
 <h2 id="coding-agents">Does it work for coding agents too?</h2>
 <p class="answer">Yes, through Bot RBAC Terminal. The botrbac command runs Claude Code, Codex, Cursor or Gemini CLI on your computer behind a role you define on the website: which tools they may call and which shell programs they may run. Each allowed or blocked call is logged, and a computer joins only after you approve its code in the browser.</p>
 <p>See the <a href="/docs/terminal">Terminal guide</a> for setup and the exact rules for shell commands.</p>
+
+<h2 id="llm-firewall">Is this the same as an AI gateway or LLM firewall?</h2>
+<p class="answer">No. AI gateways and LLM firewalls usually sit in front of the model, filtering prompts and answers or routing traffic between providers. An access-control gateway sits between the assistant and your data, deciding which tool calls may run at all. The two can work together, and only the second stops a call for a file you never allowed.</p>
+<p>Neither can make a model ignore instructions hidden in a document it was allowed to read. What a gateway does limit there is covered in <a href="/docs/prompt-injection-mcp">Prompt injection and MCP</a>.</p>
 
 <h2 id="choosing">What should I look for in an access-control tool for AI?</h2>
 <p class="answer">Look for a check that runs outside the model on every call, deny by default, a role per assistant rather than one for everybody, a way to revoke that takes effect at once, and a log of refusals. Prefer tools whose code you can read and run yourself, and that ask the service for the narrowest permission it offers.</p>
@@ -44,7 +56,7 @@
   <li><b>Deny by default.</b> Anything not on the list is refused, not merely discouraged.</li>
   <li><b>Narrow upstream permission.</b> The gateway itself should not hold more than it needs. Bot RBAC asks Google for <code>drive.file</code>, not your whole Drive.</li>
   <li><b>Fast, visible revoking.</b> In Bot RBAC, unticking an item refuses the next call within about two seconds.</li>
-  <li><b>Honest limits.</b> No gateway can stop a model from misusing text it was allowed to read. The <a href="/docs/security">security guide</a> lists Bot RBAC’s.</li>
+  <li><b>Honest limits.</b> No gateway can stop a model from misusing text it was allowed to read. The <a href="/docs/security">security guide</a> lists Bot RBAC’s, and <a href="/docs/compare">Compare options</a> sets it beside the alternatives.</li>
 </ul>
 {% endblock %}
 {% block cta %}

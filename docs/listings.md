@@ -139,8 +139,13 @@ limit an assistant's Drive access, written as an answer first and a link second.
 
 ## 6. What is already done in the repository
 
-- Guide pages for the searches people type: `/docs/access-control-for-ai-assistants` and
-  `/docs/limit-google-drive-access`, in the sitemap and `llms.txt`.
+- Guide pages for the searches people type, all in the sitemap and `llms.txt`:
+  `/docs/access-control-for-ai-assistants`, `/docs/limit-google-drive-access`, `/docs/compare`,
+  `/docs/notion-ai-assistant-access`, `/docs/onedrive-ai-assistant-access`,
+  `/docs/claude-code-permissions` and `/docs/prompt-injection-mcp`. `/docs/compare` is the link to
+  give the authors of comparison articles (section 7). Recheck its table every few months: it is
+  dated, and competitors change.
+- Structured data names `botrbac` and "Bot RBAC MCP server" as other ways of writing the name.
 - The homepage title and description say "AI assistants", not only "AI agents".
 
 ## 7. Who already ranks, and where to be mentioned
