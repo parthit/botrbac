@@ -269,6 +269,10 @@ def test_an_unhandled_exception_is_one_error_line_and_a_500_with_the_id(capsys) 
     assert r.status_code == 500
     rid = r.headers["x-request-id"]
     assert r.text == f"Internal Server Error\nReference: {rid}"
+    # This answer is made outside the middleware that adds the security headers.
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["cache-control"] == "no-store"
     out = capsys.readouterr().out
     found = [json.loads(raw) for raw in out.splitlines()]
     errors = [line for line in found if line["event"] == "error"]

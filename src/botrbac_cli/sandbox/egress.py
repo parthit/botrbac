@@ -630,6 +630,7 @@ class EgressProxy:
         self.resolve = resolve
         if verify is None:
             verify = ssl.create_default_context()
+            verify.minimum_version = ssl.TLSVersion.TLSv1_2
             if upstream_ca:
                 verify.load_verify_locations(cafile=upstream_ca)
         verify.set_alpn_protocols(["http/1.1"])

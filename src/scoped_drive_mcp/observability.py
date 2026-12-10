@@ -606,10 +606,17 @@ async def server_error(request: Request, exc: Exception) -> Response:
     """Starlette's answer to an exception nothing caught: the same plain 500, plus the
     request id to quote. The exception itself was already reported by the middleware."""
     request_id = safe_id(request.scope.get(SCOPE_KEY))
+    # Starlette answers from outside every middleware, the one that adds the security
+    # headers included, so the ones that matter for a plain-text error are set here.
+    headers = {
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "cache-control": "no-store",
+    }
     if request_id is None:
-        return PlainTextResponse("Internal Server Error", status_code=500)
+        return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
     return PlainTextResponse(
         f"Internal Server Error\nReference: {request_id}",
         status_code=500,
-        headers={REQUEST_ID_HEADER: request_id},
+        headers={**headers, REQUEST_ID_HEADER: request_id},
     )

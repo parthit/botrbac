@@ -93,6 +93,8 @@ A summary of this release; each item is described in full below.
 - Metric lines and counters hold no paths, arguments, file names, addresses or tokens. An inbound
   `traceparent` or `x-vercel-id` is used only when exactly well-formed. Anonymous traffic cannot drive
   counter writes beyond 30 a minute per instance.
+- Wake-up calls, mail to the mail server and the sandbox's outbound connections set TLS 1.2 as the
+  oldest version they accept, instead of relying on Python's default, which is already that.
 
 ### Added
 
@@ -487,7 +489,8 @@ A summary of this release; each item is described in full below.
   maintainer's checklist for a public launch.
 - For contributors: mypy now checks the whole codebase (`src` and `api`), not only the `botrbac` CLI.
 - A tool call makes one more store round-trip (a counter, written after the answer is sent).
-- The plain 500 body is now `Internal Server Error` followed by `Reference: <id>`.
+- The plain 500 body is now `Internal Server Error` followed by `Reference: <id>`. It carries
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Cache-Control: no-store`.
 
 - Docs: `docs/security.md` opens with a one-page threat model; `docs/launch.md` lists the launch
   blockers and the real branch rules; new `docs/good-first-issues.md` with starter tasks.

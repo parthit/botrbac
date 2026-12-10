@@ -101,11 +101,15 @@ def sweep_route(
         done, failed = await anyio.to_thread.run_sync(run_sweep, jobs)
         if note is not None:
             took = (time.perf_counter() - started) * 1000
-            await anyio.to_thread.run_sync(
-                lambda: note(
-                    "sweep", ok=not failed, duration_ms=took, failed=failed, jobs=list(jobs)
+            # Whatever the note is, it cannot turn a run that worked into a failed one.
+            try:
+                await anyio.to_thread.run_sync(
+                    lambda: note(
+                        "sweep", ok=not failed, duration_ms=took, failed=failed, jobs=list(jobs)
+                    )
                 )
-            )
+            except Exception as exc:  # noqa: BLE001 - see the comment above
+                logger.warning("could not note the sweep run (%s)", type(exc).__name__)
         logger.info("sweep finished: removed=%s failed=%s", done, failed)
         # A failed run shows as a failed cron invocation; the body still says nothing more.
         if failed:

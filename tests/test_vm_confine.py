@@ -79,9 +79,22 @@ def test_clone_is_allowed_for_threads_and_refused_for_any_new_namespace(machine:
 def test_every_clone_new_flag_clone_can_carry_is_in_the_mask() -> None:
     import os
 
-    names = [n for n in dir(os) if n.startswith("CLONE_NEW")]
-    assert len(names) >= 7  # Python 3.12 on Linux knows them all
-    for name in names:
+    # The kernel's numbers (include/uapi/linux/sched.h), written out: which of them `os`
+    # names depends on the C library Python was built against, so the count is not asked.
+    kernel = {
+        "CLONE_NEWNS": 0x00020000,
+        "CLONE_NEWCGROUP": 0x02000000,
+        "CLONE_NEWUTS": 0x04000000,
+        "CLONE_NEWIPC": 0x08000000,
+        "CLONE_NEWUSER": 0x10000000,
+        "CLONE_NEWPID": 0x20000000,
+        "CLONE_NEWNET": 0x40000000,
+    }
+    for name, flag in kernel.items():
+        assert flag & confine.CLONE_NEW_FLAGS, name
+        assert getattr(os, name, flag) == flag, name
+    # And whatever this Python names beyond those, so a new namespace kind is noticed.
+    for name in [n for n in dir(os) if n.startswith("CLONE_NEW")]:
         flag = getattr(os, name)
         if flag & 0xFF:
             # CLONE_NEWTIME (0x80) sits in the bits clone(2) reads as the exit signal, so only
