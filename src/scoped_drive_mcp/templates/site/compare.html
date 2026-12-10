@@ -1,0 +1,55 @@
+{% extends "site/_layout.html" %}
+{% block eyebrow %}Compare{% endblock %}
+{% block h1 %}Ways to limit what an AI assistant sees in Google Drive{% endblock %}
+{% block lede %}Built-in connectors, Google’s own Drive MCP server, a second Google account, hosted gateways and Bot RBAC, compared on what the assistant can reach and what it costs you.{% endblock %}
+{% block body %}
+<h2 id="short-answer">What is the short answer?</h2>
+<p class="answer">To have an assistant read a few files once, upload them. If it should keep working in one folder, you need something that checks each call against a list: a second Google account with one shared folder, a hosted gateway, or Bot RBAC. Built-in connectors and Google’s Drive MCP server reach what your account can read.</p>
+<p>This page was checked on December 10, 2026. Products change quickly, so confirm anything important on each vendor’s own documentation before you rely on it. Where a vendor does not document something, the table says so rather than guessing.</p>
+
+<h2 id="table">How do the options compare?</h2>
+<p class="answer">The table compares what the assistant can reach, whether you can narrow that to a folder, whether each assistant gets its own role, and what running it takes. The main difference is where the limit lives: in your Google account’s sharing, in the assistant platform, or in a gateway that checks every call before Google answers.</p>
+<div class="gtable-wrap" tabindex="0" role="region" aria-labelledby="options-caption">
+<table class="gtable">
+  <caption id="options-caption">Options for limiting an assistant’s Google Drive access, as documented on December 10, 2026</caption>
+  <thead><tr><th scope="col">Option</th><th scope="col">What the assistant can reach</th><th scope="col">One folder only?</th><th scope="col">Role per assistant</th><th scope="col">Effort and cost</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Built-in Drive connector (<a href="https://support.claude.com/en/articles/10166901-use-google-workspace-connectors" rel="noopener">Claude</a>, <a href="https://help.openai.com/en/articles/10929079-google-drive-app-and-setup-in-chatgpt" rel="noopener">ChatGPT</a>)</th><td>Files your Google account can open, per each vendor’s documentation</td><td>Not offered for personal use</td><td>No</td><td>None; included in the plan</td></tr>
+    <tr><th scope="row"><a href="https://developers.google.com/workspace/drive/api/guides/configure-mcp-server" rel="noopener">Google’s Drive MCP server</a></th><td>Files your account can read, through Google’s own remote MCP server</td><td>Not described in Google’s documentation</td><td>No; it acts as you</td><td>A paid Claude plan; a Google Cloud project and OAuth client for a personal account</td></tr>
+    <tr><th scope="row">Upload files into the chat</th><td>Only the copies you upload</td><td>Yes, by hand</td><td>Not applicable</td><td>None, but copies go stale and nothing is written back</td></tr>
+    <tr><th scope="row">A second Google account with one shared folder</th><td>The folder you share with that account</td><td>Yes</td><td>No; one account per boundary</td><td>Another account to sign in to and keep tidy</td></tr>
+    <tr><th scope="row">Hosted scoped-Drive gateways (PortEden is one)</th><td>Depends on the product</td><td>Check the vendor’s documentation</td><td>Check the vendor’s documentation</td><td>See the vendor’s pricing</td></tr>
+    <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you tick, and Google opens only the files you picked</td><td>Yes</td><td>Yes: Read only, Read and edit, Full, or a named role</td><td>Free and open source; hosted, or self-hosted on Vercel’s free plan</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="built-in">Why not just use the built-in Drive connector?</h2>
+<p class="answer">It is the easiest option and fine for a Drive that holds nothing sensitive. The catch is scope: a built-in connector reaches what your account can open, and you cannot tick one folder. Everything in the Drive can be searched into a chat, including old files and documents that contain instructions written to steer the assistant.</p>
+<p>If you switch to a narrower option, turn the built-in connector off. Otherwise the assistant can go around whatever limit you set up.</p>
+
+<h2 id="google-mcp">How is Google’s Drive MCP server different?</h2>
+<p class="answer">Google runs its own remote MCP server for Drive. According to Google’s documentation it works with the files your account can read, offers both reading and writing tools including sharing and trash, and asks for confirmation on sensitive actions where the assistant supports it. Its documentation does not describe limiting it to a chosen folder or list.</p>
+<p>It is a good choice when you want an assistant to work across your whole Drive with Google’s own controls and audit logging. Bot RBAC solves a different problem: keeping an assistant inside a short list you chose. Bot RBAC also has no tools to share files, change permissions or delete anything permanently.</p>
+
+<h2 id="second-account">Is a second Google account a good workaround?</h2>
+<p class="answer">It works, and it costs nothing. Create a separate Google account, share one folder with it, and connect the assistant as that account. The limits are practical: every boundary needs another account, all assistants on it get the same access, there is no log of refused requests, and files the assistant creates belong to the other account.</p>
+
+<h2 id="bot-rbac">Where does Bot RBAC fit?</h2>
+<p class="answer">Bot RBAC is for people who want one assistant, or several, to keep working in chosen folders without a second account. You tick what each may use and give it a role, and every call is checked before Google answers. Google’s drive.file permission adds a wall of its own, so even Bot RBAC cannot open files you never picked.</p>
+<ul>
+  <li><b>Per-assistant roles.</b> Claude can have Read and edit on one project folder while ChatGPT has Read only on a research folder. See <a href="/docs/roles">Roles</a>.</li>
+  <li><b>Approval links.</b> A request for something not on the list comes back to you as a link to approve or deny, rather than a silent failure.</li>
+  <li><b>Activity.</b> Every allowed and refused call is logged, without file contents.</li>
+  <li><b>Beyond Drive.</b> The same list covers <a href="/docs/notion-ai-assistant-access">Notion</a> and <a href="/docs/onedrive-ai-assistant-access">OneDrive</a>, and <a href="/docs/terminal">Terminal</a> applies roles to coding agents.</li>
+</ul>
+
+<h2 id="downsides">What are Bot RBAC’s downsides?</h2>
+<p class="answer">It is new, maintained by one person, and has had no external security audit. The hosted copy holds an encrypted token for the files you picked, so you are trusting its operator with those files. It adds one more sign-in, and it only works with assistants that can add a remote MCP server with OAuth.</p>
+<p>If you would rather not trust the hosted copy, <a href="/docs/self-hosting">run your own</a> on Vercel’s free plan. The <a href="/docs/security">security guide</a> lists what Bot RBAC does not protect against.</p>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Try the narrow option</h2>
+<p>Allow one folder, connect one assistant, and ask it for something you did not allow. It takes a few minutes and costs nothing.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/limit-google-drive-access">Limit Drive access</a></p>
+{% endblock %}

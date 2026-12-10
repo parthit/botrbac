@@ -1,6 +1,7 @@
 """Releases: the distribution's name and version, the installer's PyPI and git paths, moving
 an install off the old package name, and the workflows that publish (docs/releasing.md)."""
 
+import json
 import os
 import re
 import stat
@@ -65,6 +66,15 @@ def test_the_version_is_the_same_everywhere_it_lives() -> None:
     assert release.problems(f"v{version}") == []
 
 
+def test_the_mcp_registry_entry_matches_the_release() -> None:
+    """server.json is what the official MCP Registry lists; publish it with each release."""
+    entry = json.loads((REPO / "server.json").read_text())
+    assert entry["version"] == _project()["version"], "docs/releasing.md, step 2"
+    assert entry["name"] == "io.github.parthit/botrbac"
+    assert len(entry["description"]) <= 100  # the registry's limit
+    assert entry["remotes"] == [{"type": "streamable-http", "url": "https://botrbac.com/mcp"}]
+
+
 def test_every_changelog_version_has_its_link() -> None:
     changelog = (REPO / "CHANGELOG.md").read_text()
     headings = re.findall(r"^## \[([^\]]+)\]", changelog, re.MULTILINE)
@@ -78,7 +88,7 @@ def test_every_changelog_version_has_its_link() -> None:
 
 
 def test_release_check_names_what_disagrees(tmp_path) -> None:
-    for name in ("pyproject.toml", "uv.lock", "CHANGELOG.md"):
+    for name in ("pyproject.toml", "uv.lock", "CHANGELOG.md", "server.json"):
         (tmp_path / name).write_text((REPO / name).read_text())
     cli = tmp_path / "src" / "botrbac_cli"
     cli.mkdir(parents=True)
@@ -88,7 +98,8 @@ def test_release_check_names_what_disagrees(tmp_path) -> None:
         f"src/botrbac_cli/__init__.py (__version__) says 9.9.9, the tag says {version}"
     ]
     wrong = release.problems("v9.9.9", tmp_path)
-    assert len(wrong) == 4 and any("CHANGELOG.md has no `## [9.9.9]" in line for line in wrong)
+    assert len(wrong) == 5 and any("CHANGELOG.md has no `## [9.9.9]" in line for line in wrong)
+    assert f"server.json (the MCP Registry entry) says {version}, the tag says 9.9.9" in wrong
     for tag in ("0.2.0", "v0.2", "v0.2.0rc1", "release", "v1.2.3; id"):
         assert release.problems(tag, tmp_path) == [
             f"the tag is {tag!r}; a release tag looks like v1.2.3"

@@ -1,0 +1,61 @@
+{% extends "site/_layout.html" %}
+{%- set home = site.base_url or "https://botrbac.com" -%}
+{%- set mcp_url = home ~ "/mcp" -%}
+{%- set howto_steps = [
+  "Sign in at " ~ home ~ " and connect Google Drive first; Notion is added next to it.",
+  "Open Connections, then Services, and connect Notion. On Notion's own screen, pick the workspace and only the pages to share.",
+  "On Files, open From Notion and choose Allow on the pages and databases an assistant may read.",
+  "Add " ~ mcp_url ~ " to Claude, ChatGPT, Grok or Cursor as a custom connector and sign in.",
+  "Turn off the assistant's built-in Notion connector, then ask for a page you did not allow and check that it is refused.",
+] -%}
+{% block jsonld %}{{ ld.article(page) }}{{ ld.howto("Limit an AI assistant to chosen Notion pages", howto_steps) }}{% endblock %}
+{% block eyebrow %}How to{% endblock %}
+{% block h1 %}Give an AI assistant only some of your Notion pages{% endblock %}
+{% block lede %}How to let Claude, ChatGPT or another assistant read chosen Notion pages and databases while the rest of your workspace stays out of reach.{% endblock %}
+{% block body %}
+<h2 id="problem">Why limit an assistant’s Notion access at all?</h2>
+<p class="answer">A Notion workspace tends to hold everything: meeting notes, plans, hiring pages, personal lists. An assistant connected to all of it can pull any page into a chat, including pages you forgot about and pages other people wrote. Limiting it to the pages a task needs keeps answers focused and keeps the rest private.</p>
+
+<h2 id="how">How do I limit an assistant to chosen Notion pages?</h2>
+<p class="answer">Connect Notion to Bot RBAC, share only the pages you want on Notion’s own screen, then tick the ones each assistant may read. The assistant connects to Bot RBAC’s single address, and every Notion call is checked against your list before any page text comes back. Everything else is refused.</p>
+<ol class="guide-steps">
+  <li><b>Sign in</b> at <a href="/login">{{ home }}</a>. Google Drive is the first connection; Notion is added next to it.</li>
+  <li><b>Connect Notion</b> under <b>Connections → Services</b>. Notion’s own screen asks which workspace and which pages to share. Pick only what an assistant might need.</li>
+  <li><b>Allow pages.</b> On <b>Files → From Notion</b>, choose <b>Allow</b> on pages and databases. Sub-pages, databases and rows inside an allowed page are included.</li>
+  <li><b>Connect the assistant</b> to <code>{{ mcp_url }}</code> as a custom connector, sign in, and choose a role.</li>
+  <li><b>Turn off the built-in Notion connector</b>, if the assistant has one, so it cannot go around the list.</li>
+  <li><b>Test it.</b> Ask for a page you did not allow; it should be refused.</li>
+</ol>
+
+<h2 id="two-gates">What stops the assistant reaching other pages?</h2>
+<p class="answer">Two gates, both on every call. First, Notion itself: Bot RBAC can only see pages you shared on Notion’s consent screen, so anything else is invisible to the server. Second, Bot RBAC’s Notion list: of the shared pages, an assistant reaches only the ones you allowed. A mention of a page outside the list shows no title.</p>
+<p>To share more pages with Bot RBAC later, use <b>Pick pages in Notion</b> on the same tab, which reopens Notion’s screen. Disconnecting Notion, or connecting a different workspace, clears the list of allowed pages.</p>
+
+<h2 id="what-it-can-do">What can the assistant do with an allowed page?</h2>
+<p class="answer">Read it. Every role can list the allowed pages and databases, read a page’s text or a database’s rows, and search titles within what is allowed. No assistant can edit, move or delete an existing Notion page. A server can turn on creating new pages under an allowed page, but that is off by default.</p>
+<table class="gtable">
+  <caption>Notion tools an assistant gets through Bot RBAC</caption>
+  <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>notion_list_pages</code></th><td>The allowed pages and databases</td></tr>
+    <tr><th scope="row"><code>notion_read_page</code></th><td>Text of an allowed page, or the rows of an allowed database; takes an id or a Notion link</td></tr>
+    <tr><th scope="row"><code>notion_search</code></th><td>Notion’s title search, filtered to what is allowed</td></tr>
+  </tbody>
+</table>
+
+<h2 id="which-assistants">Which assistants work this way?</h2>
+<p class="answer">Any assistant that can add a remote MCP server with OAuth sign-in: Claude on the web, desktop and mobile, ChatGPT in developer mode, Grok, Cursor and Muse. One connection covers Google Drive, Notion and OneDrive together, and each connected assistant gets its own role, so two assistants can see different parts of the same workspace.</p>
+<p>Where each assistant keeps its connector settings is listed in <a href="/docs/connect#clients">Connect an assistant</a>.</p>
+
+<h2 id="safety">Is page text treated as trusted?</h2>
+<p class="answer">No. A Notion page can contain text written to steer an assistant, and pages are often edited by several people. Bot RBAC wraps page text in untrusted-content markers so the assistant can tell it apart from instructions, but it cannot control what a model does with text it reads. Allow only pages whose authors you trust.</p>
+<p>More on this in <a href="/docs/prompt-injection-mcp">Prompt injection and MCP</a> and the <a href="/docs/security">security guide</a>.</p>
+
+<h2 id="revoke">How do I take a page back?</h2>
+<p class="answer">Remove it on Files, under Allowed or From Notion, and the next call for it is refused within about two seconds. To stop Bot RBAC seeing a page at all, remove it on Notion’s own sharing screen too. Disconnecting Notion under Connections deletes the token and clears every allowed Notion page at once.</p>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Allow your first Notion page</h2>
+<p>Connect Notion, allow one page, and ask your assistant to summarise it. Free and open source.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/connect">Connect an assistant</a></p>
+{% endblock %}
