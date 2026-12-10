@@ -28,7 +28,12 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .notion_client import (
+from ..paging import READ_TO_THE_END_NOTION, read_reach, read_window, window
+from ..policy import PayloadToolError
+from ..scope import InvalidInputError
+from ..store import NOTION_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
+from ..untrusted import register, wrap
+from .client import (
     BLOCK,
     DATABASE,
     PAGE,
@@ -47,11 +52,6 @@ from .notion_client import (
     property_text,
     title_of,
 )
-from .paging import READ_TO_THE_END_NOTION, read_reach, read_window, window
-from .policy import PayloadToolError
-from .scope import InvalidInputError
-from .store import NOTION_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
-from .untrusted import register, wrap
 
 logger = logging.getLogger(__name__)
 

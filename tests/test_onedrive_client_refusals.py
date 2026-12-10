@@ -12,8 +12,8 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from scoped_drive_mcp import onedrive_client
-from scoped_drive_mcp.onedrive_client import (
+from scoped_drive_mcp.onedrive import client as onedrive_client
+from scoped_drive_mcp.onedrive.client import (
     GRAPH,
     READ_SCOPES,
     SCOPES,

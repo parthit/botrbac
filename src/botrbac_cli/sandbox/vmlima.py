@@ -118,7 +118,7 @@ def render(
 
 def source_dir() -> Path | None:
     """botrbac's source, which the VM builds the image from: this checkout, if it is one."""
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     return root if (root / "vm" / "Dockerfile").is_file() else None
 
 
@@ -161,7 +161,7 @@ def run(
             file=sys.stderr,
         )
         return 2
-    from . import state
+    from .. import state
 
     name = vm_name(folder)
     config = state.home_path() / "vm-lima" / f"{name}.yaml"

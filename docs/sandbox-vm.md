@@ -595,15 +595,14 @@ of the rules in step.
 
 ## Code
 
-`src/botrbac_cli/fsrules.py` (the rules, pure Python), `src/botrbac_cli/policyfs.py` (the
-filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it directly),
-`src/botrbac_cli/vm.py` (`botrbac vm`), `src/botrbac_cli/confine.py` (the seccomp filter),
-`src/botrbac_cli/denials.py` (the agent's list of refusals; `tests/test_vm_guard.py` with the
-built-in rules), `src/botrbac_cli/vmclone.py` (clone mode),
-`src/botrbac_cli/fslayers.py` (layers), `src/botrbac_cli/vmsafe.py` (safe defaults),
-`src/botrbac_cli/vmlog.py` (`vm policy log`), `src/botrbac_cli/vmlima.py` and
-`vm/lima/botrbac.yaml` (the Lima prototype), `vm/Dockerfile` and `vm/entrypoint.sh` (the image).
-`src/botrbac_cli/netrules.py` (the `net/` rules, pure Python) and `src/botrbac_cli/egress.py` (the
-proxy, the run's CA and `vm isolate`); `tests/test_vm_egress.py` runs the proxy in-process
-against local servers, with a fake resolver.
+Everything is in the `src/botrbac_cli/sandbox/` package; nothing else in the CLI depends on it
+except `main.py`, which adds the `vm` command. In it: `fsrules.py` (the rules, pure Python),
+`policyfs.py` (the filesystem; its logic runs without FUSE, so `tests/test_vm_sandbox.py` calls it
+directly), `vm.py` (`botrbac vm`), `confine.py` (the seccomp filter), `denials.py` (the agent's
+list of refusals; `tests/test_vm_guard.py` with the built-in rules), `vmclone.py` (clone mode),
+`fslayers.py` (layers), `vmsafe.py` (safe defaults), `vmlog.py` (`vm policy log`), `vmlima.py`
+(the Lima prototype), `netrules.py` (the `net/` rules, pure Python) and `egress.py` (the proxy, the
+run's CA and `vm isolate`); `tests/test_vm_egress.py` runs the proxy in-process against local
+servers, with a fake resolver. Outside the package: `vm/lima/botrbac.yaml` (the Lima template),
+`vm/Dockerfile` and `vm/entrypoint.sh` (the image).
 The FUSE binding is [mfusepy](https://pypi.org/project/mfusepy/), the `vm` extra.

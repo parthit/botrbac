@@ -21,7 +21,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from .httppool import SharedTransport
+from ..httppool import SharedTransport
 
 API_BASE = "https://api.notion.com/v1"
 AUTHORIZE_URL = f"{API_BASE}/oauth/authorize"

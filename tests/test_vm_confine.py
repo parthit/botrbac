@@ -13,7 +13,7 @@ import struct
 
 import pytest
 
-from botrbac_cli import confine
+from botrbac_cli.sandbox import confine
 
 ALLOW = 0x7FFF0000
 EPERM = 0x00050000 | errno.EPERM

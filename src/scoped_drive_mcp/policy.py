@@ -21,11 +21,11 @@ from .drive_client import (
     is_connection_ended,
     is_drive_unavailable,
 )
-from .notion_client import NotionApiError
+from .notion.client import NotionApiError
 from .observability import reference_note
-from .onedrive_client import OneDriveApiError
+from .onedrive.client import OneDriveApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError, TrashedError
-from .twitter_client import TwitterApiError
+from .twitter.client import TwitterApiError
 
 logger = logging.getLogger(__name__)
 
@@ -41,25 +41,25 @@ GUEST_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-# Reading the person's own Notion, limited to what they allowed (notion.py). Read-only.
+# Reading the person's own Notion, limited to what they allowed (notion/service.py). Read-only.
 NOTION_TOOLS: frozenset[str] = frozenset({"notion_list_pages", "notion_read_page", "notion_search"})
-# Creating a new page under an allowed Notion page (notion.py). Never edits or deletes one.
+# Creating a new page under an allowed Notion page (notion/service.py). Never edits or deletes one.
 # Off unless the deployment sets NOTION_ALLOW_CREATE: see OPT_IN_TOOLS below.
 NOTION_WRITE_TOOLS: frozenset[str] = frozenset({"notion_create_page"})
 
-# Reading the person's own OneDrive, limited to what they allowed (onedrive.py). Read-only.
+# Reading the person's own OneDrive, limited to what they allowed (onedrive/service.py). Read-only.
 ONEDRIVE_TOOLS: frozenset[str] = frozenset(
     {"onedrive_list_folder", "onedrive_read_file", "onedrive_download_file", "onedrive_search"}
 )
 
-# Reading the person's own X, limited to the accounts and lists they allowed (twitter.py).
+# Reading the person's own X, limited to the accounts and lists they allowed (twitter/service.py).
 TWITTER_TOOLS: frozenset[str] = frozenset(
     {"twitter_list_allowed", "twitter_read_timeline", "twitter_read_post", "twitter_search"}
 )
-# Posting on the person's X account (twitter.py). Off unless the deployment sets
+# Posting on the person's X account (twitter/service.py). Off unless the deployment sets
 # TWITTER_ALLOW_POST: see OPT_IN_TOOLS below.
 TWITTER_POST_TOOLS: frozenset[str] = frozenset({"twitter_create_post"})
-# Liking and reposting posts by allowed accounts (twitter.py). Off unless the deployment
+# Liking and reposting posts by allowed accounts (twitter/service.py). Off unless the deployment
 # sets TWITTER_ALLOW_ENGAGE. Nothing on X follows, messages or deletes.
 TWITTER_ENGAGE_TOOLS: frozenset[str] = frozenset({"twitter_like", "twitter_repost"})
 # Every X write. On top of the role, each needs the person to have turned that action on
@@ -134,7 +134,7 @@ GUEST_WRITE_TOOLS: frozenset[str] = frozenset(
 UPLOAD_TOOLS: frozenset[str] = frozenset(
     {"start_upload", "append_chunk", "finish_upload", "cancel_upload", "save_export"}
 )
-# Changing the person's own OneDrive, inside what they allowed (onedrive.py). Like the
+# Changing the person's own OneDrive, inside what they allowed (onedrive/service.py). Like the
 # Drive writes: only for a connection allowed to edit. Nothing deletes, moves or shares.
 ONEDRIVE_WRITE_TOOLS: frozenset[str] = frozenset(
     {

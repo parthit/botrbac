@@ -31,7 +31,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from .onedrive_client import normalize_item_id
+from .onedrive.client import normalize_item_id
 from .scope import ForbiddenError, InvalidInputError, TrashedError, validate_drive_id
 from .store import KeyValueStore, read_many, utc_now
 

@@ -5,7 +5,7 @@ from typing import Annotated, Any
 
 from mcp.server.fastmcp import FastMCP
 
-from ..onedrive import MAX_SEARCH_OFFSET, OneDriveService
+from ..onedrive.service import MAX_SEARCH_OFFSET, OneDriveService
 from ..paging import add_next, start_offset
 from .common import (
     CONTENT_BASE64,

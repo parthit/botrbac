@@ -8,11 +8,12 @@ import sys
 
 import pytest
 
-from botrbac_cli import fslayers, state
-from botrbac_cli.fslayers import LayeredRulesFile, LayerSource, combine, parse_role_file
-from botrbac_cli.fsrules import Access, FileRules, RuleError
+from botrbac_cli import state
 from botrbac_cli.main import main
-from botrbac_cli.policyfs import Audit, PolicyOps
+from botrbac_cli.sandbox import fslayers
+from botrbac_cli.sandbox.fslayers import LayeredRulesFile, LayerSource, combine, parse_role_file
+from botrbac_cli.sandbox.fsrules import Access, FileRules, RuleError
+from botrbac_cli.sandbox.policyfs import Audit, PolicyOps
 from tests.terminal_helpers import cache_policy
 
 linux_only = pytest.mark.skipif(sys.platform != "linux", reason="the sandbox filesystem is Linux")

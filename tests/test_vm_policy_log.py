@@ -5,8 +5,8 @@ import time
 
 import pytest
 
-from botrbac_cli import vmlog
 from botrbac_cli.main import main
+from botrbac_cli.sandbox import vmlog
 
 
 @pytest.fixture

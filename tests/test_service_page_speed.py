@@ -12,11 +12,11 @@ import httpx
 import pytest
 
 from scoped_drive_mcp.httppool import SharedTransport
-from scoped_drive_mcp.notion_client import HttpNotionApi
-from scoped_drive_mcp.onedrive_client import HttpOneDriveApi
+from scoped_drive_mcp.notion.client import HttpNotionApi
+from scoped_drive_mcp.onedrive.client import HttpOneDriveApi
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import KEY_PREFIX
-from scoped_drive_mcp.twitter_client import HttpTwitterApi
+from scoped_drive_mcp.twitter.client import HttpTwitterApi
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, login, post
 from tests.test_external_sharing import _pair

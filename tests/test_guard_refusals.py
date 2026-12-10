@@ -16,8 +16,8 @@ from scoped_drive_mcp.access import DENIED, PENDING, AccessRequests, AccessServi
 from scoped_drive_mcp.auth import Principal, current_principal
 from scoped_drive_mcp.config import Role
 from scoped_drive_mcp.drive_client import FOLDER_MIME
-from scoped_drive_mcp.notion_client import NotionApiError
-from scoped_drive_mcp.onedrive_client import OneDriveApiError
+from scoped_drive_mcp.notion.client import NotionApiError
+from scoped_drive_mcp.onedrive.client import OneDriveApiError
 from scoped_drive_mcp.policy import CodedToolError, PayloadToolError, require
 from scoped_drive_mcp.scope import (
     ForbiddenError,
@@ -27,7 +27,7 @@ from scoped_drive_mcp.scope import (
     TrashedError,
 )
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
-from scoped_drive_mcp.twitter_client import TwitterApiError
+from scoped_drive_mcp.twitter.client import TwitterApiError
 from tests.conftest import BASE_URL, ROOT, FakeClock, build_tree
 from tests.fake_drive import FakeDrive
 

@@ -19,8 +19,7 @@ from starlette.responses import RedirectResponse, Response
 from ..audit import audit_owner
 from ..auth import current_actor
 from ..policy import PayloadToolError
-from ..twitter import ACTION_BY_KEY
-from ..twitter_client import (
+from ..twitter.client import (
     WRITE_SCOPE,
     TwitterApiError,
     TwitterOAuthError,
@@ -29,9 +28,10 @@ from ..twitter_client import (
     pkce_pair,
     scopes_acceptable,
 )
-from ..twitter_client import (
+from ..twitter.client import (
     requested_scopes as scopes_for,
 )
+from ..twitter.service import ACTION_BY_KEY
 from .common import STATE_MAX_AGE, beside
 from .kit import FormHandler, Handler, Kit
 

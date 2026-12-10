@@ -34,7 +34,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import fslayers, netrules, state, vmsafe
+from .. import state
+from . import fslayers, netrules, vmsafe
 from .fsrules import FileRules, RuleError
 
 DEFAULT_IMAGE = "botrbac-vm"
@@ -779,7 +780,7 @@ def _org_path(args: argparse.Namespace) -> Path | None:
 
 
 def _wants_role(args: argparse.Namespace) -> bool:
-    from .policy import SESSION_ENV
+    from ..policy import SESSION_ENV
 
     return bool(args.role or args.use_role or os.environ.get(SESSION_ENV))
 

@@ -7,6 +7,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Changed
+
+- For contributors: each optional feature is a package of its own. The sandbox VM modules moved to
+  `src/botrbac_cli/sandbox/`, and Notion, OneDrive and X to `src/scoped_drive_mcp/notion/`,
+  `onedrive/` and `twitter/` (`service.py` and `client.py` in each). Import paths changed and
+  nothing else did; each package's `__init__.py` gives its tier and docs page.
+
 ## [0.2.0] - 2026-12-08
 
 ### Highlights

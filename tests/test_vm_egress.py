@@ -15,8 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import egress
-from botrbac_cli.egress import (
+from botrbac_cli.main import main
+from botrbac_cli.sandbox import egress
+from botrbac_cli.sandbox.egress import (
     PLACEHOLDER_PREFIX,
     CertAuthority,
     EgressProxy,
@@ -28,11 +29,10 @@ from botrbac_cli.egress import (
     sni_from_client_hello,
     substitute,
 )
-from botrbac_cli.fsrules import FileRules
-from botrbac_cli.fsrules import RuleError as FsRuleError
-from botrbac_cli.main import main
-from botrbac_cli.netrules import NetRules, RuleError, is_public, parse_rule
-from botrbac_cli.policyfs import Audit
+from botrbac_cli.sandbox.fsrules import FileRules
+from botrbac_cli.sandbox.fsrules import RuleError as FsRuleError
+from botrbac_cli.sandbox.netrules import NetRules, RuleError, is_public, parse_rule
+from botrbac_cli.sandbox.policyfs import Audit
 
 ip = ipaddress.ip_address
 
@@ -866,8 +866,8 @@ def test_vm_run_writes_the_secret_only_to_a_private_file_and_removes_it(tmp_path
         seen["line"] = line
         return 0
 
-    monkeypatch.setattr("botrbac_cli.vm.subprocess.call", fake_call)
-    monkeypatch.setattr("botrbac_cli.vm._engine", lambda name: "docker")
+    monkeypatch.setattr("botrbac_cli.sandbox.vm.subprocess.call", fake_call)
+    monkeypatch.setattr("botrbac_cli.sandbox.vm._engine", lambda name: "docker")
     folder = tmp_path / "p"
     folder.mkdir()
     (tmp_path / "r").mkdir()

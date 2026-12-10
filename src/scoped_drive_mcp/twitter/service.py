@@ -32,12 +32,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .auth import current_principal
-from .paging import read_reach, read_window, window
-from .policy import PayloadToolError, may_call
-from .scope import InvalidInputError
-from .store import TWITTER_EPOCH_KEY, AllowEntry, Allowlist, KeyValueStore, TokenVault
-from .twitter_client import (
+from ..auth import current_principal
+from ..paging import read_reach, read_window, window
+from ..policy import PayloadToolError, may_call
+from ..scope import InvalidInputError
+from ..store import TWITTER_EPOCH_KEY, AllowEntry, Allowlist, KeyValueStore, TokenVault
+from ..untrusted import register, wrap
+from .client import (
     BY_HANDLE,
     BY_ID,
     LIKE_SCOPE,
@@ -63,7 +64,6 @@ from .twitter_client import (
     post_url,
     users_by_id,
 )
-from .untrusted import register, wrap
 
 logger = logging.getLogger(__name__)
 
