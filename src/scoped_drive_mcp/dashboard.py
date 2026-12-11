@@ -351,7 +351,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 {
                     "ok": False,
                     "kind": "error",
-                    "message": message,
+                    # Shown by ui.js outside any template (see rendering.action_done).
+                    "message": _no_bidi_controls(message),
                     "changed": False,
                     "request_id": current_request_id(),
                 },

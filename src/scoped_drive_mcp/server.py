@@ -1031,6 +1031,7 @@ def build_app(
             guard,
             service.peek_name,
             probe=service.probe,
+            item_kind=service.item_kind,
             sharer_of=sharer_of,
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,

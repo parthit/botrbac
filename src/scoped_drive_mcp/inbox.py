@@ -24,6 +24,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from .drive_client import FOLDER_MIME, SHORTCUT_MIME
 from .humanize import assistant_label, parse_ts, when
 
 # Where this person's read marks live (on their own per-person store).
@@ -65,6 +66,8 @@ class InboxItem:
     quote_label: str = ""
     # An access request whose one-click Approve and Deny the Requests page also offers.
     request: Any = None
+    # What the one-click Approve asks before it allows `request`'s item.
+    approve_confirm: str = ""
     unread: bool = False
 
 
@@ -142,10 +145,38 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
         )
         # Same rule as the Requests page: one click approves only when the file was found
         # in this person's own Drive, so Approve names exactly what it allows.
-        if pending and r.file_id and r.file_name and not r.is_onedrive:
+        # A folder allows everything in it, now and later, and a shortcut is approved through
+        # what it points to: those go to the Requests page, which offers the choices.
+        mime = getattr(r, "mime_type", None)
+        if mime and not r.is_onedrive:
+            facts.insert(2, ("Type", _type_label(mime)))
+        if (
+            pending
+            and r.file_id
+            and r.file_name
+            and not r.is_onedrive
+            and mime not in (FOLDER_MIME, SHORTCUT_MIME)
+        ):
             item.request = r
+            allowed = (
+                "This allows only this one item, not the folder it is in."
+                if mime
+                # Filed before the type was kept: say what a folder would mean.
+                else "If it is a folder, everything in it is allowed too, now and later."
+            )
+            item.approve_confirm = (
+                f"Allow “{r.file_name}”? {allowed} It goes on your Allowed list, which every "
+                "assistant you connected can use."
+            )
         out.append(item)
     return out
+
+
+def _type_label(mime: str) -> str:
+    # Imported here: pages.common is the dashboard's, and this module stays importable alone.
+    from .pages.common import describe_mime
+
+    return describe_mime(mime)
 
 
 def _peer_what(r: Any) -> str:

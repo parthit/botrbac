@@ -138,11 +138,13 @@ def action_done(
     to the JSON answer only, such as a new count for a tab label on the page.
     """
     if wants_json(request):
+        # ui.js shows this as it is, outside any template: take out what templates take
+        # out, so a file name cannot reorder the message.
         return JSONResponse(
             {
                 "ok": kind == "ok",
                 "kind": kind,
-                "message": message,
+                "message": _no_bidi_controls(message),
                 "changed": (kind == "ok") if changed is None else changed,
                 **(extra or {}),
             },

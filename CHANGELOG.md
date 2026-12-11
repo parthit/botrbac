@@ -58,6 +58,21 @@ version may include breaking changes; they are called out under **Changed** or *
   longer carries the other assistant's words back as yours.
 - Mailbox: one person may have at most 2 `check_messages` waits open across all their apps; more get
   `wait_skipped`, so one account with many apps cannot take every wait on a server.
+- Access requests: the answer an assistant gets for a file it may not open reads the same whether or
+  not Bot RBAC's Google sign-in can open that file. Before, one sentence was left out when the file's
+  name could be read, so an assistant could tell a real file id (one removed from Allowed, say) from a
+  made-up one.
+- Sharing: an app whose **Shared with me** switch is off, or one connected through a named role, is no
+  longer told which paired person shares a file it asked for.
+- Checkouts: a named role whose owner has not let it message the other assistants gets `checked_out`
+  without the hold's note or the holding assistant's name, so a checkout note is no way to pass it text.
+  roles.md no longer says a named role can check files out; it never could.
+- Inbox: no one-click Approve for a request that is a folder or a shortcut, since approving a folder
+  allows everything in it, now and later; those open on the Requests page. The Inbox shows each item's
+  type. Before, the one-click confirmation said "This allows only this one item" for a folder too.
+  Requests filed before this keep the one click without that claim.
+- Dashboard: the short message after a row action ("Allowed …") no longer keeps characters that can
+  reorder a file name, as everywhere else on the dashboard.
 - Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
   `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
   stall every other user's tool calls and dashboard pages.
