@@ -39,11 +39,11 @@
   </tbody>
 </table>
 {% else %}
-<p class="muted" id="gmail-none-allowed">No labels are allowed yet. Allow one of yours below.</p>
+<p class="muted" id="gmail-none-allowed">No labels are allowed yet. Allow one below.</p>
 {% endif %}
 
 <h2>Your labels</h2>
-<p class="muted small">Only labels you made in Gmail can be allowed. Make one, such as “Assistant”, and put on it the mail your assistants may read; a Gmail filter can do that for you.</p>
+<p class="muted small">You can allow your Inbox and the labels you made in Gmail. Gmail’s other labels (Sent, Starred, Important, the categories) can’t be allowed. To share only some mail, make a label such as “Assistant” and put on it the mail your assistants may read; a Gmail filter can do that for you.</p>
 {% if gmail_error %}
 <div class="warn" role="alert" id="gmail-error">{{ gmail_error }}</div>
 {% elif own_labels %}
@@ -52,7 +52,7 @@
   <tbody>
   {% for l in own_labels %}
   <tr>
-    <td data-label="Label">{{ l.name }}</td>
+    <td data-label="Label">{{ l.name }}{% if l.system %}<div class="muted small" id="gmail-inbox-caution">Allowing your Inbox lets assistants read every email you receive, including ones from strangers, which can contain instructions aimed at the assistant. Mail you archive out of the Inbox stops being readable unless another allowed label covers it.</div>{% endif %}</td>
     <td data-label="Action">
       {% if l.allowed %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed</span>
       {% else %}

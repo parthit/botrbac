@@ -2,7 +2,8 @@
 
 `gmail.readonly` reaches the whole mailbox, so the limit assistants are held to is Bot
 RBAC's own allowlist (`GMAIL_ALLOWLIST_KEY`), chosen on Files → From Gmail. It holds Gmail
-**labels** the person made themselves, by id (never by name, which they can change).
+**labels** the person made themselves, by id (never by name, which they can change), and
+Gmail's Inbox (`ALLOWABLE_SYSTEM_LABELS`); no other system label.
 Checked on every call, with the message's labels read fresh from Gmail:
 
 - A message can be read when it carries an allowed label, and is not in spam or trash.
@@ -26,6 +27,7 @@ from ..scope import InvalidInputError
 from ..store import GMAIL_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from ..untrusted import register, wrap
 from .client import (
+    ALLOWABLE_SYSTEM_LABELS,
     BLOCKED_LABELS,
     GmailApi,
     GmailApiError,
@@ -494,25 +496,43 @@ class GmailService:
     # ---- dashboard -------------------------------------------------------------------
 
     def own_labels(self, allowed_ids: Callable[[], set[str]] | None = None) -> list[dict[str, Any]]:
-        """The labels the person made in Gmail, for Files → From Gmail. Display only."""
+        """The labels that can be allowed, for Files → From Gmail: the Inbox first (when
+        Gmail lists it as a system label), then the labels the person made. Display only."""
 
         def run(api: GmailApi) -> list[dict[str, Any]]:
             data = api.labels().get("labels")
-            out = []
+            system: list[dict[str, Any]] = []
+            out: list[dict[str, Any]] = []
             for item in data if isinstance(data, list) else []:
-                if not isinstance(item, dict) or item.get("type") != "user":
+                if not isinstance(item, dict):
                     continue
                 label_id = valid_id(item.get("id"))
                 if label_id is None:
+                    continue
+                if item.get("type") == "system":
+                    if label_id in ALLOWABLE_SYSTEM_LABELS:
+                        system.append(
+                            {
+                                "id": label_key(label_id),
+                                "name": ALLOWABLE_SYSTEM_LABELS[label_id],
+                                "allowed": False,
+                                "system": True,
+                            }
+                        )
+                    continue
+                if item.get("type") != "user":
                     continue
                 out.append(
                     {
                         "id": label_key(label_id),
                         "name": " ".join(str(item.get("name") or "").split())[:200] or label_id,
                         "allowed": False,
+                        "system": False,
                     }
                 )
-            return sorted(out, key=lambda r: r["name"].lower())
+            order = list(ALLOWABLE_SYSTEM_LABELS)
+            system.sort(key=lambda r: order.index(r["id"].split(":", 1)[1]))
+            return system + sorted(out, key=lambda r: r["name"].lower())
 
         labels = self._run(run)
         allowed = allowed_ids() if allowed_ids is not None else set(self.allowlist.entries())
@@ -521,8 +541,9 @@ class GmailService:
         return labels
 
     def allow(self, raw: str) -> AllowEntry | None:
-        """Allow a label the person made in Gmail. None for anything else: Gmail's own
-        labels (Inbox, Sent, Starred and the rest) cover too much to allow."""
+        """Allow a label the person made in Gmail, or Gmail's Inbox (stored as "Inbox").
+        None for anything else: Gmail's other system labels (Sent, Starred, Important, the
+        categories and the rest) can't be allowed. See ALLOWABLE_SYSTEM_LABELS."""
         text = (raw or "").strip()
         label_id = valid_id(text[6:] if text.startswith("label:") else text)
         if label_id is None:
@@ -533,9 +554,15 @@ class GmailService:
                 data = api.label(label_id)
             except GmailNotFoundError:
                 return None
-            if data.get("type") != "user" or data.get("id") != label_id:
+            if data.get("id") != label_id:
                 return None
-            name = " ".join(str(data.get("name") or "").split())[:200] or label_id
+            kind = data.get("type")
+            if kind == "system" and label_id in ALLOWABLE_SYSTEM_LABELS:
+                name = ALLOWABLE_SYSTEM_LABELS[label_id]
+            elif kind == "user":
+                name = " ".join(str(data.get("name") or "").split())[:200] or label_id
+            else:
+                return None
             return AllowEntry(
                 id=label_key(label_id), name=name, mime_type=LABEL_MIME, permission_id=None
             )
