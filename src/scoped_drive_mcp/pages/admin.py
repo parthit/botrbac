@@ -243,6 +243,21 @@ def admin_pages(kit: Kit) -> AdminPages:
                     confirmed = ctx.twitter.oauth.revoke(record[key], hint) and confirmed
             return "revoked" if confirmed else "unconfirmed"
 
+        def end_gmail() -> str:
+            if ctx.gmail is None:
+                return "off"
+            record = ctx.gmail_record()
+            ctx.vault.clear_gmail()
+            # The list belongs to that mailbox, like the token.
+            ctx.gmail.clear()
+            if not record:
+                return "none"
+            if ctx.gmail.oauth is None:
+                return "cleared"
+            # One revoke ends the whole grant at Google.
+            token = record.get("r") or record.get("t") or ""
+            return "revoked" if ctx.gmail.oauth.revoke(token) else "unconfirmed"
+
         def run() -> tuple[bool, dict[str, str], list[str]] | None:
             assert ctx.directory is not None
             if email not in ctx.directory.known_users():
@@ -259,6 +274,7 @@ def admin_pages(kit: Kit) -> AdminPages:
                 step("notion", done, failed, end_notion)
                 step("onedrive", done, failed, end_onedrive)
                 step("twitter", done, failed, end_twitter)
+                step("gmail", done, failed, end_gmail)
             finally:
                 current_actor.reset(as_them)
             # Last, and whatever happened above: the address is free to be tied again.
@@ -288,7 +304,9 @@ def admin_pages(kit: Kit) -> AdminPages:
             **done,
         )
         unconfirmed = [
-            name for name in ("drive", "notion", "twitter") if done.get(name) == "unconfirmed"
+            name
+            for name in ("drive", "notion", "twitter", "gmail")
+            if done.get(name) == "unconfirmed"
         ]
         summary = (
             f"{email} is no longer tied to a Google account. Its signed-in sessions were "

@@ -20,6 +20,8 @@ from .keys import (
     ACTIVITY_MAX,
     ALLOWLIST_KEY,
     BOT_TOKEN_KEY,
+    GMAIL_EPOCH_KEY,
+    GMAIL_TOKEN_KEY,
     GUEST_ROW_EVERY,
     NOTION_EPOCH_KEY,
     NOTION_TOKEN_KEY,
@@ -492,6 +494,54 @@ class TokenVault:
     def clear_twitter(self) -> None:
         # A refresh still running sees the new epoch and does not write back.
         self._change(TWITTER_EPOCH_KEY, lambda: self.store.delete(TWITTER_TOKEN_KEY))
+
+    def set_gmail(
+        self,
+        access_token: str,
+        refresh_token: str | None,
+        email: str,
+        expires_at: float,
+        scopes: str,
+        *,
+        epoch: str | None = None,
+    ) -> bool:
+        """This person's Gmail connection. Encrypted like the Drive token, and naming the
+        account it belongs to (the mailbox's own address, checked to be the signed-in
+        one), so a record copied into another person's slot is refused. `scopes` is what
+        Google granted; a record whose scopes are not acceptable is never used
+        (gmail.service). `epoch` works as for set_onedrive."""
+        if self._fernet is None:
+            raise RuntimeError("ENCRYPTION_KEY is not set")
+        payload = {
+            "t": access_token,
+            "email": email,
+            "at": utc_now(),
+            "exp": str(int(expires_at)),
+            "scp": scopes,
+        }
+        if refresh_token:
+            payload["r"] = refresh_token
+        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        if epoch is not None:
+            return self._put_refreshed(GMAIL_TOKEN_KEY, GMAIL_EPOCH_KEY, epoch, access_token, blob)
+        self._change(GMAIL_EPOCH_KEY, lambda: self.store.set(GMAIL_TOKEN_KEY, blob))
+        return True
+
+    def gmail(self) -> dict[str, str] | None:
+        """The stored Gmail connection for the current person, or None."""
+        record = self._take(GMAIL_TOKEN_KEY)
+        if not record or not record.get("t"):
+            return None
+        want = self.expected() if self.expected is not None else None
+        have = record.get("email")
+        if want and (not have or str(have).strip().lower() != want.strip().lower()):
+            logger.warning("stored Gmail connection belongs to a different account; ignored")
+            return None
+        return record
+
+    def clear_gmail(self) -> None:
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(GMAIL_EPOCH_KEY, lambda: self.store.delete(GMAIL_TOKEN_KEY))
 
     def bot(self) -> dict[str, str] | None:
         """A bot-account token from before sign-in became per person. Nothing writes

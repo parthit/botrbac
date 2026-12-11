@@ -100,7 +100,20 @@ TWITTER_READ_TOOLS = {
     "twitter_read_post",
     "twitter_search",
 }
-OPTIONAL_TOOLS = NOTION_READ_TOOLS | ONEDRIVE_READ_TOOLS | ONEDRIVE_WRITE_TOOLS | TWITTER_READ_TOOLS
+# Read-only, the person's own Gmail, registered only when Gmail is configured.
+GMAIL_READ_TOOLS = {
+    "gmail_list_allowed",
+    "gmail_search",
+    "gmail_read_message",
+    "gmail_read_thread",
+}
+OPTIONAL_TOOLS = (
+    NOTION_READ_TOOLS
+    | ONEDRIVE_READ_TOOLS
+    | ONEDRIVE_WRITE_TOOLS
+    | TWITTER_READ_TOOLS
+    | GMAIL_READ_TOOLS
+)
 UPLOAD_TOOLS = {"start_upload", "append_chunk", "finish_upload", "cancel_upload", "save_export"}
 SHARED_WRITE_TOOLS = {
     "create_shared_doc",
@@ -127,6 +140,7 @@ VIEWER_EXPECTED = (
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
+    | GMAIL_READ_TOOLS
     | DROP_READ_TOOLS
 )
 EXPECTED = {
@@ -153,6 +167,7 @@ EXPECTED = {
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
+    | GMAIL_READ_TOOLS
     | DROP_READ_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS

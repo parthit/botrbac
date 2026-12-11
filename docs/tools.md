@@ -78,6 +78,10 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `twitter_search(query, max_results?)` | ✓ | ✓ | ✓ |
 | `twitter_create_post(text, reply_to?)` (only with `TWITTER_ALLOW_POST=1`; a public post on the person's X account, [twitter.md](twitter.md#posting)) |  | ✓ | ✓ |
 | `twitter_like(post_id)`, `twitter_repost(post_id)` (only with `TWITTER_ALLOW_ENGAGE=1`; a post by an allowed account, [twitter.md](twitter.md#liking-and-reposting)) |  | ✓ | ✓ |
+| `gmail_list_allowed()` (only when Gmail is configured, [gmail.md](gmail.md)) | ✓ | ✓ | ✓ |
+| `gmail_search(query?, max_results?, label?)` | ✓ | ✓ | ✓ |
+| `gmail_read_message(message_id, offset?)` | ✓ | ✓ | ✓ |
+| `gmail_read_thread(thread_id)` | ✓ | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
@@ -96,6 +100,10 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 On top of the role, every X tool except `twitter_list_allowed` also needs the person to have turned that
 action on for their assistants ([twitter.md](twitter.md#what-assistants-may-do)); otherwise it answers
 `twitter_action_off`.
+
+Every Gmail tool also needs the app's own **Gmail** switch, which starts off for every app
+([gmail.md](gmail.md#which-assistants)). There are no Gmail writes: nothing sends, drafts, labels or
+deletes mail.
 
 `read_file` returns text for files inside the owner's share, including files nested in a shared folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive
@@ -154,20 +162,21 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | `invalid_input` | an argument is wrong | fix the argument and call again |
 | `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Connections**, under **Services** |
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
-| `upstream_error` | Notion or OneDrive failed (`retryable: true`) | try again in a moment |
+| `upstream_error` | Notion, OneDrive, X or Gmail failed (`retryable: true`) | try again in a moment |
 | `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
-`onedrive_read_only`) in the same `{"error", "message"}` shape; those have no `retryable` field.
+`onedrive_read_only`, `gmail_not_allowed`) in the same `{"error", "message"}` shape; those have no
+`retryable` field.
 
 ## What can I reach: `list_allowed`
 
 `list_allowed()` is the call to start with. It returns, for the connection that asks:
 
 - `role`: `viewer`, `editor` or `admin` (and `named_role` through a named role's address);
-- `services`: one entry for each service this connection can use. `google_drive`, `onedrive`, `notion` and
-  `x` (allowed X accounts and lists, when X is configured) each say `connected`, the first 25 allowed items as
-  `roots`, `more` when there are others, and `list_tool`, the tool that lists them all. `shared_with_me` is
+- `services`: one entry for each service this connection can use. `google_drive`, `onedrive`, `notion`,
+  `x` (allowed X accounts and lists, when X is configured) and `gmail` (allowed Gmail labels, when Gmail is
+  configured) each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`, the tool that lists them all. `shared_with_me` is
   only a pointer to `list_shared_with_me`;
 - `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
 

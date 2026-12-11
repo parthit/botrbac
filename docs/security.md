@@ -39,9 +39,9 @@ them. An assistant should get the items its person allowed, at the level they ch
 - **Prompt injection inside allowed files.** A document on the list can still tell an assistant
   what to do with the other allowed files. Read-only roles limit the damage; nothing removes it
   ([prompt injection](#prompt-injection)).
-- **Whole-account scope on OneDrive and X.** The permissions Microsoft and X give the server reach
-  the whole account, so there the allowlist is the only wall ([OneDrive](#onedrive),
-  [X](#x-twitter)). Notion is in between ([Notion](#notion)).
+- **Whole-account scope on OneDrive, X and Gmail.** The permissions Microsoft, X and Google (for
+  Gmail) give the server reach the whole account, so there the allowlist is the only wall
+  ([OneDrive](#onedrive), [X](#x-twitter), [Gmail](#gmail)). Notion is in between ([Notion](#notion)).
 - **The owner of the computer, for Terminal.** The `botrbac` CLI limits agents, not the person
   who can edit its files ([Terminal](#terminal)).
 
@@ -256,7 +256,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
   replying, liking and reposting; always starts unticked). All can be changed per app in Connections. Apps
   approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
-  gets only when its owner ticks it. A damaged switch record turns every part off rather than on.
+  gets only when its owner ticks it. Where Gmail is set up and offered to the person there is a **Gmail** box
+  (every `gmail_` tool); it always starts unticked, for new apps and for apps approved before it existed. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
   Activity › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
@@ -589,6 +590,28 @@ a connection stores no write scope even if Microsoft lists one, and a refresh ne
 a connection that lacked it. File text is wrapped in
 untrusted-content markers. The tokens are encrypted with `ENCRYPTION_KEY` and name the account they belong to.
 The connect flow uses a signed, expiring `state` bound to the browser session and the signed-in account.
+
+## Gmail
+
+Gmail is an optional, read-only connection ([gmail.md](gmail.md)). There is no outer gate: `gmail.readonly`
+reaches the whole mailbox, so the person's Gmail allowlist (signed, like the Drive allowlist) is the only
+limit on assistants. It holds labels the person made in Gmail, by id; Gmail's system labels can't be added.
+Every read fetches the message from Gmail and checks its labels at that moment: it needs an allowed label and
+neither `SPAM` nor `TRASH`. A thread is filtered message by message. Search passes each allowed label as
+Gmail's `labelIds` parameter, separate from the query, so the query can only narrow it, and every result is
+checked again. Not allowed and not found give the same `gmail_not_allowed` answer. Sender, recipients,
+subject, body and attachment names are wrapped in untrusted-content markers; HTML is reduced to text without
+fetching anything, and attachments are named but never read.
+
+Connecting uses a Google OAuth client of its own (`GMAIL_OAUTH_CLIENT_ID`), apart from sign-in and Drive, with
+`include_granted_scopes=false` and `login_hint`. The `state` is signed, expires, and is bound to the browser
+session and the signed-in account. A token without `gmail.readonly`, or with any scope outside it and the
+sign-in scopes, is revoked and not stored; so is one whose mailbox address is not the signed-in address. A
+refresh whose reported scopes are no longer acceptable is revoked and not used. The tokens are encrypted
+with `ENCRYPTION_KEY` and name the account they belong to. Once the Gmail client is configured, everyone who
+can sign in is offered Gmail; without it, `/connect/gmail` is refused before Google is asked. Each app also
+needs its own **Gmail** switch, which starts off. Mail from strangers is the likeliest carrier of text written
+to steer an assistant, which is why nothing in the client can send, draft, label, move or delete mail.
 
 ## X (Twitter)
 

@@ -108,6 +108,7 @@ Optional features, each offered only when it is configured
                                pairing (Beta); the mailbox and plans between your own
                                assistants (Experimental)             docs/sharing.md
   twitter/      Experimental   X (Twitter)                           docs/twitter.md
+  gmail/        Experimental   Gmail, read-only                      docs/gmail.md
 ```
 
 A connection package holds `service.py` (the allowlist and what each tool returns) and

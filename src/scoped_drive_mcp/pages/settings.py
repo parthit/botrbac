@@ -122,6 +122,7 @@ def settings_pages(
     notion_files: Handler,
     onedrive_files: Handler,
     twitter_files: Handler,
+    gmail_files: Handler,
     sharing: Handler,
     shared_overview: Handler,
     activity: Handler,
@@ -253,6 +254,7 @@ def settings_pages(
                 "x_feature": ctx.twitter is not None,
                 "x_write_feature": ctx.twitter is not None
                 and (ctx.twitter_post or ctx.twitter_engage),
+                "gmail_feature": ctx.gmail_offered(),
                 "features_shown": ",".join(
                     name
                     for name, shown in (
@@ -263,6 +265,7 @@ def settings_pages(
                             "x_write",
                             ctx.twitter is not None and (ctx.twitter_post or ctx.twitter_engage),
                         ),
+                        ("gmail", ctx.gmail_offered()),
                     )
                     if shown
                 ),
@@ -320,6 +323,7 @@ def settings_pages(
         request.state.notion_tab = ctx.notion is not None
         request.state.onedrive_tab = ctx.onedrive is not None
         request.state.twitter_tab = ctx.twitter is not None
+        request.state.gmail_tab = ctx.gmail_offered()
         if request.query_params.get("tab") == "notion" and ctx.notion is not None:
             # Notion does not need Google Drive, so this tab works without it.
             return await notion_files(request)
@@ -327,6 +331,8 @@ def settings_pages(
             return await onedrive_files(request)
         if request.query_params.get("tab") == "twitter" and ctx.twitter is not None:
             return await twitter_files(request)
+        if request.query_params.get("tab") == "gmail" and ctx.gmail_offered():
+            return await gmail_files(request)
         if request.query_params.get("tab") == "allowed":
             return await access(request)
         return await browse(request)

@@ -17,9 +17,11 @@ def test_the_instructions_fit_with_every_optional_part() -> None:
         + text.ONEDRIVE_INSTRUCTIONS
         + text.TWITTER_INSTRUCTIONS
         + text.TWITTER_POST_INSTRUCTIONS
+        + text.GMAIL_INSTRUCTIONS
     )
     # A client was seen keeping exactly 4,096 characters; stay well inside that.
     assert len(whole) <= text.MAX_INSTRUCTIONS <= 3000
+    assert "not the Mailbox" in text.GMAIL_INSTRUCTIONS
 
 
 def test_the_instructions_keep_the_rules_an_assistant_must_see_first() -> None:

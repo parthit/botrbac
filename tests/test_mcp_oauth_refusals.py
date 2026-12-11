@@ -878,7 +878,13 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
     assert o.set_features(grant_id, OWNER, {"mailbox": False, "x_write": True}) is True
     chosen = tools_off(o, tokens)
     assert "twitter_create_post" not in chosen and chosen - by_default  # mailbox tools went off
-    assert o.features_of(grant_id) == {"mailbox": False, "shared": True, "x": True, "x_write": True}
+    assert o.features_of(grant_id) == {
+        "mailbox": False,
+        "shared": True,
+        "x": True,
+        "x_write": True,
+        "gmail": False,
+    }
     everything = None
     for record in ("{not json", "[]", None):
         if record is None:
@@ -898,6 +904,7 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "shared": False,
         "x": True,
         "x_write": False,
+        "gmail": False,
     }
     assert not any(o.features_of("no-such-grant-id").values())
     assert not any(o.features_of("../etc").values())
@@ -909,7 +916,13 @@ def test_an_app_from_before_the_switches_has_them_all_as_they_were() -> None:
     grant_id = grant_id_of(o)
     edit_grant(o, grant_id, features_saved=None)
     o.store.delete(f"oauth:features:{grant_id}")
-    assert o.features_of(grant_id) == {"mailbox": True, "shared": True, "x": True, "x_write": False}
+    assert o.features_of(grant_id) == {
+        "mailbox": True,
+        "shared": True,
+        "x": True,
+        "x_write": False,
+        "gmail": False,
+    }
 
 
 # ---- the owner's side: only their own connections --------------------------------------

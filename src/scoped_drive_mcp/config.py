@@ -219,6 +219,11 @@ class Settings(BaseSettings):
     # twitter_repost, and Connect X also asks X for permission to like and post. Each
     # person still chooses, on Files → From X, which of these their assistants may do.
     twitter_allow_engage: bool = False
+    # Optional: Gmail, read-only, under the labels each person allows. A Google OAuth
+    # client of its own, in a Google Cloud project apart from the Drive one (Gmail's
+    # scopes are restricted; see docs/gmail.md). Offered only when both are set.
+    gmail_oauth_client_id: SecretStr | None = None
+    gmail_oauth_client_secret: SecretStr | None = None
 
     # The repository this deployment's code comes from: the "GitHub" links, and what the
     # Terminal installer installs botrbac from. A fork sets it to its own repository.
@@ -597,6 +602,16 @@ class Settings(BaseSettings):
         return (
             _real_secret(self.onedrive_oauth_client_id)
             and _real_secret(self.onedrive_oauth_client_secret)
+            and bool(self.app_base_url)
+        )
+
+    @property
+    def gmail_configured(self) -> bool:
+        """Both Gmail OAuth values are set (not placeholders) and there is a public
+        address for Google to send people back to."""
+        return (
+            _real_secret(self.gmail_oauth_client_id)
+            and _real_secret(self.gmail_oauth_client_secret)
             and bool(self.app_base_url)
         )
 
