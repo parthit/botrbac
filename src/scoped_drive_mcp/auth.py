@@ -52,6 +52,9 @@ class Principal:
     role_mailbox: bool = False
     # OAuth only: tools of the parts the owner switched off for this app (policy.FEATURES).
     tools_off: frozenset[str] = frozenset()
+    # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer
+    # names it. For the activity log; never used to decide what the call may do.
+    workload: str | None = None
 
 
 current_principal: ContextVar[Principal | None] = ContextVar("current_principal", default=None)

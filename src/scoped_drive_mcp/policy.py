@@ -531,6 +531,9 @@ def require(
             if principal and principal.grant_id:
                 # Which connection made the call: two apps may register the same name.
                 who["app"] = app_tag(principal.grant_id)
+            if principal and principal.workload:
+                # Which agent of a trusted issuer (WAG): many agents share one connection.
+                who["agent"] = principal.workload
             named_role = principal.agent_role if principal else None
             if named_role:
                 who["agent_role"] = named_role

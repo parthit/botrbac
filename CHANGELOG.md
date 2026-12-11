@@ -9,6 +9,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Agent identity** (experimental): agents that run on their own, like Claude Managed Agents, can
+  connect with a Workload Authorization Grant instead of a shared API token or a 30-day sign-in. Trust
+  the platform's issuer once under Connections → Assistants, choose what its agents can do, and set
+  the aud_tenant shown on the card. Each agent then trades a short-lived signed grant for a five-minute
+  token, with no refresh token, and Activity names the agent on each call. `WAG_ISSUER_HOSTS`
+  (default `identity.anthropic.com`) limits which issuers can be trusted; empty turns it off. See
+  [docs/agent-identity.md](docs/agent-identity.md).
 - **Gmail** (experimental, off unless configured): assistants can read and search the mail you put
   under Gmail labels you allow on Files → From Gmail, and nothing else. Read-only: nothing sends,
   drafts, labels or deletes mail. Spam and trash stay closed. Each app needs its own **Gmail** switch,

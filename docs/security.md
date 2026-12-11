@@ -459,6 +459,14 @@ them. An assistant should get the items its person allowed, at the level they ch
 - **Batch actions are single actions in a loop.** `POST /files/batch` (the action bar on Files and
   Sharing) runs each ticked item through the same grant and revoke calls as its row button, with the
   same checks and audit records, at most 50 items per request.
+- **Agent identity (Workload Authorization Grants).** An owner can trust an agent platform's issuer
+  ([agent-identity.md](agent-identity.md)). A grant must name that trust in `aud_tenant` and match its
+  issuer exactly before any key is fetched. It must be signed with an asymmetric key from that issuer's
+  own metadata (never one carried in the grant), be addressed to this server, live 10 minutes at most,
+  and be used once. The token it buys lasts five minutes and has no refresh token; disconnecting ends it
+  at once. Issuers are limited to `WAG_ISSUER_HOSTS`, and keys are fetched only from public addresses on
+  those hosts. Every agent of one issuer shares that connection's role. The agent's id is in the
+  activity log, but `nickname` is never used.
 
 ## How the restriction works
 
