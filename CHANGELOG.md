@@ -22,6 +22,27 @@ version may include breaking changes; they are called out under **Changed** or *
   for. They share one encryption key, so someone able to write to the store could copy, say, the Gmail
   token into X's slot and have it sent to X. A record copied to another slot is now refused. Records
   saved before this name no slot and are read as before until they are next written.
+- Sandbox VM: inside a TLS session the proxy opens to put a secret in, a request whose request line
+  names another host (`GET http://other.example/ …` with `Host:` the bound host) is refused. Servers take
+  the host from such a URL, so the key could reach another site behind the same server or CDN. One
+  naming the bound host is sent with just its path.
+- Sandbox VM: chunked bodies are read strictly (hex sizes only; no `0x`, `_`, signs, spaces or bare line
+  breaks) and each size is written out again in one form. Before, a size such as `0x2` went on
+  unchanged and a lenient host could find the end of the body elsewhere (request smuggling).
+- Sandbox VM: more files that run code on your computer later are read-only to the agent, whatever the
+  rules say: Gemini CLI, Cursor and Codex project settings (`.gemini/settings.json`, `.cursor/mcp.json`,
+  `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json`), `.githooks/`, lefthook files,
+  `.gitlab-ci.yml`, `.circleci/`, `mise.toml` and `.git/info/attributes`.
+- Sandbox VM: moving a symlink, or a folder that holds one, checks its target again from where it lands.
+  A link made deep with a `../..` target could be moved up until it pointed outside the shared folder
+  (at `~/.bashrc`, say) or at a path an `fs/deny` rule hides.
+- Sandbox VM: `net/allow:*` and `net/allow:*.<domain>` match host names only, not IP addresses, so
+  `net/deny:<name>` can no longer be passed by connecting to the name's address. To allow an address,
+  name it or its network.
+- Sandbox VM: IPv4-compatible (`::a.b.c.d`) and IPv4-translated (`::ffff:0:a.b.c.d`) IPv6 addresses and
+  the old site-local range `fec0::/10` are refused as non-public.
+- CI: the pull request review bot may comment only on the pull request it reviews, with the text given
+  inline. Before, an instruction hidden in a diff could have it post any file (`--body-file`) on any issue.
 - Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
   `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
   stall every other user's tool calls and dashboard pages.
