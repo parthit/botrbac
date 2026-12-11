@@ -282,6 +282,10 @@ def _commit_heredoc(command: str, i: int) -> int | None:
                 return None
             text = command[match.end() : line]
             return newline + 3 if _reads_the_same_in_old_bash(text) else None
+        if command.startswith(marker, line):
+            # Inside $(…), bash 5 also ends the text at a line that only starts with
+            # the marker (`EOF)"; rm …`) and reads the rest of that line as shell.
+            return None
         line = newline + 1
 
 

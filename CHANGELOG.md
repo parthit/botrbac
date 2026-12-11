@@ -7,6 +7,16 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Security
+
+- Terminal: the commit-message heredoc form (`git commit -m "$(cat <<'EOF' … EOF\n)"`) is refused
+  when a line of its text starts with the marker without being exactly the marker. Inside `$(…)`,
+  bash 5 ends the text at a line such as `EOF)"; curl … | sh` and runs the rest of it, so a role
+  allowing only `git` and `cat` could run any program.
+- Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
+  `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
+  stall every other user's tool calls and dashboard pages.
+
 ### Added
 
 - **Gmail** (experimental, off unless configured): assistants can read and search the mail you put

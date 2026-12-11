@@ -63,6 +63,11 @@ def test_inert_text_passes(command, found) -> None:
         "git commit -m \"$(cat <<'EOF'\nx\nEOF\ntouch PWNED\n)\"",
         "git commit -m \"$(cat <<'EOF'\nx\nEOF\n); touch PWNED; echo \"",
         "git commit -m \"$(cat <<'EOF'\nEOF\ntouch PWNED\nEOF\n)\"",
+        # Inside $(…), bash 5 ends the text at a line that only starts with the marker
+        # and reads the rest of that line as shell (audit 2026-12-11).
+        'git commit -m "$(cat <<\'EOF\'\n(\nEOF)"; touch PWNED; echo "\nEOF\n)"',
+        'git commit -m "$(cat <<"EOF"\n(\nEOF)"; touch PWNED; echo "\nEOF\n)"',
+        'git commit -m "$(cat <<\'EOF\'\n(\nEOFX)"; touch PWNED; echo "\nEOF\n)"',
         "git commit -m \"$(cat <<-'EOF'\n\tx\n\tEOF\n)\"",
         "git commit -m \"$(cat x <<'EOF'\nmsg\nEOF\n)\"",
         "git commit -m \"$(bash <<'EOF'\ntouch PWNED\nEOF\n)\"",

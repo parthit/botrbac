@@ -762,6 +762,28 @@ def test_a_wait_reads_the_mail_only_when_the_inbox_changed_and_one_at_a_time() -
         assert "wait_skipped" not in box.check_messages(ME, wait_seconds=1)
 
 
+def test_waits_are_capped_per_process() -> None:
+    """A wait sleeps in a shared worker thread; past the cap it answers at once so that
+    many apps cannot hold every worker (audit 2026-12-11)."""
+    from scoped_drive_mcp.bridge import mail
+
+    clock = Clock()
+
+    box = _box(clock)
+    self_pair(box)
+    held = 0
+    while mail._OPEN_WAITS.acquire(blocking=False):
+        held += 1
+    try:
+        box._sleep = lambda seconds: pytest.fail("a wait past the cap slept")
+        with as_assistant(GROK):
+            got = box.check_messages(ME, wait_seconds=10)
+        assert got["wait_skipped"] and got["waited"] is False
+    finally:
+        for _ in range(held):
+            mail._OPEN_WAITS.release()
+
+
 def test_a_damaged_note_does_not_break_the_board() -> None:
     import json
 

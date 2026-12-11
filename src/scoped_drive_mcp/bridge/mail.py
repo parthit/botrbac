@@ -7,6 +7,7 @@ wake-up webhooks (`webhooks.py`).
 
 import json
 import logging
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -269,9 +270,10 @@ class MailMixin:
         # One open wait per assistant: a second one answers at once instead of holding
         # another worker.
         slot = f"bridge:waiting:{'|'.join(sorted(self._mine(you)))}"
-        if not out["latest_preview"] and self.store.set_if_absent(
-            slot, "1", ex=MAX_WAIT_SECONDS + 5
-        ):
+        # And only a few per process: a wait sleeps in a worker thread that every other
+        # tool call and dashboard page needs too (anyio's default pool has 40).
+        local = not out["latest_preview"] and _OPEN_WAITS.acquire(blocking=False)
+        if local and self.store.set_if_absent(slot, "1", ex=MAX_WAIT_SECONDS + 5):
             try:
                 deadline = self._now() + wait_seconds
                 heads = self._inbox_heads(you)
@@ -286,8 +288,13 @@ class MailMixin:
                         out = self._check_once(you, after, full, thread_id)
             finally:
                 self.store.delete(slot)
+                _OPEN_WAITS.release()
         elif not out["latest_preview"]:
-            out["wait_skipped"] = "Another wait of this assistant is still open."
+            if local:
+                _OPEN_WAITS.release()
+                out["wait_skipped"] = "Another wait of this assistant is still open."
+            else:
+                out["wait_skipped"] = "The server has too many open waits; check again later."
         out["waited"] = waited
         out["timed_out"] = not out["latest_preview"]
         return out
@@ -1104,6 +1111,9 @@ class MailMixin:
         self._purge_collab(link_id)
         return deleted
 
+
+# check_messages waits open at once in this process (see check_messages).
+_OPEN_WAITS = threading.BoundedSemaphore(8)
 
 _BODY_TRUST = {"ask": "untrusted_peer", "act": "own_assistant", "me": "as_your_human"}
 
