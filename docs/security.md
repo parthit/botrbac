@@ -161,7 +161,11 @@ them. An assistant should get the items its person allowed, at the level they ch
   the store. Anyone with `ENCRYPTION_KEY` *and* store access could use it, so keep both private. Because the
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
   The operator is in the same position: they can reach picked files, never the rest of the Drive.
-- **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored Drive sign-ins. Mailbox text and the
+- **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored connection sign-ins: Google Drive,
+  Notion, OneDrive, X and Gmail. Each sealed record names the slot it was saved for, so one copied into
+  another connection's slot (a Gmail sign-in put where X's goes, say) is refused rather than sent to the
+  wrong service. A record saved before this names no slot and is read as before until it is next written.
+  Mailbox text and the
   parked sign-in code each use their own key derived from it, so someone who can write to the store cannot
   get the mailbox to decrypt a Drive sign-in, or to produce one the vault accepts. Mail saved before this
   is still read for its 14 days, except a body that turns out to be a vault record. A wake-up's sender key
@@ -250,7 +254,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   SHA-256 hashes are stored. The connection acts on `/mcp` with the role you choose on the consent page
   (Read only unless you pick more) and still cannot pass the allowlist. The consent page also has a box each
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
-  neither listed nor callable for the app (`policy.FEATURE_TOOLS`). Messaging starts ticked, and two
+  neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
+  `read_file` also does not say which paired person shares that file. Messaging starts ticked, and two
   assistants still exchange nothing until both have it and you approve their pairing; Shared with me starts
   ticked only when someone already shares with you. Where X is set up there are two more: **X (Twitter)**
   (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,

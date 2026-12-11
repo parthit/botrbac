@@ -109,6 +109,19 @@ def test_inert_text_passes(command, found) -> None:
         "print '$(x)'",
         "command grep '$(x)' f",
         "/usr/bin/test -v 'a[$(x)]'",
+        # A builtin may evaluate a variable's value, and the value can be built without
+        # a literal `$(` (audit 2026-12-11).
+        'p=\\$; v=a[${p}\\(touch\\ PWNED\\)]; test -v "a[$v]"',
+        'p=\\$; v=${p}\\(touch\\ PWNED\\); test -v "a[$v]"',
+        'test -v "$v"',
+        '[ -v "${v}" ]',
+        'let "$v"',
+        'read "$v" <<< 1',
+        'printf -v "$v" x',
+        'declare "$v=1"',
+        'local "$v=1"',
+        'trap "$v" EXIT',
+        'echo ok && test -v "\\\\$v"',
     ],
 )
 def test_text_bash_may_run_is_still_refused(command) -> None:
@@ -187,3 +200,18 @@ def test_every_bash_builtin_is_known() -> None:
     ).stdout.split()
     assert listed, "compgen -b listed nothing"
     assert set(listed) <= _BUILTINS, sorted(set(listed) - _BUILTINS)
+
+
+@pytest.mark.parametrize(
+    ("command", "found"),
+    [
+        ('cd "$HOME" && git status', ["cd", "git"]),
+        ('echo "$HOME"', ["echo"]),
+        ('grep "$X" f', ["grep"]),
+        ("test -n '$HOME'", ["test"]),
+        ('test -n "\\$HOME"', ["test"]),
+        ("test -f README.md && echo ok", ["test", "echo"]),
+    ],
+)
+def test_variables_pass_to_programs_and_text_only_builtins(command, found) -> None:
+    assert programs(command) == found

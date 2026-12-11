@@ -11,7 +11,9 @@ single quotes (bash never expands it), and a commit message written the way Clau
 writes it, `git commit -m "$(cat <<'EOF' … EOF\n)"` (a quoted heredoc is never expanded;
 `cat` only prints it, and must itself be allowed). Inert text is refused as before when
 it is assigned, or when the command starts a shell builtin other than `echo`, `true`,
-`false` and `pwd` (bash evaluates some builtins' arguments: `test -v 'a[$(…)]'`).
+`false` and `pwd` (bash evaluates some builtins' arguments: `test -v 'a[$(…)]'`). For the
+same reason a variable is refused in a command that starts any other builtin but `cd`:
+its value can hold such text, built so that it never appears in the command.
 
 It reads names, not binaries: `/tmp/gh` counts as `gh`. And a program that starts other
 programs itself (`make`, `npm run`, `find -exec`, a script) runs whatever it runs. This
@@ -160,6 +162,14 @@ _BUILTINS = frozenset(
 )  # fmt: skip
 # Builtins that only print or do nothing, whatever their arguments: checked in bash.
 _VETTED_BUILTINS = frozenset({"echo", "true", "false", "pwd"})
+# Builtins that read a variable's value only as text. Others may evaluate it: with
+# v='a[$(…)]', `test -v "$v"`, `[ -v "$v" ]`, `let "$v"`, `read "$v"`, `printf -v "$v"`,
+# `declare "$v=1"` and `trap "$v" EXIT` all run the command, and the value can be built
+# without a literal `$(` (`p=\$; v=a[${p}\(…\)]`). Checked in bash 5.2.
+_VARIABLE_SAFE_BUILTINS = _VETTED_BUILTINS | {"cd"}
+# A parameter expansion bash performs: an unescaped `$` before a name, `{`, a digit or a
+# special parameter. Run on `masked`, where single-quoted text is already blanked.
+_EXPANSION = re.compile(r"(?<!\\)(?:\\\\)*\$[A-Za-z_{0-9@*#?$!-]")
 # NAME= or NAME[…]= or NAME+=, as bash reads an assignment (or `env` and `export` take it).
 _ASSIGNMENT_SHAPED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
 # Claude Code's commit message: `"$(cat <<'EOF'` and a newline, just inside a double
@@ -437,6 +447,17 @@ def _inert(tokens: list[_Token], found: list[str]) -> None:
         )
 
 
+def _evaluated_variables(masked: str, found: list[str]) -> None:
+    """Refuses a variable in a command that starts a builtin which may evaluate its
+    value (see _VARIABLE_SAFE_BUILTINS): its value is only known when the shell runs."""
+    risky = [n for n in found if n in _BUILTINS and n not in _VARIABLE_SAFE_BUILTINS]
+    if risky and _EXPANSION.search(masked):
+        raise CommandError(
+            f"botrbac does not pass variables ($name) to shell builtins such as {risky[0]}, "
+            "which can run a command held in the value: write the value out"
+        )
+
+
 def programs(command: str) -> list[str]:
     """Every program the command line starts, in order, without repeats."""
     if len(command) > MAX_COMMAND:
@@ -536,4 +557,5 @@ def programs(command: str) -> list[str]:
     if not found:
         raise CommandError("botrbac found no program in this command")
     _inert(tokens, found)
+    _evaluated_variables(scan.masked, found)
     return found

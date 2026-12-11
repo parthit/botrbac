@@ -222,7 +222,16 @@ class TokenVault:
         payload: dict[str, str] = {"t": token, "email": email, "at": utc_now()}
         if scopes:
             payload["scopes"] = scopes
-        self.store.set(key, self._fernet.encrypt(json.dumps(payload).encode()).decode())
+        self.store.set(key, self._seal(key, payload))
+
+    def _seal(self, key: str, payload: dict[str, str]) -> str:
+        """The record encrypted, naming the slot it is saved in. Every connection shares
+        one key, so without this a record copied into another connection's slot (a Gmail
+        token into X's) would be sent to that other service."""
+        if self._fernet is None:
+            raise RuntimeError("ENCRYPTION_KEY is not set")
+        sealed = {**payload, "slot": key}
+        return self._fernet.encrypt(json.dumps(sealed).encode()).decode()
 
     def _take(self, key: str) -> dict[str, str] | None:
         if self._fernet is None:
@@ -233,9 +242,16 @@ class TokenVault:
         from cryptography.fernet import InvalidToken
 
         try:
-            return json.loads(self._fernet.decrypt(raw.encode()))
+            record = json.loads(self._fernet.decrypt(raw.encode()))
         except (InvalidToken, ValueError):
             return None
+        if not isinstance(record, dict):
+            return None
+        # A record saved for another slot was moved here: refused. One saved before
+        # records named their slot has none, and is read as before.
+        if record.get("slot", key) != key:
+            return None
+        return record
 
     def set_owner(self, token: str, email: str, scopes: str | None = None) -> None:
         self._put(OWNER_TOKEN_KEY, token, email, scopes)
@@ -314,7 +330,7 @@ class TokenVault:
         }
         if refresh_token:
             payload["r"] = refresh_token
-        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        blob = self._seal(NOTION_TOKEN_KEY, payload)
         if epoch is not None:
             return self._put_refreshed(
                 NOTION_TOKEN_KEY, NOTION_EPOCH_KEY, epoch, access_token, blob
@@ -413,7 +429,7 @@ class TokenVault:
             payload["scp"] = scopes
         if refresh_token:
             payload["r"] = refresh_token
-        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        blob = self._seal(ONEDRIVE_TOKEN_KEY, payload)
         if epoch is not None:
             return self._put_refreshed(
                 ONEDRIVE_TOKEN_KEY, ONEDRIVE_EPOCH_KEY, epoch, access_token, blob
@@ -471,7 +487,7 @@ class TokenVault:
             payload["r"] = refresh_token
         if actions_saved:
             payload["acts"] = "1"
-        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        blob = self._seal(TWITTER_TOKEN_KEY, payload)
         if epoch is not None:
             return self._put_refreshed(
                 TWITTER_TOKEN_KEY, TWITTER_EPOCH_KEY, epoch, access_token, blob
@@ -521,7 +537,7 @@ class TokenVault:
         }
         if refresh_token:
             payload["r"] = refresh_token
-        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        blob = self._seal(GMAIL_TOKEN_KEY, payload)
         if epoch is not None:
             return self._put_refreshed(GMAIL_TOKEN_KEY, GMAIL_EPOCH_KEY, epoch, access_token, blob)
         self._change(GMAIL_EPOCH_KEY, lambda: self.store.set(GMAIL_TOKEN_KEY, blob))

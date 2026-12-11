@@ -13,6 +13,15 @@ version may include breaking changes; they are called out under **Changed** or *
   when a line of its text starts with the marker without being exactly the marker. Inside `$(…)`,
   bash 5 ends the text at a line such as `EOF)"; curl … | sh` and runs the rest of it, so a role
   allowing only `git` and `cat` could run any program.
+- Terminal: a variable (`$name`, `${name}`) is refused in a command that starts a shell builtin
+  other than `echo`, `true`, `false`, `pwd` and `cd`. Builtins such as `test -v`, `[ -v`, `let`, `read`,
+  `printf -v`, `declare` and `trap` evaluate a value like `a[$(…)]`, which can be built without `$(`
+  ever appearing in the command (`p=\$; v=a[${p}\(…\)]; test -v "$v"`), so a role allowing only
+  `cmd/test` (the *Coding, limited shell* template) could run any program.
+- Connections: each stored sign-in (Drive, Notion, OneDrive, X, Gmail) now names the slot it was saved
+  for. They share one encryption key, so someone able to write to the store could copy, say, the Gmail
+  token into X's slot and have it sent to X. A record copied to another slot is now refused. Records
+  saved before this name no slot and are read as before until they are next written.
 - Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
   `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
   stall every other user's tool calls and dashboard pages.
