@@ -501,7 +501,7 @@ class GmailService:
 
         def run(api: GmailApi) -> list[dict[str, Any]]:
             data = api.labels().get("labels")
-            system: list[dict[str, Any]] = []
+            system_ids: set[str] = set()
             out: list[dict[str, Any]] = []
             for item in data if isinstance(data, list) else []:
                 if not isinstance(item, dict):
@@ -510,15 +510,7 @@ class GmailService:
                 if label_id is None:
                     continue
                 if item.get("type") == "system":
-                    if label_id in ALLOWABLE_SYSTEM_LABELS:
-                        system.append(
-                            {
-                                "id": label_key(label_id),
-                                "name": ALLOWABLE_SYSTEM_LABELS[label_id],
-                                "allowed": False,
-                                "system": True,
-                            }
-                        )
+                    system_ids.add(label_id)
                     continue
                 if item.get("type") != "user":
                     continue
@@ -530,8 +522,12 @@ class GmailService:
                         "system": False,
                     }
                 )
-            order = list(ALLOWABLE_SYSTEM_LABELS)
-            system.sort(key=lambda r: order.index(r["id"].split(":", 1)[1]))
+            # The allowable system labels Gmail listed, in ALLOWABLE_SYSTEM_LABELS order.
+            system = [
+                {"id": label_key(label_id), "name": name, "allowed": False, "system": True}
+                for label_id, name in ALLOWABLE_SYSTEM_LABELS.items()
+                if label_id in system_ids
+            ]
             return system + sorted(out, key=lambda r: r["name"].lower())
 
         labels = self._run(run)
