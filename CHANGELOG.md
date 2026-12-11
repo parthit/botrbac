@@ -43,6 +43,10 @@ version may include breaking changes; they are called out under **Changed** or *
   the old site-local range `fec0::/10` are refused as non-public.
 - CI: the pull request review bot may comment only on the pull request it reviews, with the text given
   inline. Before, an instruction hidden in a diff could have it post any file (`--body-file`) on any issue.
+- Mailbox wake-ups: a saved sender key now opens only for the URL and sign-in scheme it was saved with.
+  Someone who can change the stored wake-up (write access to Redis or Postgres) can no longer point it
+  at another path and have your key sent there. Keys saved earlier are bound to their URL the next time
+  they are used.
 - Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
   `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
   stall every other user's tool calls and dashboard pages.

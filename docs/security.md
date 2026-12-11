@@ -173,8 +173,10 @@ them. An assistant should get the items its person allowed, at the level they ch
   slot does not open. A key saved before that is sealed again for its slot the next time it is read.
   A saved key is used only for the URL it was saved with: changing the host or the path (any scheme)
   needs the key again, so an assistant cannot point a wake-up at another path on an allowed host and
-  have your key sent there. Neither `get_webhook` nor `set_webhook` shows an assistant the URL or the
-  key's last characters.
+  have your key sent there. The key is also sealed for that URL and its scheme, so someone who
+  changes either in the store gets nothing sent: the key no longer opens. A key saved before this is
+  sealed for its URL the next time it is read. Neither `get_webhook` nor `set_webhook` shows an
+  assistant the URL or the key's last characters.
 - <a id="named-roles"></a>**Named roles** (`/mcp/role/<role>`, [roles.md](roles.md)) only narrow a call: the files are the allowlist
   entries the role lists, the level is the lower of the connection's and the role's, and only the tools for
   your own Drive files are offered. Role records are signed like the allowlist, and a role that is missing or
