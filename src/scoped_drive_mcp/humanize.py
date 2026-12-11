@@ -668,6 +668,8 @@ def _owner_row(
                 + (
                     ": Google returned a different account."
                     if reason == "other_account"
+                    # Nothing records "not_offered" any more (GMAIL_ALLOWED_ACCOUNTS was
+                    # removed); kept so older Activity entries still read well.
                     else ": Gmail wasn’t offered to this account."
                     if reason == "not_offered"
                     else "."
