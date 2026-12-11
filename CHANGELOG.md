@@ -12,7 +12,7 @@ version may include breaking changes; they are called out under **Changed** or *
 - **Gmail** (experimental, off unless configured): assistants can read and search the mail you put
   under Gmail labels you allow on Files → From Gmail, and nothing else. Read-only: nothing sends,
   drafts, labels or deletes mail. Spam and trash stay closed. Each app needs its own **Gmail** switch,
-  which starts off. Offered only to the addresses in `GMAIL_ALLOWED_ACCOUNTS`, through a Google OAuth
+  which starts off. Offered to everyone who signs in once configured, through a Google OAuth
   client of its own (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`). See
   [docs/gmail.md](docs/gmail.md).
 - Two public guides for the searches people type: [Access control for AI

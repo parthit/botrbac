@@ -224,11 +224,6 @@ class Settings(BaseSettings):
     # scopes are restricted; see docs/gmail.md). Offered only when both are set.
     gmail_oauth_client_id: SecretStr | None = None
     gmail_oauth_client_secret: SecretStr | None = None
-    # Who may connect Gmail: addresses separated by commas, or "*" for everyone who signs
-    # in. Empty (the default) offers Gmail to no one. An unverified Google project counts
-    # every account that ever connects against a lifetime cap of about 100, so keep this
-    # to the people who need it.
-    gmail_allowed_accounts: str = ""
 
     # The repository this deployment's code comes from: the "GitHub" links, and what the
     # Terminal installer installs botrbac from. A fork sets it to its own repository.

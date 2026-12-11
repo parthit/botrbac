@@ -668,7 +668,7 @@ def _owner_row(
                 + (
                     ": Google returned a different account."
                     if reason == "other_account"
-                    else ": this account isn’t on the list allowed to connect Gmail."
+                    else ": Gmail wasn’t offered to this account."
                     if reason == "not_offered"
                     else "."
                 )

@@ -70,7 +70,7 @@ from .drop_storage import (
 )
 from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
-from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi, parse_accounts
+from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
 from .gmail.service import GmailService
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
@@ -613,7 +613,6 @@ def _gmail_service(
             Allowlist(actor_kv, GMAIL_ALLOWLIST_KEY),
             api_factory or HttpGmailApi,
             gmail_oauth,
-            allowed_accounts=parse_accounts(settings.gmail_allowed_accounts),
             base_url=settings.app_base_url,
             max_chars=settings.max_chars,
         )

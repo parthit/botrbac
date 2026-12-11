@@ -251,8 +251,8 @@ class DashboardContext:
         return self.vault.gmail()
 
     def gmail_offered(self) -> bool:
-        """Gmail is set up here and the signed-in person is on GMAIL_ALLOWED_ACCOUNTS."""
-        return self.gmail is not None and self.gmail.may_connect(current_actor.get() or "")
+        """Gmail is configured here (its OAuth client is set), so everyone who signs in has it."""
+        return self.gmail is not None
 
     def allowed_total(self, drive_count: int | None = None) -> int:
         """How many items the Allowed tab lists: Drive, plus OneDrive and Notion when offered."""

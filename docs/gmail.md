@@ -68,12 +68,14 @@ switches: only their role and the label list apply.
 
 ## Who may connect
 
-`GMAIL_ALLOWED_ACCOUNTS` lists the addresses that may connect Gmail, separated by commas; `*` lets everyone
-who can sign in. **Empty (the default) offers Gmail to no one.** Anyone else sees no Gmail card, tab or
-consent switch, and `/connect/gmail` refuses them before Google is asked.
+Once Gmail is configured (`GMAIL_OAUTH_CLIENT_ID` and `GMAIL_OAUTH_CLIENT_SECRET` set), **everyone who can
+sign in to this Bot RBAC is offered Gmail**; there is no separate setting for who may connect it. Without the
+client, no one sees a Gmail card, tab or consent switch, and `/connect/gmail` refuses before Google is asked.
 
-The list matters because of how Google treats an unverified app ([below](#google-verification)): every
-account that ever connects counts against a lifetime cap of about 100, and nothing gives a place back.
+Keep Google's cap in mind when deciding who can sign in ([below](#google-verification)): an unverified app
+with Gmail's scopes is capped at about 100 users over its lifetime. Every account that ever connects Gmail
+counts, and nothing gives a place back. Unless `ALLOWED_EMAILS` is set, any Google account that gets through
+Google's sign-in can sign in here ([self-hosting.md](self-hosting.md)); set it to the people you mean to serve.
 
 Bot RBAC connects only the signed-in person's own mailbox: the mailbox's address (from Gmail) must be the
 address they signed in with, or the tokens are revoked and nothing is stored.
@@ -94,10 +96,10 @@ restricted-scope review and could show Drive users Google's warning screen.
    unless you mean to (see below).
 6. **Clients → Create client:** type **Web application**. Authorized redirect URI:
    `<APP_BASE_URL>/connect/gmail/callback`. Copy the client ID and secret.
-7. Set `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` and `GMAIL_ALLOWED_ACCOUNTS` and redeploy. A value
-   starting with `REPLACE` counts as unset.
+7. Set `GMAIL_OAUTH_CLIENT_ID` and `GMAIL_OAUTH_CLIENT_SECRET` and redeploy. A value starting with
+   `REPLACE` counts as unset.
 
-Gmail then appears on **Connections → Services** and **Files → From Gmail** for the accounts on the list.
+Gmail then appears on **Connections → Services** and **Files → From Gmail** for everyone who signs in.
 
 ### Google verification
 
@@ -106,7 +108,8 @@ Unverified, the project works for a small group, with limits Google sets:
 - Each person sees **“Google hasn’t verified this app”** when connecting and continues with **Advanced → Go
   to …**. Bot RBAC's Connect Gmail card and Files tab say so beforehand.
 - Google caps an unverified app with restricted scopes at about **100 users, counted over its lifetime**.
-  `GMAIL_ALLOWED_ACCOUNTS` keeps strangers from using those places.
+  Every account that can sign in here could take one, so limit sign-in with `ALLOWED_EMAILS` to keep
+  strangers from using those places ([who may connect](#who-may-connect)).
 - A **Google Workspace** account whose admin blocks unverified apps can't connect. The person sees
   “Your organization blocks this”; only their admin can allow it.
 

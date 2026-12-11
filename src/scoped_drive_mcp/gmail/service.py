@@ -35,7 +35,6 @@ from .client import (
     GmailOAuthUnavailableError,
     GmailRateLimitedError,
     GmailUnauthorizedError,
-    account_allowed,
     headers_of,
     label_ids,
     message_body,
@@ -82,7 +81,6 @@ class GmailService:
         api_factory: Callable[[str], GmailApi],
         oauth: GmailOAuth | None = None,
         *,
-        allowed_accounts: frozenset[str] | None = frozenset(),
         base_url: str | None = None,
         max_chars: int = 100_000,
     ) -> None:
@@ -90,14 +88,8 @@ class GmailService:
         self.allowlist = allowlist
         self.api_factory = api_factory
         self.oauth = oauth
-        # Who may connect Gmail here (GMAIL_ALLOWED_ACCOUNTS). None is everyone.
-        self.allowed_accounts = allowed_accounts
         self.base_url = (base_url or "").rstrip("/")
         self.max_chars = max_chars
-
-    def may_connect(self, email: str) -> bool:
-        """Whether this person may connect Gmail on this deployment."""
-        return account_allowed(email, self.allowed_accounts)
 
     # ---- connection ------------------------------------------------------------------
 

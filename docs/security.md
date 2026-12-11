@@ -608,10 +608,10 @@ Connecting uses a Google OAuth client of its own (`GMAIL_OAUTH_CLIENT_ID`), apar
 session and the signed-in account. A token without `gmail.readonly`, or with any scope outside it and the
 sign-in scopes, is revoked and not stored; so is one whose mailbox address is not the signed-in address. A
 refresh whose reported scopes are no longer acceptable is revoked and not used. The tokens are encrypted
-with `ENCRYPTION_KEY` and name the account they belong to. Only addresses in `GMAIL_ALLOWED_ACCOUNTS` are
-offered Gmail; anyone else is refused before Google is asked. Each app also needs its own **Gmail** switch,
-which starts off. Mail from strangers is the likeliest carrier of text written to steer an assistant, which
-is why nothing in the client can send, draft, label, move or delete mail.
+with `ENCRYPTION_KEY` and name the account they belong to. Once the Gmail client is configured, everyone who
+can sign in is offered Gmail; without it, `/connect/gmail` is refused before Google is asked. Each app also
+needs its own **Gmail** switch, which starts off. Mail from strangers is the likeliest carrier of text written
+to steer an assistant, which is why nothing in the client can send, draft, label, move or delete mail.
 
 ## X (Twitter)
 

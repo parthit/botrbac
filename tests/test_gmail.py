@@ -20,10 +20,8 @@ from scoped_drive_mcp.gmail.client import (
     GmailTokens,
     GmailUnauthorizedError,
     HttpGmailApi,
-    account_allowed,
     html_to_text,
     message_body,
-    parse_accounts,
     received_at,
     valid_id,
 )
@@ -191,9 +189,7 @@ def g_oauth(g) -> FakeGmailOAuth:
 
 @pytest.fixture
 def p2_settings():
-    return make_settings(
-        root_folder_id=None, allowlist_cache_ttl=0, gmail_allowed_accounts=OWNER_EMAIL
-    )
+    return make_settings(root_folder_id=None, allowlist_cache_ttl=0)
 
 
 @pytest.fixture
@@ -254,7 +250,7 @@ def allowed(c):
 
 
 def test_gmail_is_hidden_when_not_configured(world, memstore, oauth) -> None:
-    settings = make_settings(root_folder_id=None, gmail_allowed_accounts="*")
+    settings = make_settings(root_folder_id=None)
     app = build_app(
         settings,
         world.as_user(OWNER_EMAIL),
@@ -283,21 +279,6 @@ def test_placeholder_secret_does_not_turn_gmail_on() -> None:
     assert s.gmail_configured
 
 
-@pytest.mark.parametrize(
-    ("raw", "email", "ok"),
-    [
-        ("", OWNER_EMAIL, False),
-        (OWNER_EMAIL, OWNER_EMAIL, True),
-        ("a@x.com, OWNER@example.com", OWNER_EMAIL, True),
-        ("a@x.com b@x.com", OWNER_EMAIL, False),
-        ("*", OWNER_EMAIL, True),
-        ("*", "", False),
-    ],
-)
-def test_allowed_accounts(raw, email, ok) -> None:
-    assert account_allowed(email, parse_accounts(raw)) is ok
-
-
 def test_gmail_is_read_only_for_every_role_and_off_by_default_per_app() -> None:
     assert GMAIL_TOOLS <= VIEWER_TOOLS
     assert not GMAIL_TOOLS & AGENT_ROLE_TOOLS
@@ -307,19 +288,32 @@ def test_gmail_is_read_only_for_every_role_and_off_by_default_per_app() -> None:
     assert all("send" not in t and "draft" not in t and "delete" not in t for t in GMAIL_TOOLS)
 
 
-def test_a_person_not_on_the_list_is_not_offered_gmail(app, c, g_oauth) -> None:
+def test_gmail_is_not_offered_or_connectable_when_not_configured(world, memstore, oauth) -> None:
+    app = build_app(
+        make_settings(root_folder_id=None, allowlist_cache_ttl=0),
+        world.as_user(OWNER_EMAIL),
+        store=memstore,
+        owner_drive_factory=lambda token: world.as_user(OWNER_EMAIL),
+        oauth=oauth,
+    )
+    for code in ("owner-code", "eve-code"):
+        person = client(app)
+        login(person, code)
+        assert 'id="connection-gmail"' not in person.get("/connections").text
+        assert "From Gmail" not in person.get("/files").text
+        token = csrf(person, "/connections")
+        r = person.post("/connect/gmail", data={"csrf": token, "next": "/connections"})
+        assert r.status_code == 404
+        assert person.get("/connect/gmail/callback", params={"code": "x"}).status_code == 404
+
+
+def test_everyone_who_signs_in_is_offered_gmail_when_configured(app, c, g_oauth) -> None:
     other = client(app)
     login(other, "eve-code")
-    page = other.get("/connections").text
-    assert 'id="connection-gmail"' not in page
-    assert "From Gmail" not in other.get("/files").text
-    token = csrf(other, "/connections")
-    r = other.post("/connect/gmail", data={"csrf": token, "next": "/connections"})
-    assert r.status_code == 403 and "isn’t offered to you" in r.text
-    assert g_oauth.urls == []
-    # The owner, on the list, is offered it.
+    assert 'id="connection-gmail"' in other.get("/connections").text
     assert 'id="connection-gmail"' in c.get("/connections").text
-    assert EVE
+    query = parse_qs(urlparse(start_connect(other)).query)
+    assert query["login_hint"] == [EVE]
 
 
 # ---- connecting -----------------------------------------------------------------------
@@ -795,9 +789,16 @@ def test_only_apps_the_owner_ticked_get_gmail(allowed) -> None:
     assert 'name="feature_gmail" value="on" checked' in page
 
 
-def test_consent_page_has_no_gmail_box_for_someone_not_listed(app) -> None:
+def test_consent_page_has_no_gmail_box_when_gmail_is_not_configured(world, memstore, oauth) -> None:
     from tests.test_mcp_oauth import GROK, auth_params, register
 
+    app = build_app(
+        make_settings(root_folder_id=None, allowlist_cache_ttl=0),
+        world.as_user(OWNER_EMAIL),
+        store=memstore,
+        owner_drive_factory=lambda token: world.as_user(OWNER_EMAIL),
+        oauth=oauth,
+    )
     other = client(app)
     login(other, "eve-code")
     client_id = register(other, GROK).json()["client_id"]
@@ -808,7 +809,7 @@ def test_consent_page_has_no_gmail_box_for_someone_not_listed(app) -> None:
 def test_an_admin_reset_ends_gmail(world, memstore, oauth, g, g_oauth) -> None:
     from tests.test_multi_user import as_actor
 
-    settings = make_settings(root_folder_id=None, allowlist_cache_ttl=0, gmail_allowed_accounts="*")
+    settings = make_settings(root_folder_id=None, allowlist_cache_ttl=0)
     app = build_app(
         settings,
         world.as_user(OWNER_EMAIL),

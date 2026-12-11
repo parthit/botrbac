@@ -2,8 +2,9 @@
 Files → From Gmail, where the person allows the labels assistants may read.
 
 /connect/gmail and /connect/gmail/disconnect are routed through pages/connections.py
-like every other service; it calls `start` and `disconnect` here. Only people on
-GMAIL_ALLOWED_ACCOUNTS are offered Gmail: anyone else is refused before Google is asked.
+like every other service; it calls `start` and `disconnect` here. Once the Gmail OAuth client
+is configured, everyone who signs in is offered Gmail; without it, Gmail is refused before
+Google is asked.
 """
 
 import hmac
@@ -48,26 +49,12 @@ def gmail_pages(kit: Kit) -> GmailPages:
 
     retry_actions = [{"label": "Back to Connections", "href": SERVICES, "primary": True}]
 
-    def not_offered(request: Request) -> Response:
-        return render(
-            request,
-            "error.html",
-            403,
-            title="Gmail isn’t offered to you",
-            message=(
-                "This deployment lets only some accounts connect Gmail. Ask whoever runs it "
-                "to add your address."
-            ),
-            actions=retry_actions,
-        )
-
     async def start(request: Request) -> Response:
         """Send the signed-in person to Google's consent screen for Gmail. The state is
         signed, expires, is tied to this browser (nonce) and names the account it is for."""
-        email = current_actor.get() or ""
         if not ctx.gmail_offered():
-            audit_owner("gmail_connect", "deny", reason="not_offered")
-            return not_offered(request)
+            return render(request, "error.html", 404, message="Unknown connection.")
+        email = current_actor.get() or ""
         nonce = secrets.token_urlsafe(24)
         request.session["gmail_nonce"] = nonce
         state = serializer.dumps({"flow": "gmail", "nonce": nonce, "who": email})
@@ -135,9 +122,6 @@ def gmail_pages(kit: Kit) -> GmailPages:
                 message="That Gmail connection didn’t start here, or took too long. Try again.",
                 actions=retry_actions,
             )
-        if not ctx.gmail_offered():
-            audit_owner("gmail_connect", "deny", reason="not_offered")
-            return not_offered(request)
         code = params.get("code")
         if not code:
             return render(request, "error.html", 400, message="Google did not return a code.")

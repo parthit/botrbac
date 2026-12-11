@@ -112,22 +112,6 @@ def valid_id(raw: object) -> str | None:
     return text if _ID.fullmatch(text) else None
 
 
-def account_allowed(email: str, allowed: frozenset[str] | None) -> bool:
-    """Whether `email` may connect Gmail. `allowed` None means everyone (GMAIL_ALLOWED_ACCOUNTS
-    is "*"); an empty set means no one."""
-    if allowed is None:
-        return bool(email)
-    return email.strip().lower() in allowed
-
-
-def parse_accounts(raw: str | None) -> frozenset[str] | None:
-    """GMAIL_ALLOWED_ACCOUNTS: comma- or space-separated addresses, or "*" for everyone."""
-    items = {a.strip().lower() for a in re.split(r"[,\s]+", raw or "") if a.strip()}
-    if "*" in items:
-        return None
-    return frozenset(items)
-
-
 @dataclass(frozen=True)
 class GmailTokens:
     access_token: str
