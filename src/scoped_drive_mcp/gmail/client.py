@@ -49,6 +49,12 @@ ALLOWED_SCOPES: frozenset[str] = frozenset(
 # Labels a message may carry that keep it unreadable whatever else it carries: spam is
 # where mail written to steer an assistant most often lands, and trash is on its way out.
 BLOCKED_LABELS: frozenset[str] = frozenset({"SPAM", "TRASH"})
+# Gmail's own (system) labels that may be allowed, id -> the name shown. Only the Inbox:
+# Sent, Starred, Important, Drafts, Unread, the categories and the rest stay refused.
+# Allowing it lets assistants read every message received, strangers' mail included; a
+# message archived out of the inbox stops being readable unless another allowed label
+# covers it. BLOCKED_LABELS still win over it.
+ALLOWABLE_SYSTEM_LABELS: dict[str, str] = {"INBOX": "Inbox"}
 
 # A message, thread or label id: Gmail's are short and URL-safe.
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")

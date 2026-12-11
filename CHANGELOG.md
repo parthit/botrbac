@@ -15,6 +15,11 @@ version may include breaking changes; they are called out under **Changed** or *
   which starts off. Offered to everyone who signs in once configured, through a Google OAuth
   client of its own (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`). See
   [docs/gmail.md](docs/gmail.md).
+- Gmail: you can allow your whole **Inbox** on Files → From Gmail, not only labels you made. This
+  lets assistants read every email you receive, including mail from strangers; the page warns about
+  it. Mail archived out of the Inbox stops being readable unless another allowed label covers it,
+  and spam and trash stay closed. Gmail's other system labels (Sent, Starred, the categories and the
+  rest) still can't be allowed.
 - Two public guides for the searches people type: [Access control for AI
   assistants](https://botrbac.com/docs/access-control-for-ai-assistants) and [Limit ChatGPT or Claude
   to some Drive files](https://botrbac.com/docs/limit-google-drive-access). Both are in the guides

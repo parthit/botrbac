@@ -14,9 +14,15 @@ whole mailbox. Google can't limit it to some messages, so **Bot RBAC's Gmail lis
 assistants**, as for OneDrive and X.
 
 On **Files → From Gmail**, the person allows **labels they made in Gmail** (by the label's id, so renaming
-it in Gmail keeps it allowed). Gmail's own labels (Inbox, Sent, Starred, Important, the categories) can't be
-allowed: they cover too much. The usual setup is a label such as `Assistant`, applied by hand or by a Gmail
-filter to the mail assistants may read.
+it in Gmail keeps it allowed), or their **Inbox**. The usual setup is a label such as `Assistant`, applied by
+hand or by a Gmail filter to the mail assistants may read.
+
+**Inbox** is the one Gmail system label that can be allowed (Gmail's `INBOX`, shown as "Inbox";
+`ALLOWABLE_SYSTEM_LABELS` in `gmail/client.py`). Allowing it lets assistants read every email the person
+receives, including mail from strangers, which can carry instructions aimed at the assistant; the page says
+so next to it. Access follows the label: a message archived out of the inbox stops being readable unless
+another allowed label covers it, and inbox mail in spam or trash stays closed. Gmail's other system labels
+(Sent, Starred, Important, Drafts, Unread, Chats, the categories, Spam, Trash) can't be allowed.
 
 Checked on every call, with the message's labels read from Gmail at that moment:
 
@@ -51,6 +57,7 @@ tools only, so the Gmail tools are not available through one.
 
 Mail is the easiest way for a stranger to put text in front of an assistant: anyone can send the person
 an email. Keep the allowed labels to mail the person chose, and don't let a filter label everything.
+Allowing the Inbox does exactly that, so prefer a label unless the person wants assistants on all their mail.
 
 ### Long messages
 

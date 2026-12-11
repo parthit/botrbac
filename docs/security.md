@@ -595,7 +595,9 @@ The connect flow uses a signed, expiring `state` bound to the browser session an
 
 Gmail is an optional, read-only connection ([gmail.md](gmail.md)). There is no outer gate: `gmail.readonly`
 reaches the whole mailbox, so the person's Gmail allowlist (signed, like the Drive allowlist) is the only
-limit on assistants. It holds labels the person made in Gmail, by id; Gmail's system labels can't be added.
+limit on assistants. It holds labels the person made in Gmail, by id, and optionally the Inbox (`INBOX`,
+the one system label in `ALLOWABLE_SYSTEM_LABELS`); no other system label can be added. Allowing the Inbox
+opens every received message, strangers' mail included, and access follows the label, so archived mail drops out.
 Every read fetches the message from Gmail and checks its labels at that moment: it needs an allowed label and
 neither `SPAM` nor `TRASH`. A thread is filtered message by message. Search passes each allowed label as
 Gmail's `labelIds` parameter, separate from the query, so the query can only narrow it, and every result is

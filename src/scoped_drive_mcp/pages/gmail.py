@@ -241,7 +241,7 @@ def gmail_pages(kit: Kit) -> GmailPages:
         return RedirectResponse(SERVICES, status_code=303)
 
     async def gmail_files(request: Request) -> Response:
-        """Files → From Gmail: the allowed labels, and the labels the person made."""
+        """Files → From Gmail: the allowed labels, the Inbox and the labels the person made."""
 
         def gather() -> dict[str, Any]:
             listed = beside(ctx.gmail.allowlist.entries)
@@ -288,8 +288,8 @@ def gmail_pages(kit: Kit) -> GmailPages:
             return action_done(
                 request,
                 "error",
-                "That isn’t a label you made in Gmail. Gmail’s own labels (Inbox, Sent and "
-                "the rest) can’t be allowed: they cover too much.",
+                "That isn’t your Inbox or a label you made in Gmail. Gmail’s other labels "
+                "(Sent, Starred and the rest) can’t be allowed.",
                 BACK,
                 changed=False,
             )
