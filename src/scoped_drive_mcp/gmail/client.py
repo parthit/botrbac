@@ -3,13 +3,17 @@
 Connecting Gmail is its own Google OAuth flow, with its own OAuth client
 (GMAIL_OAUTH_CLIENT_ID), apart from sign-in and from Google Drive. Gmail's scopes are
 restricted, so keeping them on a separate Google Cloud project leaves the Drive project's
-verification untouched (docs/gmail.md). The scope asked for is `gmail.readonly` alone:
-it reaches the whole mailbox, so it is the outer limit only. Bot RBAC's label allowlist
+verification untouched (docs/gmail.md). The scope asked for is `gmail.readonly`: it
+reaches the whole mailbox, so it is the outer limit only. Bot RBAC's label allowlist
 (chosen on Files → From Gmail) is the inner limit assistants are held to.
 
+A person who chooses "Let assistants write drafts" is also asked for `gmail.compose`, the
+narrowest scope Google offers that can create a draft. Google lets that scope send mail
+too; Bot RBAC has no call that does. The only write here is `create_draft`.
+
 The calls are: the mailbox's address, its labels, a list of message ids (with a search
-query and one label), one message, and one thread. Nothing here sends, drafts, labels,
-moves or deletes mail.
+query and one label), one message, one thread, and creating one draft. Nothing here
+sends, labels, moves or deletes mail, or changes or sends a draft.
 """
 
 import base64
@@ -18,6 +22,8 @@ import html
 import re
 import time
 from dataclasses import dataclass
+from email.message import EmailMessage
+from email.policy import SMTP
 from html.parser import HTMLParser
 from typing import Any, Protocol
 from urllib.parse import urlencode
@@ -32,14 +38,19 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - public endpoin
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 
 READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+# Creating drafts. Asked for only when the person chooses "Let assistants write drafts".
+# Google has no drafts-only scope: this one can also send, which Bot RBAC never does.
+COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose"
 # What Connect Gmail asks Google for. Not openid or email: the mailbox's own address
 # (users.getProfile) says whose it is.
 SCOPES: tuple[str, ...] = (READONLY_SCOPE,)
+DRAFT_SCOPES: tuple[str, ...] = (READONLY_SCOPE, COMPOSE_SCOPE)
 # A token carrying anything outside this is refused, revoked and not stored. The sign-in
 # scopes are tolerated because Google may add them back on the same token.
 ALLOWED_SCOPES: frozenset[str] = frozenset(
     {
         READONLY_SCOPE,
+        COMPOSE_SCOPE,
         "openid",
         "email",
         "https://www.googleapis.com/auth/userinfo.email",
@@ -60,6 +71,16 @@ ALLOWABLE_SYSTEM_LABELS: dict[str, str] = {"INBOX": "Inbox"}
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # The headers shown for a message. Everything in them is the sender's text.
 HEADERS: tuple[str, ...] = ("From", "To", "Cc", "Date", "Subject")
+# The headers a reply is built from: who to answer, and how to stay in the conversation.
+REPLY_HEADERS: tuple[str, ...] = (
+    "From",
+    "Reply-To",
+    "To",
+    "Cc",
+    "Subject",
+    "Message-ID",
+    "References",
+)
 # One part's body is decoded only up to this many bytes; a longer one is cut.
 MAX_PART_BYTES = 2_000_000
 # A header's value is cut to this many characters.
@@ -110,6 +131,11 @@ def scopes_acceptable(granted: set[str]) -> bool:
     return READONLY_SCOPE in granted and granted <= ALLOWED_SCOPES
 
 
+def can_draft(granted: set[str]) -> bool:
+    """The connection may create drafts: the person granted gmail.compose too."""
+    return scopes_acceptable(granted) and COMPOSE_SCOPE in granted
+
+
 def valid_id(raw: object) -> str | None:
     """A Gmail message, thread or label id, or None."""
     if not isinstance(raw, str):
@@ -137,12 +163,13 @@ class GmailOAuth:
         self.redirect_uri = redirect_uri
         self.timeout = timeout
 
-    def authorization_url(self, state: str, login_hint: str) -> str:
+    def authorization_url(self, state: str, login_hint: str, drafts: bool = False) -> str:
+        """Google's consent screen: reading mail, and with `drafts` creating drafts too."""
         params = {
             "response_type": "code",
             "client_id": self.client_id,
             "redirect_uri": self.redirect_uri,
-            "scope": " ".join(SCOPES),
+            "scope": " ".join(DRAFT_SCOPES if drafts else SCOPES),
             "state": state,
             # A refresh token, and the consent screen every time so one always comes back.
             "access_type": "offline",
@@ -210,6 +237,7 @@ class GmailApi(Protocol):
     def list_messages(self, query: str, label_id: str, max_results: int) -> dict[str, Any]: ...
     def message(self, message_id: str, metadata_only: bool = False) -> dict[str, Any]: ...
     def thread(self, thread_id: str) -> dict[str, Any]: ...
+    def create_draft(self, raw: str, thread_id: str | None = None) -> dict[str, Any]: ...
 
 
 # Connections to gmail.googleapis.com, shared by every HttpGmailApi (httppool.py).
@@ -231,11 +259,14 @@ class HttpGmailApi:
         self._client.close()
 
     def _get(self, path: str, params: Any = None) -> dict[str, Any]:
-        # Every failure is a GmailApiError; a raw network error would surface as a 500.
         try:
             resp = self._client.get(path, params=params)
         except httpx.HTTPError as exc:
             raise GmailApiError(0, "unreachable") from exc
+        return self._answer(resp)
+
+    def _answer(self, resp: httpx.Response) -> dict[str, Any]:
+        # Every failure is a GmailApiError; a raw network error would surface as a 500.
         data: Any = None
         with contextlib.suppress(ValueError):
             data = resp.json()
@@ -287,6 +318,18 @@ class HttpGmailApi:
 
     def thread(self, thread_id: str) -> dict[str, Any]:
         return self._get(f"/threads/{thread_id}", params={"format": "full"})
+
+    def create_draft(self, raw: str, thread_id: str | None = None) -> dict[str, Any]:
+        """users.drafts.create: one new draft, left in Drafts. The one write Bot RBAC makes
+        to Gmail; there is no call here that sends, changes or deletes a draft."""
+        message: dict[str, str] = {"raw": raw}
+        if thread_id:
+            message["threadId"] = thread_id
+        try:
+            resp = self._client.post("/drafts", json={"message": message})
+        except httpx.HTTPError as exc:
+            raise GmailApiError(0, "unreachable") from exc
+        return self._answer(resp)
 
 
 def _error_code(data: object) -> str:
@@ -433,6 +476,53 @@ def headers_of(message: dict[str, Any]) -> dict[str, str]:
         if name in wanted and wanted[name] not in out:
             out[wanted[name]] = " ".join(str(item.get("value") or "").split())[:HEADER_CHARS]
     return out
+
+
+def raw_headers(message: dict[str, Any], names: tuple[str, ...]) -> dict[str, str]:
+    """The first value of each of `names` a message carries, on one line and uncut (a
+    References header can be long). Sender's text: check before using any of it."""
+    payload = message.get("payload")
+    raw = payload.get("headers") if isinstance(payload, dict) else None
+    wanted = {h.lower(): h for h in names}
+    out: dict[str, str] = {}
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").lower()
+        if name in wanted and wanted[name] not in out:
+            out[wanted[name]] = " ".join(str(item.get("value") or "").split())[:10_000]
+    return out
+
+
+def build_raw(
+    sender: str,
+    to: list[str],
+    cc: list[str],
+    subject: str,
+    body: str,
+    in_reply_to: str | None = None,
+    references: str | None = None,
+) -> str:
+    """A plain-text email as Gmail's `raw`: base64url of its RFC 5322 bytes. The caller has
+    checked every address and the subject; EmailMessage refuses a line break in a header
+    as well."""
+    msg = EmailMessage(policy=SMTP)
+    msg["From"] = sender
+    if to:
+        msg["To"] = ", ".join(to)
+    if cc:
+        msg["Cc"] = ", ".join(cc)
+    msg["Subject"] = subject
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+        msg["References"] = references or in_reply_to
+    msg.set_content(body)
+    return base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+
+
+def draft_url(message_id: str) -> str:
+    """Where the person opens a draft in Gmail to check and send it."""
+    return f"https://mail.google.com/mail/u/0/#drafts?compose={message_id}"
 
 
 def label_ids(message: dict[str, Any]) -> set[str]:
