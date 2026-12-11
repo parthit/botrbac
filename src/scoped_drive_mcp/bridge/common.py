@@ -68,6 +68,9 @@ BOARD_MAX_NOTES = 50
 BOARD_TTL = 14 * DAY
 BOARD_MAX_TTL = 30 * DAY
 BOARD_MIN_TTL = 60
+# Board writes one account may make an hour, across all its pairings. A note is up to
+# 16 KB, so this bounds how fast one account can grow the shared store.
+BOARD_WRITES_PER_HOUR = 100
 # An assistant's own line about what it is doing goes stale after a day; what it says
 # it is for ("about") is kept while it stays connected.
 STATUS_TTL = DAY

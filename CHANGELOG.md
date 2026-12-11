@@ -47,6 +47,17 @@ version may include breaking changes; they are called out under **Changed** or *
   Someone who can change the stored wake-up (write access to Redis or Postgres) can no longer point it
   at another path and have your key sent there. Keys saved earlier are bound to their URL the next time
   they are used.
+- Upload links (`start_upload` with `direct=true`) now count against the uploader's own quarter of the
+  Blob budget, as sent files do. Before, one account repeating start and cancel could use up the shared
+  budget and pause every other person's file sends for days.
+- Mailbox: turning off a pairing of your own assistants deletes its shared board, and one account may
+  write at most 100 board notes an hour (`rate_limited`). Before, one account could fill the server's
+  store by pairing, writing a full board and re-pairing.
+- Plans: a hand-off names the plan and its steps only where the sending assistant wrote them; others
+  are left to `get_plan`, which marks them untrusted. A hand-off taken as from you ("Treat as me") no
+  longer carries the other assistant's words back as yours.
+- Mailbox: one person may have at most 2 `check_messages` waits open across all their apps; more get
+  `wait_skipped`, so one account with many apps cannot take every wait on a server.
 - Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
   `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
   stall every other user's tool calls and dashboard pages.

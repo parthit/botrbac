@@ -9,11 +9,16 @@ import pytest
 from scoped_drive_mcp.bridge import (
     HANDLING,
     HANDLING_ACT,
+    Assistant,
     Mailbox,
     MailboxError,
     as_assistant,
 )
-from scoped_drive_mcp.bridge.common import BOARD_MAX_NOTES, MAX_WAIT_SECONDS
+from scoped_drive_mcp.bridge.common import (
+    BOARD_MAX_NOTES,
+    BOARD_WRITES_PER_HOUR,
+    MAX_WAIT_SECONDS,
+)
 from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.wake import WakeSettings
 from tests.conftest import EVE, OWNER_EMAIL
@@ -467,8 +472,9 @@ def test_deleting_a_pairings_mail_takes_its_tasks_and_board_too() -> None:
         box.write_board(ME, "plan", "text")
     box.revoke(ME, link_id)
     with as_assistant(CLAUDE):
-        # Off, but what was there stays readable until it is deleted or expires.
-        assert len(box.read_board(ME, link_id=link_id)["notes"]) == 1
+        # Off: the board goes at once (audit 2026-12-11); requests stay readable until
+        # the stored messages are deleted or expire.
+        assert box.read_board(ME, link_id=link_id)["notes"] == []
         assert len(box.list_tasks(ME)["tasks"]) == 1
         with pytest.raises(MailboxError) as exc:
             box.write_board(ME, "plan", "more", link_id=link_id)
@@ -478,6 +484,37 @@ def test_deleting_a_pairings_mail_takes_its_tasks_and_board_too() -> None:
         assert box.read_board(ME, link_id=link_id)["notes"] == []
         assert box.list_tasks(ME, state="all")["tasks"] == []
     assert box.store.get(f"bridge:task:{link_id}:{asked['thread_id']}") is None
+
+
+def test_turning_a_pairing_off_deletes_its_board() -> None:
+    """Audit 2026-12-11: a board outlived its pairing, so one account could fill the
+    shared store by filling a board, turning the pairing off and pairing again."""
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        for i in range(3):
+            box.write_board(ME, f"n{i}", "x" * 1000)
+    box.revoke(ME, link_id)
+    assert box.store.hgetall(f"bridge:board:{link_id}") == {}
+    assert all(box.store.get(f"bridge:note:{link_id}:n{i}") is None for i in range(3))
+
+
+def test_board_writes_have_an_hourly_limit_per_account() -> None:
+    """Audit 2026-12-11: board writes had no hourly limit."""
+    box = _box()
+    link_id = self_pair(box)
+    other = self_pair(box, CLAUDE, CURSOR)
+    with as_assistant(GROK):
+        for i in range(BOARD_WRITES_PER_HOUR):
+            box.write_board(ME, "n", f"v{i}", link_id=link_id)
+    with as_assistant(CLAUDE):
+        # Counted for the account, across its pairings and assistants.
+        with pytest.raises(MailboxError) as exc:
+            box.write_board(ME, "n", "one more", link_id=other)
+        assert _code(exc) == "rate_limited"
+        assert exc.value.details["retry_after_seconds"] > 0
+        # A refused write is not counted as a write: the note keeps its last version.
+        assert box.read_board(ME, key="n", link_id=link_id)["version"] == BOARD_WRITES_PER_HOUR
 
 
 # --- search ----------------------------------------------------------------------------------
@@ -782,6 +819,45 @@ def test_waits_are_capped_per_process() -> None:
     finally:
         for _ in range(held):
             mail._OPEN_WAITS.release()
+
+
+def test_one_account_has_at_most_two_waits_open() -> None:
+    """Audit 2026-12-11: one person with 8 apps could hold every wait of a process, so
+    everyone else's waits were skipped. Two at a time per person; others still wait."""
+    clock = Clock()
+    box = _box(clock)
+    self_pair(box)
+    self_pair(box, CLAUDE, CURSOR)
+    clock.step = 0
+    seen: dict[str, dict] = {}
+
+    def nap(seconds: float) -> None:
+        clock.now += seconds
+        if "third" in seen:
+            return
+        # While Grok waits: Claude starts a second wait of the account (it waits too),
+        # and from inside that one Cursor tries a third.
+        if "second" not in seen:
+            seen["second"] = {}
+            with as_assistant(CLAUDE):
+                seen["second"] = box.check_messages(ME, wait_seconds=2)
+        else:
+            with as_assistant(CURSOR):
+                seen["third"] = box.check_messages(ME, wait_seconds=2)
+            with as_assistant(Assistant("eve-grant", "Eve's app")):
+                seen["other"] = box.check_messages(EVE, wait_seconds=2)
+
+    box._sleep = nap
+    with as_assistant(GROK):
+        first = box.check_messages(ME, wait_seconds=5)
+    assert first["waited"] is True and "wait_skipped" not in first
+    assert seen["second"]["waited"] is True
+    assert seen["third"]["waited"] is False and "2 waits open" in seen["third"]["wait_skipped"]
+    # Another person is not held back by it.
+    assert seen["other"]["waited"] is True and "wait_skipped" not in seen["other"]
+    # All slots are free again afterwards.
+    with as_assistant(CURSOR):
+        assert box.check_messages(ME, wait_seconds=1)["waited"] is True
 
 
 def test_a_damaged_note_does_not_break_the_board() -> None:
