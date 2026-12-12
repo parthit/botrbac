@@ -350,6 +350,8 @@ def oauth_credentials(
                     # Drop the old token as well: this sign-in no longer refreshes to
                     # a narrow one, so no further Drive call should go out on it.
                     self.token = None
+                    # Refused here, not by Google, but the same way out: only connecting
+                    # again with per-file access fixes it, so the card asks for that.
                     report(used, True)
                     raise exceptions.RefreshError(
                         "Google returned a token wider than drive.file; refusing to use it"

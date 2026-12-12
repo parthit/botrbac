@@ -296,14 +296,35 @@ def test_disconnecting_forgets_the_ended_mark(signed_in, p2_app, memstore) -> No
     assert not [k for k in memstore._values if k.endswith(OWNER_ENDED_KEY)]
 
 
-def test_drive_refreshes_are_noted_on_the_signed_in_persons_vault(signed_in, p2_app) -> None:
-    from scoped_drive_mcp.server import _drive_refresh_noter
+def test_a_refused_refresh_marks_that_persons_vault_not_the_admins(
+    p2_app, p2_settings, monkeypatch
+) -> None:
+    """A per-person Drive client marks its own person's vault, even when the refresh runs
+    where no actor is set (a worker thread), and never touches the admin's mark."""
+    from google.auth import exceptions
 
-    connect_drive(signed_in)
-    vault = p2_app.state.dashboard.vault
-    token = vault.owner()["t"]
-    note = _drive_refresh_noter(vault)
-    note(token, True)
-    assert vault.owner_ended(vault.owner())
-    note(token, False)
-    assert not vault.owner_ended(vault.owner())
+    from scoped_drive_mcp.auth import current_actor
+    from scoped_drive_mcp.server import _bot_factory, _drive_noter_for_actor
+
+    directory = p2_app.state.dashboard.directory
+    admin = directory.vault_for(None)
+    admin.set_owner("rt-admin", OWNER_EMAIL, " ".join(sorted(["openid", "email", DRIVE_SCOPE])))
+    admin.mark_owner_ended("rt-admin")
+    eve = directory.vault_for("eve@example.com")
+    eve.set_owner("rt-eve", "eve@example.com", "x")
+
+    def refused(*_a, **_k):
+        raise exceptions.RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr("google.oauth2.reauth.refresh_grant", refused)
+    factory = _bot_factory(p2_settings, _drive_noter_for_actor(directory))
+    reset = current_actor.set("eve@example.com")
+    try:
+        client = factory("rt-eve")
+    finally:
+        current_actor.reset(reset)
+    with pytest.raises(exceptions.RefreshError):
+        client._credentials.refresh(None)  # no actor set here
+    assert eve.owner_ended({"t": "rt-eve"})
+    assert admin.owner_ended({"t": "rt-admin"})  # the admin's own mark is untouched
+    assert not admin.owner_ended({"t": "rt-eve"})

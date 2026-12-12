@@ -425,10 +425,12 @@ def _storage_missing_app(settings: Settings) -> Starlette:
 GuardFactory = Callable[[DriveClient, Settings, Callable[[], Mapping[str, str]]], ScopeGuard]
 
 
-def _drive_refresh_noter(vault: TokenVault) -> Callable[[str, bool], None]:
-    """Notes on the signed-in person's vault whether Google renewed their Drive connection,
-    so the Services card says "Reconnect needed" once Google has ended it. The note names
-    the token, so one written under another person's keys matches nothing there."""
+RefreshNote = Callable[[str, bool], None]
+
+
+def _drive_refresh_noter(vault: TokenVault) -> RefreshNote:
+    """Notes on `vault` whether Google renewed the Drive connection, so its Services card
+    says "Reconnect needed" once Google has ended it."""
 
     def note(token: str, ended: bool) -> None:
         if not vault.enabled:
@@ -441,22 +443,36 @@ def _drive_refresh_noter(vault: TokenVault) -> Callable[[str, bool], None]:
     return note
 
 
+def _drive_noter_for_actor(directory: TenantDirectory) -> Callable[[], RefreshNote]:
+    """The note for the person a Drive client is being built for. It is bound when the
+    client is built (the actor is set then, and clients are cached per person and token),
+    not when it refreshes: a refresh can run where the actor is not set, such as a worker
+    thread, and must still mark that person's vault, never the admin's."""
+
+    def bind() -> RefreshNote:
+        return _drive_refresh_noter(directory.vault_for(current_actor.get() or None))
+
+    return bind
+
+
 def _bot_factory(
-    settings: Settings, on_refresh: Callable[[str, bool], None] | None = None
+    settings: Settings, noter: Callable[[], RefreshNote] | None = None
 ) -> Callable[[str], DriveClient]:
     def factory(refresh_token: str) -> DriveClient:
         if not settings.oauth_client_configured:
             raise BotNotConnectedError("GOOGLE_OAUTH_CLIENT_ID/SECRET are not set")
-        return GoogleDriveClient(oauth_credentials(settings, refresh_token, on_refresh))
+        note = noter() if noter is not None else None
+        return GoogleDriveClient(oauth_credentials(settings, refresh_token, note))
 
     return factory
 
 
 def _owner_factory(
-    settings: Settings, on_refresh: Callable[[str, bool], None] | None = None
+    settings: Settings, noter: Callable[[], RefreshNote] | None = None
 ) -> Callable[[str], OwnerDriveClient]:
     def factory(refresh_token: str) -> OwnerDriveClient:
-        return GoogleOwnerDriveClient(oauth_credentials(settings, refresh_token, on_refresh))
+        note = noter() if noter is not None else None
+        return GoogleOwnerDriveClient(oauth_credentials(settings, refresh_token, note))
 
     return factory
 
@@ -881,7 +897,7 @@ def build_app(
     hidden_files = HiddenFiles(actor_kv)
     audit_module.set_sinks([activity])
 
-    drive_noted = _drive_refresh_noter(vault)
+    drive_noted = _drive_noter_for_actor(directory)
 
     def stored_owner_token() -> str | None:
         # Tools act as the signed-in user, limited only by the allowlist.
