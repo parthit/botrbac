@@ -860,6 +860,48 @@ def test_one_account_has_at_most_two_waits_open() -> None:
         assert box.check_messages(ME, wait_seconds=1)["waited"] is True
 
 
+def test_a_store_error_while_a_wait_starts_gives_its_permit_back() -> None:
+    """Review of #180: a store error after the process permit was taken skipped every
+    release, and eight such errors would end waiting in that process for good."""
+    from scoped_drive_mcp.bridge import mail
+
+    clock = Clock()
+    box = _box(clock)
+    self_pair(box)
+    real = box.store.set_if_absent
+    calls = {"n": 0}
+
+    def flaky(key, *args, **kwargs):
+        if key.startswith("bridge:waiting:"):
+            calls["n"] += 1
+            raise ConnectionError("store down")
+        return real(key, *args, **kwargs)
+
+    box.store.set_if_absent = flaky
+    with as_assistant(GROK):
+        for _ in range(10):  # more than the cap of 8
+            with pytest.raises(ConnectionError):
+                box.check_messages(ME, wait_seconds=1)
+    assert calls["n"] == 10
+    box.store.set_if_absent = real
+    held = 0
+    while mail._OPEN_WAITS.acquire(blocking=False):
+        held += 1
+    for _ in range(held):
+        mail._OPEN_WAITS.release()
+    assert held == 8
+    # The account slots were given back too: a wait works again at once.
+    clock.step = 0
+
+    def nap(seconds: float) -> None:
+        clock.now += seconds
+
+    box._sleep = nap
+    with as_assistant(GROK):
+        got = box.check_messages(ME, wait_seconds=2)
+    assert got["waited"] is True and "wait_skipped" not in got
+
+
 def test_a_damaged_note_does_not_break_the_board() -> None:
     import json
 

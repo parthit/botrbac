@@ -275,8 +275,24 @@ class MailMixin:
         local = not out["latest_preview"] and _OPEN_WAITS.acquire(blocking=False)
         # And at most WAITS_PER_ACCOUNT per person, on every server sharing the store, so
         # one person's many apps cannot take every wait a process has.
-        account = self._take_wait_slot(you) if local else None
-        if account is not None and self.store.set_if_absent(slot, "1", ex=MAX_WAIT_SECONDS + 5):
+        account: str | None = None
+        try:
+            if local:
+                account = self._take_wait_slot(you)
+            claimed = account is not None and self.store.set_if_absent(
+                slot, "1", ex=MAX_WAIT_SECONDS + 5
+            )
+        except BaseException:
+            # A store error here must not keep the permit: eight would end waiting in
+            # this process for good. The account slot expires on its own if this fails.
+            try:
+                if account is not None:
+                    self.store.delete(account)
+            finally:
+                if local:
+                    _OPEN_WAITS.release()
+            raise
+        if claimed:
             try:
                 deadline = self._now() + wait_seconds
                 heads = self._inbox_heads(you)
@@ -290,13 +306,18 @@ class MailMixin:
                         heads = now_heads
                         out = self._check_once(you, after, full, thread_id)
             finally:
-                self.store.delete(slot)
-                self.store.delete(account)
-                _OPEN_WAITS.release()
+                try:
+                    self.store.delete(slot)
+                    if account is not None:
+                        self.store.delete(account)
+                finally:
+                    _OPEN_WAITS.release()
         elif not out["latest_preview"]:
             if account is not None:
-                self.store.delete(account)
-                _OPEN_WAITS.release()
+                try:
+                    self.store.delete(account)
+                finally:
+                    _OPEN_WAITS.release()
                 out["wait_skipped"] = "Another wait of this assistant is still open."
             elif local:
                 _OPEN_WAITS.release()

@@ -122,6 +122,16 @@ def test_inert_text_passes(command, found) -> None:
         'local "$v=1"',
         'trap "$v" EXIT',
         'echo ok && test -v "\\\\$v"',
+        # Every other form of expansion next to such a builtin is refused too (review of #180).
+        'test -v "a[`touch PWNED`]"',
+        "test -v $'a[\\x24(touch PWNED)]'",
+        'test -v $"a[$v]"',
+        'test -v "a[${v}]"',
+        'test -v "a[${#v}]"',
+        'test -v "a[$1]"',
+        # A marker line with a trailing space is not the marker (review of #180).
+        'git commit -m "$(cat <<\'EOF\'\n(\nEOF )"; touch PWNED; echo "\nEOF\n)"',
+        "git commit -m \"$(cat <<'EOF'\nx\nEOF \n)\"",
     ],
 )
 def test_text_bash_may_run_is_still_refused(command) -> None:

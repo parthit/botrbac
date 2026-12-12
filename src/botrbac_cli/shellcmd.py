@@ -168,7 +168,10 @@ _VETTED_BUILTINS = frozenset({"echo", "true", "false", "pwd"})
 # without a literal `$(` (`p=\$; v=a[${p}\(…\)]`). Checked in bash 5.2.
 _VARIABLE_SAFE_BUILTINS = _VETTED_BUILTINS | {"cd"}
 # A parameter expansion bash performs: an unescaped `$` before a name, `{`, a digit or a
-# special parameter. Run on `masked`, where single-quoted text is already blanked.
+# special parameter. Run on `masked`, where single-quoted text is already blanked. The
+# lookbehind cannot see where a run of backslashes starts, so an escaped `$` after an odd
+# run can still match: that only refuses more, never less. `$'…'`, `$"…"`, backticks and
+# `$(` are refused before this is reached.
 _EXPANSION = re.compile(r"(?<!\\)(?:\\\\)*\$[A-Za-z_{0-9@*#?$!-]")
 # NAME= or NAME[…]= or NAME+=, as bash reads an assignment (or `env` and `export` take it).
 _ASSIGNMENT_SHAPED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
