@@ -100,6 +100,10 @@ version may include breaking changes; they are called out under **Changed** or *
   - On phones the **Menu** button shows the Inbox
     count. Files says how to share with a person before anyone is paired. Overview's connect steps are
     a numbered list, and Terminal's **Full guide** opens the guide on this site.
+  - **Phones:** every button, chip, fold, tick-box row and guide contents link is at least 44px tall
+    on a touch screen (Requests rows, Files rows and Activity's chips were 38–40px). Radio buttons are
+    24px, Inbox and Activity counts and times are 14px, and the consent page's extras are shorter.
+    Checked at 360 and 390 px wide: nothing scrolls sideways.
   - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and
     its security note moves into **How it works**. Settings folds server details for admins.
   - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a

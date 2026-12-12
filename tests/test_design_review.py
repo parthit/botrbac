@@ -241,3 +241,24 @@ def test_the_assistants_reason_is_set_apart_the_same_way_everywhere(owner_c) -> 
         quote = html.split('<blockquote class="inbox-quote"', 1)[1].split("</blockquote>", 1)[0]
         assert label in quote and "“For the board”" in quote, url
     assert label in owner_c.get("/requests").text
+
+
+# ---- phones -----------------------------------------------------------------------------
+
+
+def test_phone_targets_are_44px_and_row_boxes_have_a_wider_hit_area() -> None:
+    from scoped_drive_mcp.dashboard import TEMPLATES_DIR
+
+    css = (TEMPLATES_DIR / "app.css").read_text()
+    phone = css.split("every control a thumb can hit is at least 44px", 1)[1].split("\n}\n", 1)[0]
+    for rule in (
+        ".req-table .row-decide button",
+        ".file-actions button",
+        ".chip { min-height: 44px; }",
+        "details > summary { min-height: 44px; }",
+        ".batch-hit",
+    ):
+        assert rule in phone, rule
+    assert "label.choice input { width: 24px; height: 24px;" in css
+    batch = (TEMPLATES_DIR / "_batch.html").read_text()
+    assert '<label class="batch-hit"><input type="checkbox" class="batch-check"' in batch

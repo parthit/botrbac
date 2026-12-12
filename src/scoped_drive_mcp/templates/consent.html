@@ -71,13 +71,12 @@
       {% if mailbox_on %}
       <label class="role"><input type="checkbox" name="feature_mailbox" value="on"{% if mailbox_default %} checked{% endif %}>
         <span><b>Message your other assistants</b>
-          <span class="muted">Send and read short messages with your other assistants, such as your Claude and your Cursor. Both need this ticked, and you approve each pair first under Activity › Mailbox, where you can also read every message.
-          Another person’s assistant can never message it.</span></span></label>
+          <span class="muted">Short text with your other assistants (say, your Claude and your Cursor), only once you approve the pair under Activity › Mailbox. Another person’s assistant can never message it.</span></span></label>
       {% endif %}
       {% if shared_on %}
       <label class="role"><input type="checkbox" name="feature_shared" value="on"{% if shared_default %} checked{% endif %}>
         <span><b>Shared with me</b>
-          <span class="muted">Read what people you’re paired with share with you, and files they send you. Your own Sharing list doesn’t change.</span></span></label>
+          <span class="muted">Read what people you’re paired with share with you, and files they send you.</span></span></label>
       {% endif %}
       {% if x_on %}
       <label class="role"><input type="checkbox" name="feature_x" value="on"{% if x_default %} checked{% endif %}>

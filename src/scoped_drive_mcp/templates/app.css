@@ -1821,7 +1821,7 @@ p a:not([class]), span.muted a:not([class]) { padding-block: 10px; }
 fieldset.choices { border: 0; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
 fieldset.choices legend { font-weight: 600; margin-bottom: 6px; }
 label.choice { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
-label.choice input { width: 20px; height: 20px; flex: none; }
+label.choice input { width: 24px; height: 24px; flex: none; }
 .actions.decision { margin-top: 12px; }
 /* Settings: what an assistant reaches, and the parts that can be switched off. */
 .reach { margin: 8px 0; }
@@ -2504,3 +2504,21 @@ main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size
 .nav-toggle .count { margin-left: 6px; }
 /* Labels on Landing and Consent read as words, not code. */
 .role-tag, .hero .cost-note, .cost-note { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+
+/* Phones and touch screens: every control a thumb can hit is at least 44px, and the small
+   print that carries meaning (when, who, how many) is at least 14px. */
+@media (max-width: 1100px), (pointer: coarse) {
+  .req-table .row-decide button, .req-table .row-decide .btn,
+  .file-actions .act-line button, .file-actions button { height: 44px; }
+  .chip { min-height: 44px; }
+  .chip .muted { font-size: 14px; }
+  details > summary { min-height: 44px; }
+  details.term-tech > summary, .safari-note summary { min-height: 44px; display: inline-flex; align-items: center; }
+  .guide-toc li a, .guide-toc ol li a { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
+  .guide-toc ol li { padding: 0; }
+  .batch-hit { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -10px; cursor: pointer; }
+  .safari-note summary { min-height: 44px; }
+  .safari-note p > button { display: flex; align-items: center; min-height: 44px; padding: 0; }
+  .inbox-kind, .inbox-kind time, .activity time, table.cards td.when { font-size: 14px; }
+}
+.batch-hit { display: inline-grid; place-items: center; }
