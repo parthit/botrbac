@@ -37,13 +37,19 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
 - Dashboard buttons follow one rule. `primary` (solid) is the one decision on a page: Approve on a single
   request, Add from Google Drive, Allow on the consent page. `soft` (tinted) is the positive choice
   repeated down a list (Allow and Share on Files, Approve in the Requests table), so a page of rows is not
-  a page of solid buttons and nothing in a list looks like the default. `danger` is the quiet outline
-  for Remove, Deny and Disconnect. Requests has no menu item of its own: it is the **Requests** filter
+  a page of solid buttons and nothing in a list looks like the default. `danger` is a neutral outline
+  (red only on hover) for Remove, Deny and Disconnect; each asks before it acts. Requests has no menu item of its own: it is the **Requests** filter
   of Inbox, and the menu marks Inbox there.
 - Connections shows one section at a time. Its section links are plain `#services`, `#assistants` and
   `#roles` anchors, so every link and redirect to an anchor on the page (`#app-…`, `#role-card-…`) still
   works; `ui.js` sets `data-show` on the `[data-hash-tabs]` wrapper to the section holding the anchor and
-  `app.css` hides the rest. Without JavaScript every section shows, one under the other.
+  `app.css` hides the rest. It also moves each section's own id to `data-hash-id`, because otherwise the
+  browser keeps scrolling to the tab while the page loads and hides the title and tabs. Without
+  JavaScript the ids stay and every section shows, one under the other.
+- Names in the UI: an app's Read only / Read and edit / Full is its **access level**; a set of files with
+  its own MCP address is a **file role** (Connections › File roles); a computer's list of tools is a
+  **tool role** (Terminal › Tool roles). Pages under tabs keep one title (Inbox, Terminal) and the tab
+  names the part; locations in text are written with ›.
 - A guide with four or more `<h2 id>` sections gets an "On this page" list (`site/_layout.html`, built by
   the `headings` filter in `rendering.py`). A guide that already has its own `.guide-toc` (the FAQ) keeps
   only that one.

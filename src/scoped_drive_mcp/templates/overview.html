@@ -8,13 +8,13 @@
   <a class="btn primary" href="/inbox">Review</a>
 </div>
 {% endif %}
-{% include "_mode.html" %}
 {% set used = grants | selectattr("last_used") | list %}
 {% set step_drive = drive_connected or root_folder_id %}
 {% set step_allow = drive_allow_count or root_folder_id %}
 {% set step_connect = grants | length > 0 %}
 {% set step_try = used | length > 0 %}
 {% if not (step_drive and step_allow and step_connect and step_try) %}
+{% include "_mode.html" %}
 <section class="card" id="next-step" aria-labelledby="setup-title">
   <h2 id="setup-title">Get your assistant reading one folder</h2>
   <ol class="setup-steps">
@@ -77,7 +77,7 @@
     <b>{{ mailbox_summary.people if mailbox_summary else 0 }}</b>
     <span class="muted">{{ "person" if mailbox_summary and mailbox_summary.people == 1 else "people" }} paired{% if mailbox_summary and mailbox_summary.own %}, plus {{ mailbox_summary.own }} pairing of your own assistants{% endif %}{% if shared_summary and shared_summary.item_count %} · {{ shared_summary.item_count }} item{{ "" if shared_summary.item_count == 1 else "s" }} shared with you{% endif %}</span>
     {% if mailbox_summary and mailbox_summary.needs_approval %}<span class="pill pending"><span aria-hidden="true">●</span> {{ mailbox_summary.needs_approval }} need{{ "s" if mailbox_summary.needs_approval == 1 }} your approval</span>{% endif %}
-    <a href="/sharing">View sharing</a>
+    {% if mailbox_summary and (mailbox_summary.people or mailbox_summary.needs_approval or mailbox_summary.own) %}<a href="/sharing">View sharing</a>{% else %}<a href="/sharing#pair-start">Invite someone</a>{% endif %}
   </div>
   {% endif %}
   <div class="card stat">
@@ -96,7 +96,7 @@
     <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
     <button type="button" data-copy="{{ mcp_url }}">Copy MCP URL</button>
   </div>
-  <h3>Works with</h3>
+  <details class="disclosure-form clients-how"{% if not step_connect %} open{% endif %}><summary>Where to paste it in Claude, ChatGPT, Grok and others</summary>
   <ul class="clients">
     <li><b>Claude</b> <span class="muted">Settings → Connectors → Add custom connector. Works on web, desktop and mobile.</span></li>
     <li><b>ChatGPT</b> <span class="muted">Needs developer mode: Settings → Apps → Create, with OAuth.</span></li>
@@ -105,6 +105,7 @@
     <li><b>Dots</b> <span class="muted">(dots inside ChatGPT) Add the connector in ChatGPT first. Your dots can then use it.</span></li>
     <li><b>Muse</b> <span class="muted">Add a custom connector with this address.</span></li>
   </ul>
+  </details>
   <p class="muted">Connected assistants, their wake-ups and Disconnect are in <a href="/connections#assistants">Connections</a>.</p>
 </div>
 {% endblock %}

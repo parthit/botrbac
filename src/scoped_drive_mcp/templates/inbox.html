@@ -86,7 +86,7 @@
         <input type="hidden" name="next" value="/inbox">
         <button class="danger" type="submit">Deny</button>
       </form>
-      <a href="{{ chosen.href }}">More choices<span class="sr-only">: allow its folder instead, or see details</span></a>
+      <a class="btn" href="{{ chosen.href }}">More choices<span class="sr-only">: allow its folder instead, or see details</span></a>
       {% else %}
       <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% endif %}
@@ -103,8 +103,7 @@
     {% if chosen.waiting %}<p class="small muted">Stays in Unread until you decide.</p>{% endif %}
     {% elif rows %}
     <div class="inbox-pick">
-      <p><b>Choose an item on the left</b> to read it and decide.</p>
-      <p class="muted small">Approve allows only the one item asked for. Deny tells the assistant no. Nothing changes until you choose.</p>
+      <p class="muted">Choose an item on the left to read it and decide.</p>
     </div>
     {% else %}
     <div class="inbox-pick">

@@ -58,9 +58,9 @@
 </details>
 {%- endmacro %}
 {% block content %}
-<h1>Terminal activity</h1>
-<p class="muted lede">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took.</p>
+<h1>Terminal</h1>
 {{ terminal_tabs('activity') }}
+<p class="muted lead">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took.</p>
 {% if can_record and not recording %}
 <section class="card term-nudge" id="record-nudge">
   <p><b>You're seeing which tools agents used, not what they did with them.</b> Turn on <b>Record commands</b> to also see your prompts and the exact command behind every step. Only you can read them.</p>

@@ -14,12 +14,12 @@
     <li>The other enters that code under <b>Have a code?</b></li>
     <li>You both approve here, after seeing each other’s Google account.</li>
   </ol>
-  <p class="muted small">Nothing is shared until both of you approve, and then only what each of you puts on your Sharing list. A pairing is read-only: another person’s assistant can never message yours. Messages between <b>your own</b> assistants are under <a href="/activity?tab=mailbox">Activity › Mailbox</a>.</p>
+  <p class="muted small">Nothing is shared until both of you approve, and then only what each of you puts on your Sharing list. Another person’s assistant can never message yours.</p>
   <div class="pair-ways">
     <form method="post" action="/bridge/invite" class="pair-way">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <h3>Invite someone</h3>
-      <p class="muted small">Makes a code that works for 7 days. Send it to the other person yourself.</p>
+      <p class="muted small">Makes a code that works for 7 days. Send it yourself.</p>
       <button class="primary" type="submit">Invite someone</button>
     </form>
     <form method="post" action="/bridge/join" class="pair-way">

@@ -253,7 +253,7 @@ header .nav-menu-link, #site-nav > .nav-menu-close { display: none; }
   border-radius: 999px;
   background: var(--accent);
   color: var(--card);
-  font: 600 12px var(--mono);
+  font: 600 13px var(--mono);
 }
 .account { position: relative; margin: 0 0 0 auto; border-top: 0; }
 .account summary {
@@ -342,7 +342,7 @@ p { margin: 0 0 12px; }
   max-width: 640px;
 }
 .eye {
-  font: 500 12px/1 var(--mono);
+  font: 500 13px/1 var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink2);
@@ -396,8 +396,10 @@ button.primary, .btn.primary {
 }
 button.primary:hover, .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); filter: none; }
 button:hover, .btn:hover { background: var(--wash); color: var(--ink); filter: none; }
+/* Remove, Deny, Disconnect: a neutral outline that turns red only on hover, so it never
+   looks like the positive choice beside it. Each one asks before it acts. */
 button.danger, .btn.danger {
-  color: var(--bad);
+  color: var(--ink2);
   border-color: var(--line2);
   background: transparent;
 }
@@ -490,7 +492,7 @@ input[type="text"], input[type="search"], input[type="url"], input[type="passwor
   border-radius: 12px;
   margin-bottom: 16px;
 }
-.crumbs { font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink2); margin: 8px 0 16px; }
+.crumbs { font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink2); margin: 8px 0 16px; }
 .crumbs a {
   color: var(--ink2);
   text-decoration: underline;
@@ -581,7 +583,7 @@ table.cards th, table.cards td {
   vertical-align: middle;
 }
 table.cards th {
-  font: 500 12px var(--mono);
+  font: 500 13px var(--mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink2);
@@ -592,6 +594,8 @@ table.cards th {
   padding-bottom: 12px;
   white-space: nowrap;
 }
+/* A row heading (the label column of a key/value table) may wrap. */
+table.cards th[scope="row"] { white-space: normal; }
 table.cards tr:last-child td { border-bottom: 1px solid var(--line); }
 footer {
   max-width: 1120px;
@@ -752,7 +756,7 @@ details { margin-top: 12px; border-top: 1px solid var(--line); }
 details summary { cursor: pointer; font-weight: 600; padding: 14px 0; }
 details summary:hover { color: var(--accent); }
 dl { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px 16px; margin: 8px 0 0; }
-dt { color: var(--ink3); font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding-top: 4px; }
+dt { color: var(--ink3); font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding-top: 4px; }
 dd { margin: 0; }
 .gsi-button {
   display: inline-flex;
@@ -867,7 +871,7 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   table.cards td::before {
     content: attr(data-label);
     color: var(--ink3);
-    font: 500 12px var(--mono);
+    font: 500 13px var(--mono);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     text-align: left;
@@ -911,7 +915,7 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   table.cards:has(> thead th:nth-child(6)) td::before {
     content: attr(data-label);
     color: var(--ink3);
-    font: 500 12px var(--mono);
+    font: 500 13px var(--mono);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     text-align: left;
@@ -1009,7 +1013,7 @@ fieldset.roles { padding-top: 0; }
 .stack .role input { width: 18px; }
 .card.consent .consent-check + .actions { margin-top: 18px; }
 .role-tag {
-  font: 500 12px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase;
+  font: 500 13px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--ok); margin-left: 6px; white-space: nowrap;
 }
 .card.consent .actions { margin: 0 0 14px; gap: 10px; }
@@ -1223,7 +1227,7 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .hero .ctas, .closing .ctas { flex-wrap: wrap; align-items: center; gap: 12px; }
 .hero .ctas { margin: 14px 0 6px; }
 .ctas .gsi-button { height: 44px; line-height: 44px; }
-.cost-note { margin: 10px 0 14px; font: 500 12px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink3); }
+.cost-note { margin: 10px 0 14px; font: 500 13px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink3); }
 
 /* Sections below the hero share one rhythm and one heading style. */
 .audience, .preview, .setup, .roles { padding-top: 72px; }
@@ -1255,7 +1259,7 @@ ol.steps > li { counter-increment: step; }
 .preview-text p { color: var(--ink2); font-size: 18px; max-width: 30em; margin: 0; }
 .mock { margin: 0; }
 .mock-window { background: var(--card); border: 1.5px solid var(--ink); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; margin-right: 5px; }
-.mock-bar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--wash); font: 500 12px/1 var(--mono); color: var(--ink2); }
+.mock-bar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--wash); font: 500 13px/1 var(--mono); color: var(--ink2); }
 .mock-bar i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--line2); }
 .mock-bar span { margin-left: 8px; }
 .mock-body { padding: 14px 18px 18px; }
@@ -1278,7 +1282,7 @@ ol.steps > li { counter-increment: step; }
 .roles .lead { color: var(--ink2); font-size: 18px; max-width: 40em; margin: 0 0 20px; }
 .role-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin: 0 0 12px; }
 .role-table th, .role-table td { text-align: left; vertical-align: top; padding: 14px 18px; border-top: 1px solid var(--line); }
-.role-table thead th { border-top: 0; background: var(--wash); font: 500 12px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); }
+.role-table thead th { border-top: 0; background: var(--wash); font: 500 13px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); }
 .role-table tbody th { width: 11em; font-weight: 600; white-space: nowrap; }
 .role-table td { color: var(--ink2); }
 
@@ -1432,11 +1436,11 @@ form.searching input[type="search"] { border-color: var(--accent); }
 .file-actions:has(.act-line) { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 /* Radio and checkbox rows: the control sits beside its text, not above it. */
 .stack label.check { flex-direction: row; align-items: flex-start; gap: 10px; font-weight: 500; font-size: 15px; margin: 0 0 10px; }
-.stack label.check input { width: 18px; height: 18px; flex: 0 0 auto; margin: 2px 0 0; }
+.stack label.check input { width: 22px; height: 22px; flex: 0 0 auto; margin: 2px 0 0; }
 .stack label.check.indent { margin-left: 28px; }
 /* A list of tick boxes reads down the page, one per line, not side by side. */
 .stack fieldset > label.check { display: flex; }
-.stack label.check .hint { display: block; font-weight: 400; font-size: 13px; margin-top: 4px; }
+.stack label.check .hint { display: block; font-weight: 400; font-size: 14px; margin-top: 4px; }
 .act-line button { min-width: 8.5rem; }
 @media (min-width: 721px) { .file-actions:has(.act-line) { align-items: flex-end; } }
 /* Sharing table: Change opens a full-width panel in the row below the item. */
@@ -1526,8 +1530,8 @@ details.audience-roles { position: relative; margin: 0; border: 0; }
 .batch-actions button[data-batch-needs]:disabled,
 .batch-actions button:disabled { opacity: 0.4; }
 .batch-check {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
@@ -1614,8 +1618,8 @@ textarea:focus-visible, input[type="number"]:focus-visible { outline: 2px solid 
   flex: 1 1 auto; min-width: 0; display: block;
   padding: 10px 12px; border-radius: 10px;
   background: var(--card); border: 1px solid var(--line2);
-  font: 500 13px/1.5 var(--mono); white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere;
-  user-select: all;
+  font: 500 13px/1.5 var(--mono); white-space: pre-wrap; word-break: normal; overflow-wrap: normal;
+  overflow-x: auto; user-select: all; /* wraps at spaces only; a long URL scrolls, never splits */
 }
 .term-copy > button { flex: none; }
 .term-steps { padding-left: 1.4em; margin: 8px 0 4px; }
@@ -1624,7 +1628,8 @@ textarea:focus-visible, input[type="number"]:focus-visible { outline: 2px solid 
 .term-steps .term-more { margin-top: 10px; border-top: 0; }
 .term-more > summary { font-weight: 600; min-height: 44px; }
 .term-more[open] > summary { margin-bottom: 4px; }
-#more-options { margin-top: 8px; padding-top: 6px; }
+#more-options, #manual { margin-top: 8px; padding-top: 6px; }
+#other-ways > details { margin-left: 4px; }
 .snippet {
   margin: 4px 0 14px;
   padding: 10px 12px;
@@ -1931,7 +1936,7 @@ ol.sharing-steps li { margin: 2px 0; }
   border-radius: 999px; color: var(--ink2); text-decoration: none; font-weight: 600; font-size: 14px;
 }
 .inbox-filter a[aria-current="page"] { background: var(--ink); color: var(--card); }
-.inbox-n { font: 600 12px var(--mono); }
+.inbox-n { font: 600 13px var(--mono); }
 .inbox-all { margin-left: auto; }
 .inbox { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .inbox-list, .inbox-item {
@@ -1978,6 +1983,11 @@ ol.sharing-steps li { margin: 2px 0; }
   .inbox:not(.has-item) .inbox-item { display: none; }
   .inbox-back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
   .inbox-all { margin-left: 0; }
+}
+/* Phones: the Unread / All / Requests switch gets its own line under the title. */
+@media (max-width: 600px) {
+  .inbox-head h1 { flex: 1 1 100%; }
+  .inbox-filter a { padding-inline: 14px; }
 }
 
 /* Settings → Notifications on this device */
@@ -2033,7 +2043,7 @@ details.faq-item > p { padding: 0 0 16px; }
   .hero .sub { font-size: 17px; line-height: 1.5; margin: 16px 0 0; }
   .hero .disclosure.short { margin-top: 14px; font-size: 13.5px; }
   .hero .ctas { margin: 12px 0 0; gap: 10px; }
-  .hero .cost-note { margin-top: 10px; font-size: 12px; }
+  .hero .cost-note { margin-top: 10px; font-size: 13px; }
   .hero .trust { margin-top: 22px; font-size: 15.5px; line-height: 23px; gap: 6px; }
   .hero .define { margin-top: 12px; }
   .hero .disclosure.exact { margin-top: 16px; }
@@ -2048,7 +2058,7 @@ details.faq-item > p { padding: 0 0 16px; }
   /* Call diagram: three slim boxes. */
   .diagram-row { gap: 2px; }
   .sticker { padding: 10px 14px 4px; }
-  .sticker .eye { margin-bottom: 6px; font-size: 12px; }
+  .sticker .eye { margin-bottom: 6px; font-size: 13px; }
   .sticker .ask { padding: 5px 0; font-size: 13.5px; }
   .diagram-row .arrow { width: 14px; height: 14px; }
   /* Who it is for: tighter cards. */
@@ -2117,7 +2127,7 @@ details.faq-item > p { padding: 0 0 16px; }
 .guide-head { margin-bottom: 8px; }
 .guide-head h1 { font-size: clamp(36px, 4.6vw, 56px); }
 .guide-head .lede { max-width: 680px; margin-bottom: 14px; }
-.guide-updated { font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink3); margin: 0 0 8px; }
+.guide-updated { font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink3); margin: 0 0 8px; }
 .guide-body { font-size: 17px; line-height: 1.6; }
 .guide-body h2 { font-size: clamp(24px, 2.6vw, 31px); line-height: 1.15; letter-spacing: -0.02em; margin: 52px 0 12px; scroll-margin-top: 88px; }
 .guide-body .answer { font-size: 18.5px; line-height: 1.55; color: var(--ink); margin-bottom: 16px; }
@@ -2145,9 +2155,9 @@ details.faq-item > p { padding: 0 0 16px; }
 .guide-code code { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Tables: plain rows, mono column heads like the dashboard's table.cards. */
 .gtable { width: 100%; border-collapse: collapse; margin: 14px 0 24px; font-size: 15px; line-height: 1.45; }
-.gtable caption { caption-side: top; text-align: left; font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink2); padding-bottom: 10px; }
+.gtable caption { caption-side: top; text-align: left; font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink2); padding-bottom: 10px; }
 .gtable th, .gtable td { text-align: left; vertical-align: top; padding: 11px 14px 11px 0; border-bottom: 1px solid var(--line); }
-.gtable thead th { font: 500 12px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2); border-bottom: 1px solid var(--ink); vertical-align: bottom; }
+.gtable thead th { font: 500 13px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2); border-bottom: 1px solid var(--ink); vertical-align: bottom; }
 .gtable tbody th { font-weight: 600; color: var(--ink); }
 .gtable td { color: var(--ink2); }
 .gtable code { word-break: normal; overflow-wrap: break-word; }
@@ -2320,10 +2330,7 @@ button.is-busy::after, .btn.is-busy::after {
 /* Connections: the section links act as tabs once ui.js has picked one (data-show).
    Without JavaScript every section shows, one under the other. */
 .hash-tabs[data-show] > section { display: none; }
-.hash-tabs[data-show="services"] > #services,
-.hash-tabs[data-show="assistants"] > #assistants,
-.hash-tabs[data-show="roles"] > #roles,
-.hash-tabs[data-show="other-people"] > #other-people { display: block; }
+.hash-tabs[data-show] > section.is-shown { display: block; }
 .hash-tabs[data-show] > section > h2:first-child { margin-top: 8px; }
 form.role-form { display: grid; gap: 14px; margin: 14px 0 4px; padding: 16px 0 0; border-top: 1px solid var(--line); }
 form.role-form .role-level label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-weight: 600; }
@@ -2352,3 +2359,30 @@ form.role-form select { width: min(100%, 280px); }
 .guide-toc ol { margin: 0; padding-left: 1.3em; columns: 2 260px; column-gap: 28px; }
 .guide-toc ol li a { display: inline; }
 .guide-toc ol li { padding: 3px 0; }
+
+/* Assistant cards: Rename sits in the footer beside Disconnect, folded. */
+.card-foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; }
+.card-foot .card-rename { margin: 0; padding: 0; border: 0; }
+.card-foot .card-rename > summary.btn { list-style: none; }
+.card-foot .card-rename > summary.btn::-webkit-details-marker { display: none; }
+.card-foot .card-rename > summary.btn::after, .card-foot .card-rename > summary.btn::before { content: none; }
+.card-foot .card-rename[open] { flex: 1 1 100%; }
+.role-form label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+.role-form label.check .hint { font-size: 14px; }
+
+/* Requests on a phone: a compact card (what, then who · action · when, then the buttons),
+   not a labelled line per column. */
+@media (max-width: 720px) {
+  table.req-table tr { padding: 12px 14px; }
+  table.req-table td { display: inline; border: 0; padding: 0; text-align: left; justify-content: flex-start; }
+  table.req-table td::before { content: none; }
+  table.req-table td:first-child { display: block; font-weight: 600; margin-bottom: 4px; }
+  table.req-table td:first-child .req-why { display: block; font-weight: 400; margin-top: 2px; }
+  table.req-table td:not(:first-child):not([data-label="Decision"]):not([data-label="Status"]) { color: var(--ink3); font-size: 14px; }
+  table.req-table td[data-label="Assistant"]::after, table.req-table td[data-label="Wants to"]::after,
+  table.req-table td[data-label="Their request"]::after { content: " · "; }
+  table.req-table td[data-label="Their request"] { color: var(--ink); font-size: 16px; }
+  table.req-table td[data-label="Status"] { display: block; margin-top: 8px; }
+  table.req-table td[data-label="Decision"] { display: block; margin-top: 10px; }
+  table.req-table .row-decide { justify-content: flex-start; }
+}

@@ -2,7 +2,7 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<p class="muted lead">Your account and how Bot RBAC tells you about new requests.</p>
+<p class="muted lead">Your account{% if notify_on %} and how Bot RBAC tells you about new requests{% endif %}.</p>
 <section id="account" aria-labelledby="account-h">
 <h2 id="account-h">Account</h2>
 <div class="card account-card">

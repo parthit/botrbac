@@ -1,22 +1,22 @@
 {% extends "base.html" %}
 {% block title %}Requests{% endblock %}
-{% macro table(items, empty) %}
+{% macro table(items, empty, status=True) %}
 {% if items %}
-<table class="cards">
-  <thead><tr><th>Asked for</th><th>Assistant</th><th>Action</th><th>Created</th><th>Status</th><th>Decision</th></tr></thead>
+<table class="cards req-table">
+  <thead><tr><th>Asked for</th><th>Assistant</th><th>Wants to</th><th>Asked</th>{% if status %}<th>Status</th>{% endif %}<th>Decision</th></tr></thead>
   <tbody>
   {% for r in items %}
   <tr>
     <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
     <td data-label="Assistant">{{ assistant_label(r.token_name, apps) }}</td>
-    <td data-label="Action">{{ tool_label(r.tool) }}</td>
-    <td data-label="Created" class="muted when">{{ r.created_at | when }}</td>
-    <td data-label="Status">
+    <td data-label="Wants to">{{ tool_label(r.tool) }}</td>
+    <td data-label="Asked" class="muted when">{{ r.created_at | when }}</td>
+    {% if status %}<td data-label="Status">
       <span class="pill {{ 'pending' if r.status == 'pending' else ('ok' if r.status == 'approved' else 'bad') }}">
         <span aria-hidden="true">{% if r.status == 'pending' %}●{% elif r.status == 'approved' %}✓{% else %}!{% endif %}</span>
         {{ status_label(r.status) }}
       </span>
-    </td>
+    </td>{% endif %}
     <td data-label="Decision">
       {% if r.status == 'pending' and r.file_id and r.file_name and not r.is_onedrive %}
       {#- The file was found in this person's own Drive when the request was filed, so the
@@ -35,12 +35,12 @@
           <input type="hidden" name="next" value="/requests">
           <button class="danger" type="submit">Deny<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
         </form>
-        <a href="/requests/{{ r.id }}">More choices<span class="sr-only"> for {{ r.file_name }}: allow its folder instead, or see details</span></a>
+        <a class="btn" href="/requests/{{ r.id }}">More choices<span class="sr-only"> for {{ r.file_name }}: allow its folder instead, or see details</span></a>
       </div>
       {% elif r.status == 'pending' %}
-      <a class="btn primary" href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name or r.description or "a file" }}: approve or deny</span></a>
+      <a class="btn soft" href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name or r.description or "a file" }}: approve or deny</span></a>
       {% else %}
-      <a href="/requests/{{ r.id }}">Open<span class="sr-only"> {{ r.file_name or r.description or "a file" }}</span></a>
+      <a href="/requests/{{ r.id }}">Details<span class="sr-only"> of {{ r.file_name or r.description or "a file" }}</span></a>
       {% endif %}
     </td>
   </tr>
@@ -58,14 +58,14 @@
 {%- endmacro %}
 {% macro peer_table(items, empty) %}
 {% if items %}
-<table class="cards">
-  <thead><tr><th>From</th><th>Their request</th><th>Created</th><th>Status</th><th>Decision</th></tr></thead>
+<table class="cards req-table">
+  <thead><tr><th>From</th><th>Their request</th><th>Asked</th><th>Status</th><th>Decision</th></tr></thead>
   <tbody>
   {% for r in items %}
   <tr>
     <td data-label="From">{{ r.requester }}</td>
     <td data-label="Their request">{{ peer_what(r) }}</td>
-    <td data-label="Created" class="muted when">{{ r.created_at | when }}</td>
+    <td data-label="Asked" class="muted when">{{ r.created_at | when }}</td>
     <td data-label="Status">
       <span class="pill {{ 'pending' if r.status == 'pending' else ('ok' if r.status == 'approved' else 'bad') }}">
         <span aria-hidden="true">{% if r.status == 'pending' %}●{% elif r.status == 'approved' %}✓{% else %}!{% endif %}</span>
@@ -74,9 +74,9 @@
     </td>
     <td data-label="Decision">
       {% if r.status == 'pending' %}
-      <a class="btn primary" href="/requests/peer/{{ r.id }}">Approve or decline<span class="sr-only"> the request from {{ r.requester }}</span></a>
+      <a class="btn soft" href="/requests/peer/{{ r.id }}">Approve or decline<span class="sr-only"> the request from {{ r.requester }}</span></a>
       {% else %}
-      <a href="/requests/peer/{{ r.id }}">Open<span class="sr-only"> the request from {{ r.requester }}</span></a>
+      <a href="/requests/peer/{{ r.id }}">Details<span class="sr-only"> of the request from {{ r.requester }}</span></a>
       {% endif %}
     </td>
   </tr>
@@ -89,16 +89,16 @@
 {% endmacro %}
 {% block content %}
 <div class="inbox-head" data-skeleton-keep>
-  <h1>Requests</h1>
+  <h1>Inbox</h1>
   <nav class="inbox-filter" aria-label="Show">
     <a href="/inbox">Unread</a>
     <a href="/inbox?show=all">All</a>
     <a href="/requests" aria-current="page">Requests</a>
   </nav>
 </div>
-<p class="muted inbox-lead">What assistants asked for, and what you decided. <b>Approve</b> allows only the one item asked for; <b>More choices</b> lets you allow its whole folder instead.</p>
+<p class="muted inbox-lead">Every file request, and what you decided. <b>Approve</b> allows only the item asked for; <b>More choices</b> can allow its folder instead.</p>
 <h2>Waiting for you</h2>
-{{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here.") }}
+{{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here.", status=False) }}
 <h2>Recent decisions</h2>
 {{ table(decided, "No decisions yet.") }}
 <p class="muted">Requests expire after 7 days.</p>

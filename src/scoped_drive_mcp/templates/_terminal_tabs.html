@@ -2,7 +2,7 @@
 {% macro terminal_tabs(active) -%}
 <nav class="tabs" aria-label="Terminal">
   <a href="/terminal"{% if active == 'terminals' %} aria-current="page"{% endif %}>Terminals</a>
-  <a href="/terminal/roles"{% if active == 'roles' %} aria-current="page"{% endif %}>Roles</a>
+  <a href="/terminal/roles"{% if active == 'roles' %} aria-current="page"{% endif %}>Tool roles</a>
   <a href="/terminal/activity"{% if active == 'activity' %} aria-current="page"{% endif %}>Activity</a>
 </nav>
 {%- endmacro %}

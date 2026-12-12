@@ -51,25 +51,38 @@ version may include breaking changes; they are called out under **Changed** or *
   - **Requests** is no longer its own menu item. It is the **Requests** filter next to Unread and All
     in **Inbox**, and the Overview banner's **Review** opens Inbox. The Inbox explains its number only
     when Unread and the menu's number differ, and its empty panel says what Approve and Deny do.
-  - **Connections** shows Services, Assistants and Roles as tabs (links to `/connections#…` still
-    land on the right one). Each assistant card has **one Save changes** for “What it can do” (was
-    “Can”) and its extras, with Disconnect set apart below.
+  - One name per idea: an app's Read only / Read and edit / Full is its **access level** (on the
+    landing page, the consent screen and each assistant card); a set of files with its own address is
+    a **file role** (Connections › File roles); a list of tools for a computer is a **tool role**
+    (Terminal › Tool roles). Breadcrumbs use › everywhere.
+  - **Connections** shows Services, Assistants and File roles as tabs (links to `/connections#…` still
+    land on the right one, at the top of the page, with the tabs in view). Each assistant card has
+    **one Save changes** for its access level and extras; Rename and Disconnect sit together below.
+    How to set up a file role folds away once you have one.
   - Buttons mean the same everywhere: the one decision on a page is solid, Allow, Share and Approve in
-    a list are tinted, and Remove, Deny and Disconnect stay quiet. **Review** in the Requests table is
-    now **More choices**, as in Inbox.
+    a list are tinted, and Remove, Deny and Disconnect are a neutral outline that turns red only on
+    hover. **Review** in the Requests table is now **More choices**, a button, as in Inbox.
+  - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a
+    compact card per request on phones; Unread / All / Requests sits on its own line under the title.
   - **Files**: an item allowed through its folder no longer repeats “Allowed via folder” beside its
     badge; the search box says “Search your files by name”; the always-shown picker help is a quiet
     line, and the iPhone steps fold away.
   - **Sharing** explains pairing once, in the **Pair with a person** card; **Enter a code** is now
     **Have a code?**, with an example in the box. **Terminal** puts **Connect your first computer**
-    before **How it works**, which is folded.
+    before **How it works**, which is folded; “paste into your agent” comes first, and the manual steps
+    and options fold into one **Other ways and options**. Commands wrap only at spaces. Every Terminal
+    tab keeps the **Terminal** title, and the tool-role explainer folds away.
+  - Shorter explanations on Overview (the “never sign in as you” note shows only during setup, the
+    app list folds once an assistant is connected, and Sharing with nobody paired says **Invite
+    someone**), Activity › Mailbox and Sharing. The admin menu item is **Manage people**.
   - **Settings** shows your account (who you are signed in as, where things are, Sign out).
   - **Page not found** says why it may have happened and links to Inbox, Files and Connections (Guides
     and FAQ when signed out).
   - Sign-in lists what signing in shares as short points; the home hero drops its duplicate Privacy and
     Terms links (they stay in the footer) and **See how it works** is a link.
-  - Guides with four or more sections start with an **On this page** list. Small print is at least
-    12px, labels and badges a little larger, and long names in code no longer break mid-word.
+  - Guides with four or more sections start with an **On this page** list, without a repeated eyebrow
+    above the title. Labels and small print are at least 13px, tick boxes are larger, and long names
+    in code no longer break mid-word.
 
 - The home page title and description say "AI assistants", not only "AI agents": "Bot RBAC:
   Role-based access control for AI assistants".

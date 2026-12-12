@@ -54,7 +54,7 @@
 {% else %}No wake sent yet.{% endif %}</span>
 {%- endmacro %}
 {% macro role_fields(role=None) -%}
-  <label>Can
+  <label>Access level
     <select name="level">
       {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if (role.level if role else 'viewer') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
@@ -67,22 +67,22 @@
   </fieldset>
   {% if mailbox_feature %}
   <input type="hidden" name="mailbox_shown" value="1">
-  <label class="check"><input type="checkbox" name="mailbox" value="on"{% if role and role.mailbox %} checked{% endif %}> <span>May message your other assistants <span class="muted hint">Short text only, with assistants of yours that you pair it with under Activity › Mailbox. It still opens only this role’s files, but what it writes in a message can carry what those files say. You can read every message under Activity › Mailbox.</span></span></label>
+  <label class="check"><input type="checkbox" name="mailbox" value="on"{% if role and role.mailbox %} checked{% endif %}> <span>May message your other assistants <span class="muted hint">Short text, only with assistants of yours you pair it with under Activity › Mailbox, where you can read every message. What it writes can carry what this role’s files say.</span></span></label>
   {% endif %}
 {%- endmacro %}
 {% block content %}
 <h1>Connections</h1>
-<p class="muted lead">The services your files come from, the assistants you connected, and what each one may do.</p>
+<p class="muted lead">Where your files come from, which assistants you connected, and what each may do.</p>
 <nav class="tabs" aria-label="Connections sections" data-hash-tabs-nav>
   <a href="#services">Services</a>
   <a href="#assistants">Assistants</a>
-  {% if roles_on %}<a href="#roles">Roles</a>{% endif %}
+  {% if roles_on %}<a href="#roles">File roles</a>{% endif %}
   {% if wake_on and account_hook and account_hook.configured %}<a href="#other-people">Old wake-up</a>{% endif %}
 </nav>
 
 <div class="hash-tabs" data-hash-tabs>
 <section id="services">
-<h2>Services</h2>
+<h2 class="sr-only">Services</h2>
 <p class="muted lead">An assistant can only use files you allow, from a service connected here.</p>
 <div class="grid">
   {% for row in rows %}
@@ -128,14 +128,14 @@
 </section>
 
 <section id="assistants">
-<h2>Assistants</h2>
-<p class="muted lead">Apps that signed in with your MCP URL. Change what each one may do, or disconnect it at any time.</p>
+<h2 class="sr-only">Assistants</h2>
+<p class="muted lead">To add one, paste this address into the assistant (as a custom connector), sign in when the browser opens, and choose Allow.</p>
 <div class="copy-row">
   <label class="sr-only" for="mcp-url">Server address</label>
   <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
   <button type="button" data-copy="{{ mcp_url }}">Copy MCP URL</button>
 </div>
-<p class="muted small">Add this address to an assistant as a custom connector or MCP server, sign in when the browser opens, and choose Allow.{% if roles_on and roles %} It reaches your whole Allowed list. To limit an assistant to a role, use that role’s own address from <a href="#roles">Roles</a> instead.{% endif %}</p>
+{% if roles_on and roles %}<p class="muted small">This address reaches your whole Allowed list. To limit an assistant to fewer files, use a <a href="#roles">file role</a>’s address instead.</p>{% endif %}
 
 {% if missing_wakeups %}
 <div class="warn" role="status" id="missing-wakeups">
@@ -147,7 +147,7 @@
 {% endif %}
 
 {% if assistants %}
-<p class="small muted conn-ends-note">Each connection ends 30 days after you approved it, even if the assistant uses it every day: the date is on its card. After that, the assistant asks you to approve it again.</p>
+<p class="small muted conn-ends-note">Each connection ends 30 days after you approve it (the date is on its card); the assistant then asks you again.</p>
 {% endif %}
 {% for a in assistants %}
 <article class="card" id="app-{{ a.id }}">
@@ -155,17 +155,6 @@
     <h3>{{ assistant_name(a) }}</h3>
   </div>
   <p class="muted">{% if a.renamed %}registered as {{ a.app_name }} · {% endif %}added {{ a.created_at | when(date_only=True) }} · last used {{ a.last_used | when("never") }}{% if a.ends_at %} · <span class="conn-ends">ends on {{ a.ends_at | epoch | when(date_only=True) }}</span>{% endif %}</p>
-  <details class="disclosure-form" id="rename-{{ a.id }}"><summary>Rename<span class="sr-only"> {{ a.name }}</span></summary>
-    <p class="muted">Pick the name you and your other assistants see for this connection, such as Grok Bot. Leave it empty to go back to {{ a.app_name }}.</p>
-    <form class="stack" method="post" action="/oauth/grants/rename">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="grant_id" value="{{ a.id }}">
-      <label>Name
-        <input type="text" name="name" value="{{ a.name if a.renamed else '' }}" placeholder="{{ a.app_name }}" maxlength="60" autocomplete="off">
-      </label>
-      <button type="submit">Save name</button>
-    </form>
-  </details>
   <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones in its role <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View role</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
   {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
@@ -174,7 +163,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="grant_id" value="{{ a.id }}">
     <div class="role-level">
-      <label>What it can do
+      <label>Access level
         <select name="role">
           {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if a.role == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
@@ -193,10 +182,10 @@
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts <span class="muted hint">save drafts you send yourself; needs drafts allowed on Files › From Gmail{% if a.role == 'viewer' %} and Read and edit{% endif %}</span></span></label>{% endif %}
     </fieldset>
     {% endif %}
-    <div class="actions"><button type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
+    <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
   </form>
   {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Connected through the role <b>{{ a.agent_role }}</b>. It only works at that role’s address, on that role’s files.</p>
-  {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a role. A connection can’t be moved onto a role: to limit {{ a.name }}, add a role’s address to it as a new connector (see <a href="#roles">Roles</a>), then disconnect this one.</p>{% endif %}
+  {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a file role. A connection can’t be moved onto one: to limit {{ a.name }}, add a file role’s address to it as a new connector (see <a href="#roles">File roles</a>), then disconnect this one.</p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -254,6 +243,17 @@
       <input type="hidden" name="grant_id" value="{{ a.id }}">
       <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>
     </form>
+    <details class="disclosure-form card-rename" id="rename-{{ a.id }}"><summary class="btn">Rename<span class="sr-only"> {{ a.name }}</span></summary>
+      <p class="muted">Pick the name you and your other assistants see for this connection, such as Grok Bot. Leave it empty to go back to {{ a.app_name }}.</p>
+      <form class="stack" method="post" action="/oauth/grants/rename">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="grant_id" value="{{ a.id }}">
+        <label>Name
+          <input type="text" name="name" value="{{ a.name if a.renamed else '' }}" placeholder="{{ a.app_name }}" maxlength="60" autocomplete="off">
+        </label>
+        <button type="submit">Save name</button>
+      </form>
+    </details>
   </div>
 </article>
 {% else %}
@@ -276,15 +276,17 @@
 
 {% if roles_on %}
 <section id="roles">
-<h2>Roles</h2>
-<p class="muted lead">A role gives one assistant only some of your allowed files. It has its own address: an assistant that connects there reaches only that role’s files, at most at the role’s level, and never more than its own connection allows.</p>
+<h2 class="sr-only">File roles</h2>
+<p class="muted lead">A file role gives one assistant only some of your allowed files, through its own address: there it reaches only those files, at most at the role’s access level, and never more than its own connection allows.</p>
+<details class="disclosure-form" id="roles-how"{% if not roles %} open{% endif %}><summary>How to set one up</summary>
 <ol class="role-steps" id="roles-steps">
   <li><b>Create a role</b> below and tick the files it may use. To give many files at once, or to every assistant, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
   <li><b>Copy the role’s address</b> from its card. Each role has its own, ending in <code>/mcp/role/&lt;name&gt;</code>.</li>
   <li><b>Add that address to the assistant</b> as a new custom connector, sign in, and choose Allow. The assistant then shows up under <a href="#assistants">Assistants</a> marked with the role.</li>
 </ol>
-<p class="muted small" id="roles-not-dropdown">You don’t pick a role on an assistant’s card: “What it can do” there is the connection’s level. An assistant already added with the plain MCP URL keeps your whole Allowed list until you remove that connector from it.</p>
-{% if terminal_tab %}<p class="muted small" id="roles-other">These roles choose <b>files</b>. To choose which <b>tools and shell commands</b> the agents on your computer may use, go to <a href="/terminal/roles">Terminal → Roles</a>.</p>{% endif %}
+<p class="muted small" id="roles-not-dropdown">You don’t pick a file role on an assistant’s card: “Access level” there is the connection’s level. An assistant already added with the plain MCP URL keeps your whole Allowed list until you remove that connector from it.</p>
+{% if terminal_tab %}<p class="muted small" id="roles-other">File roles choose <b>files</b>. To choose which <b>tools and shell commands</b> the agents on your computer may use, go to <a href="/terminal/roles">Terminal › Tool roles</a>.</p>{% endif %}
+</details>
 {% for r in roles %}
 {% set role = r.role %}
 <article class="card" id="role-card-{{ role.slug }}">
@@ -310,7 +312,7 @@
     </ul>
     <p class="muted small">Sign in when the browser opens. The consent page names the role <b>{{ role.name }}</b>; choose Allow. If the assistant also has the plain MCP URL or its own Google Drive connector, remove those, or it can still reach files outside this role.</p>
   </details>
-  <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary>Change name, level, files or mailbox</summary>
+  <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary>Change name, access level, files or mailbox</summary>
     <form class="stack" method="post" action="/roles/save">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="slug" value="{{ role.slug }}">

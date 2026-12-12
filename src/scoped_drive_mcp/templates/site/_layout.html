@@ -26,7 +26,6 @@
       </ol>
     </nav>
     <div class="guide-head">
-      <p class="eye">{% block eyebrow %}Guide{% endblock %}</p>
       <h1>{% block h1 %}{{ page.title }}{% endblock %}</h1>
       <p class="lede">{% block lede %}{{ page.description }}{% endblock %}</p>
       <p class="guide-updated">Updated <time datetime="{{ page.updated.isoformat() }}">{{ page.updated.strftime("%B") }} {{ page.updated.day }}, {{ page.updated.year }}</time></p>

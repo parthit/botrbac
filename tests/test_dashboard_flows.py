@@ -71,7 +71,7 @@ def test_list_row_for_a_known_file_has_approve_deny_and_review(owner) -> None:
     assert 'class="primary"' not in row and "btn primary" not in row
     assert "autofocus" not in row
     # The wider choice (its folder) stays one click away, named as in the Inbox.
-    assert f'<a href="/requests/{rid}">More choices' in row
+    assert f'<a class="btn" href="/requests/{rid}">More choices' in row
     # No folder can be chosen from the list: the form carries no target.
     assert "target_id" not in row
 
@@ -80,7 +80,7 @@ def test_request_without_a_known_file_keeps_the_review_link_only(owner) -> None:
     result = mcp_call(owner, "request_access", description="the Q3 memo", reason="summary")
     rid = result["structuredContent"]["request_id"]
     row = _row(owner.get("/requests").text, rid)
-    assert f'<a class="btn primary" href="/requests/{rid}">Review' in row
+    assert f'<a class="btn soft" href="/requests/{rid}">Review' in row
     assert "/approve" not in row and "/deny" not in row
 
 

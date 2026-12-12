@@ -12,10 +12,15 @@
 {% set prompt = "Set up Bot RBAC Terminal for me by following " ~ site_url ~ "/terminal/setup.md" %}
 <section class="card term-setup" id="setup" aria-labelledby="setup-title">
   <h2 id="setup-title">{% if first %}Connect your first computer{% else %}Connect another computer{% endif %}</h2>
-  <p class="muted">Pick one way. Either way you approve a single code on this site, and that is all.</p>
+  <p class="muted">Pick one way. Either way you approve one code on this site. A new computer starts as Read-only; give it a wider role here once it shows up.</p>
   <div class="term-ways">
+    <div class="term-way" id="way-agent">
+      <h3><span class="term-badge" aria-hidden="true">A</span> Easiest: paste into your agent</h3>
+      <p class="small">Claude Code, Cursor, Codex or Gemini CLI sets everything up for you, following <a href="/terminal/setup.md">these instructions</a>.</p>
+      {{ copy_line("agent-prompt", prompt, "Agent prompt") }}
+    </div>
     <div class="term-way" id="way-terminal">
-      <h3><span class="term-badge" aria-hidden="true">A</span> Paste into your terminal</h3>
+      <h3><span class="term-badge" aria-hidden="true">B</span> Or paste into your terminal</h3>
       <p class="small">Installs <code>botrbac</code>, connects this computer and adds Bot RBAC to your agent.</p>
       <div class="term-agent-pick" data-agent-pick hidden>
         <label for="pick-agent" class="small">Agent</label>
@@ -31,17 +36,14 @@
         {{ copy_line("cmd-install-" ~ a, install_cmds[a], "Install for " ~ label) }}
         {% endfor %}
       </details>
-      <p class="muted small">With Claude Code, its own shell and file edits follow the role too. A new computer starts as Read-only, so give it a wider role here once it shows up. <a href="/terminal/install.sh">Read the script</a> before you run it.</p>
-    </div>
-    <div class="term-way" id="way-agent">
-      <h3><span class="term-badge" aria-hidden="true">B</span> Paste into your agent</h3>
-      <p class="small">Claude Code, Cursor, Codex or Gemini CLI does the same steps for you, from <a href="/terminal/setup.md">these instructions</a>.</p>
-      {{ copy_line("agent-prompt", prompt, "Agent prompt") }}
+      <p class="muted small">With Claude Code, its own shell and file edits follow the role too. <a href="/terminal/install.sh">Read the script</a> before you run it.</p>
     </div>
   </div>
 
+  <details class="how term-more" id="other-ways">
+  <summary>Other ways and options</summary>
   <details class="how term-more" id="manual">
-    <summary>Prefer to do each step yourself?</summary>
+    <summary>Do each step yourself</summary>
     <ol class="term-steps">
       <li>
         <b>Install</b>
@@ -88,13 +90,14 @@ args = ["gateway", "--agent", "codex"]</pre>
       <dd><code>botrbac doctor</code> lists anything that still goes around Bot RBAC.</dd>
     </dl>
   </details>
+  </details>
   <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It stops an agent from going around your rules; it cannot stop someone who owns the computer from removing it. <a href="{{ site.repo_url }}/blob/main/docs/terminal.md">Full guide</a></p>
 </section>
 {%- endmacro %}
 {% block content %}
 <h1>Terminal</h1>
-<p class="muted lead">Choose which tools the AI agents on your computers may use. Works with Claude Code, Codex, Cursor, Gemini CLI and any agent that supports MCP.</p>
 {{ terminal_tabs('terminals') }}
+<p class="muted lead">Choose which tools the AI agents on your computers may use: Claude Code, Codex, Cursor, Gemini CLI or any agent that supports MCP.</p>
 
 {#- With no computer yet, the way to connect one comes first; how it works folds below. -#}
 {% if not terminals %}{{ setup_card(true) }}{% endif %}

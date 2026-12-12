@@ -1907,8 +1907,17 @@
     var nav = document.querySelector("[data-hash-tabs-nav]");
     if (!root || !nav) return;
     var links = nav.querySelectorAll('a[href^="#"]');
+    // A tab's own id would make the browser scroll down to it (even after load, when arriving
+    // from another page), hiding the heading and the tabs. With this script running, the
+    // sections answer to their hash by data attribute instead, so the page stays at the top.
+    Array.prototype.forEach.call(root.children, function (s) {
+      if (s.tagName === "SECTION" && s.id) { s.setAttribute("data-hash-id", s.id); s.removeAttribute("id"); }
+    });
     function sectionOf(id) {
-      var el = id && document.getElementById(id);
+      if (!id) return null;
+      var tab = root.querySelector(':scope > section[data-hash-id="' + id.replace(/["\\]/g, "") + '"]');
+      if (tab) return tab;
+      var el = document.getElementById(id);
       while (el && el.parentNode !== root) el = el.parentNode;
       return el && el.tagName === "SECTION" ? el : null;
     }
@@ -1916,20 +1925,21 @@
       var id = decodeURIComponent((window.location.hash || "").slice(1));
       var section = sectionOf(id) || root.querySelector(":scope > section");
       if (!section) return;
-      root.setAttribute("data-show", section.id);
+      var name = section.getAttribute("data-hash-id") || section.id;
+      root.setAttribute("data-show", name);
+      Array.prototype.forEach.call(root.children, function (s) { s.classList.toggle("is-shown", s === section); });
       Array.prototype.forEach.call(links, function (a) {
-        if (a.getAttribute("href") === "#" + section.id) a.setAttribute("aria-current", "true");
+        if (a.getAttribute("href") === "#" + name) a.setAttribute("aria-current", "true");
         else a.removeAttribute("aria-current");
       });
       if (!scroll) return;
       var target = id && document.getElementById(id);
       // A tab keeps the page heading and the tabs in view; a deeper anchor scrolls to it.
-      if (!target || target === section) window.scrollTo(0, 0);
+      if (!target) window.scrollTo(0, 0);
       else target.scrollIntoView();
     }
     window.addEventListener("hashchange", function () { show(true); });
     show(true);
-    // The browser scrolls to the #anchor itself once the page has loaded: settle after it.
     if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
   })();
 })();

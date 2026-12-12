@@ -95,7 +95,7 @@
           <span class="nav-user">{{ owner }}</span>
           <a href="/settings" {{ current(nav.startswith('/settings')) }}>Settings</a>
           {% if is_admin %}
-          <a href="/admin" {{ current(nav == '/admin') }}>People <span class="muted">(admin)</span></a>
+          <a href="/admin" {{ current(nav == '/admin') }}>Manage people</a>
           {% endif %}
           <form class="inline" method="post" action="/logout">
             <input type="hidden" name="csrf" value="{{ csrf }}">
