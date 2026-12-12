@@ -9,12 +9,15 @@
 {{ sharing_tabs('people') }}
 <section class="card pair-start" id="pair-start" aria-labelledby="pair-start-title">
   <h2 id="pair-start-title">Invite a person to share with</h2>
+  <p>Send someone a code, they enter it, and you both approve. Nothing is shared until then.</p>
+  <details class="disclosure-form" id="pair-how"><summary>How pairing works</summary>
   <ol class="pair-steps">
     <li>One of you chooses <b>Invite someone</b> (or you ask your assistant to start a pairing) and sends the code.</li>
     <li>The other enters that code under <b>Have a code?</b></li>
     <li>You both approve here, after seeing each other’s Google account.</li>
   </ol>
   <p class="muted small">Nothing is shared until both of you approve, and then only what each of you puts on your Sharing list. Another person’s assistant can never message yours.</p>
+  </details>
   <div class="pair-ways">
     <form method="post" action="/bridge/invite" class="pair-way">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -25,7 +28,7 @@
     <form method="post" action="/bridge/join" class="pair-way">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <h3><label for="invite-code">Have a code?</label></h3>
-      <p class="muted small" id="invite-code-hint">The code someone gave you. You see their Google account before you approve.</p>
+      <p class="muted small" id="invite-code-hint">You see their Google account before you approve.</p>
       <div class="copy-row">
         <input id="invite-code" name="invite_code" type="text" required maxlength="{{ invite_code_max }}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="invite-code-hint" placeholder="10-letter code">
         <button type="submit">Join</button>

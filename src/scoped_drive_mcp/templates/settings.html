@@ -7,15 +7,14 @@
 <h2 id="account-h">Account</h2>
 <div class="card account-card">
   <p>Signed in as <b>{{ owner }}</b>. Your allowed files, assistants and pairings belong to this Google account only.</p>
-  <ul class="settings-links">
-    <li><a href="/connections#assistants">Assistants</a> <span class="muted">what each connected app may do, and Disconnect</span></li>
-    <li><a href="/connections#services">Services</a> <span class="muted">Google Drive and the other places files come from</span></li>
-    <li><a href="/activity">Activity</a> <span class="muted">everything your assistants did</span></li>
-  </ul>
   <form class="inline" method="post" action="/logout">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Sign out</button>
   </form>
+</div>
+<div class="card" id="leave">
+  <h3>Stop using Bot RBAC</h3>
+  <p class="muted">Disconnect every assistant under <a href="/connections#disconnect-all">Connections</a>, then remove Bot RBAC from your <a href="https://myaccount.google.com/permissions" rel="noopener">Google Account’s third-party access</a>. Neither step deletes any of your files.</p>
 </div>
 </section>
 {% if notify_on %}

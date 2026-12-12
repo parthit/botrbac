@@ -75,6 +75,10 @@ version may include breaking changes; they are called out under **Changed** or *
     and the People page folds what an account reset does.
   - Small print is 14px in a darker grey, card text keeps a readable line length, tick boxes are 24px,
     “Waiting for you” chips have darker text, and every fold uses the same › marker.
+  - Pairing on Sharing is one sentence (“How pairing works” folds the steps); a request's page quotes
+    the assistant like the Inbox does; the Requests column is **Asked to** (“Get a file” for a request
+    for something new); Connections drops its page intro; Settings swaps its repeated links for **Stop
+    using Bot RBAC**.
   - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and
     its security note moves into **How it works**. Settings folds server details for admins.
   - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a

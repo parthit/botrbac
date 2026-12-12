@@ -2381,7 +2381,7 @@ form.role-form select { width: min(100%, 280px); }
   table.req-table td:first-child { display: block; font-weight: 600; margin-bottom: 4px; }
   table.req-table td:first-child .req-why { display: block; font-weight: 400; margin-top: 2px; }
   table.req-table td:not(:first-child):not([data-label="Decision"]):not([data-label="Status"]) { color: var(--ink3); font-size: 14px; }
-  table.req-table td[data-label="Assistant"]::after, table.req-table td[data-label="Wants to"]::after,
+  table.req-table td[data-label="Assistant"]::after, table.req-table td[data-label="Asked to"]::after,
   table.req-table td[data-label="Their request"]::after { content: " · "; }
   table.req-table td[data-label="Their request"] { color: var(--ink); font-size: 16px; }
   table.req-table td[data-label="Status"] { display: block; margin-top: 8px; }
@@ -2400,7 +2400,7 @@ table.cards td::before { font-family: var(--font); font-size: 14px; font-weight:
 /* Page titles: confident, not shouting. */
 main > h1, main .inbox-head h1, .guide-head h1 { font-size: clamp(34px, 4vw, 48px); }
 /* Every tick box and radio is at least 22px, beside its label. */
-input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; accent-color: var(--accent); flex: none; vertical-align: middle; }
+input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; accent-color: var(--accent); flex: none; vertical-align: middle; }
 label.check, label.role { cursor: pointer; }
 /* Long commands: full width on phones, Copy below, and they may break inside a long URL. */
 .term-cmd { overflow-wrap: anywhere; overflow-x: visible; }
@@ -2456,7 +2456,6 @@ details.term-tech > summary { font-size: 14px; }
 .pill.pending { color: #8a2f12; }
 /* Tick boxes in lists get a 44px hit area around a 24px box. */
 .batch-check, .stack label.check input, .role-form label.check input, label.check input { width: 24px; height: 24px; }
-.file-name label:has(.batch-check), td.pick label:has(.batch-check) { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -10px; }
 /* Unsaved-changes state on an assistant card. */
 .role-form button:disabled { opacity: 1; background: transparent; border-color: var(--line); color: var(--ink3); }
 /* Requests rows: Approve, Deny and More choices fit on one line. */
@@ -2467,3 +2466,5 @@ details.term-tech > summary { font-size: 14px; }
 main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 /* Overview's four numbers: two by two on a tablet, never three and an orphan. */
 @media (min-width: 721px) and (max-width: 1060px) { .grid.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.reason.inbox-quote { border-left: 1px dashed var(--line2); margin: 12px 0; }
