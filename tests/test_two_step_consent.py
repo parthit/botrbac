@@ -243,3 +243,88 @@ def test_disconnect_says_so_when_google_does_not_confirm(signed_in, oauth, p2_ap
     assert r.status_code == 303
     assert p2_app.state.dashboard.vault.owner() is None
     assert "myaccount.google.com/permissions" in signed_in.get("/connect").text
+
+
+def _drive_card(c) -> str:
+    page = c.get("/connections").text
+    return page[page.index('id="connection-google_drive"') :].split("</article>", 1)[0]
+
+
+def test_services_card_asks_to_reconnect_once_google_ended_the_connection(
+    signed_in, p2_app
+) -> None:
+    connect_drive(signed_in)
+    vault = p2_app.state.dashboard.vault
+    token = vault.owner()["t"]
+    assert "Connected" in _drive_card(signed_in)
+    vault.mark_owner_ended(token)
+    card = _drive_card(signed_in)
+    assert "Reconnect needed" in card and "✓</span> Connected" not in card
+    assert 'id="drive-ended"' in card and "Your allowed list is kept" in card
+    assert ">Reconnect Google Drive</button>" in card
+    assert 'action="/connect/google_drive"' in card
+    # Disconnect stays offered: the token is still stored.
+    assert 'action="/connect/google_drive/disconnect"' in card
+    # Google renewing the same token after all (client settings put back) clears it.
+    vault.mark_owner_renewed(token)
+    assert "Reconnect needed" not in _drive_card(signed_in)
+
+
+def test_connecting_again_clears_reconnect_needed(signed_in, p2_app) -> None:
+    connect_drive(signed_in)
+    vault = p2_app.state.dashboard.vault
+    vault.mark_owner_ended(vault.owner()["t"])
+    assert "Reconnect needed" in _drive_card(signed_in)
+    assert connect_drive(signed_in).status_code == 303
+    card = _drive_card(signed_in)
+    assert "Reconnect needed" not in card and "✓</span> Connected" in card
+
+
+def test_an_ended_mark_for_another_token_is_ignored(signed_in, p2_app) -> None:
+    connect_drive(signed_in)
+    p2_app.state.dashboard.vault.mark_owner_ended("rt-someone-else")
+    assert "Reconnect needed" not in _drive_card(signed_in)
+
+
+def test_disconnecting_forgets_the_ended_mark(signed_in, p2_app, memstore) -> None:
+    from scoped_drive_mcp.store import OWNER_ENDED_KEY
+
+    connect_drive(signed_in)
+    vault = p2_app.state.dashboard.vault
+    vault.mark_owner_ended(vault.owner()["t"])
+    _disconnect(signed_in)
+    assert not [k for k in memstore._values if k.endswith(OWNER_ENDED_KEY)]
+
+
+def test_a_refused_refresh_marks_that_persons_vault_not_the_admins(
+    p2_app, p2_settings, monkeypatch
+) -> None:
+    """A per-person Drive client marks its own person's vault, even when the refresh runs
+    where no actor is set (a worker thread), and never touches the admin's mark."""
+    from google.auth import exceptions
+
+    from scoped_drive_mcp.auth import current_actor
+    from scoped_drive_mcp.server import _bot_factory, _drive_noter_for_actor
+
+    directory = p2_app.state.dashboard.directory
+    admin = directory.vault_for(None)
+    admin.set_owner("rt-admin", OWNER_EMAIL, " ".join(sorted(["openid", "email", DRIVE_SCOPE])))
+    admin.mark_owner_ended("rt-admin")
+    eve = directory.vault_for("eve@example.com")
+    eve.set_owner("rt-eve", "eve@example.com", "x")
+
+    def refused(*_a, **_k):
+        raise exceptions.RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr("google.oauth2.reauth.refresh_grant", refused)
+    factory = _bot_factory(p2_settings, _drive_noter_for_actor(directory))
+    reset = current_actor.set("eve@example.com")
+    try:
+        client = factory("rt-eve")
+    finally:
+        current_actor.reset(reset)
+    with pytest.raises(exceptions.RefreshError):
+        client._credentials.refresh(None)  # no actor set here
+    assert eve.owner_ended({"t": "rt-eve"})
+    assert admin.owner_ended({"t": "rt-admin"})  # the admin's own mark is untouched
+    assert not admin.owner_ended({"t": "rt-eve"})

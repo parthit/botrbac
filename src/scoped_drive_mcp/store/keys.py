@@ -32,6 +32,9 @@ ACTIVITY_MAX = 500
 # A paired person's repeated call is written to the owner's Activity this often.
 GUEST_ROW_EVERY = 3600
 OWNER_TOKEN_KEY = "vault:owner_refresh_token"  # noqa: S105 - a key name
+# A short hash of the stored Drive refresh token that Google last refused to renew. It
+# names one token, so connecting again (a new token) leaves it matching nothing.
+OWNER_ENDED_KEY = "vault:owner_ended"
 BOT_TOKEN_KEY = "vault:bot_refresh_token"  # noqa: S105 - a key name
 NOTION_TOKEN_KEY = "vault:notion_token"  # noqa: S105 - a key name
 ONEDRIVE_TOKEN_KEY = "vault:onedrive_token"  # noqa: S105 - a key name

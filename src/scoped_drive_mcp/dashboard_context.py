@@ -226,6 +226,13 @@ class DashboardContext:
         record = self._drive_sign_in()
         return bool(record and record.get("t"))
 
+    def drive_ended(self) -> bool:
+        """Google refused to renew the stored Drive connection the last time it was used,
+        so only connecting again fixes it (see drive_client.is_connection_ended)."""
+        if not self.vault.enabled:
+            return False
+        return self.vault.owner_ended(self._drive_sign_in())
+
     def notion_record(self) -> dict[str, str] | None:
         """This person's stored Notion connection, when Notion is offered here."""
         if self.notion is None or not self.vault.enabled:
@@ -268,6 +275,7 @@ class DashboardContext:
         rows = []
         for conn in CONNECTIONS.values():
             detail = None
+            needs_reconnect = False
             if conn.provider == "notion":
                 if self.notion is None:
                     continue
@@ -308,11 +316,14 @@ class DashboardContext:
                 # An older full-Drive (or unstamped) token is no longer used: the person
                 # is not connected until they reconnect, which revokes it first.
                 needs_upgrade = not connected and self.reconsent_needed()
+                # Still stored, but Google refused to renew it the last time it was used.
+                needs_reconnect = connected and self.drive_ended()
             rows.append(
                 {
                     "connection": conn,
                     "connected": connected,
                     "needs_upgrade": needs_upgrade,
+                    "needs_reconnect": needs_reconnect,
                     "detail": detail,
                 }
             )

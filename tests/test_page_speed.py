@@ -431,3 +431,48 @@ def test_the_picker_allows_everything_picked_in_one_request() -> None:
     assert 'postForm("/files/batch", { action: "allow", file_id: group, next: next })' in script
     # Not one request per picked item, one after another.
     assert 'postForm("/grant"' not in script
+
+
+def test_refresh_reports_whether_google_renewed_the_connection(monkeypatch) -> None:
+    """The Services card learns from here that Google ended a Drive connection."""
+    import pytest
+    from google.auth import exceptions
+
+    from scoped_drive_mcp.drive_client import oauth_credentials
+    from tests.conftest import make_settings
+
+    _counting_grant(monkeypatch)
+    seen: list[tuple[str, bool]] = []
+    creds = oauth_credentials(make_settings(), "rt-owner", lambda t, e: seen.append((t, e)))
+    creds.refresh(None)
+    assert seen == [("rt-owner", False)]
+
+    def refused(*_a, **_k):
+        raise exceptions.RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr("google.oauth2.reauth.refresh_grant", refused)
+    with pytest.raises(exceptions.RefreshError):
+        creds.refresh(None)
+    assert seen[-1] == ("rt-owner", True)
+
+    def busy(*_a, **_k):
+        raise exceptions.RefreshError("server busy", retryable=True)
+
+    monkeypatch.setattr("google.oauth2.reauth.refresh_grant", busy)
+    with pytest.raises(exceptions.RefreshError):
+        creds.refresh(None)
+    assert len(seen) == 2  # only for now: not reported
+
+
+def test_a_failing_refresh_note_does_not_fail_the_drive_call(monkeypatch) -> None:
+    from scoped_drive_mcp.drive_client import oauth_credentials
+    from tests.conftest import make_settings
+
+    _counting_grant(monkeypatch)
+
+    def broken(_token: str, _ended: bool) -> None:
+        raise RuntimeError("store down")
+
+    creds = oauth_credentials(make_settings(), "rt-owner", broken)
+    creds.refresh(None)
+    assert creds.valid
