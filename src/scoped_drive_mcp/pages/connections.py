@@ -134,7 +134,7 @@ def connection_pages(
         if connection.provider == "twitter":
             return await twitter.start(request)
         if connection.provider == "gmail":
-            return await gmail.start(request)
+            return await gmail.start(request, drafts=form.get("drafts") == "on")
         if connection.key == "google_drive":
             # An old full-Drive token is revoked before Google's consent screen. Revoking
             # ends this app's whole grant for the account, so doing it after the new

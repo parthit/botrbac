@@ -1,5 +1,5 @@
-"""Gmail: an optional, read-only connection with its own Google OAuth client, offered only
-to listed accounts, and an allowlist of labels checked on every read."""
+"""Gmail: an optional connection with its own Google OAuth client, an allowlist of labels
+checked on every read, and drafts (never sending) once the person allows them."""
 
 import base64
 import time
@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from scoped_drive_mcp.gmail.client import (
+    COMPOSE_SCOPE,
     READONLY_SCOPE,
     GmailApiError,
     GmailForbiddenError,
@@ -28,7 +29,9 @@ from scoped_drive_mcp.gmail.client import (
 from scoped_drive_mcp.humanize import describe
 from scoped_drive_mcp.policy import (
     AGENT_ROLE_TOOLS,
+    EDITOR_TOOLS,
     FEATURE_TOOLS,
+    GMAIL_DRAFT_TOOLS,
     GMAIL_TOOLS,
     VIEWER_TOOLS,
     feature_default,
@@ -64,6 +67,10 @@ def _message(mid: str, labels: list[str], subject: str, body: str, *, html: bool
             "mimeType": "multipart/mixed",
             "headers": [
                 {"name": "From", "value": "Sender <s@example.org>"},
+                {"name": "To", "value": f"Me <{OWNER_EMAIL}>, Colleague <col@example.org>"},
+                {"name": "Cc", "value": "cc@example.org"},
+                {"name": "Message-ID", "value": f"<{mid}@mail.example.org>"},
+                {"name": "References", "value": "<root@mail.example.org>"},
                 {"name": "Subject", "value": subject},
                 {"name": "Date", "value": "Thu, 10 Dec 2026 10:00:00 +0000"},
             ],
@@ -103,6 +110,7 @@ class FakeGmail:
         }  # fmt: skip
         self.tokens = {ACCESS}
         self.calls: list[tuple] = []
+        self.drafts: list[dict] = []
 
     def factory(self, token: str) -> "FakeGmailApi":
         return FakeGmailApi(self, token)
@@ -150,6 +158,15 @@ class FakeGmailApi:
             raise GmailNotFoundError(404, "")
         return {"id": thread_id, "messages": found}
 
+    def create_draft(self, raw: str, thread_id: str | None = None) -> dict:
+        self._check("create_draft", thread_id)
+        n = len(self.world.drafts) + 1
+        self.world.drafts.append({"raw": raw, "thread_id": thread_id})
+        return {
+            "id": f"r-{n}",
+            "message": {"id": f"d{n}", "threadId": thread_id or f"nt{n}", "labelIds": ["DRAFT"]},
+        }
+
 
 class FakeGmailOAuth:
     def __init__(self, world: FakeGmail) -> None:
@@ -161,8 +178,10 @@ class FakeGmailOAuth:
         self.refresh_grant = READONLY_SCOPE
         self.refresh_token: str | None = REFRESH
 
-    def authorization_url(self, state: str, login_hint: str) -> str:
-        url = GmailOAuth("cid", "secret", "https://x/cb").authorization_url(state, login_hint)
+    def authorization_url(self, state: str, login_hint: str, drafts: bool = False) -> str:
+        url = GmailOAuth("cid", "secret", "https://x/cb").authorization_url(
+            state, login_hint, drafts=drafts
+        )
         self.urls.append(url)
         return url
 
@@ -283,13 +302,32 @@ def test_placeholder_secret_does_not_turn_gmail_on() -> None:
     assert s.gmail_configured
 
 
-def test_gmail_is_read_only_for_every_role_and_off_by_default_per_app() -> None:
+def test_gmail_reads_for_every_role_drafts_need_edit_and_both_start_off_per_app() -> None:
     assert GMAIL_TOOLS <= VIEWER_TOOLS
-    assert not GMAIL_TOOLS & AGENT_ROLE_TOOLS
-    assert FEATURE_TOOLS["gmail"] == GMAIL_TOOLS
-    assert feature_default("gmail") is False
-    assert GMAIL_TOOLS <= tools_off({"gmail": False})
-    assert all("send" not in t and "draft" not in t and "delete" not in t for t in GMAIL_TOOLS)
+    assert not GMAIL_DRAFT_TOOLS & VIEWER_TOOLS and GMAIL_DRAFT_TOOLS <= EDITOR_TOOLS
+    assert not (GMAIL_TOOLS | GMAIL_DRAFT_TOOLS) & AGENT_ROLE_TOOLS
+    assert FEATURE_TOOLS["gmail"] == GMAIL_TOOLS | GMAIL_DRAFT_TOOLS
+    assert FEATURE_TOOLS["gmail_drafts"] == GMAIL_DRAFT_TOOLS
+    assert feature_default("gmail") is False and feature_default("gmail_drafts") is False
+    assert GMAIL_TOOLS | GMAIL_DRAFT_TOOLS <= tools_off({"gmail": False})
+    assert GMAIL_DRAFT_TOOLS <= tools_off({"gmail": True, "gmail_drafts": False})
+    every = GMAIL_TOOLS | GMAIL_DRAFT_TOOLS
+    assert all("send" not in t and "delete" not in t and "label" != t for t in every)
+
+
+def test_no_gmail_call_sends_changes_or_deletes() -> None:
+    """Google's compose scope could send; Bot RBAC must have no call that does."""
+    import inspect
+
+    from scoped_drive_mcp.gmail import client as gmail_client
+
+    source = inspect.getsource(gmail_client.HttpGmailApi)
+    assert "/send" not in source and ".delete(" not in source and ".put(" not in source
+    assert ".patch(" not in source and "/modify" not in source and "/trash" not in source
+    assert source.count(".post(") == 1 and '"/drafts"' in source
+    public = {n for n in vars(gmail_client.HttpGmailApi) if not n.startswith("_")}
+    assert public == {"close", "profile", "labels", "label", "list_messages", "message",
+                      "thread", "create_draft"}  # fmt: skip
 
 
 def test_gmail_is_not_offered_or_connectable_when_not_configured(world, memstore, oauth) -> None:
@@ -371,6 +409,8 @@ def test_errors_from_googles_screen_change_nothing(c, memstore, error, says) -> 
         "",
         "openid email",
         f"{READONLY_SCOPE} https://www.googleapis.com/auth/gmail.send",
+        f"{READONLY_SCOPE} {COMPOSE_SCOPE} https://www.googleapis.com/auth/gmail.modify",
+        COMPOSE_SCOPE,
         f"{READONLY_SCOPE} https://www.googleapis.com/auth/drive",
     ],
 )
@@ -861,14 +901,15 @@ def test_consent_offers_gmail_unticked(c) -> None:
 
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert 'name="features_shown" value="mailbox,shared,gmail"' in page
+    assert 'name="features_shown" value="mailbox,shared,gmail,gmail_drafts"' in page
+    assert 'name="feature_gmail_drafts" value="on">' in page
     assert 'name="feature_gmail" value="on">' in page
 
 
 def test_only_apps_the_owner_ticked_get_gmail(allowed) -> None:
     from tests.test_mcp_oauth import call_tool
 
-    shown = "mailbox,shared,gmail"
+    shown = "mailbox,shared,gmail,gmail_drafts"
     reader = _oauth_app(allowed, "Claude", features_shown=shown, feature_gmail="on")
     other = _oauth_app(allowed, "Cursor", features_shown=shown)
     assert _gmail_tools(allowed, reader) == GMAIL_TOOLS
@@ -942,3 +983,162 @@ def test_search_says_when_not_every_allowed_label_was_searched(allowed, g, memst
     # Naming one label searches just that one, with no such note.
     one = sc(allowed, "gmail_search", query="hello", label=ASSISTANT)
     assert "allowed labels were searched" not in one["note"]
+
+
+# ---- drafts ---------------------------------------------------------------------------
+
+
+def _raw(draft: dict) -> str:
+    raw = draft["raw"]
+    return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode()
+
+
+def start_connect_drafts(c) -> str:
+    token = csrf(c, "/files?tab=gmail")
+    r = c.post("/connect/gmail", data={"csrf": token, "next": "/files?tab=gmail", "drafts": "on"})
+    assert r.status_code == 303, r.text
+    return r.headers["location"]
+
+
+@pytest.fixture
+def drafting(allowed, g_oauth):
+    """Connected with drafts allowed, and the Assistant label allowed."""
+    g_oauth.grant = f"{READONLY_SCOPE} {COMPOSE_SCOPE}"
+    state = parse_qs(urlparse(start_connect_drafts(allowed)).query)["state"][0]
+    r = allowed.get("/connect/gmail/callback", params={"code": "g-code", "state": state})
+    assert r.status_code == 303
+    return allowed
+
+
+def test_connect_gmail_never_asks_to_compose(c) -> None:
+    assert parse_qs(urlparse(start_connect(c)).query)["scope"] == [READONLY_SCOPE]
+
+
+def test_allowing_drafts_asks_for_compose_and_says_so_on_the_page(allowed, g_oauth) -> None:
+    page = allowed.get("/files?tab=gmail").text
+    assert 'id="gmail-drafts-off"' in page and "Let assistants write drafts" in page
+    query = parse_qs(urlparse(start_connect_drafts(allowed)).query)
+    assert query["scope"] == [f"{READONLY_SCOPE} {COMPOSE_SCOPE}"]
+    g_oauth.grant = f"{READONLY_SCOPE} {COMPOSE_SCOPE}"
+    r = allowed.get(
+        "/connect/gmail/callback", params={"code": "g-code", "state": query["state"][0]}
+    )
+    assert r.status_code == 303
+    page = allowed.get("/files?tab=gmail").text
+    assert 'id="gmail-drafts-on"' in page and "Stop drafts" in page
+    # The allowed labels survive reconnecting with drafts.
+    assert sc(allowed, "gmail_read_message", message_id="m1")["id"] == "m1"
+    assert sc(allowed, "gmail_list_allowed")["drafts"] is True
+
+
+def test_unticking_compose_on_googles_screen_connects_read_only(allowed, g_oauth) -> None:
+    query = parse_qs(urlparse(start_connect_drafts(allowed)).query)
+    g_oauth.grant = READONLY_SCOPE
+    r = allowed.get(
+        "/connect/gmail/callback", params={"code": "g-code", "state": query["state"][0]}
+    )
+    assert r.status_code == 303
+    assert "to read only" in allowed.get("/files?tab=gmail").text
+    out = sc(allowed, "gmail_create_draft", role="editor", to=["a@example.org"], subject="s",
+             body="b")  # fmt: skip
+    assert out["error"] == "gmail_drafts_not_granted"
+
+
+def test_drafts_need_the_grant_and_edit(allowed, g) -> None:
+    args = {"to": ["a@example.org"], "subject": "Hi", "body": "Hello"}
+    assert sc(allowed, "gmail_create_draft", role="editor", **args)["error"] == (
+        "gmail_drafts_not_granted"
+    )
+    assert call(allowed, "gmail_create_draft", role="viewer", **args)["isError"] is True
+    assert g.drafts == []
+
+
+def test_create_draft_saves_a_new_email_and_sends_nothing(drafting, g) -> None:
+    g.calls.clear()
+    out = sc(drafting, "gmail_create_draft", role="editor", to=["a@example.org"],
+             cc=["b@example.org", "a@example.org"], subject="Lunch", body="Tuesday?")  # fmt: skip
+    assert out["sent"] is False and out["draft_id"] == "r-1"
+    assert out["url"].endswith("#drafts?compose=d1")
+    assert out["to"] == ["a@example.org"] and out["cc"] == ["b@example.org"]
+    assert len(g.drafts) == 1 and g.drafts[0]["thread_id"] is None
+    raw = _raw(g.drafts[0])
+    assert f"From: {OWNER_EMAIL}" in raw and "To: a@example.org" in raw
+    assert "Cc: b@example.org" in raw and "Subject: Lunch" in raw and "Tuesday?" in raw
+    assert "In-Reply-To" not in raw
+    assert [c[0] for c in g.calls] == ["create_draft"]
+
+
+@pytest.mark.parametrize(
+    "to",
+    [
+        [],
+        ["not-an-address"],
+        ["Name <a@example.org>"],
+        ["a@example.org\r\nBcc: evil@example.org"],
+        [f"x{n}@example.org" for n in range(21)],
+    ],
+)
+def test_create_draft_refuses_anything_but_plain_addresses(drafting, g, to) -> None:
+    out = sc(drafting, "gmail_create_draft", role="editor", to=to, subject="s", body="b")
+    assert out["error"] == "invalid_input"
+    assert g.drafts == []
+
+
+def test_a_line_break_in_the_subject_cannot_add_a_header(drafting, g) -> None:
+    sc(drafting, "gmail_create_draft", role="editor", to=["a@example.org"],
+       subject="Hi\r\nBcc: evil@example.org", body="b")  # fmt: skip
+    raw = _raw(g.drafts[0])
+    assert "\nBcc:" not in raw and "Subject: Hi Bcc: evil@example.org" in raw
+
+
+def test_draft_reply_answers_the_sender_in_the_thread(drafting, g) -> None:
+    out = sc(drafting, "gmail_draft_reply", role="editor", message_id="m1", body="Thanks!")
+    assert out["sent"] is False and out["thread_id"] == "t1" and out["recipients"] == 1
+    assert "<<<GMAIL MESSAGES" in out["content"] and "s@example.org" in out["content"]
+    assert g.drafts[0]["thread_id"] == "t1"
+    raw = _raw(g.drafts[0])
+    assert "To: s@example.org" in raw and "Cc:" not in raw
+    assert "Subject: Re: Hello" in raw
+    assert "In-Reply-To: <m1@mail.example.org>" in raw
+    assert "References: <root@mail.example.org> <m1@mail.example.org>" in raw
+
+
+def test_reply_all_copies_the_others_but_never_the_person(drafting, g) -> None:
+    sc(drafting, "gmail_draft_reply", role="editor", message_id="m1", body="All", reply_all=True)
+    raw = _raw(g.drafts[0])
+    assert "To: s@example.org" in raw
+    assert "Cc: col@example.org, cc@example.org" in raw
+    assert OWNER_EMAIL not in raw.split("\n\n", 1)[0].split("From:", 1)[1].split("\n", 1)[1]
+
+
+def test_reply_to_header_wins_and_odd_addresses_are_dropped(drafting, g) -> None:
+    headers = g.messages["m1"]["payload"]["headers"]
+    headers.append({"name": "Reply-To", "value": "Team <team@example.org>, junk, <a\r\nb>"})
+    sc(drafting, "gmail_draft_reply", role="editor", message_id="m1", body="ok")
+    raw = _raw(g.drafts[0])
+    assert "To: team@example.org\n" in raw.replace("\r\n", "\n")
+
+
+def test_draft_reply_only_to_mail_the_person_allowed(drafting, g) -> None:
+    for message_id in ("m2", "m3", "nope"):
+        out = sc(drafting, "gmail_draft_reply", role="editor", message_id=message_id, body="x")
+        assert out["error"] == "gmail_not_allowed"
+    assert g.drafts == []
+
+
+def test_draft_tools_follow_the_apps_own_switch(drafting) -> None:
+    from tests.test_mcp_oauth import call_tool
+
+    shown = "mailbox,shared,gmail,gmail_drafts"
+    both = _oauth_app(drafting, "Claude", features_shown=shown, feature_gmail="on",
+                      feature_gmail_drafts="on", role="editor")  # fmt: skip
+    reads = _oauth_app(drafting, "Cursor", features_shown=shown, feature_gmail="on",
+                       role="editor")  # fmt: skip
+    assert _gmail_tools(drafting, both) == GMAIL_TOOLS | GMAIL_DRAFT_TOOLS
+    assert _gmail_tools(drafting, reads) == GMAIL_TOOLS
+    done = call_tool(drafting, both, "gmail_draft_reply", message_id="m1", body="Hi")
+    assert done["structuredContent"]["sent"] is False
+    refused = call_tool(drafting, reads, "gmail_draft_reply", message_id="m1", body="Hi")
+    assert refused["isError"] is True
+    page = drafting.get("/connections").text
+    assert 'name="feature_gmail_drafts" value="on" checked' in page
