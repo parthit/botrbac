@@ -322,8 +322,8 @@ built from it.
 
 ## Emails about access requests
 
-Optional. When an assistant asks for something that is not on a person's list, the request waits on their
-**Requests** page. The assistant is told to show them the link, but an assistant that runs on a schedule or
+Optional. When an assistant asks for something that is not on a person's list, the request waits in their
+**Inbox** (and on the Requests page it links to). The assistant is told to show them the link, but an assistant that runs on a schedule or
 was woken by another has nobody to show it to. With a mail server set, the person also gets an email with
 the link.
 

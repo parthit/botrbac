@@ -60,7 +60,9 @@ def test_inbox_says_what_the_menu_number_counts(p2_app, world) -> None:
     nav = re.search(r'<a href="/inbox"[^>]*>Inbox <span class="count"([^>]*)>(\d+)</span>', page)
     assert nav, "no Inbox number in the menu"
     assert 'aria-label="1 waiting" title="1 waiting for your decision"' in nav.group(1)
-    assert "<b>1</b> waits for your decision: that is the number beside Inbox in the menu" in page
+    assert "<b>1</b> waits for your decision, the number in the menu" in page
+    # Requests left the menu: the Inbox links to the full list and past decisions.
+    assert '<a href="/requests">All requests and past decisions</a>' in page
     assert "Unread also counts messages and files" in page
     assert 'aria-label="1 unread"' in page
 

@@ -250,8 +250,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   SHA-256 hashes are stored. The connection acts on `/mcp` with the role you choose on the consent page
   (Read only unless you pick more) and still cannot pass the allowlist. The consent page also has a box each
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
-  neither listed nor callable for the app (`policy.FEATURE_TOOLS`). Messaging starts ticked, and two
-  assistants still exchange nothing until both have it and you approve their pairing; Shared with me starts
+  neither listed nor callable for the app (`policy.FEATURE_TOOLS`). Messaging starts unticked, and two
+  assistants exchange nothing until both have it and you approve their pairing; Shared with me starts
   ticked only when someone already shares with you. Where X is set up there are two more: **X (Twitter)**
   (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
   replying, liking and reposting; always starts unticked). All can be changed per app in Connections. Apps
@@ -452,8 +452,8 @@ them. An assistant should get the items its person allowed, at the level they ch
 - **Folders.** Picking a folder in Google's file picker may not open every file already inside it to the
   app. Those files are refused (Google answers "not found") until they are picked too. Files the
   assistant creates inside an allowed folder are the app's own, so they stay reachable.
-- **Remove from Bot RBAC does not give the file back to Google.** Google offers no way for an app to drop
-  one picked file. Remove from Bot RBAC (Files) takes the item off the allowlist and the Sharing list,
+- **Forget does not give the file back to Google.** Google offers no way for an app to drop
+  one picked file. **Forget** (the action bar on Files) takes the item off the allowlist and the Sharing list,
   so no assistant can open it, and hides it from Files. Google still opens it to the app, and the page
   and the confirmation say so. Only removing the app in the Google Account closes it. Picking the item
   again brings it back onto Files.

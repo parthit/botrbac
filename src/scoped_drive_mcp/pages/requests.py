@@ -4,7 +4,7 @@ denying one, and the activity log.
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -31,6 +31,7 @@ from ..humanize import (
     app_names,
     describe,
     group_repeats,
+    item_id,
     item_ids,
     matches,
 )
@@ -350,7 +351,12 @@ def request_pages(kit: Kit) -> RequestPages:
                 if entry.name:
                     names.setdefault(entry.id, entry.name)
         request_names: dict[str, str] = {}
+        # A Drive file an assistant was refused and is still asking for: its Activity row
+        # links to that request rather than to Files.
+        waiting: dict[str, str] = {}
         for req in ctx.requests.recent(300):
+            if req.status == PENDING and req.file_id and not req.is_onedrive:
+                waiting.setdefault(req.file_id, req.id)
             if req.file_id and req.file_name:
                 names.setdefault(req.file_id, req.file_name)
             if req.granted_id and req.granted_name:
@@ -373,7 +379,12 @@ def request_pages(kit: Kit) -> RequestPages:
                         names[item] = str(meta["name"])
             except Exception:
                 logger.warning("activity name lookup failed", exc_info=True)
-        return {"names": names, "request_names": request_names, "apps": my_app_names()}
+        return {
+            "names": names,
+            "request_names": request_names,
+            "apps": my_app_names(),
+            "waiting": waiting,
+        }
 
     async def activity(request: Request) -> Response:
         view = request.query_params.get("view") or "all"
@@ -410,10 +421,15 @@ def request_pages(kit: Kit) -> RequestPages:
         shown_ids = [i for i, row in enumerate(rows) if matches(row, view, show_checks)]
         page = shown_ids[:limit]
         lookup = await blocking(activity_names, [records[i] for i in page])
-        page_rows = [
-            describe(records[i], lookup["names"], lookup["request_names"], lookup["apps"])
-            for i in page
-        ]
+        page_rows = []
+        for i in page:
+            row = describe(records[i], lookup["names"], lookup["request_names"], lookup["apps"])
+            rid = lookup["waiting"].get(item_id(records[i]) or "")
+            if rid and row.fix_href == "/files":
+                row = replace(
+                    row, fix_href=f"/requests/{rid}", fix_label="Approve or deny its request"
+                )
+            page_rows.append(row)
         counts = {k: sum(1 for r in rows if matches(r, k, show_checks)) for k in ACTIVITY_FILTERS}
 
         def href(**changes: Any) -> str:

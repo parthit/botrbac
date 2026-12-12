@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Connections{% endblock %}
 {% macro assistant_name(a) -%}
-{{ a.name }} <span class="muted id-chip" title="Connection id">…{{ a.short_id }}</span>
+{{ a.name }} <span class="muted id-chip" title="The end of this connection’s id. It tells two connections of the same app apart, here and in Activity.">id …{{ a.short_id }}</span>
 {%- endmacro %}
 {% macro wake_form(a, hook) -%}
 <form class="stack" method="post" action="/bridge/webhook" data-async data-refresh>
@@ -165,6 +165,9 @@
       <button type="submit">Save name</button>
     </form>
   </details>
+  {#- One form and one Save for everything this card sets: what the app can do, and the
+      switches below it. The role route also applies the switches when features_shown is sent. -#}
+  {% set show_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature) %}
   <form class="role-form" method="post" action="/oauth/grants/role" id="role-{{ a.id }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="grant_id" value="{{ a.id }}">
@@ -173,26 +176,23 @@
         {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if a.role == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </label>
-    <button type="submit">Save<span class="sr-only"> what {{ a.name }} can do</span></button>
-  </form>
-  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones in its role <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View role</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
-  {% if not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature) %}
-  <form class="feature-form" method="post" action="/oauth/grants/features" id="features-{{ a.id }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="grant_id" value="{{ a.id }}">
+    <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones in its role <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View role</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
+    {% if show_features %}
     <input type="hidden" name="features_shown" value="{{ features_shown }}">
-    <fieldset>
-      <legend class="sr-only">Also allow {{ a.name }} to use</legend>
-      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_mailbox" value="on"{% if a.features.mailbox %} checked{% endif %}> <span>Message your other assistants <span class="muted hint">the Mailbox; both assistants need this on</span></span></label>{% endif %}
-      {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Shared with me <span class="muted hint">what paired people share with you</span></span></label>{% endif %}
-      {% if x_feature %}<label class="check"><input type="checkbox" name="feature_x" value="on"{% if a.features.x %} checked{% endif %}> <span>X (Twitter) <span class="muted hint">read and search what you allow on Files › From X</span></span></label>{% endif %}
-      {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you <span class="muted hint">post, reply, like, repost: what you turned on under From X{% if a.role == 'viewer' %}; needs Read and edit{% endif %}</span></span></label>{% endif %}
-      {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail <span class="muted hint">read the labels you allow on Files › From Gmail</span></span></label>{% endif %}
-      {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts <span class="muted hint">save drafts you send yourself; needs drafts allowed on Files › From Gmail{% if a.role == 'viewer' %} and Read and edit{% endif %}</span></span></label>{% endif %}
-    </fieldset>
-    <button type="submit">Save<span class="sr-only"> what else {{ a.name }} can use</span></button>
+    <div class="feature-form" id="features-{{ a.id }}">
+      <fieldset>
+        <legend>Also allow</legend>
+        {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_mailbox" value="on"{% if a.features.mailbox %} checked{% endif %}> <span>Message your other assistants <span class="muted hint">the Mailbox; both assistants need this on</span></span></label>{% endif %}
+        {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Shared with me <span class="muted hint">what paired people share with you</span></span></label>{% endif %}
+        {% if x_feature %}<label class="check"><input type="checkbox" name="feature_x" value="on"{% if a.features.x %} checked{% endif %}> <span>X (Twitter) <span class="muted hint">read and search what you allow on Files › From X</span></span></label>{% endif %}
+        {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you <span class="muted hint">post, reply, like, repost: what you turned on under From X{% if a.role == 'viewer' %}; needs Read and edit{% endif %}</span></span></label>{% endif %}
+        {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail <span class="muted hint">read the labels you allow on Files › From Gmail</span></span></label>{% endif %}
+        {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts <span class="muted hint">save drafts you send yourself; needs drafts allowed on Files › From Gmail{% if a.role == 'viewer' %} and Read and edit{% endif %}</span></span></label>{% endif %}
+      </fieldset>
+    </div>
+    {% endif %}
+    <button type="submit">Save<span class="sr-only"> what {{ a.name }} can do{% if show_features %} and use{% endif %}</span></button>
   </form>
-  {% endif %}
   {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Connected through the role <b>{{ a.agent_role }}</b>. It only works at that role’s address, on that role’s files.</p>
   {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a role. A connection can’t be moved onto a role: to limit {{ a.name }}, add a role’s address to it as a new connector (see <a href="#roles">Roles</a>), then disconnect this one.</p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
@@ -246,7 +246,7 @@
   </details>
   {% endif %}
   {% endif %}
-  <div class="actions">
+  <div class="actions card-foot">
     <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (…{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="grant_id" value="{{ a.id }}">

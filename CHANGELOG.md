@@ -47,6 +47,25 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Dashboard: **Requests is part of the Inbox.** It left the menu (seven items now). The Inbox links to
+  **All requests and past decisions**, the Requests page shows Inbox in the menu and a way back, and
+  Overview's **Review** opens the Inbox. The link to a request's other options is called **More
+  choices** in both places (it was **Review** on Requests). The "Waiting for you" table no longer
+  repeats "Waiting for you" in a Status column.
+- **Connections:** each assistant's card has one **Save** for what it can do and its switches
+  (Message your other assistants, Shared with me, X, Gmail), instead of one Save for each.
+  **Disconnect** sits apart under a rule. The id after an app's name reads "id …abcde" and says what it
+  is for.
+- **Files:** the action bar's **Remove from Bot RBAC** is now **Forget**, so it is no longer confused with
+  **Remove** (taking an item off your assistants' Allowed list). What it does is unchanged. On phones
+  a row under an allowed folder says "Allowed via folder" once instead of twice.
+- **Activity:** the **Needs attention** filter is called **Blocked**, which is what it counts. A blocked
+  file that an assistant is still asking for links to that request (**Approve or deny its request**)
+  instead of to Files.
+- The consent page leaves **Message your other assistants** unticked. Turn it on there, or later in
+  Connections. Apps already connected keep their setting.
+- The home page's **Sign in with Google** uses Google's dark button so it stands out from **See how it
+  works**. Settings says what the **People** link is.
 - The home page title and description say "AI assistants", not only "AI agents": "Bot RBAC:
   Role-based access control for AI assistants".
 - The question list at the top of the FAQ has larger tap targets on phones (at least 24px tall).

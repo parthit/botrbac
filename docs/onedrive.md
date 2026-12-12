@@ -79,7 +79,7 @@ approve, and the assistant retries. A request without an id is answered on **Fil
 then shows **Allow** buttons that approve that request, and **Approve with this** on items already allowed
 (or inside an allowed folder), which approves it without changing the list. `request_access` for an item
 that is allowed or inside an allowed folder answers `already_allowed` and files nothing; that check asks
-OneDrive. Requests are listed on **Requests** with the Drive ones, and a denial holds for 24 hours for that
+OneDrive. Requests are listed in the **Inbox** with the Drive ones, and a denial holds for 24 hours for that
 item and assistant, until the person allows or removes it.
 
 No OneDrive call is made when a refused tool call files a request, and a missing item files a request too,

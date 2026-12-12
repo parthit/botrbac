@@ -286,6 +286,11 @@ def _item_id(record: Mapping[str, Any]) -> str | None:
     return None
 
 
+def item_id(record: Mapping[str, Any]) -> str | None:
+    """The file, folder or page a record is about, if it names one."""
+    return _item_id(record)
+
+
 def _quoted(name: str) -> str:
     return f"“{name}”"
 
@@ -751,7 +756,7 @@ def describe(
             badge=_BLOCKED,
             group="security",
             # Refused already and nothing for the person to do, so it does not count
-            # toward "Needs attention" (these come in bursts and drowned out real items).
+            # toward "Blocked" (these come in bursts and drowned out real items).
             attention=False,
             polling=False,
             detail=str(record.get("reason") or ""),
@@ -770,7 +775,7 @@ def describe(
 
 ACTIVITY_FILTERS: dict[str, str] = {
     "all": "All",
-    "attention": "Needs attention",
+    "attention": "Blocked",
     "assistant": "Assistants",
     "you": "Your changes",
 }

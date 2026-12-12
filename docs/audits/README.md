@@ -11,6 +11,7 @@ them as assurance from a third party.
 | --- | --- | --- |
 | [AUDIT-2026-12-03.md](AUDIT-2026-12-03.md) | `4aeea35` | Security and usability: server, dashboard, Blob signer, Terminal CLI, sandbox, docs |
 | [AUDIT-2026-12-07.md](AUDIT-2026-12-07.md) | `2555884` | UI/UX, security and bugs: server, dashboard and public site, Terminal CLI, docs |
+| [AUDIT-2026-12-12.md](AUDIT-2026-12-12.md) | `d5dff45` | UI/UX only: dashboard and public site, scored per dimension |
 
 ## How they were done
 

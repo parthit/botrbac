@@ -317,7 +317,7 @@ a resume that any paired person's assistant may see.
 
 A paired person's assistant cannot ask you for anything, because nothing it writes may reach your assistant.
 The person can. On **Sharing → Shared with me** they have a **Request something** form: one line in their own
-words, for example "your 2025 tax folder". It lands on your **Requests** page under **From people**.
+words, for example "your 2025 tax folder". It lands in your **Inbox**, and on the Requests page (linked from the Inbox) under **From people**.
 
 - **People only.** No MCP tool reads or writes these requests, and `check_access_request` answers
   `not_found` for their ids, so the words never reach an assistant on either side. If you want your

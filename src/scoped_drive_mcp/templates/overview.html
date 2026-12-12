@@ -5,7 +5,7 @@
 {% if pending_count %}
 <div class="warn action-banner" role="status" id="pending-banner">
   <p><b>{{ pending_count }} request{{ "" if pending_count == 1 else "s" }} waiting for you.</b> An assistant is blocked until you approve or deny {{ "it" if pending_count == 1 else "them" }}.</p>
-  <a class="btn primary" href="/requests">Review</a>
+  <a class="btn primary" href="/inbox">Review</a>
 </div>
 {% endif %}
 {% include "_mode.html" %}

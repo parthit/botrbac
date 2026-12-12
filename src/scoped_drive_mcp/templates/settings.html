@@ -48,7 +48,7 @@
   {% endif %}
   {% if root_folder_id %}<p>Also allowed through <code>ROOT_FOLDER_ID</code>: <code>{{ root_folder_id }}</code> (change it in the server settings).</p>{% endif %}
   <p class="muted">Storage: {{ store_kind }}. An API token from <code>make_token.py</code> is not listed with assistants. The public site address is <code>APP_BASE_URL</code>.</p>
-  <p><a href="/admin">People</a></p>
+  <p><a href="/admin">People</a> <span class="muted">lists everyone who has signed in to this server. Only you, the person running it, can open it.</span></p>
 </div>
 </section>
 {% endif %}
