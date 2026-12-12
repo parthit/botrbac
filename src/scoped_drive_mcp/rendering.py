@@ -308,7 +308,7 @@ def tool_label(tool: str) -> str:
         "update_file_content": "Edit a file",
         "rename_file": "Rename a file",
         "trash_file": "Move to trash",
-        "request_access": "Ask for access",
+        "request_access": "Ask for a file",
         "onedrive_list_folder": "List a OneDrive folder",
         "onedrive_read_file": "Read a OneDrive file",
         "onedrive_download_file": "Download a OneDrive file",

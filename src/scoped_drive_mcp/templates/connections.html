@@ -134,7 +134,7 @@
 <div class="copy-row">
   <label class="sr-only" for="mcp-url">Server address</label>
   <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
-  <button type="button" data-copy="{{ mcp_url }}">Copy MCP URL</button>
+  <button type="button" data-copy="{{ mcp_url }}">Copy address</button>
 </div>
 {% if roles_on and roles %}<p class="muted small">This address reaches your whole Allowed list. To limit an assistant to fewer files, use a <a href="#roles">file role</a>’s address instead.</p>{% endif %}
 
@@ -279,7 +279,7 @@
 <section id="roles">
 <h2 class="sr-only">File roles</h2>
 <p class="muted lead">Give one assistant only some of your allowed files: each file role has its own address to connect it with.</p>
-<details class="disclosure-form" id="roles-how"{% if not roles %} open{% endif %}><summary>How to set one up</summary>
+<details class="disclosure-form" id="roles-how"><summary>How to set one up</summary>
 <p class="muted small">Through a role’s address an assistant reaches only that role’s files, at most at the role’s access level, and never more than its own connection allows.</p>
 <ol class="role-steps" id="roles-steps">
   <li><b>Create a role</b> below and tick the files it may use. To give many files at once, or to every assistant, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
@@ -297,7 +297,7 @@
   <div class="copy-row">
     <label class="sr-only" for="role-url-{{ role.slug }}">Address for {{ role.name }}</label>
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">
-    <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy role URL</button>
+    <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy role address</button>
   </div>
   {% set users = assistants | selectattr("agent_role", "equalto", role.slug) | list %}
   <p class="small" id="users-of-role-{{ role.slug }}">{% if users %}Used by {% for u in users %}<a href="#app-{{ u.id }}">{{ u.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="muted">No assistant uses this role yet. Add the address above to one.</span>{% endif %}</p>

@@ -1942,4 +1942,24 @@
     show(true);
     if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
   })();
+  // An assistant's card: Save lights up only once its level or a box has changed, so it is
+  // clear whether anything is waiting to be saved. Without this script it is always there.
+  (function () {
+    Array.prototype.forEach.call(document.querySelectorAll("form.role-form"), function (form) {
+      var btn = form.querySelector('button[type="submit"]');
+      if (!btn || !window.FormData || !window.URLSearchParams) return;
+      var label = btn.innerHTML;
+      var saved = new URLSearchParams(new FormData(form)).toString();
+      function update() {
+        var dirty = new URLSearchParams(new FormData(form)).toString() !== saved;
+        btn.disabled = !dirty;
+        btn.classList.toggle("primary", dirty);
+        btn.classList.toggle("soft", !dirty);
+        btn.innerHTML = dirty ? label : "No changes to save";
+      }
+      form.addEventListener("change", update);
+      form.addEventListener("input", update);
+      update();
+    });
+  })();
 })();

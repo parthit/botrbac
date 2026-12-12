@@ -7,7 +7,7 @@
   <tbody>
   {% for r in items %}
   <tr>
-    <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
+    <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="req-unchecked">In its words, not checked by Bot RBAC: </span><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
     <td data-label="Assistant">{{ assistant_label(r.token_name, apps) }}</td>
     <td data-label="Wants to">{{ tool_label(r.tool) }}</td>
     <td data-label="Asked" class="muted when">{{ r.created_at | when }}</td>
@@ -90,7 +90,7 @@
 {% block content %}
 <div class="inbox-head" data-skeleton-keep>
   <h1>Inbox</h1>
-  <nav class="inbox-filter" aria-label="Show">
+  <nav class="tabs inbox-filter" aria-label="Show">
     <a href="/inbox">Unread</a>
     <a href="/inbox?show=all">All</a>
     <a href="/requests" aria-current="page">Requests</a>

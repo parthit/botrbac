@@ -2431,3 +2431,39 @@ label.check, label.role { cursor: pointer; }
 .safari-note summary::-webkit-details-marker { display: none; }
 .safari-note summary::before { content: "›"; display: inline-block; margin-right: 6px; font-weight: 600; transition: transform 0.15s; }
 .safari-note details[open] > summary::before { transform: rotate(90deg); }
+.req-unchecked { font-size: 14px; color: var(--ink3); }
+/* Inbox's Unread / All / Requests are the same underline tabs as every other page. */
+.inbox-head h1 { flex: 1 1 auto; }
+.inbox-head .inbox-all { order: 2; }
+.tabs.inbox-filter { order: 3; flex: 1 1 100%; display: flex; gap: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.tabs.inbox-filter a { border-radius: 0; min-height: 44px; padding: 0 14px; background: transparent; color: var(--ink2); font-weight: 600; font-size: 15px; }
+.tabs.inbox-filter a[aria-current="page"] { background: transparent; color: var(--ink); border-bottom-color: var(--accent); }
+@media (max-width: 600px) { .tabs.inbox-filter a { padding-inline: 12px; } }
+/* One fold marker everywhere: › that turns when open. */
+:is(details.term-tech, details.board) > summary { list-style: none; }
+:is(details.term-tech, details.board) > summary::-webkit-details-marker { display: none; }
+:is(details.term-tech, details.board) > summary::before { content: "›"; display: inline-block; margin-right: 8px; font-weight: 600; transition: transform 0.15s; }
+:is(details.term-tech, details.board)[open] > summary::before { transform: rotate(90deg); }
+details.term-tech > summary { font-size: 14px; }
+
+/* ---- Design pass 4: readable small print, bigger targets ----------------------------- */
+.small, .hint, .muted.small, .activity-when, .conn-ends-note, .req-why { font-size: 14px; }
+.muted.small, .hint { color: var(--ink2); }
+.small code, .hint code { font-size: 13px; }
+/* Text inside cards keeps a comfortable line length. */
+.card p, .card li, .card dd { max-width: 75ch; }
+/* "Waiting for you" chips: darker text on the tint. */
+.pill.pending { color: #8a2f12; }
+/* Tick boxes in lists get a 44px hit area around a 24px box. */
+.batch-check, .stack label.check input, .role-form label.check input, label.check input { width: 24px; height: 24px; }
+.file-name label:has(.batch-check), td.pick label:has(.batch-check) { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -10px; }
+/* Unsaved-changes state on an assistant card. */
+.role-form button:disabled { opacity: 1; background: transparent; border-color: var(--line); color: var(--ink3); }
+/* Requests rows: Approve, Deny and More choices fit on one line. */
+.req-table .row-decide { flex-wrap: nowrap; gap: 6px; }
+.req-table .row-decide button, .req-table .row-decide .btn { height: 38px; padding: 0 12px; font-size: 14px; }
+@media (max-width: 420px) { .req-table .row-decide { flex-wrap: wrap; } }
+/* Eyebrow labels in the product read as words, not code. */
+main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+/* Overview's four numbers: two by two on a tablet, never three and an orphan. */
+@media (min-width: 721px) and (max-width: 1060px) { .grid.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

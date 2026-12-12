@@ -13,7 +13,7 @@
     {% if req.description and (req.file_name or owner_meta) %}<p><b>Asked for:</b> {{ req.description }}</p>{% endif %}
     {% if req.reason %}
     <blockquote class="reason" id="request-reason">
-      <p class="muted">Why the assistant is asking</p>
+      <p class="muted">Why it is asking, in the assistant’s words (not checked by Bot RBAC)</p>
       <p>“{{ req.reason }}”</p>
     </blockquote>
     {% endif %}

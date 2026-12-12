@@ -66,6 +66,15 @@ version may include breaking changes; they are called out under **Changed** or *
     **Deny**. Activity's filters are labelled chips (**Show**, **Assistant**), the chosen one filled.
     Table headers and labels are sentence case, page titles are a little smaller, and every tick box
     and radio button is 22px. An assistant's id suffix (…ab12c) shows only when two share a name.
+  - Inbox's Unread / All / Requests are the same underline tabs as every other page. A request's
+    reason is marked as the assistant's own, unchecked words in the Requests list and on its page too,
+    and **Ask for access** now reads **Ask for a file**. Approve, Deny and More choices fit on one line.
+  - An assistant card's **Save changes** lights up only when something changed (“No changes to save”
+    otherwise). **Copy MCP URL** is **Copy address**. Pairing starts from **Invite a person to share
+    with**, and the Sharing intro shows once, on Pairings. Built-in tool roles have one-line summaries,
+    and the People page folds what an account reset does.
+  - Small print is 14px in a darker grey, card text keeps a readable line length, tick boxes are 24px,
+    “Waiting for you” chips have darker text, and every fold uses the same › marker.
   - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and
     its security note moves into **How it works**. Settings folds server details for admins.
   - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a
@@ -73,7 +82,7 @@ version may include breaking changes; they are called out under **Changed** or *
   - **Files**: an item allowed through its folder no longer repeats “Allowed via folder” beside its
     badge; the search box says “Search your files by name”; the always-shown picker help is a quiet
     line, and the iPhone steps fold away.
-  - **Sharing** explains pairing once, in the **Pair with a person** card; **Enter a code** is now
+  - **Sharing** explains pairing once, in the **Invite a person to share with** card; **Enter a code** is now
     **Have a code?**, with an example in the box. **Terminal** puts **Connect your first computer**
     before **How it works**, which is folded; “paste into your agent” comes first, and the manual steps
     and options fold into one **Other ways and options**. Commands wrap only at spaces. Every Terminal

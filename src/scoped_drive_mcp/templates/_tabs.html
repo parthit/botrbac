@@ -15,7 +15,7 @@
   <a href="/sharing?tab=by-me" {% if active == 'by-me' %}aria-current="true"{% endif %}>Shared by me</a>
   <a href="/sharing?tab=with-me" {% if active == 'with-me' %}aria-current="true"{% endif %}>Shared with me</a>
 </nav>
-<p class="muted lead sharing-lead" data-skeleton-keep>Let people you trust read what you choose. <b>Pair</b> with them on Pairings, then <b>Share</b> items from <a href="/files">Files</a>. To let <b>your own</b> assistants use a file, <b>Allow</b> it on Files instead.</p>
+{% if active == 'people' %}<p class="muted lead sharing-lead" data-skeleton-keep>Let people you trust read what you choose. <b>Pair</b> with them on Pairings, then <b>Share</b> items from <a href="/files">Files</a>. To let <b>your own</b> assistants use a file, <b>Allow</b> it on Files instead.</p>{% endif %}
 {%- endmacro %}
 {% macro activity_tabs(active, mailbox_tab) -%}
 {% if mailbox_tab %}
