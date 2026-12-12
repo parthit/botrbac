@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% from "_tabs.html" import files_tabs %}
 {% from "_icons.html" import file_icon %}
 {% from "_batch.html" import batch_bar, batch_check, batch_all with context %}
@@ -72,14 +73,14 @@
 {% endif %}
 
 {% if drive_error and drive_ended %}
-<div class="card empty" role="alert" id="drive-ended">
+<div class="card empty" role="alert" id="drive-ended">{{ empty_icon("alert") }}
   <h2>Reconnect Google Drive</h2>
   <p>Google ended this connection, so your assistants can’t open your files until you connect again. That happens when Bot RBAC is removed from your Google Account, when the site’s Google client settings changed, and every 7 days on a self-hosted copy whose Google app is still in Testing.</p>
   <p><a class="btn primary" href="/connections#services">Reconnect in Connections</a></p>
   <p class="muted">Your allowed list is kept.</p>
 </div>
 {% elif drive_error %}
-<div class="card empty" role="alert">
+<div class="card empty" role="alert">{{ empty_icon("alert") }}
   <h2>Google Drive did not return files</h2>
   {% if picker_ready %}
   <p>Use <b>Add from Google Drive</b> and choose the document. A file created in Google Docs stays closed to this app until you choose it. Choosing it is what lets the assistant open it.</p>
@@ -217,13 +218,13 @@
 <p class="muted" role="status">Showing the first {{ rows|length }} matches. Add more of the name to narrow the search.</p>
 {% endif %}
 {% elif q %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("search") }}
   <h2>No names match “{{ q }}”</h2>
   <p>Try a shorter name, or clear the search and pick a file from Google Drive.</p>
   <p><a class="btn" href="/files?folder=root{{ keep('') }}">Clear search</a></p>
 </div>
 {% else %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("files") }}
   <h2>Nothing here yet</h2>
   <p>This folder is empty. Files an assistant creates inside a folder you have allowed show up here.</p>
 </div>

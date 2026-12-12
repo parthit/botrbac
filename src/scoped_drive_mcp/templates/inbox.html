@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% block title %}Inbox{% endblock %}
 {% block content %}
 <div class="inbox-head" data-skeleton-keep>
@@ -46,10 +47,10 @@
       {% endfor %}
     </ul>
     {% elif show %}
-    <div class="inbox-empty"><p><b>Your inbox is empty.</b></p>
+    <div class="inbox-empty">{{ empty_icon("inbox") }}<p><b>Your inbox is empty.</b></p>
       <p class="muted">When an assistant asks for something, a person you are paired with asks or sends you a file, or your assistants message each other, it shows up here.</p></div>
     {% else %}
-    <div class="inbox-empty"><p><b>You’re all caught up.</b></p>
+    <div class="inbox-empty">{{ empty_icon("check") }}<p><b>You’re all caught up.</b></p>
       <p class="muted"><a href="/inbox?show=all">Show all</a> to see what you already read or decided.</p></div>
     {% endif %}
   </section>

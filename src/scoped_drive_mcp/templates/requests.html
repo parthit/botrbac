@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% block title %}Requests · Inbox{% endblock %}
 {% macro table(items, empty, status=True) %}
 {% if items %}
@@ -48,7 +49,7 @@
   </tbody>
 </table>
 {% else %}
-<div class="card empty"><p>{{ empty }}</p></div>
+<div class="card empty">{{ empty_icon("check") }}<p>{{ empty }}</p></div>
 {% endif %}
 {% endmacro %}
 {% macro peer_what(r) -%}
@@ -84,7 +85,7 @@
   </tbody>
 </table>
 {% else %}
-<div class="card empty"><p>{{ empty }}</p></div>
+<div class="card empty">{{ empty_icon("check") }}<p>{{ empty }}</p></div>
 {% endif %}
 {% endmacro %}
 {% block content %}

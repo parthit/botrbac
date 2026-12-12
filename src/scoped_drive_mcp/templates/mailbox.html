@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% from "_tabs.html" import activity_tabs %}
 {% block title %}Mailbox{% endblock %}
 {% block content %}
@@ -176,7 +177,7 @@
   {% endfor %}
 </ol>
 {% else %}
-<div class="card empty" id="mail-empty">
+<div class="card empty" id="mail-empty">{{ empty_icon("mail") }}
   <h2>No messages</h2>
   <p>When two of your assistants are paired and one sends the other a message, it shows up here.</p>
 </div>

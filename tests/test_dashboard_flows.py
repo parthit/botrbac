@@ -192,19 +192,19 @@ def test_consent_can_still_be_answered(owner) -> None:
 
 
 def test_settings_nav_label_heading_and_current_page_agree(owner) -> None:
-    # Connections is a top-level page; Settings is only in the account menu.
+    # Connections is a top-level page; Settings is an icon button beside Help, before the account menu.
     page = owner.get("/connections").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
     menu = nav.split('class="account-menu"')[1]
-    top = nav.split('<details class="account')[0]
-    assert '<a href="/connections" class="on" aria-current="page">Connections</a>' in top
-    assert 'href="/settings' not in top and '<a href="/settings" >Settings</a>' in menu
+    end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
+    assert re.search(r'<a href="/connections" class="on" aria-current="page"><svg[^>]*>.*?</svg>Connections</a>', nav)
+    assert 'href="/settings" title="Settings" >' in end and '<span class="nav-icon-label">Settings</span>' in end
+    assert 'href="/docs" title="Guides and help"' in end and 'href="/settings' not in menu
     assert '<details class="account">' in nav
     assert "<h1>Connections</h1>" in page and "<title>Connections · Bot RBAC</title>" in page
     settings = owner.get("/settings").text
     snav = settings.split('id="site-nav"')[1].split("</nav>")[0]
-    assert '<a href="/settings" class="on" aria-current="page">Settings</a>' in snav
-    assert '<details class="account on">' in snav
+    assert 'href="/settings" title="Settings" class="on" aria-current="page"' in snav
     assert "<h1>Settings</h1>" in settings and 'href="/connections"' in settings
     assert 'id="assistants"' not in settings and 'id="services"' not in settings
 

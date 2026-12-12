@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Overview{% endblock %}
+{% from "_icons.html" import icon %}
 {% block content %}
 <h1>Overview</h1>
 {% if pending_count %}
@@ -60,20 +61,20 @@
 <h2 class="sr-only">At a glance</h2>
 <div class="grid stats">
   <div class="card stat">
-    <span class="muted">Allowed files</span>
+    <span class="stat-label">{{ icon("files") }}Allowed files</span>
     <b>{{ allow_count }}</b>
     <span class="muted">{{ "file or folder" if allow_count == 1 else "files and folders" }} your assistants can use</span>
     <a href="/files?tab=allowed">View allowed files</a>
   </div>
   <div class="card stat">
-    <span class="muted">Requests</span>
+    <span class="stat-label">{{ icon("inbox") }}Requests</span>
     <b>{{ pending_count }}</b>
     <span class="muted">{% if pending_count %}waiting for you{% else %}nothing waiting{% endif %}</span>
     <a href="/inbox">Open Inbox</a>
   </div>
   {% if mailbox_summary or shared_summary %}
   <div class="card stat" id="mailbox-summary">
-    <span class="muted">Sharing</span>
+    <span class="stat-label">{{ icon("sharing") }}Sharing</span>
     <b>{{ mailbox_summary.people if mailbox_summary else 0 }}</b>
     <span class="muted">{{ "person" if mailbox_summary and mailbox_summary.people == 1 else "people" }} paired{% if mailbox_summary and mailbox_summary.own %}, plus {{ mailbox_summary.own }} pairing of your own assistants{% endif %}{% if shared_summary and shared_summary.item_count %} · {{ shared_summary.item_count }} item{{ "" if shared_summary.item_count == 1 else "s" }} shared with you{% endif %}</span>
     {% if mailbox_summary and mailbox_summary.needs_approval %}<span class="pill pending"><span aria-hidden="true">●</span> {{ mailbox_summary.needs_approval }} need{{ "s" if mailbox_summary.needs_approval == 1 }} your approval</span>{% endif %}
@@ -81,7 +82,7 @@
   </div>
   {% endif %}
   <div class="card stat">
-    <span class="muted">Assistants</span>
+    <span class="stat-label">{{ icon("assistant") }}Assistants</span>
     <b>{{ grants | length }}</b>
     <span class="muted">connected{% set unwoken = missing_wakeups | map(attribute="grant_id") | unique | list %}{% if unwoken %} · {{ unwoken | length }} can’t be woken{% endif %}</span>
     <a href="/connections#assistants">View assistants</a>

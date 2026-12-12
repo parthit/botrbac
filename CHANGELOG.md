@@ -83,7 +83,10 @@ version may include breaking changes; they are called out under **Changed** or *
     the assistant like the Inbox does; the Requests column is **Asked to** (“Get a file” for a request
     for something new); Connections drops its page intro; Settings swaps its repeated links for **Stop
     using Bot RBAC**.
-  - The account menu links to **Guides and help**; on phones the **Menu** button shows the Inbox
+  - **Help** and **Settings** sit in view at the right of the header (round icon buttons, written
+    out in the phone menu), and **Terminal** moves next to Connections. The account menu keeps Manage
+    people and Sign out. Menu items, Overview's cards and empty pages have simple line icons.
+  - On phones the **Menu** button shows the Inbox
     count. Files says how to share with a person before anyone is paired. Overview's connect steps are
     a numbered list, and Terminal's **Full guide** opens the guide on this site.
   - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and

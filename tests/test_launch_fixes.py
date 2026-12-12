@@ -276,7 +276,7 @@ def test_nav_has_assistants_and_hides_while_connecting_drive(p2_app) -> None:
     assert login(c).status_code in (200, 303)
     page = c.get("/overview").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
-    assert 'href="/settings"' in nav.split('class="account-menu"')[1]
+    assert 'href="/settings"' in nav.split('class="nav-end"')[1]
     assert csrf(c, "/overview")
 
 

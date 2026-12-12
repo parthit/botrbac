@@ -255,7 +255,18 @@ header .nav-menu-link, #site-nav > .nav-menu-close { display: none; }
   color: var(--card);
   font: 600 13px var(--mono);
 }
-.account { position: relative; margin: 0 0 0 auto; border-top: 0; }
+/* Line icons (_icons.html) take the text colour; in the menu they sit a little lighter. */
+.icon { flex: none; display: block; }
+#site-nav a .icon, .account-menu .icon { color: var(--ink3); }
+#site-nav a.on .icon, #site-nav a:hover .icon, .account-menu button:hover .icon { color: var(--ink); }
+/* Help, Settings and the account menu, kept together at the right of the bar. */
+.nav-end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+#site-nav a.nav-icon { width: 44px; padding: 0; justify-content: center; }
+.nav-icon-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+.account { position: relative; margin: 0 0 0 4px; border-top: 0; }
 .account summary {
   list-style: none;
   cursor: pointer;
@@ -295,6 +306,7 @@ header .nav-menu-link, #site-nav > .nav-menu-close { display: none; }
 #site-nav .account-menu a { width: 100%; }
 .summary-email { display: none; }
 .account-menu form, .account-menu button { width: 100%; }
+.account-menu button { justify-content: flex-start; }
 .nav-user {
   padding: 4px 10px 8px;
   border-bottom: 1px solid var(--line);
@@ -360,6 +372,11 @@ p { margin: 0 0 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .grid .card { margin-bottom: 0; }
 .stat { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.stat-label { display: inline-flex; align-items: center; gap: 8px; color: var(--ink2); }
+.stat-label .icon {
+  box-sizing: content-box; padding: 7px; border-radius: 10px;
+  background: var(--wash); color: var(--ink);
+}
 .stat b {
   display: block;
   font-size: clamp(40px, 5vw, 56px);
@@ -563,6 +580,11 @@ code {
 .file-meta { grid-column: 1; color: var(--ink2); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .file-actions { grid-column: 2; grid-row: 1 / span 2; }
 .empty { text-align: left; }
+/* An empty state's picture (_icons.html empty_icon): the icon on a soft round tile. */
+.empty-icon {
+  display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 14px;
+  border-radius: 14px; background: var(--wash); color: var(--ink2);
+}
 .empty h2 { margin-top: 0; }
 .pager { display: flex; gap: 8px; margin-top: 18px; }
 table.cards {
@@ -812,6 +834,10 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   html:not(.js) #site-nav:target { display: flex; }
   html:not(.js) #site-nav > .nav-menu-close { display: block; }
   #site-nav a { width: 100%; }
+  .nav-end { flex-direction: column; align-items: stretch; gap: 2px; margin: 0; }
+  #site-nav a.nav-icon { width: 100%; justify-content: flex-start; padding: 0 10px; }
+  #site-nav a.nav-icon .icon { width: 18px; height: 18px; }
+  .nav-icon-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
   .account { margin: 8px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
   .account summary { display: flex; align-items: center; gap: 10px; padding: 4px 6px; color: var(--ink2); font-size: 14px; }
   .summary-email { display: inline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

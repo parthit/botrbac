@@ -986,7 +986,7 @@ def test_inbox_nav_counts_pending(owner_c) -> None:
     mcp_call(owner_c, "read_file", file_id="priv-secret")
     page = owner_c.get("/files").text
     start = page.index('href="/inbox"')
-    assert "1 waiting" in page[start : start + 220]
+    assert "1 waiting" in page[start : start + 900]
 
 
 def test_describe_mime_gives_short_human_labels() -> None:

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% from "_tabs.html" import activity_tabs %}
 {% block title %}Activity{% endblock %}
 {% block content %}
@@ -40,12 +41,12 @@
 <p><a class="btn" href="{{ more_href }}" id="show-more">Show more</a></p>
 {% endif %}
 {% elif total %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("search") }}
   <h2>Nothing to show here</h2>
   <p>{% if view == "attention" %}Nothing needs your attention.{% else %}No activity matches this filter.{% endif %} <a href="/activity">Show all activity</a></p>
 </div>
 {% else %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("activity") }}
   <h2>No activity yet</h2>
   <p>Allow a file or connect an assistant, and events will show up here. File contents are not written to this log.</p>
 </div>

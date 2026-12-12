@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% from "_tabs.html" import sharing_tabs %}
 {% from "_icons.html" import file_icon %}
 {% block title %}Shared with me{% endblock %}
@@ -152,13 +153,13 @@
   </section>
   {% endfor %}
 {% elif peers %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("sharing") }}
   <h2>Nothing shared with you yet</h2>
   <p>You are paired with {{ peers | join(", ") }}, but they have not shared anything. Items appear here as soon as
     they choose <b>Share</b> on their side.</p>
 </div>
 {% else %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("sharing") }}
   <h2>No one is sharing with you</h2>
   <p>People can share with you once you are paired. Both of you approve the pairing, then they pick what to share.</p>
   <p><a class="btn primary" href="/sharing?tab=people">Pair with someone</a></p>

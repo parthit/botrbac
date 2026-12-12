@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% block title %}Connections{% endblock %}
 {#- The id's last characters show only when two assistants have the same name. -#}
 {% macro assistant_name(a) -%}
@@ -258,7 +259,7 @@
   </div>
 </article>
 {% else %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("assistant") }}
   <h3>No assistants connected</h3>
   <p>Copy the MCP URL above into your assistant, sign in when the browser opens, and choose Allow. It then shows up here.</p>
 </div>

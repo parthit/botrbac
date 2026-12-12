@@ -1,6 +1,6 @@
-"""The design review pass: one menu item for decisions (Inbox, with Requests inside it), one
-Save on each assistant card, Connections sections as tabs, a 404 that says where to go,
-Settings with the account on it, and an "On this page" list on long guides."""
+"""The design review pass: one menu item for decisions (Inbox, with Requests inside it), assistant
+cards that save as you change them, Connections sections as tabs, a 404 that says where to go, Help
+and Settings in view in the header, icons, and an "On this page" list on long guides."""
 
 import re
 
@@ -31,7 +31,7 @@ def test_requests_live_under_inbox_in_the_menu(owner_c) -> None:
     menu = page.split('<nav id="site-nav"', 1)[1].split("</nav>", 1)[0]
     assert 'href="/requests"' not in menu
     # On Requests the menu marks Inbox, and the page's filter marks Requests.
-    assert re.search(r'<a href="/inbox" class="on" aria-current="page">Inbox', menu)
+    assert re.search(r'<a href="/inbox" class="on" aria-current="page"><svg[^>]*>.*?</svg>Inbox', menu)
     assert '<a href="/requests" aria-current="page">Requests</a>' in page
     inbox = owner_c.get("/inbox").text
     assert '<a href="/requests">Requests</a>' in inbox
@@ -174,3 +174,28 @@ def test_assistant_card_keeps_a_save_button_without_javascript(owner_c, p2_app) 
     card = owner_c.get("/connections").text.split(f'id="app-{gid}"', 1)[1].split("</article>", 1)[0]
     assert 'type="submit">Save changes' in card
     assert 'class="muted small autosave-note" hidden' in card
+
+
+# ---- icons and the header's right-hand side ----------------------------------------------
+
+
+def test_menu_items_have_icons_and_help_and_settings_stay_in_view(owner_c) -> None:
+    page = owner_c.get("/overview").text
+    nav = page.split('id="site-nav"')[1].split("</nav>")[0]
+    top = nav.split('class="nav-end"')[0]
+    for name in ("Overview", "Inbox", "Files", "Connections", "Sharing", "Activity"):
+        # Each item's icon is decorative and sits before the name that labels the link.
+        assert re.search(r'<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>' + name, top), name
+    end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
+    assert '<span class="nav-icon-label">Help</span>' in end
+    assert '<span class="nav-icon-label">Settings</span>' in end
+    # Terminal, where shown, comes right after Connections.
+    if 'href="/terminal"' in top:
+        assert top.index('href="/connections"') < top.index('href="/terminal"') < top.index('href="/sharing"')
+
+
+def test_overview_cards_and_empty_states_have_icons(owner_c) -> None:
+    page = owner_c.get("/overview").text
+    assert page.count('<span class="stat-label"><svg class="icon"') >= 3
+    empty = owner_c.get("/files?q=nothing-is-called-this").text
+    assert '<span class="empty-icon" aria-hidden="true"><svg class="icon"' in empty

@@ -40,6 +40,15 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   a page of solid buttons and nothing in a list looks like the default. `danger` is a neutral outline
   (red only on hover) for Remove, Deny and Disconnect; each asks before it acts. Requests has no menu item of its own: it is the **Requests** filter
   of Inbox, and the menu marks Inbox there.
+- The header menu reads Overview, Inbox, Files, Connections, Terminal, Sharing, Activity, then **Help**
+  (the public guides) and **Settings** as round icon buttons at the right, then the account menu (Manage
+  people for admins, Sign out). Their names are tooltips and visually hidden labels on wide screens and
+  written out in the phone menu. Icons come from `icon()` in `_icons.html`: line drawings in
+  `currentColor`, always `aria-hidden`, always beside text that names them. Overview's cards and the
+  empty states (`empty_icon()`) use the same set. Add a new icon there, not as a one-off SVG.
+- An assistant card on Connections saves itself: `ui.js` hides its **Save changes**, posts the form as
+  JSON on each change and shows the answer as a toast; a refused change puts the card back. Without
+  JavaScript the button stays. `/oauth/grants/features` logs only a real change.
 - Connections shows one section at a time. Its section links are plain `#services`, `#assistants` and
   `#roles` anchors, so every link and redirect to an anchor on the page (`#app-…`, `#role-card-…`) still
   works; `ui.js` sets `data-show` on the `[data-hash-tabs]` wrapper to the section holding the anchor and
