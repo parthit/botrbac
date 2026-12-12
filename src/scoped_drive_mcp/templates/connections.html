@@ -90,11 +90,20 @@
   {% set conn = row.connection %}
   <article class="card" id="connection-{{ conn.key }}">
     <div class="card-head"><h3>{{ conn.name }}</h3>
-      {% if row.connected %}<span class="pill ok"><span aria-hidden="true">✓</span> Connected</span>
+      {% if row.needs_reconnect %}<span class="pill bad"><span aria-hidden="true">!</span> Reconnect needed</span>
+      {% elif row.connected %}<span class="pill ok"><span aria-hidden="true">✓</span> Connected</span>
       {% else %}<span class="pill bad"><span aria-hidden="true">!</span> Not connected</span>{% endif %}
     </div>
     <p class="muted">{{ conn.summary }}</p>
     {% if row.detail %}<p class="small">{{ row.detail }}</p>{% endif %}
+    {% if row.needs_reconnect %}
+    <p class="warn" id="drive-ended">Google ended this connection, so your assistants can’t open your files until you connect again. Your allowed list is kept.</p>
+    <form class="inline" method="post" action="/connect/{{ conn.key }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="primary" type="submit">Reconnect {{ conn.name }}</button>
+    </form>
+    {% endif %}
     {% if row.connected %}
     <form class="inline" method="post" action="/connect/{{ conn.key }}/disconnect" data-confirm="Disconnect {{ conn.name }}? Assistants lose access to it immediately." data-confirm-action="Disconnect">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -147,7 +156,7 @@
 </div>
 {% endif %}
 
-{% if assistants %}
+{% if assistants | rejectattr("wag_issuer") | list %}
 <p class="small muted conn-ends-note">Each connection ends 30 days after you approve it (the date is on its card); the assistant then asks you again.</p>
 {% endif %}
 {% for a in assistants %}
@@ -156,6 +165,16 @@
     <h3>{{ assistant_name(a) }}</h3>
   </div>
   <p class="muted">{% if a.renamed %}registered as {{ a.app_name }} · {% endif %}added {{ a.created_at | when(date_only=True) }} · last used {{ a.last_used | when("never") }}{% if a.ends_at %} · <span class="conn-ends">ends on {{ a.ends_at | epoch | when(date_only=True) }}</span>{% endif %}</p>
+  {% if a.wag_issuer %}
+  <dl class="wag-details" id="wag-{{ a.id }}">
+    <dt>Agent identity</dt>
+    <dd>Agents from <code>{{ a.wag_issuer }}</code> connect with their own signed identity. Nobody clicks Allow, and it doesn’t end after 30 days: disconnect it to stop them.</dd>
+    <dt>aud_tenant</dt>
+    <dd><code>{{ a.wag_tenant }}</code> <button type="button" data-copy="{{ a.wag_tenant }}">Copy<span class="sr-only"> aud_tenant</span></button> <span class="muted hint">Set this on the platform’s credential. Grants without it are refused.</span></dd>
+    <dt>Agents</dt>
+    <dd>{% if a.wag_agents %}{% for agent in a.wag_agents %}<code>{{ agent }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}Every agent of this issuer{% endif %}</dd>
+  </dl>
+  {% endif %}
   <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View the list</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
   {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
@@ -240,7 +259,7 @@
   {% endif %}
   {% endif %}
   <div class="actions card-foot">
-    <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (…{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
+    <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (id …{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="grant_id" value="{{ a.id }}">
       <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>
@@ -264,6 +283,43 @@
   <p>Copy the MCP URL above into your assistant, sign in when the browser opens, and choose Allow. It then shows up here.</p>
 </div>
 {% endfor %}
+{% if wag_on %}
+<div class="card" id="agent-identity">
+  <h3>Let agents connect with their own identity</h3>
+  <p class="muted">For agents that run without you, such as Claude Managed Agents. Instead of a shared key or a sign-in that ends after 30 days, each agent shows a short-lived grant signed by its platform (a Workload Authorization Grant). You trust the platform’s issuer once here; its agents then get five-minute tokens with what you choose below.</p>
+  <ol class="small">
+    <li>Copy the issuer URL from the platform’s credential settings (for Claude, it starts with <code>https://identity.anthropic.com/issuers/</code>).</li>
+    <li>Paste it below, choose what its agents can do, and save.</li>
+    <li>Set the <b>aud_tenant</b> that shows on the new card on the platform’s credential, and point the agent at the MCP URL above (or the role’s own address, if you limit it to one).</li>
+  </ol>
+  <details class="disclosure-form"><summary>Trust an issuer</summary>
+    <form class="stack" method="post" action="/oauth/wag/trust">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Issuer URL
+        <input type="url" name="issuer" required maxlength="300" autocomplete="off" placeholder="https://identity.anthropic.com/issuers/…">
+      </label>
+      <p class="muted small">Allowed hosts: {{ wag_hosts | join(", ") }}.</p>
+      <label>Agents can
+        <select name="role">
+          {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if key == "viewer" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if roles_on and roles %}
+      <label>Limit to a role
+        <select name="agent_role">
+          <option value="">No: your whole Allowed list</option>
+          {% for r in roles %}<option value="{{ r.role.slug }}">{{ r.role.name }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <label>Only these agents <span class="muted hint">optional: agent ids or sub values, one per line. Empty lets <b>every</b> agent of this issuer in, including ones created later.</span>
+        <textarea name="agents" rows="3" autocomplete="off" placeholder="agent_011…"></textarea>
+      </label>
+      <button type="submit">Trust issuer</button>
+    </form>
+  </details>
+</div>
+{% endif %}
 {% if assistants %}
 <div class="card" id="disconnect-all">
   <h3>Think an assistant is misbehaving?</h3>

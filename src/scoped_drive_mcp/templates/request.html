@@ -13,6 +13,7 @@
     {% set source = "OneDrive" if req.is_onedrive else "Google Drive" %}
     {% set item_name = (owner_meta.name if owner_meta and owner_meta.name else req.file_name) %}
     {% if item_name %}<dt>Item</dt><dd>{{ item_name }} ({{ source }})</dd>{% endif %}
+    {% if req.mime_type and not req.is_onedrive %}<dt>Type</dt><dd>{{ describe_mime(req.mime_type) }}</dd>{% endif %}
     {% if req.description %}<dt>The assistant says it is</dt><dd>{{ req.description }}{% if not item_name %} ({{ source }}){% endif %}</dd>{% endif %}
     <dt>Asked to</dt><dd>{{ tool_label(req.tool) }}</dd>
     <dt>Asked</dt><dd>{{ req.created_at | when }}</dd>

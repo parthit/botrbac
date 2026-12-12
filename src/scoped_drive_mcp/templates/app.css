@@ -1252,8 +1252,19 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .hero .disclosure.short { max-width: 560px; margin: 32px auto 0; text-align: center; font-size: 14px; line-height: 1.5; color: var(--ink3); }
 .hero .ctas, .closing .ctas { flex-wrap: wrap; align-items: center; gap: 12px; }
 .hero .ctas { margin: 14px 0 6px; }
-.ctas .gsi-button { height: 44px; line-height: 44px; }
-.cost-note { margin: 10px 0 14px; font: 500 13px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink3); }
+.ctas .gsi-button { height: 48px; line-height: 48px; padding: 0 18px; font-size: 16px; }
+/* On the public pages signing in is the main action beside a ghost "See how it works":
+   Google's dark button theme (allowed by its branding rules) makes it read as primary.
+   On a dark page the light theme does the same job. */
+.ctas .gsi-button { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+.ctas .gsi-button:hover { background: #2a2a2c; color: #fff; }
+.ctas .gsi-icon { background: #fff; border-radius: 50%; padding: 3px; width: 24px; height: 24px; box-sizing: border-box; }
+@media (prefers-color-scheme: dark) {
+  .ctas .gsi-button { background: #fff; color: #1f1f1f; border-color: #747775; }
+  .ctas .gsi-button:hover { background: #f8f9fa; color: #1f1f1f; }
+  .ctas .gsi-icon { background: transparent; padding: 0; width: 18px; height: 18px; }
+}
+.cost-note { margin: 10px 0 14px; font: 500 12px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink3); }
 
 /* Sections below the hero share one rhythm and one heading style. */
 .audience, .preview, .roles { padding-top: 56px; }
@@ -1409,6 +1420,21 @@ dialog.confirm .actions { justify-content: flex-end; }
   .sticker { padding: 14px 16px 12px; }
   .sticker .ask { font-size: 14px; }
 }
+
+/* An assistant's card: "Can [Read only]", what it reaches, its switches, then one Save.
+   Narrow screens let the dropdown shrink so the label stays on its line. */
+form.role-form { display: block; margin: 0 0 4px; }
+form.role-form > label { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+form.role-form .feature-form legend { font-weight: 600; font-size: 14px; padding: 0; margin: 0 0 2px; width: 100%; }
+@media (max-width: 640px) {
+  form.role-form > label { display: flex; white-space: nowrap; }
+  form.role-form select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 360px; }
+}
+/* Files: under an allowed folder the pill already says "Allowed via folder"; on one
+   column the same words beside the buttons only repeat it. */
+@media (max-width: 640px) { .file-actions .covered-note { display: none; } }
+/* Disconnect sits apart from Save, under a rule at the foot of the card. */
+.card-foot { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 
 /* Search: the box takes the row, the button sits beside it. */
 form[role="search"] input[type="search"] { flex: 1 1 12rem; width: auto; max-width: 360px; }

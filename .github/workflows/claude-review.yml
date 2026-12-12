@@ -46,10 +46,14 @@ jobs:
 
             Note: The PR branch is already checked out in the current working directory.
 
-            Use `gh pr comment` for top-level feedback.
+            Use `gh pr comment ${{ github.event.pull_request.number }} --body "<text>"` for
+            top-level feedback (the text inline: no --body-file, no other pull request).
             Use `mcp__github_inline_comment__create_inline_comment` (with `confirmed: true`)
             to highlight specific code issues.
             Only post GitHub comments - don't submit review text as messages.
 
+          # Comments only on this pull request, with the text inline: `gh pr comment:*` also let
+          # an injected instruction post any file (--body-file) on any issue (audit 2026-12-11).
+          # gh refuses --body together with --body-file or -F.
           claude_args: |
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment ${{ github.event.pull_request.number }} --body *),Bash(gh pr diff:*),Bash(gh pr view:*)"

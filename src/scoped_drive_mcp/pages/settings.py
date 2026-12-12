@@ -16,8 +16,9 @@ from ..agent_roles import AgentRole, AgentRoleError, slugify
 from ..audit import app_tag, audit_owner
 from ..auth import current_actor
 from ..bridge import MailboxError
-from ..mcp_oauth import APP_ROLES
+from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import FEATURES
+from ..wag import WagError
 from .common import ROLE_LABELS, WAKE_HOME, describe_mime
 from .kit import FormHandler, Handler, Kit
 
@@ -105,6 +106,7 @@ class SettingsPages:
     oauth_grant_rename: FormHandler
     revoke_oauth_grant: FormHandler
     revoke_all: FormHandler
+    wag_trust: FormHandler
 
 
 def is_own_pairing(link: dict[str, Any]) -> bool:
@@ -196,6 +198,11 @@ def settings_pages(
                     "role": g.role,
                     "legacy_full": g.legacy_full,
                     "features": g.features,
+                    # A trusted WAG issuer: its agents connect without Allow, with this
+                    # aud_tenant in each grant.
+                    "wag_issuer": g.wag_issuer,
+                    "wag_tenant": g.wag_tenant,
+                    "wag_agents": list(g.wag_agents),
                     # How many allowed items it reaches: the whole Allowed list, or only
                     # its named role's part of it.
                     "reach": reach(g.agent_role),
@@ -249,6 +256,10 @@ def settings_pages(
                 "rows": ctx.connection_rows(),
                 **assistant_rows(email),
                 "roles_on": ctx.agent_roles is not None,
+                "wag_on": ctx.mcp_oauth is not None and ctx.mcp_oauth.wag_on,
+                "wag_hosts": ctx.mcp_oauth.wag_keys.hosts
+                if ctx.mcp_oauth is not None and ctx.mcp_oauth.wag_keys is not None
+                else (),
                 "mailbox_feature": ctx.mailbox is not None,
                 "shared_feature": ctx.shared_with_me is not None,
                 "x_feature": ctx.twitter is not None,
@@ -729,19 +740,55 @@ def settings_pages(
         audit_owner(
             "oauth_role", grant=grant_id[-5:], role=role, client=names.get(grant_id, "an app")
         )
+        # The card's one Save also carries the app's switches (Mailbox, Shared with me and
+        # the rest) when it shows them, so the owner never has to save twice.
+        # features_of gives every switch on for a grant it can't find, so this never fails
+        # on a lookup; set_features refuses one that was revoked since set_role ran.
+        if form.get("features_shown") is not None and not await save_features(
+            email, grant_id, form, names
+        ):
+            return action_done(request, "error", "That assistant is not connected.", back)
         return action_done(
             request, "ok", f"Saved. Its next call runs as {ROLE_LABELS[role]}.", back
         )
 
+    async def save_features(
+        email: str, grant_id: str, form: dict[str, str], names: dict[str, str]
+    ) -> bool:
+        """Apply the switches a form showed; one it didn't show keeps its saved value, so
+        it isn't switched off unseen. Records a line in Activity only when one changed."""
+        assert ctx.mcp_oauth is not None
+        shown = set((form.get("features_shown") or "").split(","))
+        current = await blocking(ctx.mcp_oauth.features_of, grant_id)
+        features = {
+            name: form.get(f"feature_{name}") == "on" if name in shown else current[name]
+            for name in FEATURES
+        }
+        if features == current:
+            return True
+        if not await blocking(ctx.mcp_oauth.set_features, grant_id, email, features):
+            return False
+        audit_owner(
+            "oauth_features",
+            grant=grant_id[-5:],
+            client=names.get(grant_id, "an app"),
+            off=",".join(n for n, on in features.items() if not on) or "-",
+        )
+        return True
+
     async def oauth_grant_features(request: Request, form: dict[str, str]) -> Response:
-        """The owner switches the Mailbox or Shared with me on or off for one app."""
+        """The owner changes one assistant's access level and extras (its card in Connections)."""
         email = str(request.session.get("owner") or "")
         grant_id = form.get("grant_id") or ""
         back = "/connections#assistants"
         if ctx.mcp_oauth is None:
             return action_done(request, "error", "That assistant is not connected.", back)
-        # The assistant card has one Save: it sends the role ("Can") along with the extras.
-        # It goes through the same check and set_role as /oauth/grants/role.
+        names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
+        if grant_id not in names:
+            return action_done(request, "error", "That assistant is not connected.", back)
+        # The assistant card saves on each change and sends the access level along with the
+        # extras. The level goes through the same check and set_role as /oauth/grants/role,
+        # and only a real change goes in the audit log.
         role = form.get("role")
         role_changed = False
         if role is not None:
@@ -752,33 +799,10 @@ def settings_pages(
                 return action_done(request, "error", "That assistant is not connected.", back)
             if before.get(grant_id) != role:
                 role_changed = True
-                names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
-                audit_owner(
-                    "oauth_role",
-                    grant=grant_id[-5:],
-                    role=role,
-                    client=names.get(grant_id, "an app"),
-                )
-        # Only the parts the form showed change; one it didn't show (that part isn't
-        # set up on this server) keeps its saved value, so it isn't switched off unseen.
-        shown = set((form.get("features_shown") or "").split(","))
-        current = await blocking(ctx.mcp_oauth.features_of, grant_id)
-        features = {
-            name: form.get(f"feature_{name}") == "on" if name in shown else current[name]
-            for name in FEATURES
-        }
-        if not await blocking(ctx.mcp_oauth.set_features, grant_id, email, features):
+                audit_owner("oauth_role", grant=grant_id[-5:], role=role, client=names[grant_id])
+        if not await save_features(email, grant_id, form, names):
             return action_done(request, "error", "That assistant is not connected.", back)
-        names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
-        name = names.get(grant_id, "an app")
-        # The card saves on each change, so only a real change goes in the audit log.
-        if features != current:
-            audit_owner(
-                "oauth_features",
-                grant=grant_id[-5:],
-                client=name,
-                off=",".join(n for n, on in features.items() if not on) or "-",
-            )
+        name = names[grant_id]
         if role is not None and role_changed:
             saved = f"Saved. {name} is now {ROLE_LABELS[role]} from its next call."
             return action_done(request, "ok", saved, back)
@@ -939,6 +963,45 @@ def settings_pages(
             "/connections#assistants",
         )
 
+    async def wag_trust(request: Request, form: dict[str, str]) -> Response:
+        """The owner trusts a platform's agent issuer (Workload Authorization Grants): its
+        agents then connect with their own identity, as the chosen role, with no Allow."""
+        email = str(request.session.get("owner") or "")
+        back = "/connections#agent-identity"
+        if ctx.mcp_oauth is None or not ctx.mcp_oauth.wag_on:
+            return action_done(request, "error", "Agent identity is turned off here.", back)
+        role = form.get("role") or DEFAULT_APP_ROLE
+        agent_role = (form.get("agent_role") or "").strip() or None
+        if agent_role is not None and (
+            ctx.agent_roles is None or await blocking(ctx.agent_roles.get, agent_role) is None
+        ):
+            return action_done(request, "error", "That role was not found.", back)
+        try:
+            grant = await blocking(
+                ctx.mcp_oauth.trust_issuer,
+                email,
+                form.get("issuer") or "",
+                role,
+                None,
+                [form.get("agents") or ""],
+                agent_role,
+            )
+        except WagError as exc:
+            return action_done(request, "error", exc.description, back)
+        audit_owner(
+            "wag_trust",
+            app=app_tag(grant.id),
+            client=grant.client_name,
+            role=role,
+            agents=str(len(grant.wag_agents)) if grant.wag_agents else "all",
+        )
+        return action_done(
+            request,
+            "ok",
+            f"Trusted. Now set aud_tenant to {grant.wag_tenant} on the platform’s credential.",
+            f"/connections#app-{grant.id}",
+        )
+
     def _revoke_everything(email: str) -> tuple[int, int, int]:
         """Every connected app and terminal of `email`, and approvals not yet used.
         Ending an app also ends its pairings with your other assistants and deletes its
@@ -1009,4 +1072,5 @@ def settings_pages(
         oauth_grant_rename=oauth_grant_rename,
         revoke_oauth_grant=revoke_oauth_grant,
         revoke_all=revoke_all,
+        wag_trust=wag_trust,
     )

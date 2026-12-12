@@ -75,7 +75,7 @@
     <div class="actions inbox-actions">
       {% set r = chosen.request %}
       {% if r %}
-      {{ quick_decide(r, chosen.who, "/inbox") }}
+      {{ quick_decide(r, chosen.who, "/inbox", chosen.approve_confirm) }}
       {% else %}
       <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% endif %}

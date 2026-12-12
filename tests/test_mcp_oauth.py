@@ -280,7 +280,12 @@ def test_metadata_is_public(c) -> None:
     assert document["token_endpoint"] == f"{BASE_URL}/oauth/token"
     assert document["registration_endpoint"] == f"{BASE_URL}/oauth/register"
     assert document["response_types_supported"] == ["code"]
-    assert document["grant_types_supported"] == ["authorization_code", "refresh_token"]
+    # The jwt-bearer grant is for agents with their own identity (tests/test_wag.py).
+    assert document["grant_types_supported"] == [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    ]
     assert document["code_challenge_methods_supported"] == ["S256"]
     assert document["token_endpoint_auth_methods_supported"] == ["none"]
     assert document["authorization_response_iss_parameter_supported"] is True

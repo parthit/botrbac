@@ -103,6 +103,18 @@ def test_deny_beats_allow_whatever_the_order():
     assert r.decide("example.com", 443).allowed  # '*.x' is under x, not x itself
 
 
+def test_wildcards_name_hosts_not_addresses():
+    """Audit 2026-12-11: `net/allow:*` let any address literal through, so a `net/deny:<name>`
+    was passed by dialling the name's address. Addresses need address or network rules."""
+    r = net("net/allow:*\nnet/allow:*.example.com\nnet/deny:evil.test")
+    assert not r.decide("evil.test", 443).allowed
+    for literal in ("93.184.215.14", "2606:4700:4700::1111", "[2606:4700:4700::1111]"):
+        d = r.decide(literal, 443)
+        assert not d.allowed and d.reason == "no net/allow rule matches"
+    assert r.decide("anything.test", 443).allowed
+    assert net("net/allow:*\nnet/allow:93.184.0.0/16").decide("93.184.215.14", 443).allowed
+
+
 def test_default_is_deny():
     assert not NetRules().decide("example.com", 443).allowed
     r = net("net/allow:api.github.com")
@@ -143,8 +155,12 @@ def test_address_and_network_rules():
 @pytest.mark.parametrize(
     "addr",
     ["127.0.0.1", "10.0.0.1", "172.16.5.4", "192.168.1.1", "169.254.169.254", "100.64.0.1",
-     "0.0.0.0", "224.0.0.1",  # noqa: S104 "::1", "fe80::1", "fd00:ec2::254", "fc00::1", "::ffff:127.0.0.1",
-     "::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "2002:a9fe:a9fe::1", "::", "255.255.255.255"],
+     "0.0.0.0",  # noqa: S104
+     "224.0.0.1", "::1", "fe80::1", "fd00:ec2::254", "fc00::1", "::ffff:127.0.0.1",
+     "::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "2002:a9fe:a9fe::1", "::", "255.255.255.255",
+     # audit 2026-12-11: IPv4-compatible, IPv4-translated (SIIT) and old site-local forms,
+     # which Python counts as global
+     "::7f00:1", "::a00:1", "::a9fe:a9fe", "::ffff:0:7f00:1", "::ffff:0:a00:1", "fec0::1"],
 )  # fmt: skip
 def test_non_public_addresses(addr):
     assert not is_public(ip(addr))
@@ -466,7 +482,13 @@ def test_a_name_resolving_to_a_private_address_is_refused(tmp_path):
     reasons = [r["reason"] for r in audit_rows(tmp_path / "net-audit.jsonl")]
     assert "127.0.0.1 is not a public address (no net/allow rule names it)" in reasons
     assert any("169.254.169.254" in r for r in reasons)
-    assert any("fd00:ec2::254" in r for r in reasons)
+    # `*` names hosts, not addresses (audit 2026-12-11): the literals are refused by the rules.
+    rows = audit_rows(tmp_path / "net-audit.jsonl")
+    literal = {r["path"]: r["reason"] for r in rows if r["path"].startswith(("169.", "[fd00"))}
+    assert literal == {
+        "169.254.169.254:80": "no net/allow rule matches",
+        "[fd00:ec2::254]:80": "no net/allow rule matches",
+    }
 
 
 def test_one_private_answer_refuses_the_name(tmp_path):

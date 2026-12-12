@@ -11,6 +11,11 @@ Redirect URIs are an exact allow list (no open redirects). Issued access tokens
 work on `/mcp` only, only on the Drive of the person who approved, and with the role
 that person chose on the consent page (read only unless they picked more; see
 `DEFAULT_APP_ROLE`). Only a connection approved before apps had roles keeps admin.
+
+Agents can also connect with a Workload Authorization Grant (wag.py) instead of a person
+clicking Allow: the owner trusts a platform's issuer once (`trust_issuer`), which is stored
+as a grant of its own, and each agent then trades a signed, short-lived grant for a
+five-minute access token (`_exchange_wag`). No refresh token is issued for those.
 """
 
 import base64
@@ -46,6 +51,10 @@ from .config import Role
 from .policy import FEATURES, feature_default, tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
+from .wag import ACCESS_TTL as WAG_ACCESS_TTL
+from .wag import JWT_BEARER, WAG_PROFILE, IssuerKeys, WagError, check_issuer
+from .wag import unverified_claims as wag_unverified_claims
+from .wag import verify as wag_verify
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +81,15 @@ MAX_BODY = 64 * 1024
 # Clients registered before ids were signed are still read from here.
 CLIENTS_KEY = "oauth:clients"
 GRANTS_KEY = "oauth:grants"
+# A trusted WAG issuer is a grant whose client is this.
+WAG_CLIENT_ID = "wag"
+# The `aud_tenant` a trusted issuer's grants must carry: random, and not the grant id,
+# which stays out of logs and other services (audit.app_tag).
+WAG_TENANT_PREFIX = "brt_"
+_WAG_TENANT = re.compile(r"^brt_[A-Za-z0-9_-]{16,64}$")
+# Agent ids an owner may list on one trusted issuer, and how long each may be.
+MAX_WAG_AGENTS = 50
+MAX_WAG_AGENT = 300
 
 # Exact strings. Subdomains, extra paths, queries and trailing-slash variants are rejected.
 ALLOWED_REDIRECT_URIS = frozenset(
@@ -249,9 +267,19 @@ class OAuthGrant:
     # since does. The grant is signed, so from then on a switches record that goes
     # missing turns every part off instead of back on.
     features_saved: bool = False
+    # Set when this is a trusted WAG issuer (trust_issuer), not an app that signed in,
+    # with the `aud_tenant` the platform puts in each agent's grant.
+    wag_issuer: str | None = None
+    wag_tenant: str | None = None
+    # The agents (`sub` or `agent_id`) of that issuer allowed to connect. Empty is all.
+    wag_agents: list[str] = field(default_factory=list)
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), separators=(",", ":"))
+        data = asdict(self)
+        if self.wag_issuer is None:
+            # An app's record stays exactly as it was before WAG existed.
+            del data["wag_issuer"], data["wag_tenant"], data["wag_agents"]
+        return json.dumps(data, separators=(",", ":"))
 
     @classmethod
     def from_json(cls, raw: str) -> "OAuthGrant":
@@ -275,6 +303,9 @@ class OAuthGrant:
             roles=bool(data.get("roles", False)),
             agent_role=str(data["agent_role"]) if data.get("agent_role") else None,
             features_saved=bool(data.get("features_saved", False)),
+            wag_issuer=str(data["wag_issuer"]) if data.get("wag_issuer") else None,
+            wag_tenant=str(data["wag_tenant"]) if data.get("wag_tenant") else None,
+            wag_agents=[str(a) for a in data.get("wag_agents") or [] if isinstance(a, str)],
         )
 
 
@@ -298,6 +329,11 @@ class GrantView:
     # When the connection ends (seconds since 1970): REFRESH_TTL after approval, however
     # often it is used. 0 when not known yet. The app must be approved again after it.
     ends_at: int = 0
+    # A trusted WAG issuer: its URL, its aud_tenant, and the agents limited to (empty is
+    # every agent).
+    wag_issuer: str | None = None
+    wag_tenant: str | None = None
+    wag_agents: tuple[str, ...] = ()
 
 
 # What a connected app may do, chosen by the owner on the consent page and changeable
@@ -581,6 +617,11 @@ def _revoked_key(grant_id: str) -> str:
     return f"oauth:revoked:{grant_id}"
 
 
+def _wag_tenant_key(tenant: str) -> str:
+    """Which trusted issuer (grant id) an `aud_tenant` belongs to."""
+    return f"oauth:wagtenant:{hashlib.sha256(tenant.encode()).hexdigest()}"
+
+
 class McpOAuth:
     def __init__(
         self,
@@ -595,6 +636,7 @@ class McpOAuth:
         strict: bool = False,
         encryption_key: str | None = None,
         client_key: bytes | None = None,
+        wag_keys: IssuerKeys | None = None,
     ):
         # Signs client ids. Without one (direct use in tests) each instance makes its own,
         # so ids only work on the instance that issued them.
@@ -633,6 +675,13 @@ class McpOAuth:
         self.metadata_url = protected_resource_metadata_url(self.base_url)
         # Called with (email, grant_id) after any grant is removed, whatever the reason.
         self.on_revoke: Callable[[str, str], object] | None = None
+        # Workload Authorization Grants are accepted only with keys to check them by, and
+        # only from issuers on hosts that `wag_keys.hosts` names. None turns WAG off.
+        self.wag_keys = wag_keys if wag_keys is not None and wag_keys.hosts else None
+
+    @property
+    def wag_on(self) -> bool:
+        return self.wag_keys is not None
 
     def _may_act(self, email: str | None) -> bool:
         if not email:
@@ -738,13 +787,19 @@ class McpOAuth:
         }
 
     def authorization_server_metadata(self) -> dict[str, Any]:
+        grant_types = ["authorization_code", "refresh_token"]
+        extra: dict[str, Any] = {}
+        if self.wag_on:
+            grant_types.append(JWT_BEARER)
+            extra["authorization_grant_profiles_supported"] = [WAG_PROFILE]
         return {
             "issuer": self.base_url,
             "authorization_endpoint": f"{self.base_url}/oauth/authorize",
             "token_endpoint": f"{self.base_url}/oauth/token",
             "registration_endpoint": f"{self.base_url}/oauth/register",
             "response_types_supported": ["code"],
-            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "grant_types_supported": grant_types,
+            **extra,
             "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none"],
             "scopes_supported": [SCOPE],
@@ -972,6 +1027,9 @@ class McpOAuth:
                     grant = OAuthGrant.from_json(raw)
                 except (ValueError, KeyError, TypeError):
                     continue
+                if grant.wag_issuer:
+                    # A trusted issuer stays until the owner removes it.
+                    continue
                 if grant.access_hashes or grant.refresh_hash or not grant.code_hash:
                     # A connection whose refresh token ended, and with it (an hour later
                     # at most) its last access token: nothing can use it again.
@@ -1007,7 +1065,9 @@ class McpOAuth:
             return
         mine.sort(
             key=lambda g: (
-                bool(g.access_hashes or g.refresh_hash),
+                # A trusted issuer keeps no tokens on its record but is in use, not an
+                # approval nobody came back for.
+                bool(g.access_hashes or g.refresh_hash or g.wag_issuer),
                 str(g.last_used or g.created_at),
             )
         )
@@ -1167,6 +1227,152 @@ class McpOAuth:
             },
         )
 
+    # ---- trusted WAG issuers ----------------------------------------------
+
+    def trust_issuer(
+        self,
+        email: str,
+        issuer: str,
+        role: str = DEFAULT_APP_ROLE,
+        features: dict[str, bool] | None = None,
+        agents: list[str] | None = None,
+        agent_role: str | None = None,
+    ) -> OAuthGrant:
+        """The owner trusts a platform's issuer: its agents may then connect with a
+        Workload Authorization Grant, as `role`, without anyone clicking Allow. Stored as a
+        grant, so the role, switches, name, mailbox and Disconnect work as for any app.
+        It gets an `aud_tenant` the platform must put in each agent's grant: that keeps
+        one issuer's agents to the account that trusted it."""
+        if self.wag_keys is None:
+            raise WagError("Agent identity (WAG) is turned off on this server.")
+        if not self._may_act(email):
+            raise WagError("Connect Google Drive first.")
+        if role not in APP_ROLES:
+            raise WagError("Choose what these agents may do.")
+        if agent_role is not None and ROLE_SLUG.fullmatch(agent_role) is None:
+            raise WagError("That role was not found.")
+        checked = check_issuer(issuer, self.wag_keys.hosts)
+        host = urlsplit(checked).hostname or checked
+        grant = OAuthGrant(
+            id=secrets.token_urlsafe(16),
+            client_id=WAG_CLIENT_ID,
+            client_name="Claude agents" if host == "identity.anthropic.com" else f"Agents ({host})",
+            email=email,
+            created_at=utc_now(),
+            roles=True,
+            agent_role=agent_role,
+            features_saved=True,
+            wag_issuer=checked,
+            wag_tenant=WAG_TENANT_PREFIX + secrets.token_urlsafe(18),
+            wag_agents=clean_agents(agents or []),
+        )
+        self._make_room(email)
+        # As in `approve`: the role and switches before the grant, so it is never usable
+        # without them. The tenant's index last but one: it names a grant checked on use.
+        self.store.set(_role_key(grant.id), role)
+        self.store.set(_features_key(grant.id), _features_json(features or {}))
+        assert grant.wag_tenant is not None
+        self.store.set(_wag_tenant_key(grant.wag_tenant), grant.id)
+        self._save_grant(grant)
+        return grant
+
+    def _exchange_wag(self, form: Mapping[str, str]) -> dict[str, Any]:
+        """An agent trades a Workload Authorization Grant for a short access token.
+        Checked in this order: the registration it names (aud_tenant) trusts its `iss`,
+        the signature and claims under that issuer's own keys, the resource and scope, the
+        agent, and that the grant was not used before. The issuer's keys are fetched only
+        after its `iss` matched a registration."""
+        assert self.wag_keys is not None  # exchange() routes here only when WAG is on
+        assertion = form.get("assertion") or ""
+        try:
+            claims = wag_unverified_claims(assertion)
+        except WagError as exc:
+            raise TokenError(exc.error, exc.description) from None
+        tenant = claims.get("aud_tenant")
+        if not isinstance(tenant, str) or _WAG_TENANT.fullmatch(tenant) is None:
+            raise TokenError(
+                "invalid_grant",
+                "The grant has no aud_tenant, or not one from Bot RBAC. An administrator must "
+                "set it to the aud_tenant Bot RBAC shows for this issuer.",
+            )
+        grant = self._grant(self.store.get(_wag_tenant_key(tenant)) or "")
+        issuer = claims.get("iss")
+        if (
+            grant is None
+            or not grant.wag_issuer
+            or grant.wag_tenant is None
+            or not _same(grant.wag_tenant, tenant)
+            or not isinstance(issuer, str)
+            or not _same(grant.wag_issuer, issuer)
+            or not self._may_act(grant.email)
+        ):
+            # One answer for all of these, so a caller learns nothing about accounts.
+            raise TokenError(
+                "invalid_grant",
+                "This issuer is not trusted for that account. The account owner must add it "
+                "in Bot RBAC under Connections.",
+            )
+        try:
+            checked = wag_verify(
+                assertion,
+                grant.wag_issuer,
+                self.wag_keys,
+                (self.base_url, f"{self.base_url}/oauth/token"),
+            )
+        except WagError as exc:
+            raise TokenError(exc.error, exc.description) from None
+        # Only now, for a grant the issuer signed: the answer names the address.
+        resource = self.role_resource(grant.agent_role)
+        if form.get("resource") != resource:
+            raise TokenError("invalid_target", f"resource must be {resource}")
+        if any(item != SCOPE for item in (form.get("scope") or "").split()):
+            raise TokenError("invalid_scope", f"Only the {SCOPE} scope is offered.")
+        sub = str(checked["sub"])
+        agent_id = checked.get("agent_id")
+        if grant.wag_agents and not (
+            sub in grant.wag_agents or (isinstance(agent_id, str) and agent_id in grant.wag_agents)
+        ):
+            raise TokenError(
+                "invalid_grant",
+                "This agent is not allowed. The account owner can allow it in Bot RBAC.",
+            )
+        # Each grant is spent once: a copy presented again is refused (within the issuer,
+        # since `jti` means something only there).
+        seen = hashlib.sha256(f"{issuer}\x00{checked['jti']}".encode()).hexdigest()
+        left = max(int(float(checked["exp"]) - time.time()) + 60, 60)
+        if not self.store.set_if_absent(f"oauth:wagjti:{seen}", "1", ex=left):
+            raise TokenError("invalid_grant", "This grant was already used.")
+        workload = agent_id if isinstance(agent_id, str) and agent_id else sub
+        return self._issue_wag_token(grant, workload[:MAX_WAG_AGENT])
+
+    def _issue_wag_token(self, grant: OAuthGrant, workload: str) -> dict[str, Any]:
+        """A short access token and nothing else: no refresh token, as WAG requires. Not
+        listed on the grant (many agents share it, and rewriting it per token would race),
+        so it is checked by its own expiry and by the grant still being there
+        (`resolve_access`); disconnecting removes the grant and with it every token."""
+        now = int(time.time())
+        access = secrets.token_urlsafe(32)
+        payload = json.dumps(
+            {
+                "grant_id": grant.id,
+                "client_id": grant.client_id,
+                "email": grant.email,
+                "workload": workload,
+                "exp": now + WAG_ACCESS_TTL,
+            },
+            separators=(",", ":"),
+        )
+        self.store.set(_at_key(hash_token(access)), payload, ex=WAG_ACCESS_TTL)
+        if self.store.get(_revoked_key(grant.id)) or self._grant(grant.id) is None:
+            self.store.delete(_at_key(hash_token(access)))
+            raise TokenError("invalid_grant", "this connection was removed")
+        return {
+            "access_token": access,
+            "token_type": "Bearer",
+            "expires_in": WAG_ACCESS_TTL,
+            "scope": SCOPE,
+        }
+
     # ---- tokens ----------------------------------------------------------
 
     def exchange(self, form: Mapping[str, str]) -> dict[str, Any]:
@@ -1175,6 +1381,8 @@ class McpOAuth:
             return self._exchange_code(form)
         if grant_type == "refresh_token":
             return self._refresh(form)
+        if grant_type == JWT_BEARER and self.wag_on:
+            return self._exchange_wag(form)
         raise TokenError("unsupported_grant_type", "unsupported grant_type")
 
     def _exchange_code(self, form: Mapping[str, str]) -> dict[str, Any]:
@@ -1355,7 +1563,8 @@ class McpOAuth:
         if (
             grant is None
             or not self._may_act(grant.email)
-            or digest not in grant.access_hashes
+            # A trusted issuer's tokens are not listed on it (_issue_wag_token).
+            or (digest not in grant.access_hashes and not grant.wag_issuer)
             or not _same(str(saved.get("client_id", "")), grant.client_id)
             or _expired(saved)
         ):
@@ -1373,6 +1582,8 @@ class McpOAuth:
             client_name=clean_label(label) or grant.client_name,
             bound_role=grant.agent_role,
             tools_off=tools_off(_features_from(features, grant.features_saved)),
+            # Which agent of a trusted issuer this is, for the activity log only.
+            workload=str(saved["workload"])[:MAX_WAG_AGENT] if saved.get("workload") else None,
         )
 
     def list_grants(self, email: str | None) -> list[GrantView]:
@@ -1384,8 +1595,11 @@ class McpOAuth:
                 grant = OAuthGrant.from_json(raw)
             except (ValueError, KeyError, TypeError):
                 continue
-            # A grant with no tokens is an approval whose code was never redeemed.
-            if grant.email == email and (grant.refresh_hash or grant.access_hashes):
+            # A grant with no tokens is an approval whose code was never redeemed. A
+            # trusted issuer is listed from the start: its agents may not have come yet.
+            if grant.email == email and (
+                grant.refresh_hash or grant.access_hashes or grant.wag_issuer
+            ):
                 grants.append(grant)
         views: list[GrantView] = []
         # Each grant's side keys, a batch of grants per round trip. Several dashboard
@@ -1419,6 +1633,9 @@ class McpOAuth:
                         agent_role=grant.agent_role,
                         features=_features_from(side.features, grant.features_saved),
                         ends_at=grant.refresh_until,
+                        wag_issuer=grant.wag_issuer,
+                        wag_tenant=grant.wag_tenant,
+                        wag_agents=tuple(grant.wag_agents),
                     )
                 )
         views.sort(key=lambda item: item.created_at, reverse=True)
@@ -1478,6 +1695,8 @@ class McpOAuth:
         self.store.delete(_chosen_key(grant.id))
         self.store.delete(_label_key(grant.id))
         self.store.delete(_features_key(grant.id))
+        if grant.wag_tenant:
+            self.store.delete(_wag_tenant_key(grant.wag_tenant))
         self.store.hdel(GRANTS_KEY, grant.id)
         if reason:
             self._audit_ended(grant, reason)
@@ -1703,6 +1922,23 @@ class McpOAuth:
                 self.store.delete(key)
             return value
         return consume(key)
+
+
+def clean_agents(values: list[str]) -> list[str]:
+    """Agent ids an owner typed (one per line or comma): trimmed, printable, no repeats."""
+    out: list[str] = []
+    for value in values:
+        for item in value.replace(",", "\n").splitlines():
+            agent = item.strip()
+            if not agent:
+                continue
+            if len(agent) > MAX_WAG_AGENT or not agent.isprintable() or " " in agent:
+                raise WagError("An agent id is not valid. Paste the id exactly, one per line.")
+            if agent not in out:
+                out.append(agent)
+    if len(out) > MAX_WAG_AGENTS:
+        raise WagError(f"List at most {MAX_WAG_AGENTS} agents.")
+    return out
 
 
 class QueryMapping:

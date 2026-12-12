@@ -278,7 +278,9 @@ overwrite (so it works once), and lasts as long as the upload (15 minutes). The 
 reach `vercel.com`. If it can't, send the pieces with `append_chunk`: the same upload takes either.
 
 If both a file at the link and pieces arrive, the file at the link is used. A link counts against the
-Blob budget when it is handed out, used or not.
+Blob budget when it is handed out, used or not, and a cancelled upload does not give it back. One
+account's links and file sends together may use at most a quarter of that budget, so they cannot pause
+everyone else's; past it, `direct_unavailable`.
 
 `direct_unavailable` means this deployment has no Blob store and signer (see
 [self-hosting.md](self-hosting.md)), the Blob budget is used up, or signing failed; start again without

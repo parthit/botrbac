@@ -7,6 +7,7 @@ wake-up webhooks (`webhooks.py`).
 
 import json
 import logging
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -269,9 +270,29 @@ class MailMixin:
         # One open wait per assistant: a second one answers at once instead of holding
         # another worker.
         slot = f"bridge:waiting:{'|'.join(sorted(self._mine(you)))}"
-        if not out["latest_preview"] and self.store.set_if_absent(
-            slot, "1", ex=MAX_WAIT_SECONDS + 5
-        ):
+        # And only a few per process: a wait sleeps in a worker thread that every other
+        # tool call and dashboard page needs too (anyio's default pool has 40).
+        local = not out["latest_preview"] and _OPEN_WAITS.acquire(blocking=False)
+        # And at most WAITS_PER_ACCOUNT per person, on every server sharing the store, so
+        # one person's many apps cannot take every wait a process has.
+        account: str | None = None
+        try:
+            if local:
+                account = self._take_wait_slot(you)
+            claimed = account is not None and self.store.set_if_absent(
+                slot, "1", ex=MAX_WAIT_SECONDS + 5
+            )
+        except BaseException:
+            # A store error here must not keep the permit: eight would end waiting in
+            # this process for good. The account slot expires on its own if this fails.
+            try:
+                if account is not None:
+                    self.store.delete(account)
+            finally:
+                if local:
+                    _OPEN_WAITS.release()
+            raise
+        if claimed:
             try:
                 deadline = self._now() + wait_seconds
                 heads = self._inbox_heads(you)
@@ -285,12 +306,41 @@ class MailMixin:
                         heads = now_heads
                         out = self._check_once(you, after, full, thread_id)
             finally:
-                self.store.delete(slot)
+                try:
+                    self.store.delete(slot)
+                    if account is not None:
+                        self.store.delete(account)
+                finally:
+                    _OPEN_WAITS.release()
         elif not out["latest_preview"]:
-            out["wait_skipped"] = "Another wait of this assistant is still open."
+            if account is not None:
+                try:
+                    self.store.delete(account)
+                finally:
+                    _OPEN_WAITS.release()
+                out["wait_skipped"] = "Another wait of this assistant is still open."
+            elif local:
+                _OPEN_WAITS.release()
+                out["wait_skipped"] = (
+                    f"This account already has {WAITS_PER_ACCOUNT} waits open; check again later."
+                )
+            else:
+                out["wait_skipped"] = "The server has too many open waits; check again later."
         out["waited"] = waited
         out["timed_out"] = not out["latest_preview"]
         return out
+
+    def _take_wait_slot(self, you: str) -> str | None:
+        """Claim one of this person's WAITS_PER_ACCOUNT wait slots: the slot's key, or
+        None when all are taken. Each claim is one set-if-absent, so waits that start
+        together cannot pass the limit; a slot left by a server that stopped mid-wait
+        frees itself."""
+        person = you.split("#", 1)[0]
+        for n in range(WAITS_PER_ACCOUNT):
+            key = f"bridge:waitacct:{person}:{n}"
+            if self.store.set_if_absent(key, "1", ex=MAX_WAIT_SECONDS + 5):
+                return key
+        return None
 
     def _inbox_heads(self, you: str) -> list[list[str]]:
         return [
@@ -1104,6 +1154,11 @@ class MailMixin:
         self._purge_collab(link_id)
         return deleted
 
+
+# check_messages waits open at once in this process (see check_messages).
+_OPEN_WAITS = threading.BoundedSemaphore(8)
+# check_messages waits one person may have open at once, across all their apps.
+WAITS_PER_ACCOUNT = 2
 
 _BODY_TRUST = {"ask": "untrusted_peer", "act": "own_assistant", "me": "as_your_human"}
 

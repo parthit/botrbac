@@ -115,7 +115,8 @@ def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
     page = owner_c.get("/connections").text
     assert "Can open <b>1 allowed item</b>" in page
     assert "the same for every assistant" in page
-    assert 'action="/oauth/grants/features"' in page
+    # One form per card: the switches ride along with the role, saved on each change.
+    assert 'name="features_shown"' in page and 'action="/oauth/grants/features"' in page
 
 
 # ---- the owner's Mailbox ------------------------------------------------------------

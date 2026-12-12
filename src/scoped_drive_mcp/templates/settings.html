@@ -61,7 +61,7 @@
   {% if env_token_set %}
   <p>A refresh token is set in the server environment (<code>GOOGLE_OAUTH_REFRESH_TOKEN</code>) and overrides this account’s dashboard sign-in. Bot RBAC only ever asks Google for per-file access with it and refuses anything wider. Remove it to use the dashboard connection instead.</p>
   {% endif %}
-  <p><a class="btn" href="/admin">Manage people</a></p>
+  <p><a class="btn" href="/admin">Manage people</a> <span class="muted">Everyone who has signed in to this server. Only you, the person running it, can open it.</span></p>
   <details class="disclosure-form" id="server-details"><summary>Details for the person running this server</summary>
   {% if root_folder_id %}<p>Also allowed through <code>ROOT_FOLDER_ID</code>: <code>{{ root_folder_id }}</code> (change it in the server settings).</p>{% endif %}
   <p class="muted">Storage: {{ store_kind }}. An API token from <code>make_token.py</code> is not listed with assistants. The public site address is <code>APP_BASE_URL</code>.</p>

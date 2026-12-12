@@ -39,7 +39,7 @@
 
 <div id="files-results" data-live-region>
 {% if not q %}
-{% if is_root and hidden_count %}<p class="muted" id="hidden-note">{{ hidden_count }} {{ "item" if hidden_count == 1 else "items" }} you removed from Bot RBAC {{ "is" if hidden_count == 1 else "are" }} not listed. Google still lists Bot RBAC as able to open {{ "it" if hidden_count == 1 else "them" }} until you remove the app in your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account</a>. Pick an item again with <b>Add from Google Drive</b> to bring it back.</p>{% endif %}
+{% if is_root and hidden_count %}<p class="muted" id="hidden-note">{{ hidden_count }} {{ "item" if hidden_count == 1 else "items" }} you told Bot RBAC to forget {{ "is" if hidden_count == 1 else "are" }} not listed. Google still lists Bot RBAC as able to open {{ "it" if hidden_count == 1 else "them" }} until you remove the app in your <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account</a>. Pick an item again with <b>Add from Google Drive</b> to bring it back.</p>{% endif %}
 {% if is_root %}<details class="muted explain" id="root-note"><summary>What’s listed here</summary><p>Everything you picked with <b>Add from Google Drive</b> is allowed for your assistants straight away. This list also shows files Bot RBAC created, and items you removed from Allowed, which stay listed so you can allow them again. Google keeps the rest of your Drive closed to Bot RBAC. A folder opens to show what’s inside, so a file can appear both here and in its folder.</p></details>{% endif %}
 {% if current and not is_root %}<h2 class="folder-title">{{ file_icon("folder") }} {{ crumbs[-1].name }}</h2>{% endif %}
 <p class="crumbs">
@@ -109,8 +109,8 @@
   {% if forget_here %}
   <span class="act-who">This list</span>
   <button class="danger" type="submit" name="action" value="forget"
-    data-batch-ask="Remove {n} from Bot RBAC?"
-    data-batch-note="No assistant can open them: they come off Allowed and Shared, and leave this list. Google still lists Bot RBAC as able to open them until you remove the app in your Google Account. Pick an item again in Google Drive to bring it back.">Remove from Bot RBAC<span data-batch-n></span></button>
+    data-batch-ask="Forget {n}?"
+    data-batch-note="No assistant can open them: they come off Allowed and Shared, and leave this list. Google still lists Bot RBAC as able to open them until you remove the app in your Google Account. Pick an item again in Google Drive to bring it back.">Forget<span data-batch-n></span></button>
   {% endif %}
 {% endcall %}
 <label class="batch-all-row" data-batch-reveal hidden>{{ batch_all("batch-files") }} Select all on this page</label>
@@ -187,6 +187,8 @@
           <button class="soft" type="submit">{{ "Allow the target" if r.is_shortcut else "Allow" }}<span class="sr-only"> {{ r.name }}</span></button>
         </form>
         {% endif %}
+        {#- Repeats the pill above, so phones (one column) leave it out. -#}
+        {% if r.covered_by %}<span class="muted covered-note" data-access-when="off"{% if r.granted %} hidden{% endif %}>Allowed via folder</span>{% endif %}
         </div>
         {% if has_pairing or r.ext_shared or r.shared_by %}
         <div class="act-line"><span class="act-who">Paired people</span>

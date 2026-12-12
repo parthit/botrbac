@@ -157,17 +157,33 @@ PROTECTED = _builtin(
         "**/.git",
         "**/.gitmodules",  # submodule `update = !command`
         "**/.gitattributes",  # names filter and diff drivers
-        # Agents and editors.
+        "**/.git/info/attributes",  # the same, inside .git
+        # Agents and editors: settings that start MCP servers or run hooks. Codex, Gemini CLI
+        # and Cursor files as `protect.py` guards them in Terminal (audit 2026-12-11).
         "**/.claude/**",
         "**/.mcp.json",
+        "**/.gemini/settings.json",
+        "**/.cursor/mcp.json",
+        "**/.cursor/hooks.json",
+        "**/.codex/config.toml",
+        "**/.codex/hooks.json",
         "**/.vscode/**",
         "**/.idea/**",
         "**/.devcontainer/**",
-        # CI and shell hooks.
+        # CI, git hook managers and shell hooks.
         "**/.github/workflows/**",
+        "**/.gitlab-ci.yml",
+        "**/.circleci/**",
         "**/.envrc",
+        "**/mise.toml",
+        "**/.mise.toml",
         "**/.husky/**",
+        "**/.githooks/**",  # the usual core.hooksPath
         "**/.pre-commit-config.yaml",
+        "**/lefthook.yml",
+        "**/.lefthook.yml",
+        "**/lefthook-local.yml",
+        "**/.lefthook-local.yml",
     ],
     "for files that run code later",
 )

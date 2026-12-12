@@ -322,8 +322,8 @@ built from it.
 
 ## Emails about access requests
 
-Optional. When an assistant asks for something that is not on a person's list, the request waits on their
-**Requests** page. The assistant is told to show them the link, but an assistant that runs on a schedule or
+Optional. When an assistant asks for something that is not on a person's list, the request waits in their
+**Inbox** (and on the Requests page it links to). The assistant is told to show them the link, but an assistant that runs on a schedule or
 was woken by another has nobody to show it to. With a mail server set, the person also gets an email with
 the link.
 
@@ -393,7 +393,7 @@ are off`.
 | `/health` returns 503 with `"reason":"misconfigured"` | A variable is malformed (e.g. `ENCRYPTION_KEY` is not a Fernet key, `APP_BASE_URL` is `http://` on a non-local host). Check the function logs. A Redis variable is named both ways, e.g. `KV_REST_API_URL / UPSTASH_REDIS_REST_URL`: fix whichever you set |
 | `/health` returns 503 with `"reason":"storage_missing"` | No database on Vercel. Connect Upstash for Redis or Neon Postgres under **Storage**, then redeploy |
 | `/health` is fine but `/health/ready` returns 503 | The app is up and cannot reach its store. Check the Upstash or Postgres integration and its variables |
-| Files says **Reconnect Google Drive**, or Drive stops working after a week | Google ended the connection. Reconnect in **Connections → Services**. If it happens every 7 days, the Google app is in Testing: publish it (step 1.7). If it started right after `GOOGLE_OAUTH_CLIENT_SECRET` or the OAuth client changed, fix that setting first, then reconnect |
+| Files says **Reconnect Google Drive**, the Google Drive card in **Connections → Services** says **Reconnect needed**, or Drive stops working after a week | Google ended the connection. Reconnect in **Connections → Services** (the card shows **Reconnect needed** once the ended connection has been used, by a page or an assistant). If it happens every 7 days, the Google app is in Testing: publish it (step 1.7). If it started right after `GOOGLE_OAUTH_CLIENT_SECRET` or the OAuth client changed, fix that setting first, then reconnect |
 | Assistant sees your whole Drive | Its built-in Google Drive connector is still connected. Disconnect it |
 | No **Add from Google Drive** button | `GOOGLE_PICKER_API_KEY` or `GOOGLE_CLOUD_PROJECT_NUMBER` is missing |
 | Picker opens, then errors | The API key's website restriction doesn't include this site, or the Picker API isn't enabled or allowed on the key |
@@ -479,6 +479,7 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `TWITTER_ALLOW_POST` | off | X is read-only unless this is `1`. On, `editor` and `admin` connections get `twitter_create_post` ([twitter.md](twitter.md#posting)) |
 | `TWITTER_ALLOW_ENGAGE` | off | On (`1`), `editor` and `admin` connections get `twitter_like` and `twitter_repost` ([twitter.md](twitter.md#liking-and-reposting)) |
 | `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` | unset | optional Gmail connection, read-only, from a Google Cloud project of its own; both set turns it on ([gmail.md](gmail.md#set-it-up-operator)) |
+| `WAG_ISSUER_HOSTS` | `identity.anthropic.com` | hosts whose agent issuers owners may trust, comma separated; empty turns agent identity off ([agent-identity.md](agent-identity.md)) |
 | `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([sharing.md](sharing.md)) |
 | `SOURCE_REPO_URL` | `https://github.com/parthit/botrbac` | the repository this copy's code comes from: the site's source links, and what the Terminal installer installs `botrbac` from. A plain `https://` repository address with no user name, token, query or spaces; anything else stops the server from starting. Automatic pinning needs it written exactly as `https://github.com/<owner>/<repo>` ([What a fork must change](#what-a-fork-must-change)) |
 | `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch. ([terminal.md](terminal.md#which-version-gets-installed)) |

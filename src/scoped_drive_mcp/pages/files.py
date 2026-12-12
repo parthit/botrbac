@@ -937,7 +937,7 @@ def file_pages(kit: Kit) -> FilePages:
             "share": f"Shared {what} with the assistants of people you are paired with.",
             "unshare": f"Stopped sharing {what}. Paired people\u2019s assistants can no longer "
             f"read {'it' if done == 1 else 'them'}.",
-            "forget": f"Removed {what} from Bot RBAC. No assistant can open "
+            "forget": f"Forgot {what}. No assistant can open "
             f"{'it' if done == 1 else 'them'}. Google still lists Bot RBAC as able to open "
             f"{'it' if done == 1 else 'them'} until you remove the app in your Google Account.",
         }[action]

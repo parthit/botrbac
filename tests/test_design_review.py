@@ -219,7 +219,7 @@ def test_a_request_looks_the_same_in_inbox_requests_and_its_page(owner_c) -> Non
     page = owner_c.get(f"/requests/{rid}").text
     listing = owner_c.get("/requests").text
     # The same facts in the same order, and the same status pill, in the panel and on the page.
-    assert _facts(item) == _facts(page) == ["Assistant", "Item", "Asked to", "Asked"]
+    assert _facts(item) == _facts(page) == ["Assistant", "Item", "Type", "Asked to", "Asked"]
     pill = '<span class="pill pending"><span aria-hidden="true">●</span> Waiting for you</span>'
     assert pill in item and pill in page
     # The same three buttons, with the same confirm, in the panel and in the table row.

@@ -383,6 +383,7 @@ def test_requests_page_lists_pending_and_decided(c) -> None:
     waiting = page.split("<h2>Waiting for you</h2>", 1)[1].split("<h2>Recent decisions</h2>", 1)[0]
     assert "priv-other" in waiting or "/approve" in waiting
     assert 'class="pill pending"' not in page and page.count('class="pill bad"') == 1
+    assert page.count("<th>Status</th>") == 1  # only on Recent decisions
     assert 'aria-label="1 waiting"' in page
 
 
