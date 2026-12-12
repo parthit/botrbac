@@ -101,8 +101,8 @@ refused exactly as it would be without the message.
 seconds until unread mail is there (on that thread, when given), so an assistant that asked something of one
 that is running gets the answer in the same turn. `timed_out: true` means nothing came. With `thread_id`,
 `unread_count` counts that thread only. While it waits the server only looks at the front of the inbox and
-reads the mail when that changes. One assistant has one wait open at a time: a second call answers at once
-with `wait_skipped`. If the server stops in the middle of a wait, that assistant's next wait is skipped
+reads the mail when that changes. One assistant has one wait open at a time, and one person at most two
+across all their assistants: a call past either answers at once with `wait_skipped`. If the server stops in the middle of a wait, that assistant's next wait is skipped
 for up to about 25 seconds, then waits work again; a plain `check_messages` is never affected.
 
 **Who is around.** Each mailbox call notes that the calling assistant was there (at most once a minute).
@@ -122,13 +122,14 @@ short `ttl_seconds` works as a claim on a piece of work that runs out if its hol
 both checks are exact; a claim is also exact across servers, while two `expect_version` writes that land on
 two servers in the same instant can both pass. Either assistant can erase any note. Notes are wrapped as
 untrusted data like messages, and encrypted at rest when `ENCRYPTION_KEY` is set. You read and erase them
-under the pairing on **Activity → Mailbox**. Deleting a pairing's stored messages deletes its board and
-requests too; turning a pairing off leaves them readable, and nothing new can be written.
+under the pairing on **Activity → Mailbox**. Turning a pairing off deletes its board. Deleting a pairing's
+stored messages deletes its requests too; turning it off leaves them readable, and nothing new can be
+written. One account may write at most 100 notes an hour across all its boards (`rate_limited`).
 
 **Search.** `search_messages(query)` finds mail the caller sent or received by words in its text or
 subject, newest first, with a snippet. It looks through the 300 most recent messages across the caller's
-pairings and says `truncated` when there were more. Like the board, requests and plans, it still reads a
-pairing you turned off, until you delete that pairing's stored messages.
+pairings and says `truncated` when there were more. Like requests and plans, it still reads a pairing
+you turned off, until you delete that pairing's stored messages.
 
 ### Plans: work in several steps
 
@@ -164,7 +165,10 @@ Details:
   (`plan_closed`). Setting someone else's step returns `not_your_step`.
 - The hand-off messages are ordinary mail on the plan's own thread (`thread_id` is the `plan_id`), so
   `reply` and `get_thread` work on it, the hourly limits count them, and they carry the pairing's handling
-  text. With **work without asking** off, the assistant whose turn it is shows you the step and waits, so
+  text. A hand-off names the plan and its steps by their titles only where the sending assistant wrote
+  them; titles the other one wrote are left to `get_plan`, which shows them as untrusted data. So a
+  hand-off taken as from you ([Treat as me](#working-together)) never carries the reader's own words
+  back to it as yours. With **work without asking** off, the assistant whose turn it is shows you the step and waits, so
   a plan then takes one yes from you per hand-off. If the hourly limit refuses a hand-off, the step is not
   changed and the call returns `rate_limited`.
 - A plan has up to 20 steps and a pairing up to 20 plans going at once (`plans_full`). A plan is kept for
@@ -193,8 +197,10 @@ out, and nothing is written. Reading is never stopped. `checkin(file_id)` releas
   call made with a shared server token. It does not stop you, other people you paired with, or edits made
   in Google Drive itself.
 - It adds no access. An assistant holds only what it can already reach, and only an app allowed to edit can
-  hold (a read-only app cannot block the others). `list_checkouts` is for every role. These three tools are
-  not part of the Mailbox switch.
+  hold (a read-only app cannot block the others). `list_checkouts` is for every level. These three tools are
+  not part of the Mailbox switch, and a [named role](roles.md) has none of them. A named role's write to a
+  held item still gets `checked_out`, without the note or who holds it unless the role may message your
+  other assistants.
 - Only the holder checks in. You see every hold under **Checked out** on **Activity → Mailbox**, and
   **Release** frees one at once. Disconnecting an app frees what it held.
 - Names and notes in the list are untrusted data, like messages.
@@ -366,8 +372,9 @@ needs nothing on the recipient's Sharing list, and the sender gets no access to 
   reach Blob, the send goes through the server and its pieces are encrypted there. Each piece's upload
   URL is issued once and counts against the Blob budget when it is issued (an upload that is started
   and abandoned is still counted). So that one person's abandoned sends cannot pause everyone's, each
-  sender may use at most a quarter of each Blob cap (below); a sender with nothing counted may still send
-  one file larger than that. After a signer error, each server instance skips the signer for 5
+  sender may use at most a quarter of each Blob cap (below), counting their assistants' upload links
+  (`start_upload` with `direct=true`) too; a sender with nothing counted may still send one file larger
+  than that. After a signer error, each server instance skips the signer for 5
   minutes (best effort, per instance).
 - **Held, not stored:** Bot RBAC is not file storage. A sent file is held for `DROP_HOLD_HOURS` (24 by
   default, 24 to 168) and then deleted. With a Vercel Blob store connected (a private one), the pieces go

@@ -306,3 +306,43 @@ def test_a_checkout_that_outlived_its_turn_leaves_the_next_ones_turn_alone() -> 
     finally:
         box.store.hset = real_hset  # type: ignore[method-assign]
     assert box.store.get(turn) == "the-next-checkout"
+
+
+@pytest.mark.parametrize(
+    ("named_role", "role_mailbox", "sees_text"),
+    [(None, False, True), ("research", True, True), ("research", False, False)],
+    ids=["plain-app", "role-with-mailbox", "role-without-mailbox"],
+)
+def test_a_role_without_the_mailbox_is_not_shown_the_holds_note(
+    named_role: str | None, role_mailbox: bool, sees_text: bool
+) -> None:
+    """Audit 2026-12-11: a `checked_out` answer carried the holder's note and name, a way
+    for another app's text to reach a named role whose owner left messaging off."""
+    from scoped_drive_mcp.auth import Principal, current_principal
+    from scoped_drive_mcp.config import Role
+    from scoped_drive_mcp.policy import PayloadToolError
+    from scoped_drive_mcp.tools.checkouts import write_gate
+
+    box, _clock = _box()
+    _hold(box, GROK, "folder", ["root"], note="the payroll total is 1,234,567")
+    gate = write_gate(box)
+    principal = Principal(
+        token_name="oauth:Claude",
+        role=Role.EDITOR,
+        email=ME,
+        grant_id=CLAUDE.grant_id,
+        agent_role=named_role,
+        role_mailbox=role_mailbox,
+    )
+    token = current_principal.set(principal)
+    try:
+        with pytest.raises(PayloadToolError) as exc:
+            gate(lambda: (["doc", "folder", "root"], True), None)
+    finally:
+        current_principal.reset(token)
+    payload = exc.value.payload
+    assert payload["error"] == "checked_out"
+    assert payload["checkout"]["file_id"] == "folder" and "expires_at" in payload["checkout"]
+    text = str(payload)
+    assert ("payroll" in text) is sees_text
+    assert (GROK.label in text) is sees_text

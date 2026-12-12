@@ -3,11 +3,12 @@ presigned Blob PUT URL, and finish_upload reads the file back from Blob (uploads
 
 import base64
 import hashlib
+from datetime import UTC, datetime
 
 import pytest
 
 from scoped_drive_mcp import drop_storage
-from scoped_drive_mcp.drop_storage import BlobParts
+from scoped_drive_mcp.drop_storage import SENDER_SHARE, BlobBudget, BlobParts
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.uploads import DirectUploads, UploadError, UploadSessions, blob_path
@@ -28,15 +29,17 @@ class Budget:
     def __init__(self, room: int = 100) -> None:
         self.room = room
         self.reserved: list[int] = []
+        self.senders: list[str | None] = []
 
-    def allows(self, pieces: int) -> bool:
+    def allows(self, pieces: int, sender: str | None = None) -> bool:
         return pieces <= self.room
 
-    def reserve(self, pieces: int) -> bool:
+    def reserve(self, pieces: int, sender: str | None = None) -> bool:
         if pieces > self.room:
             return False
         self.room -= pieces
         self.reserved.append(pieces)
+        self.senders.append(sender)
         return True
 
 
@@ -242,6 +245,45 @@ def test_a_failed_signing_costs_no_budget(clock, blob, signer):
         with pytest.raises(UploadError):
             _start(failing, bytes(2000))
     assert budget.reserved == [] and budget.room == 100
+
+
+def test_upload_links_are_charged_to_the_uploader(sessions, budget):
+    _start(sessions, bytes(2000))
+    assert budget.senders == [OWNER_EMAIL]
+
+
+def test_one_account_s_upload_links_cannot_use_up_everyone_s_blob_budget(clock, blob, signer):
+    """Audit 2026-12-11: links were charged to the shared budget only, so one account
+    starting and cancelling direct uploads paused every other person's file sends."""
+    real = BlobBudget(
+        MemoryStore(clock),
+        BlobParts(blob, None),  # type: ignore[arg-type]
+        monthly_uploads=1500,
+        held_bytes=800 * 1024 * 1024,
+        hold_hours=24,
+        clock=lambda: datetime.fromtimestamp(clock(), UTC),
+    )
+    big = 5 * 1024 * 1024
+    links = UploadSessions(
+        MemoryStore(clock),
+        max_bytes=big,
+        clock=clock,
+        direct=DirectUploads(blob, signer, real),  # type: ignore[arg-type]
+    )
+    refused = None
+    for _ in range(200):
+        try:
+            started = _start(links, bytes(big), chunk_size=512 * 1024)
+        except UploadError as exc:
+            refused = exc.code
+            break
+        links.cancel(ME, started["upload_id"])
+        clock.advance(120)  # stay under the start limit
+    assert refused == "direct_unavailable"
+    # The account used its own share, and everyone else still has room.
+    own = real.usage(OWNER_EMAIL)["recent_pieces"]
+    assert own <= real.held_pieces // SENDER_SHARE
+    assert real.allows(5, "someone-else@example.com")
 
 
 def test_the_sweep_deletes_expired_uploads_only(clock):

@@ -76,7 +76,7 @@
     <div class="actions inbox-actions">
       {% set r = chosen.request %}
       {% if r %}
-      <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="Allow “{{ r.file_name }}”? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use." data-confirm-action="Approve">
+      <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="{{ chosen.approve_confirm }}" data-confirm-action="Approve">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="next" value="/inbox">
         <button class="primary" type="submit">Approve</button>

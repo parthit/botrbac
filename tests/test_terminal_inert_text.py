@@ -63,6 +63,11 @@ def test_inert_text_passes(command, found) -> None:
         "git commit -m \"$(cat <<'EOF'\nx\nEOF\ntouch PWNED\n)\"",
         "git commit -m \"$(cat <<'EOF'\nx\nEOF\n); touch PWNED; echo \"",
         "git commit -m \"$(cat <<'EOF'\nEOF\ntouch PWNED\nEOF\n)\"",
+        # Inside $(…), bash 5 ends the text at a line that only starts with the marker
+        # and reads the rest of that line as shell (audit 2026-12-11).
+        'git commit -m "$(cat <<\'EOF\'\n(\nEOF)"; touch PWNED; echo "\nEOF\n)"',
+        'git commit -m "$(cat <<"EOF"\n(\nEOF)"; touch PWNED; echo "\nEOF\n)"',
+        'git commit -m "$(cat <<\'EOF\'\n(\nEOFX)"; touch PWNED; echo "\nEOF\n)"',
         "git commit -m \"$(cat <<-'EOF'\n\tx\n\tEOF\n)\"",
         "git commit -m \"$(cat x <<'EOF'\nmsg\nEOF\n)\"",
         "git commit -m \"$(bash <<'EOF'\ntouch PWNED\nEOF\n)\"",
@@ -104,6 +109,29 @@ def test_inert_text_passes(command, found) -> None:
         "print '$(x)'",
         "command grep '$(x)' f",
         "/usr/bin/test -v 'a[$(x)]'",
+        # A builtin may evaluate a variable's value, and the value can be built without
+        # a literal `$(` (audit 2026-12-11).
+        'p=\\$; v=a[${p}\\(touch\\ PWNED\\)]; test -v "a[$v]"',
+        'p=\\$; v=${p}\\(touch\\ PWNED\\); test -v "a[$v]"',
+        'test -v "$v"',
+        '[ -v "${v}" ]',
+        'let "$v"',
+        'read "$v" <<< 1',
+        'printf -v "$v" x',
+        'declare "$v=1"',
+        'local "$v=1"',
+        'trap "$v" EXIT',
+        'echo ok && test -v "\\\\$v"',
+        # Every other form of expansion next to such a builtin is refused too (review of #180).
+        'test -v "a[`touch PWNED`]"',
+        "test -v $'a[\\x24(touch PWNED)]'",
+        'test -v $"a[$v]"',
+        'test -v "a[${v}]"',
+        'test -v "a[${#v}]"',
+        'test -v "a[$1]"',
+        # A marker line with a trailing space is not the marker (review of #180).
+        'git commit -m "$(cat <<\'EOF\'\n(\nEOF )"; touch PWNED; echo "\nEOF\n)"',
+        "git commit -m \"$(cat <<'EOF'\nx\nEOF \n)\"",
     ],
 )
 def test_text_bash_may_run_is_still_refused(command) -> None:
@@ -182,3 +210,18 @@ def test_every_bash_builtin_is_known() -> None:
     ).stdout.split()
     assert listed, "compgen -b listed nothing"
     assert set(listed) <= _BUILTINS, sorted(set(listed) - _BUILTINS)
+
+
+@pytest.mark.parametrize(
+    ("command", "found"),
+    [
+        ('cd "$HOME" && git status', ["cd", "git"]),
+        ('echo "$HOME"', ["echo"]),
+        ('grep "$X" f', ["grep"]),
+        ("test -n '$HOME'", ["test"]),
+        ('test -n "\\$HOME"', ["test"]),
+        ("test -f README.md && echo ok", ["test", "echo"]),
+    ],
+)
+def test_variables_pass_to_programs_and_text_only_builtins(command, found) -> None:
+    assert programs(command) == found

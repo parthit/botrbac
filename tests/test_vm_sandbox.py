@@ -576,3 +576,44 @@ def test_truncate_through_a_handle_rechecks_and_utimens_is_audited(tree, audit_f
     ops._open[fh] = ("README.md", Access.WRITE)
     assert errno_of(ops.truncate, "/src/app.py", 0, fh) == errno.EACCES
     ops.release("/src/app.py", fh)
+
+
+def test_a_symlink_that_moves_is_checked_again_where_it_lands(ops, tree):
+    """Audit 2026-12-11: a link's target was checked only when it was made. Made deep, with a
+    `../..` target that lands inside, then moved up, it pointed outside the folder (or at a
+    hidden path) on the person's own disk."""
+    for d in ("/src/a", "/src/a/b", "/src/a/b/c", "/src/m", "/src/m/n", "/src/m/n/o"):
+        ops.mkdir(d, 0o755)
+    ops.symlink("/src/a/b/c/rc", "../../../../README.md")  # lands at README.md: fine
+    # moved to src/, `../../../../README.md` leaves the shared folder
+    assert errno_of(ops.rename, "/src/a/b/c/rc", "/src/rc") == errno.EPERM
+    assert errno_of(ops.rename, "/src/a/b/c/rc", "/src/a/rc") == errno.EPERM
+    ops.rename("/src/a/b/c/rc", "/src/a/b/c/rc2")  # same folder: lands where it did
+    assert os.readlink(tree / "src" / "a" / "b" / "c" / "rc2") == "../../../../README.md"
+
+    # a folder move carries the links inside it
+    ops.symlink("/src/m/n/o/l", "../../../../README.md")
+    assert errno_of(ops.rename, "/src/m/n", "/src/n") == errno.EPERM
+    assert os.path.islink(tree / "src" / "m" / "n" / "o" / "l")
+    ops.unlink("/src/m/n/o/l")
+    ops.rename("/src/m/n", "/src/n")  # nothing left to point anywhere
+    assert not (tree / "rc").exists()
+
+
+def test_a_moved_symlink_may_not_land_on_a_hidden_path(ops, tree):
+    for d in ("/src/x", "/src/x/y", "/src/x/y/z"):
+        ops.mkdir(d, 0o755)
+    assert errno_of(ops.symlink, "/src/x/l", "../../secrets/notes.txt") == errno.EPERM
+    ops.symlink("/src/x/y/z/l", "../../../secrets/notes.txt")  # lands at src/secrets/notes.txt
+    # moved up a level it would name secrets/notes.txt, which fs/deny hides
+    assert errno_of(ops.rename, "/src/x/y/z/l", "/src/x/y/l") == errno.EPERM
+    assert errno_of(ops.rename, "/src/x/y", "/src/y") == errno.EPERM
+
+
+def test_a_moved_absolute_symlink_of_the_persons_own_is_left_alone(ops, tree):
+    """The agent cannot make one; the person's own (a virtualenv's python) points at the same
+    place wherever it goes, so moving its folder still works."""
+    (tree / "src" / "venv").mkdir()
+    (tree / "src" / "venv" / "python").symlink_to("/usr/bin/python3")
+    ops.rename("/src/venv", "/src/venv2")
+    assert os.readlink(tree / "src" / "venv2" / "python") == "/usr/bin/python3"
