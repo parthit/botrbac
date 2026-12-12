@@ -7,7 +7,7 @@
 {% block content %}
 <h1>Files</h1>
 {{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab) }}
-<p class="muted lead"><b>Allow</b> lets your own assistants use an item; an allowed folder includes everything inside it.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% endif %}</p>
+<p class="muted lead"><b>Allow</b> lets your own assistants use an item; an allowed folder includes everything inside it.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% else %} To share with a person, <a href="/sharing#pair-start">invite them</a> first.{% endif %}</p>
 {% if picking %}
 <div class="warn">Choosing an item for this request:
   <b>{{ picking.description or picking.file_name or "a file the assistant asked for" }}</b>.

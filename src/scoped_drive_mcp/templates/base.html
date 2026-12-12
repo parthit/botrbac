@@ -69,7 +69,9 @@
     {% if focused %}
     {#- One decision on this page (consent.html): nothing here leads away from it. -#}
     {% elif owner %}
-    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    {%- set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
+    {#- On a phone the menu is folded: its button carries the Inbox count too. -#}
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting">{{ waiting }}</span>{% endif %}</button>
     {#- Without JavaScript the button above does nothing: this link opens the menu instead
         (#site-nav:target in app.css). ui.js marks the page and the button takes over. -#}
     <a class="btn nav-menu-link" href="#site-nav">Menu</a>
@@ -80,7 +82,6 @@
       <a href="/overview" {{ current(nav == '/overview') }}>Overview</a>
       {#- One count for everything that waits on a decision: requests from assistants and
           people, and pairings to approve. The pages they live on no longer carry it. -#}
-      {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
       {#- Requests is part of Inbox (its "Requests" filter), so it has no menu item of its own. -#}
       <a href="/inbox" {{ current(nav.startswith('/inbox') or nav.startswith('/requests')) }}>Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
       <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
@@ -94,6 +95,7 @@
         <div class="account-menu">
           <span class="nav-user">{{ owner }}</span>
           <a href="/settings" {{ current(nav.startswith('/settings')) }}>Settings</a>
+          <a href="/docs">Guides and help</a>
           {% if is_admin %}
           <a href="/admin" {{ current(nav == '/admin') }}>Manage people</a>
           {% endif %}

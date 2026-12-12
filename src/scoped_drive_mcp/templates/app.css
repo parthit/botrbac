@@ -2468,3 +2468,8 @@ main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size
 @media (min-width: 721px) and (max-width: 1060px) { .grid.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .reason.inbox-quote { border-left: 1px dashed var(--line2); margin: 12px 0; }
+.connect-steps { margin: 0 0 14px; padding-left: 1.3em; }
+.connect-steps li { margin: 2px 0; }
+.nav-toggle .count { margin-left: 6px; }
+/* Labels on Landing and Consent read as words, not code. */
+.role-tag, .hero .cost-note, .cost-note { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }

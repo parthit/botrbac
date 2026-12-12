@@ -28,7 +28,7 @@
   {% if owner_meta and owner_meta.webViewLink %}
   <p><a href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
   {% endif %}
-  <details>
+  <details class="disclosure-form">
     <summary>Technical details</summary>
     <dl>
       {% if req.is_onedrive %}<dt>Service</dt><dd>OneDrive</dd>{% endif %}

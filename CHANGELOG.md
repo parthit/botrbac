@@ -79,6 +79,9 @@ version may include breaking changes; they are called out under **Changed** or *
     the assistant like the Inbox does; the Requests column is **Asked to** (“Get a file” for a request
     for something new); Connections drops its page intro; Settings swaps its repeated links for **Stop
     using Bot RBAC**.
+  - The account menu links to **Guides and help**; on phones the **Menu** button shows the Inbox
+    count. Files says how to share with a person before anyone is paired. Overview's connect steps are
+    a numbered list, and Terminal's **Full guide** opens the guide on this site.
   - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and
     its security note moves into **How it works**. Settings folds server details for admins.
   - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a
