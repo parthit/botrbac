@@ -340,7 +340,10 @@ def test_a_failed_fetch_is_not_retried_by_every_request(issuer) -> None:
         calls.append(url)
         raise RuntimeError("issuer down")
 
-    keys = wag.IssuerKeys(MemoryStore(), fetch=down, sleep=lambda _s: None)
+    def no_wait(_seconds: float) -> None:
+        raise AssertionError("a request must not wait for a fetch that failed")
+
+    keys = wag.IssuerKeys(MemoryStore(), fetch=down, sleep=no_wait)
     with pytest.raises(wag.WagError, match="could not be fetched. Try again."):
         keys(ISSUER)
     with pytest.raises(wag.WagError, match="in a minute"):
@@ -547,4 +550,15 @@ def test_a_request_waits_for_keys_another_request_is_fetching(issuer) -> None:
         store, fetch=lambda url: issuer.fetch(url, ()), sleep=other_instance_finishes
     )
     assert [k["kid"] for k in keys(ISSUER)] == ["key-1"]
+    assert issuer.fetched == []
+
+
+def test_a_request_gives_up_waiting_when_the_other_fetch_never_lands(issuer) -> None:
+    store = MemoryStore()
+    store.set_if_absent(wag._refetch_key(ISSUER), "1", ex=60)
+    waits: list[float] = []
+    keys = wag.IssuerKeys(store, fetch=lambda url: issuer.fetch(url, ()), sleep=waits.append)
+    with pytest.raises(wag.WagError, match="in a minute"):
+        keys(ISSUER)
+    assert sum(waits) == pytest.approx(wag.WAIT_FOR_FETCH)
     assert issuer.fetched == []

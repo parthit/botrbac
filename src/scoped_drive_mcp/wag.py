@@ -212,6 +212,11 @@ def _refetch_key(issuer: str) -> str:
     return f"oauth:wagjwksfetch:{hashlib.sha256(issuer.encode()).hexdigest()}"
 
 
+def _failed_key(issuer: str) -> str:
+    """Set for the rest of the gate's minute when a fetch failed: nobody waits for it."""
+    return f"oauth:wagjwksfailed:{hashlib.sha256(issuer.encode()).hexdigest()}"
+
+
 @dataclass
 class IssuerKeys:
     """Each registered issuer's signing keys, kept in the store for KEYS_TTL seconds so
@@ -235,17 +240,21 @@ class IssuerKeys:
                 return []
             # Another request is fetching them right now, or a fetch just failed: wait a
             # moment for its keys rather than refuse at once.
-            waited = self._wait_for_cache(issuer)
-            if waited is not None:
-                return waited
+            if self.store.get(_failed_key(issuer)) is None:
+                waited = self._wait_for_cache(issuer)
+                if waited is not None:
+                    return waited
             raise WagError("The issuer’s keys could not be fetched. Try again in a minute.")
         try:
             keys = self._load(issuer)
-        except WagError:
-            raise
-        except Exception:
+        except Exception as exc:
+            # Requests that find the gate taken are refused at once, not after a wait.
+            self.store.set(_failed_key(issuer), "1", ex=REFETCH_EVERY)
+            if isinstance(exc, WagError):
+                raise
             logger.warning("could not fetch a WAG issuer's keys", exc_info=True)
             raise WagError("The issuer’s keys could not be fetched. Try again.") from None
+        self.store.delete(_failed_key(issuer))
         self.store.set(_cache_key(issuer), json.dumps(keys), ex=KEYS_TTL)
         return keys
 
@@ -258,8 +267,7 @@ class IssuerKeys:
         return keys if isinstance(keys, list) else None
 
     def _wait_for_cache(self, issuer: str) -> list[dict[str, Any]] | None:
-        deadline = time.monotonic() + WAIT_FOR_FETCH
-        while time.monotonic() < deadline:
+        for _ in range(int(WAIT_FOR_FETCH / WAIT_STEP)):
             self.sleep(WAIT_STEP)
             keys = self._cached(issuer)
             if keys is not None:
