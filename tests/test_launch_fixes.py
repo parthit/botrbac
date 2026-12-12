@@ -232,7 +232,7 @@ def test_overview_checklist_and_pending_banner(owner_c, p2_app) -> None:
     result = call_tool(owner_c, token["access_token"], "read_file", file_id="priv-secret")
     assert result.get("isError") is True
     page = owner_c.get("/overview").text
-    assert 'id="pending-banner"' in page and 'href="/requests">Review</a>' in page
+    assert 'id="pending-banner"' in page and 'href="/inbox">Review</a>' in page
 
 
 def test_home_page_has_share_tags(p2_app) -> None:

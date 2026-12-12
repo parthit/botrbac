@@ -25,7 +25,7 @@ from .kit import FormHandler, Handler, Kit
 # makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
 # limit on starting or joining a pairing (bridge.common) applies as well.
 MAX_OPEN_INVITES = 3
-# The longest code the Enter a code field accepts. Codes are 10 characters (`_create` in
+# The longest code the "Have a code?" field accepts. Codes are 10 characters (`_create` in
 # bridge/pairing.py); the margin is for spaces or a dash someone typed between halves.
 INVITE_CODE_MAX = 16
 
@@ -740,6 +740,23 @@ def settings_pages(
         back = "/connections#assistants"
         if ctx.mcp_oauth is None:
             return action_done(request, "error", "That app is not connected.", back)
+        # The assistant card has one Save: it sends the role ("Can") along with the extras.
+        # It goes through the same check and set_role as /oauth/grants/role.
+        role = form.get("role")
+        if role is not None:
+            if role not in APP_ROLES:
+                return action_done(request, "error", "Choose what this app may do.", back)
+            before = {g.id: g.role for g in ctx.mcp_oauth.list_grants(email)}
+            if not await blocking(ctx.mcp_oauth.set_role, grant_id, email, role):
+                return action_done(request, "error", "That app is not connected.", back)
+            if before.get(grant_id) != role:
+                names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
+                audit_owner(
+                    "oauth_role",
+                    grant=grant_id[-5:],
+                    role=role,
+                    client=names.get(grant_id, "an app"),
+                )
         # Only the parts the form showed change; one it didn't show (that part isn't
         # set up on this server) keeps its saved value, so it isn't switched off unseen.
         shown = set((form.get("features_shown") or "").split(","))
@@ -757,6 +774,9 @@ def settings_pages(
             client=names.get(grant_id, "an app"),
             off=",".join(n for n, on in features.items() if not on) or "-",
         )
+        if role is not None:
+            saved = f"Saved. Its next call runs as {ROLE_LABELS[role]}, with these settings."
+            return action_done(request, "ok", saved, back)
         return action_done(request, "ok", "Saved. Its next call uses these settings.", back)
 
     async def notifications_save(request: Request, form: dict[str, str]) -> Response:

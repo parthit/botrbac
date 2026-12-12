@@ -28,14 +28,14 @@
         <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="Allow “{{ r.file_name }}” for {{ who }}? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use." data-confirm-action="Approve">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="next" value="/requests">
-          <button type="submit">Approve<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
+          <button class="soft" type="submit">Approve<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
         </form>
         <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny {{ who }}’s request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="next" value="/requests">
           <button class="danger" type="submit">Deny<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
         </form>
-        <a href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name }}: details and more choices</span></a>
+        <a href="/requests/{{ r.id }}">More choices<span class="sr-only"> for {{ r.file_name }}: allow its folder instead, or see details</span></a>
       </div>
       {% elif r.status == 'pending' %}
       <a class="btn primary" href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name or r.description or "a file" }}: approve or deny</span></a>
@@ -88,8 +88,15 @@
 {% endif %}
 {% endmacro %}
 {% block content %}
-<h1>Requests</h1>
-<p class="muted">An assistant can ask for a file before it is allowed to open it. Approving adds that file, and only that file, to your allowed files. Choose <b>Review</b> to allow its whole folder instead, or when Bot RBAC can’t open the file yet and you need to choose it in Google’s file picker.</p>
+<div class="inbox-head" data-skeleton-keep>
+  <h1>Requests</h1>
+  <nav class="inbox-filter" aria-label="Show">
+    <a href="/inbox">Unread</a>
+    <a href="/inbox?show=all">All</a>
+    <a href="/requests" aria-current="page">Requests</a>
+  </nav>
+</div>
+<p class="muted inbox-lead">What assistants asked for, and what you decided. <b>Approve</b> allows only the one item asked for; <b>More choices</b> lets you allow its whole folder instead.</p>
 <h2>Waiting for you</h2>
 {{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here.") }}
 <h2>Recent decisions</h2>

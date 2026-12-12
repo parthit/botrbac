@@ -26,7 +26,7 @@
   {% if picking %}<input type="hidden" name="request" value="{{ picking.id }}">{% endif %}
   {% if peer_picking %}<input type="hidden" name="peer_request" value="{{ peer_picking.id }}">{% endif %}
   <label class="sr-only" for="q">Search names</label>
-  <input id="q" type="search" name="q" value="{{ q or '' }}" placeholder="Search files you’ve added" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <input id="q" type="search" name="q" value="{{ q or '' }}" placeholder="Search your files by name" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <button type="submit">Search</button>
   <span class="live-slot" id="files-search-clear" data-live-region>{% if q %}<a href="/files?folder=root{{ keep('') }}">Clear search</a>{% endif %}</span>
   {% if picker_ready and not peer_picking %}
@@ -92,14 +92,14 @@
 {%- set forget_here = is_root or q %}
 {% call batch_bar("batch-files", here, "Change several") %}
   <span class="act-who">Your assistant</span>
-  <button type="submit" name="action" value="allow" data-batch-needs='[data-access="off"]:not([data-covered])'>Allow<span data-batch-n></span></button>
+  <button class="soft" type="submit" name="action" value="allow" data-batch-needs='[data-access="off"]:not([data-covered])'>Allow<span data-batch-n></span></button>
   <button class="danger" type="submit" name="action" value="remove" data-batch-needs='[data-access="on"]'
     data-batch-ask="Remove {n} from your assistants?"
     data-batch-note="Your assistants can no longer open them. Sharing with paired people doesn’t change."
     data-batch-warn="allowed">Remove<span data-batch-n></span></button>
   {% if has_pairing %}
   <span class="act-who">Paired people</span>
-  <button type="submit" name="action" value="share" data-batch-needs='[data-share="off"]:not([data-shared-under])'>Share<span data-batch-n></span></button>
+  <button class="soft" type="submit" name="action" value="share" data-batch-needs='[data-share="off"]:not([data-shared-under])'>Share<span data-batch-n></span></button>
   <button class="danger" type="submit" name="action" value="unshare" data-batch-needs='[data-share="on"]'
     data-batch-ask="Stop sharing {n} with paired people?"
     data-batch-note="Paired people’s assistants can no longer read them. What your own assistants can use doesn’t change."
@@ -183,10 +183,9 @@
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="file_id" value="{{ r.id }}">
           <input type="hidden" name="next" value="{{ here }}">
-          <button type="submit">{{ "Allow the target" if r.is_shortcut else "Allow" }}<span class="sr-only"> {{ r.name }}</span></button>
+          <button class="soft" type="submit">{{ "Allow the target" if r.is_shortcut else "Allow" }}<span class="sr-only"> {{ r.name }}</span></button>
         </form>
         {% endif %}
-        {% if r.covered_by %}<span class="muted" data-access-when="off"{% if r.granted %} hidden{% endif %}>Allowed via folder</span>{% endif %}
         </div>
         {% if has_pairing or r.ext_shared or r.shared_by %}
         <div class="act-line"><span class="act-who">Paired people</span>
@@ -201,7 +200,7 @@
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="file_id" value="{{ r.id }}">
           <input type="hidden" name="next" value="{{ here }}">
-          <button type="submit">{{ "Share the target" if r.is_shortcut else "Share" }}<span class="sr-only"> {{ r.name }} with paired people</span></button>
+          <button class="soft" type="submit">{{ "Share the target" if r.is_shortcut else "Share" }}<span class="sr-only"> {{ r.name }} with paired people</span></button>
         </form>
         {% else %}
         {#- Shared through a folder above it: nothing to do on this row, so say why. -#}

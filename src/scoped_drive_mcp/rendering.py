@@ -12,6 +12,7 @@ import secrets
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
@@ -328,6 +329,19 @@ _env.globals["shared_href"] = shared_href
 _env.globals["human_size"] = human_size
 _env.globals["assistant_label"] = assistant_label
 _env.filters["when"] = when
+
+
+_H2 = re.compile(r'<h2 id="([^"]+)"[^>]*>(.*?)</h2>', re.S)
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def headings(html: str) -> list[tuple[str, Markup]]:
+    """The (id, text) of each <h2 id> in a guide's own template body, for its "On this page"
+    list. Only our templates go through it, so their text is already escaped HTML."""
+    return [(i, Markup(_TAGS.sub("", t).strip())) for i, t in _H2.findall(str(html))]  # noqa: S704
+
+
+_env.filters["headings"] = headings
 _env.filters["epoch"] = epoch_iso
 _env.globals["icon_kind"] = icon_kind
 _env.globals["role_labels"] = ROLE_LABELS

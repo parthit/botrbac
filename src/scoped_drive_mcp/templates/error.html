@@ -5,7 +5,9 @@
 {% block content %}
 <div class="card empty" role="alert">
   <h1>{{ heading }}</h1>
-  {% if not (not_found and message == "Page not found.") %}<p>{{ message }}</p>{% endif %}
+  {% if not_found and message in ("Page not found.", "This page doesn’t exist.") %}
+  <p>The link may be old, or the address may have a typo. Nothing you allowed or shared has changed.</p>
+  {% else %}<p>{{ message }}</p>{% endif %}
   {% if status_code is defined and status_code >= 500 and request_id() %}<p class="muted" id="error-reference">If you report this, include this reference: <code>{{ request_id() }}</code></p>{% endif %}
   <div class="actions">
     {% if actions %}
@@ -27,5 +29,20 @@
     {% if not owner %}<a class="btn" href="/login">Sign in</a>{% endif %}
     {% endif %}
   </div>
+  {% if not_found and not actions %}
+  <nav class="error-links" aria-label="Places to go">
+    <p class="muted small">Or go to</p>
+    <ul>
+      {% if owner %}
+      <li><a href="/inbox">Inbox</a> <span class="muted">requests waiting for you</span></li>
+      <li><a href="/files">Files</a> <span class="muted">what your assistants can use</span></li>
+      <li><a href="/connections">Connections</a> <span class="muted">your assistants and services</span></li>
+      {% else %}
+      <li><a href="/docs">Guides</a> <span class="muted">how Bot RBAC works</span></li>
+      <li><a href="/faq">FAQ</a> <span class="muted">common questions</span></li>
+      {% endif %}
+    </ul>
+  </nav>
+  {% endif %}
 </div>
 {% endblock %}

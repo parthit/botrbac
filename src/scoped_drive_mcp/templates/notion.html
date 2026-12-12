@@ -51,7 +51,7 @@
       <form class="inline" method="post" action="/notion/allow">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="page_id" value="{{ v.id }}">
-        <button type="submit">Allow<span class="sr-only"> {{ v.title }}</span></button>
+        <button class="soft" type="submit">Allow<span class="sr-only"> {{ v.title }}</span></button>
       </form>
       {% endif %}
     </td>

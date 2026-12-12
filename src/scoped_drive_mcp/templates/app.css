@@ -253,7 +253,7 @@ header .nav-menu-link, #site-nav > .nav-menu-close { display: none; }
   border-radius: 999px;
   background: var(--accent);
   color: var(--card);
-  font: 600 11px var(--mono);
+  font: 600 12px var(--mono);
 }
 .account { position: relative; margin: 0 0 0 auto; border-top: 0; }
 .account summary {
@@ -407,6 +407,14 @@ button.danger:hover, .btn.danger:hover {
   border-color: var(--bad);
   filter: none;
 }
+/* The positive choice in a list of rows (Allow, Share): tinted, so it reads as the main
+   action without a page of solid buttons. Solid .primary stays for one decision a page. */
+button.soft, .btn.soft {
+  background: var(--accent-wash);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line2));
+  color: var(--accent-hover);
+}
+button.soft:hover, .btn.soft:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.ghost { background: transparent; }
 .btn[aria-disabled="true"], button:disabled { opacity: 0.45; pointer-events: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -439,7 +447,7 @@ input[type="text"], input[type="search"], input[type="url"], input[type="passwor
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font: 500 12px/1.3 var(--font);
+  font: 500 13px/1.3 var(--font);
   letter-spacing: 0;
   padding: 3px 9px;
   border-radius: 999px;
@@ -502,7 +510,9 @@ code {
   background: var(--wash);
   padding: 1px 6px;
   border-radius: 4px;
-  word-break: break-all;
+  /* Long names (env vars, URLs) move to the next line whole and break only if they can't fit. */
+  word-break: normal;
+  overflow-wrap: anywhere;
   color: var(--ink);
 }
 .copy-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
@@ -857,7 +867,7 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   table.cards td::before {
     content: attr(data-label);
     color: var(--ink3);
-    font: 500 11px var(--mono);
+    font: 500 12px var(--mono);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     text-align: left;
@@ -901,7 +911,7 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   table.cards:has(> thead th:nth-child(6)) td::before {
     content: attr(data-label);
     color: var(--ink3);
-    font: 500 11px var(--mono);
+    font: 500 12px var(--mono);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     text-align: left;
@@ -999,7 +1009,7 @@ fieldset.roles { padding-top: 0; }
 .stack .role input { width: 18px; }
 .card.consent .consent-check + .actions { margin-top: 18px; }
 .role-tag {
-  font: 500 11px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase;
+  font: 500 12px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--ok); margin-left: 6px; white-space: nowrap;
 }
 .card.consent .actions { margin: 0 0 14px; gap: 10px; }
@@ -1067,7 +1077,7 @@ table.cards td.when { white-space: nowrap; }
 .card-head h2, .card-head h3 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 500; }
 .card h3 { margin: 0 0 8px; }
 .card h4 { margin: 16px 0 6px; font-size: 15px; font-weight: 600; }
-.id-chip { font: 500 12px var(--mono); letter-spacing: 0.02em; }
+.id-chip { font: 500 13px var(--mono); letter-spacing: 0.02em; }
 .placeholder { border-style: dashed; background: transparent; }
 .placeholder:hover { border-color: var(--line); }
 details.disclosure-form { border-top: 0; margin-top: 4px; }
@@ -1365,15 +1375,6 @@ dialog.confirm .actions { justify-content: flex-end; }
   .sticker .ask { font-size: 14px; }
 }
 
-/* "Can [Read only] Save" on one line. Wide screens keep the plain inline form; narrow
-   ones shrink the dropdown so Save stays beside it instead of wrapping underneath. */
-form.role-form { display: inline; margin: 0; }
-@media (max-width: 640px) {
-  form.role-form { display: flex; align-items: center; gap: 8px 10px; margin: 0 0 12px; }
-  form.role-form label { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; white-space: nowrap; }
-  form.role-form select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 360px; }
-}
-
 /* Search: the box takes the row, the button sits beside it. */
 form[role="search"] input[type="search"] { flex: 1 1 12rem; width: auto; max-width: 360px; }
 /* Live search (ui.js): results follow the typing, so the Search button goes; Enter still
@@ -1575,15 +1576,22 @@ table.cards tr.ticked td, .file.ticked { background: var(--accent-wash); }
   inset: 0 !important;
   margin: auto !important;
 }
+/* Always offered (the page can't see inside Google's frame), so it reads as help, not as
+   an alert: a quiet line with a link-style button. */
 .safari-note {
   font-size: 14px;
-  margin: 4px 0 16px;
-  padding: 10px 14px;
-  border: 1px solid var(--accent);
-  border-radius: 12px;
-  background: var(--accent-wash);
-  color: var(--ink);
+  margin: -4px 0 16px;
+  color: var(--ink2);
 }
+.safari-note p { margin: 0 0 6px; }
+.safari-note summary { cursor: pointer; min-height: 32px; }
+.safari-note details p { margin: 4px 0 0; }
+.safari-note button {
+  height: auto; min-height: 32px; padding: 0 2px; border: 0; background: none;
+  color: var(--accent); font: inherit; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.safari-note button:hover { background: none; color: var(--ink); }
 
 /* ---- Bot RBAC Terminal ---------------------------------------------------------------
    Setup steps with copy buttons, the terminals and roles tables, and the role form. */
@@ -1670,7 +1678,7 @@ textarea:focus-visible, input[type="number"]:focus-visible { outline: 2px solid 
 .stack .term-tick:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); }
 .term-tick input { width: 16px; height: 16px; margin: 0; }
 .stack .term-tick.is-covered { border-style: dashed; border-color: var(--accent); }
-.term-via { font: 400 12px/1.2 var(--font); color: var(--ink2); }
+.term-via { font: 400 13px/1.3 var(--font); color: var(--ink2); }
 .term-via:empty { display: none; }
 .term-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0 0 8px; }
 .term-group-head .term-server { margin: 0; }
@@ -1911,7 +1919,11 @@ ol.sharing-steps { padding-left: 1.3em; margin-bottom: 6px; }
 ol.sharing-steps li { margin: 2px 0; }
 
 /* Inbox (inbox.html): a list beside the open item; on a phone, one at a time. */
-.inbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.inbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 0 0 12px; }
+.inbox-lead { margin: 0 0 20px; }
+.mode-note { margin: 0 0 20px; padding: 2px 0 2px 16px; border-left: 3px solid var(--line2); color: var(--ink2); max-width: 760px; }
+.mode-note b { color: var(--ink); }
+.inbox-pick p { margin: 0 0 6px; }
 .inbox-head h1 { margin: 0; }
 .inbox-filter { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 999px; }
 .inbox-filter a {
@@ -1919,7 +1931,7 @@ ol.sharing-steps li { margin: 2px 0; }
   border-radius: 999px; color: var(--ink2); text-decoration: none; font-weight: 600; font-size: 14px;
 }
 .inbox-filter a[aria-current="page"] { background: var(--ink); color: var(--card); }
-.inbox-n { font: 600 11px var(--mono); }
+.inbox-n { font: 600 12px var(--mono); }
 .inbox-all { margin-left: auto; }
 .inbox { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .inbox-list, .inbox-item {
@@ -2021,7 +2033,7 @@ details.faq-item > p { padding: 0 0 16px; }
   .hero .sub { font-size: 17px; line-height: 1.5; margin: 16px 0 0; }
   .hero .disclosure.short { margin-top: 14px; font-size: 13.5px; }
   .hero .ctas { margin: 12px 0 0; gap: 10px; }
-  .hero .cost-note { margin-top: 10px; font-size: 11.5px; }
+  .hero .cost-note { margin-top: 10px; font-size: 12px; }
   .hero .trust { margin-top: 22px; font-size: 15.5px; line-height: 23px; gap: 6px; }
   .hero .define { margin-top: 12px; }
   .hero .disclosure.exact { margin-top: 16px; }
@@ -2036,7 +2048,7 @@ details.faq-item > p { padding: 0 0 16px; }
   /* Call diagram: three slim boxes. */
   .diagram-row { gap: 2px; }
   .sticker { padding: 10px 14px 4px; }
-  .sticker .eye { margin-bottom: 6px; font-size: 11px; }
+  .sticker .eye { margin-bottom: 6px; font-size: 12px; }
   .sticker .ask { padding: 5px 0; font-size: 13.5px; }
   .diagram-row .arrow { width: 14px; height: 14px; }
   /* Who it is for: tighter cards. */
@@ -2203,14 +2215,14 @@ details.faq-item > p { padding: 0 0 16px; }
   /* The role matrix fits a phone: a narrow name column, short wrapped heads. */
   .gtable-matrix { min-width: 0; table-layout: fixed; font-size: 14px; }
   .gtable-matrix thead th:first-child, .gtable-matrix tbody th { width: 38%; }
-  .gtable-matrix thead th { font-size: 10px; letter-spacing: 0.02em; padding-right: 4px; }
+  .gtable-matrix thead th { font-size: 12px; letter-spacing: 0; padding-right: 4px; overflow-wrap: anywhere; }
   .gtable-matrix td { white-space: normal; font-size: 13px; padding-right: 4px; }
   /* Tool names stay whole: a wider name column and smaller code in it. */
   .gtable-matrix thead th:first-child, .gtable-matrix tbody th { width: 48%; }
-  .gtable-matrix tbody th code { font-size: 10.5px; padding: 1px 3px; }
+  .gtable-matrix tbody th code { font-size: 12px; padding: 1px 3px; }
   .guide-url code { font-size: 13px; padding: 6px 8px; }
   .guide-code code { font-size: 13px; }
-  .gtable code { font-size: 12.5px; }
+  .gtable code { font-size: 13px; }
 }
 /* Loading skeletons (ui.js): shown in <main> while the next page loads. They reuse the real
    row and card boxes (.files/.file, .card, .grid), so the page lands without anything moving.
@@ -2304,3 +2316,39 @@ button.is-busy::after, .btn.is-busy::after {
 .board form { margin-top: 8px; }
 .plan-steps { padding-left: 1.4em; margin: 8px 0; display: grid; gap: 8px; }
 .plan-steps p { margin: 2px 0; }
+
+/* Connections: the section links act as tabs once ui.js has picked one (data-show).
+   Without JavaScript every section shows, one under the other. */
+.hash-tabs[data-show] > section { display: none; }
+.hash-tabs[data-show="services"] > #services,
+.hash-tabs[data-show="assistants"] > #assistants,
+.hash-tabs[data-show="roles"] > #roles,
+.hash-tabs[data-show="other-people"] > #other-people { display: block; }
+.hash-tabs[data-show] > section > h2:first-child { margin-top: 8px; }
+form.role-form { display: grid; gap: 14px; margin: 14px 0 4px; padding: 16px 0 0; border-top: 1px solid var(--line); }
+form.role-form .role-level label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-weight: 600; }
+form.role-form select { width: min(100%, 280px); }
+.role-form fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
+.role-form legend { font-weight: 600; padding: 0; margin: 0 0 6px; }
+.role-form .actions { margin: 0; }
+.card-foot { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.error-links { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.error-links p { margin: 0 0 8px; }
+.error-links ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.error-links a { font-weight: 600; margin-right: 6px; }
+.pair-steps { margin: 4px 0 12px; padding-left: 1.4em; }
+.pair-steps li { margin: 0 0 4px; }
+.settings-links { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.settings-links a { font-weight: 600; margin-right: 6px; }
+/* Home hero: Google's button is the one main action; "See how it works" reads as a link. */
+.hero .btn.cta-more { border-color: transparent; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line2); }
+.hero .btn.cta-more::after { content: "→"; text-decoration: none; display: inline-block; }
+.hero .btn.cta-more:hover { background: transparent; text-decoration-color: currentColor; }
+.login-facts { max-width: 560px; margin: 8px auto 24px; padding: 0 0 0 1.2em; text-align: left; color: var(--ink2); font-size: 15.5px; line-height: 1.55; }
+.login-facts li { margin: 0 0 8px; }
+/* Guides: the "On this page" list (_layout.html) reuses the FAQ's .guide-toc box. */
+.guide-head + .guide-toc { margin: 0 0 32px; }
+.guide-toc .eye { margin: 0 0 8px; }
+.guide-toc ol { margin: 0; padding-left: 1.3em; columns: 2 260px; column-gap: 28px; }
+.guide-toc ol li a { display: inline; }
+.guide-toc ol li { padding: 3px 0; }

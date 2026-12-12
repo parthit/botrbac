@@ -31,6 +31,17 @@
       <p class="lede">{% block lede %}{{ page.description }}{% endblock %}</p>
       <p class="guide-updated">Updated <time datetime="{{ page.updated.isoformat() }}">{{ page.updated.strftime("%B") }} {{ page.updated.day }}, {{ page.updated.year }}</time></p>
     </div>
+    {#- A long guide lists its sections first, so a reader can jump to theirs. -#}
+    {%- set body_html = self.body() %}
+    {%- set toc = [] if 'class="guide-toc"' in body_html else body_html | headings %}
+    {% if toc | length >= 4 %}
+    <nav class="guide-toc" aria-labelledby="toc-title">
+      <p class="eye" id="toc-title">On this page</p>
+      <ol>
+        {% for id, text in toc %}<li><a href="#{{ id }}">{{ text }}</a></li>{% endfor %}
+      </ol>
+    </nav>
+    {% endif %}
     <div class="guide-body">
       {% block body %}{% endblock %}
     </div>

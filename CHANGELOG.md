@@ -47,6 +47,30 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- **Dashboard design pass**, so a first-time person can find their way:
+  - **Requests** is no longer its own menu item. It is the **Requests** filter next to Unread and All
+    in **Inbox**, and the Overview banner's **Review** opens Inbox. The Inbox explains its number only
+    when Unread and the menu's number differ, and its empty panel says what Approve and Deny do.
+  - **Connections** shows Services, Assistants and Roles as tabs (links to `/connections#…` still
+    land on the right one). Each assistant card has **one Save changes** for “What it can do” (was
+    “Can”) and its extras, with Disconnect set apart below.
+  - Buttons mean the same everywhere: the one decision on a page is solid, Allow, Share and Approve in
+    a list are tinted, and Remove, Deny and Disconnect stay quiet. **Review** in the Requests table is
+    now **More choices**, as in Inbox.
+  - **Files**: an item allowed through its folder no longer repeats “Allowed via folder” beside its
+    badge; the search box says “Search your files by name”; the always-shown picker help is a quiet
+    line, and the iPhone steps fold away.
+  - **Sharing** explains pairing once, in the **Pair with a person** card; **Enter a code** is now
+    **Have a code?**, with an example in the box. **Terminal** puts **Connect your first computer**
+    before **How it works**, which is folded.
+  - **Settings** shows your account (who you are signed in as, where things are, Sign out).
+  - **Page not found** says why it may have happened and links to Inbox, Files and Connections (Guides
+    and FAQ when signed out).
+  - Sign-in lists what signing in shares as short points; the home hero drops its duplicate Privacy and
+    Terms links (they stay in the footer) and **See how it works** is a link.
+  - Guides with four or more sections start with an **On this page** list. Small print is at least
+    12px, labels and badges a little larger, and long names in code no longer break mid-word.
+
 - The home page title and description say "AI assistants", not only "AI agents": "Bot RBAC:
   Role-based access control for AI assistants".
 - The question list at the top of the FAQ has larger tap targets on phones (at least 24px tall).

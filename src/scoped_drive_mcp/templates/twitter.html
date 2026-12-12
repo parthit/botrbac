@@ -60,7 +60,7 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label class="sr-only" for="xs">X account or list</label>
   <input id="xs" type="text" name="source" required maxlength="300" placeholder="@handle, x.com/handle or x.com/i/lists/…">
-  <button type="submit">Allow</button>
+  <button class="soft" type="submit">Allow</button>
 </form>
 
 <h2>Your lists</h2>
@@ -80,7 +80,7 @@
       <form class="inline" method="post" action="/twitter/allow">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="source" value="{{ l.id }}">
-        <button type="submit">Allow<span class="sr-only"> {{ l.name }}</span></button>
+        <button class="soft" type="submit">Allow<span class="sr-only"> {{ l.name }}</span></button>
       </form>
       {% endif %}
     </td>

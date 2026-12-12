@@ -70,8 +70,8 @@ def test_list_row_for_a_known_file_has_approve_deny_and_review(owner) -> None:
     assert 'data-confirm="Deny ' in row
     assert 'class="primary"' not in row and "btn primary" not in row
     assert "autofocus" not in row
-    # The wider choice (its folder) stays one click away.
-    assert f'<a href="/requests/{rid}">Review' in row
+    # The wider choice (its folder) stays one click away, named as in the Inbox.
+    assert f'<a href="/requests/{rid}">More choices' in row
     # No folder can be chosen from the list: the form carries no target.
     assert "target_id" not in row
 
@@ -221,7 +221,7 @@ def _invite(c) -> str:
 def test_people_page_offers_invite_and_join(owner) -> None:
     page = owner.get(PEOPLE).text
     assert 'action="/bridge/invite"' in page and 'action="/bridge/join"' in page
-    assert '<label for="invite-code">Enter a code</label>' in page
+    assert '<label for="invite-code">Have a code?</label>' in page
     assert 'id="invite-code" name="invite_code"' in page
     assert f'maxlength="{INVITE_CODE_MAX}"' in page
 

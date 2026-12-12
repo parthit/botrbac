@@ -1897,4 +1897,39 @@
       b.removeAttribute("aria-busy");
     });
   });
+  // ---- Section links that act as tabs (Connections) ---------------------------------
+  // The page holds every section, and its links are plain #anchors, so a link from
+  // anywhere (/connections#assistants, #app-…, #role-card-…) still lands right. Here only
+  // the section holding the anchor is shown; data-show on the wrapper does the hiding
+  // (app.css), so a section that ui.js later swaps in follows along.
+  (function () {
+    var root = document.querySelector("[data-hash-tabs]");
+    var nav = document.querySelector("[data-hash-tabs-nav]");
+    if (!root || !nav) return;
+    var links = nav.querySelectorAll('a[href^="#"]');
+    function sectionOf(id) {
+      var el = id && document.getElementById(id);
+      while (el && el.parentNode !== root) el = el.parentNode;
+      return el && el.tagName === "SECTION" ? el : null;
+    }
+    function show(scroll) {
+      var id = decodeURIComponent((window.location.hash || "").slice(1));
+      var section = sectionOf(id) || root.querySelector(":scope > section");
+      if (!section) return;
+      root.setAttribute("data-show", section.id);
+      Array.prototype.forEach.call(links, function (a) {
+        if (a.getAttribute("href") === "#" + section.id) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      });
+      if (!scroll) return;
+      var target = id && document.getElementById(id);
+      // A tab keeps the page heading and the tabs in view; a deeper anchor scrolls to it.
+      if (!target || target === section) window.scrollTo(0, 0);
+      else target.scrollIntoView();
+    }
+    window.addEventListener("hashchange", function () { show(true); });
+    show(true);
+    // The browser scrolls to the #anchor itself once the page has loaded: settle after it.
+    if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
+  })();
 })();

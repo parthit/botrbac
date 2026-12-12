@@ -5,7 +5,7 @@
 {% if pending_count %}
 <div class="warn action-banner" role="status" id="pending-banner">
   <p><b>{{ pending_count }} request{{ "" if pending_count == 1 else "s" }} waiting for you.</b> An assistant is blocked until you approve or deny {{ "it" if pending_count == 1 else "them" }}.</p>
-  <a class="btn primary" href="/requests">Review</a>
+  <a class="btn primary" href="/inbox">Review</a>
 </div>
 {% endif %}
 {% include "_mode.html" %}
@@ -57,6 +57,7 @@
   </div>
 </div>
 {% endif %}
+<h2 class="sr-only">At a glance</h2>
 <div class="grid stats">
   <div class="card stat">
     <span class="muted">Allowed files</span>
@@ -68,7 +69,7 @@
     <span class="muted">Requests</span>
     <b>{{ pending_count }}</b>
     <span class="muted">{% if pending_count %}waiting for you{% else %}nothing waiting{% endif %}</span>
-    <a href="/requests">View requests</a>
+    <a href="/inbox">Open Inbox</a>
   </div>
   {% if mailbox_summary or shared_summary %}
   <div class="card stat" id="mailbox-summary">

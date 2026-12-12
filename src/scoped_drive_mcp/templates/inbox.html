@@ -6,6 +6,7 @@
   <nav class="inbox-filter" aria-label="Show">
     <a href="/inbox" {% if not show %}aria-current="page"{% endif %}>Unread{% if unread_count %} <span class="inbox-n" aria-label="{{ unread_count }} unread">{{ unread_count }}</span>{% endif %}</a>
     <a href="/inbox?show=all" {% if show %}aria-current="page"{% endif %}>All</a>
+    <a href="/requests">Requests</a>
   </nav>
   {% if any_unread %}
   <form class="inline inbox-all" method="post" action="/inbox/mark">
@@ -19,8 +20,7 @@
 {#- The menu's Inbox number counts only what waits for a decision; Unread above counts
     everything not yet read (messages and files too). Say both, so they don't look at odds. -#}
 {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
-<p class="muted" data-skeleton-keep>Everything that waits for you, from Requests, Sharing and Activity. Requests and pairings stay
-  unread until you decide them.{% if waiting %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision: that is the number beside Inbox in the menu. Unread also counts messages and files.</span>{% endif %}</p>
+<p class="muted inbox-lead" data-skeleton-keep>What came in for you: requests, pairings, messages and files.{% if waiting and waiting != unread_count %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision: that is the number beside Inbox in the menu. Unread also counts messages and files.</span>{% endif %}</p>
 {% if push_hint %}
 <p class="small muted inbox-push" data-skeleton-keep>Want to hear when something new arrives? <a href="/settings#push">Turn on notifications in Settings</a>.</p>
 {% endif %}
@@ -86,7 +86,7 @@
         <input type="hidden" name="next" value="/inbox">
         <button class="danger" type="submit">Deny</button>
       </form>
-      <a href="{{ chosen.href }}">More choices</a>
+      <a href="{{ chosen.href }}">More choices<span class="sr-only">: allow its folder instead, or see details</span></a>
       {% else %}
       <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% endif %}
@@ -101,8 +101,15 @@
       {% endif %}
     </div>
     {% if chosen.waiting %}<p class="small muted">Stays in Unread until you decide.</p>{% endif %}
+    {% elif rows %}
+    <div class="inbox-pick">
+      <p><b>Choose an item on the left</b> to read it and decide.</p>
+      <p class="muted small">Approve allows only the one item asked for. Deny tells the assistant no. Nothing changes until you choose.</p>
+    </div>
     {% else %}
-    <p class="muted">Choose an item to see it here.</p>
+    <div class="inbox-pick">
+      <p class="muted small">Past decisions are under <a href="/requests">Requests</a>. Everything your assistants did is in <a href="/activity">Activity</a>.</p>
+    </div>
     {% endif %}
   </section>
 </div>

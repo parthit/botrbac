@@ -1,0 +1,135 @@
+"""The design review pass: one menu item for decisions (Inbox, with Requests inside it), one
+Save on each assistant card, Connections sections as tabs, a 404 that says where to go,
+Settings with the account on it, and an "On this page" list on long guides."""
+
+import re
+
+import pytest
+
+from tests.dash import client, login, post
+from tests.test_mcp_oauth import connect
+
+
+@pytest.fixture
+def owner_c(p2_app):
+    c = client(p2_app)
+    assert login(c).status_code == 303
+    return c
+
+
+def _grant(app):
+    grants = app.state.dashboard.mcp_oauth.list_grants("owner@example.com")
+    assert len(grants) == 1
+    return grants[0]
+
+
+# ---- navigation -----------------------------------------------------------------------
+
+
+def test_requests_live_under_inbox_in_the_menu(owner_c) -> None:
+    page = owner_c.get("/requests").text
+    menu = page.split('<nav id="site-nav"', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/requests"' not in menu
+    # On Requests the menu marks Inbox, and the page's filter marks Requests.
+    assert re.search(r'<a href="/inbox" class="on" aria-current="page">Inbox', menu)
+    assert '<a href="/requests" aria-current="page">Requests</a>' in page
+    inbox = owner_c.get("/inbox").text
+    assert '<a href="/requests">Requests</a>' in inbox
+
+
+# ---- Connections ------------------------------------------------------------------------
+
+
+def test_assistant_card_has_one_save_for_level_and_extras(owner_c, p2_app) -> None:
+    connect(owner_c)
+    gid = _grant(p2_app).id
+    page = owner_c.get("/connections").text
+    card = page.split(f'id="app-{gid}"', 1)[1].split("</article>", 1)[0]
+    assert card.count('type="submit">Save changes') == 1
+    assert 'action="/oauth/grants/role"' not in card
+    form = card.split('<form class="role-form"', 1)[1].split("</form>", 1)[0]
+    assert 'action="/oauth/grants/features"' in form
+    assert 'name="role"' in form and 'name="feature_mailbox"' in form
+    # The sections are tabs once ui.js runs; every section is still in the page.
+    assert "data-hash-tabs" in page and "data-hash-tabs-nav" in page
+    for section in ("services", "assistants"):
+        assert f'<section id="{section}">' in page
+
+
+def test_one_save_changes_the_level_and_the_extras(owner_c, p2_app) -> None:
+    connect(owner_c)
+    gid = _grant(p2_app).id
+    r = post(
+        owner_c,
+        "/oauth/grants/features",
+        grant_id=gid,
+        role="editor",
+        features_shown="mailbox,shared",
+        feature_shared="on",
+    )
+    assert r.status_code == 303
+    assert _grant(p2_app).role == "editor"
+    features = p2_app.state.dashboard.mcp_oauth.features_of(gid)
+    assert features["shared"] is True and features["mailbox"] is False
+
+
+def test_one_save_refuses_an_unknown_level_and_changes_nothing(owner_c, p2_app) -> None:
+    connect(owner_c)
+    grant = _grant(p2_app)
+    before = p2_app.state.dashboard.mcp_oauth.features_of(grant.id)
+    r = post(
+        owner_c,
+        "/oauth/grants/features",
+        grant_id=grant.id,
+        role="owner",
+        features_shown="mailbox,shared",
+    )
+    assert r.status_code == 303
+    assert _grant(p2_app).role == grant.role
+    assert p2_app.state.dashboard.mcp_oauth.features_of(grant.id) == before
+
+
+def test_one_save_cannot_change_someone_elses_assistant(owner_c, p2_app) -> None:
+    connect(owner_c)
+    grant = _grant(p2_app)
+    eve = client(p2_app)
+    assert login(eve, "eve-code").status_code == 303
+    r = post(eve, "/oauth/grants/features", grant_id=grant.id, role="admin", features_shown="")
+    assert r.status_code == 303
+    assert _grant(p2_app).role == grant.role
+
+
+# ---- Settings and the 404 ---------------------------------------------------------------
+
+
+def test_settings_shows_the_account(owner_c) -> None:
+    page = owner_c.get("/settings").text
+    assert 'id="account"' in page and "Signed in as <b>owner@example.com</b>" in page
+    assert 'action="/logout"' in page.split('id="account"', 1)[1]
+
+
+def test_page_not_found_says_why_and_where_to_go(owner_c, p2_app) -> None:
+    signed_in = owner_c.get("/no-such-page")
+    assert signed_in.status_code == 404
+    assert "The link may be old" in signed_in.text
+    links = signed_in.text.split('class="error-links"', 1)[1]
+    for href in ("/inbox", "/files", "/connections"):
+        assert f'href="{href}"' in links
+    public = client(p2_app).get("/no-such-page")
+    assert public.status_code == 404
+    links = public.text.split('class="error-links"', 1)[1]
+    assert 'href="/docs"' in links and 'href="/inbox"' not in links
+
+
+# ---- guides -----------------------------------------------------------------------------
+
+
+def test_long_guides_list_their_sections(p2_app) -> None:
+    c = client(p2_app)
+    page = c.get("/docs/how-it-works").text
+    toc = page.split('<nav class="guide-toc"', 1)[1].split("</nav>", 1)[0]
+    body = page.split('<div class="guide-body">', 1)[1].split('<nav class="guide-pager"', 1)[0]
+    ids = re.findall(r'<h2 id="([^"]+)"', body)
+    assert ids and re.findall(r'href="#([^"]+)"', toc) == ids
+    # The FAQ has its own list of questions: no second one.
+    assert c.get("/faq").text.count('class="guide-toc"') == 1
