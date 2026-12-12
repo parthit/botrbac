@@ -91,13 +91,12 @@ args = ["gateway", "--agent", "codex"]</pre>
     </dl>
   </details>
   </details>
-  <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It stops an agent from going around your rules; it cannot stop someone who owns the computer from removing it. <a href="{{ site.repo_url }}/blob/main/docs/terminal.md">Full guide</a></p>
 </section>
 {%- endmacro %}
 {% block content %}
 <h1>Terminal</h1>
 {{ terminal_tabs('terminals') }}
-<p class="muted lead">Choose which tools the AI agents on your computers may use: Claude Code, Codex, Cursor, Gemini CLI or any agent that supports MCP.</p>
+<p class="muted lead">For coding agents on your computer, such as Claude Code, Codex, Cursor or Gemini CLI: choose which tools they may use. Only use AI in a browser or app? You can skip this page.</p>
 
 {#- With no computer yet, the way to connect one comes first; how it works folds below. -#}
 {% if not terminals %}{{ setup_card(true) }}{% endif %}
@@ -115,6 +114,7 @@ args = ["gateway", "--agent", "codex"]</pre>
     <li><b>Full access</b>: nothing is blocked; the checks are switched off, but calls are still logged.</li>
     <li><b>No tools</b>: blocks everything, to pause a computer.</li>
   </ul>
+  <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It stops an agent from going around your rules; it cannot stop someone who owns the computer from removing it. <a href="{{ site.repo_url }}/blob/main/docs/terminal.md">Full guide</a></p>
 </details>
 
 {% if not terminals %}

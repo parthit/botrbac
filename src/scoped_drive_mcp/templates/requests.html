@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Requests{% endblock %}
+{% block title %}Requests · Inbox{% endblock %}
 {% macro table(items, empty, status=True) %}
 {% if items %}
 <table class="cards req-table">
@@ -28,7 +28,7 @@
         <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="Allow “{{ r.file_name }}” for {{ who }}? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use." data-confirm-action="Approve">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="next" value="/requests">
-          <button class="soft" type="submit">Approve<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
+          <button class="primary" type="submit">Approve<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
         </form>
         <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny {{ who }}’s request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -38,7 +38,7 @@
         <a class="btn" href="/requests/{{ r.id }}">More choices<span class="sr-only"> for {{ r.file_name }}: allow its folder instead, or see details</span></a>
       </div>
       {% elif r.status == 'pending' %}
-      <a class="btn soft" href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name or r.description or "a file" }}: approve or deny</span></a>
+      <a class="btn primary" href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name or r.description or "a file" }}: approve or deny</span></a>
       {% else %}
       <a href="/requests/{{ r.id }}">Details<span class="sr-only"> of {{ r.file_name or r.description or "a file" }}</span></a>
       {% endif %}
@@ -74,7 +74,7 @@
     </td>
     <td data-label="Decision">
       {% if r.status == 'pending' %}
-      <a class="btn soft" href="/requests/peer/{{ r.id }}">Approve or decline<span class="sr-only"> the request from {{ r.requester }}</span></a>
+      <a class="btn primary" href="/requests/peer/{{ r.id }}">Approve or decline<span class="sr-only"> the request from {{ r.requester }}</span></a>
       {% else %}
       <a href="/requests/peer/{{ r.id }}">Details<span class="sr-only"> of the request from {{ r.requester }}</span></a>
       {% endif %}

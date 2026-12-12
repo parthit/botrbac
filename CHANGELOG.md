@@ -62,6 +62,12 @@ version may include breaking changes; they are called out under **Changed** or *
   - Buttons mean the same everywhere: the one decision on a page is solid, Allow, Share and Approve in
     a list are tinted, and Remove, Deny and Disconnect are a neutral outline that turns red only on
     hover. **Review** in the Requests table is now **More choices**, a button, as in Inbox.
+  - **Approve** is solid wherever it appears (it still asks to confirm in a list), beside a neutral
+    **Deny**. Activity's filters are labelled chips (**Show**, **Assistant**), the chosen one filled.
+    Table headers and labels are sentence case, page titles are a little smaller, and every tick box
+    and radio button is 22px. An assistant's id suffix (…ab12c) shows only when two share a name.
+  - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and
+    its security note moves into **How it works**. Settings folds server details for admins.
   - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a
     compact card per request on phones; Unread / All / Requests sits on its own line under the title.
   - **Files**: an item allowed through its folder no longer repeats “Allowed via folder” beside its

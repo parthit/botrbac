@@ -90,18 +90,18 @@
 
 <h2>Connect an assistant</h2>
 <div class="card" id="mcp-address">
-  <p>Every assistant uses the same server address. Add it as a custom connector (in some apps it’s called an MCP server), sign in when the browser opens, and choose Allow. Leave any client id and secret empty.</p>
+  <p><b>1.</b> Copy this address. <b>2.</b> Add it in your AI app, using the steps for your app below. <b>3.</b> Sign in when the browser opens, and choose Allow.</p>
   <div class="copy-row">
     <label class="sr-only" for="mcp-url">Server address</label>
     <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
     <button type="button" data-copy="{{ mcp_url }}">Copy MCP URL</button>
   </div>
-  <details class="disclosure-form clients-how"{% if not step_connect %} open{% endif %}><summary>Where to paste it in Claude, ChatGPT, Grok and others</summary>
+  <details class="disclosure-form clients-how"{% if not step_connect %} open{% endif %}><summary>Steps for Claude, ChatGPT, Grok and others</summary>
   <ul class="clients">
-    <li><b>Claude</b> <span class="muted">Settings → Connectors → Add custom connector. Works on web, desktop and mobile.</span></li>
+    <li><b>Claude</b> <span class="muted">Settings → Connectors → Add custom connector, paste the address, and leave the other fields empty. Works on web, desktop and mobile.</span></li>
     <li><b>ChatGPT</b> <span class="muted">Needs developer mode: Settings → Apps → Create, with OAuth.</span></li>
     <li><b>Grok</b> <span class="muted">Connectors → New connector → Custom, or tell Grok Bot to add this server.</span></li>
-    <li><b>Cursor</b> <span class="muted">Add an MCP server with this address.</span></li>
+    <li><b>Cursor</b> <span class="muted">Settings → MCP → Add new MCP server, and paste the address.</span></li>
     <li><b>Dots</b> <span class="muted">(dots inside ChatGPT) Add the connector in ChatGPT first. Your dots can then use it.</span></li>
     <li><b>Muse</b> <span class="muted">Add a custom connector with this address.</span></li>
   </ul>

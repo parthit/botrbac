@@ -34,9 +34,9 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   leaves flash messages in the session, and every dashboard POST answers `Clear-Site-Data:
   "prefetchCache"` so a page fetched before a change is not shown after it. Only plain GET pages
   with no side effects belong in that menu or in `nav.tabs`.
-- Dashboard buttons follow one rule. `primary` (solid) is the one decision on a page: Approve on a single
-  request, Add from Google Drive, Allow on the consent page. `soft` (tinted) is the positive choice
-  repeated down a list (Allow and Share on Files, Approve in the Requests table), so a page of rows is not
+- Dashboard buttons follow one rule. `primary` (solid) is a decision: Approve (in the Inbox and in the
+  Requests table, where it still asks to confirm), Add from Google Drive, Allow on the consent page. `soft` (tinted) is the positive choice
+  repeated down a list (Allow and Share on Files), so a page of rows is not
   a page of solid buttons and nothing in a list looks like the default. `danger` is a neutral outline
   (red only on hover) for Remove, Deny and Disconnect; each asks before it acts. Requests has no menu item of its own: it is the **Requests** filter
   of Inbox, and the menu marks Inbox there.

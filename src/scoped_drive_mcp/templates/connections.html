@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Connections{% endblock %}
+{#- The id's last characters show only when two assistants have the same name. -#}
 {% macro assistant_name(a) -%}
-{{ a.name }} <span class="muted id-chip" title="Connection id">…{{ a.short_id }}</span>
+{{ a.name }}{% if (assistants | selectattr("name", "equalto", a.name) | list | length) > 1 %} <span class="muted id-chip" title="Connection id">…{{ a.short_id }}</span>{% endif %}
 {%- endmacro %}
 {% macro wake_form(a, hook) -%}
 <form class="stack" method="post" action="/bridge/webhook" data-async data-refresh>
@@ -277,8 +278,9 @@
 {% if roles_on %}
 <section id="roles">
 <h2 class="sr-only">File roles</h2>
-<p class="muted lead">A file role gives one assistant only some of your allowed files, through its own address: there it reaches only those files, at most at the role’s access level, and never more than its own connection allows.</p>
+<p class="muted lead">Give one assistant only some of your allowed files: each file role has its own address to connect it with.</p>
 <details class="disclosure-form" id="roles-how"{% if not roles %} open{% endif %}><summary>How to set one up</summary>
+<p class="muted small">Through a role’s address an assistant reaches only that role’s files, at most at the role’s access level, and never more than its own connection allows.</p>
 <ol class="role-steps" id="roles-steps">
   <li><b>Create a role</b> below and tick the files it may use. To give many files at once, or to every assistant, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
   <li><b>Copy the role’s address</b> from its card. Each role has its own, ending in <code>/mcp/role/&lt;name&gt;</code>.</li>
