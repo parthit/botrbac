@@ -181,6 +181,9 @@ class Settings(BaseSettings):
     # Wake-up pings to paired assistants are on whenever WEBHOOK_KEK is set.
     webhook_kek: SecretStr | None = None
     webhook_host_allowlist: str = "api2.cursor.sh,api.anthropic.com"
+    # Agent identity (Workload Authorization Grants, wag.py): hosts whose issuers an owner
+    # may trust on Connections. Empty turns it off.
+    wag_issuer_hosts: str = "identity.anthropic.com"
     # Optional: email a person when an assistant files an access request (notify.py). On
     # when SMTP_HOST and NOTIFY_FROM are both set. Port 465 uses TLS from the first byte;
     # any other port must offer STARTTLS.

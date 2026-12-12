@@ -136,7 +136,9 @@ pydantic-settings==2.16.3
     #   botrbac
     #   mcp
 pyjwt==2.15.1
-    # via mcp
+    # via
+    #   botrbac
+    #   mcp
 pyparsing==3.3.3
     # via httplib2
 pypdf==7.2.0

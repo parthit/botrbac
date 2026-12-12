@@ -145,8 +145,8 @@
 </div>
 {% endif %}
 
-{% if assistants %}
-<p class="small muted conn-ends-note">Each connection ends 30 days after you approved it, even if the assistant uses it every day: the date is on its card. After that, the assistant asks you to approve it again.</p>
+{% if assistants | rejectattr("wag_issuer") | list %}
+<p class="small muted conn-ends-note">Each app connection ends 30 days after you approved it, even if the assistant uses it every day: the date is on its card. After that, the assistant asks you to approve it again.</p>
 {% endif %}
 {% for a in assistants %}
 <article class="card" id="app-{{ a.id }}">
@@ -154,6 +154,16 @@
     <h3>{{ assistant_name(a) }}</h3>
   </div>
   <p class="muted">{% if a.renamed %}registered as {{ a.app_name }} · {% endif %}added {{ a.created_at | when(date_only=True) }} · last used {{ a.last_used | when("never") }}{% if a.ends_at %} · <span class="conn-ends">ends on {{ a.ends_at | epoch | when(date_only=True) }}</span>{% endif %}</p>
+  {% if a.wag_issuer %}
+  <dl class="wag-details" id="wag-{{ a.id }}">
+    <dt>Agent identity</dt>
+    <dd>Agents from <code>{{ a.wag_issuer }}</code> connect with their own signed identity. Nobody clicks Allow, and it doesn’t end after 30 days: disconnect it to stop them.</dd>
+    <dt>aud_tenant</dt>
+    <dd><code>{{ a.wag_tenant }}</code> <button type="button" data-copy="{{ a.wag_tenant }}">Copy<span class="sr-only"> aud_tenant</span></button> <span class="muted hint">Set this on the platform’s credential. Grants without it are refused.</span></dd>
+    <dt>Agents</dt>
+    <dd>{% if a.wag_agents %}{% for agent in a.wag_agents %}<code>{{ agent }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}Every agent of this issuer{% endif %}</dd>
+  </dl>
+  {% endif %}
   <details class="disclosure-form" id="rename-{{ a.id }}"><summary>Rename<span class="sr-only"> {{ a.name }}</span></summary>
     <p class="muted">Pick the name you and your other assistants see for this connection, such as Grok Bot. Leave it empty to go back to {{ a.app_name }}.</p>
     <form class="stack" method="post" action="/oauth/grants/rename">
@@ -260,6 +270,43 @@
   <p>Copy the MCP URL above into your assistant, sign in when the browser opens, and choose Allow. It then shows up here.</p>
 </div>
 {% endfor %}
+{% if wag_on %}
+<div class="card" id="agent-identity">
+  <h3>Let agents connect with their own identity</h3>
+  <p class="muted">For agents that run without you, such as Claude Managed Agents. Instead of a shared key or a sign-in that ends after 30 days, each agent shows a short-lived grant signed by its platform (a Workload Authorization Grant). You trust the platform’s issuer once here; its agents then get five-minute tokens with what you choose below.</p>
+  <ol class="small">
+    <li>Copy the issuer URL from the platform’s credential settings (for Claude, it starts with <code>https://identity.anthropic.com/issuers/</code>).</li>
+    <li>Paste it below, choose what its agents can do, and save.</li>
+    <li>Set the <b>aud_tenant</b> that shows on the new card on the platform’s credential, and point the agent at the MCP URL above (or the role’s own address, if you limit it to one).</li>
+  </ol>
+  <details class="disclosure-form"><summary>Trust an issuer</summary>
+    <form class="stack" method="post" action="/oauth/wag/trust">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Issuer URL
+        <input type="url" name="issuer" required maxlength="300" autocomplete="off" placeholder="https://identity.anthropic.com/issuers/…">
+      </label>
+      <p class="muted small">Allowed hosts: {{ wag_hosts | join(", ") }}.</p>
+      <label>Agents can
+        <select name="role">
+          {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if key == "viewer" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if roles_on and roles %}
+      <label>Limit to a role
+        <select name="agent_role">
+          <option value="">No: your whole Allowed list</option>
+          {% for r in roles %}<option value="{{ r.role.slug }}">{{ r.role.name }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <label>Only these agents <span class="muted hint">optional: agent ids or sub values, one per line. Empty lets <b>every</b> agent of this issuer in, including ones created later.</span>
+        <textarea name="agents" rows="3" autocomplete="off" placeholder="agent_011…"></textarea>
+      </label>
+      <button type="submit">Trust issuer</button>
+    </form>
+  </details>
+</div>
+{% endif %}
 {% if assistants %}
 <div class="card" id="disconnect-all">
   <h3>Think an assistant is misbehaving?</h3>

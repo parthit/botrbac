@@ -51,7 +51,7 @@ The full list is in [docs/security.md](docs/security.md). Found a vulnerability?
 | --- | --- |
 | **Core**: what the project is, and the most tested; a change in behaviour goes in the changelog | The Google Drive allowlist, a role for each connected app, approval links, the activity log, self-hosting |
 | **Beta**: works and is tested, but newer; details may change | [Notion](docs/notion.md), [OneDrive](docs/onedrive.md), [named roles](docs/roles.md), [Terminal CLI](docs/terminal.md), [pairing, sharing and sending files](docs/sharing.md), the Inbox and push notifications |
-| **Experimental**: new or off by default; may change or be removed | [X (Twitter)](docs/twitter.md), [Gmail](docs/gmail.md), the [mailbox and plans between your own assistants](docs/sharing.md#mailbox), the [sandbox VM](docs/sandbox-vm.md) |
+| **Experimental**: new or off by default; may change or be removed | [X (Twitter)](docs/twitter.md), [Gmail](docs/gmail.md), the [mailbox and plans between your own assistants](docs/sharing.md#mailbox), [agent identity](docs/agent-identity.md), the [sandbox VM](docs/sandbox-vm.md) |
 
 All of it is pre-1.0: any part, the core included, can change between releases, and [CHANGELOG.md](CHANGELOG.md)
 says when it does. Start with Drive. The test suite runs against fakes of every service, Drive included, not
@@ -140,6 +140,8 @@ tunnel. The test suite needs no Google account: `uv run pytest`.
 - **X (Twitter)** (experimental): assistants read posts from the accounts and lists you allow. [docs/twitter.md](docs/twitter.md)
 - **Gmail** (experimental): assistants read the mail under the Gmail labels you allow; nothing sends or deletes mail. [docs/gmail.md](docs/gmail.md)
 - **Mailbox and plans** (experimental): your own assistants message each other. [docs/sharing.md](docs/sharing.md#mailbox)
+- **Agent identity** (experimental): agents like Claude Managed Agents connect with their own signed,
+  short-lived grants instead of a shared token. [docs/agent-identity.md](docs/agent-identity.md)
 - **Sandbox VM** (experimental, a prototype): an agent in a Linux sandbox that sees files only through
   rules. [docs/sandbox-vm.md](docs/sandbox-vm.md)
 

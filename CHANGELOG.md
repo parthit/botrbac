@@ -9,6 +9,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Agent identity** (experimental): agents that run on their own, like Claude Managed Agents, can
+  connect with a Workload Authorization Grant instead of a shared API token or a 30-day sign-in. Trust
+  the platform's issuer once under Connections → Assistants, choose what its agents can do, and set
+  the aud_tenant shown on the card. Each agent then trades a short-lived signed grant for a five-minute
+  token, with no refresh token, and Activity names the agent on each call. `WAG_ISSUER_HOSTS`
+  (default `identity.anthropic.com`) limits which issuers can be trusted; empty turns it off. See
+  [docs/agent-identity.md](docs/agent-identity.md).
 - **Gmail drafts** (experimental, off until you allow them): assistants can save a new email, or a
   reply to mail under your allowed labels (in its conversation), as a draft in your Gmail. Nothing is
   sent: you check each draft and send it yourself. Turn it on with **Let assistants write drafts** on
