@@ -320,14 +320,32 @@ def test_keys_are_cached_and_refetched_once_for_a_new_kid(owner, memstore, issue
     assert token(owner, issuer.grant(tenant)).status_code == 200
     assert token(owner, issuer.grant(tenant)).status_code == 200
     assert len(issuer.fetched) == 2  # metadata and keys, once
-    # The issuer rotates: a grant with the new kid fetches the keys again.
+    # The issuer rotates. Right after a fetch, an unknown kid does not fetch again.
     issuer.private, jwk = _key("key-2")
     issuer.keys.append(jwk)
+    assert token(owner, issuer.grant(tenant, header={"kid": "key-2"})).status_code == 400
+    assert len(issuer.fetched) == 2
+    # A minute later (the gate's time), the new kid fetches the keys once more.
+    owner.app.state.dashboard.store.delete(wag._refetch_key(ISSUER))
     assert token(owner, issuer.grant(tenant, header={"kid": "key-2"})).status_code == 200
     assert len(issuer.fetched) == 4
-    # An unknown kid right after cannot make every request fetch again.
     assert token(owner, issuer.grant(tenant, header={"kid": "key-3"})).status_code == 400
     assert len(issuer.fetched) == 4
+
+
+def test_a_failed_fetch_is_not_retried_by_every_request(issuer) -> None:
+    calls: list[str] = []
+
+    def down(url: str) -> dict[str, Any]:
+        calls.append(url)
+        raise RuntimeError("issuer down")
+
+    keys = wag.IssuerKeys(MemoryStore(), fetch=down)
+    with pytest.raises(wag.WagError, match="could not be fetched. Try again."):
+        keys(ISSUER)
+    with pytest.raises(wag.WagError, match="in a minute"):
+        keys(ISSUER)
+    assert len(calls) == 1
 
 
 def test_metadata_for_another_issuer_is_never_used(owner, memstore, issuer, monkeypatch) -> None:

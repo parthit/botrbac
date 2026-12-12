@@ -35,7 +35,9 @@ X, Gmail), rate limits and the activity log all treat it like any other connecti
    - optionally a named role, to limit them to that role's files. The agent then uses the role's
      address, `/mcp/role/<role>`;
    - optionally **only these agents**: agent ids (`agent_…`) or full `sub` values, one per line.
-     Empty lets every agent of that issuer in.
+     A line matches a grant's `agent_id` or its whole `sub`. Empty lets every agent of that issuer in,
+     including agents created later, so list them when only some should get in. Activity shows each
+     call's `agent_id` (or `sub`, when there is none).
 3. The new card shows an **aud_tenant**. Set it on the Claude credential. Bot RBAC refuses grants without
    it, which keeps one issuer's agents to the account that trusted it.
 4. Point the agent's MCP server at your `/mcp` address (or the role's address). Claude finds the token
@@ -55,7 +57,8 @@ For `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` at `/oauth/token`, 
    `none` or HMAC) and a `kid`.
 4. The signature checks out under the issuer's key with that `kid`. Keys come only from
    `<issuer>/.well-known/openid-configuration` (whose `issuer` must match) and its `jwks_uri`, never from
-   the grant. They are kept for 10 minutes. An unknown `kid` fetches them again, at most once a minute.
+   the grant. They are kept for 10 minutes. They are fetched at most once a minute per issuer, so an
+   unknown `kid` right after a fetch, or a fetch that failed, waits for the next minute.
 5. `aud` is exactly this server's issuer (`APP_BASE_URL`) or its token endpoint: a string, or a list of
    one. `exp`, `nbf` and `iat` hold, with 30 seconds of clock skew. The grant lives no longer than 10 minutes.
 6. When the card lists agents, `sub` or `agent_id` is one of them.

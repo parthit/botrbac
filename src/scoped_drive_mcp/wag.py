@@ -226,9 +226,12 @@ class IssuerKeys:
                     keys = None
                 if isinstance(keys, list):
                     return keys
-        elif not self.store.set_if_absent(_refetch_key(issuer), "1", ex=REFETCH_EVERY):
-            # Fetched a moment ago: an unknown kid must not make every request fetch again.
-            return []
+        # Every fetch, first or not, claims the gate: keys just loaded are not fetched again
+        # for an unknown kid, and a fetch that failed is not retried by every request.
+        if not self.store.set_if_absent(_refetch_key(issuer), "1", ex=REFETCH_EVERY):
+            if refresh:
+                return []
+            raise WagError("The issuer’s keys could not be fetched. Try again in a minute.")
         try:
             keys = self._load(issuer)
         except WagError:
