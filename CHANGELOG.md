@@ -79,6 +79,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Gmail drafts** (experimental, off until you allow them): assistants can save a new email, or a
+  reply to mail under your allowed labels (in its conversation), as a draft in your Gmail. Nothing is
+  sent: you check each draft and send it yourself. Turn it on with **Let assistants write drafts** on
+  Files → From Gmail; Google asks again, adding “Manage drafts and send emails”, because it has no
+  drafts-only permission. Bot RBAC never sends. Each app also needs its own **Gmail drafts** switch,
+  which starts off, and **Read and edit**. Operators: add the `gmail.compose` scope to the Gmail
+  project's Data access list. See [docs/gmail.md](docs/gmail.md#drafts).
 - **Gmail** (experimental, off unless configured): assistants can read and search the mail you put
   under Gmail labels you allow on Files → From Gmail, and nothing else. Read-only: nothing sends,
   drafts, labels or deletes mail. Spam and trash stay closed. Each app needs its own **Gmail** switch,

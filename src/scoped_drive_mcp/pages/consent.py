@@ -184,6 +184,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         ("x", x_on),
                         ("x_write", x_write_on),
                         ("gmail", gmail_on),
+                        ("gmail_drafts", gmail_on),
                     )
                     if shown
                 ),

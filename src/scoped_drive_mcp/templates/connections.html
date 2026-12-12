@@ -188,6 +188,7 @@
       {% if x_feature %}<label class="check"><input type="checkbox" name="feature_x" value="on"{% if a.features.x %} checked{% endif %}> <span>X (Twitter) <span class="muted hint">read and search what you allow on Files › From X</span></span></label>{% endif %}
       {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you <span class="muted hint">post, reply, like, repost: what you turned on under From X{% if a.role == 'viewer' %}; needs Read and edit{% endif %}</span></span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail <span class="muted hint">read the labels you allow on Files › From Gmail</span></span></label>{% endif %}
+      {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts <span class="muted hint">save drafts you send yourself; needs drafts allowed on Files › From Gmail{% if a.role == 'viewer' %} and Read and edit{% endif %}</span></span></label>{% endif %}
     </fieldset>
     <button type="submit">Save<span class="sr-only"> what else {{ a.name }} can use</span></button>
   </form>

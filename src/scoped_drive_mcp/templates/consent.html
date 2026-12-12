@@ -92,7 +92,10 @@
       {% if gmail_on %}
       <label class="role"><input type="checkbox" name="feature_gmail" value="on">
         <span><b>Gmail</b>
-          <span class="muted">Read and search your mail under the labels you allow on Files › From Gmail. It can never send, draft, label or delete mail.</span></span></label>
+          <span class="muted">Read and search your mail under the labels you allow on Files › From Gmail. It can never send, label or delete mail.</span></span></label>
+      <label class="role"><input type="checkbox" name="feature_gmail_drafts" value="on">
+        <span><b>Gmail drafts</b>
+          <span class="muted">Save drafts in your Gmail, new emails or replies, for you to check and send yourself. Only if you’ve allowed drafts on Files › From Gmail and let it edit above. It never sends.</span></span></label>
       {% endif %}
     </fieldset>
     {% endif %}

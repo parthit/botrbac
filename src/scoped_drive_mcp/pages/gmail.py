@@ -5,6 +5,10 @@ Files → From Gmail, where the person allows the labels assistants may read.
 like every other service; it calls `start` and `disconnect` here. Once the Gmail OAuth client
 is configured, everyone who signs in is offered Gmail; without it, Gmail is refused before
 Google is asked.
+
+Connect Gmail asks to read mail only. "Let assistants write drafts" runs the same flow and
+also asks for Google's compose scope (`drafts` in the signed state); "Stop drafts" runs it
+again without, which leaves a token that can only read.
 """
 
 import hmac
@@ -19,7 +23,13 @@ from starlette.responses import RedirectResponse, Response
 
 from ..audit import audit_owner
 from ..auth import current_actor
-from ..gmail.client import GmailApiError, GmailOAuthError, normalize_scopes, scopes_acceptable
+from ..gmail.client import (
+    GmailApiError,
+    GmailOAuthError,
+    can_draft,
+    normalize_scopes,
+    scopes_acceptable,
+)
 from ..policy import PayloadToolError
 from .common import STATE_MAX_AGE, beside
 from .kit import FormHandler, Handler, Kit
@@ -49,16 +59,19 @@ def gmail_pages(kit: Kit) -> GmailPages:
 
     retry_actions = [{"label": "Back to Connections", "href": SERVICES, "primary": True}]
 
-    async def start(request: Request) -> Response:
-        """Send the signed-in person to Google's consent screen for Gmail. The state is
-        signed, expires, is tied to this browser (nonce) and names the account it is for."""
+    async def start(request: Request, drafts: bool = False) -> Response:
+        """Send the signed-in person to Google's consent screen for Gmail, to read mail
+        and, with `drafts`, to create drafts too. The state is signed, expires, is tied to
+        this browser (nonce) and names the account it is for."""
         if not ctx.gmail_offered():
             return render(request, "error.html", 404, message="Unknown connection.")
         email = current_actor.get() or ""
         nonce = secrets.token_urlsafe(24)
         request.session["gmail_nonce"] = nonce
-        state = serializer.dumps({"flow": "gmail", "nonce": nonce, "who": email})
-        url = ctx.gmail.oauth.authorization_url(state, email)
+        state = serializer.dumps(
+            {"flow": "gmail", "nonce": nonce, "who": email, "drafts": bool(drafts)}
+        )
+        url = ctx.gmail.oauth.authorization_url(state, email, drafts=bool(drafts))
         return RedirectResponse(url, status_code=303)
 
     async def end_tokens(access: str, refresh: str | None) -> None:
@@ -205,13 +218,30 @@ def gmail_pages(kit: Kit) -> GmailPages:
                 " ".join(sorted(granted)),
             )
         )
-        audit_owner("gmail_connect", connection="gmail")
-        flash(
-            request,
-            "ok",
-            "Gmail is connected. Now allow the labels your assistants may read, and turn "
-            "Gmail on for each assistant under Connections.",
-        )
+        drafts = can_draft(granted)
+        audit_owner("gmail_connect", connection="gmail", drafts="on" if drafts else "off")
+        if data.get("drafts") and not drafts:
+            flash(
+                request,
+                "error",
+                "Gmail is connected, to read only: Google didn’t give Bot RBAC permission to "
+                "write drafts. To allow drafts, choose Let assistants write drafts again and "
+                "tick “Manage drafts and send emails” on Google’s screen.",
+            )
+        elif drafts:
+            flash(
+                request,
+                "ok",
+                "Gmail is connected, and assistants may write drafts for you to send. Turn "
+                "Gmail drafts on for each assistant that should, under Connections.",
+            )
+        else:
+            flash(
+                request,
+                "ok",
+                "Gmail is connected. Now allow the labels your assistants may read, and turn "
+                "Gmail on for each assistant under Connections.",
+            )
         return RedirectResponse(BACK, status_code=303)
 
     async def disconnect(request: Request) -> Response:
@@ -250,6 +280,8 @@ def gmail_pages(kit: Kit) -> GmailPages:
                 out: dict[str, Any] = {
                     "gmail_offered": ctx.gmail_offered(),
                     "gmail_connected": record is not None,
+                    "gmail_drafts": record is not None
+                    and can_draft(normalize_scopes(record.get("scp"))),
                     "mailbox": (record or {}).get("email") or "",
                     "own_labels": [],
                     "gmail_error": None,

@@ -103,6 +103,7 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "x": True,
         "x_write": False,
         "gmail": False,
+        "gmail_drafts": False,
     }
 
 
@@ -310,6 +311,7 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x": True,
         "x_write": False,
         "gmail": False,
+        "gmail_drafts": False,
     }
     # A form that showed nothing changes nothing.
     post(owner_c, "/oauth/grants/features", grant_id=gid)
@@ -319,6 +321,7 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x": True,
         "x_write": False,
         "gmail": False,
+        "gmail_drafts": False,
     }
     # The Settings form says which parts it shows.
     assert 'name="features_shown" value="mailbox,shared"' in owner_c.get("/connections").text
