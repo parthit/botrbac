@@ -192,13 +192,16 @@ def test_consent_can_still_be_answered(owner) -> None:
 
 
 def test_settings_nav_label_heading_and_current_page_agree(owner) -> None:
-    # Connections is a top-level page; Settings is an icon button beside Help, before the account menu.
+    # Connections is a top-level page; Settings is an icon button beside Help, before the
+    # account menu.
     page = owner.get("/connections").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
     menu = nav.split('class="account-menu"')[1]
     end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
-    assert re.search(r'<a href="/connections" class="on" aria-current="page"><svg[^>]*>.*?</svg>Connections</a>', nav)
-    assert 'href="/settings" title="Settings" >' in end and '<span class="nav-icon-label">Settings</span>' in end
+    on = r'<a href="/connections" class="on" aria-current="page"><svg[^>]*>.*?</svg>Connections</a>'
+    assert re.search(on, nav)
+    assert 'href="/settings" title="Settings" >' in end
+    assert '<span class="nav-icon-label">Settings</span>' in end
     assert 'href="/docs" title="Guides and help"' in end and 'href="/settings' not in menu
     assert '<details class="account">' in nav
     assert "<h1>Connections</h1>" in page and "<title>Connections · Bot RBAC</title>" in page

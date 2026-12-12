@@ -31,7 +31,8 @@ def test_requests_live_under_inbox_in_the_menu(owner_c) -> None:
     menu = page.split('<nav id="site-nav"', 1)[1].split("</nav>", 1)[0]
     assert 'href="/requests"' not in menu
     # On Requests the menu marks Inbox, and the page's filter marks Requests.
-    assert re.search(r'<a href="/inbox" class="on" aria-current="page"><svg[^>]*>.*?</svg>Inbox', menu)
+    on = r'<a href="/inbox" class="on" aria-current="page"><svg[^>]*>.*?</svg>Inbox'
+    assert re.search(on, menu)
     assert '<a href="/requests" aria-current="page">Requests</a>' in page
     inbox = owner_c.get("/inbox").text
     assert '<a href="/requests">Requests</a>' in inbox
@@ -185,13 +186,15 @@ def test_menu_items_have_icons_and_help_and_settings_stay_in_view(owner_c) -> No
     top = nav.split('class="nav-end"')[0]
     for name in ("Overview", "Inbox", "Files", "Connections", "Sharing", "Activity"):
         # Each item's icon is decorative and sits before the name that labels the link.
-        assert re.search(r'<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>' + name, top), name
+        icon = r'<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>'
+        assert re.search(icon + name, top), name
     end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
     assert '<span class="nav-icon-label">Help</span>' in end
     assert '<span class="nav-icon-label">Settings</span>' in end
     # Terminal, where shown, comes right after Connections.
     if 'href="/terminal"' in top:
-        assert top.index('href="/connections"') < top.index('href="/terminal"') < top.index('href="/sharing"')
+        order = [top.index(f'href="/{p}"') for p in ("connections", "terminal", "sharing")]
+        assert order == sorted(order)
 
 
 def test_overview_cards_and_empty_states_have_icons(owner_c) -> None:

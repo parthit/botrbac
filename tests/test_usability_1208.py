@@ -57,7 +57,8 @@ def test_inbox_says_what_the_menu_number_counts(p2_app, world) -> None:
     assert "for your decision" not in quiet
     _ask_for_a_file(owner, world)
     page = owner.get("/inbox").text
-    nav = re.search(r'<a href="/inbox"[^>]*>(?:<svg.*?</svg>)?Inbox <span class="count"([^>]*)>(\d+)</span>', page)
+    item = r'<a href="/inbox"[^>]*>(?:<svg.*?</svg>)?Inbox <span class="count"([^>]*)>(\d+)</span>'
+    nav = re.search(item, page)
     assert nav, "no Inbox number in the menu"
     assert 'aria-label="1 waiting" title="1 waiting for your decision"' in nav.group(1)
     assert 'aria-label="1 unread"' in page
