@@ -28,7 +28,7 @@ charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via uvicorn
-cryptography==50.0.2
+cryptography==51.0.1
     # via
     #   botrbac
     #   google-auth
@@ -37,11 +37,11 @@ defusedxml==0.7.1
     # via botrbac
 et-xmlfile==2.0.0
     # via openpyxl
-google-api-core==2.44.0
+google-api-core==2.46.0
     # via google-api-python-client
-google-api-python-client==2.202.0
+google-api-python-client==2.204.0
     # via botrbac
-google-auth==2.63.1
+google-auth==2.63.4
     # via
     #   botrbac
     #   google-api-core
@@ -61,7 +61,7 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httpcore2==2.16.2 ; sys_platform != 'emscripten'
+httpcore2==2.18.1 ; sys_platform != 'emscripten'
     # via httpx2
 httplib2==0.32.1
     # via
@@ -74,14 +74,14 @@ httpx==0.29.0
     #   upstash-redis
 httpx-sse==0.4.3
     # via mcp
-httpx2==2.16.2
+httpx2==2.18.1
     # via
     #   vercel-blob
     #   vercel-internal-core
     #   vercel-oidc
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
     # via httpx2
-idna==3.20
+idna==3.21
     # via
     #   anyio
     #   httpx
@@ -105,7 +105,7 @@ olefile==0.47
     # via botrbac
 openpyxl==3.1.5
     # via botrbac
-opentelemetry-api==1.45.2
+opentelemetry-api==1.46.1
     # via google-api-core
 proto-plus==1.29.0
     # via google-api-core
@@ -114,9 +114,9 @@ protobuf==7.36.2
     #   google-api-core
     #   googleapis-common-protos
     #   proto-plus
-psycopg==3.3.9
+psycopg==3.3.10
     # via botrbac
-psycopg-binary==3.3.9 ; implementation_name != 'pypy'
+psycopg-binary==3.3.10 ; implementation_name != 'pypy'
     # via psycopg
 pyasn1==0.6.5
     # via pyasn1-modules
@@ -131,7 +131,7 @@ pydantic==2.14.4
     #   vercel-blob
 pydantic-core==2.50.5
     # via pydantic
-pydantic-settings==2.16.3
+pydantic-settings==2.16.4
     # via
     #   botrbac
     #   mcp
@@ -141,7 +141,7 @@ pyjwt==2.15.1
     #   mcp
 pyparsing==3.3.3
     # via httplib2
-pypdf==7.2.0
+pypdf==7.3.1
     # via botrbac
 python-dotenv==1.2.4
     # via pydantic-settings
@@ -204,7 +204,7 @@ uritemplate==4.2.0
     # via google-api-python-client
 urllib3==2.8.0
     # via requests
-uvicorn==0.55.0
+uvicorn==0.56.0
     # via
     #   botrbac
     #   mcp
