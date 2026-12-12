@@ -351,7 +351,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 {
                     "ok": False,
                     "kind": "error",
-                    "message": message,
+                    # Shown by ui.js outside any template (see rendering.action_done).
+                    "message": _no_bidi_controls(message),
                     "changed": False,
                     "request_id": current_request_id(),
                 },
@@ -677,6 +678,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/oauth/continue", owner_only(consent.oauth_continue), methods=["GET"]),
         Route("/oauth/grants/revoke", csrf_protected(prefs.revoke_oauth_grant), methods=["POST"]),
         Route("/oauth/grants/revoke-all", csrf_protected(prefs.revoke_all), methods=["POST"]),
+        Route("/oauth/wag/trust", csrf_protected(prefs.wag_trust), methods=["POST"]),
         *legal_routes(),
         *(
             peer_request_routes(

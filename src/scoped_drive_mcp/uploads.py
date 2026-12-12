@@ -258,7 +258,7 @@ class UploadSessions:
                 )
             now = self.clock()
             expires_at = now + self.ttl
-            link = self._link(upload_id, expires_at, size) if direct else None
+            link = self._link(upload_id, expires_at, size, email) if direct else None
             meta = {
                 "email": who.get("email"),
                 "token_name": who.get("token_name"),
@@ -294,13 +294,17 @@ class UploadSessions:
             started["upload_command"] = upload_command(link["url"], link["headers"])
         return started
 
-    def _link(self, upload_id: str, expires_at: float, size: int) -> dict[str, Any]:
+    def _link(self, upload_id: str, expires_at: float, size: int, email: str) -> dict[str, Any]:
         """A presigned PUT for this upload's pathname, at most `size` bytes. Signed first
         and charged to the Blob budget after, so a failed signing costs nothing. A link
-        that is never used still counts: there is no telling whether it was."""
+        that is never used still counts: there is no telling whether it was, so a
+        cancelled upload is not refunded. Charged to `email` too, so one account's links
+        use at most its share of the budget (drop_storage.SENDER_SHARE), as its file
+        sends do, and cannot pause everyone else's."""
         assert self.direct is not None
         budget = self.direct.budget
-        if budget is not None and not budget.allows(max(1, math.ceil(size / PIECE_BYTES))):
+        pieces = max(1, math.ceil(size / PIECE_BYTES))
+        if budget is not None and not budget.allows(pieces, email):
             raise _unavailable("Upload links are used up for now.")
         path = blob_path(upload_id, expires_at)
         try:
@@ -325,7 +329,7 @@ class UploadSessions:
             # Dropping a header would make the upload fail at Blob for no stated reason.
             logger.error("refused an upload link with %d unexpected header(s)", len(unsafe))
             raise _unavailable("An upload link could not be made just now.")
-        if budget is not None and not budget.reserve(max(1, math.ceil(size / PIECE_BYTES))):
+        if budget is not None and not budget.reserve(pieces, email):
             raise _unavailable("Upload links are used up for now.")
         return {"path": path, "url": url, "headers": headers}
 

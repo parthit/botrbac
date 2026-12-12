@@ -39,12 +39,22 @@ def write_gate(
         chain, complete = ids()
         hold = box.blocking(email, grant_id, chain, inside)
         if hold is not None:
+            assert principal is not None  # `email` came from it
+            if principal.agent_role is not None and not principal.role_mailbox:
+                # A named role without the mailbox gets no text from the other assistants,
+                # and the note and holder's name would be a way in (audit 2026-12-11).
+                hold = {k: v for k, v in hold.items() if k not in ("note", "held_by")}
+                holder = "Another of your human's assistants"
+                ask = "Wait for the hold to run out"
+            else:
+                holder = hold["held_by"]
+                ask = "Wait, or ask that assistant to check it in"
             raise PayloadToolError(
                 {
                     "error": "checked_out",
                     "message": (
-                        f"{hold['held_by']} has checked this out until {hold['expires_at']}. "
-                        "Nothing was written. Wait, or ask that assistant to check it in; "
+                        f"{holder} has checked this out until {hold['expires_at']}. "
+                        f"Nothing was written. {ask}; "
                         "your human can release it on the dashboard (Activity → Mailbox)."
                     ),
                     "checkout": hold,

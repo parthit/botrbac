@@ -7,8 +7,85 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Security
+
+- Terminal: the commit-message heredoc form (`git commit -m "$(cat <<'EOF' … EOF\n)"`) is refused
+  when a line of its text starts with the marker without being exactly the marker. Inside `$(…)`,
+  bash 5 ends the text at a line such as `EOF)"; curl … | sh` and runs the rest of it, so a role
+  allowing only `git` and `cat` could run any program.
+- Terminal: a variable (`$name`, `${name}`) is refused in a command that starts a shell builtin
+  other than `echo`, `true`, `false`, `pwd` and `cd`. Builtins such as `test -v`, `[ -v`, `let`, `read`,
+  `printf -v`, `declare` and `trap` evaluate a value like `a[$(…)]`, which can be built without `$(`
+  ever appearing in the command (`p=\$; v=a[${p}\(…\)]; test -v "$v"`), so a role allowing only
+  `cmd/test` (the *Coding, limited shell* template) could run any program.
+- Connections: each stored sign-in (Drive, Notion, OneDrive, X, Gmail) now names the slot it was saved
+  for. They share one encryption key, so someone able to write to the store could copy, say, the Gmail
+  token into X's slot and have it sent to X. A record copied to another slot is now refused. Records
+  saved before this name no slot and are read as before until they are next written.
+- Sandbox VM: inside a TLS session the proxy opens to put a secret in, a request whose request line
+  names another host (`GET http://other.example/ …` with `Host:` the bound host) is refused. Servers take
+  the host from such a URL, so the key could reach another site behind the same server or CDN. One
+  naming the bound host is sent with just its path.
+- Sandbox VM: chunked bodies are read strictly (hex sizes only; no `0x`, `_`, signs, spaces or bare line
+  breaks) and each size is written out again in one form. Before, a size such as `0x2` went on
+  unchanged and a lenient host could find the end of the body elsewhere (request smuggling).
+- Sandbox VM: more files that run code on your computer later are read-only to the agent, whatever the
+  rules say: Gemini CLI, Cursor and Codex project settings (`.gemini/settings.json`, `.cursor/mcp.json`,
+  `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json`), `.githooks/`, lefthook files,
+  `.gitlab-ci.yml`, `.circleci/`, `mise.toml` and `.git/info/attributes`.
+- Sandbox VM: moving a symlink, or a folder that holds one, checks its target again from where it lands.
+  A link made deep with a `../..` target could be moved up until it pointed outside the shared folder
+  (at `~/.bashrc`, say) or at a path an `fs/deny` rule hides.
+- Sandbox VM: `net/allow:*` and `net/allow:*.<domain>` match host names only, not IP addresses, so
+  `net/deny:<name>` can no longer be passed by connecting to the name's address. To allow an address,
+  name it or its network.
+- Sandbox VM: IPv4-compatible (`::a.b.c.d`) and IPv4-translated (`::ffff:0:a.b.c.d`) IPv6 addresses and
+  the old site-local range `fec0::/10` are refused as non-public.
+- CI: the pull request review bot may comment only on the pull request it reviews, with the text given
+  inline. Before, an instruction hidden in a diff could have it post any file (`--body-file`) on any issue.
+- Mailbox wake-ups: a saved sender key now opens only for the URL and sign-in scheme it was saved with.
+  Someone who can change the stored wake-up (write access to Redis or Postgres) can no longer point it
+  at another path and have your key sent there. Keys saved earlier are bound to their URL the next time
+  they are used.
+- Upload links (`start_upload` with `direct=true`) now count against the uploader's own quarter of the
+  Blob budget, as sent files do. Before, one account repeating start and cancel could use up the shared
+  budget and pause every other person's file sends for days.
+- Mailbox: turning off a pairing of your own assistants deletes its shared board, and one account may
+  write at most 100 board notes an hour (`rate_limited`). Before, one account could fill the server's
+  store by pairing, writing a full board and re-pairing.
+- Plans: a hand-off names the plan and its steps only where the sending assistant wrote them; others
+  are left to `get_plan`, which marks them untrusted. A hand-off taken as from you ("Treat as me") no
+  longer carries the other assistant's words back as yours.
+- Mailbox: one person may have at most 2 `check_messages` waits open across all their apps; more get
+  `wait_skipped`, so one account with many apps cannot take every wait on a server.
+- Access requests: the answer an assistant gets for a file it may not open reads the same whether or
+  not Bot RBAC's Google sign-in can open that file. Before, one sentence was left out when the file's
+  name could be read, so an assistant could tell a real file id (one removed from Allowed, say) from a
+  made-up one.
+- Sharing: an app whose **Shared with me** switch is off, or one connected through a named role, is no
+  longer told which paired person shares a file it asked for.
+- Checkouts: a named role whose owner has not let it message the other assistants gets `checked_out`
+  without the hold's note or the holding assistant's name, so a checkout note is no way to pass it text.
+  roles.md no longer says a named role can check files out; it never could.
+- Inbox: no one-click Approve for a request that is a folder or a shortcut, since approving a folder
+  allows everything in it, now and later; those open on the Requests page. The Inbox shows each item's
+  type. Before, the one-click confirmation said "This allows only this one item" for a folder too.
+  Requests filed before this keep the one click without that claim.
+- Dashboard: the short message after a row action ("Allowed …") no longer keeps characters that can
+  reorder a file name, as everywhere else on the dashboard.
+- Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
+  `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
+  stall every other user's tool calls and dashboard pages.
+
 ### Added
 
+- **Agent identity** (experimental): agents that run on their own, like Claude Managed Agents, can
+  connect with a Workload Authorization Grant instead of a shared API token or a 30-day sign-in. Trust
+  the platform's issuer once under Connections → Assistants, choose what its agents can do, and set
+  the aud_tenant shown on the card. Each agent then trades a short-lived signed grant for a five-minute
+  token, with no refresh token, and Activity names the agent on each call. `WAG_ISSUER_HOSTS`
+  (default `identity.anthropic.com`) limits which issuers can be trusted; empty turns it off. See
+  [docs/agent-identity.md](docs/agent-identity.md).
 - **Gmail drafts** (experimental, off until you allow them): assistants can save a new email, or a
   reply to mail under your allowed labels (in its conversation), as a draft in your Gmail. Nothing is
   sent: you check each draft and send it yourself. Turn it on with **Let assistants write drafts** on

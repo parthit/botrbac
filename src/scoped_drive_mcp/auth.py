@@ -52,6 +52,9 @@ class Principal:
     role_mailbox: bool = False
     # OAuth only: tools of the parts the owner switched off for this app (policy.FEATURES).
     tools_off: frozenset[str] = frozenset()
+    # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer
+    # names it. For the activity log; never used to decide what the call may do.
+    workload: str | None = None
 
 
 current_principal: ContextVar[Principal | None] = ContextVar("current_principal", default=None)
@@ -61,7 +64,10 @@ current_actor: ContextVar[str | None] = ContextVar("current_actor", default=None
 # While another person's assistant (or that person on the dashboard) reads the actor's
 # Sharing list: that reader's email. It decides which shared items they may see.
 current_guest: ContextVar[str | None] = ContextVar("current_guest", default=None)
-GUEST_PARTITION_SEP = "|"  # never in an email address
+# Between owner and reader in a cache key. An address may contain "|" (usable_email
+# allows it), so this is not unambiguous by itself: two (owner, reader) pairs could run
+# together only if an owner address had "|" after its "@", and no verified domain has one.
+GUEST_PARTITION_SEP = "|"
 
 
 def guest_partition(actor: str | None, guest: str | None) -> str:

@@ -148,6 +148,7 @@ from .tools.instructions import WATCH_MAIL as WATCH_MAIL  # imported from here b
 from .twitter.client import HttpTwitterApi, TwitterApi, TwitterOAuth
 from .twitter.service import TwitterActions, TwitterService
 from .uploads import DirectUploads, UploadSessions
+from .wag import IssuerKeys, issuer_hosts
 from .wake import DEFAULT_ALLOWLIST, WakeSettings, decode_kek
 from .webpush import PushError, PushNotifier, VapidKeys
 
@@ -1031,6 +1032,7 @@ def build_app(
             guard,
             service.peek_name,
             probe=service.probe,
+            item_kind=service.item_kind,
             sharer_of=sharer_of,
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,
@@ -1103,6 +1105,8 @@ def build_app(
             ).digest()
             if settings.session_secret
             else None,
+            # Agents that connect with their own identity (Workload Authorization Grants).
+            wag_keys=IssuerKeys(kv, issuer_hosts(settings.wag_issuer_hosts)),
         )
         if base_url and not settings.dashboard_missing()
         else None

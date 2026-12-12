@@ -140,7 +140,7 @@ them. An assistant should get the items its person allowed, at the level they ch
   tokens don't work on the dashboard, and the dashboard cookie doesn't work on `/mcp`.
 - **Names shown as written.** Every value a dashboard page prints is HTML-escaped, and the characters that
   reorder the text around them (the bidi embeddings, overrides and isolates, U+202A to U+202E and U+2066 to
-  U+2069) are taken out first, so a file name cannot be made to read as another one on the page where you
+  U+2069) are taken out first, also from the messages a row action answers with, so a file name cannot be made to read as another one on the page where you
   approve it. Text only an assistant supplied about a file is labelled as its description, never shown as
   the file's name.
 - **Request bodies are capped.** Every path has a limit on the request body it reads (1 MB for
@@ -161,7 +161,11 @@ them. An assistant should get the items its person allowed, at the level they ch
   the store. Anyone with `ENCRYPTION_KEY` *and* store access could use it, so keep both private. Because the
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
   The operator is in the same position: they can reach picked files, never the rest of the Drive.
-- **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored Drive sign-ins. Mailbox text and the
+- **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored connection sign-ins: Google Drive,
+  Notion, OneDrive, X and Gmail. Each sealed record names the slot it was saved for, so one copied into
+  another connection's slot (a Gmail sign-in put where X's goes, say) is refused rather than sent to the
+  wrong service. A record saved before this names no slot and is read as before until it is next written.
+  Mailbox text and the
   parked sign-in code each use their own key derived from it, so someone who can write to the store cannot
   get the mailbox to decrypt a Drive sign-in, or to produce one the vault accepts. Mail saved before this
   is still read for its 14 days, except a body that turns out to be a vault record. A wake-up's sender key
@@ -169,8 +173,10 @@ them. An assistant should get the items its person allowed, at the level they ch
   slot does not open. A key saved before that is sealed again for its slot the next time it is read.
   A saved key is used only for the URL it was saved with: changing the host or the path (any scheme)
   needs the key again, so an assistant cannot point a wake-up at another path on an allowed host and
-  have your key sent there. Neither `get_webhook` nor `set_webhook` shows an assistant the URL or the
-  key's last characters.
+  have your key sent there. The key is also sealed for that URL and its scheme, so someone who
+  changes either in the store gets nothing sent: the key no longer opens. A key saved before this is
+  sealed for its URL the next time it is read. Neither `get_webhook` nor `set_webhook` shows an
+  assistant the URL or the key's last characters.
 - <a id="named-roles"></a>**Named roles** (`/mcp/role/<role>`, [roles.md](roles.md)) only narrow a call: the files are the allowlist
   entries the role lists, the level is the lower of the connection's and the role's, and only the tools for
   your own Drive files are offered. Role records are signed like the allowlist, and a role that is missing or
@@ -194,6 +200,11 @@ them. An assistant should get the items its person allowed, at the level they ch
 - **Access requests** have 192-bit random IDs, expire after 7 days, and only the person they belong to can open them. A pending
   request for the same file is reused rather than duplicated. One connected app can have 50 requests waiting
   (`MAX_PENDING_REQUESTS`). Past that it is told to ask you to answer some, and nothing new is filed.
+  The Inbox approves a request in one click only for a single Drive file found in your own Drive, and
+  says what type it is. A request for a folder (which allows everything in it, now and later) or a
+  shortcut opens on the Requests page, which shows the choices. A request filed before the type was
+  recorded still gets the one click, and its confirmation says that a folder would allow everything
+  in it.
 - **Emails about access requests hold a link and nothing an assistant wrote.** With `SMTP_HOST` and
   `NOTIFY_FROM` set, a new request is emailed to the person it belongs to. The email is a place people trust
   a link, and a request's description, reason and file name can be written by whoever steers the assistant
@@ -250,7 +261,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   SHA-256 hashes are stored. The connection acts on `/mcp` with the role you choose on the consent page
   (Read only unless you pick more) and still cannot pass the allowlist. The consent page also has a box each
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
-  neither listed nor callable for the app (`policy.FEATURE_TOOLS`). Messaging starts unticked, and two
+  neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
+  `read_file` also does not say which paired person shares that file. Messaging starts unticked, and two
   assistants exchange nothing until both have it and you approve their pairing; Shared with me starts
   ticked only when someone already shares with you. Where X is set up there are two more: **X (Twitter)**
   (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
@@ -363,7 +375,9 @@ them. An assistant should get the items its person allowed, at the level they ch
   leaves the server.
 - **Unknown ids get a link, not a "not found".** Under `drive.file`, Google answers the same way for a
   file that does not exist and for one the person has not picked. So an assistant asking for an unknown id
-  gets an approval link (carrying no name or content), where the person can pick the file. A request for
+  gets an approval link (carrying no name or content), where the person can pick the file. The answer
+  reads the same whether or not this app's sign-in can open the file, so it does not tell an assistant
+  which ids are real. A request for
   an id nobody can pick stays pending until denied; one app can have at most `MAX_PENDING_REQUESTS` waiting.
 - **Files paired people send.** A paired person can send you a file (`send_file`, or the dashboard). It is
   held for `DROP_HOLD_HOURS` (encrypted when `ENCRYPTION_KEY` is set, in a private Vercel Blob store when
@@ -460,6 +474,14 @@ them. An assistant should get the items its person allowed, at the level they ch
 - **Batch actions are single actions in a loop.** `POST /files/batch` (the action bar on Files and
   Sharing) runs each ticked item through the same grant and revoke calls as its row button, with the
   same checks and audit records, at most 50 items per request.
+- **Agent identity (Workload Authorization Grants).** An owner can trust an agent platform's issuer
+  ([agent-identity.md](agent-identity.md)). A grant must name that trust in `aud_tenant` and match its
+  issuer exactly before any key is fetched. It must be signed with an asymmetric key from that issuer's
+  own metadata (never one carried in the grant), be addressed to this server, live 10 minutes at most,
+  and be used once. The token it buys lasts five minutes and has no refresh token; disconnecting ends it
+  at once. Issuers are limited to `WAG_ISSUER_HOSTS`, and keys are fetched only from public addresses on
+  those hosts. Every agent of one issuer shares that connection's role. The agent's id is in the
+  activity log, but `nickname` is never used.
 
 ## How the restriction works
 
@@ -496,7 +518,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   cancel it, so the worst a stranger can do is make that upload fail. **The file is held unencrypted** in
   the private store until the upload is finished or cancelled (it is deleted then) or expires (the Blob
   sweep deletes it): an assistant's `curl` can't take part in the browser's per-file encryption that files
-  people send each other get. Links count against the same Blob budget as held files.
+  people send each other get. Links count against the same Blob budget as held files,
+  and against the uploading account's quarter of it, so one account cannot use it all up.
 - `export_file` and `save_export` run Drive's export on a Google file that passes the same check as
   `read_file`; `save_export` also checks its target folder like any other create.
 - `search_files` never passes your text to Drive as a raw query. It lists all folders under the allowlisted

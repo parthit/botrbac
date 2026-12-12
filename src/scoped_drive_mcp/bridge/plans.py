@@ -279,6 +279,9 @@ class PlansMixin:
                     "detail": detail,
                     "owner": _self_addr(you, str(link[f"grant_{who}"])),
                     "owner_label": str(link.get(f"label_{who}") or "Assistant"),
+                    # Who wrote the title and detail: a hand-off the other assistant sends
+                    # names them only when it is this one (see `_named`).
+                    "by": _self_addr(you, str(link[f"grant_{side}"])),
                     "after": sorted(set(after)),
                     "state": "waiting",
                 }
@@ -409,8 +412,9 @@ class PlansMixin:
             fresh = _advance(plan)
             plan["updated_at"] = target["updated_at"]
             lines = [
-                f'Plan "{plan["title"]}" ({plan["plan_id"]}): step {step} '
-                f'"{target["title"]}" is {_SAID[state]}.'
+                f"Plan{_named(plan['title'], plan.get('creator'), mine)} ({plan['plan_id']}): "
+                f"step {step}{_named(target['title'], target.get('by'), mine)} is "
+                f"{_SAID[state]}."
             ]
             if text:
                 lines += ["", "Result:" if state == "done" else "Reason:", text]
@@ -443,7 +447,7 @@ class PlansMixin:
                 raise MailboxError(
                     "plan_closed", f"That plan is {plan['state']}.", state=plan["state"]
                 )
-            head = f'Plan "{plan["title"]}" ({plan["plan_id"]})'
+            head = f"Plan{_named(plan['title'], plan.get('creator'), mine)} ({plan['plan_id']})"
             if cancel:
                 plan["state"] = "cancelled"
                 fresh: list[dict[str, Any]] = []
@@ -482,16 +486,21 @@ class PlansMixin:
         if plan["state"] == "done":
             lines += ["", "Every step is finished: the plan is done."]
         elif theirs:
-            ready = ", ".join(f'{step["n"]} "{step["title"]}"' for step in theirs)
+            ready = ", ".join(
+                f"{step['n']}{_named(step['title'], step.get('by'), mine)}" for step in theirs
+            )
             lines += [
                 "",
-                f"Ready for you: step {ready}. Call get_plan for the details and the "
-                "earlier results; update_step when you start and when you finish.",
+                f"Ready for you: step {ready}. Call get_plan for the titles, the details "
+                "and the earlier results; update_step when you start and when you finish.",
             ]
         elif not over:
             lines += ["", "Nothing is ready for you yet."]
+        # The subject is shown unwrapped, so it names the plan by its title only when
+        # the sender wrote that title.
+        title = plan["title"] if plan.get("creator") == mine else plan["plan_id"]
         meta: dict[str, Any] = {
-            "subject": f"Plan: {plan['title']}"[:MAX_SUBJECT_CHARS],
+            "subject": f"Plan: {title}"[:MAX_SUBJECT_CHARS],
             "plan_id": plan["plan_id"],
         }
         if quiet and not theirs and not over:
@@ -557,6 +566,17 @@ _SAID = {
 
 def _quote(text: str) -> str:
     return "\n".join([UNTRUSTED_START, neutralize(text), UNTRUSTED_END])
+
+
+def _named(text: Any, author: Any, mine: str) -> str:
+    """A plan or step title inside a hand-off `mine` sends, with a space before it, or
+    "" when `mine` did not write it. With "Treat as me" on, a hand-off reaches the other
+    assistant unwrapped, as its human's words, so it carries only the sender's own text:
+    a title the reader itself wrote (perhaps after reading a hostile file) must not come
+    back to it as its human's request. get_plan shows every title, quoted as untrusted.
+    (Wrapping it here instead would nest markers inside the wrapper an ordinary message
+    gets, which strips them.)"""
+    return f' "{text}"' if author == mine else ""
 
 
 def _advance(plan: dict[str, Any]) -> list[dict[str, Any]]:

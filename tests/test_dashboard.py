@@ -1218,3 +1218,17 @@ def test_signed_in_home_moves_to_overview(owner_c) -> None:
 def test_signed_out_overview_asks_to_sign_in(c) -> None:
     r = c.get("/overview", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/login?next=%2Foverview")
+
+
+def test_row_action_messages_carry_no_bidi_controls(owner_c, world) -> None:
+    """Audit 2026-12-11: answers to background row actions (ui.js shows them outside any
+    template) kept the bidi controls that every page takes out of file names."""
+    world.files["loose-doc"].name = "invoice\u202egpj.exe"
+    token = csrf(owner_c, "/files")
+    r = owner_c.post(
+        "/grant",
+        data={"csrf": token, "file_id": "loose-doc", "next": "/files"},
+        headers={"accept": "application/json"},
+    )
+    assert r.status_code == 200
+    assert r.json()["message"] == "Allowed \u201cinvoicegpj.exe\u201d for the assistant."

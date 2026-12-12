@@ -307,14 +307,14 @@ async def copy_body(
     elif kind == "chunked":
         while True:
             line = await reader.readuntil(b"\r\n")
-            try:
-                size = int(line.split(b";", 1)[0].strip(), 16)
-            except ValueError as exc:
-                raise BadRequest("bad chunk size") from exc
-            writer.write(line)
+            size, ext = chunk_size(line)
+            # The size written out again in one form, so the host reads the size the proxy read.
+            writer.write(b"%x%s\r\n" % (size, ext))
             if size == 0:
                 while True:  # trailers, then the blank line
                     trailer = await reader.readuntil(b"\r\n")
+                    if b"\n" in trailer[:-2] or b"\r" in trailer[:-2]:
+                        raise BadRequest("a bare line break in a chunk trailer")
                     writer.write(trailer)
                     if trailer == b"\r\n":
                         break
@@ -329,6 +329,40 @@ async def copy_body(
         while chunk := await reader.read(65536):
             writer.write(chunk)
             await writer.drain()
+
+
+_CHUNK_LINE = re.compile(rb"([0-9A-Fa-f]{1,16})((?:;[\t -~]*)?)\r\n")
+
+
+def chunk_size(line: bytes) -> tuple[int, bytes]:
+    """(size, `;extension` or b"") of a chunk-size line (hex digits, extension, CRLF), strictly.
+
+    Python's `int(x, 16)` also takes `0x10`, `1_0`, `+5` and spaces, which a host may read as
+    another size: the body would then end in a different place for the proxy and the host."""
+    match = _CHUNK_LINE.fullmatch(line)
+    if match is None:
+        raise BadRequest("bad chunk size")
+    return int(match.group(1), 16), match.group(2)
+
+
+def origin_form(target: str, host: str) -> str:
+    """The request target as a path (`/v1?x`), for a request to the bound `host`.
+
+    A server must take the host from an absolute URL and ignore `Host` (RFC 9112 3.2.2), so an
+    absolute URL naming another host would carry the key there: only `host` itself is accepted,
+    and it is rewritten to the path."""
+    if target.startswith("/") and not target.startswith("//"):  # `//host/x` reads as a host
+        return target
+    url = urllib.parse.urlsplit(target)
+    if url.scheme.lower() not in ("http", "https") or not url.hostname:
+        raise BadRequest("the request target must be a path")
+    try:
+        same = normalize_host(url.hostname) == host and url.username is None
+    except RuleError:
+        same = False
+    if not same:
+        raise BadRequest(f"the request target names another host than {host}")
+    return (url.path or "/") + (f"?{url.query}" if url.query else "")
 
 
 class Scanner:
@@ -955,6 +989,7 @@ class EgressProxy:
                     self.log(where, False, f"Host header is not {name}; nothing sent")
                     await _send_error(writer, 403, "botrbac: the Host header must name the host")
                     return
+                start = f"{method} {origin_form(parts[1], name)} {parts[2]}"
                 rest = head.decode("latin-1")
                 for secret in bound:
                     rest = rest.replace(secret.placeholder, "")
