@@ -26,7 +26,7 @@
     <label class="check"><input type="checkbox" name="requests" value="on"{% if notify_requests %} checked{% endif %}> <span>Email me when an assistant asks for access <span class="muted hint">sent to {{ owner }}, with a link to approve or deny</span></span></label>
     <button type="submit">Save<span class="sr-only"> notification settings</span></button>
   </form>
-  <p class="muted small">The email names the app and links to the request here. It never includes the assistant’s own words or a file name. At most 6 an hour.</p>
+  <p class="muted small">The email names the assistant and links to the request here. It never includes the assistant’s own words or a file name. At most 6 an hour.</p>
 </div>
 </section>
 {% endif %}
@@ -39,7 +39,7 @@
   <p class="push-row"><span data-push-status role="status">Checking this browser…</span>
     <button type="button" data-push-toggle hidden>Turn on for this browser</button></p>
   <p class="small muted" data-push-ios hidden>In Safari, tap Share, then Add to Home Screen. Open Bot RBAC from the Home Screen and come back here.</p>
-  <p class="muted small">A notification says only what kind of thing is waiting, never an app name, a file name or the assistant’s own words. At most 12 an hour. Each browser is turned on separately.</p>
+  <p class="muted small">A notification says only what kind of thing is waiting, never an assistant’s name, a file name or the assistant’s own words. At most 12 an hour. Each browser is turned on separately.</p>
 </div>
 </section>
 <script src="{{ asset_url('push.js') }}" defer></script>

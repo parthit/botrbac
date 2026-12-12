@@ -3,14 +3,15 @@
 **Status: beta.** The three levels for a connected app (read only, read and edit, full) are part of the core; named roles are newer. See the [maturity table](../README.md#how-mature-each-part-is).
 
 A connected assistant reaches everything on your allowed list, at the level you gave it (read only, read and
-edit, or full). A **named role** is narrower: a named part of that list with its own level. You make roles in
-**Connections › File roles** and an agent uses one by connecting to the role's address:
+edit, or full). A **named role** is narrower: a named part of that list with its own level. The dashboard
+calls one a **file list**. You make them in **Connections › File lists**, and an assistant uses one by
+connecting to its address:
 
 ```
 https://botrbac.com/mcp/role/<role>
 ```
 
-Each role's card in **Connections › File roles** shows its address, which assistants use it, and the steps to add
+Each list's card in **Connections › File lists** shows its address, which assistants use it, and the steps to add
 it in Claude, ChatGPT, Grok and Claude Code. You don't pick a role on an assistant's card: the **Can** setting
 there is the connection's level. An assistant already added with plain `/mcp` must be added again with the
 role's address.
@@ -56,7 +57,7 @@ allow starts as **No role**.
 Say Grok should only use Folder A and Claude only Folder B, and you still want them to ask each other for
 things. Make two roles and tick **May message your other assistants** on each:
 
-1. **Connections › File roles**: create `Folder A` listing folder A, and `Folder B` listing folder B, both with the
+1. **Connections › File lists**: create `Folder A` listing folder A, and `Folder B` listing folder B, both with the
    box ticked.
 2. Connect Grok to `https://botrbac.com/mcp/role/folder-a` and Claude to `https://botrbac.com/mcp/role/folder-b`.
 3. Ask one of them to pair with the other: it calls `request_link` and gives you an invite code, and you give

@@ -12,7 +12,7 @@
     <li><b>Optional: narrow one run.</b> <span class="muted"><code>botrbac run --role Reviewer -- claude</code> gets only the tools both the computer's role and Reviewer allow. It can narrow, never widen.</span></li>
   </ol>
   <p class="small term-goal">Think of the computer's role as the most any agent there may do, and <code>--role</code> as a tighter limit for one session. A common setup is one everyday role per computer, such as <b>Coding</b>, plus a <b>Reviewer</b> role for runs that should only read.</p>
-  <p class="muted small" id="roles-other">Tool roles choose <b>tools</b> for agents on your computers. To limit which <b>Drive files</b> a connected assistant reaches, use <a href="/connections#roles">Connections › File roles</a>.</p>
+  <p class="muted small" id="roles-other">Tool roles choose <b>tools</b> for agents on your computers. To limit which <b>Drive files</b> a connected assistant reaches, use <a href="/connections#roles">Connections › File lists</a>.</p>
 </details>
 {% if not has_terminals %}
 <p class="warn" id="roles-not-used">A role does nothing until a computer uses it. <a href="/terminal#setup">Connect a computer</a> first, then pick its role here or on the Terminals tab.</p>

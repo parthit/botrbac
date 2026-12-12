@@ -55,10 +55,12 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   `app.css` hides the rest. It also moves each section's own id to `data-hash-id`, because otherwise the
   browser keeps scrolling to the tab while the page loads and hides the title and tabs. Without
   JavaScript the ids stay and every section shows, one under the other.
-- Names in the UI: an app's Read only / Read and edit / Full is its **access level**; a set of files with
-  its own MCP address is a **file role** (Connections › File roles); a computer's list of tools is a
-  **tool role** (Terminal › Tool roles). Pages under tabs keep one title (Inbox, Terminal) and the tab
-  names the part; locations in text are written with ›.
+- Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
+  page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
+  on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files
+  with its own MCP address is a **file list** (Connections › File lists; `agent_roles` and “named role”
+  in code and docs); a computer's list of tools is a **tool role** (Terminal › Tool roles). Pages under
+  tabs keep one title (Inbox, Terminal) and the tab names the part; locations in text are written with ›.
 - A guide with four or more `<h2 id>` sections gets an "On this page" list (`site/_layout.html`, built by
   the `headings` filter in `rendering.py`). A guide that already has its own `.guide-toc` (the FAQ) keeps
   only that one.

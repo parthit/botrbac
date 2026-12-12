@@ -54,14 +54,16 @@ version may include breaking changes; they are called out under **Changed** or *
   - **Requests** is no longer its own menu item. It is the **Requests** filter next to Unread and All
     in **Inbox**, and the Overview banner's **Review** opens Inbox. The Inbox explains its number only
     when Unread and the menu's number differ, and its empty panel says what Approve and Deny do.
-  - One name per idea: an app's Read only / Read and edit / Full is its **access level** (on the
+  - One name per idea: an assistant's Read only / Read and edit / Full is its **access level** (on the
     landing page, the consent screen and each assistant card); a set of files with its own address is
-    a **file role** (Connections › File roles); a list of tools for a computer is a **tool role**
-    (Terminal › Tool roles). Breadcrumbs use › everywhere.
-  - **Connections** shows Services, Assistants and File roles as tabs (links to `/connections#…` still
+    a **file list** (Connections › File lists, once called file roles); a list of tools for a computer
+    is a **tool role** (Terminal › Tool roles). Whatever you connect is an **assistant** in the
+    dashboard and on the consent page (not an app or an agent); Terminal says **coding agents** for
+    the tools such as Claude Code that run on your computer. Breadcrumbs use › everywhere.
+  - **Connections** shows Services, Assistants and File lists as tabs (links to `/connections#…` still
     land on the right one, at the top of the page, with the tabs in view). Each assistant card saves
     its access level and extras as you change them; Rename and Disconnect sit together below.
-    How to set up a file role folds away once you have one.
+    How to set up a file list folds away once you have one.
   - Buttons mean the same everywhere: the one decision on a page is solid, Allow, Share and Approve in
     a list are tinted, and Remove, Deny and Disconnect are a neutral outline that turns red only on
     hover. **Review** in the Requests table is now **More choices**, a button, as in Inbox.
