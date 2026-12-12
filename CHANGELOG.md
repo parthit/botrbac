@@ -85,6 +85,10 @@ version may include breaking changes; they are called out under **Changed** or *
     the assistant like the Inbox does; the Requests column is **Asked to** (“Get a file” for a request
     for something new); Connections drops its page intro; Settings swaps its repeated links for **Stop
     using Bot RBAC**.
+  - A request looks the same in all three places it shows (the Inbox panel, a row on Requests, and
+    its own page): the same status pill, the same facts in the same order (Assistant, Item, Asked to,
+    Asked), the assistant's own words in the same labelled box, and the same **Approve**, **Deny** and
+    **More choices**, each asking the same question before it acts.
   - **Help** and **Settings** sit in view at the right of the header (round icon buttons, written
     out in the phone menu), and **Terminal** moves next to Connections. The account menu keeps Manage
     people and Sign out. Menu items, Overview's cards and empty pages have simple line icons.

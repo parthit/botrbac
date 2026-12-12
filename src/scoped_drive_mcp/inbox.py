@@ -65,6 +65,8 @@ class InboxItem:
     quote_label: str = ""
     # An access request whose one-click Approve and Deny the Requests page also offers.
     request: Any = None
+    # Who asked, as Approve and Deny name them.
+    who: str = ""
     unread: bool = False
 
 
@@ -111,9 +113,13 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             "pending": ("Waiting for you", "pending"),
             "approved": ("Approved", "ok"),
         }.get(r.status, ("Denied", "bad"))
+        from .rendering import tool_label  # rendering imports the page helpers
+
+        # The same facts, in the same order, as on the request's own page.
         facts: list[tuple[str, Any]] = [
-            ("App", who),
+            ("Assistant", who),
             item_fact,
+            ("Asked to", tool_label(r.tool)),
             ("Asked", when(r.created_at)),
         ]
         if not pending and r.decided_at:
@@ -139,6 +145,7 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             facts=facts,
             quote=_clip(r.reason, QUOTE_CHARS) if r.tool == "request_access" else "",
             quote_label="In the assistant’s words (not checked by Bot RBAC)",
+            who=who,
         )
         # Same rule as the Requests page: one click approves only when the file was found
         # in this person's own Drive, so Approve names exactly what it allows.

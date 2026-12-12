@@ -1,0 +1,44 @@
+{#- One layout for an access request, wherever it shows: the Inbox's item panel, a row on
+    Requests, and the request's own page. Each uses the same status pill, the same quote
+    for the assistant's own words, and the same Approve / Deny / More choices. -#}
+
+{#- The status pill: a glyph as well as a colour, so it reads without colour. -#}
+{% macro status_pill(label, css) -%}
+<span class="pill {{ css }}"><span aria-hidden="true">{{ {"pending": "●", "ok": "✓"}.get(css, "!") }}</span> {{ label }}</span>
+{%- endmacro %}
+
+{% macro request_pill(status) -%}
+{{ status_pill(status_label(status), {"pending": "pending", "approved": "ok"}.get(status, "bad")) }}
+{%- endmacro %}
+
+{#- Words someone else wrote (an assistant's reason, a person's note, a message), set apart and
+    labelled as theirs, so nobody mistakes them for Bot RBAC's own advice. -#}
+{% macro quote(label, text, id="") -%}
+<blockquote class="inbox-quote"{% if id %} id="{{ id }}"{% endif %}>
+  <p class="small muted">{{ label }}</p>
+  <p>“{{ text }}”</p>
+</blockquote>
+{%- endmacro %}
+
+{% macro reason_quote(text, id="") -%}
+{{ quote("In the assistant’s words (not checked by Bot RBAC)", text, id) }}
+{%- endmacro %}
+
+{#- Approve this one file, Deny, or More choices (its folder, details) on the request's page.
+    Only for a pending request whose file was found in this person's own Drive, so Approve names
+    exactly what it allows. `next` is where each form returns. -#}
+{% macro quick_decide(r, who, next) -%}
+<div class="row-decide">
+  <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="Allow “{{ r.file_name }}” for {{ who }}? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use." data-confirm-action="Approve">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="primary" type="submit">Approve<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
+  </form>
+  <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny {{ who }}’s request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="danger" type="submit">Deny<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
+  </form>
+  <a class="btn" href="/requests/{{ r.id }}">More choices<span class="sr-only"> for {{ r.file_name }}: allow its folder instead, or see details</span></a>
+</div>
+{%- endmacro %}

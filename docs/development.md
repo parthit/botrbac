@@ -40,6 +40,10 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   a page of solid buttons and nothing in a list looks like the default. `danger` is a neutral outline
   (red only on hover) for Remove, Deny and Disconnect; each asks before it acts. Requests has no menu item of its own: it is the **Requests** filter
   of Inbox, and the menu marks Inbox there.
+- An access request is drawn by the macros in `_request.html` wherever it shows (Inbox's item panel,
+  the Requests table, `/requests/<id>`): `request_pill`/`status_pill`, `reason_quote` for an assistant's
+  own words, and `quick_decide` for Approve / Deny / More choices. Change them there, not per page; the
+  Inbox's facts (`inbox.py`) keep the request page's order.
 - The header menu reads Overview, Inbox, Files, Connections, Terminal, Sharing, Activity, then **Help**
   (the public guides) and **Settings** as round icon buttons at the right, then the account menu (Manage
   people for admins, Sign out). Their names are tooltips and visually hidden labels on wide screens and

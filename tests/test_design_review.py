@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from tests.dash import client, login, post
+from tests.dash import client, login, mcp_call, post
 from tests.test_mcp_oauth import connect
 
 
@@ -202,3 +202,42 @@ def test_overview_cards_and_empty_states_have_icons(owner_c) -> None:
     assert page.count('<span class="stat-label"><svg class="icon"') >= 3
     empty = owner_c.get("/files?q=nothing-is-called-this").text
     assert '<span class="empty-icon" aria-hidden="true"><svg class="icon"' in empty
+
+
+# ---- one request layout -----------------------------------------------------------------
+
+
+def _facts(html: str) -> list[str]:
+    block = html.split('<dl class="inbox-facts">', 1)[1].split("</dl>", 1)[0]
+    return re.findall(r"<dt>([^<]+)</dt>", block)
+
+
+def test_a_request_looks_the_same_in_inbox_requests_and_its_page(owner_c) -> None:
+    filed = mcp_call(owner_c, "read_file", file_id="priv-secret")["structuredContent"]
+    rid = filed["request_id"]
+    item = owner_c.get(f"/inbox?item=request:{rid}").text
+    page = owner_c.get(f"/requests/{rid}").text
+    listing = owner_c.get("/requests").text
+    # The same facts in the same order, and the same status pill, in the panel and on the page.
+    assert _facts(item) == _facts(page) == ["Assistant", "Item", "Asked to", "Asked"]
+    pill = '<span class="pill pending"><span aria-hidden="true">●</span> Waiting for you</span>'
+    assert pill in item and pill in page
+    # The same three buttons, with the same confirm, in the panel and in the table row.
+    for html, back in ((item, "/inbox"), (listing, "/requests")):
+        row = html.split(f'action="/requests/{rid}/approve"', 1)[1].split("</div>", 1)[0]
+        assert f'name="next" value="{back}"' in row
+        assert 'class="primary" type="submit">Approve' in row
+        assert 'class="danger" type="submit">Deny' in row
+        assert f'<a class="btn" href="/requests/{rid}">More choices' in row
+        assert "This allows only this one item, not the folder it is in." in html
+
+
+def test_the_assistants_reason_is_set_apart_the_same_way_everywhere(owner_c) -> None:
+    filed = mcp_call(owner_c, "request_access", description="the memo", reason="For the board")
+    rid = filed["structuredContent"]["request_id"]
+    label = "In the assistant’s words (not checked by Bot RBAC)"
+    for url in (f"/inbox?item=request:{rid}", f"/requests/{rid}"):
+        html = owner_c.get(url).text
+        quote = html.split('<blockquote class="inbox-quote"', 1)[1].split("</blockquote>", 1)[0]
+        assert label in quote and "“For the board”" in quote, url
+    assert label in owner_c.get("/requests").text

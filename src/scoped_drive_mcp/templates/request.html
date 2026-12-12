@@ -1,29 +1,28 @@
 {% extends "base.html" %}
+{% from "_request.html" import request_pill, reason_quote with context %}
 {% block title %}Access request{% endblock %}
 {% block content %}
 <h1>Access request</h1>
-<div class="card">
+<div class="card request-summary">
+  {#- The same layout as the Inbox's item panel (_request.html): kind and status, the headline,
+      the facts, then the assistant's own words set apart. -#}
+  <p class="inbox-meta"><span>Access request · {{ "OneDrive" if req.is_onedrive else "Google Drive" }}</span> {{ request_pill(req.status) }}</p>
   <h2>{{ request_headline(req, owner_meta, apps) }}</h2>
-  <p class="status">
-    {% if req.status == "pending" %}<span class="pill pending"><span aria-hidden="true">●</span> {{ status_label(req.status) }}</span>
-    {% elif req.status == "approved" %}<span class="pill ok"><span aria-hidden="true">✓</span> {{ status_label(req.status) }}</span>
-    {% else %}<span class="pill bad"><span aria-hidden="true">!</span> {{ status_label(req.status) }}</span>{% endif %}
-  </p>
+  <dl class="inbox-facts">
+    <dt>Assistant</dt><dd>{{ assistant_label(req.token_name, apps) }}</dd>
+    {% set source = "OneDrive" if req.is_onedrive else "Google Drive" %}
+    {% set item_name = (owner_meta.name if owner_meta and owner_meta.name else req.file_name) %}
+    {% if item_name %}<dt>Item</dt><dd>{{ item_name }} ({{ source }})</dd>{% endif %}
+    {% if req.description %}<dt>The assistant says it is</dt><dd>{{ req.description }}{% if not item_name %} ({{ source }}){% endif %}</dd>{% endif %}
+    <dt>Asked to</dt><dd>{{ tool_label(req.tool) }}</dd>
+    <dt>Asked</dt><dd>{{ req.created_at | when }}</dd>
+    {% if req.decided_at %}<dt>Decided</dt><dd>{{ req.decided_at | when }}</dd>{% endif %}
+    {% if req.status == "approved" and (req.granted_name or req.granted_id) %}<dt>Allowed</dt><dd><b>{{ req.granted_name or "an item" }}</b></dd>{% endif %}
+  </dl>
   {% if req.tool == "request_access" %}
-    {% if req.description and (req.file_name or owner_meta) %}<p><b>Asked for:</b> {{ req.description }}</p>{% endif %}
-    {% if req.reason %}
-    <blockquote class="reason inbox-quote" id="request-reason">
-      <p class="muted">Why it is asking, in the assistant’s words (not checked by Bot RBAC)</p>
-      <p>“{{ req.reason }}”</p>
-    </blockquote>
-    {% endif %}
+    {% if req.reason %}{{ reason_quote(req.reason, "request-reason") }}{% endif %}
   {% else %}
   <p id="request-reason">It tried to use this, but it isn’t on your list of allowed items yet.</p>
-  {% if req.description and (req.file_name or owner_meta) %}<p><b>The assistant says this is:</b> {{ req.description }}</p>{% endif %}
-  {% endif %}
-  <p class="muted">Asked {{ req.created_at | when }}{% if req.decided_at %} · decided {{ req.decided_at | when }}{% endif %}</p>
-  {% if req.status == "approved" and (req.granted_name or req.granted_id) %}
-  <p>Allowed: <b>{{ req.granted_name or "an item" }}</b></p>
   {% endif %}
   {% if owner_meta and owner_meta.webViewLink %}
   <p><a href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>

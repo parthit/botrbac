@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
+{% from "_request.html" import quick_decide, quote, status_pill with context %}
 {% block title %}Inbox{% endblock %}
 {% block content %}
 <div class="inbox-head" data-skeleton-keep>
@@ -58,7 +59,7 @@
   <section class="inbox-item" id="inbox-item" aria-label="Selected item">
     {% if chosen %}
     <a class="inbox-back" href="{{ link('') }}">← Back to Inbox</a>
-    <p class="inbox-meta"><span>{{ chosen.kind_label }}</span>{% if chosen.status %} <span class="pill {{ chosen.status_class }}">{{ chosen.status }}</span>{% endif %}</p>
+    <p class="inbox-meta"><span>{{ chosen.kind_label }}</span>{% if chosen.status %} {{ status_pill(chosen.status, chosen.status_class) }}{% endif %}</p>
     <h2>{{ chosen.title }}</h2>
     {% if chosen.summary %}<p class="muted">{{ chosen.summary }}</p>{% endif %}
     {% if chosen.facts %}
@@ -69,25 +70,12 @@
     </dl>
     {% endif %}
     {% if chosen.quote %}
-    <div class="inbox-quote">
-      <p class="small muted">{{ chosen.quote_label }}</p>
-      <p>{{ chosen.quote }}</p>
-    </div>
+    {{ quote(chosen.quote_label, chosen.quote) }}
     {% endif %}
     <div class="actions inbox-actions">
       {% set r = chosen.request %}
       {% if r %}
-      <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="Allow “{{ r.file_name }}”? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use." data-confirm-action="Approve">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="next" value="/inbox">
-        <button class="primary" type="submit">Approve</button>
-      </form>
-      <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny the request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="next" value="/inbox">
-        <button class="danger" type="submit">Deny</button>
-      </form>
-      <a class="btn" href="{{ chosen.href }}">More choices<span class="sr-only">: allow its folder instead, or see details</span></a>
+      {{ quick_decide(r, chosen.who, "/inbox") }}
       {% else %}
       <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% endif %}

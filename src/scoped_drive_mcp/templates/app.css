@@ -1997,6 +1997,7 @@ ol.sharing-steps li { margin: 2px 0; }
 .inbox-facts dt { color: var(--ink3); }
 .inbox-facts dd { margin: 0; overflow-wrap: anywhere; }
 /* Words from an assistant or another person: set apart, plain text, never links. */
+blockquote.inbox-quote { margin: 12px 0; }
 .inbox-quote { border: 1px dashed var(--line2); border-radius: 12px; padding: 12px 14px; background: var(--paper); }
 .inbox-quote p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .inbox-quote p + p { margin-top: 4px; }
