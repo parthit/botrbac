@@ -652,7 +652,7 @@ person reads it before sending.
 ## X (Twitter)
 
 X is an optional connection ([twitter.md](twitter.md)). Like OneDrive there is no outer gate: X's
-`tweet.read`, `users.read` and `list.read` reach everything the person's account can see, so the person's X
+`tweet.read`, `users.read`, `list.read` and `follows.read` reach everything the person's account can see, so the person's X
 allowlist (signed, like the Drive allowlist) is the only limit on assistants. It holds accounts by numeric id
 (never by handle, which can change hands) and lists by id. A timeline read resolves the `source` (a handle is
 looked up at X and compared by id) and refuses anything not on the list before X is asked for posts. A single

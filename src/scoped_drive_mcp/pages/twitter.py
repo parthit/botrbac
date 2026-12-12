@@ -1,6 +1,7 @@
 """X (Twitter) pages: connecting (X's OAuth 2.0 with PKCE), disconnecting, and
-Files → From X, where the person allows the accounts and lists assistants may read, and
-chooses what assistants may do on X (twitter.ACTIONS).
+Files → From X, where the person allows the accounts and lists assistants may read (one
+at a time, or everyone they follow or who follows them at once), and chooses what
+assistants may do on X (twitter.ACTIONS).
 
 /connect/twitter and /connect/twitter/disconnect are routed through pages/connections.py
 like every other service; it calls `start` and `disconnect` here.
@@ -20,6 +21,8 @@ from ..audit import audit_owner
 from ..auth import current_actor
 from ..policy import PayloadToolError
 from ..twitter.client import (
+    FOLLOWERS,
+    FOLLOWING,
     WRITE_SCOPE,
     TwitterApiError,
     TwitterOAuthError,
@@ -47,6 +50,8 @@ class TwitterPages:
     twitter_allow: FormHandler
     twitter_remove: FormHandler
     twitter_actions: FormHandler
+    twitter_import: FormHandler
+    twitter_remove_accounts: FormHandler
 
 
 def twitter_pages(kit: Kit) -> TwitterPages:
@@ -236,6 +241,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                     "twitter_can_post": ctx.twitter_post and can_post(record),
                     "account": (record or {}).get("username") or "",
                     "actions": ctx.twitter.action_states(record) if record else [],
+                    "can_read_follows": ctx.twitter.can_read_follows(record),
                     "own_lists": [],
                     "twitter_error": None,
                 }
@@ -306,6 +312,56 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         audit_owner("twitter_actions", on=",".join(on) or "-", off=",".join(off) or "-")
         return action_done(request, "ok", "Saved what your assistants may do on X.", BACK)
 
+    async def twitter_import(request: Request, form: dict[str, str]) -> Response:
+        """Allow everyone the person follows, or everyone who follows them, at once."""
+        if ctx.twitter is None:
+            return refused(request, 404, "X is not set up on this server.")
+        which = form.get("which", "")
+        if which not in (FOLLOWING, FOLLOWERS):
+            return action_done(request, "error", "Choose who to allow.", BACK, changed=False)
+        try:
+            done = await blocking(ctx.twitter.allow_follows, which)
+        except PayloadToolError as exc:
+            return action_done(
+                request, "error", str(exc.payload.get("message")), BACK, changed=False
+            )
+        except TwitterApiError:
+            return action_done(request, "error", "X didn’t answer. Try again.", BACK)
+        who = "everyone you follow" if which == FOLLOWING else "your followers"
+        if not done.added:
+            if done.already:
+                message = f"Everyone in {who} was already allowed."
+            else:
+                message = f"X listed nobody in {who}."
+            return action_done(request, "ok", message, BACK, changed=False)
+        audit_owner("twitter_import", which=which, added=str(done.added))
+        accounts = "account" if done.added == 1 else "accounts"
+        message = f"Allowed {done.added} {accounts} from {who} for your assistants."
+        if done.already:
+            message += f" {done.already} were already allowed."
+        if done.more:
+            message += (
+                " X listed more than Bot RBAC adds at once; allow the rest by handle, or "
+                "add a list that holds them."
+            )
+        return action_done(request, "ok", message, BACK)
+
+    async def twitter_remove_accounts(request: Request, form: dict[str, str]) -> Response:
+        """Take every allowed account off the list at once. Lists stay."""
+        if ctx.twitter is None:
+            return refused(request, 404, "X is not set up on this server.")
+        removed = await blocking(ctx.twitter.remove_accounts)
+        if not removed:
+            return action_done(request, "ok", "No accounts were allowed.", BACK, changed=False)
+        audit_owner("twitter_remove_accounts", removed=str(removed))
+        accounts = "account" if removed == 1 else "accounts"
+        return action_done(
+            request,
+            "ok",
+            f"Removed {removed} {accounts}. Assistants can no longer read them.",
+            BACK,
+        )
+
     return TwitterPages(
         start=start,
         disconnect=disconnect,
@@ -314,4 +370,6 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         twitter_allow=twitter_allow,
         twitter_remove=twitter_remove,
         twitter_actions=twitter_actions,
+        twitter_import=twitter_import,
+        twitter_remove_accounts=twitter_remove_accounts,
     )

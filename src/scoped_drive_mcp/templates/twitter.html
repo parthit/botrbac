@@ -51,6 +51,12 @@
   {% endfor %}
   </tbody>
 </table>
+{% if allowed | selectattr("mime_type", "equalto", "twitter/user") | list %}
+<form method="post" action="/twitter/remove-accounts" id="twitter-remove-accounts" data-confirm="Remove every allowed account? Lists stay allowed." data-confirm-action="Remove all">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="danger" type="submit">Remove all accounts</button>
+</form>
+{% endif %}
 {% else %}
 <p class="muted" id="twitter-none-allowed">Nothing from X is allowed yet. Add an account or list below.</p>
 {% endif %}
@@ -62,6 +68,25 @@
   <input id="xs" type="text" name="source" required maxlength="300" placeholder="@handle, x.com/handle or x.com/i/lists/…">
   <button type="submit">Allow</button>
 </form>
+
+<h2>Allow everyone you follow</h2>
+{% if can_read_follows %}
+<p class="muted">Adds each account at once, as X lists them now. Someone you follow later isn’t added by itself: press again to add them. Someone you unfollow stays allowed until you remove them.</p>
+<div class="actions" id="twitter-import">
+  <form class="inline" method="post" action="/twitter/import">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="which" value="following">
+    <button type="submit">Allow everyone you follow</button>
+  </form>
+  <form class="inline" method="post" action="/twitter/import" data-confirm="Allow every account that follows you? Anyone can follow you, so this can include accounts you don’t know." data-confirm-action="Allow followers">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="which" value="followers">
+    <button type="submit">Allow your followers</button>
+  </form>
+</div>
+{% else %}
+<p class="muted" id="twitter-import-reconnect">X didn’t let Bot RBAC see who you follow. To allow everyone you follow at once, choose <b>Connect X</b> again on <a href="/connections#services">Connections</a> and approve everything X’s screen lists.</p>
+{% endif %}
 
 <h2>Your lists</h2>
 {% if twitter_error %}

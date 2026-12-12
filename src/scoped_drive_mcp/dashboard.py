@@ -586,6 +586,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/twitter/allow", csrf_protected(x_pages.twitter_allow), methods=["POST"]),
         Route("/twitter/remove", csrf_protected(x_pages.twitter_remove), methods=["POST"]),
         Route("/twitter/actions", csrf_protected(x_pages.twitter_actions), methods=["POST"]),
+        Route("/twitter/import", csrf_protected(x_pages.twitter_import), methods=["POST"]),
+        Route(
+            "/twitter/remove-accounts",
+            csrf_protected(x_pages.twitter_remove_accounts),
+            methods=["POST"],
+        ),
         Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
         Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),
         Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),

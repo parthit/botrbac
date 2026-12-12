@@ -52,7 +52,7 @@ unticked it on X's screen), the page says so next to the action; they choose **C
 
 ## How access works
 
-X's permissions cover the whole account: `tweet.read`, `users.read` and `list.read` let the server read
+X's permissions cover the whole account: `tweet.read`, `users.read`, `list.read` and `follows.read` let the server read
 anything the person's X account can see. X can't limit that to some accounts, so **Bot RBAC's X allowlist
 is the only limit on assistants**, like OneDrive's.
 
@@ -63,6 +63,14 @@ On **Files → From X**, the person allows:
   someone else takes over later is not allowed by accident.
 - **Lists**, from **Your lists** (the lists the connected account owns) or by a list link
   (`x.com/i/lists/<id>`). A private list stays readable only while the connected account can see it.
+- **Everyone you follow**, or **your followers**, at once, with **Allow everyone you follow** and
+  **Allow your followers**. Each account is added as its own entry (by id, as above), from X's list at that
+  moment: it is a copy, not a live link. Someone followed later isn't added until the button is pressed
+  again, and someone unfollowed stays allowed until removed. Accounts already allowed are left as they are.
+  One press adds at most 1,000 accounts (one page from X); the page says when X listed more. Anyone can
+  follow an account, so the followers button asks first. This needs X's `follows.read` scope: a
+  connection made before it was asked for shows a note to choose **Connect X** again.
+- **Remove all accounts** takes every allowed account off the list at once; allowed lists stay.
 
 What each tool may read:
 
