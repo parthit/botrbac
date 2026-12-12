@@ -1961,14 +1961,20 @@
         var params = new URLSearchParams(saved);
         Array.prototype.forEach.call(form.elements, function (el) {
           if (el.type === "checkbox") el.checked = params.getAll(el.name).indexOf(el.value) !== -1;
-          else if (el.tagName === "SELECT") el.value = params.get(el.name);
+          else if (el.tagName === "SELECT" && params.has(el.name)) el.value = params.get(el.name);
         });
       }
       var saved = values();
       var timer = null;
+      var busy = false;
+      var again = false;
       function save() {
+        // One save at a time: a change made while one is on its way is saved after it, so
+        // a refusal never rolls the card back past a newer change.
+        if (busy) { again = true; return; }
         var now = values();
         if (now === saved) return;
+        busy = true;
         form.setAttribute("aria-busy", "true");
         window.__postForm(form).then(function (answer) {
           if (answer.ok) saved = now;
@@ -1977,7 +1983,11 @@
         }, function () {
           restore(saved);
           window.__showFlash("error", "Not saved: the connection dropped. Try again.");
-        }).then(function () { form.removeAttribute("aria-busy"); });
+        }).then(function () {
+          busy = false;
+          form.removeAttribute("aria-busy");
+          if (again) { again = false; save(); }
+        });
       }
       form.addEventListener("change", function () {
         window.clearTimeout(timer);

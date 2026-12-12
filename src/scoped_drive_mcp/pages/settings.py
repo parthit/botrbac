@@ -738,7 +738,7 @@ def settings_pages(
             return action_done(request, "error", "That assistant is not connected.", back)
         names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
         audit_owner(
-            "oauth_role", grant=grant_id[-5:], role=role, client=names.get(grant_id, "an app")
+            "oauth_role", grant=grant_id[-5:], role=role, client=names.get(grant_id, "an assistant")
         )
         # The card's one Save also carries the app's switches (Mailbox, Shared with me and
         # the rest) when it shows them, so the owner never has to save twice.
@@ -771,7 +771,7 @@ def settings_pages(
         audit_owner(
             "oauth_features",
             grant=grant_id[-5:],
-            client=names.get(grant_id, "an app"),
+            client=names.get(grant_id, "an assistant"),
             off=",".join(n for n, on in features.items() if not on) or "-",
         )
         return True
@@ -942,7 +942,7 @@ def settings_pages(
                 await blocking(ctx.mailbox.relabel_assistant, email, grant_id, shown)
             except Exception:  # noqa: BLE001 - the new name is saved either way
                 kit.logger.warning("relabel_pairings_failed", exc_info=True)
-        old = before.get(grant_id, "an app")
+        old = before.get(grant_id, "an assistant")
         if shown != old:
             audit_owner("oauth_rename", grant=grant_id[-5:], client=old, label=shown)
         return action_done(request, "ok", f"Saved. It is now called {shown}.", back)

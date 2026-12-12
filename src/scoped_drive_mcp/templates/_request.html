@@ -30,7 +30,7 @@
     question Approve asks (the Inbox words it for an item whose type was not recorded). -#}
 {% macro quick_decide(r, who, next, confirm="") -%}
 <div class="row-decide">
-  <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="{{ confirm or ('Allow “' ~ r.file_name ~ '” for ' ~ who ~ '? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use.') }}" data-confirm-action="Approve">
+  <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="{{ confirm or ('Allow “' ~ r.file_name ~ '” for ' ~ who ~ '? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use (one limited to a file list sees it only once you add it to that list).') }}" data-confirm-action="Approve">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="{{ next }}">
     <button class="primary" type="submit">Approve<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>

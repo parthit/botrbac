@@ -535,7 +535,7 @@ def _owner_row(
     decision = str(record.get("decision") or "allow")
     reason = str(record.get("reason") or "")
     item = _item_text(record, names, request_names)
-    client = str(record.get("client") or "an app")
+    client = str(record.get("client") or "an assistant")
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
     person = str(record.get("person") or "Someone you are paired with")

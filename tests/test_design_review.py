@@ -177,6 +177,18 @@ def test_assistant_card_keeps_a_save_button_without_javascript(owner_c, p2_app) 
     assert 'class="muted small autosave-note" hidden' in card
 
 
+def test_assistant_card_saves_one_change_at_a_time() -> None:
+    """A change made while a save is on its way waits for it, so a refused save can't roll
+    the card back past the newer change."""
+    from pathlib import Path
+
+    js = Path("src/scoped_drive_mcp/templates/ui.js").read_text()
+    block = js.split("An assistant's card saves itself", 1)[1].split("})();", 1)[0]
+    assert "if (busy) { again = true; return; }" in block
+    assert "if (again) { again = false; save(); }" in block
+    assert 'el.tagName === "SELECT" && params.has(el.name)' in block
+
+
 # ---- icons and the header's right-hand side ----------------------------------------------
 
 
