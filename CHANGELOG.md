@@ -85,6 +85,11 @@ version may include breaking changes; they are called out under **Changed** or *
     the assistant like the Inbox does; the Requests column is **Asked to** (“Get a file” for a request
     for something new); Connections drops its page intro; Settings swaps its repeated links for **Stop
     using Bot RBAC**.
+  - **The landing page is about 40% shorter.** It keeps the pitch, who it is for, the dashboard
+    preview, the access levels and the sign-in box; the setup cards (now three short steps in the
+    sign-in box), the call diagram, the boundary list and the FAQ teaser are gone (the questions are on
+    **FAQ**, which keeps their structured data). The preview now looks like the real Files › Allowed
+    tab and an Inbox request, with Remove, Approve, Deny and More choices.
   - A request looks the same in all three places it shows (the Inbox panel, a row on Requests, and
     its own page): the same status pill, the same facts in the same order (Assistant, Item, Asked to,
     Asked), the assistant's own words in the same labelled box, and the same **Approve**, **Deny** and

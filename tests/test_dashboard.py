@@ -163,6 +163,7 @@ def test_home_page_calls_to_action_are_tracked(c) -> None:
         "Guides: header",
         "FAQ: header",
         "GitHub: closing",
+        "FAQ: closing",
     ):
         assert f'data-track="{name}"' in r.text, name
 

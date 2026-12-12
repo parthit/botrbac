@@ -10,8 +10,6 @@
 {{ ld.org_and_site() }}
 {{ ld.software_app() }}
 {{ ld.speakable([".hero h1", ".hero .sub"]) }}
-{#- Only the questions this page shows (the FAQ teaser below): Google requires that. #}
-{{ ld.faq_page(site_faq()[:4]) }}
 {% endblock %}
 {% block content %}
 <section class="hero">
@@ -36,108 +34,53 @@
   </details>
 </section>
 
-<section class="diagram" id="how" aria-labelledby="how-checked">
-  <h2 class="section-title" id="how-checked">How does a call get checked?</h2>
-  <div class="diagram-row">
-    <article class="sticker">
-      <p class="eye">Assistant asks</p>
-      <p class="ask">read Q3 memo</p>
-      <p class="ask dim">read everything else</p>
-    </article>
-    <span class="arrow" aria-hidden="true"></span>
-    <article class="sticker gate">
-      <p class="eye">Bot RBAC</p>
-      <p class="ask kept">Q3 memo · on your list</p>
-      <p class="ask dim">everything else · refused</p>
-    </article>
-    <span class="arrow" aria-hidden="true"></span>
-    <article class="sticker">
-      <p class="eye">Your service (Drive, Notion, OneDrive)</p>
-      <p class="ask">Q3 memo</p>
-      <p class="ask dim">nothing you did not allow</p>
-    </article>
-  </div>
-</section>
-
 <section class="audience" aria-labelledby="who-for">
   <h2 class="section-title" id="who-for">Who is it for?</h2>
   <div class="products three">
     <article class="card product" id="files">
-      <p class="eye">Your files</p>
       <h3>People who connect assistants to their files</h3>
-      <p>Add one URL to Claude, ChatGPT, Grok or Cursor. It can use the Drive, Notion and OneDrive items on your list. Ask for anything else and you get an approval link.</p>
-      {% if site.base_url %}<p class="proof"><code>{{ site.base_url }}/mcp</code></p>{% endif %}
+      <p>Add one address to Claude, ChatGPT, Grok or Cursor. It opens only the Drive, Notion and OneDrive items on your list, and asks you for anything else.</p>
     </article>
     <article class="card product" id="terminal">
-      <p class="eye">Your terminal</p>
       <h3>Developers running coding agents</h3>
-      <p>Claude Code, Codex, Cursor or Gemini CLI run behind a role you set on this site. Tools and shell programs outside it are blocked, and each call shows up in Activity. Subagents get the same role.</p>
-      <p class="proof"><code>claude --botrbac --role reviewer</code></p>
+      <p>Claude Code, Codex, Cursor or Gemini CLI run behind a role you set here. Tools and programs outside it are blocked and logged.</p>
     </article>
     <article class="card product" id="people">
-      <p class="eye">Between people</p>
       <h3>Teams that share with each other</h3>
-      <p>Pair with someone. Their assistant can read only what you put on your Sharing list. They can send you a file or ask you for something, and only you see the request.</p>
-      <p class="proof">Your own assistants can message each other too</p>
+      <p>Pair with someone, and their assistant reads only what you put on your Sharing list.</p>
     </article>
   </div>
 </section>
 
-<section class="preview" aria-labelledby="preview-title">
+<section class="preview" id="how" aria-labelledby="preview-title">
   <div class="preview-text">
     <h2 class="section-title" id="preview-title">What do you see on the dashboard?</h2>
-    <p>Your Allowed list, and who can use each item. When an assistant reaches for something else, the call is refused and a request waits for you to approve or deny.</p>
+    <p>Files › Allowed is the list your assistants can use. When one reaches for anything else, Bot RBAC refuses the call and puts a request in your Inbox: Approve adds that one item, Deny keeps it closed.</p>
   </div>
   <figure class="mock" aria-labelledby="mock-caption">
-    <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: the Allowed list with three items, and a request from Claude waiting for approval.</figcaption>
+    <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: Files › Allowed with three items, and a request from Claude waiting in the Inbox.</figcaption>
     <div class="mock-window">
       <div class="mock-bar" aria-hidden="true"><i></i><i></i><i></i><span>Files</span></div>
       <div class="mock-body">
         <p class="mock-tabs" aria-hidden="true"><span>From Google Drive</span><span class="on">Allowed <span class="count neutral">3</span></span></p>
         <ul class="mock-list" aria-label="Allowed list">
-          <li><span class="mock-name">Q3 memo</span><span class="mock-type">Google Doc</span><span class="pill pending">Every assistant</span></li>
-          <li><span class="mock-name">Board decks</span><span class="mock-type">Folder</span><span class="pill">reviewer</span></li>
-          <li><span class="mock-name">Budget 2026</span><span class="mock-type">Google Sheet</span><span class="pill pending">Every assistant</span></li>
+          <li><span class="mock-name">Q3 memo</span><span class="mock-type">Google Doc</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
+          <li><span class="mock-name">Board decks</span><span class="mock-type">Folder</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
+          <li><span class="mock-name">Budget 2026</span><span class="mock-type">Google Sheet</span><span class="mock-how">Approved request</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
         </ul>
         <div class="mock-request">
-          <p class="mock-head"><b>Claude wants to read Q4 forecast.</b> <span class="pill pending"><span aria-hidden="true">●</span> Waiting for you</span></p>
-          <p class="mock-note">It tried to use this, but it isn’t on your list of allowed items yet.</p>
-          <p class="mock-actions" aria-hidden="true"><span class="mock-btn primary">Approve</span><span class="mock-btn danger">Deny</span></p>
+          <p class="mock-meta"><span>Inbox · Access request</span> <span class="pill pending"><span aria-hidden="true">●</span> Waiting for you</span></p>
+          <p class="mock-head"><b>Claude asks for “Q4 forecast”</b></p>
+          <p class="mock-actions" aria-hidden="true"><span class="mock-btn primary">Approve</span><span class="mock-btn">Deny</span><span class="mock-btn">More choices</span></p>
         </div>
       </div>
     </div>
   </figure>
 </section>
 
-<section class="setup" aria-labelledby="setup-title">
-  <h2 class="section-title" id="setup-title">How do you set it up?</h2>
-  <ol class="products steps">
-    <li class="card product" id="signin">
-      <h3>Sign in</h3>
-      <p>With your Google account. Signing in shares only your email address.</p>
-      <p class="proof">Only your email is shared</p>
-    </li>
-    <li class="card product" id="connect">
-      <h3>Connect</h3>
-      <p>Google Drive first, then Notion or OneDrive if you want them. Each is granted separately.</p>
-      <p class="proof">One permission per service</p>
-    </li>
-    <li class="card product" id="pick">
-      <h3>Allow</h3>
-      <p>A file, a folder, a Notion page or a OneDrive item. That list is what an assistant can use.</p>
-      <p class="proof">Checked on every call</p>
-    </li>
-    <li class="card product" id="revoke">
-      <h3>Revoke</h3>
-      <p>Remove an item or disconnect an assistant. Its next request is refused.</p>
-      <p class="proof">Anytime</p>
-    </li>
-  </ol>
-</section>
-
 <section class="roles" aria-labelledby="roles-title">
   <h2 class="section-title" id="roles-title">What can each access level do?</h2>
-  <p class="lead">Each app you connect gets one of three access levels, and sees only the tools that level allows. Every level reaches only the items on your list, or fewer with a file list.</p>
+  <p class="lead">Each assistant you connect gets one of three levels. Every level reaches only the items on your list, and none can share files, change permissions or delete anything for good.</p>
   <table class="role-table">
     <caption class="sr-only">What a connected assistant can do at each access level</caption>
     <thead><tr><th scope="col">Access level</th><th scope="col">What the assistant can do</th></tr></thead>
@@ -147,39 +90,17 @@
       <tr><th scope="row">Full</th><td>Everything in Read and edit, plus move a file to Drive’s trash, where it can be recovered for 30 days.</td></tr>
     </tbody>
   </table>
-  <p class="muted small">No level can move or share files, change permissions, or delete anything for good. Coding agents on your computer get tool roles you define, tool by tool.</p>
 </section>
-
-<section class="split boundary" aria-labelledby="boundary-title">
-  <h2 id="boundary-title">The boundary is the product.</h2>
-  <p class="lead">Every call checked. Nothing extra granted.</p>
-  <ul class="pts">
-    <li><b>A signed role for every computer.</b> A computer running Terminal gets a role you define here. The site signs it, so an agent that edits its copy gets blocked, not widened.</li>
-    <li><b>Encrypted tokens.</b> The Google refresh token is encrypted before it is stored. Files an assistant reads are not kept on this server.</li>
-    <li><b>Revoke anytime.</b> Untick an item, disconnect an app or a service, change a computer’s role, or remove Bot RBAC from your Google Account. New calls are refused (a computer’s new role arrives within about a minute while it is online). Anything already sent is not recalled.</li>
-  </ul>
-</section>
-
-{% set faq = site_faq()[:4] %}
-{% if faq %}
-<section class="faq-teaser" aria-labelledby="faq-title">
-  <h2 class="section-title" id="faq-title">Common questions</h2>
-  <div class="faq-grid">
-    {% for item in faq %}
-    <details class="faq-item"{% if loop.first %} open{% endif %}>
-      <summary><h3>{{ item.question }}</h3></summary>
-      <p>{{ item.answer }}</p>
-    </details>
-    {% endfor %}
-  </div>
-  <p class="more-link"><a href="/faq">All questions</a></p>
-</section>
-{% endif %}
 
 <section class="closing" aria-labelledby="closing-title">
   <h2 id="closing-title">Start with one file.</h2>
-  <p class="lead">Sign in, connect Google Drive, allow one file and add one URL to your assistant. Everything else stays closed.</p>
-  <p class="cost"><b>Free and open source.</b> MIT licensed, and the code has no billing. Use this site, or run your own copy on Vercel’s free plan.</p>
+  <ol class="closing-steps" id="setup">
+    <li><b>Sign in</b> with Google (only your email is shared).</li>
+    <li><b>Connect</b> Google Drive, then Notion or OneDrive if you like.</li>
+    <li><b>Allow</b> one file, and add one address to your assistant.</li>
+  </ol>
+  <p class="lead">Everything else stays closed, and you can take any of it back.</p>
+  <p class="cost"><b>Free and open source.</b> MIT licensed, and the code has no billing. Use this site, or run your own copy on Vercel’s free plan. Questions? See the <a href="/faq" data-track="FAQ: closing">FAQ</a>.</p>
   <div class="ctas">
     {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
     <a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>

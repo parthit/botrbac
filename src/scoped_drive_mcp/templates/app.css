@@ -1256,7 +1256,7 @@ svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .cost-note { margin: 10px 0 14px; font: 500 13px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink3); }
 
 /* Sections below the hero share one rhythm and one heading style. */
-.audience, .preview, .setup, .roles { padding-top: 72px; }
+.audience, .preview, .roles { padding-top: 56px; }
 .faq-teaser { padding-top: 40px; }
 .diagram .section-title { margin-bottom: 20px; }
 section > h2.section-title:first-child, .preview-text > h2.section-title { margin: 0 0 20px; }
@@ -1293,16 +1293,18 @@ ol.steps > li { counter-increment: step; }
 .mock-tabs > span { padding: 6px 0 9px; display: inline-flex; align-items: center; gap: 6px; }
 .mock-tabs .on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ink); }
 .mock-list { list-style: none; margin: 0 0 16px; padding: 0; }
-.mock-list li { display: grid; grid-template-columns: minmax(0, 1fr) 7.5em auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
-.mock-name { font-weight: 500; }
+.mock-list li { display: grid; grid-template-columns: minmax(0, 1fr) 7.5em 8.5em auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.mock-name { font-weight: 500; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.mock-how { color: var(--ink2); font-size: 13px; }
+.mock-list .mock-btn { padding: 6px 12px; font-size: 13px; }
+.mock-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 6px; font-size: 13px; color: var(--ink2); }
 .mock-type { color: var(--ink3); font-size: 13px; }
 .mock-request { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--paper); }
-.mock-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 4px; }
+.mock-head { margin: 0 0 12px; font-size: 17px; }
 .mock-note { color: var(--ink2); font-size: 14px; margin: 0 0 12px; }
 .mock-actions { display: flex; gap: 8px; margin: 0; }
 .mock-btn { font: 600 14px/1 var(--font); border-radius: 999px; padding: 9px 16px; border: 1px solid var(--line2); color: var(--ink); }
 .mock-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.mock-btn.danger { color: var(--bad); }
 
 /* What each role allows. */
 .roles .lead { color: var(--ink2); font-size: 18px; max-width: 40em; margin: 0 0 20px; }
@@ -1327,6 +1329,8 @@ section.closing > h2:first-child { margin: 0 0 12px; }
 .closing .lead { font-size: 19px; }
 .closing .cost b { color: var(--ink); }
 .closing .ctas { display: flex; justify-content: center; margin-top: 24px; }
+.closing-steps { display: inline-flex; flex-direction: column; gap: 6px; text-align: left; margin: 4px auto 14px; padding-left: 1.4em; font-size: 17px; color: var(--ink2); }
+.closing-steps b { color: var(--ink); }
 
 @media (max-width: 900px) {
   .preview { grid-template-columns: minmax(0, 1fr); }
@@ -1345,7 +1349,8 @@ section.closing > h2:first-child { margin: 0 0 12px; }
   .mock-body { padding: 10px 14px 14px; }
   .mock-list li { grid-template-columns: minmax(0, 1fr) auto; font-size: 14px; }
   .mock-type { grid-row: 2; grid-column: 1; }
-  .mock-list .pill { grid-row: 1 / span 2; grid-column: 2; }
+  .mock-how { display: none; }
+  .mock-list .mock-btn { grid-row: 1 / span 2; grid-column: 2; }
   .role-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .role-table, .role-table tbody, .role-table tr, .role-table th, .role-table td { display: block; width: auto; }
   .role-table tbody th { padding: 14px 16px 2px; white-space: normal; border-top: 0; }
@@ -2103,7 +2108,7 @@ details.faq-item > p { padding: 0 0 16px; }
   .mock-list { margin-bottom: 10px; }
   .mock-list li { grid-template-columns: minmax(0, 1fr) auto; padding: 7px 0; font-size: 14px; }
   .mock-list .mock-type { display: none; }
-  .mock-list .pill { grid-row: auto; grid-column: auto; }
+  .mock-list .mock-btn { grid-row: auto; grid-column: auto; }
   .mock-request { padding: 10px 12px; }
   .mock-head { font-size: 14px; }
   .mock-note { font-size: 13px; margin-bottom: 8px; }
