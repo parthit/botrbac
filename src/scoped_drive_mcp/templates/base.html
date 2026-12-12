@@ -81,10 +81,10 @@
       {#- One count for everything that waits on a decision: requests from assistants and
           people, and pairings to approve. The pages they live on no longer carry it. -#}
       {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
-      <a href="/inbox" {{ current(nav.startswith('/inbox')) }}>Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
+      {#- Requests is part of the Inbox: it is reached from there, and the menu marks Inbox. -#}
+      <a href="/inbox" {{ current(nav.startswith('/inbox') or nav.startswith('/requests')) }}>Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
       <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>Connections</a>
-      <a href="/requests" {{ current(nav.startswith('/requests')) }}>Requests</a>
       <a href="/sharing" {{ current(nav.startswith('/shar')) }}>Sharing</a>
       <a href="/activity" {{ current(nav == '/activity') }}>Activity</a>
       {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>Terminal</a>{% endif %}

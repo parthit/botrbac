@@ -31,7 +31,7 @@ def _grant_id(app) -> str:
 # ---- switches on the consent page ---------------------------------------------------
 
 
-def test_first_assistant_can_message_by_default_and_shared_is_unticked(owner_c) -> None:
+def test_messaging_and_shared_start_unticked(owner_c) -> None:
     from tests.test_mcp_oauth import auth_params, register
 
     client_id = register(owner_c, GROK).json()["client_id"]
@@ -39,8 +39,10 @@ def test_first_assistant_can_message_by_default_and_shared_is_unticked(owner_c) 
     page = owner_c.get("/oauth/authorize", params=params).text
     assert 'id="consent-features"' in page
     assert 'name="features_shown" value="mailbox,shared"' in page
-    # Messaging other assistants is on unless unticked; no one shares yet, so that is off.
-    assert 'name="feature_mailbox" value="on" checked' in page
+    # Messaging other assistants is off until the person ticks it; no one shares yet,
+    # so that is off too.
+    assert 'name="feature_mailbox" value="on" checked' not in page
+    assert 'name="feature_mailbox" value="on"' in page
     assert "Message your other assistants" in page
     assert 'name="feature_shared" value="on" checked' not in page
 
@@ -113,7 +115,8 @@ def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
     page = owner_c.get("/connections").text
     assert "Can open <b>1 allowed item</b>" in page
     assert "the same for every assistant" in page
-    assert 'action="/oauth/grants/features"' in page
+    # One Save per card: the switches ride along with the role.
+    assert 'name="features_shown"' in page and 'action="/oauth/grants/features"' not in page
 
 
 # ---- the owner's Mailbox ------------------------------------------------------------
@@ -232,7 +235,7 @@ def test_overview_checklist_and_pending_banner(owner_c, p2_app) -> None:
     result = call_tool(owner_c, token["access_token"], "read_file", file_id="priv-secret")
     assert result.get("isError") is True
     page = owner_c.get("/overview").text
-    assert 'id="pending-banner"' in page and 'href="/requests">Review</a>' in page
+    assert 'id="pending-banner"' in page and 'href="/inbox">Review</a>' in page
 
 
 def test_home_page_has_share_tags(p2_app) -> None:

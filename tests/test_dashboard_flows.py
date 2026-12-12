@@ -71,7 +71,7 @@ def test_list_row_for_a_known_file_has_approve_deny_and_review(owner) -> None:
     assert 'class="primary"' not in row and "btn primary" not in row
     assert "autofocus" not in row
     # The wider choice (its folder) stays one click away.
-    assert f'<a href="/requests/{rid}">Review' in row
+    assert f'<a href="/requests/{rid}">More choices' in row
     # No folder can be chosen from the list: the form carries no target.
     assert "target_id" not in row
 

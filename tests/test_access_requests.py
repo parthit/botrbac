@@ -378,9 +378,11 @@ def test_requests_page_lists_pending_and_decided(c) -> None:
     mcp_call(c, "read_file", file_id="priv-other")
     post(c, f"/requests/{a['request_id']}/deny")
     page = c.get("/requests").text
-    # One pending pill on the pending row; the nav shows a count badge. The denied row is
-    # the bad pill.
-    assert page.count('class="pill pending"') == 1 and page.count('class="pill bad"') == 1
+    # The pending row sits under "Waiting for you" with no pill repeating that; the nav
+    # shows a count badge. The denied row is the bad pill.
+    assert page.count('class="pill pending"') == 0 and page.count('class="pill bad"') == 1
+    assert "<th>Status</th>" in page  # only on Recent decisions
+    assert page.count("<th>Status</th>") == 1
     assert 'aria-label="1 waiting"' in page
 
 

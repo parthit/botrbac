@@ -118,22 +118,18 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         message=f"You have no role named “{role_slug}”. Make it in Settings, "
                         "under Roles, then connect again.",
                     )
-            # Messaging the person's other assistants starts ticked: the permission is
-            # there when a second assistant connects, and two assistants still exchange
-            # nothing until the person approves their pairing. Shared with me starts ticked
-            # only when someone paired already shares with them.
+            # Messaging the person's other assistants starts unticked, like every part the
+            # app doesn't need to work on files: the person turns it on here or later in
+            # Connections. Shared with me starts ticked only when someone paired already
+            # shares with them.
             mailbox_default = shared_default = False
-            if agent_role is None:
-                mailbox_default = True
-                if ctx.shared_with_me is not None:
-                    try:
-                        shared_default = bool(
-                            await blocking(ctx.shared_with_me.overview, signed_in)
-                        )
-                    except Exception:
-                        # Only the box's starting state depends on this: leave it unticked.
-                        logger.exception("shared with me lookup failed on the consent page")
-                        shared_default = False
+            if agent_role is None and ctx.shared_with_me is not None:
+                try:
+                    shared_default = bool(await blocking(ctx.shared_with_me.overview, signed_in))
+                except Exception:
+                    # Only the box's starting state depends on this: leave it unticked.
+                    logger.exception("shared with me lookup failed on the consent page")
+                    shared_default = False
             # X starts ticked when the person has connected it; posting, liking and
             # reposting for this app always start unticked: a deliberate choice per app.
             x_on = ctx.twitter is not None and agent_role is None

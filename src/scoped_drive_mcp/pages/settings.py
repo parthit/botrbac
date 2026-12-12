@@ -740,9 +740,41 @@ def settings_pages(
         audit_owner(
             "oauth_role", grant=grant_id[-5:], role=role, client=names.get(grant_id, "an app")
         )
+        # The card's one Save also carries the app's switches (Mailbox, Shared with me and
+        # the rest) when it shows them, so the owner never has to save twice.
+        # features_of gives every switch on for a grant it can't find, so this never fails
+        # on a lookup; set_features refuses one that was revoked since set_role ran.
+        if form.get("features_shown") is not None and not await save_features(
+            email, grant_id, form, names
+        ):
+            return action_done(request, "error", "That app is not connected.", back)
         return action_done(
             request, "ok", f"Saved. Its next call runs as {ROLE_LABELS[role]}.", back
         )
+
+    async def save_features(
+        email: str, grant_id: str, form: dict[str, str], names: dict[str, str]
+    ) -> bool:
+        """Apply the switches a form showed; one it didn't show keeps its saved value, so
+        it isn't switched off unseen. Records a line in Activity only when one changed."""
+        assert ctx.mcp_oauth is not None
+        shown = set((form.get("features_shown") or "").split(","))
+        current = await blocking(ctx.mcp_oauth.features_of, grant_id)
+        features = {
+            name: form.get(f"feature_{name}") == "on" if name in shown else current[name]
+            for name in FEATURES
+        }
+        if features == current:
+            return True
+        if not await blocking(ctx.mcp_oauth.set_features, grant_id, email, features):
+            return False
+        audit_owner(
+            "oauth_features",
+            grant=grant_id[-5:],
+            client=names.get(grant_id, "an app"),
+            off=",".join(n for n, on in features.items() if not on) or "-",
+        )
+        return True
 
     async def oauth_grant_features(request: Request, form: dict[str, str]) -> Response:
         """The owner switches the Mailbox or Shared with me on or off for one app."""
@@ -751,23 +783,11 @@ def settings_pages(
         back = "/connections#assistants"
         if ctx.mcp_oauth is None:
             return action_done(request, "error", "That app is not connected.", back)
-        # Only the parts the form showed change; one it didn't show (that part isn't
-        # set up on this server) keeps its saved value, so it isn't switched off unseen.
-        shown = set((form.get("features_shown") or "").split(","))
-        current = await blocking(ctx.mcp_oauth.features_of, grant_id)
-        features = {
-            name: form.get(f"feature_{name}") == "on" if name in shown else current[name]
-            for name in FEATURES
-        }
-        if not await blocking(ctx.mcp_oauth.set_features, grant_id, email, features):
-            return action_done(request, "error", "That app is not connected.", back)
         names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
-        audit_owner(
-            "oauth_features",
-            grant=grant_id[-5:],
-            client=names.get(grant_id, "an app"),
-            off=",".join(n for n, on in features.items() if not on) or "-",
-        )
+        if grant_id not in names:
+            return action_done(request, "error", "That app is not connected.", back)
+        if not await save_features(email, grant_id, form, names):
+            return action_done(request, "error", "That app is not connected.", back)
         return action_done(request, "ok", "Saved. Its next call uses these settings.", back)
 
     async def notifications_save(request: Request, form: dict[str, str]) -> Response:

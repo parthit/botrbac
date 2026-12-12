@@ -19,8 +19,7 @@
 {#- The menu's Inbox number counts only what waits for a decision; Unread above counts
     everything not yet read (messages and files too). Say both, so they don't look at odds. -#}
 {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
-<p class="muted" data-skeleton-keep>Everything that waits for you, from Requests, Sharing and Activity. Requests and pairings stay
-  unread until you decide them.{% if waiting %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision: that is the number beside Inbox in the menu. Unread also counts messages and files.</span>{% endif %}</p>
+<p class="muted" data-skeleton-keep>Requests from your assistants, pairings, messages and files sent to you.{% if waiting %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision, the number in the menu. Unread also counts messages and files.</span>{% endif %} <a href="/requests">All requests and past decisions</a></p>
 {% if push_hint %}
 <p class="small muted inbox-push" data-skeleton-keep>Want to hear when something new arrives? <a href="/settings#push">Turn on notifications in Settings</a>.</p>
 {% endif %}
