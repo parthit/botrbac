@@ -58,7 +58,8 @@ For `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` at `/oauth/token`, 
 4. The signature checks out under the issuer's key with that `kid`. Keys come only from
    `<issuer>/.well-known/openid-configuration` (whose `issuer` must match) and its `jwks_uri`, never from
    the grant. They are kept for 10 minutes. They are fetched at most once a minute per issuer, so an
-   unknown `kid` right after a fetch, or a fetch that failed, waits for the next minute.
+   unknown `kid` right after a fetch, or a fetch that failed, waits for the next minute. A request
+   that arrives while another is fetching waits up to three seconds for those keys.
 5. `aud` is exactly this server's issuer (`APP_BASE_URL`) or its token endpoint: a string, or a list of
    one. `exp`, `nbf` and `iat` hold, with 30 seconds of clock skew. The grant lives no longer than 10 minutes.
 6. When the card lists agents, `sub` or `agent_id` is one of them.

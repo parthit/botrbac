@@ -340,7 +340,7 @@ def test_a_failed_fetch_is_not_retried_by_every_request(issuer) -> None:
         calls.append(url)
         raise RuntimeError("issuer down")
 
-    keys = wag.IssuerKeys(MemoryStore(), fetch=down)
+    keys = wag.IssuerKeys(MemoryStore(), fetch=down, sleep=lambda _s: None)
     with pytest.raises(wag.WagError, match="could not be fetched. Try again."):
         keys(ISSUER)
     with pytest.raises(wag.WagError, match="in a minute"):
@@ -533,3 +533,18 @@ def test_fetch_json_returns_the_document(monkeypatch) -> None:
     assert wag.fetch_json(JWKS_URI, ("identity.anthropic.com",), lambda _h: ["8.8.8.8"]) == {
         "keys": []
     }
+
+
+def test_a_request_waits_for_keys_another_request_is_fetching(issuer) -> None:
+    store = MemoryStore()
+    # Another instance holds the gate and is fetching; its keys land while this one waits.
+    store.set_if_absent(wag._refetch_key(ISSUER), "1", ex=60)
+
+    def other_instance_finishes(_seconds: float) -> None:
+        store.set(wag._cache_key(ISSUER), json.dumps(issuer.keys), ex=600)
+
+    keys = wag.IssuerKeys(
+        store, fetch=lambda url: issuer.fetch(url, ()), sleep=other_instance_finishes
+    )
+    assert [k["kid"] for k in keys(ISSUER)] == ["key-1"]
+    assert issuer.fetched == []

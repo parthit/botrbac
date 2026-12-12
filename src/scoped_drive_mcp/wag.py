@@ -56,6 +56,9 @@ MAX_DOCUMENT = 64 * 1024
 # How long fetched keys are kept, and how often an unknown `kid` may fetch them again.
 KEYS_TTL = 600
 REFETCH_EVERY = 60
+# While another request fetches a cold cache, how long to wait for its keys.
+WAIT_FOR_FETCH = 3.0
+WAIT_STEP = 0.25
 TIMEOUT = 5.0
 
 Fetcher = Callable[[str], Mapping[str, Any]]
@@ -145,7 +148,10 @@ def verify(
         raise WagError("The assertion names no signing key (kid).")
     jwk = _find_key(keys(issuer, False), kid) or _find_key(keys(issuer, True), kid)
     if jwk is None:
-        raise WagError("The issuer has no key with the assertion’s kid.")
+        raise WagError(
+            "The issuer has no key with the assertion’s kid. If it just rotated its keys, "
+            "try again in a minute."
+        )
     if jwk.get("alg") not in (None, alg) or jwk.get("use") not in (None, "sig"):
         raise WagError("The assertion’s algorithm does not match the issuer’s key.")
     try:
@@ -215,22 +221,23 @@ class IssuerKeys:
     hosts: tuple[str, ...] = DEFAULT_ISSUER_HOSTS
     fetch: Fetcher | None = None
     lookup: Lookup | None = None
+    sleep: Callable[[float], None] = time.sleep
 
     def __call__(self, issuer: str, refresh: bool = False) -> list[dict[str, Any]]:
         if not refresh:
-            cached = self.store.get(_cache_key(issuer))
-            if cached:
-                try:
-                    keys = json.loads(cached)
-                except ValueError:
-                    keys = None
-                if isinstance(keys, list):
-                    return keys
+            cached = self._cached(issuer)
+            if cached is not None:
+                return cached
         # Every fetch, first or not, claims the gate: keys just loaded are not fetched again
         # for an unknown kid, and a fetch that failed is not retried by every request.
         if not self.store.set_if_absent(_refetch_key(issuer), "1", ex=REFETCH_EVERY):
             if refresh:
                 return []
+            # Another request is fetching them right now, or a fetch just failed: wait a
+            # moment for its keys rather than refuse at once.
+            waited = self._wait_for_cache(issuer)
+            if waited is not None:
+                return waited
             raise WagError("The issuer’s keys could not be fetched. Try again in a minute.")
         try:
             keys = self._load(issuer)
@@ -241,6 +248,23 @@ class IssuerKeys:
             raise WagError("The issuer’s keys could not be fetched. Try again.") from None
         self.store.set(_cache_key(issuer), json.dumps(keys), ex=KEYS_TTL)
         return keys
+
+    def _cached(self, issuer: str) -> list[dict[str, Any]] | None:
+        raw = self.store.get(_cache_key(issuer))
+        try:
+            keys = json.loads(raw) if raw else None
+        except ValueError:
+            return None
+        return keys if isinstance(keys, list) else None
+
+    def _wait_for_cache(self, issuer: str) -> list[dict[str, Any]] | None:
+        deadline = time.monotonic() + WAIT_FOR_FETCH
+        while time.monotonic() < deadline:
+            self.sleep(WAIT_STEP)
+            keys = self._cached(issuer)
+            if keys is not None:
+                return keys
+        return None
 
     def _get(self, url: str) -> Mapping[str, Any]:
         if self.fetch is not None:
