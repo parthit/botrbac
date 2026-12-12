@@ -743,6 +743,7 @@ def settings_pages(
         # The assistant card has one Save: it sends the role ("Can") along with the extras.
         # It goes through the same check and set_role as /oauth/grants/role.
         role = form.get("role")
+        role_changed = False
         if role is not None:
             if role not in APP_ROLES:
                 return action_done(request, "error", "Choose what this app may do.", back)
@@ -750,6 +751,7 @@ def settings_pages(
             if not await blocking(ctx.mcp_oauth.set_role, grant_id, email, role):
                 return action_done(request, "error", "That app is not connected.", back)
             if before.get(grant_id) != role:
+                role_changed = True
                 names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
                 audit_owner(
                     "oauth_role",
@@ -768,16 +770,19 @@ def settings_pages(
         if not await blocking(ctx.mcp_oauth.set_features, grant_id, email, features):
             return action_done(request, "error", "That app is not connected.", back)
         names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
-        audit_owner(
-            "oauth_features",
-            grant=grant_id[-5:],
-            client=names.get(grant_id, "an app"),
-            off=",".join(n for n, on in features.items() if not on) or "-",
-        )
-        if role is not None:
-            saved = f"Saved. Its next call runs as {ROLE_LABELS[role]}, with these settings."
+        name = names.get(grant_id, "an app")
+        # The card saves on each change, so only a real change goes in the audit log.
+        if features != current:
+            audit_owner(
+                "oauth_features",
+                grant=grant_id[-5:],
+                client=name,
+                off=",".join(n for n, on in features.items() if not on) or "-",
+            )
+        if role is not None and role_changed:
+            saved = f"Saved. {name} is now {ROLE_LABELS[role]} from its next call."
             return action_done(request, "ok", saved, back)
-        return action_done(request, "ok", "Saved. Its next call uses these settings.", back)
+        return action_done(request, "ok", f"Saved. {name}'s next call uses these settings.", back)
 
     async def notifications_save(request: Request, form: dict[str, str]) -> Response:
         """The person turns emails about new access requests on or off for themselves."""

@@ -518,6 +518,7 @@
     });
   }
   window.__askConfirm = askConfirm;
+  window.__showFlash = function (k, m) { showFlash(k, m); };
 
   document.addEventListener("submit", function (event) {
     var form = event.target;
@@ -551,6 +552,8 @@
       return response.json();
     });
   }
+  window.__postForm = postForm;
+
 
   function refreshSections(keepClosed) {
     return fetch(window.location.pathname, {
@@ -1942,24 +1945,45 @@
     show(true);
     if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
   })();
-  // An assistant's card: Save lights up only once its level or a box has changed, so it is
-  // clear whether anything is waiting to be saved. Without this script it is always there.
+  // An assistant's card saves itself: changing the access level or ticking a box posts the
+  // form in the background and says so in a toast. If the server refuses, the card goes back
+  // to what is saved. Without this script the card keeps its Save changes button.
   (function () {
     Array.prototype.forEach.call(document.querySelectorAll("form.role-form"), function (form) {
-      var btn = form.querySelector('button[type="submit"]');
-      if (!btn || !window.FormData || !window.URLSearchParams) return;
-      var label = btn.innerHTML;
-      var saved = new URLSearchParams(new FormData(form)).toString();
-      function update() {
-        var dirty = new URLSearchParams(new FormData(form)).toString() !== saved;
-        btn.disabled = !dirty;
-        btn.classList.toggle("primary", dirty);
-        btn.classList.toggle("soft", !dirty);
-        btn.innerHTML = dirty ? label : "No changes to save";
+      if (!window.fetch || !window.FormData || !window.URLSearchParams || !window.__postForm) return;
+      var actions = form.querySelector(".actions");
+      if (actions) actions.hidden = true;
+      var note = form.querySelector(".autosave-note");
+      if (note) note.hidden = false;
+      form.setAttribute("data-autosave", "");
+      function values() { return new URLSearchParams(new FormData(form)).toString(); }
+      function restore(saved) {
+        var params = new URLSearchParams(saved);
+        Array.prototype.forEach.call(form.elements, function (el) {
+          if (el.type === "checkbox") el.checked = params.getAll(el.name).indexOf(el.value) !== -1;
+          else if (el.tagName === "SELECT") el.value = params.get(el.name);
+        });
       }
-      form.addEventListener("change", update);
-      form.addEventListener("input", update);
-      update();
+      var saved = values();
+      var timer = null;
+      function save() {
+        var now = values();
+        if (now === saved) return;
+        form.setAttribute("aria-busy", "true");
+        window.__postForm(form).then(function (answer) {
+          if (answer.ok) saved = now;
+          else restore(saved);
+          window.__showFlash(answer.ok ? "ok" : "error", answer.message);
+        }, function () {
+          restore(saved);
+          window.__showFlash("error", "Not saved: the connection dropped. Try again.");
+        }).then(function () { form.removeAttribute("aria-busy"); });
+      }
+      form.addEventListener("change", function () {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(save, 350);
+      });
+      form.addEventListener("submit", function (event) { event.preventDefault(); save(); });
     });
   })();
 })();

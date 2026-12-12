@@ -183,6 +183,7 @@
     </fieldset>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
+    <p class="muted small autosave-note" hidden>Changes save as you make them.</p>
   </form>
   {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Connected through the role <b>{{ a.agent_role }}</b>. It only works at that role’s address, on that role’s files.</p>
   {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a file role. A connection can’t be moved onto one: to limit {{ a.name }}, add a file role’s address to it as a new connector (see <a href="#roles">File roles</a>), then disconnect this one.</p>{% endif %}

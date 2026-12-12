@@ -133,3 +133,44 @@ def test_long_guides_list_their_sections(p2_app) -> None:
     assert ids and re.findall(r'href="#([^"]+)"', toc) == ids
     # The FAQ has its own list of questions: no second one.
     assert c.get("/faq").text.count('class="guide-toc"') == 1
+
+
+def _features_lines(out: str) -> list[str]:
+    return [line for line in out.splitlines() if '"action":"oauth_features"' in line]
+
+
+def test_card_saves_answer_json_and_log_only_real_changes(owner_c, p2_app, capsys) -> None:
+    """ui.js saves an assistant card on each change and shows the answer as a toast."""
+    connect(owner_c)
+    gid = _grant(p2_app).id
+    token = owner_c.get("/connections").text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+
+    def save(**fields):
+        return owner_c.post(
+            "/oauth/grants/features",
+            data={"csrf": token, "grant_id": gid, "features_shown": "mailbox,shared", **fields},
+            headers={"Accept": "application/json"},
+        ).json()
+
+    capsys.readouterr()
+    level = save(role="editor")
+    assert level["ok"] and "is now Read and edit" in level["message"]
+    assert _grant(p2_app).role == "editor"
+    # Same level and boxes again: saved, but neither the level nor the extras are re-logged.
+    capsys.readouterr()
+    same = save(role="editor")
+    assert same["ok"] and "is now" not in same["message"]
+    assert _features_lines(capsys.readouterr().out) == []
+    # A box changes: one line in the log.
+    ticked = save(role="editor", feature_shared="on")
+    assert ticked["ok"] and len(_features_lines(capsys.readouterr().out)) == 1
+    refused = save(role="owner")
+    assert not refused["ok"] and _grant(p2_app).role == "editor"
+
+
+def test_assistant_card_keeps_a_save_button_without_javascript(owner_c, p2_app) -> None:
+    connect(owner_c)
+    gid = _grant(p2_app).id
+    card = owner_c.get("/connections").text.split(f'id="app-{gid}"', 1)[1].split("</article>", 1)[0]
+    assert 'type="submit">Save changes' in card
+    assert 'class="muted small autosave-note" hidden' in card

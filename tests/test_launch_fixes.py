@@ -31,7 +31,7 @@ def _grant_id(app) -> str:
 # ---- switches on the consent page ---------------------------------------------------
 
 
-def test_first_assistant_can_message_by_default_and_shared_is_unticked(owner_c) -> None:
+def test_messaging_and_shared_start_unticked(owner_c) -> None:
     from tests.test_mcp_oauth import auth_params, register
 
     client_id = register(owner_c, GROK).json()["client_id"]
@@ -39,8 +39,10 @@ def test_first_assistant_can_message_by_default_and_shared_is_unticked(owner_c) 
     page = owner_c.get("/oauth/authorize", params=params).text
     assert 'id="consent-features"' in page
     assert 'name="features_shown" value="mailbox,shared"' in page
-    # Messaging other assistants is on unless unticked; no one shares yet, so that is off.
-    assert 'name="feature_mailbox" value="on" checked' in page
+    # Least access by default: messaging other assistants is a choice the person makes, and
+    # no one shares yet, so Shared with me is off too.
+    assert 'name="feature_mailbox" value="on" checked' not in page
+    assert 'name="feature_mailbox" value="on"' in page
     assert "Message your other assistants" in page
     assert 'name="feature_shared" value="on" checked' not in page
 

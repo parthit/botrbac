@@ -47,6 +47,9 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- **The consent page no longer ticks “Message your other assistants”.** Every extra starts unticked
+  unless it only reads what someone already shares with you, so a new connection gets the least access
+  by default. Tick it on the consent page, or later on the assistant's card in Connections.
 - **Dashboard design pass**, so a first-time person can find their way:
   - **Requests** is no longer its own menu item. It is the **Requests** filter next to Unread and All
     in **Inbox**, and the Overview banner's **Review** opens Inbox. The Inbox explains its number only
@@ -56,8 +59,8 @@ version may include breaking changes; they are called out under **Changed** or *
     a **file role** (Connections › File roles); a list of tools for a computer is a **tool role**
     (Terminal › Tool roles). Breadcrumbs use › everywhere.
   - **Connections** shows Services, Assistants and File roles as tabs (links to `/connections#…` still
-    land on the right one, at the top of the page, with the tabs in view). Each assistant card has
-    **one Save changes** for its access level and extras; Rename and Disconnect sit together below.
+    land on the right one, at the top of the page, with the tabs in view). Each assistant card saves
+    its access level and extras as you change them; Rename and Disconnect sit together below.
     How to set up a file role folds away once you have one.
   - Buttons mean the same everywhere: the one decision on a page is solid, Allow, Share and Approve in
     a list are tinted, and Remove, Deny and Disconnect are a neutral outline that turns red only on
@@ -69,8 +72,9 @@ version may include breaking changes; they are called out under **Changed** or *
   - Inbox's Unread / All / Requests are the same underline tabs as every other page. A request's
     reason is marked as the assistant's own, unchecked words in the Requests list and on its page too,
     and **Ask for access** now reads **Ask for a file**. Approve, Deny and More choices fit on one line.
-  - An assistant card's **Save changes** lights up only when something changed (“No changes to save”
-    otherwise). **Copy MCP URL** is **Copy address**. Pairing starts from **Invite a person to share
+  - An assistant card saves as you change it: pick an access level or tick a box and a note says
+    “Saved”, naming the app and its new level; a refused change puts the card back. Without
+    JavaScript the card keeps its **Save changes** button. **Copy MCP URL** is **Copy address**. Pairing starts from **Invite a person to share
     with**, and the Sharing intro shows once, on Pairings. Built-in tool roles have one-line summaries,
     and the People page folds what an account reset does.
   - Small print is 14px in a darker grey, card text keeps a readable line length, tick boxes are 24px,
