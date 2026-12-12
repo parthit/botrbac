@@ -88,11 +88,20 @@
   {% set conn = row.connection %}
   <article class="card" id="connection-{{ conn.key }}">
     <div class="card-head"><h3>{{ conn.name }}</h3>
-      {% if row.connected %}<span class="pill ok"><span aria-hidden="true">✓</span> Connected</span>
+      {% if row.needs_reconnect %}<span class="pill bad"><span aria-hidden="true">!</span> Reconnect needed</span>
+      {% elif row.connected %}<span class="pill ok"><span aria-hidden="true">✓</span> Connected</span>
       {% else %}<span class="pill bad"><span aria-hidden="true">!</span> Not connected</span>{% endif %}
     </div>
     <p class="muted">{{ conn.summary }}</p>
     {% if row.detail %}<p class="small">{{ row.detail }}</p>{% endif %}
+    {% if row.needs_reconnect %}
+    <p class="warn" id="drive-ended">Google ended this connection, so your assistants can’t open your files until you connect again. Your allowed list is kept.</p>
+    <form class="inline" method="post" action="/connect/{{ conn.key }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="primary" type="submit">Reconnect {{ conn.name }}</button>
+    </form>
+    {% endif %}
     {% if row.connected %}
     <form class="inline" method="post" action="/connect/{{ conn.key }}/disconnect" data-confirm="Disconnect {{ conn.name }}? Assistants lose access to it immediately." data-confirm-action="Disconnect">
       <input type="hidden" name="csrf" value="{{ csrf }}">

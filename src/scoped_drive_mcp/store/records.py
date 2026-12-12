@@ -27,6 +27,7 @@ from .keys import (
     NOTION_TOKEN_KEY,
     ONEDRIVE_EPOCH_KEY,
     ONEDRIVE_TOKEN_KEY,
+    OWNER_ENDED_KEY,
     OWNER_TOKEN_KEY,
     TWITTER_EPOCH_KEY,
     TWITTER_TOKEN_KEY,
@@ -255,6 +256,7 @@ class TokenVault:
 
     def set_owner(self, token: str, email: str, scopes: str | None = None) -> None:
         self._put(OWNER_TOKEN_KEY, token, email, scopes)
+        self.store.delete(OWNER_ENDED_KEY)  # a new connection starts unrefused
         forget(DRIVE_SIGN_IN)  # this request reads the new sign-in from here on
 
     def owner(self) -> dict[str, str] | None:
@@ -566,7 +568,33 @@ class TokenVault:
 
     def clear_owner(self) -> None:
         self.store.delete(OWNER_TOKEN_KEY)
+        self.store.delete(OWNER_ENDED_KEY)
         forget(DRIVE_SIGN_IN)
+
+    # Google refusing to renew the Drive connection. Only a hash of the refused token is
+    # kept, apart from the token's record, so marking never races a reconnect: the new
+    # token's hash differs, and the old mark then matches nothing.
+    @staticmethod
+    def _ended_tag(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()[:32]
+
+    def mark_owner_ended(self, token: str) -> None:
+        """Google refused to renew `token`: the Services card asks to reconnect."""
+        tag = self._ended_tag(token)
+        if self.store.get(OWNER_ENDED_KEY) != tag:
+            self.store.set(OWNER_ENDED_KEY, tag)
+
+    def mark_owner_renewed(self, token: str) -> None:
+        """Google renewed `token` after all (its client settings were put back)."""
+        if self.store.get(OWNER_ENDED_KEY) == self._ended_tag(token):
+            self.store.delete(OWNER_ENDED_KEY)
+
+    def owner_ended(self, record: dict[str, str] | None) -> bool:
+        """Whether Google refused to renew the token in `record` (from `owner()`)."""
+        token = record.get("t") if record else None
+        if not token:
+            return False
+        return self.store.get(OWNER_ENDED_KEY) == self._ended_tag(token)
 
 
 # ---- activity log -----------------------------------------------------------

@@ -124,6 +124,10 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- **Connections → Services:** once Google refuses to renew a Google Drive connection, its card says
+  **Reconnect needed** with a **Reconnect Google Drive** button, instead of **Connected**. It used to
+  stay **Connected** while Files said **Reconnect Google Drive** and assistants could open nothing.
+  Connecting again, or Google renewing the same connection after all, clears it.
 - Dashboard: **Requests is part of the Inbox.** It left the menu (seven items now). The Inbox links to
   **All requests and past decisions**, the Requests page shows Inbox in the menu and a way back, and
   Overview's **Review** opens the Inbox. The link to a request's other options is called **More

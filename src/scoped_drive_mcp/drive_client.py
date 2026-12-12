@@ -22,6 +22,8 @@ from .config import Settings
 from .observability import upstream_call
 from .request_memo import DRIVE_SIGN_IN, forget, recall
 
+logger = logging.getLogger("scoped_drive_mcp.drive_client")
+
 # googleapiclient logs a warning with the full request URL before each retry, and a list
 # request's URL holds the search text (`q=`) and file ids. Keep the warning and the
 # host; drop the rest of the URL.
@@ -280,7 +282,11 @@ class CredentialsProvider(Protocol):
     def __call__(self, settings: Settings) -> Any: ...
 
 
-def oauth_credentials(settings: Settings, refresh_token: str) -> Any:
+def oauth_credentials(
+    settings: Settings,
+    refresh_token: str,
+    on_refresh: Callable[[str, bool], None] | None = None,
+) -> Any:
     """Credentials whose every access token is limited to `drive.file`, as Google confirms.
 
     Each refresh asks Google for `drive.file` only, so even an older refresh token that
@@ -291,9 +297,22 @@ def oauth_credentials(settings: Settings, refresh_token: str) -> Any:
 
     The refresh runs on a private copy, so a token that fails the check is never set on
     these (shared) credentials, not even for a moment.
+
+    `on_refresh(refresh_token, ended)` is told how each refresh went: `ended` is True when
+    Google refused to renew the connection (see `is_connection_ended`), False when it
+    renewed it. A failure that is only for now (Google busy) is not reported. Whatever the
+    callback raises is logged and ignored: it never changes the Drive call's outcome.
     """
     from google.auth import exceptions
     from google.oauth2.credentials import Credentials
+
+    def report(token: str | None, ended: bool) -> None:
+        if on_refresh is None or not token:
+            return
+        try:
+            on_refresh(token, ended)
+        except Exception:  # noqa: BLE001 - a status note must not fail the Drive call
+            logger.warning("could not record how the Drive connection refresh went", exc_info=True)
 
     class PickedFilesCredentials(Credentials):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -320,14 +339,22 @@ def oauth_credentials(settings: Settings, refresh_token: str) -> Any:
                     token_uri=self.token_uri,
                     scopes=self.scopes,
                 )
-                trial.refresh(request)
+                used = self.refresh_token
+                try:
+                    trial.refresh(request)
+                except exceptions.RefreshError as exc:
+                    if is_connection_ended(exc):
+                        report(used, True)
+                    raise
                 if not scopes_acceptable(trial.granted_scopes or ()):
                     # Drop the old token as well: this sign-in no longer refreshes to
                     # a narrow one, so no further Drive call should go out on it.
                     self.token = None
+                    report(used, True)
                     raise exceptions.RefreshError(
                         "Google returned a token wider than drive.file; refusing to use it"
                     )
+                report(used, False)
                 self._granted_scopes = trial.granted_scopes
                 self._id_token = trial.id_token
                 if trial.refresh_token:

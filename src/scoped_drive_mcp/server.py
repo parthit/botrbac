@@ -425,18 +425,38 @@ def _storage_missing_app(settings: Settings) -> Starlette:
 GuardFactory = Callable[[DriveClient, Settings, Callable[[], Mapping[str, str]]], ScopeGuard]
 
 
-def _bot_factory(settings: Settings) -> Callable[[str], DriveClient]:
+def _drive_refresh_noter(vault: TokenVault) -> Callable[[str, bool], None]:
+    """Notes on the signed-in person's vault whether Google renewed their Drive connection,
+    so the Services card says "Reconnect needed" once Google has ended it. The note names
+    the token, so one written under another person's keys matches nothing there."""
+
+    def note(token: str, ended: bool) -> None:
+        if not vault.enabled:
+            return
+        if ended:
+            vault.mark_owner_ended(token)
+        else:
+            vault.mark_owner_renewed(token)
+
+    return note
+
+
+def _bot_factory(
+    settings: Settings, on_refresh: Callable[[str, bool], None] | None = None
+) -> Callable[[str], DriveClient]:
     def factory(refresh_token: str) -> DriveClient:
         if not settings.oauth_client_configured:
             raise BotNotConnectedError("GOOGLE_OAUTH_CLIENT_ID/SECRET are not set")
-        return GoogleDriveClient(oauth_credentials(settings, refresh_token))
+        return GoogleDriveClient(oauth_credentials(settings, refresh_token, on_refresh))
 
     return factory
 
 
-def _owner_factory(settings: Settings) -> Callable[[str], OwnerDriveClient]:
+def _owner_factory(
+    settings: Settings, on_refresh: Callable[[str, bool], None] | None = None
+) -> Callable[[str], OwnerDriveClient]:
     def factory(refresh_token: str) -> OwnerDriveClient:
-        return GoogleOwnerDriveClient(oauth_credentials(settings, refresh_token))
+        return GoogleOwnerDriveClient(oauth_credentials(settings, refresh_token, on_refresh))
 
     return factory
 
@@ -861,6 +881,8 @@ def build_app(
     hidden_files = HiddenFiles(actor_kv)
     audit_module.set_sinks([activity])
 
+    drive_noted = _drive_refresh_noter(vault)
+
     def stored_owner_token() -> str | None:
         # Tools act as the signed-in user, limited only by the allowlist.
         # The actor is the admin here; other people never use this client.
@@ -878,14 +900,14 @@ def build_app(
         drive_client = LazyBotDriveClient(
             settings.env_bot_refresh_token,
             stored_owner_token,
-            bot_drive_factory or _bot_factory(settings),
+            bot_drive_factory or _bot_factory(settings, drive_noted),
             not_connected_message=not_connected,
         )
     routed = RoutingDriveClient(
         drive_client,
         settings.owner_email,
         user_owner_token,
-        bot_drive_factory or _bot_factory(settings),
+        bot_drive_factory or _bot_factory(settings, drive_noted),
         not_connected_message=not_connected,
     )
 
@@ -1136,7 +1158,7 @@ def build_app(
         first_reads=first_reads,
         hidden=hidden_files,
         oauth=oauth,
-        owner_drive_factory=owner_drive_factory or _owner_factory(settings),
+        owner_drive_factory=owner_drive_factory or _owner_factory(settings, drive_noted),
         bot_drive=drive_client,
         on_allowlist_change=guard.invalidate_allowlist,
         mcp_oauth=mcp_oauth,
