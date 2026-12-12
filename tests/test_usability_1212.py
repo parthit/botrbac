@@ -129,3 +129,16 @@ def test_overview_banner_opens_the_inbox(owner) -> None:
     page = owner.get("/overview").text
     banner = page.split('id="pending-banner"')[1].split("</div>")[0]
     assert 'href="/inbox"' in banner
+
+
+def test_one_save_says_so_when_the_switches_could_not_be_saved(
+    owner_c, p2_app, monkeypatch
+) -> None:
+    connect(owner_c)
+    gid = _grant_id(p2_app)
+    oauth = p2_app.state.dashboard.mcp_oauth
+    # Revoked between the role and the switches: set_features refuses it.
+    monkeypatch.setattr(oauth, "set_features", lambda *a, **k: False)
+    r = post(owner_c, "/oauth/grants/role", grant_id=gid, role="viewer", features_shown="mailbox")
+    page = owner_c.get(r.headers["location"]).text
+    assert "That app is not connected." in page and "Saved." not in page

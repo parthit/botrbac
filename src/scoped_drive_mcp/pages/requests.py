@@ -28,6 +28,7 @@ from ..errors import report_exception
 from ..grants import GrantError
 from ..humanize import (
     ACTIVITY_FILTERS,
+    FILES_FIX_HREF,
     app_names,
     describe,
     group_repeats,
@@ -425,7 +426,7 @@ def request_pages(kit: Kit) -> RequestPages:
         for i in page:
             row = describe(records[i], lookup["names"], lookup["request_names"], lookup["apps"])
             rid = lookup["waiting"].get(item_id(records[i]) or "")
-            if rid and row.fix_href == "/files":
+            if rid and row.fix_href == FILES_FIX_HREF:
                 row = replace(
                     row, fix_href=f"/requests/{rid}", fix_label="Approve or deny its request"
                 )

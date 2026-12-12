@@ -319,6 +319,11 @@ def _item_text(
     return "a file" if item or tool else "an item"
 
 
+# Where a refused Drive file's Activity row sends the person. The Activity page swaps it
+# for the request when one is still waiting (pages/requests.py).
+FILES_FIX_HREF = "/files"
+
+
 def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
     """(href, link text) for a refusal the person can lift on the dashboard, or ("", "")."""
     if guest:
@@ -329,7 +334,7 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
                 f"/connections#role-card-{named_role}",
                 f"Change the files in the role {named_role}",
             )
-        return "/files", "Choose what is allowed"
+        return FILES_FIX_HREF, "Choose what is allowed"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
     if reason.startswith("role ") or "may not call" in reason:

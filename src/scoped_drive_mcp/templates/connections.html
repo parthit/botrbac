@@ -257,7 +257,7 @@
   {% endif %}
   {% endif %}
   <div class="actions card-foot">
-    <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (…{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
+    <form class="inline" method="post" action="/oauth/grants/revoke" data-async data-refresh data-confirm="Disconnect {{ a.name }} (id …{{ a.short_id }})? It loses access immediately{% if a.paired_with %}, its pairing with {{ a.paired_with }} ends{% endif %}{% if a.hook and a.hook.configured %}, and its wake-up is deleted{% endif %}." data-confirm-action="Disconnect">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="grant_id" value="{{ a.id }}">
       <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>

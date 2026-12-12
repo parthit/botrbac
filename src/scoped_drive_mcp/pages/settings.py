@@ -742,8 +742,12 @@ def settings_pages(
         )
         # The card's one Save also carries the app's switches (Mailbox, Shared with me and
         # the rest) when it shows them, so the owner never has to save twice.
-        if form.get("features_shown") is not None:
-            await save_features(email, grant_id, form, names)
+        # features_of gives every switch on for a grant it can't find, so this never fails
+        # on a lookup; set_features refuses one that was revoked since set_role ran.
+        if form.get("features_shown") is not None and not await save_features(
+            email, grant_id, form, names
+        ):
+            return action_done(request, "error", "That app is not connected.", back)
         return action_done(
             request, "ok", f"Saved. Its next call runs as {ROLE_LABELS[role]}.", back
         )
