@@ -68,10 +68,13 @@ TWITTER_ENGAGE_TOOLS: frozenset[str] = frozenset({"twitter_like", "twitter_repos
 TWITTER_WRITE_TOOLS: frozenset[str] = TWITTER_POST_TOOLS | TWITTER_ENGAGE_TOOLS
 
 # Reading the person's own Gmail, limited to the labels they allowed (gmail/service.py).
-# Read-only: nothing sends, drafts, labels or deletes mail.
 GMAIL_TOOLS: frozenset[str] = frozenset(
     {"gmail_list_allowed", "gmail_search", "gmail_read_message", "gmail_read_thread"}
 )
+# Saving a draft in the person's Gmail: a new email, or a reply to a message they allowed.
+# Only for a connection allowed to edit, with its own switch ("gmail_drafts", off), and only
+# once the person granted Google's compose scope. Nothing sends mail or changes a draft.
+GMAIL_DRAFT_TOOLS: frozenset[str] = frozenset({"gmail_create_draft", "gmail_draft_reply"})
 
 VIEWER_TOOLS: frozenset[str] = (
     GUEST_TOOLS
@@ -164,6 +167,7 @@ EDITOR_TOOLS: frozenset[str] = (
     | DROP_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
+    | GMAIL_DRAFT_TOOLS
     | {
         "create_folder",
         "create_doc",
@@ -227,14 +231,16 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # reposting on X for this app (what the person also turned on on Files → From X).
     "x": TWITTER_TOOLS | TWITTER_WRITE_TOOLS,
     "x_write": TWITTER_WRITE_TOOLS,
-    # "gmail": reading the person's Gmail (the labels they allowed) for this app.
-    "gmail": GMAIL_TOOLS,
+    # "gmail": the person's Gmail at all (reading the labels they allowed) for this app.
+    # "gmail_drafts": saving drafts in it, which the person sends themselves.
+    "gmail": GMAIL_TOOLS | GMAIL_DRAFT_TOOLS,
+    "gmail_drafts": GMAIL_DRAFT_TOOLS,
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # A part with no saved choice for an app is on, as for every app connected before the
 # switches existed, except these: acting on X in the person's name, and reading their
 # mail, are chosen per app.
-FEATURE_DEFAULTS: dict[str, bool] = {"x_write": False, "gmail": False}
+FEATURE_DEFAULTS: dict[str, bool] = {"x_write": False, "gmail": False, "gmail_drafts": False}
 
 
 def feature_default(name: str) -> bool:

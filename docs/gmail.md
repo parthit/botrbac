@@ -4,8 +4,9 @@
 list is the only check. It may change or be removed. See the [maturity table](../README.md#how-mature-each-part-is).
 
 Gmail is an optional connection, next to Google Drive. Assistants can **read** the mail a person puts under
-the Gmail labels they allow, and search it. That is all: nothing sends, drafts, labels, moves or deletes
-mail, and no tool for that exists.
+the Gmail labels they allow, and search it. If the person also allows it, assistants can **save drafts**:
+new emails, and replies to mail they may read, which the person checks and sends from Gmail
+([Drafts](#drafts)). Nothing sends, labels, moves or deletes mail, and no tool for that exists.
 
 ## How access works
 
@@ -43,6 +44,44 @@ Something not allowed and something that does not exist get the same `gmail_not_
 
 `list_allowed` shows the same labels under `services.gmail`. Named roles (`/mcp/role/<role>`) carry Drive
 tools only, so the Gmail tools are not available through one.
+
+## Drafts
+
+Off until the person turns it on. On **Files → From Gmail → Drafts**, **Let assistants write drafts** runs
+Google's consent screen again, asking for `https://www.googleapis.com/auth/gmail.compose` as well as
+`gmail.readonly`. **Connect Gmail** itself never asks for it.
+
+Google has no scope that only writes drafts: `gmail.compose` also lets the holder **send** mail. Bot RBAC
+does not: the Gmail client has exactly one write, `users.drafts.create`, and no call that sends, changes or
+deletes a draft or a message (a test in `tests/test_gmail.py` fails if one is added). Every draft stays in
+the person's Drafts until they send it from Gmail themselves.
+
+| Tool | Does |
+|---|---|
+| `gmail_create_draft(to, subject, body, cc?)` | Saves a new plain-text email as a draft, from the person's own address |
+| `gmail_draft_reply(message_id, body, reply_all?)` | Saves a reply to one message as a draft in its conversation |
+
+- **Who may.** A connection allowed to edit (**Read and edit** or **Full**), with its own **Gmail drafts**
+  switch on (it starts off for every app, and needs **Gmail** on too), and only once the person granted
+  `gmail.compose`. Without that grant the tools answer `gmail_drafts_not_granted`.
+- **Replies only to mail the person allowed.** `gmail_draft_reply` reads the message with the same check as
+  `gmail_read_message` (an allowed label, not spam or trash); anything else is `gmail_not_allowed`. The reply
+  goes to the message's `Reply-To`, else its `From`; `reply_all` adds its `To` and `Cc`. The person's own
+  address is never a recipient. The subject is `Re: <subject>`, and `In-Reply-To`, `References` and the
+  thread id keep it in the conversation. Because these come from the sender's headers, the result shows the
+  recipients inside the untrusted-data markers, and the assistant should tell the person who it is
+  addressed to.
+- **Plain addresses only.** Recipients must be bare addresses (`name@example.com`): no names, brackets,
+  spaces or line breaks, at most 20 per draft. A subject's line breaks are folded into spaces, so no text can
+  add a header such as `Bcc`. The body is plain text, at most 50,000 characters.
+- **Each call is on Activity.** Drafts are writes, so every one is kept, never folded into a burst of reads.
+
+A draft can carry anything an assistant was given, including text from mail it read, to any address the
+assistant writes. Nothing leaves the mailbox until the person sends it, so **read a draft before sending
+it**, recipients first.
+
+To take the permission back, choose **Stop drafts**: it reconnects Gmail to read only. Disconnecting
+also ends it.
 
 ### What an assistant gets from a message
 
@@ -99,8 +138,9 @@ restricted-scope review and could show Drive users Google's warning screen.
    `APP_BASE_URL`, privacy policy `APP_BASE_URL/privacy`.
 4. **Audience:** User type **External**. Publishing status **In production** (not Testing: in Testing,
    Google's refresh tokens expire after 7 days and everyone would reconnect weekly).
-5. **Data access:** add `https://www.googleapis.com/auth/gmail.readonly`. Don't submit for verification
-   unless you mean to (see below).
+5. **Data access:** add `https://www.googleapis.com/auth/gmail.readonly`, and
+   `https://www.googleapis.com/auth/gmail.compose` if people may allow [drafts](#drafts). Don't submit for
+   verification unless you mean to (see below).
 6. **Clients → Create client:** type **Web application**. Authorized redirect URI:
    `<APP_BASE_URL>/connect/gmail/callback`. Copy the client ID and secret.
 7. Set `GMAIL_OAUTH_CLIENT_ID` and `GMAIL_OAUTH_CLIENT_SECRET` and redeploy. A value starting with

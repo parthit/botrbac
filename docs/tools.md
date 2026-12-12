@@ -82,6 +82,8 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `gmail_search(query?, max_results?, label?)` | ✓ | ✓ | ✓ |
 | `gmail_read_message(message_id, offset?)` | ✓ | ✓ | ✓ |
 | `gmail_read_thread(thread_id)` | ✓ | ✓ | ✓ |
+| `gmail_create_draft(to, subject, body, cc?)` (only once the person allowed drafts; saved, never sent, [gmail.md](gmail.md#drafts)) |  | ✓ | ✓ |
+| `gmail_draft_reply(message_id, body, reply_all?)` (a reply to a message under an allowed label; saved, never sent) |  | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
@@ -102,8 +104,9 @@ action on for their assistants ([twitter.md](twitter.md#what-assistants-may-do))
 `twitter_action_off`.
 
 Every Gmail tool also needs the app's own **Gmail** switch, which starts off for every app
-([gmail.md](gmail.md#which-assistants)). There are no Gmail writes: nothing sends, drafts, labels or
-deletes mail.
+([gmail.md](gmail.md#which-assistants)). The two draft tools also need the app's **Gmail drafts** switch
+(off to start) and the person's own grant on Files → From Gmail, or they answer `gmail_drafts_not_granted`.
+The only Gmail write is saving a draft: nothing sends, labels or deletes mail.
 
 `read_file` returns text for files inside the owner's share, including files nested in a shared folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive

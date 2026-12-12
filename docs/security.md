@@ -257,7 +257,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   replying, liking and reposting; always starts unticked). All can be changed per app in Connections. Apps
   approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
   gets only when its owner ticks it. Where Gmail is set up and offered to the person there is a **Gmail** box
-  (every `gmail_` tool); it always starts unticked, for new apps and for apps approved before it existed. A damaged switch record turns every part off rather than on.
+  (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
+  for apps approved before they existed. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
   Activity › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
@@ -601,7 +602,7 @@ The connect flow uses a signed, expiring `state` bound to the browser session an
 
 ## Gmail
 
-Gmail is an optional, read-only connection ([gmail.md](gmail.md)). There is no outer gate: `gmail.readonly`
+Gmail is an optional connection ([gmail.md](gmail.md)), read-only unless the person allows drafts. There is no outer gate: `gmail.readonly`
 reaches the whole mailbox, so the person's Gmail allowlist (signed, like the Drive allowlist) is the only
 limit on assistants. It holds labels the person made in Gmail, by id, and optionally the Inbox (`INBOX`,
 the one system label in `ALLOWABLE_SYSTEM_LABELS`); no other system label can be added. Allowing the Inbox
@@ -621,7 +622,17 @@ refresh whose reported scopes are no longer acceptable is revoked and not used. 
 with `ENCRYPTION_KEY` and name the account they belong to. Once the Gmail client is configured, everyone who
 can sign in is offered Gmail; without it, `/connect/gmail` is refused before Google is asked. Each app also
 needs its own **Gmail** switch, which starts off. Mail from strangers is the likeliest carrier of text written
-to steer an assistant, which is why nothing in the client can send, draft, label, move or delete mail.
+to steer an assistant, which is why nothing in the client can send, label, move or delete mail.
+
+**Drafts** ([gmail.md](gmail.md#drafts)) need `gmail.compose`, asked for only by the separate **Let
+assistants write drafts** flow (the signed `state` records it). Google lets that scope send mail; the
+client's one write is `users.drafts.create`, and a guard test fails if `HttpGmailApi` gains any other
+write. A draft tool needs a role that may edit, the app's **Gmail drafts** switch (off by default) and the
+grant in the stored token's scopes. A reply is only to a message that passes the read check. Recipients
+are bare addresses (an assistant's are refused otherwise; a header's are dropped otherwise), and
+`EmailMessage` rejects a line break in any header, so no text can add one such as `Bcc`. A draft is never
+sent by Bot RBAC: an assistant steered by mail could put mail text in a draft to any address, so the
+person reads it before sending.
 
 ## X (Twitter)
 

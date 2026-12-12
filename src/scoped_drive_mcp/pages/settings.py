@@ -277,6 +277,7 @@ def settings_pages(
                             ctx.twitter is not None and (ctx.twitter_post or ctx.twitter_engage),
                         ),
                         ("gmail", ctx.gmail_offered()),
+                        ("gmail_drafts", ctx.gmail_offered()),
                     )
                     if shown
                 ),

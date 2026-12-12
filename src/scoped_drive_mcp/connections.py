@@ -176,14 +176,14 @@ GMAIL = Connection(
     scopes=GMAIL_SCOPES,
     required_scope=GMAIL_READONLY_SCOPE,
     allowed_scopes=GMAIL_ALLOWED_SCOPES,
-    summary="Only the Gmail labels you allow, and only to read.",
+    summary="Only the Gmail labels you allow; drafts only if you allow them.",
     disclosure=(
         "Google will ask you to let Bot RBAC read your email. Google can't limit that to "
         "some messages, so Bot RBAC holds assistants to the labels you allow on Files: "
-        "label the mail they may read. Bot RBAC never sends, drafts, labels or deletes "
-        "mail. Google shows a “Google hasn’t verified this app” screen first: this "
-        "deployment's Gmail access is not verified by Google. Choose Advanced, then Go to "
-        "the app, to continue."
+        "label the mail they may read. Bot RBAC never sends, labels or deletes mail; you "
+        "can later let assistants write drafts for you to send. Google shows a “Google "
+        "hasn’t verified this app” screen first: this deployment's Gmail access is not "
+        "verified by Google. Choose Advanced, then Go to the app, to continue."
     ),
 )
 

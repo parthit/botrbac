@@ -107,8 +107,11 @@ GMAIL_READ_TOOLS = {
     "gmail_read_message",
     "gmail_read_thread",
 }
+# Drafts in the person's own Gmail, for connections that may edit; never sent.
+GMAIL_DRAFT_TOOLS = {"gmail_create_draft", "gmail_draft_reply"}
 OPTIONAL_TOOLS = (
-    NOTION_READ_TOOLS
+    GMAIL_DRAFT_TOOLS
+    | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
     | TWITTER_READ_TOOLS
@@ -157,7 +160,8 @@ EXPECTED = {
     | SHARED_WRITE_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
-    | ONEDRIVE_WRITE_TOOLS,
+    | ONEDRIVE_WRITE_TOOLS
+    | GMAIL_DRAFT_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
     | {"list_checkouts"}
     | CHECKOUT_TOOLS
@@ -171,7 +175,8 @@ EXPECTED = {
     | DROP_READ_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
-    | ONEDRIVE_WRITE_TOOLS,
+    | ONEDRIVE_WRITE_TOOLS
+    | GMAIL_DRAFT_TOOLS,
 }
 
 FORBIDDEN_TOOL_WORDS = ("move", "share", "permission", "delete", "parent")
