@@ -518,6 +518,7 @@
     });
   }
   window.__askConfirm = askConfirm;
+  window.__showFlash = function (k, m) { showFlash(k, m); };
 
   document.addEventListener("submit", function (event) {
     var form = event.target;
@@ -551,6 +552,8 @@
       return response.json();
     });
   }
+  window.__postForm = postForm;
+
 
   function refreshSections(keepClosed) {
     return fetch(window.location.pathname, {
@@ -1897,4 +1900,100 @@
       b.removeAttribute("aria-busy");
     });
   });
+  // ---- Section links that act as tabs (Connections) ---------------------------------
+  // The page holds every section, and its links are plain #anchors, so a link from
+  // anywhere (/connections#assistants, #app-…, #role-card-…) still lands right. Here only
+  // the section holding the anchor is shown; data-show on the wrapper does the hiding
+  // (app.css), so a section that ui.js later swaps in follows along.
+  (function () {
+    var root = document.querySelector("[data-hash-tabs]");
+    var nav = document.querySelector("[data-hash-tabs-nav]");
+    if (!root || !nav) return;
+    var links = nav.querySelectorAll('a[href^="#"]');
+    // A tab's own id would make the browser scroll down to it (even after load, when arriving
+    // from another page), hiding the heading and the tabs. With this script running, the
+    // sections answer to their hash by data attribute instead, so the page stays at the top.
+    Array.prototype.forEach.call(root.children, function (s) {
+      if (s.tagName === "SECTION" && s.id) { s.setAttribute("data-hash-id", s.id); s.removeAttribute("id"); }
+    });
+    function sectionOf(id) {
+      if (!id) return null;
+      var tab = root.querySelector(':scope > section[data-hash-id="' + id.replace(/["\\]/g, "") + '"]');
+      if (tab) return tab;
+      var el = document.getElementById(id);
+      while (el && el.parentNode !== root) el = el.parentNode;
+      return el && el.tagName === "SECTION" ? el : null;
+    }
+    function show(scroll) {
+      var id = decodeURIComponent((window.location.hash || "").slice(1));
+      var section = sectionOf(id) || root.querySelector(":scope > section");
+      if (!section) return;
+      var name = section.getAttribute("data-hash-id") || section.id;
+      root.setAttribute("data-show", name);
+      Array.prototype.forEach.call(root.children, function (s) { s.classList.toggle("is-shown", s === section); });
+      Array.prototype.forEach.call(links, function (a) {
+        if (a.getAttribute("href") === "#" + name) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      });
+      if (!scroll) return;
+      var target = id && document.getElementById(id);
+      // A tab keeps the page heading and the tabs in view; a deeper anchor scrolls to it.
+      if (!target) window.scrollTo(0, 0);
+      else target.scrollIntoView();
+    }
+    window.addEventListener("hashchange", function () { show(true); });
+    show(true);
+    if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
+  })();
+  // An assistant's card saves itself: changing the access level or ticking a box posts the
+  // form in the background and says so in a toast. If the server refuses, the card goes back
+  // to what is saved. Without this script the card keeps its Save changes button.
+  (function () {
+    Array.prototype.forEach.call(document.querySelectorAll("form.role-form"), function (form) {
+      if (!window.fetch || !window.FormData || !window.URLSearchParams || !window.__postForm) return;
+      var actions = form.querySelector(".actions");
+      if (actions) actions.hidden = true;
+      var note = form.querySelector(".autosave-note");
+      if (note) note.hidden = false;
+      form.setAttribute("data-autosave", "");
+      function values() { return new URLSearchParams(new FormData(form)).toString(); }
+      function restore(saved) {
+        var params = new URLSearchParams(saved);
+        Array.prototype.forEach.call(form.elements, function (el) {
+          if (el.type === "checkbox") el.checked = params.getAll(el.name).indexOf(el.value) !== -1;
+          else if (el.tagName === "SELECT" && params.has(el.name)) el.value = params.get(el.name);
+        });
+      }
+      var saved = values();
+      var timer = null;
+      var busy = false;
+      var again = false;
+      function save() {
+        // One save at a time: a change made while one is on its way is saved after it, so
+        // a refusal never rolls the card back past a newer change.
+        if (busy) { again = true; return; }
+        var now = values();
+        if (now === saved) return;
+        busy = true;
+        form.setAttribute("aria-busy", "true");
+        window.__postForm(form).then(function (answer) {
+          if (answer.ok) saved = now;
+          else restore(saved);
+          window.__showFlash(answer.ok ? "ok" : "error", answer.message);
+        }, function () {
+          restore(saved);
+          window.__showFlash("error", "Not saved: the connection dropped. Try again.");
+        }).then(function () {
+          busy = false;
+          form.removeAttribute("aria-busy");
+          if (again) { again = false; save(); }
+        });
+      }
+      form.addEventListener("change", function () {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(save, 350);
+      });
+      form.addEventListener("submit", function (event) { event.preventDefault(); save(); });
+    });
+  })();
 })();

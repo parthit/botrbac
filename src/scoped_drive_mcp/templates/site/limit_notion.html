@@ -20,7 +20,7 @@
 <p class="answer">Connect Notion to Bot RBAC, share only the pages you want on Notion’s own screen, then tick the ones each assistant may read. The assistant connects to Bot RBAC’s single address, and every Notion call is checked against your list before any page text comes back. Everything else is refused.</p>
 <ol class="guide-steps">
   <li><b>Sign in</b> at <a href="/login">{{ home }}</a>. Google Drive is the first connection; Notion is added next to it.</li>
-  <li><b>Connect Notion</b> under <b>Connections → Services</b>. Notion’s own screen asks which workspace and which pages to share. Pick only what an assistant might need.</li>
+  <li><b>Connect Notion</b> under <b>Connections › Services</b>. Notion’s own screen asks which workspace and which pages to share. Pick only what an assistant might need.</li>
   <li><b>Allow pages.</b> On <b>Files → From Notion</b>, choose <b>Allow</b> on pages and databases. Sub-pages, databases and rows inside an allowed page are included.</li>
   <li><b>Connect the assistant</b> to <code>{{ mcp_url }}</code> as a custom connector, sign in, and choose a role.</li>
   <li><b>Turn off the built-in Notion connector</b>, if the assistant has one, so it cannot go around the list.</li>

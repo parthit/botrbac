@@ -38,15 +38,17 @@ def test_menu_has_no_requests_link_and_requests_marks_the_inbox(owner) -> None:
     menu = _menu(owner.get("/overview").text)
     assert 'href="/inbox"' in menu and 'href="/requests"' not in menu
     on_requests = _menu(owner.get("/requests").text)
-    assert re.search(r'<a href="/inbox" class="on" aria-current="page">Inbox', on_requests)
-    # The way back: Requests names the Inbox it belongs to.
-    assert '<a href="/inbox">Inbox</a>' in owner.get("/requests").text
+    current = r'<a href="/inbox" class="on" aria-current="page">(?:<svg.*?</svg>\s*)?Inbox'
+    assert re.search(current, on_requests, re.S)
+    # The way back: Requests is a tab of the Inbox, next to its Unread and All tabs.
+    page = owner.get("/requests").text
+    assert "<h1>Inbox</h1>" in page and '<a href="/inbox">Unread</a>' in page
 
 
 def test_requests_uses_the_same_words_as_the_inbox(owner) -> None:
     rid = _refused_read(owner, "loose-two")
     page = owner.get("/requests").text
-    assert f'<a href="/requests/{rid}">More choices' in page
+    assert f'href="/requests/{rid}">More choices' in page
     assert ">Review<" not in page.split("<h2>Waiting for you</h2>")[1].split("<h2>")[0]
     inbox = owner.get(f"/inbox?item=request:{rid}").text
     assert "More choices" in inbox
@@ -83,12 +85,12 @@ def test_one_save_sets_the_role_and_the_switches(owner_c, p2_app) -> None:
     oauth = p2_app.state.dashboard.mcp_oauth
     page = owner_c.get("/connections").text
     card = page.split(f'id="app-{gid}"')[1].split("</article>")[0]
-    # One form on the card carries the role and the switches.
-    assert card.count('action="/oauth/grants/role"') == 1
-    assert 'name="feature_mailbox"' in card and "/oauth/grants/features" not in card
+    # One form on the card carries the role and the switches (it saves on each change).
+    assert card.count('action="/oauth/grants/features"') == 1
+    assert 'name="feature_mailbox"' in card and "/oauth/grants/role" not in card
     r = post(
         owner_c,
-        "/oauth/grants/role",
+        "/oauth/grants/features",
         grant_id=gid,
         role="editor",
         features_shown="mailbox,shared",
@@ -118,7 +120,7 @@ def test_old_features_route_still_works(owner_c, p2_app) -> None:
     post(owner_c, "/oauth/grants/features", grant_id=gid, features_shown="mailbox")
     assert oauth.features_of(gid)["mailbox"] is False
     r = post(owner_c, "/oauth/grants/features", grant_id="x" * 16, features_shown="mailbox")
-    assert "That app is not connected." in owner_c.get(r.headers["location"]).text
+    assert "That assistant is not connected." in owner_c.get(r.headers["location"]).text
 
 
 # ---- Overview's banner leads to the Inbox --------------------------------------------------------
@@ -141,4 +143,4 @@ def test_one_save_says_so_when_the_switches_could_not_be_saved(
     monkeypatch.setattr(oauth, "set_features", lambda *a, **k: False)
     r = post(owner_c, "/oauth/grants/role", grant_id=gid, role="viewer", features_shown="mailbox")
     page = owner_c.get(r.headers["location"]).text
-    assert "That app is not connected." in page and "Saved." not in page
+    assert "That assistant is not connected." in page and "Saved." not in page

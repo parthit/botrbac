@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% from "_tabs.html" import files_tabs %}
 {% from "_icons.html" import file_icon %}
 {% from "_batch.html" import batch_bar, batch_check, batch_all with context %}
@@ -7,7 +8,7 @@
 {% block content %}
 <h1>Files</h1>
 {{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab) }}
-<p class="muted lead"><b>Allow</b> lets your own assistants use an item; an allowed folder includes everything inside it.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% endif %}</p>
+<p class="muted lead"><b>Allow</b> lets your own assistants use an item; an allowed folder includes everything inside it.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% else %} To share with a person, <a href="/sharing#pair-start">invite them</a> first.{% endif %}</p>
 {% if picking %}
 <div class="warn">Choosing an item for this request:
   <b>{{ picking.description or picking.file_name or "a file the assistant asked for" }}</b>.
@@ -26,7 +27,7 @@
   {% if picking %}<input type="hidden" name="request" value="{{ picking.id }}">{% endif %}
   {% if peer_picking %}<input type="hidden" name="peer_request" value="{{ peer_picking.id }}">{% endif %}
   <label class="sr-only" for="q">Search names</label>
-  <input id="q" type="search" name="q" value="{{ q or '' }}" placeholder="Search files you’ve added" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <input id="q" type="search" name="q" value="{{ q or '' }}" placeholder="Search your files by name" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   <button type="submit">Search</button>
   <span class="live-slot" id="files-search-clear" data-live-region>{% if q %}<a href="/files?folder=root{{ keep('') }}">Clear search</a>{% endif %}</span>
   {% if picker_ready and not peer_picking %}
@@ -72,17 +73,17 @@
 {% endif %}
 
 {% if drive_error and drive_ended %}
-<div class="card empty" role="alert" id="drive-ended">
+<div class="card empty" role="alert" id="drive-ended">{{ empty_icon("alert") }}
   <h2>Reconnect Google Drive</h2>
   <p>Google ended this connection, so your assistants can’t open your files until you connect again. That happens when Bot RBAC is removed from your Google Account, when the site’s Google client settings changed, and every 7 days on a self-hosted copy whose Google app is still in Testing.</p>
   <p><a class="btn primary" href="/connections#services">Reconnect in Connections</a></p>
   <p class="muted">Your allowed list is kept.</p>
 </div>
 {% elif drive_error %}
-<div class="card empty" role="alert">
+<div class="card empty" role="alert">{{ empty_icon("alert") }}
   <h2>Google Drive did not return files</h2>
   {% if picker_ready %}
-  <p>Use <b>Add from Google Drive</b> and choose the document. A file created in Google Docs stays closed to this app until you choose it. Choosing it is what lets the assistant open it.</p>
+  <p>Use <b>Add from Google Drive</b> and choose the document. A file created in Google Docs stays closed to Bot RBAC until you choose it. Choosing it is what lets the assistant open it.</p>
   {% else %}
   <p>Reload the page to try again. If this keeps happening, reconnect Google Drive in <a href="/connections#services">Connections</a>.</p>
   {% endif %}
@@ -92,14 +93,14 @@
 {%- set forget_here = is_root or q %}
 {% call batch_bar("batch-files", here, "Change several") %}
   <span class="act-who">Your assistant</span>
-  <button type="submit" name="action" value="allow" data-batch-needs='[data-access="off"]:not([data-covered])'>Allow<span data-batch-n></span></button>
+  <button class="soft" type="submit" name="action" value="allow" data-batch-needs='[data-access="off"]:not([data-covered])'>Allow<span data-batch-n></span></button>
   <button class="danger" type="submit" name="action" value="remove" data-batch-needs='[data-access="on"]'
     data-batch-ask="Remove {n} from your assistants?"
     data-batch-note="Your assistants can no longer open them. Sharing with paired people doesn’t change."
     data-batch-warn="allowed">Remove<span data-batch-n></span></button>
   {% if has_pairing %}
   <span class="act-who">Paired people</span>
-  <button type="submit" name="action" value="share" data-batch-needs='[data-share="off"]:not([data-shared-under])'>Share<span data-batch-n></span></button>
+  <button class="soft" type="submit" name="action" value="share" data-batch-needs='[data-share="off"]:not([data-shared-under])'>Share<span data-batch-n></span></button>
   <button class="danger" type="submit" name="action" value="unshare" data-batch-needs='[data-share="on"]'
     data-batch-ask="Stop sharing {n} with paired people?"
     data-batch-note="Paired people’s assistants can no longer read them. What your own assistants can use doesn’t change."
@@ -183,7 +184,7 @@
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="file_id" value="{{ r.id }}">
           <input type="hidden" name="next" value="{{ here }}">
-          <button type="submit">{{ "Allow the target" if r.is_shortcut else "Allow" }}<span class="sr-only"> {{ r.name }}</span></button>
+          <button class="soft" type="submit">{{ "Allow the target" if r.is_shortcut else "Allow" }}<span class="sr-only"> {{ r.name }}</span></button>
         </form>
         {% endif %}
         {#- Repeats the pill above, so phones (one column) leave it out. -#}
@@ -202,7 +203,7 @@
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="file_id" value="{{ r.id }}">
           <input type="hidden" name="next" value="{{ here }}">
-          <button type="submit">{{ "Share the target" if r.is_shortcut else "Share" }}<span class="sr-only"> {{ r.name }} with paired people</span></button>
+          <button class="soft" type="submit">{{ "Share the target" if r.is_shortcut else "Share" }}<span class="sr-only"> {{ r.name }} with paired people</span></button>
         </form>
         {% else %}
         {#- Shared through a folder above it: nothing to do on this row, so say why. -#}
@@ -219,13 +220,13 @@
 <p class="muted" role="status">Showing the first {{ rows|length }} matches. Add more of the name to narrow the search.</p>
 {% endif %}
 {% elif q %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("search") }}
   <h2>No names match “{{ q }}”</h2>
   <p>Try a shorter name, or clear the search and pick a file from Google Drive.</p>
   <p><a class="btn" href="/files?folder=root{{ keep('') }}">Clear search</a></p>
 </div>
 {% else %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("files") }}
   <h2>Nothing here yet</h2>
   <p>This folder is empty. Files an assistant creates inside a folder you have allowed show up here.</p>
 </div>

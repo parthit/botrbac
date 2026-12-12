@@ -1,49 +1,30 @@
 {% extends "base.html" %}
-{% block title %}Requests{% endblock %}
+{% from "_icons.html" import empty_icon %}
+{% from "_request.html" import quick_decide, request_pill with context %}
+{% block title %}Requests · Inbox{% endblock %}
 {% macro table(items, empty, status=True) %}
 {% if items %}
-<table class="cards">
-  <thead><tr><th>Asked for</th><th>Assistant</th><th>Action</th><th>Created</th>{% if status %}<th>Status</th>{% endif %}<th>Decision</th></tr></thead>
+<table class="cards req-table">
+  <thead><tr><th>Asked for</th><th>Assistant</th><th>Asked to</th><th>Asked</th>{% if status %}<th>Status</th>{% endif %}<th>Decision</th></tr></thead>
   <tbody>
   {% for r in items %}
   <tr>
-    <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
+    <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="req-unchecked">In the assistant’s words (not checked by Bot RBAC): </span><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
     <td data-label="Assistant">{{ assistant_label(r.token_name, apps) }}</td>
-    <td data-label="Action">{{ tool_label(r.tool) }}</td>
-    <td data-label="Created" class="muted when">{{ r.created_at | when }}</td>
-    {#- Under "Waiting for you" every row is waiting, so the column would only repeat the heading. -#}
-    {% if status %}
-    <td data-label="Status">
-      <span class="pill {{ 'pending' if r.status == 'pending' else ('ok' if r.status == 'approved' else 'bad') }}">
-        <span aria-hidden="true">{% if r.status == 'pending' %}●{% elif r.status == 'approved' %}✓{% else %}!{% endif %}</span>
-        {{ status_label(r.status) }}
-      </span>
-    </td>
-    {% endif %}
+    <td data-label="Asked to">{{ tool_label(r.tool) }}</td>
+    <td data-label="Asked" class="muted when">{{ r.created_at | when }}</td>
+    {% if status %}<td data-label="Status">{{ request_pill(r.status) }}</td>{% endif %}
     <td data-label="Decision">
       {% if r.status == 'pending' and r.file_id and r.file_name and not r.is_onedrive %}
       {#- The file was found in this person's own Drive when the request was filed, so the
           row names exactly what Approve allows: that one item, the narrowest choice on the
           request's own page. Both forms post to the routes that page uses. Review leads to
           the wider choice (its folder). -#}
-      {% set who = assistant_label(r.token_name, apps) %}
-      <div class="row-decide">
-        <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="Allow “{{ r.file_name }}” for {{ who }}? This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use." data-confirm-action="Approve">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="hidden" name="next" value="/requests">
-          <button type="submit">Approve<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
-        </form>
-        <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny {{ who }}’s request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="hidden" name="next" value="/requests">
-          <button class="danger" type="submit">Deny<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
-        </form>
-        <a href="/requests/{{ r.id }}">More choices<span class="sr-only"> for {{ r.file_name }}</span></a>
-      </div>
+      {{ quick_decide(r, assistant_label(r.token_name, apps), "/requests") }}
       {% elif r.status == 'pending' %}
       <a class="btn primary" href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name or r.description or "a file" }}: approve or deny</span></a>
       {% else %}
-      <a href="/requests/{{ r.id }}">Open<span class="sr-only"> {{ r.file_name or r.description or "a file" }}</span></a>
+      <a href="/requests/{{ r.id }}">Details<span class="sr-only"> of {{ r.file_name or r.description or "a file" }}</span></a>
       {% endif %}
     </td>
   </tr>
@@ -51,7 +32,7 @@
   </tbody>
 </table>
 {% else %}
-<div class="card empty"><p>{{ empty }}</p></div>
+<div class="card empty">{{ empty_icon("check") }}<p>{{ empty }}</p></div>
 {% endif %}
 {% endmacro %}
 {% macro peer_what(r) -%}
@@ -61,14 +42,14 @@
 {%- endmacro %}
 {% macro peer_table(items, empty) %}
 {% if items %}
-<table class="cards">
-  <thead><tr><th>From</th><th>Their request</th><th>Created</th><th>Status</th><th>Decision</th></tr></thead>
+<table class="cards req-table">
+  <thead><tr><th>From</th><th>Their request</th><th>Asked</th><th>Status</th><th>Decision</th></tr></thead>
   <tbody>
   {% for r in items %}
   <tr>
     <td data-label="From">{{ r.requester }}</td>
     <td data-label="Their request">{{ peer_what(r) }}</td>
-    <td data-label="Created" class="muted when">{{ r.created_at | when }}</td>
+    <td data-label="Asked" class="muted when">{{ r.created_at | when }}</td>
     <td data-label="Status">
       <span class="pill {{ 'pending' if r.status == 'pending' else ('ok' if r.status == 'approved' else 'bad') }}">
         <span aria-hidden="true">{% if r.status == 'pending' %}●{% elif r.status == 'approved' %}✓{% else %}!{% endif %}</span>
@@ -79,7 +60,7 @@
       {% if r.status == 'pending' %}
       <a class="btn primary" href="/requests/peer/{{ r.id }}">Approve or decline<span class="sr-only"> the request from {{ r.requester }}</span></a>
       {% else %}
-      <a href="/requests/peer/{{ r.id }}">Open<span class="sr-only"> the request from {{ r.requester }}</span></a>
+      <a href="/requests/peer/{{ r.id }}">Details<span class="sr-only"> of the request from {{ r.requester }}</span></a>
       {% endif %}
     </td>
   </tr>
@@ -87,15 +68,21 @@
   </tbody>
 </table>
 {% else %}
-<div class="card empty"><p>{{ empty }}</p></div>
+<div class="card empty">{{ empty_icon("check") }}<p>{{ empty }}</p></div>
 {% endif %}
 {% endmacro %}
 {% block content %}
-<p class="crumbs"><a href="/inbox">Inbox</a><span class="sep">/</span><b>Requests</b></p>
-<h1>Requests</h1>
-<p class="muted">Every request from an assistant, waiting and decided. <b>Approve</b> adds that one file to your allowed files. <b>More choices</b> allows its whole folder instead, or lets you pick the file in Google’s file picker when Bot RBAC can’t open it yet.</p>
+<div class="inbox-head" data-skeleton-keep>
+  <h1>Inbox</h1>
+  <nav class="tabs inbox-filter" aria-label="Show">
+    <a href="/inbox">Unread</a>
+    <a href="/inbox?show=all">All</a>
+    <a href="/requests" aria-current="page">Requests</a>
+  </nav>
+</div>
+<p class="muted inbox-lead">Every file request, and what you decided. <b>Approve</b> allows only the item asked for; <b>More choices</b> can allow its folder instead.</p>
 <h2>Waiting for you</h2>
-{{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here and in your Inbox.", status=False) }}
+{{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here.", status=False) }}
 <h2>Recent decisions</h2>
 {{ table(decided, "No decisions yet.") }}
 <p class="muted">Requests expire after 7 days.</p>

@@ -4,6 +4,7 @@ denying one, and the activity log.
 
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -406,7 +407,14 @@ def request_pages(kit: Kit) -> RequestPages:
             if ctx.mcp_oauth is not None
             else []
         )
-        named = {app_tag(g.id): f"{g.client_name} (…{g.id[-5:]})" for g in grants}
+        # The id's last characters only tell apart two apps with the same name.
+        seen = Counter(g.client_name for g in grants)
+        named = {
+            app_tag(g.id): (
+                f"{g.client_name} (…{g.id[-5:]})" if seen[g.client_name] > 1 else g.client_name
+            )
+            for g in grants
+        }
         app_choices: dict[str, str] = {}
         for r in records:
             tag = r.get("app")

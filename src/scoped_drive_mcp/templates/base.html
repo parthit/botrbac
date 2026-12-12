@@ -58,6 +58,7 @@
 {% if csrf %}<meta name="csrf" content="{{ csrf }}">{% endif %}
 </head>
 <body>
+{% from "_icons.html" import icon %}
 {% macro current(on) %}{% if on %}class="on" aria-current="page"{% endif %}{% endmacro %}
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -69,7 +70,9 @@
     {% if focused %}
     {#- One decision on this page (consent.html): nothing here leads away from it. -#}
     {% elif owner %}
-    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    {%- set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
+    {#- On a phone the menu is folded: its button carries the Inbox count too. -#}
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting">{{ waiting }}</span>{% endif %}</button>
     {#- Without JavaScript the button above does nothing: this link opens the menu instead
         (#site-nav:target in app.css). ui.js marks the page and the button takes over. -#}
     <a class="btn nav-menu-link" href="#site-nav">Menu</a>
@@ -77,32 +80,37 @@
       <div class="nav-menu-close"><a href="#main">Close menu</a></div>
       {#- While Drive is still being connected, the other pages have nothing to show yet. -#}
       {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
-      <a href="/overview" {{ current(nav == '/overview') }}>Overview</a>
+      <a href="/overview" {{ current(nav == '/overview') }}>{{ icon("overview") }}Overview</a>
       {#- One count for everything that waits on a decision: requests from assistants and
           people, and pairings to approve. The pages they live on no longer carry it. -#}
-      {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
-      {#- Requests is part of the Inbox: it is reached from there, and the menu marks Inbox. -#}
-      <a href="/inbox" {{ current(nav.startswith('/inbox') or nav.startswith('/requests')) }}>Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
-      <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
-      <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>Connections</a>
-      <a href="/sharing" {{ current(nav.startswith('/shar')) }}>Sharing</a>
-      <a href="/activity" {{ current(nav == '/activity') }}>Activity</a>
-      {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>Terminal</a>{% endif %}
+      {#- Requests is part of Inbox (its "Requests" filter), so it has no menu item of its own. -#}
+      <a href="/inbox" {{ current(nav.startswith('/inbox') or nav.startswith('/requests')) }}>{{ icon("inbox") }}Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
+      <a href="/files" {{ current(nav.startswith('/files')) }}>{{ icon("files") }}Files</a>
+      <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
+      {#- Terminal sits beside Connections: both say what an assistant may use. -#}
+      {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>{{ icon("terminal") }}Terminal</a>{% endif %}
+      <a href="/sharing" {{ current(nav.startswith('/shar')) }}>{{ icon("sharing") }}Sharing</a>
+      <a href="/activity" {{ current(nav == '/activity') }}>{{ icon("activity") }}Activity</a>
       {% endif %}
-      <details class="account{{ ' on' if nav.startswith('/settings') }}">
+      {#- Help and Settings stay in view at the right, as round icon buttons with their names
+          as tooltips; in the phone menu they are ordinary rows with their names written out. -#}
+      <span class="nav-end">
+        <a class="nav-icon" href="/docs" title="Guides and help">{{ icon("help", 20) }}<span class="nav-icon-label">Help</span></a>
+        <a class="nav-icon" href="/settings" title="Settings" {{ current(nav.startswith('/settings')) }}>{{ icon("settings", 20) }}<span class="nav-icon-label">Settings</span></a>
+      <details class="account">
         <summary aria-label="Account menu for {{ owner }}"><span class="avatar" aria-hidden="true">{{ owner[:1] | upper }}</span><span class="summary-email">{{ owner }}</span></summary>
         <div class="account-menu">
           <span class="nav-user">{{ owner }}</span>
-          <a href="/settings" {{ current(nav.startswith('/settings')) }}>Settings</a>
           {% if is_admin %}
-          <a href="/admin" {{ current(nav == '/admin') }}>People <span class="muted">(admin)</span></a>
+          <a href="/admin" {{ current(nav == '/admin') }}>{{ icon("people") }}Manage people</a>
           {% endif %}
           <form class="inline" method="post" action="/logout">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit">Sign out</button>
+            <button type="submit">{{ icon("signout") }}Sign out</button>
           </form>
         </div>
       </details>
+      </span>
     </nav>
     {% else %}
     <nav class="pub-nav" aria-label="Site">

@@ -25,7 +25,7 @@ your MCP servers (GitHub, filesystem, …)
   blocked. Each computer has one, set on **Terminal → Terminals** in the Role column (pick, then
   **Change**). That is the only place a role is tied to a computer.
 - **Built-in roles**: Read-only (new computers start here), Full access (nothing blocked), No tools
-  (pause). **Terminal → Roles → New role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
+  (pause). **Terminal › Tool roles › New tool role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
 - **Activity**: every call, allowed or blocked, with the exact tool name to add when something you want
   is blocked.
 - **Unguarded server**: an MCP server the agent reaches directly, so no role covers it. `botrbac doctor`
@@ -139,7 +139,7 @@ The audit row's reason, which **Activity** reads, is unchanged.
 
 ## Roles
 
-**Terminal → Roles** on the website. Making a role is mostly ticking boxes:
+**Terminal › Tool roles** on the website. Making a role is mostly ticking boxes:
 
 - **Tools.** Claude Code's own tools and every tool your computers have reported are listed by server.
   Tick the ones the role may use, or use **All**, **Read-only** or **None** for a whole server. "Allow

@@ -2,7 +2,21 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<p class="muted lead">Your account preferences. Services, assistants and roles are on <a href="/connections">Connections</a>.</p>
+<p class="muted lead">Your account{% if notify_on %} and how Bot RBAC tells you about new requests{% endif %}.</p>
+<section id="account" aria-labelledby="account-h">
+<h2 id="account-h">Account</h2>
+<div class="card account-card">
+  <p>Signed in as <b>{{ owner }}</b>. Your allowed files, assistants and pairings belong to this Google account only.</p>
+  <form class="inline" method="post" action="/logout">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Sign out</button>
+  </form>
+</div>
+<div class="card" id="leave">
+  <h3>Stop using Bot RBAC</h3>
+  <p class="muted">Disconnect every assistant under <a href="/connections#disconnect-all">Connections</a>, then remove Bot RBAC from your <a href="https://myaccount.google.com/permissions" rel="noopener">Google Account’s third-party access</a>. Neither step deletes any of your files.</p>
+</div>
+</section>
 {% if notify_on %}
 <section id="notifications">
 <h2>Notifications</h2>
@@ -12,7 +26,7 @@
     <label class="check"><input type="checkbox" name="requests" value="on"{% if notify_requests %} checked{% endif %}> <span>Email me when an assistant asks for access <span class="muted hint">sent to {{ owner }}, with a link to approve or deny</span></span></label>
     <button type="submit">Save<span class="sr-only"> notification settings</span></button>
   </form>
-  <p class="muted small">The email names the app and links to the request here. It never includes the assistant’s own words or a file name. At most 6 an hour.</p>
+  <p class="muted small">The email names the assistant and links to the request here. It never includes the assistant’s own words or a file name. At most 6 an hour.</p>
 </div>
 </section>
 {% endif %}
@@ -25,7 +39,7 @@
   <p class="push-row"><span data-push-status role="status">Checking this browser…</span>
     <button type="button" data-push-toggle hidden>Turn on for this browser</button></p>
   <p class="small muted" data-push-ios hidden>In Safari, tap Share, then Add to Home Screen. Open Bot RBAC from the Home Screen and come back here.</p>
-  <p class="muted small">A notification says only what kind of thing is waiting, never an app name, a file name or the assistant’s own words. At most 12 an hour. Each browser is turned on separately.</p>
+  <p class="muted small">A notification says only what kind of thing is waiting, never an assistant’s name, a file name or the assistant’s own words. At most 12 an hour. Each browser is turned on separately.</p>
 </div>
 </section>
 <script src="{{ asset_url('push.js') }}" defer></script>
@@ -35,6 +49,7 @@
 <section id="server">
 <h2>Server</h2>
 <div class="card">
+  <p class="muted">Only admins see this section.</p>
   {% if missing %}
   <div class="warn">Missing settings: {% for m in missing %}<code>{{ m }}</code>{{ ", " if not loop.last }}{% endfor %}.
     {% if store_kind == "memory" %}Without Redis or Postgres, grants and requests are kept in memory and are lost when the server restarts.{% endif %}
@@ -46,13 +61,12 @@
   {% if env_token_set %}
   <p>A refresh token is set in the server environment (<code>GOOGLE_OAUTH_REFRESH_TOKEN</code>) and overrides this account’s dashboard sign-in. Bot RBAC only ever asks Google for per-file access with it and refuses anything wider. Remove it to use the dashboard connection instead.</p>
   {% endif %}
+  <p><a class="btn" href="/admin">Manage people</a> <span class="muted">Everyone who has signed in to this server. Only you, the person running it, can open it.</span></p>
+  <details class="disclosure-form" id="server-details"><summary>Details for the person running this server</summary>
   {% if root_folder_id %}<p>Also allowed through <code>ROOT_FOLDER_ID</code>: <code>{{ root_folder_id }}</code> (change it in the server settings).</p>{% endif %}
   <p class="muted">Storage: {{ store_kind }}. An API token from <code>make_token.py</code> is not listed with assistants. The public site address is <code>APP_BASE_URL</code>.</p>
-  <p><a href="/admin">People</a> <span class="muted">lists everyone who has signed in to this server. Only you, the person running it, can open it.</span></p>
+  </details>
 </div>
 </section>
-{% endif %}
-{% if not notify_on and not push_on and not is_admin %}
-<div class="card empty"><p>Nothing to set here yet.</p></div>
 {% endif %}
 {% endblock %}

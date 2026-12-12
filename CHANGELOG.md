@@ -128,25 +128,96 @@ version may include breaking changes; they are called out under **Changed** or *
   **Reconnect needed** with a **Reconnect Google Drive** button, instead of **Connected**. It used to
   stay **Connected** while Files said **Reconnect Google Drive** and assistants could open nothing.
   Connecting again, or Google renewing the same connection after all, clears it.
-- Dashboard: **Requests is part of the Inbox.** It left the menu (seven items now). The Inbox links to
-  **All requests and past decisions**, the Requests page shows Inbox in the menu and a way back, and
-  Overview's **Review** opens the Inbox. The link to a request's other options is called **More
-  choices** in both places (it was **Review** on Requests). The "Waiting for you" table no longer
-  repeats "Waiting for you" in a Status column.
-- **Connections:** each assistant's card has one **Save** for what it can do and its switches
-  (Message your other assistants, Shared with me, X, Gmail), instead of one Save for each.
-  **Disconnect** sits apart under a rule. The id after an app's name reads "id …abcde" and says what it
-  is for.
 - **Files:** the action bar's **Remove from Bot RBAC** is now **Forget**, so it is no longer confused with
   **Remove** (taking an item off your assistants' Allowed list). What it does is unchanged. On phones
   a row under an allowed folder says "Allowed via folder" once instead of twice.
 - **Activity:** the **Needs attention** filter is called **Blocked**, which is what it counts. A blocked
   file that an assistant is still asking for links to that request (**Approve or deny its request**)
   instead of to Files.
-- The consent page leaves **Message your other assistants** unticked. Turn it on there, or later in
-  Connections. Apps already connected keep their setting.
+- **The consent page leaves “Message your other assistants” unticked.** Every extra starts unticked
+  unless it only reads what someone already shares with you, so a new connection gets the least access
+  by default. Turn it on there, or later on the assistant's card in Connections. Apps already connected
+  keep their setting.
 - The home page's **Sign in with Google** uses Google's dark button so it stands out from **See how it
   works**. Settings says what the **People** link is.
+- **Dashboard design pass**, so a first-time person can find their way:
+  - **Requests** is no longer its own menu item. It is the **Requests** filter next to Unread and All
+    in **Inbox**, and the Overview banner's **Review** opens Inbox. The Inbox explains its number only
+    when Unread and the menu's number differ, and its empty panel says what Approve and Deny do.
+  - One name per idea: an assistant's Read only / Read and edit / Full is its **access level** (on the
+    landing page, the consent screen and each assistant card); a set of files with its own address is
+    a **file list** (Connections › File lists, once called file roles); a list of tools for a computer
+    is a **tool role** (Terminal › Tool roles). Whatever you connect is an **assistant** in the
+    dashboard and on the consent page (not an app or an agent); Terminal says **coding agents** for
+    the tools such as Claude Code that run on your computer. Breadcrumbs use › everywhere.
+  - **Connections** shows Services, Assistants and File lists as tabs (links to `/connections#…` still
+    land on the right one, at the top of the page, with the tabs in view). Each assistant card saves
+    its access level and extras as you change them; Rename and Disconnect sit together below.
+    How to set up a file list folds away once you have one.
+  - Buttons mean the same everywhere: the one decision on a page is solid, Allow, Share and Approve in
+    a list are tinted, and Remove, Deny and Disconnect are a neutral outline that turns red only on
+    hover. **Review** in the Requests table is now **More choices**, a button, as in Inbox.
+  - **Approve** is solid wherever it appears (it still asks to confirm in a list), beside a neutral
+    **Deny**. Activity's filters are labelled chips (**Show**, **Assistant**), the chosen one filled.
+    Table headers and labels are sentence case, page titles are a little smaller, and every tick box
+    and radio button is 22px. An assistant's id suffix (…ab12c) shows only when two share a name.
+  - Inbox's Unread / All / Requests are the same underline tabs as every other page. A request's
+    reason is marked as the assistant's own, unchecked words in the Requests list and on its page too,
+    and **Ask for access** now reads **Ask for a file**. Approve, Deny and More choices fit on one line.
+  - An assistant card saves as you change it: pick an access level or tick a box and a note says
+    “Saved”, naming the app and its new level; a refused change puts the card back. Without
+    JavaScript the card keeps its **Save changes** button. **Copy MCP URL** is **Copy address**. Pairing starts from **Invite a person to share
+    with**, and the Sharing intro shows once, on Pairings. Built-in tool roles have one-line summaries,
+    and the People page folds what an account reset does.
+  - Small print is 14px in a darker grey, card text keeps a readable line length, tick boxes are 24px,
+    “Waiting for you” chips have darker text, and every fold uses the same › marker.
+  - Pairing on Sharing is one sentence (“How pairing works” folds the steps); a request's page quotes
+    the assistant like the Inbox does; the Requests column is **Asked to** (“Get a file” for a request
+    for something new); Connections drops its page intro; Settings swaps its repeated links for **Stop
+    using Bot RBAC**.
+  - **The landing page is about 40% shorter.** It keeps the pitch, who it is for, the dashboard
+    preview, the access levels and the sign-in box; the setup cards (now three short steps in the
+    sign-in box), the call diagram, the boundary list and the FAQ teaser are gone (the questions are on
+    **FAQ**, which keeps their structured data). The preview now looks like the real Files › Allowed
+    tab and an Inbox request, with Remove, Approve, Deny and More choices.
+  - A request looks the same in all three places it shows (the Inbox panel, a row on Requests, and
+    its own page): the same status pill, the same facts in the same order (Assistant, Item, Asked to,
+    Asked), the assistant's own words in the same labelled box, and the same **Approve**, **Deny** and
+    **More choices**, each asking the same question before it acts.
+  - **Help** and **Settings** sit in view at the right of the header (round icon buttons, written
+    out in the phone menu), and **Terminal** moves next to Connections. The account menu keeps Manage
+    people and Sign out. Menu items, Overview's cards and empty pages have simple line icons.
+  - On phones the **Menu** button shows the Inbox
+    count. Files says how to share with a person before anyone is paired. Overview's connect steps are
+    a numbered list, and Terminal's **Full guide** opens the guide on this site.
+  - **Phones:** every button, chip, fold, tick-box row and guide contents link is at least 44px tall
+    on a touch screen (Requests rows, Files rows and Activity's chips were 38–40px). Radio buttons are
+    24px, Inbox and Activity counts and times are 14px, and the consent page's extras are shorter.
+    Checked at 360 and 390 px wide: nothing scrolls sideways.
+  - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and
+    its security note moves into **How it works**. Settings folds server details for admins.
+  - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a
+    compact card per request on phones; Unread / All / Requests sits on its own line under the title.
+  - **Files**: an item allowed through its folder no longer repeats “Allowed via folder” beside its
+    badge; the search box says “Search your files by name”; the always-shown picker help is a quiet
+    line, and the iPhone steps fold away.
+  - **Sharing** explains pairing once, in the **Invite a person to share with** card; **Enter a code** is now
+    **Have a code?**, with an example in the box. **Terminal** puts **Connect your first computer**
+    before **How it works**, which is folded; “paste into your agent” comes first, and the manual steps
+    and options fold into one **Other ways and options**. Commands wrap only at spaces. Every Terminal
+    tab keeps the **Terminal** title, and the tool-role explainer folds away.
+  - Shorter explanations on Overview (the “never sign in as you” note shows only during setup, the
+    app list folds once an assistant is connected, and Sharing with nobody paired says **Invite
+    someone**), Activity › Mailbox and Sharing. The admin menu item is **Manage people**.
+  - **Settings** shows your account (who you are signed in as, where things are, Sign out).
+  - **Page not found** says why it may have happened and links to Inbox, Files and Connections (Guides
+    and FAQ when signed out).
+  - Sign-in lists what signing in shares as short points; the home hero drops its duplicate Privacy and
+    Terms links (they stay in the footer) and **See how it works** is a link.
+  - Guides with four or more sections start with an **On this page** list, without a repeated eyebrow
+    above the title. Labels and small print are at least 13px, tick boxes are larger, and long names
+    in code no longer break mid-word.
+
 - The home page title and description say "AI assistants", not only "AI agents": "Bot RBAC:
   Role-based access control for AI assistants".
 - The question list at the top of the FAQ has larger tap targets on phones (at least 24px tall).

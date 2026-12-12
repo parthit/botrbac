@@ -34,6 +34,40 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   leaves flash messages in the session, and every dashboard POST answers `Clear-Site-Data:
   "prefetchCache"` so a page fetched before a change is not shown after it. Only plain GET pages
   with no side effects belong in that menu or in `nav.tabs`.
+- Dashboard buttons follow one rule. `primary` (solid) is a decision: Approve (in the Inbox and in the
+  Requests table, where it still asks to confirm), Add from Google Drive, Allow on the consent page. `soft` (tinted) is the positive choice
+  repeated down a list (Allow and Share on Files), so a page of rows is not
+  a page of solid buttons and nothing in a list looks like the default. `danger` is a neutral outline
+  (red only on hover) for Remove, Deny and Disconnect; each asks before it acts. Requests has no menu item of its own: it is the **Requests** filter
+  of Inbox, and the menu marks Inbox there.
+- An access request is drawn by the macros in `_request.html` wherever it shows (Inbox's item panel,
+  the Requests table, `/requests/<id>`): `request_pill`/`status_pill`, `reason_quote` for an assistant's
+  own words, and `quick_decide` for Approve / Deny / More choices. Change them there, not per page; the
+  Inbox's facts (`inbox.py`) keep the request page's order.
+- The header menu reads Overview, Inbox, Files, Connections, Terminal, Sharing, Activity, then **Help**
+  (the public guides) and **Settings** as round icon buttons at the right, then the account menu (Manage
+  people for admins, Sign out). Their names are tooltips and visually hidden labels on wide screens and
+  written out in the phone menu. Icons come from `icon()` in `_icons.html`: line drawings in
+  `currentColor`, always `aria-hidden`, always beside text that names them. Overview's cards and the
+  empty states (`empty_icon()`) use the same set. Add a new icon there, not as a one-off SVG.
+- An assistant card on Connections saves itself: `ui.js` hides its **Save changes**, posts the form as
+  JSON on each change and shows the answer as a toast; a refused change puts the card back. Without
+  JavaScript the button stays. `/oauth/grants/features` logs only a real change.
+- Connections shows one section at a time. Its section links are plain `#services`, `#assistants` and
+  `#roles` anchors, so every link and redirect to an anchor on the page (`#app-…`, `#role-card-…`) still
+  works; `ui.js` sets `data-show` on the `[data-hash-tabs]` wrapper to the section holding the anchor and
+  `app.css` hides the rest. It also moves each section's own id to `data-hash-id`, because otherwise the
+  browser keeps scrolling to the tab while the page loads and hides the title and tabs. Without
+  JavaScript the ids stay and every section shows, one under the other.
+- Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
+  page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
+  on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files
+  with its own MCP address is a **file list** (Connections › File lists; `agent_roles` and “named role”
+  in code and docs); a computer's list of tools is a **tool role** (Terminal › Tool roles). Pages under
+  tabs keep one title (Inbox, Terminal) and the tab names the part; locations in text are written with ›.
+- A guide with four or more `<h2 id>` sections gets an "On this page" list (`site/_layout.html`, built by
+  the `headings` filter in `rendering.py`). A guide that already has its own `.guide-toc` (the FAQ) keeps
+  only that one.
 - The server runs in stateless JSON mode. Instead of relying on the ASGI lifespan to start FastMCP's
   session manager (serverless runtimes may skip lifespan, or send the first request before startup finishes),
   `/mcp` starts a short-lived stateless session manager **inside each request**. This works the same under

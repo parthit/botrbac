@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Overview{% endblock %}
+{% from "_icons.html" import icon %}
 {% block content %}
 <h1>Overview</h1>
 {% if pending_count %}
@@ -8,13 +9,13 @@
   <a class="btn primary" href="/inbox">Review</a>
 </div>
 {% endif %}
-{% include "_mode.html" %}
 {% set used = grants | selectattr("last_used") | list %}
 {% set step_drive = drive_connected or root_folder_id %}
 {% set step_allow = drive_allow_count or root_folder_id %}
 {% set step_connect = grants | length > 0 %}
 {% set step_try = used | length > 0 %}
 {% if not (step_drive and step_allow and step_connect and step_try) %}
+{% include "_mode.html" %}
 <section class="card" id="next-step" aria-labelledby="setup-title">
   <h2 id="setup-title">Get your assistant reading one folder</h2>
   <ol class="setup-steps">
@@ -57,30 +58,31 @@
   </div>
 </div>
 {% endif %}
+<h2 class="sr-only">At a glance</h2>
 <div class="grid stats">
   <div class="card stat">
-    <span class="muted">Allowed files</span>
+    <span class="stat-label">{{ icon("files") }}Allowed files</span>
     <b>{{ allow_count }}</b>
     <span class="muted">{{ "file or folder" if allow_count == 1 else "files and folders" }} your assistants can use</span>
     <a href="/files?tab=allowed">View allowed files</a>
   </div>
   <div class="card stat">
-    <span class="muted">Requests</span>
+    <span class="stat-label">{{ icon("inbox") }}Requests</span>
     <b>{{ pending_count }}</b>
     <span class="muted">{% if pending_count %}waiting for you{% else %}nothing waiting{% endif %}</span>
-    <a href="/requests">View requests</a>
+    <a href="/inbox">Open Inbox</a>
   </div>
   {% if mailbox_summary or shared_summary %}
   <div class="card stat" id="mailbox-summary">
-    <span class="muted">Sharing</span>
+    <span class="stat-label">{{ icon("sharing") }}Sharing</span>
     <b>{{ mailbox_summary.people if mailbox_summary else 0 }}</b>
     <span class="muted">{{ "person" if mailbox_summary and mailbox_summary.people == 1 else "people" }} paired{% if mailbox_summary and mailbox_summary.own %}, plus {{ mailbox_summary.own }} pairing of your own assistants{% endif %}{% if shared_summary and shared_summary.item_count %} · {{ shared_summary.item_count }} item{{ "" if shared_summary.item_count == 1 else "s" }} shared with you{% endif %}</span>
     {% if mailbox_summary and mailbox_summary.needs_approval %}<span class="pill pending"><span aria-hidden="true">●</span> {{ mailbox_summary.needs_approval }} need{{ "s" if mailbox_summary.needs_approval == 1 }} your approval</span>{% endif %}
-    <a href="/sharing">View sharing</a>
+    {% if mailbox_summary and (mailbox_summary.people or mailbox_summary.needs_approval or mailbox_summary.own) %}<a href="/sharing">View sharing</a>{% else %}<a href="/sharing#pair-start">Invite someone</a>{% endif %}
   </div>
   {% endif %}
   <div class="card stat">
-    <span class="muted">Assistants</span>
+    <span class="stat-label">{{ icon("assistant") }}Assistants</span>
     <b>{{ grants | length }}</b>
     <span class="muted">connected{% set unwoken = missing_wakeups | map(attribute="grant_id") | unique | list %}{% if unwoken %} · {{ unwoken | length }} can’t be woken{% endif %}</span>
     <a href="/connections#assistants">View assistants</a>
@@ -89,21 +91,26 @@
 
 <h2>Connect an assistant</h2>
 <div class="card" id="mcp-address">
-  <p>Every assistant uses the same server address. Add it as a custom connector (in some apps it’s called an MCP server), sign in when the browser opens, and choose Allow. Leave any client id and secret empty.</p>
+  <ol class="connect-steps">
+    <li>Copy this address.</li>
+    <li>Add it in your assistant, using the steps for yours below.</li>
+    <li>Sign in when the browser opens, and choose Allow.</li>
+  </ol>
   <div class="copy-row">
     <label class="sr-only" for="mcp-url">Server address</label>
     <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
-    <button type="button" data-copy="{{ mcp_url }}">Copy MCP URL</button>
+    <button type="button" data-copy="{{ mcp_url }}">Copy address</button>
   </div>
-  <h3>Works with</h3>
+  <details class="disclosure-form clients-how"{% if not step_connect %} open{% endif %}><summary>Steps for Claude, ChatGPT, Grok and others</summary>
   <ul class="clients">
-    <li><b>Claude</b> <span class="muted">Settings → Connectors → Add custom connector. Works on web, desktop and mobile.</span></li>
+    <li><b>Claude</b> <span class="muted">Settings → Connectors → Add custom connector, paste the address, and leave the other fields empty. Works on web, desktop and mobile.</span></li>
     <li><b>ChatGPT</b> <span class="muted">Needs developer mode: Settings → Apps → Create, with OAuth.</span></li>
     <li><b>Grok</b> <span class="muted">Connectors → New connector → Custom, or tell Grok Bot to add this server.</span></li>
-    <li><b>Cursor</b> <span class="muted">Add an MCP server with this address.</span></li>
+    <li><b>Cursor</b> <span class="muted">Settings → MCP → Add new MCP server, and paste the address.</span></li>
     <li><b>Dots</b> <span class="muted">(dots inside ChatGPT) Add the connector in ChatGPT first. Your dots can then use it.</span></li>
     <li><b>Muse</b> <span class="muted">Add a custom connector with this address.</span></li>
   </ul>
-  <p class="muted">Connected assistants, their wake-ups and Disconnect are in <a href="/connections#assistants">Connections</a>.</p>
+  </details>
+  <p class="muted">To change or disconnect an assistant, go to <a href="/connections#assistants">Connections</a>.</p>
 </div>
 {% endblock %}

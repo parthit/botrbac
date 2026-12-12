@@ -8,7 +8,7 @@
 {% block body %}
 <h2 id="levels">What are the three roles?</h2>
 <p class="answer">Every connected app gets one of three roles. <b>Read only</b> can list, search, read, download and export allowed items. <b>Read and edit</b> can also create, upload, update and rename inside allowed folders. <b>Full</b> adds one more tool: moving a file to Drive’s trash. A new connection is Read only unless you choose more.</p>
-<p>Behind the scenes the three roles are called <code>viewer</code>, <code>editor</code> and <code>admin</code>; that is what an assistant sees when it calls <code>list_allowed</code>. You choose the role on the consent page when you approve an app, and change it later under <b>Connections → Assistants</b>.</p>
+<p>Behind the scenes the three roles are called <code>viewer</code>, <code>editor</code> and <code>admin</code>; that is what an assistant sees when it calls <code>list_allowed</code>. You choose the role on the consent page when you approve an app, and change it later under <b>Connections › Assistants</b>.</p>
 
 <h2 id="compare">What does each role allow?</h2>
 <p class="answer">The table below lists the tools by group. Reading is open to every role. Writing needs Read and edit or Full. Trash is Full only, and trashed files can be restored from Drive’s trash for 30 days. A named role offers only the Drive tools for your own files, at the lower of its level and the connection’s.</p>
@@ -69,7 +69,7 @@
 {% else %}
 <pre class="guide-code"><code>{{ home }}/mcp/role/researcher</code></pre>
 {% endif %}
-<p>Each role address signs in as its own connection, so it shows up as its own row under <b>Connections → Assistants</b>, and calls made through it are marked with the role on <b>Activity</b>. If the main session should not reach the rest of your list either, add only role addresses to it, not the plain <code>/mcp</code>. To limit the tools of Claude Code, Codex, Cursor or Gemini CLI on your own computer, use <a href="/docs/terminal">Bot RBAC Terminal</a>.</p>
+<p>Each role address signs in as its own connection, so it shows up as its own row under <b>Connections › Assistants</b>, and calls made through it are marked with the role on <b>Activity</b>. If the main session should not reach the rest of your list either, add only role addresses to it, not the plain <code>/mcp</code>. To limit the tools of Claude Code, Codex, Cursor or Gemini CLI on your own computer, use <a href="/docs/terminal">Bot RBAC Terminal</a>.</p>
 
 <h2 id="limits">What should I know about named roles?</h2>
 <p class="answer">A connection belongs to the address it signed in through, so an app bound to one role is refused on plain <code>/mcp</code> and on every other role. Role changes apply on the next call, within about two seconds everywhere. You can have 20 roles with up to 200 items each, so mark folders rather than single files.</p>
