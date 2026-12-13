@@ -660,6 +660,16 @@ def _owner_row(
             f"You removed the Gmail label {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
+        "twitter_import": (
+            f"You allowed {record.get('added') or 0} X accounts from "
+            + ("everyone you follow" if record.get("which") == "following" else "your followers")
+            + " for your assistants.",
+            _ALLOWED,
+        ),
+        "twitter_remove_accounts": (
+            f"You removed all {record.get('removed') or 0} X accounts from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
         "twitter_actions": (
             "You changed what assistants may do on X"
             + _x_actions_changed(record.get("on"), record.get("off"))

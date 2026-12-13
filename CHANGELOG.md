@@ -79,6 +79,11 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- X: **Allow everyone you follow** and **Allow your followers** on Files → From X add every one of those
+  accounts to the X allowlist at once (by id, up to 1,000 per press), instead of one handle at a time.
+  It is a copy of X's list at that moment, not a live link. **Remove all accounts** clears the allowed
+  accounts again, keeping lists. Connect X now also asks for `follows.read`; connections made before
+  need **Connect X** again to use the new buttons. Everything else keeps working without it.
 - **Agent identity** (experimental): agents that run on their own, like Claude Managed Agents, can
   connect with a Workload Authorization Grant instead of a shared API token or a 30-day sign-in. Trust
   the platform's issuer once under Connections → Assistants, choose what its agents can do, and set
