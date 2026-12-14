@@ -34,6 +34,7 @@ class FaqItem:
 
 _UPDATED = dt.date(2026, 12, 7)
 _NEW = dt.date(2026, 12, 10)
+_RBAC_GUIDE = dt.date(2026, 12, 14)
 
 # The order is the order of the guides menu and of the previous / next links.
 SITE_PAGES: list[SitePage] = [
@@ -58,11 +59,11 @@ SITE_PAGES: list[SitePage] = [
     SitePage(
         "/docs/access-control-for-ai-assistants",
         "site/access_control.html",
-        "Access control for AI assistants and MCP",
-        "Role-based access control for AI assistants and MCP servers: limit which files and tools "
-        "Claude, ChatGPT, Grok or coding agents reach, checked on every call.",
-        _NEW,
-        "Access control for AI",
+        "RBAC for AI assistants and MCP servers",
+        "RBAC for AI assistants and MCP servers: role-based access control over which files and "
+        "tools Claude, ChatGPT, Grok or coding agents reach, checked on each call.",
+        _RBAC_GUIDE,
+        "RBAC for AI assistants",
     ),
     SitePage(
         "/docs/connect",
