@@ -50,6 +50,8 @@ MAILBOX_TOOLS = {
     "get_thread",
     "reply",
     "mark_read",
+    "list_attachments",
+    "get_attachment",
     "list_assistants",
     "set_status",
     "list_tasks",
@@ -109,6 +111,9 @@ GMAIL_READ_TOOLS = {
 }
 # Drafts in the person's own Gmail, for connections that may edit; never sent.
 GMAIL_DRAFT_TOOLS = {"gmail_create_draft", "gmail_draft_reply"}
+# Files on messages: listed only for a connected app whose owner turned on
+# attachments:read (test_attachments.py), so never for these token-only principals.
+ATTACHMENT_TOOLS = {"list_attachments", "get_attachment"}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
     | NOTION_READ_TOOLS
@@ -251,7 +256,7 @@ async def test_list_tools_filtered_by_role(service) -> None:
             names = {t.name for t in await mcp.list_tools()}
         finally:
             current_principal.reset(token)
-        assert names == EXPECTED[role] - OPTIONAL_TOOLS
+        assert names == EXPECTED[role] - OPTIONAL_TOOLS - ATTACHMENT_TOOLS
     assert await mcp.list_tools() == []
 
 

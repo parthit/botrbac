@@ -50,6 +50,9 @@ class Principal:
     # Set with `agent_role`: the owner let that named role message their other assistants,
     # and this call is a connected app (a mailbox address is an app, so API tokens have none).
     role_mailbox: bool = False
+    # Set with `agent_role`: which attachment permissions (policy.ATTACHMENT_PERMISSIONS)
+    # the owner turned on for that named role. Empty for every role until they do.
+    role_attachments: frozenset[str] = frozenset()
     # OAuth only: tools of the parts the owner switched off for this app (policy.FEATURES).
     tools_off: frozenset[str] = frozenset()
     # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer

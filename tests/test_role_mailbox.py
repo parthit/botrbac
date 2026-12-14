@@ -13,6 +13,7 @@ from scoped_drive_mcp.config import Role
 from scoped_drive_mcp.policy import (
     AGENT_ROLE_MAIL_TOOLS,
     AGENT_ROLE_TOOLS,
+    ATTACHMENT_READ_TOOLS,
     PermissionDeniedError,
     check_permission,
     may_call,
@@ -92,7 +93,8 @@ def test_the_switch_is_off_unless_the_record_says_true() -> None:
 def test_the_tool_check_adds_only_the_mailbox() -> None:
     plain = Principal(token_name="app", role=Role.ADMIN, agent_role="r", grant_id="g")
     mail = replace(plain, role_mailbox=True)
-    for tool in AGENT_ROLE_MAIL_TOOLS:
+    # Opening attachments also needs the role's own attachments:read (test_attachments.py).
+    for tool in AGENT_ROLE_MAIL_TOOLS - ATTACHMENT_READ_TOOLS:
         assert may_call(plain, tool) is False and may_call(mail, tool) is True
         with pytest.raises(PermissionDeniedError) as exc:
             check_permission(plain, tool)
@@ -174,7 +176,8 @@ def test_two_roles_message_each_other_and_keep_their_own_files(owner_c) -> None:
     grok, claude = grok["access_token"], claude["access_token"]
 
     names = tools_at(owner_c, "folder-a", grok)
-    assert AGENT_ROLE_MAIL_TOOLS <= names
+    assert AGENT_ROLE_MAIL_TOOLS - ATTACHMENT_READ_TOOLS <= names
+    assert not names & ATTACHMENT_READ_TOOLS  # attachments stay off until the owner allows
     assert not names & {"request_access", "list_shared_with_me", "send_file", "list_drops"}
 
     created = call_at(owner_c, "folder-a", grok, "request_link")["structuredContent"]

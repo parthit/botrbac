@@ -70,6 +70,20 @@
   {% if mailbox_feature %}
   <input type="hidden" name="mailbox_shown" value="1">
   <label class="check"><input type="checkbox" name="mailbox" value="on"{% if role and role.mailbox %} checked{% endif %}> <span>May message your other assistants <span class="muted hint">Short text, only with assistants of yours you pair it with under Activity › Mailbox, where you can read every message. What it writes can carry what this role’s files say.</span></span></label>
+  <input type="hidden" name="attachments_shown" value="1">
+  <fieldset>
+    <legend>Files on those messages <span class="muted hint">only with the box above</span></legend>
+    <label class="check"><input type="checkbox" name="attachments_send" value="on"{% if role and role.attachments_send %} checked{% endif %}> <span>Send attachments <span class="muted hint">docs, patches and images with its messages; what it attaches can carry what this role’s files say</span></span></label>
+    <label class="check"><input type="checkbox" name="attachments_read" value="on"{% if role and role.attachments_read %} checked{% endif %}> <span>Open attachments <span class="muted hint">files your other assistants send it, of the kinds below</span></span></label>
+    {% for g in attachment_groups %}
+    <label class="check"><input type="checkbox" name="attachment_type" value="{{ g }}"{% if (role and g in role.attachment_types) or (not role and g != 'markup') %} checked{% endif %}> <span>{{ attachment_group_labels[g] }}</span></label>
+    {% endfor %}
+    <label>Largest file it may open
+      <select name="attachment_max_mb">
+        {% for mb in attachment_max_mb_choices %}<option value="{{ mb }}"{% if (role.attachment_max_mb if role else 10) == mb %} selected{% endif %}>{{ mb }} MB</option>{% endfor %}
+      </select>
+    </label>
+  </fieldset>
   {% endif %}
 {%- endmacro %}
 {% block content %}
@@ -200,6 +214,8 @@
       {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you <span class="muted hint">post, reply, like, repost: what you turned on under From X{% if a.role == 'viewer' %}; needs Read and edit{% endif %}</span></span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail <span class="muted hint">read the labels you allow on Files › From Gmail</span></span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts <span class="muted hint">save drafts you send yourself; needs drafts allowed on Files › From Gmail{% if a.role == 'viewer' %} and Read and edit{% endif %}</span></span></label>{% endif %}
+      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_send" value="on"{% if a.features.mailbox and a.features.attachments_send %} checked{% endif %}> <span>Send attachments <span class="muted hint">docs, patches and images with its messages; needs the Mailbox</span></span></label>{% endif %}
+      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_read" value="on"{% if a.features.mailbox and a.features.attachments_read %} checked{% endif %}> <span>Open attachments <span class="muted hint">files your other assistants send it; HTML and SVG are never opened</span></span></label>{% endif %}
     </fieldset>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
@@ -350,7 +366,7 @@
 {% set role = r.role %}
 <article class="card" id="role-card-{{ role.slug }}">
   <div class="card-head"><h3>{{ role.name }}</h3><span class="pill">{{ role_labels[role.level] }}</span></div>
-  <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if shared_count %} · <span id="role-shared-{{ role.slug }}">plus {{ shared_count }} for <a href="/files?tab=allowed">every assistant</a></span>{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% endif %}</p>
+  <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if shared_count %} · <span id="role-shared-{{ role.slug }}">plus {{ shared_count }} for <a href="/files?tab=allowed">every assistant</a></span>{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% if role.mailbox and (role.attachments_send or role.attachments_read) %} · <span id="role-att-{{ role.slug }}">{{ "Sends and opens" if role.attachments_send and role.attachments_read else ("Sends" if role.attachments_send else "Opens") }} attachments</span>{% endif %}{% endif %}</p>
   <div class="copy-row">
     <label class="sr-only" for="role-url-{{ role.slug }}">Address for {{ role.name }}</label>
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">

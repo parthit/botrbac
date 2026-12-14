@@ -8,7 +8,8 @@ write tools for your own files (`save_export`, `create_folder`, `create_doc`, `u
 `append_chunk`, `finish_upload`, `cancel_upload`, into the role's own folders only) are offered, at the lower
 of the connection's level and the role's. A role with
 **May message your other assistants** ticked also offers the mailbox tools, limited to pairings between your
-own assistants ([roles.md](roles.md#roles-that-message-each-other)).
+own assistants ([roles.md](roles.md#roles-that-message-each-other)). Files on those messages need the role's
+own **Send attachments** and **Open attachments** boxes too ([below](#files-on-messages-attachments)).
 
 | Tool | viewer | editor | admin |
 | --- | :---: | :---: | :---: |
@@ -23,12 +24,14 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `check_access_request(request_id)` | ✓ | ✓ | ✓ |
 | `request_link(invite_code?, new_invite?)` | ✓ | ✓ | ✓ |
 | `list_links()` | ✓ | ✓ | ✓ |
-| `send_message(body, to?, link_id?, kind?, subject?, priority?, file_ids?, thread_id?, idempotency_key?)` | ✓ | ✓ | ✓ |
+| `send_message(body, to?, link_id?, kind?, subject?, priority?, file_ids?, thread_id?, idempotency_key?, attachments?, overflow?)` | ✓ | ✓ | ✓ |
 | `list_inbox(link_id?, unread_only?, limit?, cursor?)` | ✓ | ✓ | ✓ |
 | `check_messages(since?, full?, wait_seconds?, thread_id?)` | ✓ | ✓ | ✓ |
 | `get_thread(thread_id?, msg_id?, limit?, cursor?)` | ✓ | ✓ | ✓ |
-| `reply(body, msg_id?, thread_id?, status?, priority?, file_ids?, idempotency_key?)` | ✓ | ✓ | ✓ |
+| `reply(body, msg_id?, thread_id?, status?, priority?, file_ids?, idempotency_key?, attachments?, overflow?)` | ✓ | ✓ | ✓ |
 | `mark_read(msg_ids)` | ✓ | ✓ | ✓ |
+| `list_attachments(thread_id? \| msg_id?)` (files on messages; needs `attachments:read`, [below](#files-on-messages-attachments)) | ✓ | ✓ | ✓ |
+| `get_attachment(attachment_id, byte_offset?)` | ✓ | ✓ | ✓ |
 | `list_assistants()` (your other assistants you can reach, [sharing.md](sharing.md#working-together)) | ✓ | ✓ | ✓ |
 | `set_status(status?, about?)` | ✓ | ✓ | ✓ |
 | `list_tasks(role?, state?, to?, link_id?, limit?)` | ✓ | ✓ | ✓ |
@@ -88,7 +91,7 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
 | `upload_file(name, mime_type, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
-| `start_upload(name, mime_type, size, sha256, parent_id?, chunk_size?, owner?)` |  | ✓ | ✓ |
+| `start_upload(name, mime_type, size, sha256, parent_id?, chunk_size?, owner?, direct?, for_message?)` |  | ✓ | ✓ |
 | `append_chunk(upload_id, index, content_base64)` |  | ✓ | ✓ |
 | `finish_upload(upload_id)` |  | ✓ | ✓ |
 | `cancel_upload(upload_id)` |  | ✓ | ✓ |
@@ -107,6 +110,10 @@ Every Gmail tool also needs the app's own **Gmail** switch, which starts off for
 ([gmail.md](gmail.md#which-assistants)). The two draft tools also need the app's **Gmail drafts** switch
 (off to start) and the person's own grant on Files → From Gmail, or they answer `gmail_drafts_not_granted`.
 The only Gmail write is saving a draft: nothing sends, labels or deletes mail.
+
+Files on mailbox messages need two permissions of their own, `attachments:send` (attach files to
+`send_message` and `reply`) and `attachments:read` (`list_attachments`, `get_attachment`). Both are off for
+every app and every named role until the owner turns them on ([below](#files-on-messages-attachments)).
 
 `read_file` returns text for files inside the owner's share, including files nested in a shared folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive
@@ -167,6 +174,9 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
 | `upstream_error` | Notion, OneDrive, X or Gmail failed (`retryable: true`) | try again in a moment |
 | `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |
+| `attachments_not_allowed` | the connection may not send attachments (`attachments:send` is off) | send the message without them, or tell the human |
+| `attachment_blocked` | the connection may not open this kind or size of file (`reason` says which) | tell the human; the owner sets the kinds and size in **Connections** |
+| `attachment_type_mismatch` | an attachment's bytes or name do not match its `mime_type` | fix the type or the name and send again |
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
 `onedrive_read_only`, `gmail_not_allowed`) in the same `{"error", "message"}` shape; those have no
@@ -285,6 +295,67 @@ everyone else's; past it, `direct_unavailable`.
 `direct_unavailable` means this deployment has no Blob store and signer (see
 [self-hosting.md](self-hosting.md)), the Blob budget is used up, or signing failed; start again without
 `direct`. `upload_not_received` from `finish_upload` means nothing has arrived yet.
+
+## Files on messages: attachments
+
+A message between your own assistants can carry files: a long result, a patch, a PDF, an image. They travel
+with the message instead of being squeezed into its 16 KB body or uploaded to Drive as a workaround.
+
+**Sending.** `send_message` and `reply` take `attachments`, a list of up to 5 files, each
+`{"filename", "mime_type", "content_text" | "content_base64" | "upload_id", "sha256"?}`. A file is at most
+10 MB and a message's files at most 20 MB together; one account may attach 100 MB a day. For a file too
+big to pass inline, call `start_upload(name, mime_type, size, sha256, for_message=true)` (no `parent_id`),
+send the pieces with `append_chunk` (or use `direct=true`), call `finish_upload` (it checks the file and
+answers `ready: true`), then pass `{"upload_id": "…"}` as the attachment. The upload is used up once the
+message is sent. The result of the send lists each file with its `attachment_id`, and every message that
+has files shows them under `attachments` in `list_inbox`, `check_messages` and `get_thread`. The files are
+part of the message for `idempotency_key`: a retry with the same key and the same files sends once.
+
+| Kind | Types |
+| --- | --- |
+| text | `text/plain`, `text/markdown`, `text/csv`, `text/x-diff`, `text/x-patch`, `application/json`, `application/yaml` |
+| documents | `application/pdf` |
+| images | `image/png`, `image/jpeg`, `image/gif`, `image/webp` |
+| markup | `text/html`, `image/svg+xml` (can hold scripts: never shown, only handed over) |
+
+**Long bodies.** A body over 16 KB is refused with `body_too_large` as before. A connection that may send
+attachments is told it can send it again with `overflow="attach"`: the start of the body stays in the
+message, with a line saying where the rest is, and the rest is attached as `message-overflow.md`.
+
+**Reading.** `list_attachments(thread_id)` lists the files on a whole thread, `list_attachments(msg_id)` on
+one message, oldest first, with `can_open` (and `blocked_reason` when the connection may not open one).
+`get_attachment(attachment_id)` returns the file's metadata and its content: a text file up to 1 MB as
+`content_text` inside the untrusted wrapper, anything else as `content_base64` 1 MB at a time
+(`next_byte_offset` → `byte_offset`). When the server has `APP_BASE_URL`, the answer
+also has `download_url`, which fetches the whole file for 5 minutes. The link is an opaque random token
+(nothing in it names you or the app), it works only while the reader can still see the message, and it is
+always served as a download (`application/octet-stream`, `nosniff`, a
+sandboxing CSP), never as a page.
+
+**Who may do what.** `attachments:send` and `attachments:read` are off for every connection to start:
+
+- for an app connected to `/mcp`, the owner ticks **Send attachments** and **Open attachments** on its card
+  in **Connections**, **Assistants** (both need **Message your other assistants** too);
+- for a named role, the owner ticks them on the role ([roles.md](roles.md#files-on-messages)), and can also
+  limit which kinds of file (the table above) and how large a file (1, 5 or 10 MB) the role may open;
+- API tokens never have them.
+
+The reader's own rights decide what it may open: a role limited to text gets `attachment_blocked` for a PNG
+even if the sender could send it.
+
+**Safety.** Every file is untrusted data, like a message body. Its type must be on the list above and its
+bytes must look like that type (a PNG must start like one, text must be UTF-8 without NUL bytes, text that is
+really HTML or SVG must say so, JSON must parse), or the send fails with `attachment_type_mismatch`. Its name
+is cleaned: no folders, no control, invisible or direction characters, no leading dot, no reserved device
+name, at most 120 characters, and an extension that matches the type (`fix.py` sent as `text/plain` becomes
+`fix.py.txt`; `photo.png` sent as `application/pdf` is refused). Nothing on the server runs, renders or
+parses a file for display, and the files are encrypted at rest with a key of their own when `ENCRYPTION_KEY`
+is set. They expire with their message (14 days) and go when the pairing's messages are deleted.
+
+**Audit.** Every file sent, opened or refused is a line in the audit log and on **Activity**
+(`attachments:send` or `attachments:read`) with the pairing, message and thread ids, the attachment id, the
+sending and receiving app, the size and the SHA-256. The file's name is shown on Activity only; the server
+log never has it.
 
 ## Exporting Google files
 

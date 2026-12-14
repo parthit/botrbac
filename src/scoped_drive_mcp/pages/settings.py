@@ -12,10 +12,18 @@ from urllib.parse import urlencode
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from ..agent_roles import AgentRole, AgentRoleError, slugify
+from ..agent_roles import (
+    ATTACHMENT_GROUPS,
+    ATTACHMENT_MAX_MB_CHOICES,
+    DEFAULT_ATTACHMENT_MAX_MB,
+    AgentRole,
+    AgentRoleError,
+    slugify,
+)
 from ..audit import app_tag, audit_owner
 from ..auth import current_actor
 from ..bridge import MailboxError
+from ..bridge.attachments import GROUP_LABELS
 from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import FEATURES
 from ..wag import WagError
@@ -278,9 +286,14 @@ def settings_pages(
                         ),
                         ("gmail", ctx.gmail_offered()),
                         ("gmail_drafts", ctx.gmail_offered()),
+                        ("attachments_send", ctx.mailbox is not None),
+                        ("attachments_read", ctx.mailbox is not None),
                     )
                     if shown
                 ),
+                "attachment_groups": ATTACHMENT_GROUPS,
+                "attachment_group_labels": GROUP_LABELS,
+                "attachment_max_mb_choices": ATTACHMENT_MAX_MB_CHOICES,
                 # Each role with the items it still reaches: one taken off the allowlist
                 # stays on the record but no longer counts.
                 "roles": [{"role": r, "live": [i for i in r.items if i in entries]} for r in roles],
@@ -828,7 +841,9 @@ def settings_pages(
         back = "/connections#roles"
         if ctx.agent_roles is None:
             return action_done(request, "error", "File lists are not set up on this server.", back)
-        items = [str(v) for v in (await request.form()).getlist("item")]
+        submitted = await request.form()
+        items = [str(v) for v in submitted.getlist("item")]
+        attachment_types = [str(v) for v in submitted.getlist("attachment_type")]
 
         def save() -> AgentRole:
             # The New role form must not replace a role: two names can share an address
@@ -847,6 +862,19 @@ def settings_pages(
                 mailbox = form.get("mailbox") == "on"
             else:
                 mailbox = current is not None and current.mailbox
+            # The same for the attachment boxes: only a form that showed them sets them.
+            attachments: dict[str, object] | None = None
+            if ctx.mailbox is not None and form.get("attachments_shown"):
+                try:
+                    max_mb = int(form.get("attachment_max_mb") or DEFAULT_ATTACHMENT_MAX_MB)
+                except ValueError:
+                    max_mb = 0
+                attachments = {
+                    "send": form.get("attachments_send") == "on",
+                    "read": form.get("attachments_read") == "on",
+                    "types": attachment_types,
+                    "max_mb": max_mb,
+                }
             return ctx.agent_roles.save(
                 form.get("name") or "",
                 form.get("level") or "",
@@ -854,6 +882,7 @@ def settings_pages(
                 ctx.allowlist.entries(),
                 slug=form.get("slug") or "",
                 mailbox=mailbox,
+                attachments=attachments,
             )
 
         try:
@@ -868,6 +897,7 @@ def settings_pages(
             level=role.level,
             count=str(len(role.items)),
             mailbox="on" if role.mailbox else "off",
+            attachments=",".join(sorted(role.attachment_permissions())) or "off",
         )
         if form.get("new"):
             # A new role does nothing until an assistant connects to its address, so the
