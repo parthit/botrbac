@@ -110,7 +110,7 @@ If it doesn't work:
 
 | Symptom | Fix |
 | --- | --- |
-| No OneDrive card on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
+| OneDrive is listed under **Not on this server** on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
 | Microsoft says the redirect URI doesn't match (`AADSTS50011`) | The app registration's **Web** redirect URI must be exactly `<APP_BASE_URL>/connect/onedrive/callback` |
 | Connecting worked for months, then fails for everyone, and connected people lose OneDrive | The client secret from step 3 expired. Create a new one in **Certificates & secrets**, set `ONEDRIVE_OAUTH_CLIENT_SECRET` and redeploy. People may need to connect again |
 | "Your organization has to approve Bot RBAC" | See [School and work accounts](#school-and-work-accounts), or try **Connect for reading only** |

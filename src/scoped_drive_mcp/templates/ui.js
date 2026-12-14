@@ -722,6 +722,96 @@
   localTimes();
   window.__localTimes = localTimes;
 
+  // Activity: a heading for each day, in the reader's own time zone ("Today", "Yesterday",
+  // "Mon 7 Dec"). Under an earlier day a row shows only its time, since the heading has the
+  // date. Without this script the list stays flat, each row with its full date.
+  function activityDays() {
+    var list = document.querySelector("ol.activity");
+    if (!list || !window.Intl || list.hasAttribute("data-days")) return;
+    list.setAttribute("data-days", "");
+    var timeOnly = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+    var dayName = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+    var dayYear = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+    var now = new Date();
+    function key(d) { return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); }
+    var today = key(now);
+    var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    var yesterday = key(y);
+    var last = null;
+    Array.prototype.forEach.call(list.querySelectorAll(":scope > li.activity-row"), function (row) {
+      var el = row.querySelector("time[datetime]");
+      var t = el ? Date.parse(el.getAttribute("datetime")) : NaN;
+      if (isNaN(t)) return;
+      var d = new Date(t);
+      var k = key(d);
+      if (k !== today && el.getAttribute("data-time") !== "date") el.textContent = timeOnly.format(d);
+      if (k === last) return;
+      last = k;
+      var label = k === today ? "Today" : k === yesterday ? "Yesterday"
+        : (d.getFullYear() === now.getFullYear() ? dayName : dayYear).format(d);
+      var head = document.createElement("li");
+      head.className = "activity-day";
+      var h = document.createElement("h2");
+      h.textContent = label;
+      head.appendChild(h);
+      list.insertBefore(head, row);
+    });
+  }
+  activityDays();
+
+  // Files: All / Allowed / Not allowed, on the rows of this page. An item allowed through
+  // its folder counts as allowed. The choice lasts for this tab, and a row that changes
+  // state stays in view until the next choice, so it never vanishes under the pointer.
+  function fileFilter(root) {
+    var bar = (root || document).querySelector("[data-file-filter]");
+    if (!bar) return;
+    var list = document.querySelector("ul.files");
+    if (!list || list.hasAttribute("data-filter-init")) return;
+    list.setAttribute("data-filter-init", "");
+    var empty = document.querySelector("[data-file-filter-empty]");
+    function rows() { return Array.prototype.slice.call(list.querySelectorAll(":scope > li.file")); }
+    // data-covered is set when the page is drawn. Removing a folder reloads the page (it has
+    // no data-async), so it never goes stale here.
+    function on(row) { return row.getAttribute("data-access") === "on" || row.hasAttribute("data-covered"); }
+    // The counts follow each Allow or Remove at once; the rows shown change only on a choice.
+    function count() {
+      var all = rows();
+      var counts = { all: all.length, on: all.filter(on).length };
+      counts.off = counts.all - counts.on;
+      Array.prototype.forEach.call(bar.querySelectorAll("[data-show]"), function (b) {
+        var n = b.querySelector("[data-n]");
+        if (n) n.textContent = counts[b.getAttribute("data-show")];
+      });
+    }
+    function apply(show) {
+      var shown = 0;
+      rows().forEach(function (row) {
+        var keep = show === "all" || (show === "on") === on(row);
+        row.hidden = !keep;
+        if (keep) shown++;
+      });
+      Array.prototype.forEach.call(bar.querySelectorAll("[data-show]"), function (b) {
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-show") === show));
+      });
+      count();
+      if (empty) empty.hidden = shown > 0;
+      try { sessionStorage.setItem("files-show", show); } catch (e) { /* private mode */ }
+    }
+    if (window.MutationObserver) {
+      new MutationObserver(count).observe(list, { subtree: true, attributes: true, attributeFilter: ["data-access"] });
+    }
+    bar.hidden = false;
+    bar.addEventListener("click", function (event) {
+      var b = event.target.closest("[data-show]");
+      if (b) apply(b.getAttribute("data-show"));
+    });
+    var saved = "all";
+    try { saved = sessionStorage.getItem("files-show") || "all"; } catch (e) { /* private mode */ }
+    apply(/^(all|on|off)$/.test(saved) ? saved : "all");
+  }
+  fileFilter();
+  window.__fileFilter = fileFilter;
+
   // "Add from Google Drive", "Choose the file to approve", and each "Pick again" button.
   var pickButtons = document.querySelectorAll("#pick-drive, [data-pick]");
   if (!pickButtons.length) return;
@@ -1502,6 +1592,7 @@
           if (doc.title) document.title = doc.title;
           if (window.__localTimes) window.__localTimes();
           if (window.__initBatch) placed.forEach(function (el) { window.__initBatch(el); });
+          if (window.__fileFilter) placed.forEach(function (el) { window.__fileFilter(el); });
           say(summary(q, placed));
         })
         .catch(function (error) {

@@ -89,6 +89,16 @@
   {% endif %}
 </div>
 {% elif rows %}
+{% if not picking and not peer_picking and rows | length > 1 %}
+{#- ui.js shows this and filters the rows on this page; without it every row shows. -#}
+<div class="activity-filters file-filter" role="group" aria-label="Show" data-file-filter hidden>
+  <span class="filter-label">Show</span>
+  <button type="button" class="chip" data-show="all" aria-pressed="true">All <span class="muted" data-n></span></button>
+  <button type="button" class="chip" data-show="on" aria-pressed="false">Assistants can open <span class="muted" data-n></span></button>
+  <button type="button" class="chip" data-show="off" aria-pressed="false">Can’t open <span class="muted" data-n></span></button>
+</div>
+<p class="muted" data-file-filter-empty hidden>Nothing on this page matches.</p>
+{% endif %}
 {% if not picking and not peer_picking %}
 {%- set forget_here = is_root or q %}
 {% call batch_bar("batch-files", here, "Change several") %}
