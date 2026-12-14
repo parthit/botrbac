@@ -35,6 +35,7 @@ from . import audit as audit_module
 from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
 from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
+from .attachment_route import attachment_download_route
 from .audit import audit_owner
 from .auth import (
     BearerAuthMiddleware,
@@ -349,7 +350,7 @@ def create_mcp(
     discovery_tools.register(mcp, service, notion, onedrive, twitter, gmail)
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
-    mailbox_tools.register(mcp, guarded, box)
+    mailbox_tools.register(mcp, guarded, box, sessions)
     checkout_tools.register(mcp, guarded, service, box)
     service.write_gate = checkout_tools.write_gate(box)
     shared_tools.register(mcp, run_shared)
@@ -1215,6 +1216,11 @@ def build_app(
     if mcp_oauth is not None:
         # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
         mcp_oauth.on_revoke = mailbox.end_assistant_links
+    # A download link checks its reader's attachment rights again when it is opened. With
+    # no connected apps there is no reader whose rights can be found, so none opens.
+    mailbox.reader_rights = mailbox_tools.reader_rights_lookup(
+        mcp_oauth.standing if mcp_oauth is not None else (lambda _grant: None), agent_roles
+    )
     terminal = TerminalFeature(
         kv,
         base_url,
@@ -1275,6 +1281,8 @@ def build_app(
         *_probe_routes(health, ready.endpoint),
         Route(MCP_PATH, mcp_endpoint),
         Route(ROLE_MCP_PATH, mcp_endpoint),
+        # get_attachment's short-lived download links (attachment_route.py).
+        attachment_download_route(mailbox),
     ]
     cron_secret = usable_cron_secret(
         settings.cron_secret.get_secret_value() if settings.cron_secret else None

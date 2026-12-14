@@ -80,8 +80,8 @@ What the box does and does not do:
   [working together](sharing.md#working-together): `list_assistants`, `set_status`, `list_tasks`,
   `search_messages`, `read_board`, `write_board`, `erase_board`, and the plan tools `start_plan`,
   `list_plans`, `get_plan`, `update_step`, `change_plan`). Messages and board notes are text, up to
-  16 KB (16384 bytes). No file is ever passed between assistants: a message can name file ids, and the
-  reader opens them only if its own role has them.
+  16 KB (16384 bytes). A message can name file ids, and the reader opens them only if its own role has
+  them. Files go with a message only if you also tick the attachment boxes ([below](#files-on-messages)).
 - [Checkouts](sharing.md#checkouts-one-assistant-at-a-time-on-a-file) are not part of a role, with or
   without this box: `checkout`, `checkin` and `list_checkouts` are refused through a role's address. A
   hold one of your other apps has still stops the role's writes there (`checked_out`). Unless this box
@@ -101,6 +101,23 @@ What the box does and does not do:
   role's address gets no mailbox.
 - Unticking the box takes the mailbox tools away on the assistant's next call. Mail already sent to it waits,
   unread, until it expires; turn the pairing off under Activity → Mailbox to stop the other side sending.
+
+### Files on messages
+
+Under the mailbox box, a role has its own boxes for files sent with messages (a doc, a patch, an image),
+all off for every role, including roles made before they existed:
+
+- **Send attachments** lets the role attach files to `send_message` and `reply`, and send a body over
+  16 KB on as a `message-overflow.md` file (`overflow="attach"`). What it attaches can carry what its
+  files say, as its messages can.
+- **Open attachments** adds `list_attachments` and `get_attachment`. The kinds of file ticked below it
+  decide which it may open (text and patches, PDF, images, and HTML and SVG, which can hold scripts and are
+  not ticked to start), and **Largest file it may open** caps the size (1, 5 or 10 MB). A file outside them
+  answers `attachment_blocked`, and the refusal is on Activity.
+
+Both need **May message your other assistants**. The kinds and the size are the reader's own: a role that
+opens only text cannot open a PNG another assistant sent, whatever the sender may send. Details, limits
+and the safety checks are in [tools.md](tools.md#files-on-messages-attachments).
 
 A role that does not exist answers `403 unknown_role`. It never falls back to the whole list. Deleting a
 role also disconnects the assistants that signed in through it, so a new role you later give the same name

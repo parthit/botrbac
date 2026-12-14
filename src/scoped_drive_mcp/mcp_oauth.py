@@ -1575,6 +1575,15 @@ class McpOAuth:
         saved_before = grant.features_saved if grant is not None else True
         return _features_from(self.store.get(_features_key(grant_id)), saved_before)
 
+    def standing(self, grant_id: str) -> tuple[str, frozenset[str], str | None] | None:
+        """(owner, tools switched off, bound named role) of a connected app that can still
+        act, or None once it was disconnected or its owner can no longer sign in. For a
+        call made without its token: a download link opened in a browser."""
+        grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id or "") else None
+        if grant is None or not self._may_act(grant.email):
+            return None
+        return grant.email, tools_off(self.features_of(grant_id)), grant.agent_role
+
     def set_features(self, grant_id: str, email: str, features: dict[str, bool]) -> bool:
         """The owner switches parts of one of their apps on or off. Applies on its next call."""
         if _GRANT_ID.fullmatch(grant_id) is None:

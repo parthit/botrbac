@@ -130,6 +130,11 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "check_messages": ("checked for new mailbox messages", "check for new messages"),
     "get_thread": ("read a mailbox conversation", "read a mailbox conversation"),
     "mark_read": ("marked mailbox messages as read", "mark messages as read"),
+    "list_attachments": ("listed the files on a mailbox conversation", "list message files"),
+    "get_attachment": ("opened a file from a mailbox message", "open a file from a message"),
+    # One row per file, beside the tool's own row (tools/mailbox.py audit_attachment).
+    "attachments:send": ("attached {item} to a mailbox message", "attach {item} to a message"),
+    "attachments:read": ("opened {item} from a mailbox message", "open {item} from a message"),
     "list_assistants": ("checked which assistants it can reach", "check its paired assistants"),
     "set_status": ("updated its status for your other assistants", "update its status"),
     "list_tasks": ("checked requests between your assistants", "check requests"),
@@ -301,6 +306,10 @@ def _item_text(
     request_names: Mapping[str, str],
     tool: str = "",
 ) -> str:
+    filename = record.get("name")
+    if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
+        # The file's own (cleaned) name, written on the person's Activity only.
+        return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
     item = _item_id(record)
     if item and names.get(item) == MISSING:
         kind = "a folder" if tool in _FOLDER_TOOLS else "a file"

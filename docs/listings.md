@@ -132,7 +132,11 @@ post as the person who built it):
 > and OneDrive optional. Free, MIT, self-hostable. Guide: https://botrbac.com/docs/limit-google-drive-access
 > Feedback welcome, including on what would make you trust (or not trust) a tool like this.
 
-**Also worth it, when there is time:** a short blog post or dev.to article on how the two checks work
+**dev.to article:** a draft titled "RBAC for AI assistants: two different things share the name" is
+ready to paste in [posts/rbac-for-ai-assistants.md](posts/rbac-for-ai-assistants.md). A dev.to post
+already ranks for "RBAC for AI assistants", so this is the quickest way onto that results page.
+
+**Also worth it, when there is time:** a second article on how the two checks work
 (the `drive.file` wall plus the allowlist), with a link to the repository; Product Hunt once the
 hosted site has had a few weeks of steady use; replies to existing threads where people ask how to
 limit an assistant's Drive access, written as an answer first and a link second.
@@ -147,6 +151,9 @@ limit an assistant's Drive access, written as an answer first and a link second.
   dated, and competitors change.
 - Structured data names `botrbac` and "Bot RBAC MCP server" as other ways of writing the name.
 - The homepage title and description say "AI assistants", not only "AI agents".
+- `/docs/access-control-for-ai-assistants` is titled "RBAC for AI assistants" (title, heading, first
+  sentence and menu label), and the homepage links to it with those words. On 14 December 2026 that
+  search returned Grafana's, OpenAI's and Red Hat's RBAC docs and one dev.to article, none from us.
 
 ## 7. Who already ranks, and where to be mentioned
 
