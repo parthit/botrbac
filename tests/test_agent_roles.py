@@ -364,7 +364,7 @@ def test_a_role_connection_is_refused_everywhere_else(owner_c, p2_app) -> None:
     assert read["result"]["isError"] is False
     grant = p2_app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)[0]
     assert grant.agent_role == "researcher"
-    assert "Connected through the file list <b>researcher</b>" in owner_c.get("/connections").text
+    assert "Works only at the address of <b>researcher</b>" in owner_c.get("/connections").text
     assert "not approved for" in owner_c.get("/activity").text
 
 

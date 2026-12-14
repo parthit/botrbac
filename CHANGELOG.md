@@ -129,6 +129,16 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Activity: rows are grouped under day headings (Today, Yesterday, then the date) in your own time
+  zone, and a row under an earlier day shows only its time.
+- Files: an **All / Allowed / Not allowed** filter above the list (an item allowed through its folder
+  counts as allowed). On a wide screen each item is one line, with its type, status and buttons beside
+  its name.
+- Connections › Services lists the services this server doesn't offer (Notion, OneDrive, X, Gmail) in a
+  **Not on this server** card, instead of a vague "More services" box.
+- Sharing › Pairings starts with **Share your first file**, three steps that tick themselves off, until
+  you have a pairing and have shared something.
+- Assistant cards on Connections have shorter notes (what it can open, the wake-up, Rename).
 - **Connections → Services:** once Google refuses to renew a Google Drive connection, its card says
   **Reconnect needed** with a **Reconnect Google Drive** button, instead of **Connected**. It used to
   stay **Connected** while Files said **Reconnect Google Drive** and assistants could open nothing.

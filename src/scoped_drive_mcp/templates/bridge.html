@@ -6,7 +6,27 @@
 {%- endmacro %}
 {% block content %}
 <h1>Sharing</h1>
-{{ sharing_tabs('people') }}
+{{ sharing_tabs('people', lead=not first_share) }}
+{% if first_share %}
+{#- Three steps to a first share; each ticks itself off. -#}
+<section class="card first-share" id="first-share" aria-labelledby="first-share-title">
+  <h2 id="first-share-title">Share your first file</h2>
+  <ol class="setup-steps">
+    <li{% if first_share.paired %} class="done"{% endif %}>
+      <span class="tick" aria-hidden="true">{{ "✓" if first_share.paired else "1" }}</span>
+      <span><b>Pair with the person.</b> {% if first_share.paired %}<span class="sr-only">Done.</span>You’re paired.{% else %}Invite them below, or enter their code.{% endif %}</span>
+    </li>
+    <li{% if first_share.shared %} class="done"{% endif %}>
+      <span class="tick" aria-hidden="true">{{ "✓" if first_share.shared else "2" }}</span>
+      <span><b>Choose what they can read.</b> {% if first_share.shared %}<span class="sr-only">Done.</span>Something is shared.{% else %}On <a href="/files">Files</a>, choose <b>Share</b> next to a file or folder. (<b>Allow</b> is for your own assistants.){% endif %}</span>
+    </li>
+    <li>
+      <span class="tick" aria-hidden="true">3</span>
+      <span><b>They ask their assistant.</b> For example: “What has {{ you }} shared with me?”</span>
+    </li>
+  </ol>
+</section>
+{% endif %}
 <section class="card pair-start" id="pair-start" aria-labelledby="pair-start-title">
   <h2 id="pair-start-title">Invite a person to share with</h2>
   <p>Send someone a code, they enter it, and you both approve. Nothing is shared until then.</p>
