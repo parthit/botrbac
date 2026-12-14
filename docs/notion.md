@@ -86,7 +86,7 @@ If it doesn't work:
 
 | Symptom | Fix |
 | --- | --- |
-| No Notion card on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
+| Notion is listed under **Not on this server** on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
 | Notion shows an error about the redirect URI instead of its consent screen | The connection's redirect URI must be exactly `<APP_BASE_URL>/connect/notion/callback`: same scheme and host, no trailing slash |
 | "Notion connection expired" | Connecting took too long or finished in another browser. Choose **Connect Notion** again |
 | A page is missing from **Files → From Notion** | It wasn't shared on Notion's screen. Use **Pick pages in Notion** on that tab |

@@ -130,10 +130,18 @@
     {% endif %}
   </article>
   {% endfor %}
-  <article class="card placeholder">
-    <h3>More services</h3>
-    <p class="muted">Other services appear here as they are added. Each is its own permission, asked for only when you connect it.</p>
+  {#- Services this server could offer but whose app keys aren't set: named, so nobody
+      wonders where Notion or OneDrive went. -#}
+  {% set guide = {"notion": "/docs/notion-ai-assistant-access", "onedrive": "/docs/onedrive-ai-assistant-access"} %}
+  {% if unoffered %}
+  <article class="card unoffered" id="unoffered">
+    <div class="card-head"><h3>Not on this server</h3></div>
+    <ul class="unoffered-list">
+      {% for conn in unoffered %}<li id="unoffered-{{ conn.key }}">{% if conn.key in guide %}<a href="{{ guide[conn.key] }}">{{ conn.name }}</a>{% else %}{{ conn.name }}{% endif %}</li>{% endfor %}
+    </ul>
+    <p class="small muted">The person who runs this server can turn {{ "it" if unoffered | length == 1 else "these" }} on. <a href="/docs/self-hosting">How</a></p>
   </article>
+  {% endif %}
 </div>
 </section>
 
@@ -175,7 +183,7 @@
     <dd>{% if a.wag_agents %}{% for agent in a.wag_agents %}<code>{{ agent }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}Every agent of this issuer{% endif %}</dd>
   </dl>
   {% endif %}
-  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View the list</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
+  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %} on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View</a>{% else %}, the same for every assistant · <a href="/files?tab=allowed">View</a>{% endif %}</p>
   {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature) %}
   {#- One form, one Save: the level ("Can") and the extras go together. The features
       endpoint checks the role the same way /oauth/grants/role does. -#}
@@ -205,8 +213,8 @@
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
     <p class="muted small autosave-note" hidden>Changes save as you make them.</p>
   </form>
-  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Connected through the file list <b>{{ a.agent_role }}</b>. It only works at that list’s address, on that list’s files.</p>
-  {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a file list. A connection can’t be moved onto one: to limit {{ a.name }}, add a file list’s address to it as a new connector (see <a href="#roles">File lists</a>), then disconnect this one.</p>{% endif %}
+  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>
+  {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a file list. A connection can’t be moved onto one: add a <a href="#roles">file list’s address</a> as a new connector, then disconnect this one.</p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -245,15 +253,15 @@
   </div>
   {% if move_targets %}
   <details class="disclosure-form" id="move-{{ a.id }}"><summary>Give this wake-up to another assistant</summary>
-    <p class="muted">The webhook URL and key go to the assistant you choose, so mail for it starts it instead. {{ a.name }} stops being woken. Nothing has to be entered again.</p>
+    <p class="muted">The assistant you choose gets this URL and key; {{ a.name }} stops being woken.</p>
     {{ move_form(a.id, move_targets, "Give wake-up") }}
   </details>
   {% endif %}
   <details class="disclosure-form" id="edit-{{ a.id }}"><summary>Change URL or key</summary>{{ wake_form(a, hook) }}</details>
   {% else %}
-  <p><span class="pill">None</span> <span class="muted">{{ a.name }} starts only when you open it or it checks on a schedule.</span></p>
+  <p><span class="pill">None</span> <span class="muted">It starts when you open it or when it checks on a schedule.</span></p>
   <details class="disclosure-form" id="add-{{ a.id }}"><summary>Add a wake-up for {{ a.name }}</summary>
-    <p class="muted">Usually you don’t need this: ask {{ a.name }} to watch for mail and it sets one up. Use this only if {{ a.name }} gave you a webhook URL and key.</p>
+    <p class="muted">Only if {{ a.name }} gave you a webhook URL and key. Usually you just ask it to watch for mail.</p>
     {{ wake_form(a, None) }}
   </details>
   {% endif %}
@@ -265,7 +273,7 @@
       <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>
     </form>
     <details class="disclosure-form card-rename" id="rename-{{ a.id }}"><summary class="btn">Rename<span class="sr-only"> {{ a.name }}</span></summary>
-      <p class="muted">Pick the name you and your other assistants see for this connection, such as Grok Bot. Leave it empty to go back to {{ a.app_name }}.</p>
+      <p class="muted">The name you and your other assistants see. Leave it empty for {{ a.app_name }}.</p>
       <form class="stack" method="post" action="/oauth/grants/rename">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="grant_id" value="{{ a.id }}">
@@ -283,9 +291,19 @@
   <p>Copy the MCP URL above into your assistant, sign in when the browser opens, and choose Allow. It then shows up here.</p>
 </div>
 {% endfor %}
+{% if assistants %}
+<div class="card" id="disconnect-all">
+  <h3>Think an assistant is misbehaving?</h3>
+  <p class="muted">Disconnect all of them at once: every assistant above{% if terminal_tab %} and every terminal{% endif %} loses access immediately, and their wake-ups and pairings with each other end. Your files, Sharing list and pairings with people stay as they are. Activity shows what each one did.</p>
+  <form class="inline" method="post" action="/oauth/grants/revoke-all" data-confirm="Disconnect every assistant{% if terminal_tab %} and terminal{% endif %}? Each one has to sign in and be allowed again." data-confirm-action="Disconnect all">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="danger" type="submit">Disconnect all assistants</button>
+  </form>
+</div>
+{% endif %}
 {% if wag_on %}
-<div class="card" id="agent-identity">
-  <h3>Let agents connect with their own identity</h3>
+<details class="card disclosure-form advanced" id="agent-identity">
+  <summary><h3>Advanced: agents that run without you</h3></summary>
   <p class="muted">For agents that run without you, such as Claude Managed Agents. Instead of a shared key or a sign-in that ends after 30 days, each agent shows a short-lived grant signed by its platform (a Workload Authorization Grant). You trust the platform’s issuer once here; its agents then get five-minute tokens with what you choose below.</p>
   <ol class="small">
     <li>Copy the issuer URL from the platform’s credential settings (for Claude, it starts with <code>https://identity.anthropic.com/issuers/</code>).</li>
@@ -318,17 +336,7 @@
       <button type="submit">Trust issuer</button>
     </form>
   </details>
-</div>
-{% endif %}
-{% if assistants %}
-<div class="card" id="disconnect-all">
-  <h3>Think an assistant is misbehaving?</h3>
-  <p class="muted">Disconnect all of them at once: every assistant above{% if terminal_tab %} and every terminal{% endif %} loses access immediately, and their wake-ups and pairings with each other end. Your files, Sharing list and pairings with people stay as they are. Activity shows what each one did.</p>
-  <form class="inline" method="post" action="/oauth/grants/revoke-all" data-confirm="Disconnect every assistant{% if terminal_tab %} and terminal{% endif %}? Each one has to sign in and be allowed again." data-confirm-action="Disconnect all">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="danger" type="submit">Disconnect all assistants</button>
-  </form>
-</div>
+</details>
 {% endif %}
 </section>
 
