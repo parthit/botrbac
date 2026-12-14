@@ -118,10 +118,11 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         message=f"You have no role named “{role_slug}”. Make it in Settings, "
                         "under Roles, then connect again.",
                     )
-            # Messaging the person's other assistants starts unticked, like every part the
-            # app doesn't need to work on files: the person turns it on here or later in
-            # Connections. Shared with me starts ticked only when someone paired already
-            # shares with them.
+            # Every extra starts unticked unless it only reads what someone already shares
+            # with this person: least access by default. Messaging the person's other
+            # assistants is a deliberate choice (it can carry what one assistant read to
+            # another), so it starts off and can be ticked here or later in Connections.
+            # Shared with me starts ticked only when someone paired already shares with them.
             mailbox_default = shared_default = False
             if agent_role is None and ctx.shared_with_me is not None:
                 try:

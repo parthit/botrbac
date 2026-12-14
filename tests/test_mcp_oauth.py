@@ -658,7 +658,7 @@ def test_consent_headlines_the_platform_not_the_self_reported_name(owner_c) -> N
     assert "Allow Claude?" not in page.text
     assert "Only allow this if you just started connecting from Grok yourself." in page.text
     # The name the app chose is still shown, but only as what it calls itself.
-    assert "The app calls itself “Claude”" in page.text
+    assert "The assistant calls itself “Claude”" in page.text
     assert "What may Grok do" in page.text
 
 

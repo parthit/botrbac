@@ -284,18 +284,12 @@ def test_homepage_structured_data(c) -> None:
     assert app["license"] == "https://opensource.org/licenses/MIT"
     speak = next(b for b in blocks if b.get("@type") == "WebPage")
     assert speak["speakable"]["cssSelector"] == [".hero h1", ".hero .sub"]
-    faq = [b for b in blocks if b.get("@type") == "FAQPage"]
-    shown = faq_items()[:4]
-    if not shown:
-        assert not faq
-        return
-    # FAQ structured data only for questions the page shows (Google's rule).
-    (faq_block,) = faq
-    questions = [q["name"] for q in faq_block["mainEntity"]]
-    assert questions == [item.question for item in shown]
-    body = unescape(page.split("</head>", 1)[1])
-    for q in faq_block["mainEntity"]:
-        assert q["name"] in body and q["acceptedAnswer"]["text"] in body
+    # The questions live on /faq, which carries their FAQPage data; the home page shows none,
+    # so it claims none (Google's rule: structured data only for what the page shows).
+    assert not [b for b in blocks if b.get("@type") == "FAQPage"]
+    if faq_items():
+        faq_page = _jsonld(c.get("/faq").text)
+        assert "FAQPage" in _types(faq_page)
 
 
 @pytest.mark.skipif(not SITE_PAGES, reason="no content pages yet")

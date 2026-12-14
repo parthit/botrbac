@@ -26,7 +26,7 @@ from .kit import FormHandler, Handler, Kit
 # makes a new code, so this keeps a person from collecting a page of dead ones. The hourly
 # limit on starting or joining a pairing (bridge.common) applies as well.
 MAX_OPEN_INVITES = 3
-# The longest code the Enter a code field accepts. Codes are 10 characters (`_create` in
+# The longest code the "Have a code?" field accepts. Codes are 10 characters (`_create` in
 # bridge/pairing.py); the margin is for spaces or a dash someone typed between halves.
 INVITE_CODE_MAX = 16
 
@@ -662,7 +662,7 @@ def settings_pages(
         grants = await blocking(ctx.mcp_oauth.list_grants, email) if ctx.mcp_oauth else []
         ids = {g.id for g in grants}
         if (app and app not in ids) or (from_app and from_app not in ids):
-            return action_done(request, "error", "That app is not connected.", back)
+            return action_done(request, "error", "That assistant is not connected.", back)
         if action in (None, "", "save") and not app:
             # The account slot never fires: mail only goes between your own assistants,
             # each to its own wake-up. Make the person say which assistant it starts.
@@ -733,12 +733,12 @@ def settings_pages(
         role = form.get("role") or ""
         back = "/connections#assistants"
         if ctx.mcp_oauth is None or role not in APP_ROLES:
-            return action_done(request, "error", "Choose what this app may do.", back)
+            return action_done(request, "error", "Choose what this assistant may do.", back)
         if not await blocking(ctx.mcp_oauth.set_role, grant_id, email, role):
-            return action_done(request, "error", "That app is not connected.", back)
+            return action_done(request, "error", "That assistant is not connected.", back)
         names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
         audit_owner(
-            "oauth_role", grant=grant_id[-5:], role=role, client=names.get(grant_id, "an app")
+            "oauth_role", grant=grant_id[-5:], role=role, client=names.get(grant_id, "an assistant")
         )
         # The card's one Save also carries the app's switches (Mailbox, Shared with me and
         # the rest) when it shows them, so the owner never has to save twice.
@@ -747,7 +747,7 @@ def settings_pages(
         if form.get("features_shown") is not None and not await save_features(
             email, grant_id, form, names
         ):
-            return action_done(request, "error", "That app is not connected.", back)
+            return action_done(request, "error", "That assistant is not connected.", back)
         return action_done(
             request, "ok", f"Saved. Its next call runs as {ROLE_LABELS[role]}.", back
         )
@@ -771,24 +771,42 @@ def settings_pages(
         audit_owner(
             "oauth_features",
             grant=grant_id[-5:],
-            client=names.get(grant_id, "an app"),
+            client=names.get(grant_id, "an assistant"),
             off=",".join(n for n, on in features.items() if not on) or "-",
         )
         return True
 
     async def oauth_grant_features(request: Request, form: dict[str, str]) -> Response:
-        """The owner switches the Mailbox or Shared with me on or off for one app."""
+        """The owner changes one assistant's access level and extras (its card in Connections)."""
         email = str(request.session.get("owner") or "")
         grant_id = form.get("grant_id") or ""
         back = "/connections#assistants"
         if ctx.mcp_oauth is None:
-            return action_done(request, "error", "That app is not connected.", back)
+            return action_done(request, "error", "That assistant is not connected.", back)
         names = {g.id: g.client_name for g in ctx.mcp_oauth.list_grants(email)}
         if grant_id not in names:
-            return action_done(request, "error", "That app is not connected.", back)
+            return action_done(request, "error", "That assistant is not connected.", back)
+        # The assistant card saves on each change and sends the access level along with the
+        # extras. The level goes through the same check and set_role as /oauth/grants/role,
+        # and only a real change goes in the audit log.
+        role = form.get("role")
+        role_changed = False
+        if role is not None:
+            if role not in APP_ROLES:
+                return action_done(request, "error", "Choose what this assistant may do.", back)
+            before = {g.id: g.role for g in ctx.mcp_oauth.list_grants(email)}
+            if not await blocking(ctx.mcp_oauth.set_role, grant_id, email, role):
+                return action_done(request, "error", "That assistant is not connected.", back)
+            if before.get(grant_id) != role:
+                role_changed = True
+                audit_owner("oauth_role", grant=grant_id[-5:], role=role, client=names[grant_id])
         if not await save_features(email, grant_id, form, names):
-            return action_done(request, "error", "That app is not connected.", back)
-        return action_done(request, "ok", "Saved. Its next call uses these settings.", back)
+            return action_done(request, "error", "That assistant is not connected.", back)
+        name = names[grant_id]
+        if role is not None and role_changed:
+            saved = f"Saved. {name} is now {ROLE_LABELS[role]} from its next call."
+            return action_done(request, "ok", saved, back)
+        return action_done(request, "ok", f"Saved. {name}'s next call uses these settings.", back)
 
     async def notifications_save(request: Request, form: dict[str, str]) -> Response:
         """The person turns emails about new access requests on or off for themselves."""
@@ -809,7 +827,7 @@ def settings_pages(
         """The owner creates a named role, or replaces the one with the same name."""
         back = "/connections#roles"
         if ctx.agent_roles is None:
-            return action_done(request, "error", "Roles are not set up on this server.", back)
+            return action_done(request, "error", "File lists are not set up on this server.", back)
         items = [str(v) for v in (await request.form()).getlist("item")]
 
         def save() -> AgentRole:
@@ -818,8 +836,8 @@ def settings_pages(
             taken = form.get("new") and ctx.agent_roles.get(slugify(form.get("name") or ""))
             if taken:
                 raise AgentRoleError(
-                    f"You already have the role {taken.name}, and this name would get the "
-                    "same address. Change that role instead, or pick another name."
+                    f"You already have the file list {taken.name}, and this name would get the "
+                    "same address. Change that list instead, or pick another name."
                 )
             # Only a form that showed the box changes the mailbox switch: an unticked box
             # is absent, so without the marker a page that never offered it (loaded before
@@ -857,12 +875,12 @@ def settings_pages(
             return action_done(
                 request,
                 "ok",
-                f"Created the role {role.name}. Next, add its address to an assistant: "
+                f"Created the file list {role.name}. Next, add its address to an assistant: "
                 "the steps are on its card.",
                 f"/connections#role-card-{role.slug}",
             )
         return action_done(
-            request, "ok", f"Saved the role {role.name}. Its next call uses these files.", back
+            request, "ok", f"Saved the file list {role.name}. Its next call uses these files.", back
         )
 
     async def role_delete(request: Request, form: dict[str, str]) -> Response:
@@ -870,7 +888,7 @@ def settings_pages(
         slug = form.get("slug") or ""
         role = None if ctx.agent_roles is None else await blocking(ctx.agent_roles.get, slug)
         if role is None:
-            return action_done(request, "error", "That role was not found.", back)
+            return action_done(request, "error", "That file list was not found.", back)
         # Connections made through the role end with it, and they end first: a later role
         # with the same name must not hand them its files and level without anyone
         # approving that. If one cannot be ended the role stays, so nothing is left bound
@@ -889,20 +907,20 @@ def settings_pages(
                 return action_done(
                     request,
                     "error",
-                    "The role was not deleted: an assistant connected through it could not be "
-                    "disconnected. Try again.",
+                    "The file list was not deleted: an assistant connected through it could not "
+                    "be disconnected. Try again.",
                     back,
                 )
         if not await blocking(ctx.agent_roles.delete, slug):
-            return action_done(request, "error", "That role was not found.", back)
+            return action_done(request, "error", "That file list was not found.", back)
         ctx.on_allowlist_change()
         audit_owner("role_delete", name=role.name)
         if ended:
             audit_owner("role_delete_disconnected", name=role.name, count=str(ended))
-        done = "Deleted the role. Agents using its address are refused."
+        done = "Deleted the file list. Assistants using its address are refused."
         if ended:
             done = (
-                f"Deleted the role and disconnected the {ended} assistant"
+                f"Deleted the file list and disconnected the {ended} assistant"
                 f"{'' if ended == 1 else 's'} that used it."
             )
         return action_done(request, "ok", done, back)
@@ -914,17 +932,17 @@ def settings_pages(
         grant_id = form.get("grant_id") or ""
         back = f"/connections#app-{grant_id}" if grant_id else "/connections#assistants"
         if ctx.mcp_oauth is None:
-            return action_done(request, "error", "That app is not connected.", back)
+            return action_done(request, "error", "That assistant is not connected.", back)
         before = {g.id: g.client_name for g in await blocking(ctx.mcp_oauth.list_grants, email)}
         shown = await blocking(ctx.mcp_oauth.set_label, grant_id, email, form.get("name"))
         if shown is None:
-            return action_done(request, "error", "That app is not connected.", back)
+            return action_done(request, "error", "That assistant is not connected.", back)
         if ctx.mailbox is not None:
             try:
                 await blocking(ctx.mailbox.relabel_assistant, email, grant_id, shown)
             except Exception:  # noqa: BLE001 - the new name is saved either way
                 kit.logger.warning("relabel_pairings_failed", exc_info=True)
-        old = before.get(grant_id, "an app")
+        old = before.get(grant_id, "an assistant")
         if shown != old:
             audit_owner("oauth_rename", grant=grant_id[-5:], client=old, label=shown)
         return action_done(request, "ok", f"Saved. It is now called {shown}.", back)

@@ -364,7 +364,7 @@ def test_a_role_connection_is_refused_everywhere_else(owner_c, p2_app) -> None:
     assert read["result"]["isError"] is False
     grant = p2_app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)[0]
     assert grant.agent_role == "researcher"
-    assert "Connected through the role <b>researcher</b>" in owner_c.get("/connections").text
+    assert "Connected through the file list <b>researcher</b>" in owner_c.get("/connections").text
     assert "not approved for" in owner_c.get("/activity").text
 
 
@@ -509,7 +509,7 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
     # OAUTH_LOOPBACK_CALLBACK is off here, so Claude Code's own sign-in would be refused.
     assert "claude mcp add --web drive-researcher" in page
     assert "--callback-port" not in page
-    assert "No assistant uses this role yet" in page
+    assert "No assistant uses this list yet" in page
 
     role_connect(owner_c, "researcher", role="viewer")
     page = owner_c.get("/connections").text
@@ -531,8 +531,8 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
     code = code_from(posted_redirect(owner_c, allowed))
     assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
     page = owner_c.get("/connections").text
-    assert "Not limited to a role" in page
-    assert "can’t be moved onto a role" in page
+    assert "Not limited to a file list" in page
+    assert "can’t be moved onto one" in page
 
 
 def test_role_page_ids_never_match_a_role_card(owner_c) -> None:

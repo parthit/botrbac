@@ -1,11 +1,14 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
+{% from "_request.html" import quick_decide, quote, status_pill with context %}
 {% block title %}Inbox{% endblock %}
 {% block content %}
 <div class="inbox-head" data-skeleton-keep>
   <h1>Inbox</h1>
-  <nav class="inbox-filter" aria-label="Show">
+  <nav class="tabs inbox-filter" aria-label="Show">
     <a href="/inbox" {% if not show %}aria-current="page"{% endif %}>Unread{% if unread_count %} <span class="inbox-n" aria-label="{{ unread_count }} unread">{{ unread_count }}</span>{% endif %}</a>
     <a href="/inbox?show=all" {% if show %}aria-current="page"{% endif %}>All</a>
+    <a href="/requests">Requests</a>
   </nav>
   {% if any_unread %}
   <form class="inline inbox-all" method="post" action="/inbox/mark">
@@ -19,7 +22,7 @@
 {#- The menu's Inbox number counts only what waits for a decision; Unread above counts
     everything not yet read (messages and files too). Say both, so they don't look at odds. -#}
 {% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
-<p class="muted" data-skeleton-keep>Requests from your assistants, pairings, messages and files sent to you.{% if waiting %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision, the number in the menu. Unread also counts messages and files.</span>{% endif %} <a href="/requests">All requests and past decisions</a></p>
+<p class="muted inbox-lead" data-skeleton-keep>What came in for you: requests, pairings, messages and files.{% if waiting and waiting != unread_count %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision: that is the number beside Inbox in the menu. Unread also counts messages and files.</span>{% endif %}</p>
 {% if push_hint %}
 <p class="small muted inbox-push" data-skeleton-keep>Want to hear when something new arrives? <a href="/settings#push">Turn on notifications in Settings</a>.</p>
 {% endif %}
@@ -45,10 +48,10 @@
       {% endfor %}
     </ul>
     {% elif show %}
-    <div class="inbox-empty"><p><b>Your inbox is empty.</b></p>
+    <div class="inbox-empty">{{ empty_icon("inbox") }}<p><b>Your inbox is empty.</b></p>
       <p class="muted">When an assistant asks for something, a person you are paired with asks or sends you a file, or your assistants message each other, it shows up here.</p></div>
     {% else %}
-    <div class="inbox-empty"><p><b>You’re all caught up.</b></p>
+    <div class="inbox-empty">{{ empty_icon("check") }}<p><b>You’re all caught up.</b></p>
       <p class="muted"><a href="/inbox?show=all">Show all</a> to see what you already read or decided.</p></div>
     {% endif %}
   </section>
@@ -56,7 +59,7 @@
   <section class="inbox-item" id="inbox-item" aria-label="Selected item">
     {% if chosen %}
     <a class="inbox-back" href="{{ link('') }}">← Back to Inbox</a>
-    <p class="inbox-meta"><span>{{ chosen.kind_label }}</span>{% if chosen.status %} <span class="pill {{ chosen.status_class }}">{{ chosen.status }}</span>{% endif %}</p>
+    <p class="inbox-meta"><span>{{ chosen.kind_label }}</span>{% if chosen.status %} {{ status_pill(chosen.status, chosen.status_class) }}{% endif %}</p>
     <h2>{{ chosen.title }}</h2>
     {% if chosen.summary %}<p class="muted">{{ chosen.summary }}</p>{% endif %}
     {% if chosen.facts %}
@@ -67,25 +70,12 @@
     </dl>
     {% endif %}
     {% if chosen.quote %}
-    <div class="inbox-quote">
-      <p class="small muted">{{ chosen.quote_label }}</p>
-      <p>{{ chosen.quote }}</p>
-    </div>
+    {{ quote(chosen.quote_label, chosen.quote) }}
     {% endif %}
     <div class="actions inbox-actions">
       {% set r = chosen.request %}
       {% if r %}
-      <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="{{ chosen.approve_confirm }}" data-confirm-action="Approve">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="next" value="/inbox">
-        <button class="primary" type="submit">Approve</button>
-      </form>
-      <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny the request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="next" value="/inbox">
-        <button class="danger" type="submit">Deny</button>
-      </form>
-      <a href="{{ chosen.href }}">More choices</a>
+      {{ quick_decide(r, chosen.who, "/inbox", chosen.approve_confirm) }}
       {% else %}
       <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
       {% endif %}
@@ -100,8 +90,14 @@
       {% endif %}
     </div>
     {% if chosen.waiting %}<p class="small muted">Stays in Unread until you decide.</p>{% endif %}
+    {% elif rows %}
+    <div class="inbox-pick">
+      <p class="muted">Choose an item on the left to read it and decide.</p>
+    </div>
     {% else %}
-    <p class="muted">Choose an item to see it here.</p>
+    <div class="inbox-pick">
+      <p class="muted small">Past decisions are under <a href="/requests">Requests</a>. Everything your assistants did is in <a href="/activity">Activity</a>.</p>
+    </div>
     {% endif %}
   </section>
 </div>

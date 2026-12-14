@@ -76,7 +76,7 @@
       <form class="inline" method="post" action="/requests/{{ picking.id }}/approve">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="target_id" value="{{ v.id }}">
-        <button type="submit">Approve with this<span class="sr-only"> {{ v.name }}</span></button>
+        <button class="soft" type="submit">Approve with this<span class="sr-only"> {{ v.name }}</span></button>
       </form>
       {% elif v.allowed or v.covered_by %}
       {% elif picking %}
@@ -90,7 +90,7 @@
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="file_id" value="{{ v.id }}">
         {% if listing.folder %}<input type="hidden" name="folder" value="{{ listing.folder.id }}">{% endif %}
-        <button type="submit">Allow<span class="sr-only"> {{ v.name }}</span></button>
+        <button class="soft" type="submit">Allow<span class="sr-only"> {{ v.name }}</span></button>
       </form>
       {% endif %}
     </td>

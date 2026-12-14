@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% block title %}Connections{% endblock %}
+{#- The id's last characters show only when two assistants have the same name. -#}
 {% macro assistant_name(a) -%}
-{{ a.name }} <span class="muted id-chip" title="The end of this connection’s id. It tells two connections of the same app apart, here and in Activity.">id …{{ a.short_id }}</span>
+{{ a.name }}{% if (assistants | selectattr("name", "equalto", a.name) | list | length) > 1 %} <span class="muted id-chip" title="Connection id">…{{ a.short_id }}</span>{% endif %}
 {%- endmacro %}
 {% macro wake_form(a, hook) -%}
 <form class="stack" method="post" action="/bridge/webhook" data-async data-refresh>
@@ -54,35 +56,35 @@
 {% else %}No wake sent yet.{% endif %}</span>
 {%- endmacro %}
 {% macro role_fields(role=None) -%}
-  <label>Can
+  <label>Access level
     <select name="level">
       {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if (role.level if role else 'viewer') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </label>
   <fieldset>
-    <legend>Files and folders this role can use</legend>
+    <legend>Files and folders on this list</legend>
     {% for e in allowed_items %}
     <label class="check"><input type="checkbox" name="item" value="{{ e.id }}"{% if role and e.id in role.items %} checked{% endif %}> <span>{{ e.name or e.id }} <span class="muted hint">{{ describe_mime(e.mime_type) }}</span></span></label>
     {% endfor %}
   </fieldset>
   {% if mailbox_feature %}
   <input type="hidden" name="mailbox_shown" value="1">
-  <label class="check"><input type="checkbox" name="mailbox" value="on"{% if role and role.mailbox %} checked{% endif %}> <span>May message your other assistants <span class="muted hint">Short text only, with assistants of yours that you pair it with under Activity › Mailbox. It still opens only this role’s files, but what it writes in a message can carry what those files say. You can read every message under Activity › Mailbox.</span></span></label>
+  <label class="check"><input type="checkbox" name="mailbox" value="on"{% if role and role.mailbox %} checked{% endif %}> <span>May message your other assistants <span class="muted hint">Short text, only with assistants of yours you pair it with under Activity › Mailbox, where you can read every message. What it writes can carry what this role’s files say.</span></span></label>
   {% endif %}
 {%- endmacro %}
 {% block content %}
 <h1>Connections</h1>
-<p class="muted lead">Where your files come from, the assistants that can reach them, and the roles that limit them.</p>
-<nav class="tabs" aria-label="Connections sections">
+<nav class="tabs" aria-label="Connections sections" data-hash-tabs-nav>
   <a href="#services">Services</a>
   <a href="#assistants">Assistants</a>
-  {% if roles_on %}<a href="#roles">Roles</a>{% endif %}
+  {% if roles_on %}<a href="#roles">File lists</a>{% endif %}
   {% if wake_on and account_hook and account_hook.configured %}<a href="#other-people">Old wake-up</a>{% endif %}
 </nav>
 
+<div class="hash-tabs" data-hash-tabs>
 <section id="services">
-<h2>Services</h2>
-<p class="muted lead">Where your files come from. An assistant can only use files you allow from a connected service.</p>
+<h2 class="sr-only">Services</h2>
+<p class="muted lead">An assistant can only use files you allow, from a service connected here.</p>
 <div class="grid">
   {% for row in rows %}
   {% set conn = row.connection %}
@@ -136,14 +138,14 @@
 </section>
 
 <section id="assistants">
-<h2>Assistants</h2>
-<p class="muted lead">Apps that signed in here. “Talks to” on each card shows your other assistants it is paired with. Other people’s assistants never message yours. Each one can have its own wake-up, so it starts when mail arrives for it.</p>
+<h2 class="sr-only">Assistants</h2>
+<p class="muted lead">To add one, paste this address into the assistant (as a custom connector), sign in when the browser opens, and choose Allow.</p>
 <div class="copy-row">
   <label class="sr-only" for="mcp-url">Server address</label>
   <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
-  <button type="button" data-copy="{{ mcp_url }}">Copy MCP URL</button>
+  <button type="button" data-copy="{{ mcp_url }}">Copy address</button>
 </div>
-<p class="muted small">Add this address to an assistant as a custom connector or MCP server, sign in when the browser opens, and choose Allow.{% if roles_on and roles %} It reaches your whole Allowed list. To limit an assistant to a role, use that role’s own address from <a href="#roles">Roles</a> instead.{% endif %}</p>
+{% if roles_on and roles %}<p class="muted small">This address reaches your whole Allowed list. To limit an assistant to fewer files, use a <a href="#roles">file list</a>’s address instead.</p>{% endif %}
 
 {% if missing_wakeups %}
 <div class="warn" role="status" id="missing-wakeups">
@@ -155,7 +157,7 @@
 {% endif %}
 
 {% if assistants | rejectattr("wag_issuer") | list %}
-<p class="small muted conn-ends-note">Each app connection ends 30 days after you approved it, even if the assistant uses it every day: the date is on its card. After that, the assistant asks you to approve it again.</p>
+<p class="small muted conn-ends-note">Each connection ends 30 days after you approve it (the date is on its card); the assistant then asks you again.</p>
 {% endif %}
 {% for a in assistants %}
 <article class="card" id="app-{{ a.id }}">
@@ -173,47 +175,38 @@
     <dd>{% if a.wag_agents %}{% for agent in a.wag_agents %}<code>{{ agent }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}Every agent of this issuer{% endif %}</dd>
   </dl>
   {% endif %}
-  <details class="disclosure-form" id="rename-{{ a.id }}"><summary>Rename<span class="sr-only"> {{ a.name }}</span></summary>
-    <p class="muted">Pick the name you and your other assistants see for this connection, such as Grok Bot. Leave it empty to go back to {{ a.app_name }}.</p>
-    <form class="stack" method="post" action="/oauth/grants/rename">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="grant_id" value="{{ a.id }}">
-      <label>Name
-        <input type="text" name="name" value="{{ a.name if a.renamed else '' }}" placeholder="{{ a.app_name }}" maxlength="60" autocomplete="off">
-      </label>
-      <button type="submit">Save name</button>
-    </form>
-  </details>
-  {#- One form and one Save for everything this card sets: what the app can do, and the
-      switches below it. The role route also applies the switches when features_shown is sent. -#}
-  {% set show_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature) %}
-  <form class="role-form" method="post" action="/oauth/grants/role" id="role-{{ a.id }}">
+  <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones on its file list <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View the list</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
+  {% set with_features = not a.agent_role and (mailbox_feature or shared_feature or x_feature or gmail_feature) %}
+  {#- One form, one Save: the level ("Can") and the extras go together. The features
+      endpoint checks the role the same way /oauth/grants/role does. -#}
+  <form class="role-form" method="post" action="{{ '/oauth/grants/features' if with_features else '/oauth/grants/role' }}" id="role-{{ a.id }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="grant_id" value="{{ a.id }}">
-    <label>Can
-      <select name="role">
-        {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if a.role == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select>
-    </label>
-    <p class="reach" id="reach-{{ a.id }}">Can open <b>{{ a.reach }} allowed item{{ "" if a.reach == 1 else "s" }}</b>{% if a.agent_role %}, the ones in its role <b>{{ a.agent_role }}</b> · <a href="/connections#role-card-{{ a.agent_role }}">View role</a>{% else %}: your whole Allowed list, the same for every assistant · <a href="/files?tab=allowed">View the list</a>{% endif %}</p>
-    {% if show_features %}
-    <input type="hidden" name="features_shown" value="{{ features_shown }}">
-    <div class="feature-form" id="features-{{ a.id }}">
-      <fieldset>
-        <legend>Also allow</legend>
-        {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_mailbox" value="on"{% if a.features.mailbox %} checked{% endif %}> <span>Message your other assistants <span class="muted hint">the Mailbox; both assistants need this on</span></span></label>{% endif %}
-        {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Shared with me <span class="muted hint">what paired people share with you</span></span></label>{% endif %}
-        {% if x_feature %}<label class="check"><input type="checkbox" name="feature_x" value="on"{% if a.features.x %} checked{% endif %}> <span>X (Twitter) <span class="muted hint">read and search what you allow on Files › From X</span></span></label>{% endif %}
-        {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you <span class="muted hint">post, reply, like, repost: what you turned on under From X{% if a.role == 'viewer' %}; needs Read and edit{% endif %}</span></span></label>{% endif %}
-        {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail <span class="muted hint">read the labels you allow on Files › From Gmail</span></span></label>{% endif %}
-        {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts <span class="muted hint">save drafts you send yourself; needs drafts allowed on Files › From Gmail{% if a.role == 'viewer' %} and Read and edit{% endif %}</span></span></label>{% endif %}
-      </fieldset>
+    <div class="role-level">
+      <label>Access level
+        <select name="role">
+          {% for key, label in role_labels.items() %}<option value="{{ key }}"{% if a.role == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
     </div>
+    {% if with_features %}
+    <input type="hidden" name="features_shown" value="{{ features_shown }}">
+    <span class="features-anchor" id="features-{{ a.id }}"></span>
+    <fieldset>
+      <legend>Also allow</legend>
+      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_mailbox" value="on"{% if a.features.mailbox %} checked{% endif %}> <span>Message your other assistants <span class="muted hint">the Mailbox; both assistants need this on</span></span></label>{% endif %}
+      {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Shared with me <span class="muted hint">what paired people share with you</span></span></label>{% endif %}
+      {% if x_feature %}<label class="check"><input type="checkbox" name="feature_x" value="on"{% if a.features.x %} checked{% endif %}> <span>X (Twitter) <span class="muted hint">read and search what you allow on Files › From X</span></span></label>{% endif %}
+      {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you <span class="muted hint">post, reply, like, repost: what you turned on under From X{% if a.role == 'viewer' %}; needs Read and edit{% endif %}</span></span></label>{% endif %}
+      {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail <span class="muted hint">read the labels you allow on Files › From Gmail</span></span></label>{% endif %}
+      {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts <span class="muted hint">save drafts you send yourself; needs drafts allowed on Files › From Gmail{% if a.role == 'viewer' %} and Read and edit{% endif %}</span></span></label>{% endif %}
+    </fieldset>
     {% endif %}
-    <button type="submit">Save<span class="sr-only"> what {{ a.name }} can do{% if show_features %} and use{% endif %}</span></button>
+    <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
+    <p class="muted small autosave-note" hidden>Changes save as you make them.</p>
   </form>
-  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Connected through the role <b>{{ a.agent_role }}</b>. It only works at that role’s address, on that role’s files.</p>
-  {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a role. A connection can’t be moved onto a role: to limit {{ a.name }}, add a role’s address to it as a new connector (see <a href="#roles">Roles</a>), then disconnect this one.</p>{% endif %}
+  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Connected through the file list <b>{{ a.agent_role }}</b>. It only works at that list’s address, on that list’s files.</p>
+  {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a file list. A connection can’t be moved onto one: to limit {{ a.name }}, add a file list’s address to it as a new connector (see <a href="#roles">File lists</a>), then disconnect this one.</p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -271,10 +264,21 @@
       <input type="hidden" name="grant_id" value="{{ a.id }}">
       <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>
     </form>
+    <details class="disclosure-form card-rename" id="rename-{{ a.id }}"><summary class="btn">Rename<span class="sr-only"> {{ a.name }}</span></summary>
+      <p class="muted">Pick the name you and your other assistants see for this connection, such as Grok Bot. Leave it empty to go back to {{ a.app_name }}.</p>
+      <form class="stack" method="post" action="/oauth/grants/rename">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="grant_id" value="{{ a.id }}">
+        <label>Name
+          <input type="text" name="name" value="{{ a.name if a.renamed else '' }}" placeholder="{{ a.app_name }}" maxlength="60" autocomplete="off">
+        </label>
+        <button type="submit">Save name</button>
+      </form>
+    </details>
   </div>
 </article>
 {% else %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("assistant") }}
   <h3>No assistants connected</h3>
   <p>Copy the MCP URL above into your assistant, sign in when the browser opens, and choose Allow. It then shows up here.</p>
 </div>
@@ -319,7 +323,7 @@
 {% if assistants %}
 <div class="card" id="disconnect-all">
   <h3>Think an assistant is misbehaving?</h3>
-  <p class="muted">Disconnect all of them at once: every app above{% if terminal_tab %} and every terminal{% endif %} loses access immediately, and their wake-ups and pairings with each other end. Your files, Sharing list and pairings with people stay as they are. Activity shows what each one did.</p>
+  <p class="muted">Disconnect all of them at once: every assistant above{% if terminal_tab %} and every terminal{% endif %} loses access immediately, and their wake-ups and pairings with each other end. Your files, Sharing list and pairings with people stay as they are. Activity shows what each one did.</p>
   <form class="inline" method="post" action="/oauth/grants/revoke-all" data-confirm="Disconnect every assistant{% if terminal_tab %} and terminal{% endif %}? Each one has to sign in and be allowed again." data-confirm-action="Disconnect all">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="danger" type="submit">Disconnect all assistants</button>
@@ -330,15 +334,18 @@
 
 {% if roles_on %}
 <section id="roles">
-<h2>Roles</h2>
-<p class="muted lead">A role is a named part of your allowed files. An agent that connects to a role’s address reaches only that role’s files, at most at the role’s level, and never more than its own connection allows.</p>
+<h2 class="sr-only">File lists</h2>
+<p class="muted lead">Give one assistant only some of your allowed files: each file list has its own address to connect it with.</p>
+<details class="disclosure-form" id="roles-how"><summary>How to set one up</summary>
+<p class="muted small">Through a list’s address an assistant reaches only that list’s files, at most at the list’s access level, and never more than its own connection allows.</p>
 <ol class="role-steps" id="roles-steps">
-  <li><b>Create a role</b> below and tick the files it may use. To give many files at once, or to every assistant, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
-  <li><b>Copy the role’s address</b> from its card. Each role has its own, ending in <code>/mcp/role/&lt;name&gt;</code>.</li>
-  <li><b>Add that address to the assistant</b> as a new custom connector, sign in, and choose Allow. The assistant then shows up under <a href="#assistants">Assistants</a> marked with the role.</li>
+  <li><b>Create a file list</b> below and tick the files it holds. To give many files at once, or to every assistant, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
+  <li><b>Copy the list’s address</b> from its card. Each list has its own, ending in <code>/mcp/role/&lt;name&gt;</code>.</li>
+  <li><b>Add that address to the assistant</b> as a new custom connector, sign in, and choose Allow. The assistant then shows up under <a href="#assistants">Assistants</a> marked with the list.</li>
 </ol>
-<p class="muted small" id="roles-not-dropdown">You don’t pick a role on an assistant’s card: the “Can” setting there is the connection’s level. An assistant already added with the plain MCP URL keeps your whole Allowed list until you remove that connector from it.</p>
-{% if terminal_tab %}<p class="muted small" id="roles-other">These roles choose <b>files</b>. To choose which <b>tools and shell commands</b> the agents on your computer may use, go to <a href="/terminal/roles">Terminal → Roles</a>.</p>{% endif %}
+<p class="muted small" id="roles-not-dropdown">You don’t pick a file list on an assistant’s card: “Access level” there is the connection’s level. An assistant already added with the plain MCP URL keeps your whole Allowed list until you remove that connector from it.</p>
+{% if terminal_tab %}<p class="muted small" id="roles-other">File lists choose <b>files</b>. To choose which <b>tools and shell commands</b> the coding agents on your computer may use, go to <a href="/terminal/roles">Terminal › Tool roles</a>.</p>{% endif %}
+</details>
 {% for r in roles %}
 {% set role = r.role %}
 <article class="card" id="role-card-{{ role.slug }}">
@@ -347,11 +354,11 @@
   <div class="copy-row">
     <label class="sr-only" for="role-url-{{ role.slug }}">Address for {{ role.name }}</label>
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">
-    <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy role URL</button>
+    <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy list address</button>
   </div>
   {% set users = assistants | selectattr("agent_role", "equalto", role.slug) | list %}
-  <p class="small" id="users-of-role-{{ role.slug }}">{% if users %}Used by {% for u in users %}<a href="#app-{{ u.id }}">{{ u.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="muted">No assistant uses this role yet. Add the address above to one.</span>{% endif %}</p>
-  <details class="disclosure-form" id="connect-role-{{ role.slug }}"{% if not users %} open{% endif %}><summary>How to give this role to an assistant</summary>
+  <p class="small" id="users-of-role-{{ role.slug }}">{% if users %}Used by {% for u in users %}<a href="#app-{{ u.id }}">{{ u.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="muted">No assistant uses this list yet. Add the address above to one.</span>{% endif %}</p>
+  <details class="disclosure-form" id="connect-role-{{ role.slug }}"{% if not users %} open{% endif %}><summary>How to give this list to an assistant</summary>
     <ul class="role-clients small">
       <li><b>Claude</b> (web, desktop, mobile): Settings → Connectors → Add custom connector. Paste the address and leave the client id and secret empty.</li>
       <li><b>ChatGPT</b>: turn on developer mode, then Settings → Apps → Create, choose OAuth, and paste the address.</li>
@@ -362,31 +369,31 @@
       <li><b>Claude Code</b>: this site does not accept Claude Code’s own sign-in (it needs <code>OAUTH_LOOPBACK_CALLBACK</code>). Add the address as a claude.ai connector instead: <code>claude mcp add --web drive-{{ role.slug }} {{ role_url_base }}{{ role.slug }}</code> (a paid claude.ai plan).</li>
       {% endif %}
     </ul>
-    <p class="muted small">Sign in when the browser opens. The consent page names the role <b>{{ role.name }}</b>; choose Allow. If the assistant also has the plain MCP URL or its own Google Drive connector, remove those, or it can still reach files outside this role.</p>
+    <p class="muted small">Sign in when the browser opens. The consent page names the list <b>{{ role.name }}</b>; choose Allow. If the assistant also has the plain MCP URL or its own Google Drive connector, remove those, or it can still reach files outside this list.</p>
   </details>
-  <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary>Change name, level, files or mailbox</summary>
+  <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary>Change name, access level, files or mailbox</summary>
     <form class="stack" method="post" action="/roles/save">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="slug" value="{{ role.slug }}">
       <label>Name
         <input name="name" type="text" required maxlength="40" autocomplete="off" value="{{ role.name }}">
       </label>
-      <p class="muted small">Renaming changes what the role is called here. Its address stays <code>{{ role.slug }}</code>, so connected agents keep working.</p>
+      <p class="muted small">Renaming changes what the list is called here. Its address stays <code>{{ role.slug }}</code>, so connected assistants keep working.</p>
       {{ role_fields(role) }}
       <div class="actions"><button class="primary" type="submit">Save<span class="sr-only"> {{ role.name }}</span></button></div>
     </form>
   </details>
   <div class="actions">
-    <form class="inline" method="post" action="/roles/delete" data-confirm="Delete the role {{ role.name }}? Assistants connected through it are disconnected, and its address stops working." data-confirm-action="Delete role">
+    <form class="inline" method="post" action="/roles/delete" data-confirm="Delete the file list {{ role.name }}? Assistants connected through it are disconnected, and its address stops working." data-confirm-action="Delete list">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="slug" value="{{ role.slug }}">
-      <button class="danger" type="submit">Delete role<span class="sr-only"> {{ role.name }}</span></button>
+      <button class="danger" type="submit">Delete list<span class="sr-only"> {{ role.name }}</span></button>
     </form>
   </div>
 </article>
 {% endfor %}
 <article class="card" id="new-role">
-  <h3>New role</h3>
+  <h3>New file list</h3>
   {% if allowed_items %}
   <form class="stack" method="post" action="/roles/save">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -395,10 +402,10 @@
       <input name="name" type="text" required maxlength="40" autocomplete="off" placeholder="Researcher">
     </label>
     {{ role_fields() }}
-    <div class="actions"><button class="primary" type="submit">Create role</button></div>
+    <div class="actions"><button class="primary" type="submit">Create file list</button></div>
   </form>
   {% else %}
-  <p class="muted">A role is made from files you already allow. <a href="/files">Allow a file or folder</a> first.</p>
+  <p class="muted">A file list is made from files you already allow. <a href="/files">Allow a file or folder</a> first.</p>
   {% endif %}
 </article>
 </section>
@@ -429,5 +436,6 @@
 </article>
 </section>
 {% endif %}
+</div>
 
 {% endblock %}

@@ -71,7 +71,7 @@ def test_deleting_a_role_ends_its_connections(owner_c, p2_app) -> None:  # noqa:
     # A new role with the old name does not hand the old connection its files and level.
     save_role(owner_c, "researcher", "admin", "proj", "loose-two")
     assert _status(owner_c, "researcher", token) == 401
-    assert "Connected through the role" not in owner_c.get("/connections").text
+    assert "Connected through the file list" not in owner_c.get("/connections").text
 
 
 def test_new_role_form_does_not_replace_a_role_with_the_same_address(owner_c, p2_app) -> None:  # noqa: F811
@@ -345,4 +345,4 @@ def test_a_role_stays_when_its_connections_cannot_be_ended(owner_c, p2_app, monk
     monkeypatch.setattr(oauth, "revoke", broken)
     post(owner_c, "/roles/delete", slug="researcher")
     assert p2_app.state.dashboard.agent_roles.get("researcher") is not None
-    assert "The role was not deleted" in owner_c.get("/connections").text
+    assert "The file list was not deleted" in owner_c.get("/connections").text

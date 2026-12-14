@@ -1,20 +1,23 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% from "_tabs.html" import activity_tabs %}
 {% block title %}Activity{% endblock %}
 {% block content %}
 <h1>Activity</h1>
 {{ activity_tabs('log', mailbox_tab) }}
-<p class="muted">What your assistants, the people you share with, and you have done, newest first. File contents and search text are never recorded.</p>
-<nav class="actions activity-filters" aria-label="Filter activity">
+<p class="muted lead">Everything done with your files, newest first. File contents and search text are never recorded.</p>
+<nav class="activity-filters" aria-label="Filter activity">
+  <span class="filter-label">Show</span>
   {% for key, label, href, count in filters %}
-  <a class="btn{{ ' primary' if key == view }}" href="{{ href }}"{% if key == view %} aria-current="page"{% endif %}>{{ label }} <span class="muted">{{ count }}</span></a>
+  <a class="chip" href="{{ href }}"{% if key == view %} aria-current="page"{% endif %}>{{ label }} <span class="muted">{{ count }}</span></a>
   {% endfor %}
 </nav>
 {% if apps | length > 1 or app %}
-<nav class="actions activity-filters" aria-label="Show one assistant">
-  <a class="btn{{ ' primary' if not app }}" href="{{ all_apps_href }}"{% if not app %} aria-current="page"{% endif %}>Every assistant</a>
+<nav class="activity-filters" aria-label="Show one assistant">
+  <span class="filter-label">Assistant</span>
+  <a class="chip" href="{{ all_apps_href }}"{% if not app %} aria-current="page"{% endif %}>Every assistant</a>
   {% for tag, name, href in apps %}
-  <a class="btn{{ ' primary' if tag == app }}" href="{{ href }}"{% if tag == app %} aria-current="page"{% endif %}>{{ name }}</a>
+  <a class="chip" href="{{ href }}"{% if tag == app %} aria-current="page"{% endif %}>{{ name }}</a>
   {% endfor %}
 </nav>
 {% endif %}
@@ -38,12 +41,12 @@
 <p><a class="btn" href="{{ more_href }}" id="show-more">Show more</a></p>
 {% endif %}
 {% elif total %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("search") }}
   <h2>Nothing to show here</h2>
   <p>{% if view == "attention" %}Nothing needs your attention.{% else %}No activity matches this filter.{% endif %} <a href="/activity">Show all activity</a></p>
 </div>
 {% else %}
-<div class="card empty">
+<div class="card empty">{{ empty_icon("activity") }}
   <h2>No activity yet</h2>
   <p>Allow a file or connect an assistant, and events will show up here. File contents are not written to this log.</p>
 </div>

@@ -64,14 +64,15 @@ def test_list_row_for_a_known_file_has_approve_deny_and_review(owner) -> None:
     assert f'action="/requests/{rid}/approve"' in row
     assert f'action="/requests/{rid}/deny"' in row
     assert row.count('name="next" value="/requests"') == 2
-    # Both ask first, naming the item and the assistant; neither is a default-styled button.
+    # Both ask first, naming the item and the assistant. Approve looks as it does in the Inbox
+    # (solid), but nothing is focused or pre-chosen: it still opens the confirm step.
     assert 'data-confirm="Allow “Second memo” for' in row
     assert "only this one item, not the folder it is in" in row
     assert 'data-confirm="Deny ' in row
-    assert 'class="primary"' not in row and "btn primary" not in row
+    assert row.count('class="primary"') == 1 and 'class="danger" type="submit">Deny' in row
     assert "autofocus" not in row
-    # The wider choice (its folder) stays one click away.
-    assert f'<a href="/requests/{rid}">More choices' in row
+    # The wider choice (its folder) stays one click away, named as in the Inbox.
+    assert f'<a class="btn" href="/requests/{rid}">More choices' in row
     # No folder can be chosen from the list: the form carries no target.
     assert "target_id" not in row
 
@@ -191,19 +192,22 @@ def test_consent_can_still_be_answered(owner) -> None:
 
 
 def test_settings_nav_label_heading_and_current_page_agree(owner) -> None:
-    # Connections is a top-level page; Settings is only in the account menu.
+    # Connections is a top-level page; Settings is an icon button beside Help, before the
+    # account menu.
     page = owner.get("/connections").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
     menu = nav.split('class="account-menu"')[1]
-    top = nav.split('<details class="account')[0]
-    assert '<a href="/connections" class="on" aria-current="page">Connections</a>' in top
-    assert 'href="/settings' not in top and '<a href="/settings" >Settings</a>' in menu
+    end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
+    on = r'<a href="/connections" class="on" aria-current="page"><svg[^>]*>.*?</svg>Connections</a>'
+    assert re.search(on, nav)
+    assert 'href="/settings" title="Settings" >' in end
+    assert '<span class="nav-icon-label">Settings</span>' in end
+    assert 'href="/docs" title="Guides and help"' in end and 'href="/settings' not in menu
     assert '<details class="account">' in nav
     assert "<h1>Connections</h1>" in page and "<title>Connections · Bot RBAC</title>" in page
     settings = owner.get("/settings").text
     snav = settings.split('id="site-nav"')[1].split("</nav>")[0]
-    assert '<a href="/settings" class="on" aria-current="page">Settings</a>' in snav
-    assert '<details class="account on">' in snav
+    assert 'href="/settings" title="Settings" class="on" aria-current="page"' in snav
     assert "<h1>Settings</h1>" in settings and 'href="/connections"' in settings
     assert 'id="assistants"' not in settings and 'id="services"' not in settings
 
@@ -221,7 +225,7 @@ def _invite(c) -> str:
 def test_people_page_offers_invite_and_join(owner) -> None:
     page = owner.get(PEOPLE).text
     assert 'action="/bridge/invite"' in page and 'action="/bridge/join"' in page
-    assert '<label for="invite-code">Enter a code</label>' in page
+    assert '<label for="invite-code">Have a code?</label>' in page
     assert 'id="invite-code" name="invite_code"' in page
     assert f'maxlength="{INVITE_CODE_MAX}"' in page
 

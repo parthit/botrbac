@@ -39,8 +39,8 @@ def test_messaging_and_shared_start_unticked(owner_c) -> None:
     page = owner_c.get("/oauth/authorize", params=params).text
     assert 'id="consent-features"' in page
     assert 'name="features_shown" value="mailbox,shared"' in page
-    # Messaging other assistants is off until the person ticks it; no one shares yet,
-    # so that is off too.
+    # Least access by default: messaging other assistants is a choice the person makes, and
+    # no one shares yet, so Shared with me is off too.
     assert 'name="feature_mailbox" value="on" checked' not in page
     assert 'name="feature_mailbox" value="on"' in page
     assert "Message your other assistants" in page
@@ -115,8 +115,8 @@ def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
     page = owner_c.get("/connections").text
     assert "Can open <b>1 allowed item</b>" in page
     assert "the same for every assistant" in page
-    # One Save per card: the switches ride along with the role.
-    assert 'name="features_shown"' in page and 'action="/oauth/grants/features"' not in page
+    # One form per card: the switches ride along with the role, saved on each change.
+    assert 'name="features_shown"' in page and 'action="/oauth/grants/features"' in page
 
 
 # ---- the owner's Mailbox ------------------------------------------------------------
@@ -277,7 +277,7 @@ def test_nav_has_assistants_and_hides_while_connecting_drive(p2_app) -> None:
     assert login(c).status_code in (200, 303)
     page = c.get("/overview").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
-    assert 'href="/settings"' in nav.split('class="account-menu"')[1]
+    assert 'href="/settings"' in nav.split('class="nav-end"')[1]
     assert csrf(c, "/overview")
 
 

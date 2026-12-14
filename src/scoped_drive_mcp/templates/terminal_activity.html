@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% from "_terminal_tabs.html" import terminal_tabs %}
 {% block title %}Terminal activity{% endblock %}
 {% macro details(r) -%}
@@ -58,9 +59,9 @@
 </details>
 {%- endmacro %}
 {% block content %}
-<h1>Terminal activity</h1>
-<p class="muted lede">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took.</p>
+<h1>Terminal</h1>
 {{ terminal_tabs('activity') }}
+<p class="muted lead">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took.</p>
 {% if can_record and not recording %}
 <section class="card term-nudge" id="record-nudge">
   <p><b>You're seeing which tools agents used, not what they did with them.</b> Turn on <b>Record commands</b> to also see your prompts and the exact command behind every step. Only you can read them.</p>
@@ -136,7 +137,7 @@
 {% elif total %}
 <p class="muted">{% if newest_query is not none %}No older activity matches. <a href="/terminal/activity{{ '?' ~ newest_query if newest_query }}">Back to the newest</a>{% if older_query %} or <a href="/terminal/activity?{{ older_query }}">keep looking further back</a>{% endif %}.{% else %}Nothing matches in the newest activity.{% if older_query %} <a href="/terminal/activity?{{ older_query }}">Look further back</a>.{% endif %} <a href="/terminal/activity">Show all activity</a>{% endif %}</p>
 {% else %}
-<div class="card empty" id="no-activity">
+<div class="card empty" id="no-activity">{{ empty_icon("terminal") }}
   <h2>No activity yet</h2>
   <p>What agents do shows up here once a connected computer syncs. {% if not terminals %}<a href="/terminal#setup">Connect a computer</a> to start.{% endif %}</p>
 </div>

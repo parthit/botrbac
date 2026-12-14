@@ -262,11 +262,15 @@ them. An assistant should get the items its person allowed, at the level they ch
   (Read only unless you pick more) and still cannot pass the allowlist. The consent page also has a box each
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
-  `read_file` also does not say which paired person shares that file. Messaging starts unticked, and two
-  assistants exchange nothing until both have it and you approve their pairing; Shared with me starts
-  ticked only when someone already shares with you. Where X is set up there are two more: **X (Twitter)**
+  `read_file` also does not say which paired person shares that file. Messaging starts unticked (least
+  access by default; tick it here or later in Connections), and two assistants exchange nothing until
+  both have it and you approve their pairing; Shared with me starts ticked only when someone already
+  shares with you. Where X is set up there are two more: **X (Twitter)**
   (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
-  replying, liking and reposting; always starts unticked). All can be changed per app in Connections. Apps
+  replying, liking and reposting; always starts unticked). All can be changed per app in Connections, where
+  each change (or **Save changes** without JavaScript) sends the app's level and its boxes together to
+  `/oauth/grants/features`, which logs only a real change; the level
+  there goes through the same `APP_ROLES` check and owner-scoped `set_role` as `/oauth/grants/role`. Apps
   approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
   gets only when its owner ticks it. Where Gmail is set up and offered to the person there is a **Gmail** box
   (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
