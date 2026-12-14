@@ -770,24 +770,32 @@
     var empty = document.querySelector("[data-file-filter-empty]");
     function rows() { return Array.prototype.slice.call(list.querySelectorAll(":scope > li.file")); }
     function on(row) { return row.getAttribute("data-access") === "on" || row.hasAttribute("data-covered"); }
+    // The counts follow each Allow or Remove at once; the rows shown change only on a choice.
+    function count() {
+      var all = rows();
+      var counts = { all: all.length, on: all.filter(on).length };
+      counts.off = counts.all - counts.on;
+      Array.prototype.forEach.call(bar.querySelectorAll("[data-show]"), function (b) {
+        var n = b.querySelector("[data-n]");
+        if (n) n.textContent = counts[b.getAttribute("data-show")];
+      });
+    }
     function apply(show) {
       var shown = 0;
-      var all = rows();
-      all.forEach(function (row) {
+      rows().forEach(function (row) {
         var keep = show === "all" || (show === "on") === on(row);
         row.hidden = !keep;
         if (keep) shown++;
       });
-      var counts = { all: all.length, on: all.filter(on).length };
-      counts.off = counts.all - counts.on;
       Array.prototype.forEach.call(bar.querySelectorAll("[data-show]"), function (b) {
-        var key = b.getAttribute("data-show");
-        b.setAttribute("aria-pressed", String(key === show));
-        var n = b.querySelector("[data-n]");
-        if (n) n.textContent = counts[key];
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-show") === show));
       });
+      count();
       if (empty) empty.hidden = shown > 0;
       try { sessionStorage.setItem("files-show", show); } catch (e) { /* private mode */ }
+    }
+    if (window.MutationObserver) {
+      new MutationObserver(count).observe(list, { subtree: true, attributes: true, attributeFilter: ["data-access"] });
     }
     bar.hidden = false;
     bar.addEventListener("click", function (event) {

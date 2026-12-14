@@ -55,6 +55,8 @@ def test_files_has_an_allowed_filter_that_needs_javascript(owner_c) -> None:
     # An item allowed through its folder counts as allowed; a live search sets it up again.
     block = _block("function fileFilter(root)")
     assert 'row.hasAttribute("data-covered")' in block
+    # Allow and Remove flip data-access in place; the counts follow at once.
+    assert 'attributeFilter: ["data-access"]' in block
     assert "window.__fileFilter(el)" in UI_JS
 
 
