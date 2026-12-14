@@ -766,9 +766,12 @@
     var bar = (root || document).querySelector("[data-file-filter]");
     if (!bar) return;
     var list = document.querySelector("ul.files");
-    if (!list) return;
+    if (!list || list.hasAttribute("data-filter-init")) return;
+    list.setAttribute("data-filter-init", "");
     var empty = document.querySelector("[data-file-filter-empty]");
     function rows() { return Array.prototype.slice.call(list.querySelectorAll(":scope > li.file")); }
+    // data-covered is set when the page is drawn. Removing a folder reloads the page (it has
+    // no data-async), so it never goes stale here.
     function on(row) { return row.getAttribute("data-access") === "on" || row.hasAttribute("data-covered"); }
     // The counts follow each Allow or Remove at once; the rows shown change only on a choice.
     function count() {
