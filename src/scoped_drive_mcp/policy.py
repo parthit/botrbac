@@ -12,7 +12,7 @@ import anyio.to_thread
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from .audit import app_tag, audit
+from .audit import Decision, app_tag, audit
 from .auth import Principal, current_principal
 from .config import Role
 from .drive_client import (
@@ -77,6 +77,16 @@ GMAIL_TOOLS: frozenset[str] = frozenset(
 # once the person granted Google's compose scope. Nothing sends mail or changes a draft.
 GMAIL_DRAFT_TOOLS: frozenset[str] = frozenset({"gmail_create_draft", "gmail_draft_reply"})
 
+# Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
+# app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
+# attachments:send, to attach files to send_message and reply (and overflow="attach");
+# attachments:read, to list and open the files on messages. They are not tools: a
+# connection's switches name them like tools (tools_off), and `has_permission` checks them.
+ATTACHMENT_SEND = "attachments:send"
+ATTACHMENT_READ = "attachments:read"
+ATTACHMENT_PERMISSIONS: tuple[str, ...] = (ATTACHMENT_SEND, ATTACHMENT_READ)
+ATTACHMENT_READ_TOOLS: frozenset[str] = frozenset({"list_attachments", "get_attachment"})
+
 VIEWER_TOOLS: frozenset[str] = (
     GUEST_TOOLS
     | NOTION_TOOLS
@@ -103,6 +113,9 @@ VIEWER_TOOLS: frozenset[str] = (
             "get_thread",
             "reply",
             "mark_read",
+            # Files on messages; each also needs attachments:read (has_permission).
+            "list_attachments",
+            "get_attachment",
             # Working together (bridge/collab.py): who is around, requests, the board.
             "list_assistants",
             "set_status",
@@ -206,6 +219,8 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
             "get_thread",
             "reply",
             "mark_read",
+            "list_attachments",
+            "get_attachment",
             # Working together (bridge/collab.py): who is around, requests, the board.
             "list_assistants",
             "set_status",
@@ -236,12 +251,22 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # "gmail_drafts": saving drafts in it, which the person sends themselves.
     "gmail": GMAIL_TOOLS | GMAIL_DRAFT_TOOLS,
     "gmail_drafts": GMAIL_DRAFT_TOOLS,
+    # Files on mailbox messages: sending them, and opening them. Both need "mailbox" too.
+    "attachments_send": frozenset({ATTACHMENT_SEND}),
+    "attachments_read": ATTACHMENT_READ_TOOLS | {ATTACHMENT_READ},
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # A part with no saved choice for an app is on, as for every app connected before the
 # switches existed, except these: acting on X in the person's name, and reading their
 # mail, are chosen per app.
-FEATURE_DEFAULTS: dict[str, bool] = {"x_write": False, "gmail": False, "gmail_drafts": False}
+# Files on messages are new: every app connected before them starts without them.
+FEATURE_DEFAULTS: dict[str, bool] = {
+    "x_write": False,
+    "gmail": False,
+    "gmail_drafts": False,
+    "attachments_send": False,
+    "attachments_read": False,
+}
 
 
 def feature_default(name: str) -> bool:
@@ -295,6 +320,41 @@ AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
 AGENT_ROLE_MAIL_TOOLS: frozenset[str] = FEATURE_TOOLS["mailbox"]
 
 
+def has_permission(principal: Principal | None, permission: str) -> bool:
+    """Whether this call holds one of ATTACHMENT_PERMISSIONS. Only a connected app can:
+    through a named role, when its owner turned the permission on for the role (and the
+    role's mailbox); otherwise when its owner turned it on for the app. API tokens and
+    calls with no sign-in never do."""
+    if principal is None or principal.grant_id is None or off_its_role(principal):
+        return False
+    if permission not in ATTACHMENT_PERMISSIONS:
+        return False
+    if principal.agent_role is not None:
+        return permission in principal.role_attachments
+    return permission not in principal.tools_off
+
+
+# What the two attachment switches of an app turn off (FEATURE_TOOLS). Through a named
+# role, the role's own boxes decide instead (AgentRole.attachments_*, has_permission): the
+# consent page for a role's address shows no switches, so the app's would always be off.
+_ATTACHMENT_SWITCHED: frozenset[str] = (
+    FEATURE_TOOLS["attachments_send"] | FEATURE_TOOLS["attachments_read"]
+)
+
+
+def _switched_off(principal: Principal, tool: str) -> bool:
+    if principal.agent_role is not None and tool in _ATTACHMENT_SWITCHED:
+        return False
+    return tool in principal.tools_off
+
+
+def _needs_permission(principal: Principal, tool: str) -> str | None:
+    """The permission a tool also needs that this call does not hold, if any."""
+    if tool in ATTACHMENT_READ_TOOLS and not has_permission(principal, ATTACHMENT_READ):
+        return ATTACHMENT_READ
+    return None
+
+
 def outside_its_role(principal: Principal, tool: str) -> bool:
     """A call made through a named role, for a tool that role does not carry."""
     if principal.agent_role is None or tool in AGENT_ROLE_TOOLS:
@@ -336,7 +396,16 @@ SENDING_TOOLS: frozenset[str] = frozenset(
 
 
 def changes_something(tool: str) -> bool:
+    if tool == ATTACHMENT_SEND:
+        return True
+    if tool == ATTACHMENT_READ:
+        return False
     return tool != "append_chunk" and (tool not in VIEWER_TOOLS or tool in SENDING_TOOLS)
+
+
+# Refusals a tool returns as a payload (PayloadToolError) that are a permission saying no,
+# not a bad call: audited as `deny`, like a role check, not as `error`.
+DENIED_PAYLOAD_CODES: frozenset[str] = frozenset({"attachments_not_allowed", "attachment_blocked"})
 
 
 NEW_ITEM_TOOLS: frozenset[str] = frozenset(
@@ -360,6 +429,7 @@ _AUDITED_ID_ARGS = (
     "thread_id",
     "link_id",
     "plan_id",
+    "attachment_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -408,7 +478,9 @@ def may_call(principal: Principal | None, tool: str) -> bool:
         return False
     if outside_its_role(principal, tool):
         return False
-    if tool in principal.tools_off:
+    if _switched_off(principal, tool):
+        return False
+    if _needs_permission(principal, tool):
         return False
     return is_allowed(principal.role, tool)
 
@@ -425,12 +497,18 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
                 "role message their other assistants (Bot RBAC Connections, Roles)"
             )
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
-    if tool in principal.tools_off:
+    if _switched_off(principal, tool):
         raise PermissionDeniedError(
             f"'{tool}' is switched off for this app; its owner can turn it on in Connections"
         )
     if not is_allowed(principal.role, tool):
         raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
+    missing = _needs_permission(principal, tool)
+    if missing:
+        raise PermissionDeniedError(
+            f"'{tool}' needs the {missing} permission, which is off for this connection; "
+            "its owner can turn it on in Bot RBAC Connections"
+        )
     return principal
 
 
@@ -611,7 +689,8 @@ def require(
                 raise CodedToolError("invalid_input", f"Invalid input: {exc}") from None
             except PayloadToolError as exc:
                 reason = str(exc.payload.get("error") or "error")
-                await _record(tool=tool, decision="error", reason=reason, **who, **ids)
+                decision: Decision = "deny" if reason in DENIED_PAYLOAD_CODES else "error"
+                await _record(tool=tool, decision=decision, reason=reason, **who, **ids)
                 if reason == "onedrive_not_allowed":
                     item_id = exc.payload.get("file_id")
                     # A named role gets no request, as for Drive above.

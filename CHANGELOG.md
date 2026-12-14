@@ -79,6 +79,19 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- Bot Bridge: files on messages. `send_message` and `reply` take `attachments` (up to 5 files, 10 MB each,
+  20 MB a message: text, Markdown, CSV, JSON, YAML, patches, PDF, PNG, JPEG, GIF, WebP, HTML, SVG), inline
+  or by the `upload_id` of `start_upload(for_message=true)`. `list_attachments(thread_id | msg_id)` and
+  `get_attachment(attachment_id)` read them, with a 5-minute download link when `APP_BASE_URL` is set (it
+  checks the reader's rights again each time it is opened).
+  Two new permissions decide who may: `attachments:send` and `attachments:read`, off for every app and
+  every named role until you tick **Send attachments** or **Open attachments** (Connections). A named role
+  also chooses which kinds of file and how large a file it may open. Every file sent, opened or refused is
+  on Activity and in the audit log with its size and SHA-256. Files are untrusted data: their bytes must
+  match their type, names are cleaned, and nothing is shown or run. A body over 16 KB is still refused, and
+  an assistant that may attach is now told it can send it again with `overflow="attach"`, which keeps the
+  start in the message and attaches the rest as `message-overflow.md`. Messages without attachments are
+  unchanged. See [tools.md](docs/tools.md#files-on-messages-attachments).
 - X: **Allow everyone you follow** and **Allow your followers** on Files → From X add every one of those
   accounts to the X allowlist at once (by id, up to 1,000 per press), instead of one handle at a time.
   It is a copy of X's list at that moment, not a live link. **Remove all accounts** clears the allowed

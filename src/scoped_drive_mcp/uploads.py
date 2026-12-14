@@ -59,8 +59,9 @@ MAX_OPEN = 3
 MISSING_SHOWN = 50
 
 # Where a finished upload is written. A session started before targets existed has none
-# and is a Drive upload.
-TARGETS = frozenset({"drive", "onedrive"})
+# and is a Drive upload. "attachment": nowhere; send_message or reply takes its bytes as
+# a file on a message (tools/mailbox.py).
+TARGETS = frozenset({"drive", "onedrive", "attachment"})
 
 KEY = "upload:"
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -201,10 +202,13 @@ class UploadSessions:
         owner: str | None = None,
         target: str = "drive",
         direct: bool = False,
+        max_bytes: int | None = None,
     ) -> dict[str, Any]:
         """Open a session. The caller has already checked the name, type and parent.
         `target` is where finish_upload writes the file: "drive" (Google Drive, the
-        person's own or `owner`'s shared folder) or "onedrive" (the person's OneDrive)."""
+        person's own or `owner`'s shared folder), "onedrive" (the person's OneDrive), or
+        "attachment" (a file on a mailbox message, with its own `max_bytes`)."""
+        limit = self.max_bytes if max_bytes is None else max_bytes
         if target not in TARGETS:
             raise UploadError("invalid_input", "unknown upload target")
         if not isinstance(direct, bool):
@@ -219,11 +223,11 @@ class UploadSessions:
             raise UploadError(
                 "invalid_input", "size must be at least 1; use upload_file for an empty file"
             )
-        if size > self.max_bytes:
+        if size > limit:
             raise UploadError(
                 "too_large",
-                f"size is over this server's {self.max_bytes}-byte upload limit",
-                max_bytes=self.max_bytes,
+                f"size is over this server's {limit}-byte upload limit",
+                max_bytes=limit,
             )
         if not MIN_CHUNK <= chunk_size <= MAX_CHUNK:
             raise UploadError(

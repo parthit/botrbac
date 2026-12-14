@@ -5,12 +5,13 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.policy import FEATURE_TOOLS, VIEWER_TOOLS
+from scoped_drive_mcp.policy import ATTACHMENT_READ_TOOLS, FEATURE_TOOLS, VIEWER_TOOLS
 from tests.dash import client, csrf, login, post
 from tests.mail import READER, SENDER, self_pair
 from tests.test_mcp_oauth import GROK, call_tool, connect, tool_names
 
-MAILBOX = FEATURE_TOOLS["mailbox"]
+# Files on messages have switches of their own, off until ticked (test_attachments.py).
+MAILBOX = FEATURE_TOOLS["mailbox"] - ATTACHMENT_READ_TOOLS
 # Read only is the default level, so only its share of each part is listed.
 SHARED = FEATURE_TOOLS["shared"] & VIEWER_TOOLS
 
@@ -106,6 +107,8 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "attachments_send": False,
+        "attachments_read": False,
     }
 
 
@@ -315,6 +318,8 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "attachments_send": False,
+        "attachments_read": False,
     }
     # A form that showed nothing changes nothing.
     post(owner_c, "/oauth/grants/features", grant_id=gid)
@@ -325,9 +330,12 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "attachments_send": False,
+        "attachments_read": False,
     }
     # The Settings form says which parts it shows.
-    assert 'name="features_shown" value="mailbox,shared"' in owner_c.get("/connections").text
+    shown = 'name="features_shown" value="mailbox,shared,attachments_send,attachments_read"'
+    assert shown in owner_c.get("/connections").text
 
 
 def test_mailbox_lives_under_activity_and_old_address_redirects(owner_c) -> None:

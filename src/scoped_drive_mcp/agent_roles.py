@@ -63,6 +63,12 @@ MAX_ROLE_ITEMS = 200
 EVERYONE_FIELD = "*everyone"
 MAX_SHARED_ITEMS = 1000
 AUDIENCES = ("everyone", "roles", "none")
+# Files on mailbox messages (bridge/attachments.py): the kinds a role may open, and the
+# sizes its owner can choose as its largest, in MB.
+ATTACHMENT_GROUPS = ("text", "documents", "images", "markup")
+DEFAULT_ATTACHMENT_GROUPS = ("text", "documents", "images")
+ATTACHMENT_MAX_MB_CHOICES = (1, 5, 10)
+DEFAULT_ATTACHMENT_MAX_MB = 10
 
 # Lowest first. A role's level is a ceiling: the call runs at the lower of the two.
 _LEVELS: tuple[Role, ...] = (Role.VIEWER, Role.EDITOR, Role.ADMIN)
@@ -96,6 +102,25 @@ class AgentRole:
     created_at: str = field(default_factory=utc_now)
     # Whether an app connected through this role may message the owner's other assistants.
     mailbox: bool = False
+    # Files on those messages, each off until the owner turns it on (and only with
+    # `mailbox`): attaching them, opening them, which kinds it may open, and how large.
+    attachments_send: bool = False
+    attachments_read: bool = False
+    attachment_types: tuple[str, ...] = DEFAULT_ATTACHMENT_GROUPS
+    attachment_max_mb: int = DEFAULT_ATTACHMENT_MAX_MB
+
+    def attachment_permissions(self) -> frozenset[str]:
+        """policy.ATTACHMENT_PERMISSIONS this role holds: none without its mailbox."""
+        if not self.mailbox:
+            return frozenset()
+        return frozenset(
+            name
+            for name, on in (
+                ("attachments:send", self.attachments_send),
+                ("attachments:read", self.attachments_read),
+            )
+            if on
+        )
 
     def to_json(self) -> str:
         return json.dumps(
@@ -106,6 +131,10 @@ class AgentRole:
                 "items": list(self.items),
                 "created_at": self.created_at,
                 "mailbox": self.mailbox,
+                "attachments_send": self.attachments_send,
+                "attachments_read": self.attachments_read,
+                "attachment_types": list(self.attachment_types),
+                "attachment_max_mb": self.attachment_max_mb,
             },
             separators=(",", ":"),
         )
@@ -129,7 +158,33 @@ class AgentRole:
             created_at=str(data.get("created_at", "")),
             # Only a plain true turns it on: anything unreadable is off.
             mailbox=data.get("mailbox") is True,
+            attachments_send=data.get("attachments_send") is True,
+            attachments_read=data.get("attachments_read") is True,
+            attachment_types=_attachment_types(data.get("attachment_types")),
+            attachment_max_mb=_attachment_max_mb(data.get("attachment_max_mb")),
         )
+
+
+def _attachment_types(value: object) -> tuple[str, ...]:
+    """Known kinds only. A record from before attachments has none saved: the default."""
+    if value is None:
+        return DEFAULT_ATTACHMENT_GROUPS
+    if not isinstance(value, list):
+        return ()
+    return tuple(g for g in ATTACHMENT_GROUPS if g in value)
+
+
+def _attachment_max_mb(value: object) -> int:
+    """One of the choices; anything else is the smallest, never the largest."""
+    if value is None:
+        return DEFAULT_ATTACHMENT_MAX_MB
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value in ATTACHMENT_MAX_MB_CHOICES
+    ):
+        return value
+    return min(ATTACHMENT_MAX_MB_CHOICES)
 
 
 class AgentRoles:
@@ -173,6 +228,7 @@ class AgentRoles:
         allowlisted: Collection[str],
         slug: str = "",
         mailbox: bool = False,
+        attachments: dict[str, object] | None = None,
     ) -> AgentRole:
         """Create the role, or replace the one with the same slug. `allowlisted` is the
         owner's allowlist right now: a role can only list items that are on it.
@@ -212,6 +268,17 @@ class AgentRoles:
         if existing is None and saved >= MAX_ROLES:
             raise AgentRoleError(f"You can have at most {MAX_ROLES} roles. Delete one first.")
         role = AgentRole(slug=slug, name=name, level=level, items=chosen, mailbox=bool(mailbox))
+        if attachments is not None:
+            role = _with_attachments(role, attachments)
+        elif existing is not None:
+            # A form that did not show the attachment boxes leaves them as they were.
+            role = replace(
+                role,
+                attachments_send=existing.attachments_send,
+                attachments_read=existing.attachments_read,
+                attachment_types=existing.attachment_types,
+                attachment_max_mb=existing.attachment_max_mb,
+            )
         if existing is not None:
             role = replace(role, created_at=existing.created_at)
         self.store.hset(self.key, slug, role.to_json())
@@ -311,6 +378,22 @@ class AgentRoles:
         return True
 
 
+def _with_attachments(role: AgentRole, chosen: dict[str, object]) -> AgentRole:
+    """The role with the attachment choices of the owner's form."""
+    types = chosen.get("types")
+    picked = tuple(g for g in ATTACHMENT_GROUPS if isinstance(types, list | tuple) and g in types)
+    size = chosen.get("max_mb")
+    if not isinstance(size, int) or size not in ATTACHMENT_MAX_MB_CHOICES:
+        raise AgentRoleError("Choose the largest file this role may open.")
+    return replace(
+        role,
+        attachments_send=chosen.get("send") is True,
+        attachments_read=chosen.get("read") is True,
+        attachment_types=picked,
+        attachment_max_mb=size,
+    )
+
+
 # The named role this call runs under, or None for a call to plain `/mcp`.
 current_agent_role: ContextVar[AgentRole | None] = ContextVar("current_agent_role", default=None)
 
@@ -365,6 +448,9 @@ class AgentRoleMiddleware:
                 role=narrowed(principal.role, role.level),
                 agent_role=role.slug,
                 role_mailbox=role.mailbox and principal.grant_id is not None,
+                role_attachments=(
+                    role.attachment_permissions() if principal.grant_id is not None else frozenset()
+                ),
             )
         )
         reset_role = current_agent_role.set(role)
