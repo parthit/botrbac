@@ -168,7 +168,11 @@ def _close_quietly(conn: Any) -> None:
 # serverless instance is frozen between requests and the pooler closes idle sockets, so
 # an older one is replaced instead of trusted.
 PG_IDLE_SECONDS = 10.0
-PG_POOL_SIZE = 4
+# Idle connections kept. A dashboard page makes up to eight reads side by side (the nav
+# badges and the page's own, pages/common.py `warm`), and each needs a connection: with
+# fewer kept than that, every page would open new ones (TCP, TLS and sign-in each time)
+# and close them again when it was done.
+PG_POOL_SIZE = 8
 # Expired rows are only removed when their own key is read again, so keys that are
 # written once (rate-limit windows, idempotency marks, abandoned upload pieces) need a
 # sweep. An instance runs a small one (PG_SWEEP_INLINE rows) at most this often, inside

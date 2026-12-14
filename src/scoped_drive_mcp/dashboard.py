@@ -64,6 +64,7 @@ from .pages.common import (  # noqa: F401
     is_connection_ended,
     normalize_page_token,
     shared_href,
+    warm,
 )
 from .pages.connections import connection_pages
 from .pages.consent import consent_pages
@@ -171,6 +172,7 @@ from .static_assets import (  # noqa: F401
     ui_script,
     web_manifest,
 )
+from .store.page_reads import page_reads
 from .terminal.feature import Kit as TerminalKit
 
 logger = logging.getLogger(__name__)
@@ -315,9 +317,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             return None
         if not settings.sign_in_allowed(owner):
             return None
-        if not ctx.directory.session_alive(request.session.get("sid"), owner):
-            return None
-        if not ctx.directory.is_known_user(owner):
+        # The session record and the user index, read together.
+        if not ctx.directory.signed_in(request.session.get("sid"), owner):
             return None
         return owner
 
@@ -382,6 +383,22 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
         return wrapped
 
+    def warming(*reads: Callable[[], Any]) -> Callable[[Request], Awaitable[None]]:
+        """An `alongside` for `owner_only`: store reads a page is about to make, started
+        together beside the nav badges (pages/common.py `warm`). The page then finds
+        them already read instead of waiting for each in turn."""
+
+        async def run(request: Request) -> None:
+            await blocking(warm, *reads)
+
+        return run
+
+    def my_grants() -> Any:
+        return ctx.mcp_oauth.list_grants(current_actor.get()) if ctx.mcp_oauth else []
+
+    def my_roles() -> Any:
+        return ctx.agent_roles.all() if ctx.agent_roles is not None else []
+
     def owner_only(
         handler: Handler, *, alongside: Callable[[Request], Awaitable[None]] | None = None
     ) -> Handler:
@@ -408,8 +425,14 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 return RedirectResponse(f"/login?{urlencode({'next': target})}", status_code=303)
             reset = current_actor.set(email)
             try:
-                await remember_pending(request, alongside)
-                return await handler(request)
+                if request.method != "GET":
+                    await remember_pending(request, alongside)
+                    return await handler(request)
+                # A page asks the store for the same things in several places; while it
+                # is built, each is read once (store/page_reads.py).
+                with page_reads():
+                    await remember_pending(request, alongside)
+                    return await handler(request)
             except OwnerNotConnectedError:
                 if wants_json(request):
                     return refused(
@@ -568,6 +591,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             "error.html", 404, message="This page doesn’t exist.", title="Page not found"
         )
 
+    connections_reads = warming(ctx.allowlist.entries, my_roles, ctx.connection_rows, my_grants)
     routes = [
         Route("/confirm.js", confirm_script, methods=["GET"]),
         Route("/login", safely(signin.login), methods=["GET"]),
@@ -597,7 +621,19 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
-        Route("/overview", owner_only(files.overview), methods=["GET"]),
+        Route(
+            "/overview",
+            owner_only(
+                files.overview,
+                alongside=warming(
+                    ctx.allowlist.entries,
+                    ctx.connection_rows,
+                    my_grants,
+                    lambda: ctx.first_reads.recent() if ctx.first_reads else None,
+                ),
+            ),
+            methods=["GET"],
+        ),
         Route(
             "/files", owner_only(prefs.files_page, alongside=prefs.files_counts), methods=["GET"]
         ),
@@ -609,8 +645,16 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/files/batch", csrf_protected(files.files_batch), methods=["POST"]),
         Route("/access", prefs.moved("/files", tab="allowed"), methods=["GET"]),
         Route("/sharing", owner_only(prefs.sharing_hub), methods=["GET"]),
-        Route("/settings", owner_only(prefs.settings_page), methods=["GET"]),
-        Route("/connections", owner_only(prefs.settings_page), methods=["GET"]),
+        Route(
+            "/settings",
+            owner_only(prefs.settings_page, alongside=connections_reads),
+            methods=["GET"],
+        ),
+        Route(
+            "/connections",
+            owner_only(prefs.settings_page, alongside=connections_reads),
+            methods=["GET"],
+        ),
         Route("/sharing/add", csrf_protected(share.share_add), methods=["POST"]),
         Route("/sharing/remove", csrf_protected(share.share_remove), methods=["POST"]),
         Route("/sharing/audience", csrf_protected(share.share_audience), methods=["POST"]),
@@ -655,7 +699,14 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/drops/{drop_id}/piece/{n}", owner_only(drops.drop_piece_get), methods=["GET"]),
         Route("/drops/{drop_id}/piece/{n}/url", owner_only(drops.drop_piece_link), methods=["GET"]),
         Route("/drops/{drop_id}/{action}", csrf_protected(drops.drop_act), methods=["POST"]),
-        Route("/inbox", owner_only(inbox.inbox_page), methods=["GET"]),
+        Route(
+            "/inbox",
+            owner_only(
+                inbox.inbox_page,
+                alongside=warming(my_grants, lambda: ctx.requests.recent(100)),
+            ),
+            methods=["GET"],
+        ),
         Route("/inbox/mark", csrf_protected(inbox.inbox_mark), methods=["POST"]),
         Route("/push/subscribe", csrf_protected(push.push_subscribe), methods=["POST"]),
         Route("/push/unsubscribe", csrf_protected(push.push_unsubscribe), methods=["POST"]),
@@ -663,7 +714,20 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/requests/{rid}", owner_only(reqs.request_detail), methods=["GET"]),
         Route("/requests/{rid}/approve", csrf_protected(reqs.request_approve), methods=["POST"]),
         Route("/requests/{rid}/deny", csrf_protected(reqs.request_deny), methods=["POST"]),
-        Route("/activity", owner_only(prefs.activity_hub), methods=["GET"]),
+        Route(
+            "/activity",
+            owner_only(
+                prefs.activity_hub,
+                alongside=warming(
+                    ctx.activity.recent,
+                    my_grants,
+                    ctx.allowlist.entries,
+                    lambda: ctx.ext_allowlist.entries() if ctx.ext_allowlist else None,
+                    lambda: ctx.requests.recent(300),
+                ),
+            ),
+            methods=["GET"],
+        ),
         Route("/bridge", prefs.moved("/sharing", tab="people"), methods=["GET"]),
         Route("/bridge/webhook", csrf_protected(prefs.bridge_webhook), methods=["POST"]),
         Route("/bridge/invite", csrf_protected(prefs.bridge_invite), methods=["POST"]),

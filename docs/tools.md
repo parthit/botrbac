@@ -125,6 +125,9 @@ to it. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed. 
 
 There are deliberately **no** tools to move files, share files, change permissions or permanently delete.
 A client only sees the tools its role allows (`tools/list` is filtered), and calls to anything else are refused.
+The list is sent without what says nothing: the `title` annotations Pydantic adds to every argument, and an
+output schema that only says "an object". Names, descriptions, arguments, required arguments and hints are
+unchanged; an assistant reads the whole list each time it connects, so this is about 15% less to read.
 Items you granted directly can't be renamed or trashed by an assistant (a directly granted *file* can still have its
 content edited by an editor token); things inside a granted folder can.
 

@@ -1202,7 +1202,7 @@ def test_login_page_forgets_an_account_whose_session_has_ended(owner_c, p2_app) 
 
     assert OWNER_EMAIL in owner_c.get("/overview").text
     directory = p2_app.state.dashboard.directory
-    directory.session_alive = lambda sid, owner: False
+    directory.signed_in = lambda sid, owner: False
     page = owner_c.get("/login")
     assert page.status_code == 200 and OWNER_EMAIL not in page.text
 

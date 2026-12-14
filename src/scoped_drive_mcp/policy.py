@@ -7,6 +7,7 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any, ParamSpec, TypeVar
 
+import anyio
 import anyio.to_thread
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
@@ -505,6 +506,23 @@ def _unencodable(value: Any, depth: int = 0) -> bool:
     return False
 
 
+async def _record(**row: Any) -> None:
+    """`audit(**row)`, off the event loop. The Activity row is a store round trip, and a
+    tool's wrapper runs on the loop: written there, every other request this instance is
+    serving waited for it (forty calls at once took forty round trips, one after another).
+
+    It is awaited, so the row is written before the tool's answer goes out, as before, and
+    shielded, so a call that was cancelled (the client went away) is still recorded. The
+    worker thread gets a copy of this call's context: the person, the app, the request id."""
+    with anyio.CancelScope(shield=True):
+        await anyio.to_thread.run_sync(functools.partial(_audit_row, row))
+
+
+def _audit_row(row: dict[str, Any]) -> None:
+    # Looked up when called, so a test that replaces `policy.audit` still sees every row.
+    audit(**row)
+
+
 def require(
     tool: str,
     *,
@@ -546,13 +564,13 @@ def require(
             try:
                 check_permission(principal, tool)
             except PermissionDeniedError as exc:
-                audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
+                await _record(tool=tool, decision="deny", reason=str(exc), **who, **ids)
                 raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None
 
             if _unencodable((args, kwargs)):
                 # Half of a surrogate pair cannot be written as UTF-8: stored, it broke
                 # every page and tool answer that later showed it, the other person's too.
-                audit(tool=tool, decision="deny", reason="invalid_input", **who, **ids)
+                await _record(tool=tool, decision="deny", reason="invalid_input", **who, **ids)
                 raise CodedToolError(
                     "invalid_input",
                     "Invalid input: the text holds a character that is not valid Unicode "
@@ -563,7 +581,7 @@ def require(
             try:
                 result = await fn(*args, **kwargs)
             except OutOfScopeError as exc:
-                audit(tool=tool, decision="deny", reason="out_of_scope", **who, **ids)
+                await _record(tool=tool, decision="deny", reason="out_of_scope", **who, **ids)
                 if named_role:
                     # No access request: approving one adds to the allowlist, not to the
                     # role, so the retry would be refused again. The owner edits the role.
@@ -583,17 +601,17 @@ def require(
                     raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
                 return access_required_result(payload)  # type: ignore[return-value]
             except TrashedError as exc:
-                audit(tool=tool, decision="deny", reason="trashed", **who, **ids)
+                await _record(tool=tool, decision="deny", reason="trashed", **who, **ids)
                 raise CodedToolError("trashed", f"Not found: {exc}") from None
             except ForbiddenError as exc:
-                audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
+                await _record(tool=tool, decision="deny", reason=str(exc), **who, **ids)
                 raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
             except InvalidInputError as exc:
-                audit(tool=tool, decision="error", reason=str(exc), **who, **ids)
+                await _record(tool=tool, decision="error", reason=str(exc), **who, **ids)
                 raise CodedToolError("invalid_input", f"Invalid input: {exc}") from None
             except PayloadToolError as exc:
                 reason = str(exc.payload.get("error") or "error")
-                audit(tool=tool, decision="error", reason=reason, **who, **ids)
+                await _record(tool=tool, decision="error", reason=reason, **who, **ids)
                 if reason == "onedrive_not_allowed":
                     item_id = exc.payload.get("file_id")
                     # A named role gets no request, as for Drive above.
@@ -609,13 +627,13 @@ def require(
                             return access_required_result(denied)  # type: ignore[return-value]
                 return payload_error_result(tool, exc.payload)  # type: ignore[return-value]
             except ToolError as exc:
-                audit(tool=tool, decision="error", reason=str(exc), **who, **ids)
+                await _record(tool=tool, decision="error", reason=str(exc), **who, **ids)
                 raise
             except BotNotConnectedError as exc:
-                audit(tool=tool, decision="error", reason="bot_not_connected", **who, **ids)
+                await _record(tool=tool, decision="error", reason="bot_not_connected", **who, **ids)
                 raise CodedToolError("not_connected", exc.user_message) from None
             except NotionApiError as exc:
-                audit(tool=tool, decision="error", reason="notion_error", **who, **ids)
+                await _record(tool=tool, decision="error", reason="notion_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
                 if getattr(exc, "code", "") == "validation_error":
                     # On API version 2022-06-28, a database with more than one data source
@@ -631,7 +649,7 @@ def require(
                     retryable=True,
                 ) from None
             except OneDriveApiError as exc:
-                audit(tool=tool, decision="error", reason="onedrive_error", **who, **ids)
+                await _record(tool=tool, decision="error", reason="onedrive_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
                 raise CodedToolError(
                     "upstream_error",
@@ -639,7 +657,7 @@ def require(
                     retryable=True,
                 ) from None
             except TwitterApiError as exc:
-                audit(tool=tool, decision="error", reason="twitter_error", **who, **ids)
+                await _record(tool=tool, decision="error", reason="twitter_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
                 raise CodedToolError(
                     "upstream_error",
@@ -647,7 +665,7 @@ def require(
                     retryable=True,
                 ) from None
             except GmailApiError as exc:
-                audit(tool=tool, decision="error", reason="gmail_error", **who, **ids)
+                await _record(tool=tool, decision="error", reason="gmail_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
                 raise CodedToolError(
                     "upstream_error",
@@ -655,7 +673,7 @@ def require(
                     retryable=True,
                 ) from None
             except Exception as exc:
-                audit(tool=tool, decision="error", reason=type(exc).__name__, **who, **ids)
+                await _record(tool=tool, decision="error", reason=type(exc).__name__, **who, **ids)
                 logger.exception("tool %s failed", tool)
                 if is_connection_ended(exc):
                     # Google refused to renew the Drive connection: only the human
@@ -696,7 +714,7 @@ def require(
                 # The new post, next to the post it replies to (reply_to).
                 new_post = result.get("id")
                 ids["post_id"] = new_post if isinstance(new_post, str) else None
-            audit(tool=tool, decision="allow", reason="ok", **who, **ids)
+            await _record(tool=tool, decision="allow", reason="ok", **who, **ids)
             return result
 
         setattr(wrapper, GUARDED_ATTR, tool)

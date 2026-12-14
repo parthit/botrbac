@@ -323,15 +323,21 @@ def page_for(path: str) -> SitePage | None:
 
 def site_routes() -> list[Route]:
     # Imported here: rendering imports this module for the page menu.
-    from .rendering import render, render_plain
+    from .rendering import cached_for_everyone, render, render_plain
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
         async def endpoint(request: Request) -> Response:
             # With a session (the full app), a signed-in person keeps their dashboard menu
             # and the header marks the current page. The setup-only app has no session.
-            if "session" in request.scope:
-                return render(request, page.template, page=page, site_pages=SITE_PAGES)
-            return render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            if "session" not in request.scope:
+                return render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            response = render(request, page.template, page=page, site_pages=SITE_PAGES)
+            if request.session:
+                return response
+            # Nobody is signed in and the session holds nothing: this is the page every
+            # visitor gets, so the CDN may keep it. While it does, a signed-in person is
+            # served that copy too (the public header instead of their dashboard menu).
+            return cached_for_everyone(response)
 
         return endpoint
 

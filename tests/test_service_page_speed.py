@@ -211,7 +211,10 @@ def test_the_shared_pool_trusts_a_custom_ca_bundle(monkeypatch) -> None:
         return real(*args, **kwargs)
 
     monkeypatch.setattr(ssl, "create_default_context", recording)
-    SharedTransport()
+    pool = SharedTransport()
+    # The pools are built on first use, not when the module is imported.
+    assert cafiles == []
+    assert pool._inner is not None and pool._proxied
     # The direct pool and the proxied one (its target and the proxy itself).
     assert cafiles and set(cafiles) == {"/etc/company-ca.pem"}
 
@@ -297,7 +300,7 @@ def test_onedrive_tab_reads_the_connection_and_its_list_once(owner, memstore, se
     assert owner.get("/files?tab=onedrive").status_code == 200
     assert _trips(memstore, "get", "vault:onedrive_token") == 1  # was 2
     # One read for the page, one for the Allowed tab's count beside the nav badges.
-    assert _trips(memstore, "hgetall", "onedrive_allowlist") == 2  # was 3
+    assert _trips(memstore, "hgetall", "onedrive_allowlist") == 1  # was 3, then 2
     assert services["onedrive"].calls == [("children", None)]
 
 
@@ -318,7 +321,7 @@ def test_notion_tab_reads_the_connection_and_its_list_once(owner, memstore, monk
     assert page.status_code == 200
     assert "Team wiki" in page.text
     assert _trips(memstore, "get", "vault:notion_token") == 1  # was 2
-    assert _trips(memstore, "hgetall", "notion_allowlist") == 2  # was 3
+    assert _trips(memstore, "hgetall", "notion_allowlist") == 1  # was 3, then 2
     assert searches == [""]
 
 
@@ -426,10 +429,11 @@ def test_shared_with_me_reads_the_pairings_once_for_the_page(pair, memstore) -> 
     memstore.trips.clear()
     page = eve.get("/sharing?tab=with-me")
     assert page.status_code == 200 and "Projects" in page.text
-    # Each read of `bridge:user:<email>` starts one walk over that person's pairings:
-    # the nav badge, the page's list of people, and the pairing checks each source and
-    # the Ask form still make for every person before showing anything of theirs.
-    assert _trips(memstore, "hgetall", f"bridge:user:{EVE}") == 4  # was 5
+    # The nav badge, the page's list of people, and the pairing checks each source and
+    # the Ask form make for every person all ask for `bridge:user:<email>`. The checks
+    # still run each time; while one page is built the store is asked once
+    # (store/page_reads.py).
+    assert _trips(memstore, "hgetall", f"bridge:user:{EVE}") == 1  # was 5, then 4
 
 
 def test_files_reads_pairings_while_drive_lists(pair, world, monkeypatch) -> None:
