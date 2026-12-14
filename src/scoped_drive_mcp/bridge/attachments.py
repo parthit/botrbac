@@ -131,7 +131,6 @@ _BINARY_MAGIC: tuple[tuple[bytes, str], ...] = (
     (b"GIF89a", "image/gif"),
     # Formats that are never accepted, named so text that is really one is refused.
     (b"PK\x03\x04", "application/zip"),
-    (b"MZ", "application/x-msdownload"),
     (b"\x7fELF", "application/x-executable"),
     (b"\x1f\x8b", "application/gzip"),
 )
@@ -193,11 +192,22 @@ def clean_filename(raw: Any, mime: str) -> str:
     return stem[: MAX_FILENAME_CHARS - len(suffix)].rstrip(" .") + suffix
 
 
+def _is_pe(data: bytes) -> bool:
+    """A Windows executable: "MZ", and at e_lfanew (offset 0x3c) a "PE\\0\\0" header. Two
+    bytes alone would refuse any text that starts with "MZ"."""
+    if len(data) < 0x40 or not data.startswith(b"MZ"):
+        return False
+    offset = int.from_bytes(data[0x3C:0x40], "little")
+    return data[offset : offset + 4] == b"PE\0\0"
+
+
 def sniff(data: bytes) -> str | None:
     """The binary type these bytes start like, or None."""
     for magic, mime in _BINARY_MAGIC:
         if data.startswith(magic):
             return mime
+    if _is_pe(data):
+        return "application/x-msdownload"
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return None
@@ -249,6 +259,9 @@ class AttachmentRights:
     # The kinds of file (GROUPS) this caller may open, and the largest.
     groups: frozenset[str] = field(default_factory=lambda: DEFAULT_GROUPS)
     max_bytes: int = MAX_ATTACHMENT_BYTES
+    # The named role the caller reached the mailbox through, if any: a download link
+    # checks that role's rights again when it is opened.
+    role: str | None = None
 
     def refusal(self, mime: str, size: int) -> str | None:
         """Why this caller may not open a file of this type and size, or None."""
@@ -319,6 +332,17 @@ def prepare(items: Any) -> list[Prepared]:
     return out
 
 
+def _utf8_length(text: str) -> int:
+    """How many bytes `text` takes as UTF-8, measured a slice at a time so the whole of an
+    oversized string is never encoded at once."""
+    if text.isascii():
+        return len(text)
+    step = 1 << 16
+    return sum(
+        len(text[i : i + step].encode("utf-8", "surrogatepass")) for i in range(0, len(text), step)
+    )
+
+
 def _prepare_one(item: dict[str, Any]) -> Prepared:
     mime = normalize_mime(item.get("mime_type"))
     if mime not in TYPES:
@@ -343,8 +367,12 @@ def _prepare_one(item: dict[str, Any]) -> Prepared:
     elif given[0] == "content_text":
         if not isinstance(value, str):
             raise MailboxError("invalid_input", "content_text must be a string.")
+        # A character is up to 4 bytes: a string this long is too large whatever it holds,
+        # and a shorter one is measured in bytes before the whole of it is encoded.
         if len(value) > MAX_ATTACHMENT_BYTES:
             raise _too_large(filename, len(value))
+        if len(value) * 4 > MAX_ATTACHMENT_BYTES and _utf8_length(value) > MAX_ATTACHMENT_BYTES:
+            raise _too_large(filename, _utf8_length(value))
         data = value.encode("utf-8")
     else:
         if not isinstance(value, str):
@@ -432,6 +460,9 @@ class AttachmentMixin:
     _link_for_thread: Callable[[str, str], dict[str, Any]]
     _require_party: Callable[[str, str], dict[str, Any]]
     on_attachment_event: Callable[[str, str, str, dict[str, str | None]], None] | None
+    # (reader address, named role or None) -> the reader's rights as they are now, or None
+    # when it no longer has a connection. Set by the server; unset in plain unit tests.
+    reader_rights: Callable[[str, str | None], AttachmentRights | None] | None
 
     # ---- the audit trail --------------------------------------------------------
 
@@ -467,8 +498,9 @@ class AttachmentMixin:
 
     # ---- writing ----------------------------------------------------------------
 
-    def _charge_attachments(self, you: str, files: list[Prepared]) -> None:
-        """Refuse when this account's attachments today would pass the daily cap."""
+    def _charge_attachments(self, you: str, files: list[Prepared], write: bool = True) -> None:
+        """Refuse when this account's attachments today would pass the daily cap; with
+        `write`, count them."""
         total = sum(p.size for p in files)
         if not total:
             return
@@ -485,7 +517,8 @@ class AttachmentMixin:
                 f"{ATTACHMENT_BYTES_PER_DAY}.",
                 retry_after_seconds=DAY - int(self._now()) % DAY,
             )
-        self.store.set(key, str(used + total), ex=DAY)
+        if write:
+            self.store.set(key, str(used + total), ex=DAY)
 
     def _store_attachments(self, message: dict[str, Any], files: list[Prepared]) -> None:
         """Save each file's parts, then its record. Saving the same files again (a retry
@@ -684,7 +717,7 @@ class AttachmentMixin:
             end = byte_offset + len(data)
             out["next_byte_offset"] = end if end < size else None
             out["handling"] = _FILE_HANDLING
-        link = self.download_url(email, att, message)
+        link = self.download_url(email, att, message, rights)
         if link:
             out["download_url"] = link
             out["download_expires_in_seconds"] = DOWNLOAD_URL_TTL
@@ -693,7 +726,9 @@ class AttachmentMixin:
 
     # ---- download links ----------------------------------------------------------
 
-    def download_url(self, email: str, att: str, message: dict[str, Any]) -> str | None:
+    def download_url(
+        self, email: str, att: str, message: dict[str, Any], rights: AttachmentRights
+    ) -> str | None:
         """A link to the whole file for DOWNLOAD_URL_TTL seconds. The link is a random
         token; what it opens is kept in the store, with the one mailbox address that can
         see the message (this assistant's), so it reads exactly what this assistant may
@@ -705,19 +740,53 @@ class AttachmentMixin:
         if reader is None:
             return None
         token = secrets.token_urlsafe(24)
-        record = {"a": att, "r": reader, "e": int(self._now()) + DOWNLOAD_URL_TTL}
+        record = {
+            "a": att,
+            "r": reader,
+            "e": int(self._now()) + DOWNLOAD_URL_TTL,
+            # The rights it was given under, and the named role they came from.
+            "s": rights.role or "",
+            "g": sorted(rights.groups),
+            "m": rights.max_bytes,
+        }
         self.store.set(f"bridge:attdl:{token}", json.dumps(record), ex=DOWNLOAD_URL_TTL)
         return f"{self.base_url}{DOWNLOAD_PATH}{token}"
 
+    def _download_refusal(
+        self, reader: str, given: AttachmentRights, mime: str, size: Any
+    ) -> str | None:
+        """Why the reader may not open this file now: under the rights the link was given
+        with, then under its rights as they are now (`reader_rights`). A lookup that
+        fails, or finds the connection gone, refuses."""
+        why = given.refusal(mime, int(size or 0))
+        if why is not None or self.reader_rights is None:
+            return why
+        try:
+            now = self.reader_rights(reader, given.role)
+        except Exception:
+            logging.getLogger(__name__).warning("download_rights_failed", exc_info=True)
+            now = None
+        if now is None:
+            return "attachments_not_allowed"
+        return now.refusal(mime, int(size or 0))
+
     def open_download(self, token: str) -> tuple[str, dict[str, Any], dict[str, Any], bytes]:
         """(reader, message, attachment, bytes) for a download link that exists, has not
-        expired, and whose reader can still see the message."""
+        expired, whose reader can still see the message, and whose reader may still open
+        it: its rights are looked up again (`reader_rights`), so turning attachments off
+        or narrowing a role also stops a link handed out before."""
         if not _DOWNLOAD_TOKEN.fullmatch(token or ""):
             raise MailboxError("not_found", "Not found.")
         raw = self.store.get(f"bridge:attdl:{token}")
         try:
             data = json.loads(raw) if raw else None
             att, reader, exp = str(data["a"]), str(data["r"]), int(data["e"])  # type: ignore[index]
+            given = AttachmentRights(
+                read=True,
+                groups=frozenset(str(g) for g in data["g"]),  # type: ignore[index]
+                max_bytes=int(data["m"]),  # type: ignore[index]
+                role=str(data["s"]) or None,  # type: ignore[index]
+            )
         except (ValueError, KeyError, TypeError):
             raise MailboxError("not_found", "Not found.") from None
         if exp < self._now():
@@ -726,13 +795,17 @@ class AttachmentMixin:
         # Read as that one assistant (scoped: its own inbox only), as when it got the link.
         with as_assistant(Assistant(grant, "", scoped=True) if sep else None):
             message, shown = self.find_attachment(email, att)
+        fields = {**self._file_fields(message, shown), "reader": reader}
+        why = self._download_refusal(reader, given, str(shown["mime_type"]), shown["size"])
+        if why is not None:
+            self._attachment_event("read", "deny", why, **fields)
+            raise MailboxError("attachment_blocked", _BLOCKED_TEXT[why], reason=why)
         data_bytes = self.attachment_bytes(att)
         self._attachment_event(
             "read",
             "allow",
             "download_link",
-            reader=reader,
-            **self._file_fields(message, shown),
+            **fields,
         )
         return reader, message, shown, data_bytes
 

@@ -82,7 +82,8 @@ version may include breaking changes; they are called out under **Changed** or *
 - Bot Bridge: files on messages. `send_message` and `reply` take `attachments` (up to 5 files, 10 MB each,
   20 MB a message: text, Markdown, CSV, JSON, YAML, patches, PDF, PNG, JPEG, GIF, WebP, HTML, SVG), inline
   or by the `upload_id` of `start_upload(for_message=true)`. `list_attachments(thread_id | msg_id)` and
-  `get_attachment(attachment_id)` read them, with a 5-minute download link when the server can sign one.
+  `get_attachment(attachment_id)` read them, with a 5-minute download link when `APP_BASE_URL` is set (it
+  checks the reader's rights again each time it is opened).
   Two new permissions decide who may: `attachments:send` and `attachments:read`, off for every app and
   every named role until you tick **Send attachments** or **Open attachments** (Connections). A named role
   also chooses which kinds of file and how large a file it may open. Every file sent, opened or refused is
@@ -141,6 +142,40 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- **Dashboard pages load faster.** A page now asks the store for each record once (it used to ask for
+  the allowlist, the connected apps and your pairings two or three times), checks your session in one
+  round trip instead of two, and Overview, Connections, Activity and Inbox start their reads together
+  instead of one after another. With a store that takes 20 ms a call, Overview went from about 290 ms of
+  waiting to about 125 ms, Connections from 310 to 105 and Activity from 295 to 85. This applies to
+  pages you open only: assistants' calls and form posts read the store every time, as before
+  ([architecture.md](docs/architecture.md#consistency-and-caching)).
+- **Guides and legal pages are served from the CDN.** `/docs` and its guides, `/faq`, `/about`,
+  `/privacy`, `/terms`, `robots.txt` and `llms.txt` may be kept by the CDN for five minutes when the
+  visitor is not signed in, so they no longer wait for the function to start. While the CDN holds a
+  guide, a signed-in person sees it with the public header instead of the dashboard menu.
+- **Tool calls no longer wait for each other.** The Activity row of every tool call (and of every
+  refused token) was written on the server's event loop, so while one call's row was on its way to the
+  store nothing else on that instance moved. Forty calls arriving together took forty store round trips
+  one after another; they now overlap (about 1,030 ms down to 230 ms with a 20 ms store). The row is
+  still written before the tool answers, and still written when the client has gone away.
+- **A shorter tool list.** `tools/list` no longer sends the `title` annotations on every argument or
+  an output schema that only says "an object": about 15% less for an assistant to read each time it
+  connects. Names, descriptions and arguments are unchanged ([tools.md](docs/tools.md)).
+- **Faster cold start, smaller deployment.** The connection pools for Notion, OneDrive, X and Gmail are
+  built on the first call to each, not at start (about 0.15 s less on a cold start), and `vercel.json`
+  leaves Google's description files for APIs other than Drive out of the function. On Postgres the
+  server keeps up to 8 idle connections instead of 4, enough for one page's reads side by side.
+- Activity: rows are grouped under day headings (Today, Yesterday, then the date) in your own time
+  zone, and a row under an earlier day shows only its time.
+- Files: an **All / Assistants can open / Can’t open** filter above the list (an item allowed through
+  its folder counts as one they can open). On a wide screen each item is one line, with its type, status and buttons beside
+  its name.
+- Connections › Services lists the services this server doesn't offer (Notion, OneDrive, X, Gmail) in a
+  **Not on this server** card, instead of a vague "More services" box.
+- Sharing › Pairings starts with **Share your first file**, three steps that tick themselves off, until
+  you have a pairing and have shared something.
+- Assistant cards on Connections have shorter notes (what it can open, the wake-up, Rename), and the
+  agent-identity setup is folded into **Advanced: agents that run without you** at the end of the tab.
 - **Connections → Services:** once Google refuses to renew a Google Drive connection, its card says
   **Reconnect needed** with a **Reconnect Google Drive** button, instead of **Connected**. It used to
   stay **Connected** while Files said **Reconnect Google Drive** and assistants could open nothing.

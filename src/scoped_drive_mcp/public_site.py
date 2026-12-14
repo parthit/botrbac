@@ -14,7 +14,7 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from . import site_pages as site_registry
-from .rendering import _env, render_plain
+from .rendering import _env, cached_for_everyone, render_plain
 from .site_pages import site_routes
 from .static_assets import (
     apple_touch_icon,
@@ -32,15 +32,17 @@ from .static_assets import (
 
 
 async def terms_page(_: Request) -> Response:
-    return render_plain("terms.html")
+    return cached_for_everyone(render_plain("terms.html"))
 
 
 async def privacy_page(request: Request) -> Response:
-    return render_plain(
-        "privacy.html",
-        notion_create=getattr(request.app.state, "notion_create", False),
-        twitter_post=getattr(request.app.state, "twitter_post", False),
-        twitter_engage=getattr(request.app.state, "twitter_engage", False),
+    return cached_for_everyone(
+        render_plain(
+            "privacy.html",
+            notion_create=getattr(request.app.state, "notion_create", False),
+            twitter_post=getattr(request.app.state, "twitter_post", False),
+            twitter_engage=getattr(request.app.state, "twitter_engage", False),
+        )
     )
 
 
@@ -165,7 +167,9 @@ def robots(_: Request) -> Response:
     base = _site_base()
     if base:
         lines += ["", f"Sitemap: {base}/sitemap.xml"]
-    return Response("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8")
+    return cached_for_everyone(
+        Response("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8")
+    )
 
 
 def sitemap_entries() -> list[tuple[str, dt.date]]:
@@ -196,7 +200,7 @@ def llms_txt(_: Request) -> Response:
     body = _env.get_template("llms_site.txt").render(
         site_pages=site_registry.SITE_PAGES, faq=site_registry.faq_items()
     )
-    return Response(body, media_type="text/markdown; charset=utf-8")
+    return cached_for_everyone(Response(body, media_type="text/markdown; charset=utf-8"))
 
 
 def legal_routes() -> list[Route]:

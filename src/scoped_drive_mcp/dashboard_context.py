@@ -11,7 +11,7 @@ from typing import Any
 from .access import AccessRequests
 from .auth import current_actor
 from .config import Settings
-from .connections import CONNECTIONS, NOTION_WITH_CREATE, twitter_connection
+from .connections import CONNECTIONS, NOTION_WITH_CREATE, Connection, twitter_connection
 from .drive_client import (
     BotNotConnectedError,
     DriveAccessError,
@@ -328,6 +328,17 @@ class DashboardContext:
                 }
             )
         return rows
+
+    def unoffered_connections(self) -> list[Connection]:
+        """The services this server could offer but doesn't (their app keys aren't set), so
+        Connections can name them instead of leaving people to wonder."""
+        offered = {
+            "notion": self.notion is not None,
+            "microsoft": self.onedrive is not None,
+            "gmail": self.gmail_offered(),
+            "twitter": self.twitter is not None,
+        }
+        return [c for c in CONNECTIONS.values() if not offered.get(c.provider, True)]
 
     def disconnect_drive(self) -> str | None:
         """Forget this person's Drive token, current or old. Returns it so Google can

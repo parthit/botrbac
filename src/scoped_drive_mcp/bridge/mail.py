@@ -97,7 +97,7 @@ class MailMixin:
     _trust: Callable[[dict[str, Any]], str]
     _purge_collab: Callable[[str], None]
     # From `AttachmentMixin` (attachments.py).
-    _charge_attachments: Callable[[str, list[Prepared]], None]
+    _charge_attachments: Callable[..., None]
     _store_attachments: Callable[[dict[str, Any], list[Prepared]], None]
     _purge_attachments: Callable[[dict[str, Any]], None]
     _attachment_event: Callable[..., None]
@@ -765,9 +765,14 @@ class MailMixin:
                 winner, idem_key, you, link, peer, body, thread_id, meta, files
             )
         try:
+            # The day's file allowance is checked first and written last: a send refused
+            # by the message limit, then retried, must not count its files twice, and
+            # one refused for its files must not use up a message.
+            if files:
+                self._charge_attachments(you, files, write=False)
+            self._charge_once(you, link["link_id"], message["msg_id"])
             if files:
                 self._charge_attachments(you, files)
-            self._charge_once(you, link["link_id"], message["msg_id"])
         except MailboxError:
             self._release_pending(idem_key, pending, peer, message["msg_id"])
             raise

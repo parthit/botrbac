@@ -50,6 +50,12 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   written out in the phone menu. Icons come from `icon()` in `_icons.html`: line drawings in
   `currentColor`, always `aria-hidden`, always beside text that names them. Overview's cards and the
   empty states (`empty_icon()`) use the same set. Add a new icon there, not as a one-off SVG.
+- Activity's day headings (Today, Yesterday, a date) and the Files **All / Assistants can open / Can’t open** filter are
+  added by `ui.js` (`activityDays`, `fileFilter`), in the reader's time zone and on the rows of the page
+  shown. Without JavaScript Activity stays one list with full dates and Files shows every row. The filter
+  is set up again after a live search swaps the results in.
+- Connections › Services names the services this server could offer but doesn't (their keys are not set)
+  in one **Not on this server** card, from `DashboardContext.unoffered_connections()`.
 - An assistant card on Connections saves itself: `ui.js` hides its **Save changes**, posts the form as
   JSON on each change and shows the answer as a toast; a refused change puts the card back. Without
   JavaScript the button stays. `/oauth/grants/features` logs only a real change.

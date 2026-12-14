@@ -196,7 +196,7 @@ There is no unlike or undo-repost tool; the person does that on X.
 4. Set `TWITTER_OAUTH_CLIENT_ID` and `TWITTER_OAUTH_CLIENT_SECRET` and redeploy. A value starting with
    `REPLACE` counts as unset.
 
-X appears on **Connections → Services** once both are set.
+X appears on **Connections → Services** once both are set; until then it is listed there under **Not on this server**.
 
 Reading posts and lists needs a paid X API plan (or pay-per-use credits); X's free access allows little
 more than posting and looking up the connected account. When X refuses or rate-limits a call, the tool

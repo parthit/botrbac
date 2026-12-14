@@ -44,6 +44,8 @@ from tests.test_role_mailbox import call_at, tools_at
 ALL = AttachmentRights(send=True, read=True)
 NONE = AttachmentRights()
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + bytes(32)
+# A Windows executable as far as sniffing goes: "MZ", and the PE header e_lfanew points at.
+PE = b"MZ" + bytes(0x3A) + (0x40).to_bytes(4, "little") + b"PE\0\0" + bytes(16)
 PEOPLE = "/sharing?tab=people"
 KEY = base64.urlsafe_b64encode(bytes(range(32))).decode()
 
@@ -367,6 +369,34 @@ def test_a_daily_cap_bounds_what_one_account_attaches() -> None:
     assert exc.value.code == "rate_limited" and sent == 5
 
 
+def test_a_send_refused_by_the_message_cap_does_not_use_up_the_daily_bytes(monkeypatch) -> None:
+    box, link, _ = _paired()
+    nine = {"filename": "n.txt", "mime_type": "text/plain", "content_text": "a" * 9_000_000}
+
+    def capped(*_args) -> None:
+        raise MailboxError("rate_limited", "This link hit its hourly message cap.")
+
+    monkeypatch.setattr(box, "_charge_send", capped)
+    for _ in range(20):
+        with pytest.raises(MailboxError) as exc:
+            _send(box, link, attachments=[nine])
+        assert "hourly message cap" in exc.value.message
+    monkeypatch.undo()
+    # Nothing was counted: the whole day's allowance is still there.
+    for _ in range(5):
+        _send(box, link, attachments=[nine, nine])
+
+
+def test_a_send_refused_for_its_files_does_not_use_up_a_message(monkeypatch) -> None:
+    box, link, _ = _paired()
+    calls: list[str] = []
+    monkeypatch.setattr(box, "_charge_send", lambda *_args: calls.append("charged"))
+    box.store.set(f"bridge:attbytes:{OWNER_EMAIL}:{1_700_000_000 // 86400}", str(100 * 1024 * 1024))
+    with pytest.raises(MailboxError) as exc:
+        _send(box, link, attachments=[_png()])
+    assert exc.value.code == "rate_limited" and calls == []
+
+
 # ---- type checks and names ------------------------------------------------------------
 
 
@@ -397,7 +427,7 @@ def test_a_daily_cap_bounds_what_one_account_attaches() -> None:
             {
                 "filename": "a.txt",
                 "mime_type": "text/plain",
-                "content_base64": base64.b64encode(b"MZ\x90\x00").decode(),
+                "content_base64": base64.b64encode(PE).decode(),
             },
             "x-msdownload",
         ),
@@ -409,6 +439,22 @@ def test_content_that_does_not_match_its_type_is_refused(item, detail) -> None:
         _send(box, link, attachments=[item])
     assert exc.value.code == "attachment_type_mismatch"
     assert detail in exc.value.message
+
+
+def test_text_that_merely_starts_with_mz_is_text() -> None:
+    box, link, _ = _paired()
+    note = _text("ids.csv", "MZ,Mozambique\nPK,Pakistan\n", "text/csv")
+    (file,) = _send(box, link, attachments=[note])["attachments"]
+    assert file["filename"] == "ids.csv"
+
+
+def test_text_is_measured_in_bytes_before_it_is_stored() -> None:
+    box, link, _ = _paired()
+    # Under the limit in characters, over it in UTF-8 bytes (3 bytes each).
+    wide = _text("wide.txt", "€" * (MAX_ATTACHMENT_BYTES // 3 + 1), "text/plain")
+    with pytest.raises(MailboxError) as exc:
+        _send(box, link, attachments=[wide])
+    assert exc.value.code == "attachment_too_large"
 
 
 def test_unknown_types_and_mismatched_names_are_refused() -> None:
@@ -526,6 +572,67 @@ def test_a_download_link_is_opaque_short_lived_and_served_as_a_download() -> Non
     assert web.get(path).status_code == 410
 
 
+def _link(box: Mailbox, link: str, rights=ALL) -> tuple[str, TestClient]:
+    file_id = _send(box, link, attachments=[_png()])["attachments"][0]["attachment_id"]
+    with as_assistant(READER):
+        url = box.get_attachment(OWNER_EMAIL, file_id, rights)["download_url"]
+    web = TestClient(Starlette(routes=[attachment_download_route(box)]))
+    return url.removeprefix("https://rbac.example.com"), web
+
+
+def test_a_download_link_checks_the_readers_rights_again_when_opened() -> None:
+    box, link, events = _paired()
+    now = {"rights": ALL}
+    asked: list[tuple[str, str | None]] = []
+
+    def rights(reader: str, role: str | None) -> AttachmentRights | None:
+        asked.append((reader, role))
+        return now["rights"]
+
+    box.reader_rights = rights
+    path, web = _link(box, link, AttachmentRights(read=True, role="reviewer"))
+    assert web.get(path).status_code == 200
+    assert asked == [(f"{OWNER_EMAIL}#{READER.grant_id}", "reviewer")]
+    # Its owner turned reading off, narrowed it, or disconnected it: the link stops.
+    for later, why in (
+        (NONE, "attachments_not_allowed"),
+        (AttachmentRights(read=True, groups=frozenset({"text"})), "type_not_allowed"),
+        (AttachmentRights(read=True, max_bytes=10), "too_large_for_role"),
+        (None, "attachments_not_allowed"),
+    ):
+        now["rights"] = later
+        got = web.get(path)
+        assert got.status_code == 403 and got.headers["content-type"].startswith("text/plain")
+        assert PNG not in got.content
+        assert events[-1][:3] == ("read", "deny", why)
+        assert events[-1][3]["reader"] == f"{OWNER_EMAIL}#{READER.grant_id}"
+
+
+def test_a_download_link_refuses_when_the_rights_cannot_be_looked_up() -> None:
+    box, link, events = _paired()
+
+    def broken(_reader: str, _role: str | None) -> AttachmentRights | None:
+        raise RuntimeError("store down")
+
+    box.reader_rights = broken
+    path, web = _link(box, link)
+    assert web.get(path).status_code == 403
+    assert events[-1][:3] == ("read", "deny", "attachments_not_allowed")
+
+
+def test_download_links_are_rate_limited_per_address() -> None:
+    from scoped_drive_mcp import attachment_route
+
+    box, link, _ = _paired()
+    path, web = _link(box, link)
+    for _ in range(attachment_route.DOWNLOADS_PER_WINDOW):
+        assert web.get(path).status_code == 200
+    late = web.get(path)
+    assert late.status_code == 429 and late.headers["retry-after"]
+    # A made-up link counts too, so guessing is bounded the same way.
+    assert web.get("/bridge/attachments/" + "A" * 32).status_code == 429
+
+
 def test_no_base_url_no_download_link() -> None:
     box, link, _ = _paired()
     box.base_url = ""
@@ -605,6 +712,38 @@ def test_apps_get_the_tools_only_once_switched_on_and_refusals_are_audited(owner
     # On Activity, with the file's name.
     activity = owner_c.get("/activity").text
     assert "attached “chart.png” to a mailbox message" in activity
+
+
+def test_a_download_link_stops_once_the_app_may_no_longer_read(owner_c, p2_app) -> None:
+    on = {
+        "features_shown": "mailbox,attachments_send,attachments_read",
+        "feature_mailbox": "on",
+        "feature_attachments_send": "on",
+        "feature_attachments_read": "on",
+    }
+    _c, a = connect(owner_c, **on)
+    _c, b = connect(owner_c, **on)
+    a, b = a["access_token"], b["access_token"]
+
+    def call(token, tool, **args):
+        return call_tool(owner_c, token, tool, **args)
+
+    link_id = _pair_apps(owner_c, a, b, call)
+    # A caller cannot pass its own file off as the server's overflow file.
+    labelled = {**_png(), "source": "overflow"}
+    sent = call(a, "send_message", link_id=link_id, body="chart", attachments=[labelled])
+    (file,) = sent["structuredContent"]["attachments"]
+    assert "source" not in file
+    opened = call(b, "get_attachment", attachment_id=file["attachment_id"])["structuredContent"]
+    path = opened["download_url"].split("://", 1)[1].split("/", 1)[1]
+    assert owner_c.get("/" + path).content == PNG
+    token = path.rsplit("/", 1)[1]
+    reader = json.loads(p2_app.state.mailbox.store.get(f"bridge:attdl:{token}"))["r"]
+    grant_id = reader.split("#", 1)[1]
+
+    off = {k: v for k, v in on.items() if k != "feature_attachments_read"}
+    assert post(owner_c, "/oauth/grants/features", grant_id=grant_id, **off).status_code == 303
+    assert owner_c.get("/" + path).status_code == 403
 
 
 def test_two_roles_hand_over_a_file_within_their_own_limits(owner_c) -> None:

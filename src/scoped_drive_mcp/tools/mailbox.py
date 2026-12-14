@@ -8,11 +8,12 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from ..agent_roles import current_agent_role
+from ..agent_roles import AgentRole, AgentRoles, current_agent_role
 from ..audit import app_tag, audit
-from ..auth import current_principal
+from ..auth import Principal, Role, current_principal
 from ..bridge import Assistant, Mailbox, MailboxError, as_assistant
 from ..bridge.attachments import MAX_ATTACHMENT_BYTES, AttachmentRights
+from ..external import acting_as
 from ..policy import (
     ATTACHMENT_READ,
     ATTACHMENT_SEND,
@@ -197,18 +198,15 @@ P_REASON = Field(description=("Why, in a line or two, for the other assistant.")
 P_PLAN_STATE = Field(description=("active (default), done, cancelled, or all."))
 P_ATTACHMENTS = Field(
     description=(
-        "Files to send with the message, up to 5 (10 MB each, 20 MB together). Each: "
-        "filename, mime_type, and exactly one of content_text, content_base64 or upload_id "
-        "(from start_upload with for_message=true, for a file too big to pass inline); "
-        "sha256 is optional and checked. Types: text, Markdown, CSV, JSON, YAML, patches, "
-        "PDF, PNG, JPEG, GIF, WebP, HTML, SVG. Needs attachments:send, which the owner "
-        "turns on per assistant."
+        "Up to 5 files (10 MB each, 20 MB in all), each: filename, mime_type, one of "
+        "content_text, content_base64 or upload_id (start_upload for_message=true), "
+        "optional sha256. Needs attachments:send."
     )
 )
 P_OVERFLOW = Field(
     description=(
-        "reject (default): a body over 16 KB is refused. attach: keep its start in the "
-        "message and attach the rest as message-overflow.md (needs attachments:send)."
+        "attach: a body over 16 KB keeps its start; the rest goes in message-overflow.md. "
+        "Default: reject."
     )
 )
 P_ATTACHMENT_ID = Field(description=("The attachment's id, from list_attachments or a message."))
@@ -219,13 +217,20 @@ P_ENABLED = Field(
 )
 
 
+_SERVER_KEYS = frozenset({"source", "data"})
+
+
 def attachment_rights() -> AttachmentRights:
     """This call's own attachment rights: its permissions, and, through a named role, the
     kinds and size of file the role may open."""
     principal = current_principal.get()
+    role = current_agent_role.get() if principal is not None and principal.agent_role else None
+    return _rights_of(principal, role)
+
+
+def _rights_of(principal: Principal | None, role: AgentRole | None) -> AttachmentRights:
     send = has_permission(principal, ATTACHMENT_SEND)
     read = has_permission(principal, ATTACHMENT_READ)
-    role = current_agent_role.get() if principal is not None and principal.agent_role else None
     if role is None:
         return AttachmentRights(send=send, read=read)
     return AttachmentRights(
@@ -233,7 +238,46 @@ def attachment_rights() -> AttachmentRights:
         read=read,
         groups=frozenset(role.attachment_types),
         max_bytes=min(MAX_ATTACHMENT_BYTES, role.attachment_max_mb * 1024 * 1024),
+        role=role.slug,
     )
+
+
+def reader_rights_lookup(
+    standing: Callable[[str], tuple[str, frozenset[str], str | None] | None],
+    roles: AgentRoles,
+) -> Callable[[str, str | None], AttachmentRights | None]:
+    """For Mailbox.reader_rights: the rights a download link's reader (email#grant) has
+    now, through the named role it used, worked out as for a call it made itself. None
+    once its app was disconnected or the role deleted."""
+
+    def lookup(reader: str, role_slug: str | None) -> AttachmentRights | None:
+        email, sep, grant_id = reader.partition("#")
+        found = standing(grant_id) if sep else None
+        if found is None or found[0].lower() != email.lower():
+            return None
+        owner, off, bound = found
+        role = None
+        if role_slug:
+            with acting_as(owner):
+                role = roles.effective(role_slug)
+            if role is None:
+                return None
+        elif "get_attachment" in off:
+            # The app's mailbox or its reading switch is off: it could not call the tool.
+            return AttachmentRights()
+        principal = Principal(
+            token_name="download_link",  # noqa: S106 - a label, not a secret
+            role=Role.VIEWER,
+            email=owner,
+            grant_id=grant_id,
+            agent_role=role.slug if role else None,
+            bound_role=bound,
+            tools_off=off,
+            role_attachments=role.attachment_permissions() if role else frozenset(),
+        )
+        return _rights_of(principal, role)
+
+    return lookup
 
 
 def _address_tag(address: str | None) -> str | None:
@@ -320,6 +364,10 @@ def register(
                 resolved: list[Any] = []
                 try:
                     for item in items:
+                        if isinstance(item, dict):
+                            # Set by the server only: the overflow file's label, and the
+                            # bytes of a finished upload.
+                            item = {k: v for k, v in item.items() if k not in _SERVER_KEYS}
                         if isinstance(item, dict) and item.get("upload_id") is not None:
                             resolved.append(take_upload(item))
                             taken.append(str(item["upload_id"]))
@@ -427,9 +475,7 @@ def register(
         when retrying the same send. wake.status says whether
         the recipient was started: sent, no_wakeup (it sees the mail only when it next
         checks), skipped (low priority), paused, failed, or off. Pass wake.hint on to
-        your human. attachments carries files (a doc, a patch, an image) with the
-        message instead of in its body; the result lists each with its attachment_id.
-        A body over 16 KB is refused (body_too_large) unless overflow is attach."""
+        your human. attachments carries files with the message instead of its body."""
         return await _run(
             run_mail,
             with_uploads(box.send_message),
@@ -545,8 +591,7 @@ def register(
         working when you start, done with the result in body, needs_input with your
         question, failed or declined with the reason; the assistant that asked may set
         cancelled. A finished task cannot change. wake.status works as in send_message.
-        attachments and overflow work as in send_message: put a long result, a patch or
-        an image in a file instead of the body."""
+        attachments and overflow work as in send_message."""
         return await _run(
             run_mail,
             with_uploads(box.reply),

@@ -983,6 +983,14 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
 }
 .activity-when { font-size: 14px; }
 .activity-text { overflow-wrap: anywhere; }
+/* A day's heading, added by ui.js; its rows then show only the time. */
+.activity[data-days] { border-top: 0; }
+.activity-day { border-bottom: 1px solid var(--line); }
+.activity-day h2 { margin: 0; padding: 20px 0 6px; font-size: 16px; font-weight: 600; }
+.activity[data-days] .activity-row { grid-template-columns: 8rem 1fr auto; padding: 10px 0; }
+@media (max-width: 640px) {
+  .activity[data-days] .activity-row { grid-template-columns: 1fr auto; }
+}
 @media (max-width: 640px) {
   .activity-row { grid-template-columns: 1fr auto; }
   .activity-when { grid-column: 1 / -1; }
@@ -1110,6 +1118,10 @@ table.cards td.when { white-space: nowrap; }
 .id-chip { font: 500 13px var(--mono); letter-spacing: 0.02em; }
 .placeholder { border-style: dashed; background: transparent; }
 .placeholder:hover { border-color: var(--line); }
+.card.unoffered { border-style: dashed; background: transparent; }
+.unoffered-list { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.unoffered-list li { font-weight: 600; }
+.unoffered-list li:not(:last-child)::after { content: ","; }
 details.disclosure-form { border-top: 0; margin-top: 4px; }
 details.disclosure-form > summary, details.how > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; }
 details.disclosure-form > summary::-webkit-details-marker, details.how > summary::-webkit-details-marker { display: none; }
@@ -2475,6 +2487,33 @@ label.check, label.role { cursor: pointer; }
 .chip:hover { background: var(--wash); color: var(--ink); }
 .chip[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--card); }
 .chip[aria-current] .muted { color: inherit; opacity: 0.75; }
+button.chip { background: transparent; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.chip[aria-pressed="true"] .muted { color: inherit; opacity: 0.75; }
+.file-filter { margin: 8px 0 4px; }
+/* Phones: a row of filter chips scrolls sideways instead of wrapping one chip onto a line. */
+@media (max-width: 640px) {
+  .activity-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .activity-filters::-webkit-scrollbar { display: none; }
+  .activity-filters > * { flex: 0 0 auto; }
+}
+details.card.advanced > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+details.card.advanced > summary h3 { margin: 0; }
+details.card.advanced > summary::before { content: "›"; font-weight: 600; transition: transform .15s; }
+details.card.advanced[open] > summary::before { transform: rotate(90deg); }
+details.card.advanced > summary::-webkit-details-marker { display: none; }
+/* Desktop Files rows: tighter, with the two kinds of action side by side. */
+@media (min-width: 1101px) {
+  .file { padding: 8px 0; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .file .file-meta { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+  .file .file-actions { grid-column: 3; grid-row: 1; }
+  .file-actions button { height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; }
+  .file-actions:has(.act-line) { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; }
+  .file-actions .act-line .act-who { min-width: 0; }
+  .act-line button { min-width: 6.5rem; }
+  /* The pill on the same line already says it. */
+  .file-actions .covered-note { display: none; }
+}
 /* Files on a phone: Allow / Remove sits at the end of the item's row, compact, rather than
    a full-width line under every item. */
 @media (max-width: 720px) {

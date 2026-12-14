@@ -250,6 +250,18 @@ def settings_pages(
                 peer = link.get("peer_email")
                 if peer and not link.get("same_account"):
                     data["visible_to"][peer] = [e for e in ordered if e.readable_by(peer)]
+        # The first share, as three steps, until the person has a pairing and shares
+        # something: then it steps aside.
+        paired = any(link.get("status") == "active" for link in data["links"])
+        shared = bool(ext is not None and any(not e.expired() for e in entries.values()))
+        data["first_share"] = (
+            None
+            if (paired and shared) or ext is None
+            else {
+                "paired": paired,
+                "shared": shared,
+            }
+        )
         data["drops_on"] = ctx.drops is not None
         data["drops_off"] = await blocking(ctx.drops.off_list) if ctx.drops is not None else set()
         return render(request, "bridge.html", tab="people", invite_code_max=INVITE_CODE_MAX, **data)
@@ -262,6 +274,7 @@ def settings_pages(
             roles = ctx.agent_roles.all() if ctx.agent_roles is not None else []
             return {
                 "rows": ctx.connection_rows(),
+                "unoffered": ctx.unoffered_connections(),
                 **assistant_rows(email),
                 "roles_on": ctx.agent_roles is not None,
                 "wag_on": ctx.mcp_oauth is not None and ctx.mcp_oauth.wag_on,

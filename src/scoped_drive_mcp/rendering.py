@@ -207,6 +207,20 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     return response
 
 
+# A public page that reads the same for every visitor: the CDN in front of the app may
+# keep it for five minutes and go on serving that copy while it fetches a new one, so a
+# visitor or a crawler does not wait for the function (or its cold start). Browsers still
+# ask every time (`max-age=0`). Only ever set on a response built without a session.
+PUBLIC_PAGE_CACHE = "public, max-age=0, s-maxage=300, stale-while-revalidate=86400"
+
+
+def cached_for_everyone[R: Response](response: R) -> R:
+    """Mark a response that holds nothing about any one visitor as cacheable by the CDN."""
+    if response.status_code == 200 and "set-cookie" not in response.headers:
+        response.headers["cache-control"] = PUBLIC_PAGE_CACHE
+    return response
+
+
 def is_prefetch(request: Request) -> bool:
     """Whether the browser fetched this page ahead of a click it expects (Sec-Purpose)."""
     return "prefetch" in (request.headers.get("sec-purpose") or "")

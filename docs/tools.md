@@ -132,6 +132,9 @@ to it. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed. 
 
 There are deliberately **no** tools to move files, share files, change permissions or permanently delete.
 A client only sees the tools its role allows (`tools/list` is filtered), and calls to anything else are refused.
+The list is sent without what says nothing: the `title` annotations Pydantic adds to every argument, and an
+output schema that only says "an object". Names, descriptions, arguments, required arguments and hints are
+unchanged; an assistant reads the whole list each time it connects, so this is about 15% less to read.
 Items you granted directly can't be renamed or trashed by an assistant (a directly granted *file* can still have its
 content edited by an editor token); things inside a granted folder can.
 
@@ -328,9 +331,12 @@ one message, oldest first, with `can_open` (and `blocked_reason` when the connec
 `content_text` inside the untrusted wrapper, anything else as `content_base64` 1 MB at a time
 (`next_byte_offset` → `byte_offset`). When the server has `APP_BASE_URL`, the answer
 also has `download_url`, which fetches the whole file for 5 minutes. The link is an opaque random token
-(nothing in it names you or the app), it works only while the reader can still see the message, and it is
-always served as a download (`application/octet-stream`, `nosniff`, a
-sandboxing CSP), never as a page.
+(nothing in it names you or the app). Each time it is opened, the reader must still be able to see the
+message and still be allowed to open the file: switching **Open attachments** off, narrowing the role's
+kinds or size, or disconnecting the app stops a link already handed out (403, logged as a refusal). Anyone
+holding the link can use it until it expires, so treat it like the file itself. Downloads are limited to 60
+per address every 5 minutes. The file is always served as a download (`application/octet-stream`,
+`nosniff`, a sandboxing CSP), never as a page.
 
 **Who may do what.** `attachments:send` and `attachments:read` are off for every connection to start:
 

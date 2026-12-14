@@ -173,6 +173,54 @@ class UnguardedToolError(TypeError):
     """A tool was registered without the role check for its own name."""
 
 
+# Schema keywords whose value is itself a schema, a list of them, or a map of them.
+_SCHEMA_CHILD = ("items", "additionalProperties", "not", "if", "then", "else")
+_SCHEMA_LIST = ("anyOf", "allOf", "oneOf", "prefixItems")
+_SCHEMA_MAP = ("properties", "$defs", "definitions", "patternProperties")
+
+
+def _without_titles(schema: Any) -> Any:
+    """A JSON schema without its `title` annotations. Pydantic writes one on every
+    argument ("File Id" for `file_id`) and on the schema itself; they repeat the names
+    and no client checks arguments against them. An argument that is itself called
+    `title` is a key under `properties`, not an annotation, and stays."""
+    if not isinstance(schema, dict):
+        return schema
+    lean: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "title" and isinstance(value, str):
+            continue
+        if key in _SCHEMA_MAP and isinstance(value, dict):
+            lean[key] = {name: _without_titles(sub) for name, sub in value.items()}
+        elif key in _SCHEMA_LIST and isinstance(value, list):
+            lean[key] = [_without_titles(sub) for sub in value]
+        elif key in _SCHEMA_CHILD:
+            lean[key] = _without_titles(value)
+        else:
+            lean[key] = value
+    return lean
+
+
+def lean_tool(tool: MCPTool) -> MCPTool:
+    """`tool` as tools/list sends it: the same name, description, arguments and hints,
+    without what says nothing. Every assistant reads the whole list into its context each
+    time it connects, so its size is paid on every session.
+
+    Left out: the `title` annotations in the argument schema, and an output schema that
+    only says "an object" (what every tool here returns). What a tool accepts, requires
+    and returns is unchanged; a tool with a real output schema keeps it."""
+    update: dict[str, Any] = {"inputSchema": _without_titles(tool.inputSchema)}
+    output = tool.outputSchema
+    if (
+        output is not None
+        and set(output) <= {"type", "title", "additionalProperties"}
+        and output.get("type") == "object"
+        and output.get("additionalProperties") is True
+    ):
+        update["outputSchema"] = None
+    return tool.model_copy(update=update)
+
+
 class ScopedFastMCP(FastMCP):
     """FastMCP that only lists the tools the caller's role may use, and only registers
     tools that check that role.
@@ -182,6 +230,11 @@ class ScopedFastMCP(FastMCP):
     without that wrapper (or wrapped for another tool's name) is refused: the app fails
     to start instead of serving a tool nothing checks.
     """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # tool name -> (the argument schema it was made from, the tool as listed).
+        self._lean: dict[str, tuple[dict[str, Any], MCPTool]] = {}
 
     # The rest of FastMCP.add_tool's keywords pass through as they are.
     def add_tool(  # type: ignore[override]
@@ -206,7 +259,17 @@ class ScopedFastMCP(FastMCP):
         tools = await super().list_tools()
         if principal is None:
             return []
-        return [t for t in tools if self._guarded(t.name) and may_call(principal, t.name)]
+        return [
+            self._listed(t) for t in tools if self._guarded(t.name) and may_call(principal, t.name)
+        ]
+
+    def _listed(self, tool: MCPTool) -> MCPTool:
+        """`tool` as tools/list sends it (see `lean_tool`), worked out once per tool."""
+        lean = self._lean.get(tool.name)
+        if lean is None or lean[0] is not tool.inputSchema:
+            lean = (tool.inputSchema, lean_tool(tool))
+            self._lean[tool.name] = lean
+        return lean[1]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         # Observed only (observability.py): the call's result and errors pass through.
@@ -1153,6 +1216,11 @@ def build_app(
     if mcp_oauth is not None:
         # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
         mcp_oauth.on_revoke = mailbox.end_assistant_links
+    # A download link checks its reader's attachment rights again when it is opened. With
+    # no connected apps there is no reader whose rights can be found, so none opens.
+    mailbox.reader_rights = mailbox_tools.reader_rights_lookup(
+        mcp_oauth.standing if mcp_oauth is not None else (lambda _grant: None), agent_roles
+    )
     terminal = TerminalFeature(
         kv,
         base_url,

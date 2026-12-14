@@ -16,7 +16,7 @@ from cryptography.fernet import Fernet
 
 from ..store import KeyValueStore, purpose_fernet
 from ..wake import WakeSettings
-from .attachments import AttachmentMixin
+from .attachments import AttachmentMixin, AttachmentRights
 from .collab import CollabMixin
 from .common import _iso
 from .holds import HoldsMixin
@@ -71,6 +71,8 @@ class Mailbox(
         self.on_attachment_event: Callable[[str, str, str, dict[str, str | None]], None] | None = (
             None
         )
+        # The rights a download link's reader has now (attachments.py `open_download`).
+        self.reader_rights: Callable[[str, str | None], AttachmentRights | None] | None = None
         self.wake = wake or WakeSettings()
         # Called with (a, b) when two people stop being paired, so each person's Sharing
         # list stops naming the other: re-pairing later must not bring that access back.

@@ -163,7 +163,9 @@ class BearerAuthMiddleware:
             principal = await anyio.to_thread.run_sync(self.oauth_resolve, token)
         if principal is None:
             reason = "missing_token" if header is None else "invalid_token"
-            audit_auth_failure(reason, scope.get("path", ""))
+            # The refusal's Activity row is a store round trip too: off the loop, so a
+            # run of bad tokens cannot hold up the requests of people who are signed in.
+            await anyio.to_thread.run_sync(audit_auth_failure, reason, scope.get("path", ""))
             await _unauthorized(send, reason, self._metadata_for(scope))
             return
         # Pre-shared API tokens are the admin's legacy bearer. OAuth already set email.
