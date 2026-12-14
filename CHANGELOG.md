@@ -129,6 +129,9 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- The guide at [botrbac.com/docs/access-control-for-ai-assistants](https://botrbac.com/docs/access-control-for-ai-assistants)
+  is now titled **RBAC for AI assistants**, the words people search for, at the same address. It
+  gains a section on what roles for an assistant look like, and the home page links to the guide.
 - **Dashboard pages load faster.** A page now asks the store for each record once (it used to ask for
   the allowlist, the connected apps and your pairings two or three times), checks your session in one
   round trip instead of two, and Overview, Connections, Activity and Inbox start their reads together
