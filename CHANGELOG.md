@@ -140,6 +140,11 @@ version may include breaking changes; they are called out under **Changed** or *
   `/privacy`, `/terms`, `robots.txt` and `llms.txt` may be kept by the CDN for five minutes when the
   visitor is not signed in, so they no longer wait for the function to start. While the CDN holds a
   guide, a signed-in person sees it with the public header instead of the dashboard menu.
+- **Tool calls no longer wait for each other.** The Activity row of every tool call (and of every
+  refused token) was written on the server's event loop, so while one call's row was on its way to the
+  store nothing else on that instance moved. Forty calls arriving together took forty store round trips
+  one after another; they now overlap (about 1,030 ms down to 230 ms with a 20 ms store). The row is
+  still written before the tool answers, and still written when the client has gone away.
 - **A shorter tool list.** `tools/list` no longer sends the `title` annotations on every argument or
   an output schema that only says "an object": about 15% less for an assistant to read each time it
   connects. Names, descriptions and arguments are unchanged ([tools.md](docs/tools.md)).

@@ -87,7 +87,8 @@ is a package of its own, and its `__init__.py` says what it is, its tier and its
 api/index.py ──▶ server.py            build_app(): the one place everything is wired together
 
 Core
-  auth.py, ratelimit.py, mcp_oauth.py      who is calling
+  auth.py, ratelimit.py, mcp_oauth.py      who is calling (oauth_records.py, oauth_keys.py:
+                                           what the OAuth server stores, and where)
   policy.py                                roles: which tools a caller may use
   tools/        one module per group of MCP tools; each tool wrapped by policy.require
     └─ service.py ─▶ scope.py ─▶ drive_client.py     allowlist check, then Google Drive
@@ -98,6 +99,7 @@ Core
   ops.py        readiness and scheduled clean-up
   observability.py, metrics.py   request ids, metric log lines, store counters
   store/        backends ─ wrappers (prefix, signing, per-person) ─ records
+                page_reads.py: one read per key while a dashboard page is built
 
 Optional features, each offered only when it is configured
   notion/       Beta           Notion pages and databases            docs/notion.md
@@ -184,6 +186,11 @@ within the time it took to build. The pages with the most reads (Overview, Conne
 Inbox) also start them together, beside the menu badges (`warm` in `pages/common.py`), instead of one
 after another. `tests/test_page_reads.py` pins this.
 
+No store call is made on the event loop: each is a network round trip, and one made there holds up
+every other request the instance is serving. A tool call's Activity row is written from a worker
+thread, awaited before the answer goes out and shielded from cancellation, so it is recorded even
+when the client has gone away. `tests/test_speed_1214.py` fails if a store call runs on the loop.
+
 The public pages that read the same for everyone (the guides under `/docs`, `/faq`, `/about`,
 `/privacy`, `/terms`, `robots.txt`, `llms.txt`) are sent with `s-maxage=300, stale-while-revalidate`
 when the request has no session, so the CDN in front of the app answers them without starting the
@@ -262,7 +269,8 @@ Written down so it is a decision, not a surprise.
 - **The largest modules left** are single classes: `mcp_oauth.py` (the OAuth server),
   `onedrive/service.py`, `service.py` and the like. Each does one job, and none splits by moving code:
   cutting a class up means mixins or new objects, which is a design change (see `Mailbox` above).
-  The modules that had seams were split along them. `dashboard.py` keeps the session, CSRF and
+  The modules that had seams were split along them. `mcp_oauth.py` keeps the `McpOAuth` class; its
+  records and errors are in `oauth_records.py` and its store keys in `oauth_keys.py`. `dashboard.py` keeps the session, CSRF and
   error wrappers and the route table (`build_dashboard` is one long function on purpose, so every
   route's checks are read in one place), with the rest in `dashboard_context.py`, `rendering.py`,
   `security_headers.py`, `static_assets.py` and `public_site.py`. `extract.py` chooses the parser;
