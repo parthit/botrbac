@@ -18,7 +18,7 @@
     </li>
     <li{% if first_share.shared %} class="done"{% endif %}>
       <span class="tick" aria-hidden="true">{{ "✓" if first_share.shared else "2" }}</span>
-      <span><b>Choose what they can read.</b> {% if first_share.shared %}<span class="sr-only">Done.</span>Something is shared.{% else %}On <a href="/files">Files</a>, choose <b>Share</b> next to a file or folder. (<b>Allow</b> is for your own assistants.){% endif %}</span>
+      <span><b>Choose what they can read.</b> {% if first_share.shared %}<span class="sr-only">Done.</span>Something is shared.{% else %}{% if first_share.paired %}On <a href="/files">Files</a>, choose <b>Share</b> next to a file or folder.{% else %}Once you’re paired, a <b>Share</b> button appears next to each item on <a href="/files">Files</a>.{% endif %} (<b>Allow</b> is for your own assistants.){% endif %}</span>
     </li>
     <li>
       <span class="tick" aria-hidden="true">3</span>

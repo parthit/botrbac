@@ -50,7 +50,7 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   written out in the phone menu. Icons come from `icon()` in `_icons.html`: line drawings in
   `currentColor`, always `aria-hidden`, always beside text that names them. Overview's cards and the
   empty states (`empty_icon()`) use the same set. Add a new icon there, not as a one-off SVG.
-- Activity's day headings (Today, Yesterday, a date) and the Files **All / Allowed / Not allowed** filter are
+- Activity's day headings (Today, Yesterday, a date) and the Files **All / Assistants can open / Can’t open** filter are
   added by `ui.js` (`activityDays`, `fileFilter`), in the reader's time zone and on the rows of the page
   shown. Without JavaScript Activity stays one list with full dates and Files shows every row. The filter
   is set up again after a live search swaps the results in.

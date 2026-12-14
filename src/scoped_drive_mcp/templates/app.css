@@ -2491,6 +2491,17 @@ button.chip { background: transparent; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
 .chip[aria-pressed="true"] .muted { color: inherit; opacity: 0.75; }
 .file-filter { margin: 8px 0 4px; }
+/* Phones: a row of filter chips scrolls sideways instead of wrapping one chip onto a line. */
+@media (max-width: 640px) {
+  .activity-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .activity-filters::-webkit-scrollbar { display: none; }
+  .activity-filters > * { flex: 0 0 auto; }
+}
+details.card.advanced > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+details.card.advanced > summary h3 { margin: 0; }
+details.card.advanced > summary::before { content: "›"; font-weight: 600; transition: transform .15s; }
+details.card.advanced[open] > summary::before { transform: rotate(90deg); }
+details.card.advanced > summary::-webkit-details-marker { display: none; }
 /* Desktop Files rows: tighter, with the two kinds of action side by side. */
 @media (min-width: 1101px) {
   .file { padding: 8px 0; grid-template-columns: minmax(0, 1fr) auto auto; }

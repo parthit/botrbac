@@ -291,9 +291,19 @@
   <p>Copy the MCP URL above into your assistant, sign in when the browser opens, and choose Allow. It then shows up here.</p>
 </div>
 {% endfor %}
+{% if assistants %}
+<div class="card" id="disconnect-all">
+  <h3>Think an assistant is misbehaving?</h3>
+  <p class="muted">Disconnect all of them at once: every assistant above{% if terminal_tab %} and every terminal{% endif %} loses access immediately, and their wake-ups and pairings with each other end. Your files, Sharing list and pairings with people stay as they are. Activity shows what each one did.</p>
+  <form class="inline" method="post" action="/oauth/grants/revoke-all" data-confirm="Disconnect every assistant{% if terminal_tab %} and terminal{% endif %}? Each one has to sign in and be allowed again." data-confirm-action="Disconnect all">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="danger" type="submit">Disconnect all assistants</button>
+  </form>
+</div>
+{% endif %}
 {% if wag_on %}
-<div class="card" id="agent-identity">
-  <h3>Let agents connect with their own identity</h3>
+<details class="card disclosure-form advanced" id="agent-identity">
+  <summary><h3>Advanced: agents that run without you</h3></summary>
   <p class="muted">For agents that run without you, such as Claude Managed Agents. Instead of a shared key or a sign-in that ends after 30 days, each agent shows a short-lived grant signed by its platform (a Workload Authorization Grant). You trust the platform’s issuer once here; its agents then get five-minute tokens with what you choose below.</p>
   <ol class="small">
     <li>Copy the issuer URL from the platform’s credential settings (for Claude, it starts with <code>https://identity.anthropic.com/issuers/</code>).</li>
@@ -326,17 +336,7 @@
       <button type="submit">Trust issuer</button>
     </form>
   </details>
-</div>
-{% endif %}
-{% if assistants %}
-<div class="card" id="disconnect-all">
-  <h3>Think an assistant is misbehaving?</h3>
-  <p class="muted">Disconnect all of them at once: every assistant above{% if terminal_tab %} and every terminal{% endif %} loses access immediately, and their wake-ups and pairings with each other end. Your files, Sharing list and pairings with people stay as they are. Activity shows what each one did.</p>
-  <form class="inline" method="post" action="/oauth/grants/revoke-all" data-confirm="Disconnect every assistant{% if terminal_tab %} and terminal{% endif %}? Each one has to sign in and be allowed again." data-confirm-action="Disconnect all">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="danger" type="submit">Disconnect all assistants</button>
-  </form>
-</div>
+</details>
 {% endif %}
 </section>
 

@@ -49,7 +49,7 @@ def test_files_has_an_allowed_filter_that_needs_javascript(owner_c) -> None:
     post(owner_c, "/grant", file_id="proj")
     page = owner_c.get("/files").text
     bar = page.split("data-file-filter hidden", 1)[1].split("</div>", 1)[0]
-    for show, label in (("all", "All"), ("on", "Allowed"), ("off", "Not allowed")):
+    for show, label in (("all", "All"), ("on", "Assistants can open"), ("off", "Can’t open")):
         assert f'data-show="{show}"' in bar and f">{label} <" in bar
     assert 'aria-pressed="true"' in bar
     # An item allowed through its folder counts as allowed; a live search sets it up again.
@@ -91,7 +91,8 @@ def test_pairings_shows_the_first_share_steps_until_done(owner_c) -> None:
     page = owner_c.get("/sharing?tab=people").text
     steps = page.split('id="first-share"', 1)[1].split("</section>", 1)[0]
     assert "Pair with the person." in steps
-    assert 'href="/files"' in steps and "Share" in steps
+    # Share only shows on Files once paired, so the step says so.
+    assert "Once you’re paired, a <b>Share</b> button appears" in steps
     assert "They ask their assistant." in steps
     assert 'class="done"' not in steps
     # Sharing something ticks off step 2; the guide stays until there is a pairing too.
