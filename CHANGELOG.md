@@ -129,6 +129,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- The guides under `/docs`, `/faq` and `/about` are now kept by the CDN as intended. They were sent with
+  `Vary: Cookie`, which the CDN refuses to keep, so every visit still started the function.
 - **Dashboard pages load faster.** A page now asks the store for each record once (it used to ask for
   the allowlist, the connected apps and your pairings two or three times), checks your session in one
   round trip instead of two, and Overview, Connections, Activity and Inbox start their reads together

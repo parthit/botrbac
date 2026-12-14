@@ -52,6 +52,7 @@ from .pages.common import (  # noqa: F401
     DROP_PIECE_LIMIT,
     DROP_UPLOAD_LIMIT,
     ROLE_LABELS,
+    SESSION_COOKIE,
     SESSION_MAX_AGE,
     FolderMemo,
     OwnerNotConnectedError,
@@ -177,7 +178,6 @@ from .terminal.feature import Kit as TerminalKit
 
 logger = logging.getLogger(__name__)
 
-SESSION_COOKIE = "sdm_session"
 STATE_SALT = "sdm-oauth-state"
 BROWSE_PAGE_SIZE = 200
 

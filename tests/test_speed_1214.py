@@ -130,6 +130,10 @@ def test_a_public_page_with_no_session_may_be_kept_by_the_cdn(p2_app, path) -> N
     assert r.status_code == 200
     assert r.headers["cache-control"] == PUBLIC_PAGE_CACHE
     assert "set-cookie" not in r.headers
+    # Vercel's CDN keeps nothing whose `Vary` names Cookie, and the session middleware
+    # adds that to any response that read the session. On the first deploy the guides
+    # carried it and were never kept.
+    assert "cookie" not in r.headers.get("vary", "").lower()
     # Browsers ask again every time; only the CDN keeps it, and only briefly.
     assert "max-age=0" in PUBLIC_PAGE_CACHE and "s-maxage=300" in PUBLIC_PAGE_CACHE
 
@@ -233,3 +237,18 @@ def test_no_store_round_trip_runs_on_the_event_loop(p2_app, monkeypatch) -> None
     for page in ("/overview", "/files", "/connections", "/activity", "/inbox"):
         assert c.get(page).status_code == 200
     assert on_loop == []
+
+
+@pytest.mark.parametrize("path", ["/docs", "/faq", "/about", "/docs/security"])
+def test_the_page_the_cdn_keeps_is_the_one_a_signed_out_visitor_always_got(p2_app, path) -> None:
+    """A visitor with no session cookie gets the page built without the session. One
+    whose cookie holds no sign-in gets it built with the session, as before. Both read
+    the same."""
+    fresh = client(p2_app).get(path)
+    visitor = client(p2_app)
+    assert visitor.get("/auth/login").status_code == 303  # leaves a session cookie
+    assert visitor.cookies.get("sdm_session")
+    with_cookie = visitor.get(path)
+    assert fresh.status_code == with_cookie.status_code == 200
+    assert with_cookie.headers["cache-control"] == "no-store"
+    assert fresh.text == with_cookie.text
