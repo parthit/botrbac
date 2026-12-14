@@ -24,6 +24,7 @@ from ..drive_client import (  # noqa: F401
 )
 from ..drop_storage import PIECE_BYTES
 from ..grants import OWNER_FIELDS
+from ..store import page_reads
 
 logger = logging.getLogger("scoped_drive_mcp.dashboard")
 
@@ -75,6 +76,36 @@ def beside[T](fn: Callable[[], T]) -> "Future[T]":
     the request memo), and return its Future. The caller must take `.result()` (or wait
     for it) before it returns, so nothing outlives the request."""
     return _beside_pool.submit(copy_context().run, fn)
+
+
+# Store reads a page starts together before it is built (`warm`). Its own pool: a read
+# started here may itself use `beside`, and one pool waiting on itself could stall.
+_warm_pool = ThreadPoolExecutor(16, thread_name_prefix="page-warm")
+
+
+def warm(*reads: Callable[[], Any]) -> None:
+    """Make these store reads side by side and wait for them all. Nothing is returned:
+    while a page is being built each store key is read once (store/page_reads.py), so
+    the page finds the answers where it always asked for them, without waiting for one
+    after another. Only reads that change nothing belong here. One that fails is left
+    for the page to make, and report, itself. Outside a page this does nothing."""
+    if not page_reads.active() or not reads:
+        return
+    if len(reads) == 1:
+        futures = []
+        last = reads[0]
+    else:
+        futures = [_warm_pool.submit(copy_context().run, read) for read in reads[:-1]]
+        last = reads[-1]
+    try:
+        last()
+    except Exception:  # noqa: BLE001 - the page makes the read again and reports it
+        logger.debug("a page read made ahead failed", exc_info=True)
+    for future in futures:
+        try:
+            future.result()
+        except Exception:  # noqa: BLE001 - as above
+            logger.debug("a page read made ahead failed", exc_info=True)
 
 
 Meta = dict[str, Any] | None | Exception

@@ -1,0 +1,159 @@
+"""Speed audit of 2026-12-14: the tool list an assistant reads, and which public pages
+the CDN may keep."""
+
+import json
+
+import pytest
+from mcp.types import Tool as MCPTool
+
+from scoped_drive_mcp.rendering import PUBLIC_PAGE_CACHE
+from scoped_drive_mcp.server import _without_titles, lean_tool
+from tests.conftest import make_settings
+from tests.dash import client, login, post
+from tests.test_mcp_oauth import INIT, LIST, bearer, call_tool, connect
+
+
+@pytest.fixture
+def p2_settings():
+    return make_settings(root_folder_id=None)
+
+
+@pytest.fixture
+def connected(p2_app):
+    c = client(p2_app)
+    assert login(c).status_code == 303
+    post(c, "/grant", file_id="proj")
+    _, tokens = connect(c)
+    token = tokens["access_token"]
+    assert c.post("/mcp", json=INIT, headers=bearer(token)).status_code == 200
+    return c, token
+
+
+def _listed(c, token) -> tuple[list[dict], int]:
+    r = c.post("/mcp", json=LIST, headers=bearer(token))
+    assert r.status_code == 200
+    text = r.text
+    data = json.loads(text[text.index("{") :])
+    return data["result"]["tools"], len(text)
+
+
+# ---- the tool list ------------------------------------------------------------------
+
+
+def test_titles_go_and_an_argument_called_title_stays() -> None:
+    schema = {
+        "title": "start_planArguments",
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+            "title": {"title": "Title", "type": "string", "description": "The plan's name."},
+            "steps": {
+                "title": "Steps",
+                "type": "array",
+                "items": {"title": "Step", "anyOf": [{"type": "string", "title": "S"}]},
+            },
+        },
+        "$defs": {"Step": {"title": "Step", "type": "object", "properties": {}}},
+    }
+    lean = _without_titles(schema)
+    assert lean == {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+            "title": {"type": "string", "description": "The plan's name."},
+            "steps": {"type": "array", "items": {"anyOf": [{"type": "string"}]}},
+        },
+        "$defs": {"Step": {"type": "object", "properties": {}}},
+    }
+    # The schema a tool was registered with is not changed.
+    assert schema["properties"]["title"]["title"] == "Title"
+
+
+def test_an_output_schema_that_says_something_is_kept() -> None:
+    empty = {"type": "object", "additionalProperties": True, "title": "xDictOutput"}
+    real = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    base = {"name": "x", "inputSchema": {"type": "object", "properties": {}}}
+    assert lean_tool(MCPTool(**base, outputSchema=empty)).outputSchema is None
+    assert lean_tool(MCPTool(**base, outputSchema=real)).outputSchema == real
+    assert lean_tool(MCPTool(**base)).outputSchema is None
+
+
+def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(connected, p2_app) -> None:
+    c, token = connected
+    tools, size = _listed(c, token)
+    registered = {t.name: t for t in p2_app.state.mcp._tool_manager.list_tools()}
+    assert tools and {t["name"] for t in tools} <= set(registered)
+    for tool in tools:
+        full = registered[tool["name"]].parameters
+        schema = tool["inputSchema"]
+        # The same arguments, required ones, types and descriptions.
+        assert set(schema.get("properties", {})) == set(full.get("properties", {}))
+        assert schema.get("required", []) == full.get("required", [])
+        for name, arg in schema.get("properties", {}).items():
+            assert arg == _without_titles(full["properties"][name])
+            assert not isinstance(arg.get("title"), str)
+        assert not isinstance(schema.get("title"), str)
+        assert tool["description"] == registered[tool["name"]].description
+        assert tool["annotations"]
+    plan = next(t for t in tools if t["name"] == "start_plan")
+    assert "title" in plan["inputSchema"]["properties"]
+    # 48.4 KB before this audit for the same connection.
+    assert size < 42_500, size
+
+
+def test_a_tool_still_answers_with_structured_content(connected) -> None:
+    c, token = connected
+    result = call_tool(c, token, "get_metadata", file_id="proj-notes")
+    assert result["structuredContent"]["id"] == "proj-notes"
+    r = c.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {"name": "get_metadata", "arguments": {"file_id": "proj-notes"}},
+        },
+        headers=bearer(token),
+    )
+    body = json.loads(r.text[r.text.index("{") :])["result"]
+    assert body["structuredContent"]["id"] == "proj-notes" and not body.get("isError")
+
+
+# ---- which pages the CDN may keep ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path", ["/terms", "/privacy", "/robots.txt", "/llms.txt", "/docs", "/faq"]
+)
+def test_a_public_page_with_no_session_may_be_kept_by_the_cdn(p2_app, path) -> None:
+    r = client(p2_app).get(path)
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == PUBLIC_PAGE_CACHE
+    assert "set-cookie" not in r.headers
+    # Browsers ask again every time; only the CDN keeps it, and only briefly.
+    assert "max-age=0" in PUBLIC_PAGE_CACHE and "s-maxage=300" in PUBLIC_PAGE_CACHE
+
+
+def test_a_signed_in_persons_guide_page_is_never_kept(p2_app) -> None:
+    c = client(p2_app)
+    assert login(c).status_code == 303
+    r = c.get("/docs")
+    assert r.status_code == 200 and "owner@example.com" in r.text
+    assert r.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "path", ["/", "/login", "/overview", "/files", "/connections", "/health", "/sitemap.xml"]
+)
+def test_everything_else_is_as_it_was(p2_app, path) -> None:
+    c = client(p2_app)
+    for signed_in in (False, True):
+        if signed_in:
+            assert login(c).status_code == 303
+        cache = c.get(path).headers.get("cache-control", "")
+        assert "s-maxage" not in cache and "public" not in cache, (path, signed_in, cache)
+
+
+def test_a_page_that_was_not_found_is_not_kept(p2_app) -> None:
+    r = client(p2_app).get("/docs/no-such-guide")
+    assert r.status_code == 404 and r.headers["cache-control"] == "no-store"

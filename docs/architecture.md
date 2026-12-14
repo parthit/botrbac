@@ -48,6 +48,7 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 | Choice | Reason | Cost |
 |---|---|---|
 | One Python function for MCP, OAuth and the dashboard | One deploy, one set of secrets, one place the allowlist is checked. Fits Vercel's free plan | Cold starts import everything; no independent scaling of the dashboard |
+| Connection pools for Notion, Graph, X and Gmail are built on first use | A cold start that calls none of them does not build four TLS contexts (about 0.1 s) | The first call to each service pays for its own |
 | A second, tiny Node function | Vercel's Blob client-token signing exists only in the Node SDK. It holds no logic: it checks an HMAC from the Python app and signs a URL | Two runtimes to keep patched (dependabot covers both) |
 | Stateless MCP (JSON responses, a session manager per request) | Serverless runtimes may skip ASGI lifespan, and nothing needs a stream. Any instance can answer | No server-initiated messages; assistants poll (`check_messages`) or are woken by a webhook |
 | A key-value store, not a relational schema | The data is small, per person, and read by key. Redis and Postgres both implement the same small interface (strings, hashes, lists, counters), so a self-hoster picks either | No joins or ad-hoc queries; listing "all users" is an index hash, not a scan |
@@ -170,6 +171,25 @@ The file's own metadata is never cached, and there is no cache for tokens, roles
 disconnecting an app or turning a pairing off takes effect on the next call. The Files pages'
 memo keeps only folders Drive returned, never "not visible", so an item shows up the moment it is
 picked.
+
+One dashboard page reads each store key once (`store/page_reads.py`). A page asks for the same record
+in several places (the allowlist for the list and for a count, the connected apps for the page and for
+their names, a person's pairings for a badge and for the summary); while a GET page of a signed-in
+person is built, the second and later reads are answered from what the store said the first time.
+What is kept is the store's raw answer, so signatures, expiry and tenancy are still checked on every
+read, a change the page makes itself drops the key it changed, and nothing lasts past the page. It
+is on for those pages only: `/mcp`, the OAuth endpoints and form posts read the store every time, so no
+assistant's access check goes through it. A page therefore shows the store as it was at one moment
+within the time it took to build. The pages with the most reads (Overview, Connections, Activity,
+Inbox) also start them together, beside the menu badges (`warm` in `pages/common.py`), instead of one
+after another. `tests/test_page_reads.py` pins this.
+
+The public pages that read the same for everyone (the guides under `/docs`, `/faq`, `/about`,
+`/privacy`, `/terms`, `robots.txt`, `llms.txt`) are sent with `s-maxage=300, stale-while-revalidate`
+when the request has no session, so the CDN in front of the app answers them without starting the
+function. The CDN's cache does not look at cookies, so while it holds a guide a signed-in person
+gets that copy too (the public header, not their dashboard menu). `/`, `/login` and every dashboard
+page stay `no-store`.
 
 The dashboard asks Drive for several items in one request where it can (Drive's batch endpoint:
 the folders above the rows on Files, the entries on the Allowed tab, the items of one pick), and
