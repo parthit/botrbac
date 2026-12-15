@@ -215,8 +215,12 @@ PUBLIC_PAGE_CACHE = "public, max-age=0, s-maxage=300, stale-while-revalidate=864
 
 
 def cached_for_everyone[R: Response](response: R) -> R:
-    """Mark a response that holds nothing about any one visitor as cacheable by the CDN."""
-    if response.status_code == 200 and "set-cookie" not in response.headers:
+    """Mark a response that holds nothing about any one visitor as cacheable by the CDN.
+
+    The caller answers for that: it must have built the response without reading the
+    session. Reading it makes the session middleware add `Vary: Cookie` (and perhaps a
+    cookie) after this returns, and the CDN then keeps nothing."""
+    if response.status_code == 200:
         response.headers["cache-control"] = PUBLIC_PAGE_CACHE
     return response
 

@@ -142,6 +142,8 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- The guides under `/docs`, `/faq` and `/about` are now kept by the CDN as intended. They were sent with
+  `Vary: Cookie`, which the CDN refuses to keep, so every visit still started the function.
 - The guide at [botrbac.com/docs/access-control-for-ai-assistants](https://botrbac.com/docs/access-control-for-ai-assistants)
   is now titled **RBAC for AI assistants**, the words people search for, at the same address. It
   gains a section on what roles for an assistant look like, and the home page links to the guide.

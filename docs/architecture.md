@@ -193,8 +193,9 @@ when the client has gone away. `tests/test_speed_1214.py` fails if a store call 
 
 The public pages that read the same for everyone (the guides under `/docs`, `/faq`, `/about`,
 `/privacy`, `/terms`, `robots.txt`, `llms.txt`) are sent with `s-maxage=300, stale-while-revalidate`
-when the request has no session, so the CDN in front of the app answers them without starting the
-function. The CDN's cache does not look at cookies, so while it holds a guide a signed-in person
+when the request carries no session cookie, so the CDN in front of the app answers them without
+starting the function. Those answers are built without reading the session: reading it makes the
+session middleware add `Vary: Cookie`, and the CDN keeps nothing that varies by cookie. The CDN's cache does not look at cookies, so while it holds a guide a signed-in person
 gets that copy too (the public header, not their dashboard menu). `/`, `/login` and every dashboard
 page stay `no-store`.
 

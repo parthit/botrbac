@@ -324,6 +324,7 @@ def page_for(path: str) -> SitePage | None:
 
 def site_routes() -> list[Route]:
     # Imported here: rendering imports this module for the page menu.
+    from .pages.common import SESSION_COOKIE
     from .rendering import cached_for_everyone, render, render_plain
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
@@ -332,13 +333,16 @@ def site_routes() -> list[Route]:
             # and the header marks the current page. The setup-only app has no session.
             if "session" not in request.scope:
                 return render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
-            response = render(request, page.template, page=page, site_pages=SITE_PAGES)
-            if request.session:
-                return response
-            # Nobody is signed in and the session holds nothing: this is the page every
-            # visitor gets, so the CDN may keep it. While it does, a signed-in person is
-            # served that copy too (the public header instead of their dashboard menu).
-            return cached_for_everyone(response)
+            if SESSION_COOKIE in request.cookies:
+                return render(request, page.template, page=page, site_pages=SITE_PAGES)
+            # No session cookie: this is the page every visitor gets, so the CDN may keep
+            # it. It is built without looking at the session, because the session
+            # middleware adds `Vary: Cookie` to any response that did, and the CDN keeps
+            # nothing that varies by cookie. While it holds the page, a signed-in person
+            # is served that copy too (the public header instead of their dashboard menu).
+            return cached_for_everyone(
+                render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            )
 
         return endpoint
 

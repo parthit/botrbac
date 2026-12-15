@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+import anyio
 import anyio.to_thread
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -165,7 +166,9 @@ class BearerAuthMiddleware:
             reason = "missing_token" if header is None else "invalid_token"
             # The refusal's Activity row is a store round trip too: off the loop, so a
             # run of bad tokens cannot hold up the requests of people who are signed in.
-            await anyio.to_thread.run_sync(audit_auth_failure, reason, scope.get("path", ""))
+            # Shielded, so the row is kept when the caller has already gone away.
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(audit_auth_failure, reason, scope.get("path", ""))
             await _unauthorized(send, reason, self._metadata_for(scope))
             return
         # Pre-shared API tokens are the admin's legacy bearer. OAuth already set email.
