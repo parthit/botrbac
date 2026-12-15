@@ -140,8 +140,23 @@ def _network_mode(args: argparse.Namespace, net: netrules.NetRules) -> str:
 
 
 def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
-    """[{name, hosts, value, placeholder}] from --secret NAME=HOSTS and --secret-file NAME=PATH."""
-    from .egress import check_secret_value, new_placeholder, parse_secret_hosts
+    """[{name, hosts, paths, methods, value, placeholder}] from --secret NAME=HOSTS,
+    --secret-methods NAME=METHODS and --secret-file NAME=PATH."""
+    from .egress import (
+        check_secret_value,
+        new_placeholder,
+        parse_secret_binding,
+        parse_secret_methods,
+    )
+
+    methods: dict[str, tuple[str, ...]] = {}
+    for item in args.secret_methods or []:
+        name, sep, listed = item.partition("=")
+        if not sep or not listed:
+            raise ValueError(f"--secret-methods {item!r}: use NAME=METHOD[,METHOD…]")
+        if name in methods:
+            raise ValueError(f"--secret-methods {name} is given twice")
+        methods[name] = parse_secret_methods(name, listed)
 
     files: dict[str, str] = {}
     for item in args.secret_file or []:
@@ -153,8 +168,8 @@ def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
     for item in args.secret or []:
         name, sep, hosts = item.partition("=")
         if not sep or not hosts:
-            raise ValueError(f"--secret {item!r}: use NAME=host[,host…]")
-        bound = parse_secret_hosts(name, hosts)
+            raise ValueError(f"--secret {item!r}: use NAME=host[/path][,host[/path]…]")
+        bound, paths = parse_secret_binding(name, hosts)
         if name in files:
             value = Path(files.pop(name)).expanduser().read_text(encoding="utf-8").rstrip("\r\n")
         elif name in os.environ:
@@ -164,10 +179,13 @@ def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
         check_secret_value(name, value)
         if any(s["name"] == name for s in out):
             raise ValueError(f"--secret {name} is given twice")
-        out.append({"name": name, "hosts": list(bound), "value": value,
+        out.append({"name": name, "hosts": list(bound), "paths": [list(p) for p in paths],
+                    "methods": list(methods.pop(name, ())), "value": value,
                     "placeholder": new_placeholder()})  # fmt: skip
     if files:
         raise ValueError(f"--secret-file for {', '.join(files)} without --secret NAME=HOSTS")
+    if methods:
+        raise ValueError(f"--secret-methods for {', '.join(methods)} without --secret NAME=HOSTS")
     for item in args.env or []:
         if item.partition("=")[0] in {s["name"] for s in out}:
             raise ValueError(f"-e {item.partition('=')[0]}: that name is a --secret")
@@ -212,9 +230,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"{_count(loaded)} from {rules}", file=sys.stderr)
     print(_network_line(mode, net), file=sys.stderr)
     for secret in secrets:
-        hosts = ", ".join(secret["hosts"])
+        limited = {h for h, _ in secret["paths"]}
+        hosts = ", ".join([h for h in secret["hosts"] if h not in limited]
+                          + [h + p for h, p in secret["paths"]])  # fmt: skip
+        only = f" ({', '.join(secret['methods'])} only)" if secret["methods"] else ""
         print(f"Secret {secret['name']}: the agent sees a placeholder; the proxy puts the value "
-              f"in for {hosts}", file=sys.stderr)  # fmt: skip
+              f"in for {hosts}{only}", file=sys.stderr)  # fmt: skip
         for host in secret["hosts"]:
             if mode == "rules" and not net.decide(host, 443).allowed:
                 print(f"  note: no net/allow rule lets the agent reach {host}", file=sys.stderr)
@@ -616,9 +637,17 @@ def add_parser(sub: Any) -> None:
     run.add_argument(
         "--secret",
         action="append",
-        metavar="NAME=HOST[,HOST…]",
+        metavar="NAME=HOST[/PATH][,HOST[/PATH]…]",
         help="keep $NAME out of the sandbox: the agent gets a placeholder, the proxy puts the "
-        "value in request headers to these hosts (HTTPS only)",
+        "value in request headers to these hosts (HTTPS only). With a path (api.github.com/"
+        "repos/me/project), only for requests under it; other requests to that host are refused",
+    )
+    run.add_argument(
+        "--secret-methods",
+        action="append",
+        metavar="NAME=METHOD[,METHOD…]",
+        help="limit --secret NAME to these HTTP methods (GET,HEAD); other requests to its hosts "
+        "are refused",
     )
     run.add_argument(
         "--secret-file", action="append", metavar="NAME=PATH", help="read --secret NAME from a file"
