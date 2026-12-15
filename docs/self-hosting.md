@@ -474,7 +474,7 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `TERMINAL_ACTIVITY_ROWS_PER_DAY` | 10000 | rows one terminal may add per UTC day; past it uploads get 429 and wait on the computer |
 | `TRUSTED_PROXY_HOPS` | unset | proxies in front of the server that add to `X-Forwarded-For`. Leave unset on Vercel |
 | `NOTION_OAUTH_CLIENT_ID`, `NOTION_OAUTH_CLIENT_SECRET` | unset | optional Notion connection; both set turns it on ([notion.md](notion.md)) |
-| `NOTION_ALLOW_CREATE` | off | Notion is read-only unless this is `1`. On, `editor` and `admin` connections get `notion_create_page` ([notion.md](notion.md#creating-a-page)) |
+| `NOTION_ALLOW_CREATE` | off | Notion is read-only unless this is `1`. On, `editor` and `admin` connections get `notion_create_page`: new pages, and new database rows ([notion.md](notion.md#creating-a-page)) |
 | `ONEDRIVE_OAUTH_CLIENT_ID`, `ONEDRIVE_OAUTH_CLIENT_SECRET` | unset | optional OneDrive connection (read, plus writes for editor roles); both set turns it on ([onedrive.md](onedrive.md)) |
 | `TWITTER_OAUTH_CLIENT_ID`, `TWITTER_OAUTH_CLIENT_SECRET` | unset | optional X (Twitter) connection, read-only; both set turns it on ([twitter.md](twitter.md)) |
 | `TWITTER_ALLOW_POST` | off | X is read-only unless this is `1`. On, `editor` and `admin` connections get `twitter_create_post` ([twitter.md](twitter.md#posting)) |

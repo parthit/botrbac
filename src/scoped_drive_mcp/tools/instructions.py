@@ -42,8 +42,8 @@ NOTION_INSTRUCTIONS = (
 
 # Added only when the deployment turned page creation on (NOTION_ALLOW_CREATE).
 NOTION_CREATE_INSTRUCTIONS = (
-    " notion_create_page (connections that may edit) adds a new page under an allowed "
-    "page; it never changes existing pages."
+    " notion_create_page (connections that may edit) adds a page under an allowed page, "
+    "or a database row; never edits one."
 )
 
 ONEDRIVE_INSTRUCTIONS = (

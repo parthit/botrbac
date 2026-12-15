@@ -91,8 +91,8 @@ NOTION_WITH_CREATE = replace(
     disclosure=(
         "Notion will ask which pages to share with Bot RBAC. Bot RBAC can read only those "
         "pages and what is inside them. An assistant you let edit can also add a new page "
-        "under one. Bot RBAC never changes or deletes existing Notion pages. An assistant "
-        "still reaches only the pages you allow on Files."
+        "under one, or a new row to a database. Bot RBAC never changes or deletes existing "
+        "Notion pages. An assistant still reaches only the pages you allow on Files."
     ),
 )
 
