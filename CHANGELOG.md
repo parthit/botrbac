@@ -146,6 +146,13 @@ version may include breaking changes; they are called out under **Changed** or *
   key in only for requests at or below that path, and `--secret-methods NAME=GET,HEAD` only for those
   methods; any other request to that host is refused. See
   [Secrets the agent never holds](docs/sandbox-vm.md#secrets-the-agent-never-holds).
+- Notion: with `NOTION_ALLOW_CREATE=1`, `notion_create_page` can now add a row to an allowed database.
+  Give the database as `parent_page_id` and, optionally, `properties` (property name to a simple value:
+  text, number, checkbox, select, multi-select, status, date, URL, email, phone). Unknown properties,
+  other property types and select options the database does not already have are refused, never
+  dropped. `notion_parent_unsupported` is no longer returned. It has been tested against a stand-in for
+  Notion, not yet against a real workspace. See
+  [docs/notion.md](docs/notion.md#adding-a-row-to-a-database).
 
 ### Changed
 
