@@ -359,7 +359,7 @@ class CollabMixin:
         # covers this process; the save is also a compare-and-set in the store, so two
         # servers sharing it cannot both end one task.
         key = f"bridge:task:{link_id}:{thread}"
-        swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
+        swap = getattr(self.store, "replace", None) or self.store.swap
         with self._task_lock:
             for attempt in range(TASK_SWAP_TRIES + 1):
                 raw = self.store.get(key)

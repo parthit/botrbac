@@ -7,13 +7,10 @@ from scoped_drive_mcp.server import build_app
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
 from tests.dash import client, login, mcp_call, post
 
-NO_BOT = pytest.mark.parametrize("bot_email", [None, OWNER_EMAIL, OWNER_EMAIL.upper()])
-
 
 def same_settings(**overrides):
     values = {
         "root_folder_id": None,
-        "bot_email": None,
         "google_oauth_refresh_token": None,
         "allowlist_cache_ttl": 0,
     }
@@ -55,12 +52,13 @@ def permission_changes(world) -> list:
     return [f.permissions for f in world.files.values() if f.id != "stray-shared"]
 
 
-@NO_BOT
-def test_mode_detection(bot_email) -> None:
-    s = make_settings(bot_email=bot_email)
+def test_mode_detection(monkeypatch) -> None:
+    # BOT_EMAIL was a setting once. A deployment that still sets it starts as before.
+    monkeypatch.setenv("BOT_EMAIL", "bot@example.com")
+    s = make_settings()
     assert s.same_account and s.mode == "same_account"
     assert "BOT_EMAIL" not in s.missing_settings()
-    assert make_settings(bot_email="bot@example.com").mode == "same_account"
+    assert not hasattr(s, "bot_email")
 
 
 def test_tools_use_the_owner_token(c, same_app) -> None:

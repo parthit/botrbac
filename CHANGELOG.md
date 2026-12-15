@@ -139,6 +139,9 @@ version may include breaking changes; they are called out under **Changed** or *
   server") and keywords for the software entry.
 - `server.json`, the entry for the official MCP Registry, and `glama.json` for Glama. How to publish
   them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
+- For contributors: a test fails when a relative link in the README or `docs/` names a file or heading
+  that does not exist; `swap`, `getdel` and `replace_list` are part of the `KeyValueStore` interface, so
+  the type checker proves every backend has them; CI runs the CLI's tests on macOS as well.
 
 ### Changed
 
@@ -283,6 +286,19 @@ version may include breaking changes; they are called out under **Changed** or *
   `onedrive/` and `twitter/` (`service.py` and `client.py` in each). Gmail follows the same layout in
   `gmail/`. Import paths changed and
   nothing else did; each package's `__init__.py` gives its tier and docs page.
+
+### Fixed
+
+- Mailbox: a pairing's list of message ids no longer grows for as long as the pairing lives. Ids of
+  expired messages are dropped from its old end as new mail is sent.
+- Mailbox: on a deployment without `ENCRYPTION_KEY`, renaming an assistant or turning a pairing off at
+  the same moment as another change to that pairing no longer overwrites the other change.
+
+### Removed
+
+- The `BOT_EMAIL` setting, which nothing read. A deployment that still sets it starts as before; the
+  variable is ignored. `AUTH_MODE` is now in the
+  [environment-variable reference](docs/self-hosting.md#reference-all-environment-variables).
 
 ## [0.2.0] - 2026-12-08
 

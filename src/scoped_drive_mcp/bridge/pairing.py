@@ -485,7 +485,7 @@ class PairingMixin:
         changed = 0
         for link_id in self._user_link_ids(you):
             key = f"bridge:link:{link_id}"
-            replace = getattr(self.store, "replace", None)
+            replace = getattr(self.store, "replace", None) or self.store.swap
             for _attempt in range(4):
                 raw = self.store.get(key)
                 try:
@@ -506,9 +506,7 @@ class PairingMixin:
                 if not sides:
                     break
                 updated = json.dumps({**link, **{f"label_{side}": label for side in sides}})
-                if replace is None:
-                    self.store.set(key, updated)
-                elif not replace(key, raw, updated):
+                if not replace(key, raw or "", updated):
                     continue
                 changed += 1
                 break
@@ -743,7 +741,7 @@ class PairingMixin:
         """Write `ended_at` into the link record without losing a change someone else
         makes to that record at the same moment: compare-and-swap, a few tries."""
         key = f"bridge:link:{link['link_id']}"
-        replace = getattr(self.store, "replace", None)
+        replace = getattr(self.store, "replace", None) or self.store.swap
         for _ in range(4):
             raw = self.store.get(key)
             try:
@@ -753,7 +751,7 @@ class PairingMixin:
             if not isinstance(current, dict):
                 current, raw = link, None
             ended = json.dumps({**current, "ended_at": at})
-            if raw is None or replace is None:
+            if raw is None:
                 self.store.set(key, ended)
                 return
             if replace(key, raw, ended):
