@@ -142,6 +142,13 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Files: a Google Drive folder that shows nothing now says why. Picking a folder in Google's window
+  opens the folder but not the files already inside it, and the page used to call such a folder
+  empty. It now explains this and offers **Pick files in this folder**, which opens Google's window
+  inside that folder. A folder that lists some files carries the same button, the Shared with me page
+  explains an empty Drive folder, and `list_folder` and `list_shared_folder` add a `note` when a
+  folder has nothing they can list.
+
 - The guide at [botrbac.com/docs/access-control-for-ai-assistants](https://botrbac.com/docs/access-control-for-ai-assistants)
   is now titled **RBAC for AI assistants**, the words people search for, at the same address. It
   gains a section on what roles for an assistant look like, and the home page links to the guide.

@@ -45,7 +45,7 @@
 {% else %}
 <div class="card empty">
   <h2>This {{ source.container_noun }} is empty</h2>
-  <p>Nothing inside it is shared with you.</p>
+  <p>Nothing inside it is shared with you.{% if source.key == "google_drive" %} If {{ shared_owner }} expects files here, they were in the folder before it was picked: Google opens those to Bot RBAC only once {{ shared_owner }} picks them too, with <b>Pick files in this folder</b> on their Files page.{% endif %}</p>
 </div>
 {% endif %}
 {% endblock %}

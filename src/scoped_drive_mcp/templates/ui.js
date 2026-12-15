@@ -970,6 +970,12 @@
     // "Pick again" opens Google's search already filled in with the item's name.
     var query = (pick.getAttribute("data-query") || "").slice(0, 200);
     if (query && typeof view.setQuery === "function") view.setQuery(query);
+    // "Pick files in this folder" opens Google's window inside that folder: picking a
+    // folder does not open the files already in it, so each is picked there.
+    var parent = pick.getAttribute("data-parent") || "";
+    if (/^[A-Za-z0-9_-]{1,128}$/.test(parent) && typeof view.setParent === "function") {
+      view.setParent(parent);
+    }
     var builder = new google.picker.PickerBuilder()
       .addView(view)
       .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
