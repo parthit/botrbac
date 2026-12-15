@@ -148,7 +148,8 @@ version may include breaking changes; they are called out under **Changed** or *
   inside that folder. A folder that lists some files carries the same button, the Shared with me page
   explains an empty Drive folder, and `list_folder` and `list_shared_folder` add a `note` when a
   folder has nothing they can list.
-
+- The guides under `/docs`, `/faq` and `/about` are now kept by the CDN as intended. They were sent with
+  `Vary: Cookie`, which the CDN refuses to keep, so every visit still started the function.
 - The guide at [botrbac.com/docs/access-control-for-ai-assistants](https://botrbac.com/docs/access-control-for-ai-assistants)
   is now titled **RBAC for AI assistants**, the words people search for, at the same address. It
   gains a section on what roles for an assistant look like, and the home page links to the guide.

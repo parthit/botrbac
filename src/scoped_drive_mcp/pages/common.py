@@ -28,6 +28,8 @@ from ..store import page_reads
 
 logger = logging.getLogger("scoped_drive_mcp.dashboard")
 
+# The dashboard's session cookie. A request without it has no session at all.
+SESSION_COOKIE = "sdm_session"
 SESSION_MAX_AGE = 8 * 3600
 STATE_MAX_AGE = 600
 
