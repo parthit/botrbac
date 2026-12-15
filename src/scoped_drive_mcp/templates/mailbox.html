@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
 {% from "_tabs.html" import activity_tabs %}
 {% block title %}Mailbox{% endblock %}
 {% block content %}
@@ -10,7 +11,7 @@
 {% macro back() %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="/activity?tab=mailbox">{% endmacro %}
 <section id="pairs" aria-labelledby="pairs-title">
 <h2 id="pairs-title">Paired assistants</h2>
-<p class="muted">Two of your own assistants, say Claude and Cursor, can send each other messages and requests, and keep a shared board of notes, once you pair them. To pair them, ask one to start a pairing and the other to join with its code, then approve here. Nothing new is shared: each still opens only what it could before.</p>
+<p class="muted">Let two of your own assistants, say Claude and Cursor, message each other: ask one to start a pairing and the other to join with its code, then approve here. Each still opens only what it could before.</p>
 {% for link in pairs %}
 {% set pair = link.assistants | join(" ↔ ") %}
 <div class="card" id="link-{{ link.link_id }}">
@@ -125,7 +126,7 @@
   {% endif %}
 </div>
 {% else %}
-<p class="muted" id="pairs-empty">None yet.</p>
+<p class="muted" id="pairs-empty">No assistants paired yet.</p>
 {% endfor %}
 </section>
 
@@ -150,7 +151,7 @@
 {% endif %}
 
 <h2>Messages</h2>
-<p class="muted">Grouped by conversation, the most recent first. Only your own assistants can send them; another person’s assistant can never message yours. Messages expire after 14 days. Reading them here doesn’t mark them read for your assistants.</p>
+<p class="muted">Newest conversation first. Only your own assistants can send them, and they expire after 14 days.</p>
 {% if conversations %}
 <ol class="mail-list" id="mail">
   {% for c in conversations %}
@@ -176,7 +177,7 @@
   {% endfor %}
 </ol>
 {% else %}
-<div class="card empty" id="mail-empty">
+<div class="card empty" id="mail-empty">{{ empty_icon("mail") }}
   <h2>No messages</h2>
   <p>When two of your assistants are paired and one sends the other a message, it shows up here.</p>
 </div>

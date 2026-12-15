@@ -77,6 +77,57 @@ def open_secret(ciphertext: str, nonce: str, kek: bytes, slot: str | None = None
     )
 
 
+# `bound` on a saved mailbox wake-up: what its key's sealing names. Absent: nothing (saved
+# before keys were bound). True: the slot. TARGET_BOUND: the slot, the scheme and the
+# URL's host and path, so a record whose URL or scheme was changed in the store does not
+# open (and the key is never sent there).
+TARGET_BOUND = 2
+
+
+def _target_tag(slot: str, scheme: str, url: str) -> bytes:
+    """Associated data for a key sealed for one slot, one scheme and one endpoint. The
+    host and path are taken the way `inspect_url` reads them, so a URL written slightly
+    differently (case, a trailing space) but naming the same endpoint still opens."""
+    parts = urlsplit(url.strip())
+    host = parts.hostname.lower().rstrip(".") if parts.hostname else ""
+    target = json.dumps([slot, scheme, host, parts.path or "/"], separators=(",", ":"))
+    return f"bridge:hook:v2:{target}".encode()
+
+
+def seal_for_target(secret: str, kek: bytes, slot: str, scheme: str, url: str) -> dict[str, Any]:
+    """Seal a sender key for one slot and one endpoint. Returns the record fields to save
+    (`ciphertext`, `nonce`, `bound`)."""
+    if not slot:
+        raise ValueError("webhook_slot_unknown")
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(kek).encrypt(nonce, secret.encode(), _target_tag(slot, scheme, url))
+    return {
+        "ciphertext": base64.b64encode(ciphertext).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "bound": TARGET_BOUND,
+    }
+
+
+def target_bound(record: dict[str, Any]) -> bool:
+    """Whether a saved wake-up's key is sealed for its URL and scheme as well as its slot."""
+    return record.get("bound") == TARGET_BOUND
+
+
+def open_record(record: dict[str, Any], kek: bytes, slot: str | None) -> str:
+    """The sender key of a saved wake-up, opened for what the record says it was sealed
+    for. A key sealed for its endpoint opens only for the URL and scheme the record names
+    now, so changing either in the store leaves it shut. Raises on any mismatch."""
+    ciphertext, nonce = str(record["ciphertext"]), str(record["nonce"])
+    if target_bound(record):
+        if not slot:
+            raise ValueError("webhook_slot_unknown")
+        tag = _target_tag(slot, str(record.get("scheme") or "bearer"), str(record["url"]))
+        return (
+            AESGCM(kek).decrypt(base64.b64decode(nonce), base64.b64decode(ciphertext), tag).decode()
+        )
+    return open_secret(ciphertext, nonce, kek, record_slot(record, slot))
+
+
 def record_slot(record: dict[str, Any], slot: str | None) -> str | None:
     """The slot a saved record's key was sealed for: `slot` once the record says it is
     bound, None for one saved before keys were bound (opened as it was sealed)."""
@@ -184,9 +235,7 @@ def deliver(
     scheme = str(record.get("scheme") or "bearer")
     host, path, address = approve_url(str(record["url"]), settings.allowlist, settings.lookup)
     check_scheme_target(scheme, host, path)
-    secret = open_secret(
-        str(record["ciphertext"]), str(record["nonce"]), settings.kek, record_slot(record, slot)
-    )
+    secret = open_record(record, settings.kek, slot)
     request = {
         "hostname": host,
         "path": path,

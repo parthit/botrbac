@@ -48,6 +48,8 @@ class PairingMixin:
     _index_hook: Callable[[str, str, bool], None]
     # From `HoldsMixin`: an assistant that is removed gives up the files it held.
     _drop_holds: Callable[[str, str], None]
+    # From `CollabMixin`: a pairing that is turned off loses its board.
+    _purge_board: Callable[[str], None]
 
     def request_link(
         self, email: str, invite_code: str | None = None, new_invite: bool = False
@@ -718,6 +720,12 @@ class PairingMixin:
         self._mark_ended(link, at)
         for side in ("a", "b"):
             self.store.hdel(f"bridge:appr:{link['link_id']}", side)
+        try:
+            # A board can be written only while the pairing is on, so it goes with it.
+            self._purge_board(link["link_id"])
+        except Exception:
+            # The pairing is off either way; the notes then end at their own expiry.
+            logging.getLogger(__name__).warning("board_purge_failed", exc_info=True)
         peer = self._peer(link["link_id"])
         if self.on_unpaired is None or link.get("same_account") or not peer:
             return

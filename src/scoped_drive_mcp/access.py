@@ -104,6 +104,9 @@ class AccessRequest:
     granted_id: str | None = None
     granted_name: str | None = None
     source: str = SOURCE_DRIVE
+    # The item's Drive type when the request was filed (a folder allows everything in it).
+    # None for requests filed before this was kept, or when Drive did not say.
+    mime_type: str | None = None
 
     @property
     def is_onedrive(self) -> bool:
@@ -236,10 +239,12 @@ class AccessRequests:
         description: str | None = None,
         max_pending: int | None = None,
         source: str = SOURCE_DRIVE,
+        mime_type: Callable[[], str | None] | None = None,
     ) -> tuple[AccessRequest, bool]:
         """Create a pending request, or return the existing pending one for `file_id`.
         Returns (request, created). Raises TooManyPending when `max_pending` requests
-        from this app are already waiting: nothing is saved then."""
+        from this app are already waiting: nothing is saved then. `mime_type` is asked
+        only when a new request is saved."""
         if file_id is not None:
             existing = self.pending_for(file_id, source)
             if existing is not None:
@@ -265,6 +270,7 @@ class AccessRequests:
             token_name=token_name,
             reason=reason,
             source=source,
+            mime_type=mime_type() if mime_type is not None else None,
         )
         self.save(req)
         if file_id is not None:
@@ -379,10 +385,15 @@ class AccessService:
         max_pending: int | None = MAX_PENDING_PER_APP,
         onedrive_allowed: Callable[[str], bool] | None = None,
         notify: Callable[[AccessRequest], Any] | None = None,
+        item_kind: Callable[[str], str | None] | None = None,
     ):
         # Told each request this service files (never one that was already waiting), so
         # the person can be emailed its link (notify.py).
         self.notify = notify
+        # item_kind(file_id) -> the Drive item's mimeType, or None. Asked once when a new
+        # request for a named Drive item is saved, so the Inbox can tell a folder (which
+        # allows everything in it) from a single file.
+        self.item_kind = item_kind
         # OneDrive, when offered: whether an item is allowed or inside an allowed folder.
         # It asks OneDrive, so only request_access with an id calls it; a refused tool call
         # (onedrive_denial) files its request without any OneDrive call.
@@ -405,6 +416,15 @@ class AccessService:
     def _file(self, **fields: Any) -> AccessRequest:
         """File a request, or return the one already waiting for that item. Only a new
         one is passed to `notify`, so asking twice does not email the person twice."""
+        file_id = fields.get("file_id")
+        kind = self.item_kind
+        if (
+            kind is not None
+            and file_id
+            and fields.get("file_name")
+            and fields.get("source", SOURCE_DRIVE) == SOURCE_DRIVE
+        ):
+            fields["mime_type"] = lambda: kind(file_id)
         req, created = self.requests.create(max_pending=self.max_pending, **fields)
         if created and self.notify is not None:
             try:
@@ -429,11 +449,12 @@ class AccessService:
                 "request_id)."
             ),
         }
-        if not req.file_name and not req.description:
+        if not req.description:
+            # Not decided by whether the name was found: that would tell a file this
+            # sign-in can open from a made-up id (audit 2026-12-11).
             out["message"] += (
-                " The page cannot see this item's name: if you know what it is, call "
-                "request_access with this file_id and a short description so the user "
-                "knows what they are approving."
+                " If you know what it is, call request_access with this file_id and a short "
+                "description so the user knows what they are approving."
             )
         if req.is_onedrive:
             out["service"] = SOURCE_ONEDRIVE
@@ -465,8 +486,13 @@ class AccessService:
         state, name = self.probe(file_id)
         if state != "missing":
             return None, name
+        # Who shares the file is part of "Shared with me": an app the owner switched that
+        # off for (or a named role, or a call with no caller) is not told (audit 2026-12-11).
+        from .auth import current_principal
+        from .policy import may_call
+
         owner = None
-        if self.sharer_of is not None:
+        if self.sharer_of is not None and may_call(current_principal.get(), "read_shared_file"):
             try:
                 owner = self.sharer_of(file_id)
             except Exception:

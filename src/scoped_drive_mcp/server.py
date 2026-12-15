@@ -35,6 +35,7 @@ from . import audit as audit_module
 from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
 from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
+from .attachment_route import attachment_download_route
 from .audit import audit_owner
 from .auth import (
     BearerAuthMiddleware,
@@ -172,6 +173,54 @@ class UnguardedToolError(TypeError):
     """A tool was registered without the role check for its own name."""
 
 
+# Schema keywords whose value is itself a schema, a list of them, or a map of them.
+_SCHEMA_CHILD = ("items", "additionalProperties", "not", "if", "then", "else")
+_SCHEMA_LIST = ("anyOf", "allOf", "oneOf", "prefixItems")
+_SCHEMA_MAP = ("properties", "$defs", "definitions", "patternProperties")
+
+
+def _without_titles(schema: Any) -> Any:
+    """A JSON schema without its `title` annotations. Pydantic writes one on every
+    argument ("File Id" for `file_id`) and on the schema itself; they repeat the names
+    and no client checks arguments against them. An argument that is itself called
+    `title` is a key under `properties`, not an annotation, and stays."""
+    if not isinstance(schema, dict):
+        return schema
+    lean: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "title" and isinstance(value, str):
+            continue
+        if key in _SCHEMA_MAP and isinstance(value, dict):
+            lean[key] = {name: _without_titles(sub) for name, sub in value.items()}
+        elif key in _SCHEMA_LIST and isinstance(value, list):
+            lean[key] = [_without_titles(sub) for sub in value]
+        elif key in _SCHEMA_CHILD:
+            lean[key] = _without_titles(value)
+        else:
+            lean[key] = value
+    return lean
+
+
+def lean_tool(tool: MCPTool) -> MCPTool:
+    """`tool` as tools/list sends it: the same name, description, arguments and hints,
+    without what says nothing. Every assistant reads the whole list into its context each
+    time it connects, so its size is paid on every session.
+
+    Left out: the `title` annotations in the argument schema, and an output schema that
+    only says "an object" (what every tool here returns). What a tool accepts, requires
+    and returns is unchanged; a tool with a real output schema keeps it."""
+    update: dict[str, Any] = {"inputSchema": _without_titles(tool.inputSchema)}
+    output = tool.outputSchema
+    if (
+        output is not None
+        and set(output) <= {"type", "title", "additionalProperties"}
+        and output.get("type") == "object"
+        and output.get("additionalProperties") is True
+    ):
+        update["outputSchema"] = None
+    return tool.model_copy(update=update)
+
+
 class ScopedFastMCP(FastMCP):
     """FastMCP that only lists the tools the caller's role may use, and only registers
     tools that check that role.
@@ -181,6 +230,11 @@ class ScopedFastMCP(FastMCP):
     without that wrapper (or wrapped for another tool's name) is refused: the app fails
     to start instead of serving a tool nothing checks.
     """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # tool name -> (the argument schema it was made from, the tool as listed).
+        self._lean: dict[str, tuple[dict[str, Any], MCPTool]] = {}
 
     # The rest of FastMCP.add_tool's keywords pass through as they are.
     def add_tool(  # type: ignore[override]
@@ -205,7 +259,17 @@ class ScopedFastMCP(FastMCP):
         tools = await super().list_tools()
         if principal is None:
             return []
-        return [t for t in tools if self._guarded(t.name) and may_call(principal, t.name)]
+        return [
+            self._listed(t) for t in tools if self._guarded(t.name) and may_call(principal, t.name)
+        ]
+
+    def _listed(self, tool: MCPTool) -> MCPTool:
+        """`tool` as tools/list sends it (see `lean_tool`), worked out once per tool."""
+        lean = self._lean.get(tool.name)
+        if lean is None or lean[0] is not tool.inputSchema:
+            lean = (tool.inputSchema, lean_tool(tool))
+            self._lean[tool.name] = lean
+        return lean[1]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         # Observed only (observability.py): the call's result and errors pass through.
@@ -286,7 +350,7 @@ def create_mcp(
     discovery_tools.register(mcp, service, notion, onedrive, twitter, gmail)
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
-    mailbox_tools.register(mcp, guarded, box)
+    mailbox_tools.register(mcp, guarded, box, sessions)
     checkout_tools.register(mcp, guarded, service, box)
     service.write_gate = checkout_tools.write_gate(box)
     shared_tools.register(mcp, run_shared)
@@ -425,18 +489,54 @@ def _storage_missing_app(settings: Settings) -> Starlette:
 GuardFactory = Callable[[DriveClient, Settings, Callable[[], Mapping[str, str]]], ScopeGuard]
 
 
-def _bot_factory(settings: Settings) -> Callable[[str], DriveClient]:
+RefreshNote = Callable[[str, bool], None]
+
+
+def _drive_refresh_noter(vault: TokenVault) -> RefreshNote:
+    """Notes on `vault` whether Google renewed the Drive connection, so its Services card
+    says "Reconnect needed" once Google has ended it."""
+
+    def note(token: str, ended: bool) -> None:
+        if not vault.enabled:
+            return
+        if ended:
+            vault.mark_owner_ended(token)
+        else:
+            vault.mark_owner_renewed(token)
+
+    return note
+
+
+def _drive_noter_for_actor(directory: TenantDirectory) -> Callable[[], RefreshNote]:
+    """The note for the person a Drive client is being built for. It is bound when the
+    client is built (the actor is set then, and clients are cached per person and token),
+    not when it refreshes: a refresh can run where the actor is not set, such as a worker
+    thread, and must still mark that person's vault, never the admin's."""
+
+    def bind() -> RefreshNote:
+        return _drive_refresh_noter(directory.vault_for(current_actor.get() or None))
+
+    return bind
+
+
+def _bot_factory(
+    settings: Settings, noter: Callable[[], RefreshNote] | None = None
+) -> Callable[[str], DriveClient]:
     def factory(refresh_token: str) -> DriveClient:
         if not settings.oauth_client_configured:
             raise BotNotConnectedError("GOOGLE_OAUTH_CLIENT_ID/SECRET are not set")
-        return GoogleDriveClient(oauth_credentials(settings, refresh_token))
+        note = noter() if noter is not None else None
+        return GoogleDriveClient(oauth_credentials(settings, refresh_token, note))
 
     return factory
 
 
-def _owner_factory(settings: Settings) -> Callable[[str], OwnerDriveClient]:
+def _owner_factory(
+    settings: Settings, noter: Callable[[], RefreshNote] | None = None
+) -> Callable[[str], OwnerDriveClient]:
     def factory(refresh_token: str) -> OwnerDriveClient:
-        return GoogleOwnerDriveClient(oauth_credentials(settings, refresh_token))
+        note = noter() if noter is not None else None
+        return GoogleOwnerDriveClient(oauth_credentials(settings, refresh_token, note))
 
     return factory
 
@@ -861,6 +961,8 @@ def build_app(
     hidden_files = HiddenFiles(actor_kv)
     audit_module.set_sinks([activity])
 
+    drive_noted = _drive_noter_for_actor(directory)
+
     def stored_owner_token() -> str | None:
         # Tools act as the signed-in user, limited only by the allowlist.
         # The actor is the admin here; other people never use this client.
@@ -878,14 +980,14 @@ def build_app(
         drive_client = LazyBotDriveClient(
             settings.env_bot_refresh_token,
             stored_owner_token,
-            bot_drive_factory or _bot_factory(settings),
+            bot_drive_factory or _bot_factory(settings, drive_noted),
             not_connected_message=not_connected,
         )
     routed = RoutingDriveClient(
         drive_client,
         settings.owner_email,
         user_owner_token,
-        bot_drive_factory or _bot_factory(settings),
+        bot_drive_factory or _bot_factory(settings, drive_noted),
         not_connected_message=not_connected,
     )
 
@@ -1032,6 +1134,7 @@ def build_app(
             guard,
             service.peek_name,
             probe=service.probe,
+            item_kind=service.item_kind,
             sharer_of=sharer_of,
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,
@@ -1113,6 +1216,11 @@ def build_app(
     if mcp_oauth is not None:
         # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
         mcp_oauth.on_revoke = mailbox.end_assistant_links
+    # A download link checks its reader's attachment rights again when it is opened. With
+    # no connected apps there is no reader whose rights can be found, so none opens.
+    mailbox.reader_rights = mailbox_tools.reader_rights_lookup(
+        mcp_oauth.standing if mcp_oauth is not None else (lambda _grant: None), agent_roles
+    )
     terminal = TerminalFeature(
         kv,
         base_url,
@@ -1135,7 +1243,7 @@ def build_app(
         first_reads=first_reads,
         hidden=hidden_files,
         oauth=oauth,
-        owner_drive_factory=owner_drive_factory or _owner_factory(settings),
+        owner_drive_factory=owner_drive_factory or _owner_factory(settings, drive_noted),
         bot_drive=drive_client,
         on_allowlist_change=guard.invalidate_allowlist,
         mcp_oauth=mcp_oauth,
@@ -1173,6 +1281,8 @@ def build_app(
         *_probe_routes(health, ready.endpoint),
         Route(MCP_PATH, mcp_endpoint),
         Route(ROLE_MCP_PATH, mcp_endpoint),
+        # get_attachment's short-lived download links (attachment_route.py).
+        attachment_download_route(mailbox),
     ]
     cron_secret = usable_cron_secret(
         settings.cron_secret.get_secret_value() if settings.cron_secret else None

@@ -6,9 +6,9 @@ Rules sit in the same rules file as the `fs/` rules, one per line:
 - `net/deny:<host>[:<port>]`   never, whatever else matches
 
 `<host>` is a name (`api.github.com`), a name under a domain (`*.github.com`: any name that ends in
-`.github.com`, not `github.com` itself), `*` (every name), an IP address (`[::1]` with a port) or a
-network (`10.1.0.0/16`). Names ignore case and a trailing dot. `net/deny` beats `net/allow`, order
-does not matter, and anything no rule allows is refused.
+`.github.com`, not `github.com` itself), `*` (every name, but no address), an IP address (`[::1]`
+with a port) or a network (`10.1.0.0/16`). Names ignore case and a trailing dot. `net/deny` beats
+`net/allow`, order does not matter, and anything no rule allows is refused.
 
 Allowed names are resolved by the proxy, never by the agent. An address that is not on the public
 internet (loopback, private, link-local, CGNAT, the cloud metadata addresses, multicast) is refused
@@ -31,7 +31,19 @@ _LABEL = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")
 # Never public, whatever `is_global` says about them in this Python version.
 _ALWAYS_LOCAL = tuple(
     ipaddress.ip_network(n)
-    for n in ("100.64.0.0/10", "169.254.0.0/16", "fd00:ec2::/32", "64:ff9b:1::/48", "0.0.0.0/8")
+    for n in (
+        "100.64.0.0/10",
+        "169.254.0.0/16",
+        "fd00:ec2::/32",
+        "64:ff9b:1::/48",
+        "0.0.0.0/8",
+        # IPv4-compatible (::a.b.c.d), IPv4-translated (SIIT, ::ffff:0:a.b.c.d) and the old
+        # site-local range: Python counts them as global, but a translator or a site route
+        # can turn them into a private address (audit 2026-12-11).
+        "::/96",
+        "::ffff:0:0:0/96",
+        "fec0::/10",
+    )
 )
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -141,6 +153,10 @@ class NetRule:
         if self.network is not None:
             addr = parse_ip(host)
             return addr is not None and addr in self.network
+        if parse_ip(host) is not None:
+            # `*` and `*.domain` name hosts, not addresses: an address needs an address or
+            # network rule, so `net/deny:<name>` cannot be passed by dialling its address.
+            return False
         if self.host == "*":
             return True
         if self.host.startswith("*."):

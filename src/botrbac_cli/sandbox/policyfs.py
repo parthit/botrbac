@@ -532,6 +532,12 @@ class PolicyOps:
             st = os.stat(old_name, dir_fd=old_dir, follow_symlinks=False)
             if stat.S_ISDIR(st.st_mode):
                 self._check_folder_move(old_rel, new_rel, old_dir, old_name)
+            elif stat.S_ISLNK(st.st_mode):
+                # A relative target means another place once the link moves: `a/b/l -> ../../x`
+                # moved to `l` would point outside the folder (audit 2026-12-11).
+                why = self._moved_link_problem(new_rel, os.readlink(old_name, dir_fd=old_dir))
+                if why:
+                    raise self._deny("rename", f"{old_rel} -> {new_rel}", why, errno.EPERM)
             os.rename(old_name, new_name, src_dir_fd=old_dir, dst_dir_fd=new_dir)
         with self._open_lock:
             for fh, (rel, level) in list(self._open.items()):
@@ -545,12 +551,13 @@ class PolicyOps:
         and where it lands, or a hidden or read-only file could come out under another name."""
         rules = self._rules()
         seen = 0
-        for folder, dirs, files, _ in os.fwalk(name, dir_fd=dir_fd, follow_symlinks=False):
+        for folder, dirs, files, folder_fd in os.fwalk(name, dir_fd=dir_fd, follow_symlinks=False):
             for entry in (*dirs, *files):
                 seen += 1
                 if seen > RENAME_WALK_LIMIT:
                     raise _err(errno.EXDEV)  # `mv` then copies file by file, each one checked
                 inner = posixpath.relpath(posixpath.join(folder, entry), name)
+                self._check_moved_link(old_rel, new_rel, inner, folder_fd, entry)
                 for base in (old_rel, new_rel):
                     path = f"{base}/{inner}"
                     if rules.access(path) < Access.WRITE:
@@ -566,6 +573,32 @@ class PolicyOps:
                         )
                         moved = f"{old_rel} -> {new_rel}"
                         raise self._deny("rename", moved, why, errno.EACCES, tell=tell)
+
+    def _moved_link_problem(self, new_rel: str, target: str) -> str | None:
+        """Why a symlink with `target` may not land at `new_rel`, or None. An absolute target
+        points at the same place wherever the link goes (the agent cannot make one; it is the
+        person's own), so only a relative one is checked again."""
+        if target.startswith("/"):
+            return None
+        return self._link_target_ok(new_rel, target)
+
+    def _check_moved_link(
+        self, old_rel: str, new_rel: str, inner: str, folder_fd: int, entry: str
+    ) -> None:
+        """A symlink inside a moved folder must still point inside, and off hidden paths, from
+        where it lands."""
+        try:
+            if not stat.S_ISLNK(os.stat(entry, dir_fd=folder_fd, follow_symlinks=False).st_mode):
+                return
+            target = os.readlink(entry, dir_fd=folder_fd)
+        except OSError:
+            return  # gone since the listing: nothing left to point anywhere
+        why = self._moved_link_problem(f"{new_rel}/{inner}", target)
+        if why:
+            moved = f"{old_rel} -> {new_rel}"
+            full = f"{old_rel}/{inner}: {why}"
+            tell = full if self._rules().visible(f"{old_rel}/{inner}") else why
+            raise self._deny("rename", moved, full, errno.EPERM, tell=tell)
 
     # -- attributes ----------------------------------------------------------------------
 

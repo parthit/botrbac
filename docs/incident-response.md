@@ -22,7 +22,7 @@ files for 30 days.
 ## 2. Find out what happened
 
 - **Activity** (`/activity`) lists the newest 500 events. Use **Every assistant / <app>**
-  to see one connection's calls, and **Needs attention** for refusals.
+  to see one connection's calls, and **Blocked** for refusals.
 - Events to look for:
   - *"a sign-in token was used twice"* (`oauth_ended`, reason `refresh_reuse` or
     `code_reuse`): a copy of an app's token was used. The server already disconnected it.

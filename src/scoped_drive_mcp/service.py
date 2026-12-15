@@ -430,6 +430,16 @@ class DriveService:
         except Exception:
             return None
 
+    def item_kind(self, file_id: str) -> str | None:
+        """The item's mimeType if this sign-in can see it (for the Inbox only), else None."""
+        try:
+            return (
+                str(self.drive.get_file(file_id, fields="id,mimeType").get("mimeType") or "")
+                or None
+            )
+        except Exception:
+            return None
+
     def probe(self, file_id: str) -> tuple[str, str | None]:
         """Whether this sign-in can open the file: ("found", name), ("missing", None) when
         Drive says it does not exist for this account, or ("unknown", None) on any other

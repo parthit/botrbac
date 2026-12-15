@@ -103,11 +103,12 @@ you use git, open the folder in an editor or agent, push, or `cd` into it:
 | --- | --- |
 | `.git/hooks/**`, `.git/config`, `.git/config.worktree`; the same under `.git/modules/**` (submodules) and `.git/worktrees/*/config.worktree` | hooks, and config settings such as `core.hooksPath`, `core.fsmonitor`, filter and diff drivers |
 | `.git` itself | a `.git` *file* (`gitdir: elsewhere`) points git at a config the agent wrote. Inside a `.git` folder, ordinary git work (objects, refs, the index, commits) is allowed |
-| `.gitmodules`, `.gitattributes` | submodule `update = !command`; filter and diff drivers |
-| `.claude/**`, `.mcp.json` | agent settings, hooks and MCP servers |
+| `.gitmodules`, `.gitattributes`, `.git/info/attributes` | submodule `update = !command`; filter and diff drivers |
+| `.claude/**`, `.mcp.json`, `.gemini/settings.json`, `.cursor/mcp.json`, `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json` | agent settings, hooks and MCP servers (Claude Code, Gemini CLI, Cursor, Codex) |
 | `.vscode/**`, `.idea/**`, `.devcontainer/**` | editor tasks, launch and settings, dev containers |
-| `.github/workflows/**` | CI that runs when you push |
-| `.envrc`, `.husky/**`, `.pre-commit-config.yaml` | direnv, and git hook managers |
+| `.github/workflows/**`, `.gitlab-ci.yml`, `.circleci/**` | CI that runs when you push |
+| `.envrc`, `mise.toml`, `.mise.toml` | direnv and mise, which run commands when you `cd` in |
+| `.husky/**`, `.githooks/**`, `.pre-commit-config.yaml`, `lefthook.yml`, `.lefthook.yml`, `lefthook-local.yml`, `.lefthook-local.yml` | git hook managers, and the usual `core.hooksPath` folder |
 
 A rename cannot get around this: moving a file onto one of these names, or moving a folder that
 holds one (or would hold one where it lands), is refused like any other move of a read-only
@@ -210,6 +211,8 @@ net/deny:gist.githubusercontent.com
 
 - `<host>` is a name (`pypi.org`), `*.<domain>` (any name under it, not the domain itself), `*`
   (every name), an IP address (`[2001:db8::1]:443` with a port) or a network (`10.1.0.0/16`).
+  `*` and `*.<domain>` match names only: an address the agent dials directly needs an address or
+  network rule, so a `net/deny:<name>` cannot be passed by connecting to that name's address.
   Names ignore case and a trailing dot.
 - Anything no rule allows is refused. `net/deny` beats `net/allow`; order does not matter.
 - The same strict parsing as `fs/` rules: `NET/allow:` or `net:allow:` is an error, never a rule
@@ -239,12 +242,15 @@ itself first, gets no network.
 For each connection the proxy:
 
 1. checks the host against the rules: the CONNECT or SOCKS host; for plain HTTP, the URL's host,
-   and the `Host` header must name the same one; for TLS, the server name in the ClientHello (SNI)
-   must be the CONNECT host too, so an allowed name cannot front for another on the same CDN;
+   and the `Host` header must name the same one; for TLS, a server name in the ClientHello (SNI)
+   must be the CONNECT host too. A ClientHello without a server name is let through, and the
+   `Host` header inside TLS the proxy does not open is not seen, so on a shared CDN an allowed
+   name can still front for another (see Known gaps below);
 2. resolves the name itself and refuses it if any answer is not a public address: loopback,
    private (10/8, 172.16/12, 192.168/16, fc00::/7), link-local (169.254/16, fe80::/10), CGNAT
-   (100.64/10), the cloud metadata addresses (169.254.169.254, fd00:ec2::254), multicast, and
-   IPv4 hidden in IPv6 forms of these. A `net/allow` rule naming the address or a network holding
+   (100.64/10), the cloud metadata addresses (169.254.169.254, fd00:ec2::254), multicast, the old
+   IPv6 site-local range (fec0::/10), and every IPv6 form that can carry an IPv4 address (mapped,
+   compatible `::/96`, translated `::ffff:0:0:0/96`, NAT64, 6to4, Teredo). A `net/allow` rule naming the address or a network holding
    it lets it through (`net/allow:10.0.0.0/8:5432`);
 3. connects to an address it checked, never to the name again, so a second DNS answer cannot swap
    in another address;
@@ -287,7 +293,12 @@ agent trusts it through `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`,
   (`x-api-key: <placeholder>`), `Bearer <placeholder>` or `Token <placeholder>`, and
   `Basic base64(user:<placeholder>)` (how git sends `x-access-token:<token>`). Anything else keeps
   the placeholder;
-- requires the `Host` header to name the bound host;
+- requires the `Host` header to name the bound host, and sends the request with a path as its
+  target: a full URL in the request line naming another host is refused (a server takes the host
+  from such a URL, not from `Host`), one naming the bound host is rewritten to its path;
+- reads chunked bodies strictly (hex sizes only, no `0x`, `_`, signs or spaces, no bare line
+  breaks) and writes each size out again in one form, so the proxy and the host agree on where a
+  request ends;
 - opens TLS to the real host and checks its certificate against the system CAs (plus the upstream
   proxy's CA, if given). A host it cannot verify gets nothing;
 - replaces the value with the placeholder if it shows up in a response header.
@@ -332,6 +343,7 @@ Known gaps:
 | a FIFO, socket or device already in the folder | Permission denied: only regular files are opened |
 | a hard link | Operation not permitted (it would give a file a second name under other rules) |
 | a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, at a file that runs code later (`.git/hooks`, `.envrc`, ...), or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
+| moving a symlink, or a folder holding one, to where its relative target would land outside the folder or on such a path | Operation not permitted: the target is checked again from where the link lands |
 | a folder swapped for a symlink while it works (`src/d -> ..`) | Permission denied: paths are walked one folder at a time and symlinks on the way are never followed |
 | setuid or setgid bits (`chmod u+s`, creating a file with them) | dropped |
 | `unshare`, `setns`, `mount`, or `clone` with new namespaces | Operation not permitted (a seccomp filter on the agent) |

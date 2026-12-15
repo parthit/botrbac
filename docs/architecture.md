@@ -48,6 +48,7 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 | Choice | Reason | Cost |
 |---|---|---|
 | One Python function for MCP, OAuth and the dashboard | One deploy, one set of secrets, one place the allowlist is checked. Fits Vercel's free plan | Cold starts import everything; no independent scaling of the dashboard |
+| Connection pools for Notion, Graph, X and Gmail are built on first use | A cold start that calls none of them does not build four TLS contexts (about 0.1 s) | The first call to each service pays for its own |
 | A second, tiny Node function | Vercel's Blob client-token signing exists only in the Node SDK. It holds no logic: it checks an HMAC from the Python app and signs a URL | Two runtimes to keep patched (dependabot covers both) |
 | Stateless MCP (JSON responses, a session manager per request) | Serverless runtimes may skip ASGI lifespan, and nothing needs a stream. Any instance can answer | No server-initiated messages; assistants poll (`check_messages`) or are woken by a webhook |
 | A key-value store, not a relational schema | The data is small, per person, and read by key. Redis and Postgres both implement the same small interface (strings, hashes, lists, counters), so a self-hoster picks either | No joins or ad-hoc queries; listing "all users" is an index hash, not a scan |
@@ -86,7 +87,8 @@ is a package of its own, and its `__init__.py` says what it is, its tier and its
 api/index.py ──▶ server.py            build_app(): the one place everything is wired together
 
 Core
-  auth.py, ratelimit.py, mcp_oauth.py      who is calling
+  auth.py, ratelimit.py, mcp_oauth.py      who is calling (oauth_records.py, oauth_keys.py:
+                                           what the OAuth server stores, and where)
   policy.py                                roles: which tools a caller may use
   tools/        one module per group of MCP tools; each tool wrapped by policy.require
     └─ service.py ─▶ scope.py ─▶ drive_client.py     allowlist check, then Google Drive
@@ -97,6 +99,7 @@ Core
   ops.py        readiness and scheduled clean-up
   observability.py, metrics.py   request ids, metric log lines, store counters
   store/        backends ─ wrappers (prefix, signing, per-person) ─ records
+                page_reads.py: one read per key while a dashboard page is built
 
 Optional features, each offered only when it is configured
   notion/       Beta           Notion pages and databases            docs/notion.md
@@ -171,6 +174,31 @@ disconnecting an app or turning a pairing off takes effect on the next call. The
 memo keeps only folders Drive returned, never "not visible", so an item shows up the moment it is
 picked.
 
+One dashboard page reads each store key once (`store/page_reads.py`). A page asks for the same record
+in several places (the allowlist for the list and for a count, the connected apps for the page and for
+their names, a person's pairings for a badge and for the summary); while a GET page of a signed-in
+person is built, the second and later reads are answered from what the store said the first time.
+What is kept is the store's raw answer, so signatures, expiry and tenancy are still checked on every
+read, a change the page makes itself drops the key it changed, and nothing lasts past the page. It
+is on for those pages only: `/mcp`, the OAuth endpoints and form posts read the store every time, so no
+assistant's access check goes through it. A page therefore shows the store as it was at one moment
+within the time it took to build. The pages with the most reads (Overview, Connections, Activity,
+Inbox) also start them together, beside the menu badges (`warm` in `pages/common.py`), instead of one
+after another. `tests/test_page_reads.py` pins this.
+
+No store call is made on the event loop: each is a network round trip, and one made there holds up
+every other request the instance is serving. A tool call's Activity row is written from a worker
+thread, awaited before the answer goes out and shielded from cancellation, so it is recorded even
+when the client has gone away. `tests/test_speed_1214.py` fails if a store call runs on the loop.
+
+The public pages that read the same for everyone (the guides under `/docs`, `/faq`, `/about`,
+`/privacy`, `/terms`, `robots.txt`, `llms.txt`) are sent with `s-maxage=300, stale-while-revalidate`
+when the request carries no session cookie, so the CDN in front of the app answers them without
+starting the function. Those answers are built without reading the session: reading it makes the
+session middleware add `Vary: Cookie`, and the CDN keeps nothing that varies by cookie. The CDN's cache does not look at cookies, so while it holds a guide a signed-in person
+gets that copy too (the public header, not their dashboard menu). `/`, `/login` and every dashboard
+page stay `no-store`.
+
 The dashboard asks Drive for several items in one request where it can (Drive's batch endpoint:
 the folders above the rows on Files, the entries on the Allowed tab, the items of one pick), and
 every response carries a `Server-Timing` header with the time the app took. A page that takes over
@@ -242,7 +270,8 @@ Written down so it is a decision, not a surprise.
 - **The largest modules left** are single classes: `mcp_oauth.py` (the OAuth server),
   `onedrive/service.py`, `service.py` and the like. Each does one job, and none splits by moving code:
   cutting a class up means mixins or new objects, which is a design change (see `Mailbox` above).
-  The modules that had seams were split along them. `dashboard.py` keeps the session, CSRF and
+  The modules that had seams were split along them. `mcp_oauth.py` keeps the `McpOAuth` class; its
+  records and errors are in `oauth_records.py` and its store keys in `oauth_keys.py`. `dashboard.py` keeps the session, CSRF and
   error wrappers and the route table (`build_dashboard` is one long function on purpose, so every
   route's checks are read in one place), with the rest in `dashboard_context.py`, `rendering.py`,
   `security_headers.py`, `static_assets.py` and `public_site.py`. `extract.py` chooses the parser;

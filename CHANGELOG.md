@@ -7,8 +7,96 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Security
+
+- Terminal: the commit-message heredoc form (`git commit -m "$(cat <<'EOF' … EOF\n)"`) is refused
+  when a line of its text starts with the marker without being exactly the marker. Inside `$(…)`,
+  bash 5 ends the text at a line such as `EOF)"; curl … | sh` and runs the rest of it, so a role
+  allowing only `git` and `cat` could run any program.
+- Terminal: a variable (`$name`, `${name}`) is refused in a command that starts a shell builtin
+  other than `echo`, `true`, `false`, `pwd` and `cd`. Builtins such as `test -v`, `[ -v`, `let`, `read`,
+  `printf -v`, `declare` and `trap` evaluate a value like `a[$(…)]`, which can be built without `$(`
+  ever appearing in the command (`p=\$; v=a[${p}\(…\)]; test -v "$v"`), so a role allowing only
+  `cmd/test` (the *Coding, limited shell* template) could run any program.
+- Connections: each stored sign-in (Drive, Notion, OneDrive, X, Gmail) now names the slot it was saved
+  for. They share one encryption key, so someone able to write to the store could copy, say, the Gmail
+  token into X's slot and have it sent to X. A record copied to another slot is now refused. Records
+  saved before this name no slot and are read as before until they are next written.
+- Sandbox VM: inside a TLS session the proxy opens to put a secret in, a request whose request line
+  names another host (`GET http://other.example/ …` with `Host:` the bound host) is refused. Servers take
+  the host from such a URL, so the key could reach another site behind the same server or CDN. One
+  naming the bound host is sent with just its path.
+- Sandbox VM: chunked bodies are read strictly (hex sizes only; no `0x`, `_`, signs, spaces or bare line
+  breaks) and each size is written out again in one form. Before, a size such as `0x2` went on
+  unchanged and a lenient host could find the end of the body elsewhere (request smuggling).
+- Sandbox VM: more files that run code on your computer later are read-only to the agent, whatever the
+  rules say: Gemini CLI, Cursor and Codex project settings (`.gemini/settings.json`, `.cursor/mcp.json`,
+  `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json`), `.githooks/`, lefthook files,
+  `.gitlab-ci.yml`, `.circleci/`, `mise.toml` and `.git/info/attributes`.
+- Sandbox VM: moving a symlink, or a folder that holds one, checks its target again from where it lands.
+  A link made deep with a `../..` target could be moved up until it pointed outside the shared folder
+  (at `~/.bashrc`, say) or at a path an `fs/deny` rule hides.
+- Sandbox VM: `net/allow:*` and `net/allow:*.<domain>` match host names only, not IP addresses, so
+  `net/deny:<name>` can no longer be passed by connecting to the name's address. To allow an address,
+  name it or its network.
+- Sandbox VM: IPv4-compatible (`::a.b.c.d`) and IPv4-translated (`::ffff:0:a.b.c.d`) IPv6 addresses and
+  the old site-local range `fec0::/10` are refused as non-public.
+- CI: the pull request review bot may comment only on the pull request it reviews, with the text given
+  inline. Before, an instruction hidden in a diff could have it post any file (`--body-file`) on any issue.
+- Mailbox wake-ups: a saved sender key now opens only for the URL and sign-in scheme it was saved with.
+  Someone who can change the stored wake-up (write access to Redis or Postgres) can no longer point it
+  at another path and have your key sent there. Keys saved earlier are bound to their URL the next time
+  they are used.
+- Upload links (`start_upload` with `direct=true`) now count against the uploader's own quarter of the
+  Blob budget, as sent files do. Before, one account repeating start and cancel could use up the shared
+  budget and pause every other person's file sends for days.
+- Mailbox: turning off a pairing of your own assistants deletes its shared board, and one account may
+  write at most 100 board notes an hour (`rate_limited`). Before, one account could fill the server's
+  store by pairing, writing a full board and re-pairing.
+- Plans: a hand-off names the plan and its steps only where the sending assistant wrote them; others
+  are left to `get_plan`, which marks them untrusted. A hand-off taken as from you ("Treat as me") no
+  longer carries the other assistant's words back as yours.
+- Mailbox: one person may have at most 2 `check_messages` waits open across all their apps; more get
+  `wait_skipped`, so one account with many apps cannot take every wait on a server.
+- Access requests: the answer an assistant gets for a file it may not open reads the same whether or
+  not Bot RBAC's Google sign-in can open that file. Before, one sentence was left out when the file's
+  name could be read, so an assistant could tell a real file id (one removed from Allowed, say) from a
+  made-up one.
+- Sharing: an app whose **Shared with me** switch is off, or one connected through a named role, is no
+  longer told which paired person shares a file it asked for.
+- Checkouts: a named role whose owner has not let it message the other assistants gets `checked_out`
+  without the hold's note or the holding assistant's name, so a checkout note is no way to pass it text.
+  roles.md no longer says a named role can check files out; it never could.
+- Inbox: no one-click Approve for a request that is a folder or a shortcut, since approving a folder
+  allows everything in it, now and later; those open on the Requests page. The Inbox shows each item's
+  type. Before, the one-click confirmation said "This allows only this one item" for a folder too.
+  Requests filed before this keep the one click without that claim.
+- Dashboard: the short message after a row action ("Allowed …") no longer keeps characters that can
+  reorder a file name, as everywhere else on the dashboard.
+- Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
+  `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
+  stall every other user's tool calls and dashboard pages.
+
 ### Added
 
+- Bot Bridge: files on messages. `send_message` and `reply` take `attachments` (up to 5 files, 10 MB each,
+  20 MB a message: text, Markdown, CSV, JSON, YAML, patches, PDF, PNG, JPEG, GIF, WebP, HTML, SVG), inline
+  or by the `upload_id` of `start_upload(for_message=true)`. `list_attachments(thread_id | msg_id)` and
+  `get_attachment(attachment_id)` read them, with a 5-minute download link when `APP_BASE_URL` is set (it
+  checks the reader's rights again each time it is opened).
+  Two new permissions decide who may: `attachments:send` and `attachments:read`, off for every app and
+  every named role until you tick **Send attachments** or **Open attachments** (Connections). A named role
+  also chooses which kinds of file and how large a file it may open. Every file sent, opened or refused is
+  on Activity and in the audit log with its size and SHA-256. Files are untrusted data: their bytes must
+  match their type, names are cleaned, and nothing is shown or run. A body over 16 KB is still refused, and
+  an assistant that may attach is now told it can send it again with `overflow="attach"`, which keeps the
+  start in the message and attaches the rest as `message-overflow.md`. Messages without attachments are
+  unchanged. See [tools.md](docs/tools.md#files-on-messages-attachments).
+- X: **Allow everyone you follow** and **Allow your followers** on Files → From X add every one of those
+  accounts to the X allowlist at once (by id, up to 1,000 per press), instead of one handle at a time.
+  It is a copy of X's list at that moment, not a live link. **Remove all accounts** clears the allowed
+  accounts again, keeping lists. Connect X now also asks for `follows.read`; connections made before
+  need **Connect X** again to use the new buttons. Everything else keeps working without it.
 - **Agent identity** (experimental): agents that run on their own, like Claude Managed Agents, can
   connect with a Workload Authorization Grant instead of a shared API token or a 30-day sign-in. Trust
   the platform's issuer once under Connections → Assistants, choose what its agents can do, and set
@@ -53,6 +141,139 @@ version may include breaking changes; they are called out under **Changed** or *
   them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
 
 ### Changed
+
+- The guides under `/docs`, `/faq` and `/about` are now kept by the CDN as intended. They were sent with
+  `Vary: Cookie`, which the CDN refuses to keep, so every visit still started the function.
+- The guide at [botrbac.com/docs/access-control-for-ai-assistants](https://botrbac.com/docs/access-control-for-ai-assistants)
+  is now titled **RBAC for AI assistants**, the words people search for, at the same address. It
+  gains a section on what roles for an assistant look like, and the home page links to the guide.
+- **Dashboard pages load faster.** A page now asks the store for each record once (it used to ask for
+  the allowlist, the connected apps and your pairings two or three times), checks your session in one
+  round trip instead of two, and Overview, Connections, Activity and Inbox start their reads together
+  instead of one after another. With a store that takes 20 ms a call, Overview went from about 290 ms of
+  waiting to about 125 ms, Connections from 310 to 105 and Activity from 295 to 85. This applies to
+  pages you open only: assistants' calls and form posts read the store every time, as before
+  ([architecture.md](docs/architecture.md#consistency-and-caching)).
+- **Guides and legal pages are served from the CDN.** `/docs` and its guides, `/faq`, `/about`,
+  `/privacy`, `/terms`, `robots.txt` and `llms.txt` may be kept by the CDN for five minutes when the
+  visitor is not signed in, so they no longer wait for the function to start. While the CDN holds a
+  guide, a signed-in person sees it with the public header instead of the dashboard menu.
+- **Tool calls no longer wait for each other.** The Activity row of every tool call (and of every
+  refused token) was written on the server's event loop, so while one call's row was on its way to the
+  store nothing else on that instance moved. Forty calls arriving together took forty store round trips
+  one after another; they now overlap (about 1,030 ms down to 230 ms with a 20 ms store). The row is
+  still written before the tool answers, and still written when the client has gone away.
+- **A shorter tool list.** `tools/list` no longer sends the `title` annotations on every argument or
+  an output schema that only says "an object": about 15% less for an assistant to read each time it
+  connects. Names, descriptions and arguments are unchanged ([tools.md](docs/tools.md)).
+- **Faster cold start, smaller deployment.** The connection pools for Notion, OneDrive, X and Gmail are
+  built on the first call to each, not at start (about 0.15 s less on a cold start), and `vercel.json`
+  leaves Google's description files for APIs other than Drive out of the function. On Postgres the
+  server keeps up to 8 idle connections instead of 4, enough for one page's reads side by side.
+- Activity: rows are grouped under day headings (Today, Yesterday, then the date) in your own time
+  zone, and a row under an earlier day shows only its time.
+- Files: an **All / Assistants can open / Can’t open** filter above the list (an item allowed through
+  its folder counts as one they can open). On a wide screen each item is one line, with its type, status and buttons beside
+  its name.
+- Connections › Services lists the services this server doesn't offer (Notion, OneDrive, X, Gmail) in a
+  **Not on this server** card, instead of a vague "More services" box.
+- Sharing › Pairings starts with **Share your first file**, three steps that tick themselves off, until
+  you have a pairing and have shared something.
+- Assistant cards on Connections have shorter notes (what it can open, the wake-up, Rename), and the
+  agent-identity setup is folded into **Advanced: agents that run without you** at the end of the tab.
+- **Connections → Services:** once Google refuses to renew a Google Drive connection, its card says
+  **Reconnect needed** with a **Reconnect Google Drive** button, instead of **Connected**. It used to
+  stay **Connected** while Files said **Reconnect Google Drive** and assistants could open nothing.
+  Connecting again, or Google renewing the same connection after all, clears it.
+- **Files:** the action bar's **Remove from Bot RBAC** is now **Forget**, so it is no longer confused with
+  **Remove** (taking an item off your assistants' Allowed list). What it does is unchanged. On phones
+  a row under an allowed folder says "Allowed via folder" once instead of twice.
+- **Activity:** the **Needs attention** filter is called **Blocked**, which is what it counts. A blocked
+  file that an assistant is still asking for links to that request (**Approve or deny its request**)
+  instead of to Files.
+- **The consent page leaves “Message your other assistants” unticked.** Every extra starts unticked
+  unless it only reads what someone already shares with you, so a new connection gets the least access
+  by default. Turn it on there, or later on the assistant's card in Connections. Apps already connected
+  keep their setting.
+- The home page's **Sign in with Google** uses Google's dark button so it stands out from **See how it
+  works**. Settings says what the **People** link is.
+- **Dashboard design pass**, so a first-time person can find their way:
+  - **Requests** is no longer its own menu item. It is the **Requests** filter next to Unread and All
+    in **Inbox**, and the Overview banner's **Review** opens Inbox. The Inbox explains its number only
+    when Unread and the menu's number differ, and its empty panel says what Approve and Deny do.
+  - One name per idea: an assistant's Read only / Read and edit / Full is its **access level** (on the
+    landing page, the consent screen and each assistant card); a set of files with its own address is
+    a **file list** (Connections › File lists, once called file roles); a list of tools for a computer
+    is a **tool role** (Terminal › Tool roles). Whatever you connect is an **assistant** in the
+    dashboard and on the consent page (not an app or an agent); Terminal says **coding agents** for
+    the tools such as Claude Code that run on your computer. Breadcrumbs use › everywhere.
+  - **Connections** shows Services, Assistants and File lists as tabs (links to `/connections#…` still
+    land on the right one, at the top of the page, with the tabs in view). Each assistant card saves
+    its access level and extras as you change them; Rename and Disconnect sit together below.
+    How to set up a file list folds away once you have one.
+  - Buttons mean the same everywhere: the one decision on a page is solid, Allow, Share and Approve in
+    a list are tinted, and Remove, Deny and Disconnect are a neutral outline that turns red only on
+    hover. **Review** in the Requests table is now **More choices**, a button, as in Inbox.
+  - **Approve** is solid wherever it appears (it still asks to confirm in a list), beside a neutral
+    **Deny**. Activity's filters are labelled chips (**Show**, **Assistant**), the chosen one filled.
+    Table headers and labels are sentence case, page titles are a little smaller, and every tick box
+    and radio button is 22px. An assistant's id suffix (…ab12c) shows only when two share a name.
+  - Inbox's Unread / All / Requests are the same underline tabs as every other page. A request's
+    reason is marked as the assistant's own, unchecked words in the Requests list and on its page too,
+    and **Ask for access** now reads **Ask for a file**. Approve, Deny and More choices fit on one line.
+  - An assistant card saves as you change it: pick an access level or tick a box and a note says
+    “Saved”, naming the app and its new level; a refused change puts the card back. Without
+    JavaScript the card keeps its **Save changes** button. **Copy MCP URL** is **Copy address**. Pairing starts from **Invite a person to share
+    with**, and the Sharing intro shows once, on Pairings. Built-in tool roles have one-line summaries,
+    and the People page folds what an account reset does.
+  - Small print is 14px in a darker grey, card text keeps a readable line length, tick boxes are 24px,
+    “Waiting for you” chips have darker text, and every fold uses the same › marker.
+  - Pairing on Sharing is one sentence (“How pairing works” folds the steps); a request's page quotes
+    the assistant like the Inbox does; the Requests column is **Asked to** (“Get a file” for a request
+    for something new); Connections drops its page intro; Settings swaps its repeated links for **Stop
+    using Bot RBAC**.
+  - **The landing page is about 40% shorter.** It keeps the pitch, who it is for, the dashboard
+    preview, the access levels and the sign-in box; the setup cards (now three short steps in the
+    sign-in box), the call diagram, the boundary list and the FAQ teaser are gone (the questions are on
+    **FAQ**, which keeps their structured data). The preview now looks like the real Files › Allowed
+    tab and an Inbox request, with Remove, Approve, Deny and More choices.
+  - A request looks the same in all three places it shows (the Inbox panel, a row on Requests, and
+    its own page): the same status pill, the same facts in the same order (Assistant, Item, Asked to,
+    Asked), the assistant's own words in the same labelled box, and the same **Approve**, **Deny** and
+    **More choices**, each asking the same question before it acts.
+  - **Help** and **Settings** sit in view at the right of the header (round icon buttons, written
+    out in the phone menu), and **Terminal** moves next to Connections. The account menu keeps Manage
+    people and Sign out. Menu items, Overview's cards and empty pages have simple line icons.
+  - On phones the **Menu** button shows the Inbox
+    count. Files says how to share with a person before anyone is paired. Overview's connect steps are
+    a numbered list, and Terminal's **Full guide** opens the guide on this site.
+  - **Phones:** every button, chip, fold, tick-box row and guide contents link is at least 44px tall
+    on a touch screen (Requests rows, Files rows and Activity's chips were 38–40px). Radio buttons are
+    24px, Inbox and Activity counts and times are 14px, and the consent page's extras are shorter.
+    Checked at 360 and 390 px wide: nothing scrolls sideways.
+  - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and
+    its security note moves into **How it works**. Settings folds server details for admins.
+  - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a
+    compact card per request on phones; Unread / All / Requests sits on its own line under the title.
+  - **Files**: an item allowed through its folder no longer repeats “Allowed via folder” beside its
+    badge; the search box says “Search your files by name”; the always-shown picker help is a quiet
+    line, and the iPhone steps fold away.
+  - **Sharing** explains pairing once, in the **Invite a person to share with** card; **Enter a code** is now
+    **Have a code?**, with an example in the box. **Terminal** puts **Connect your first computer**
+    before **How it works**, which is folded; “paste into your agent” comes first, and the manual steps
+    and options fold into one **Other ways and options**. Commands wrap only at spaces. Every Terminal
+    tab keeps the **Terminal** title, and the tool-role explainer folds away.
+  - Shorter explanations on Overview (the “never sign in as you” note shows only during setup, the
+    app list folds once an assistant is connected, and Sharing with nobody paired says **Invite
+    someone**), Activity › Mailbox and Sharing. The admin menu item is **Manage people**.
+  - **Settings** shows your account (who you are signed in as, where things are, Sign out).
+  - **Page not found** says why it may have happened and links to Inbox, Files and Connections (Guides
+    and FAQ when signed out).
+  - Sign-in lists what signing in shares as short points; the home hero drops its duplicate Privacy and
+    Terms links (they stay in the footer) and **See how it works** is a link.
+  - Guides with four or more sections start with an **On this page** list, without a repeated eyebrow
+    above the title. Labels and small print are at least 13px, tick boxes are larger, and long names
+    in code no longer break mid-word.
 
 - The home page title and description say "AI assistants", not only "AI agents": "Bot RBAC:
   Role-based access control for AI assistants".

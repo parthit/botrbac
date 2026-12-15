@@ -7,12 +7,23 @@ wake-up webhooks (`webhooks.py`).
 
 import json
 import logging
+import threading
 from collections.abc import Callable
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
 from ..store import KeyValueStore, parse_inbox_token
+from .attachments import (
+    MAX_BODY_BYTES,
+    OVERFLOW_MODES,
+    OVERFLOW_NAME,
+    AttachmentRights,
+    Prepared,
+    overflow_note,
+    prepare,
+    split_overflow,
+)
 from .common import (
     _TOKEN_SHAPE,
     HANDLING,
@@ -85,6 +96,12 @@ class MailMixin:
     _autonomy: Callable[[str], str]
     _trust: Callable[[dict[str, Any]], str]
     _purge_collab: Callable[[str], None]
+    # From `AttachmentMixin` (attachments.py).
+    _charge_attachments: Callable[..., None]
+    _store_attachments: Callable[[dict[str, Any], list[Prepared]], None]
+    _purge_attachments: Callable[[dict[str, Any]], None]
+    _attachment_event: Callable[..., None]
+    _attachments_sent: Callable[[dict[str, Any], list[Prepared]], None]
 
     def send_message(
         self,
@@ -98,17 +115,94 @@ class MailMixin:
         subject: str | None = None,
         priority: str | None = None,
         file_ids: list[str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+        overflow: str | None = None,
+        rights: AttachmentRights | None = None,
     ) -> dict[str, Any]:
+        """`attachments` and `overflow` need `rights.send` (the caller's own, from the
+        tool layer); without either, a message is exactly what it always was."""
         you = _email(email)
         meta = _meta(kind=kind, subject=subject, priority=priority, file_ids=file_ids)
-        return self._deliver(
-            you,
-            self._resolve_link(you, link_id, to),
-            body,
-            thread_id=thread_id,
-            idempotency_key=idempotency_key,
-            meta=meta,
+        body, files = self._with_files(you, body, attachments, overflow, rights)
+        return self._offer_overflow(
+            rights,
+            lambda: self._deliver(
+                you,
+                self._resolve_link(you, link_id, to),
+                body,
+                thread_id=thread_id,
+                idempotency_key=idempotency_key,
+                meta=meta,
+                files=files,
+            ),
         )
+
+    def _with_files(
+        self,
+        you: str,
+        body: str,
+        attachments: list[dict[str, Any]] | None,
+        overflow: str | None,
+        rights: AttachmentRights | None,
+    ) -> tuple[str, list[Prepared]]:
+        """The body to send and the checked files, after the send permission. A body
+        over MAX_BODY_BYTES with overflow "attach" keeps its start and carries the rest as
+        OVERFLOW_NAME, one more attachment."""
+        mode = (overflow or "reject").strip().lower()
+        if mode not in OVERFLOW_MODES:
+            raise MailboxError("invalid_input", "overflow must be reject or attach.")
+        long_body = isinstance(body, str) and len(body.encode("utf-8")) > MAX_BODY_BYTES
+        wants = bool(attachments) or (mode == "attach" and long_body)
+        if not wants:
+            return body, []
+        if rights is None or not rights.send:
+            self._attachment_event(
+                "send",
+                "deny",
+                "attachments_not_allowed",
+                sender=you,
+                count=str(len(attachments or []) + (mode == "attach" and long_body)),
+                name=", ".join(
+                    str(item.get("filename"))[:60]
+                    for item in (attachments or [])
+                    if isinstance(item, dict)
+                )
+                or (OVERFLOW_NAME if long_body else None),
+            )
+            raise MailboxError(
+                "attachments_not_allowed",
+                "This connection may not send attachments. Its owner can allow it in "
+                "Connections (Send attachments). Send the message without them.",
+            )
+        items = list(attachments or [])
+        if mode == "attach" and long_body:
+            head, rest = split_overflow(body)
+            body = head + overflow_note(len(rest.encode("utf-8")))
+            items.append(
+                {
+                    "filename": OVERFLOW_NAME,
+                    "mime_type": "text/markdown",
+                    "content_text": rest,
+                    "source": "overflow",
+                }
+            )
+        return body, prepare(items)
+
+    def _offer_overflow(
+        self, rights: AttachmentRights | None, send: Callable[[], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """A body over the limit is refused as it always was; a caller that may attach
+        is also told it can send it again with overflow="attach"."""
+        try:
+            return send()
+        except MailboxError as exc:
+            if exc.code == "body_too_large" and rights is not None and rights.send:
+                exc.details["overflow_option"] = "attach"
+                exc.message += (
+                    ' Send it again with overflow="attach" to keep the start in the message '
+                    f"and attach the rest as {OVERFLOW_NAME}."
+                )
+            raise
 
     def reply(
         self,
@@ -120,9 +214,31 @@ class MailMixin:
         status: str | None = None,
         priority: str | None = None,
         file_ids: list[str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+        overflow: str | None = None,
+        rights: AttachmentRights | None = None,
     ) -> dict[str, Any]:
         you = _email(email)
         meta = _meta(status=status, priority=priority, file_ids=file_ids)
+        if not msg_id and not thread_id:
+            raise MailboxError("invalid_input", "Provide msg_id or thread_id to reply.")
+        body, files = self._with_files(you, body, attachments, overflow, rights)
+        return self._offer_overflow(
+            rights,
+            lambda: self._reply(you, email, body, msg_id, thread_id, idempotency_key, meta, files),
+        )
+
+    def _reply(
+        self,
+        you: str,
+        email: str,
+        body: str,
+        msg_id: str | None,
+        thread_id: str | None,
+        idempotency_key: str | None,
+        meta: dict[str, Any],
+        files: list[Prepared],
+    ) -> dict[str, Any]:
         if not msg_id and not thread_id:
             raise MailboxError("invalid_input", "Provide msg_id or thread_id to reply.")
         if msg_id:
@@ -138,6 +254,7 @@ class MailMixin:
                 thread_id=message["thread_id"],
                 idempotency_key=idempotency_key,
                 meta=meta,
+                files=files,
             )
             # Answering a message means it was read. Only once the reply is queued, and only
             # mail addressed to this caller (mark_read applies its own checks). marked_read
@@ -155,6 +272,7 @@ class MailMixin:
             thread_id=thread_id,
             idempotency_key=idempotency_key,
             meta=meta,
+            files=files,
         )
         # A reply by thread_id answers no one message, so it marks nothing.
         sent["marked_read"] = False
@@ -269,9 +387,29 @@ class MailMixin:
         # One open wait per assistant: a second one answers at once instead of holding
         # another worker.
         slot = f"bridge:waiting:{'|'.join(sorted(self._mine(you)))}"
-        if not out["latest_preview"] and self.store.set_if_absent(
-            slot, "1", ex=MAX_WAIT_SECONDS + 5
-        ):
+        # And only a few per process: a wait sleeps in a worker thread that every other
+        # tool call and dashboard page needs too (anyio's default pool has 40).
+        local = not out["latest_preview"] and _OPEN_WAITS.acquire(blocking=False)
+        # And at most WAITS_PER_ACCOUNT per person, on every server sharing the store, so
+        # one person's many apps cannot take every wait a process has.
+        account: str | None = None
+        try:
+            if local:
+                account = self._take_wait_slot(you)
+            claimed = account is not None and self.store.set_if_absent(
+                slot, "1", ex=MAX_WAIT_SECONDS + 5
+            )
+        except BaseException:
+            # A store error here must not keep the permit: eight would end waiting in
+            # this process for good. The account slot expires on its own if this fails.
+            try:
+                if account is not None:
+                    self.store.delete(account)
+            finally:
+                if local:
+                    _OPEN_WAITS.release()
+            raise
+        if claimed:
             try:
                 deadline = self._now() + wait_seconds
                 heads = self._inbox_heads(you)
@@ -285,12 +423,41 @@ class MailMixin:
                         heads = now_heads
                         out = self._check_once(you, after, full, thread_id)
             finally:
-                self.store.delete(slot)
+                try:
+                    self.store.delete(slot)
+                    if account is not None:
+                        self.store.delete(account)
+                finally:
+                    _OPEN_WAITS.release()
         elif not out["latest_preview"]:
-            out["wait_skipped"] = "Another wait of this assistant is still open."
+            if account is not None:
+                try:
+                    self.store.delete(account)
+                finally:
+                    _OPEN_WAITS.release()
+                out["wait_skipped"] = "Another wait of this assistant is still open."
+            elif local:
+                _OPEN_WAITS.release()
+                out["wait_skipped"] = (
+                    f"This account already has {WAITS_PER_ACCOUNT} waits open; check again later."
+                )
+            else:
+                out["wait_skipped"] = "The server has too many open waits; check again later."
         out["waited"] = waited
         out["timed_out"] = not out["latest_preview"]
         return out
+
+    def _take_wait_slot(self, you: str) -> str | None:
+        """Claim one of this person's WAITS_PER_ACCOUNT wait slots: the slot's key, or
+        None when all are taken. Each claim is one set-if-absent, so waits that start
+        together cannot pass the limit; a slot left by a server that stopped mid-wait
+        frees itself."""
+        person = you.split("#", 1)[0]
+        for n in range(WAITS_PER_ACCOUNT):
+            key = f"bridge:waitacct:{person}:{n}"
+            if self.store.set_if_absent(key, "1", ex=MAX_WAIT_SECONDS + 5):
+                return key
+        return None
 
     def _inbox_heads(self, you: str) -> list[list[str]]:
         return [
@@ -516,8 +683,14 @@ class MailMixin:
         thread_id: str | None,
         idempotency_key: str | None,
         meta: dict[str, Any] | None = None,
+        files: list[Prepared] | None = None,
     ) -> dict[str, Any]:
-        meta = meta or {}
+        meta = dict(meta or {})
+        files = files or []
+        if files:
+            # What the files are is part of the message, so an idempotency key is bound
+            # to their hashes as well as to the body.
+            meta["attachments"] = [item.summary() for item in files]
         key = (idempotency_key or "").strip() or None
         if key and not _TOKEN_SHAPE.fullmatch(key):
             raise MailboxError(
@@ -559,7 +732,9 @@ class MailMixin:
         if idem_key:
             existing = self.store.get(idem_key)
             if existing:
-                return self._finish_idem(existing, idem_key, you, link, peer, body, thread_id, meta)
+                return self._finish_idem(
+                    existing, idem_key, you, link, peer, body, thread_id, meta, files
+                )
         # A request opens a task on its thread, and a status moves one: refused here,
         # before anything is stored or counted, when the thread's task does not allow it.
         self._check_task(you, link, thread_id, meta)
@@ -586,13 +761,26 @@ class MailMixin:
                     "idempotency_conflict",
                     "That idempotency key was already used with a different message.",
                 )
-            return self._finish_idem(winner, idem_key, you, link, peer, body, thread_id, meta)
+            return self._finish_idem(
+                winner, idem_key, you, link, peer, body, thread_id, meta, files
+            )
         try:
+            # The day's file allowance is checked first and written last: a send refused
+            # by the message limit, then retried, must not count its files twice, and
+            # one refused for its files must not use up a message.
+            if files:
+                self._charge_attachments(you, files, write=False)
             self._charge_once(you, link["link_id"], message["msg_id"])
+            if files:
+                self._charge_attachments(you, files)
         except MailboxError:
             self._release_pending(idem_key, pending, peer, message["msg_id"])
             raise
-        wake = self._keep_wake(message["msg_id"], _wake_view(self._publish(message), link, peer))
+        wake = self._keep_wake(
+            message["msg_id"], _wake_view(self._publish(message, files), link, peer)
+        )
+        if files:
+            self._attachments_sent(message, files)
         if idem_key:
             self.store.set(idem_key, message["msg_id"], ex=MESSAGE_TTL)
         return self._sent_with_task(message, replay=False, wake=wake)
@@ -618,6 +806,7 @@ class MailMixin:
         body: str,
         thread_id: str | None,
         meta: dict[str, Any] | None = None,
+        files: list[Prepared] | None = None,
     ) -> dict[str, Any]:
         """Finish or replay a reserved send. A pending key is not success until it is queued."""
         meta = meta or {}
@@ -668,7 +857,9 @@ class MailMixin:
             if exc.code == "rate_limited" and not already_queued:
                 self._release_pending(idem_key, token, peer, msg_id)
             raise
-        wake = self._keep_wake(msg_id, _wake_view(self._publish(message), link, peer))
+        wake = self._keep_wake(msg_id, _wake_view(self._publish(message, files), link, peer))
+        if files and not already_queued:
+            self._attachments_sent(message, files)
         self.store.set(idem_key, msg_id, ex=MESSAGE_TTL)
         return self._sent_with_task(message, replay=already_queued, wake=wake)
 
@@ -695,8 +886,13 @@ class MailMixin:
             raise
         self.store.set(flag, "1", ex=MESSAGE_TTL)
 
-    def _publish(self, message: dict[str, Any]) -> dict[str, Any]:
-        """Save the body, then queue the id. A second call does not insert another copy."""
+    def _publish(
+        self, message: dict[str, Any], files: list[Prepared] | None = None
+    ) -> dict[str, Any]:
+        """Save the files and the body, then queue the id. A second call does not insert
+        another copy."""
+        if files:
+            self._store_attachments(message, files)
         self._save_message(message)
         link_id = message["link_id"]
         thread = message["thread_id"]
@@ -1084,6 +1280,8 @@ class MailMixin:
             message = self._message(msg_id)
             row_key = f"bridge:row:{msg_id}"
             stored = self.store.get(row_key)
+            if message is not None:
+                self._purge_attachments(message)
             if self.store.get(f"bridge:msg:{msg_id}") is not None:
                 self.store.delete(f"bridge:msg:{msg_id}")
                 deleted += 1
@@ -1104,6 +1302,11 @@ class MailMixin:
         self._purge_collab(link_id)
         return deleted
 
+
+# check_messages waits open at once in this process (see check_messages).
+_OPEN_WAITS = threading.BoundedSemaphore(8)
+# check_messages waits one person may have open at once, across all their apps.
+WAITS_PER_ACCOUNT = 2
 
 _BODY_TRUST = {"ask": "untrusted_peer", "act": "own_assistant", "me": "as_your_human"}
 

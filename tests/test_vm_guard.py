@@ -58,6 +58,24 @@ def rules(text: str = "fs/write:**") -> FileRules:
         ".devcontainer/devcontainer.json",
         ".husky/pre-commit",
         ".pre-commit-config.yaml",
+        # audit 2026-12-11: the other agents' project settings (MCP servers, hooks), git hook
+        # managers, CI that runs on push, and tools that run commands on `cd`
+        ".gemini/settings.json",
+        "pkg/.gemini/settings.json",
+        ".cursor/mcp.json",
+        ".cursor/hooks.json",
+        ".codex/config.toml",
+        ".codex/hooks.json",
+        ".git/info/attributes",
+        ".githooks/pre-commit",
+        "lefthook.yml",
+        ".lefthook.yml",
+        "lefthook-local.yml",
+        ".lefthook-local.yml",
+        ".gitlab-ci.yml",
+        ".circleci/config.yml",
+        "mise.toml",
+        ".mise.toml",
     ],
 )
 def test_paths_that_run_code_later_are_read_only(path):
@@ -98,6 +116,9 @@ def test_protection_ignores_case(path):
         ".github/dependabot.yml",
         ".gitignore",
         "notes/.git-tips.md",
+        ".gemini/GEMINI.md",  # instructions, not settings
+        ".cursor/rules/style.mdc",
+        ".git/info/exclude",
     ],
 )
 def test_ordinary_project_files_stay_writable(path):

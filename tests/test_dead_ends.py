@@ -401,7 +401,7 @@ def test_browse_and_mode_note_wording(owner_c) -> None:
     assert "Files this app can see" not in browse and "Google Picker" not in browse
     assert "may still hide files" not in owner_c.get("/files?folder=proj").text
     overview = owner_c.get("/overview").text
-    assert '<div class="card" id="mode-note">' in overview
+    assert '<p class="mode-note" id="mode-note">' in overview
 
 
 def test_activity_names_missing_files_and_requests(owner_c) -> None:

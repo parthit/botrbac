@@ -34,6 +34,7 @@ class FaqItem:
 
 _UPDATED = dt.date(2026, 12, 7)
 _NEW = dt.date(2026, 12, 10)
+_RBAC_GUIDE = dt.date(2026, 12, 14)
 
 # The order is the order of the guides menu and of the previous / next links.
 SITE_PAGES: list[SitePage] = [
@@ -58,11 +59,11 @@ SITE_PAGES: list[SitePage] = [
     SitePage(
         "/docs/access-control-for-ai-assistants",
         "site/access_control.html",
-        "Access control for AI assistants and MCP",
-        "Role-based access control for AI assistants and MCP servers: limit which files and tools "
-        "Claude, ChatGPT, Grok or coding agents reach, checked on every call.",
-        _NEW,
-        "Access control for AI",
+        "RBAC for AI assistants and MCP servers",
+        "RBAC for AI assistants and MCP servers: role-based access control over which files and "
+        "tools Claude, ChatGPT, Grok or coding agents reach, checked on each call.",
+        _RBAC_GUIDE,
+        "RBAC for AI assistants",
     ),
     SitePage(
         "/docs/connect",
@@ -323,15 +324,25 @@ def page_for(path: str) -> SitePage | None:
 
 def site_routes() -> list[Route]:
     # Imported here: rendering imports this module for the page menu.
-    from .rendering import render, render_plain
+    from .pages.common import SESSION_COOKIE
+    from .rendering import cached_for_everyone, render, render_plain
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
         async def endpoint(request: Request) -> Response:
             # With a session (the full app), a signed-in person keeps their dashboard menu
             # and the header marks the current page. The setup-only app has no session.
-            if "session" in request.scope:
+            if "session" not in request.scope:
+                return render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            if SESSION_COOKIE in request.cookies:
                 return render(request, page.template, page=page, site_pages=SITE_PAGES)
-            return render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            # No session cookie: this is the page every visitor gets, so the CDN may keep
+            # it. It is built without looking at the session, because the session
+            # middleware adds `Vary: Cookie` to any response that did, and the CDN keeps
+            # nothing that varies by cookie. While it holds the page, a signed-in person
+            # is served that copy too (the public header instead of their dashboard menu).
+            return cached_for_everyone(
+                render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            )
 
         return endpoint
 

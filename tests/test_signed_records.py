@@ -620,3 +620,45 @@ def test_replace_works_on_a_record_that_is_never_signed() -> None:
     raw.set("bridge:link:lnk_1", "unsigned")
     assert store.replace("bridge:link:lnk_1", "unsigned", "changed") is False
     assert raw.get("bridge:link:lnk_1") == "unsigned"
+
+
+def test_a_sealed_sign_in_opens_only_in_its_own_slot() -> None:
+    """Every connection is sealed with the same key. A record copied into another
+    connection's slot (a Gmail token into X's, the Drive sign-in into Notion's) is
+    refused, so it is never sent to the other service (audit 2026-12-11)."""
+    from scoped_drive_mcp.store.keys import (
+        GMAIL_TOKEN_KEY,
+        NOTION_TOKEN_KEY,
+        ONEDRIVE_TOKEN_KEY,
+        OWNER_TOKEN_KEY,
+        TWITTER_TOKEN_KEY,
+    )
+    from scoped_drive_mcp.store.memory import MemoryStore
+
+    kv = MemoryStore()
+    vault = TokenVault(kv, ENCRYPTION_KEY, expected=lambda: OWNER_EMAIL)
+    vault.set_gmail(
+        "gmail-at", "gmail-rt", OWNER_EMAIL, 9e9, "https://www.googleapis.com/auth/gmail.readonly"
+    )
+    vault.set_owner("drive-rt", OWNER_EMAIL, DRIVE_FILE)
+    assert vault.gmail()["t"] == "gmail-at"
+    assert vault.owner()["t"] == "drive-rt"
+    kv.set(TWITTER_TOKEN_KEY, kv.get(GMAIL_TOKEN_KEY))
+    kv.set(ONEDRIVE_TOKEN_KEY, kv.get(GMAIL_TOKEN_KEY))
+    kv.set(NOTION_TOKEN_KEY, kv.get(OWNER_TOKEN_KEY))
+    assert vault.twitter() is None
+    assert vault.onedrive() is None
+    assert vault.notion() is None
+
+
+def test_a_sign_in_saved_before_slots_were_named_still_opens() -> None:
+    from cryptography.fernet import Fernet
+
+    from scoped_drive_mcp.store.keys import OWNER_TOKEN_KEY
+    from scoped_drive_mcp.store.memory import MemoryStore
+
+    kv = MemoryStore()
+    old = {"t": "drive-rt", "email": OWNER_EMAIL, "at": "2026-01-01", "scopes": DRIVE_FILE}
+    sealed = Fernet(ENCRYPTION_KEY.encode()).encrypt(json.dumps(old).encode()).decode()
+    kv.set(OWNER_TOKEN_KEY, sealed)
+    assert TokenVault(kv, ENCRYPTION_KEY, expected=lambda: OWNER_EMAIL).owner()["t"] == "drive-rt"

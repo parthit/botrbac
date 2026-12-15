@@ -28,9 +28,9 @@ import re
 import secrets
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, NamedTuple
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import anyio.to_thread
@@ -48,7 +48,40 @@ from .auth import (
     role_metadata_url,
 )
 from .config import Role
-from .policy import FEATURES, feature_default, tools_off
+from .oauth_keys import (  # noqa: F401
+    _LIST_BATCH,
+    _SIDE_KEYS,
+    _at_key,
+    _bounce_key,
+    _chosen_key,
+    _code_key,
+    _code_used_key,
+    _features_from,
+    _features_json,
+    _features_key,
+    _label_key,
+    _pinned_key,
+    _retired_key,
+    _revoked_key,
+    _role_key,
+    _rt_key,
+    _seen_key,
+    _side_reads,
+    _SideValues,
+    _wag_tenant_key,
+)
+from .oauth_records import (  # noqa: F401
+    APP_ROLES,
+    DEFAULT_APP_ROLE,
+    AuthorizeError,
+    AuthorizeRequest,
+    GrantView,
+    OAuthClientRecord,
+    OAuthGrant,
+    RegistrationError,
+    TokenError,
+)
+from .policy import tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
 from .wag import ACCESS_TTL as WAG_ACCESS_TTL
@@ -186,185 +219,6 @@ def _redirect_tag(uri: str) -> str:
     return hashlib.sha256(uri.encode()).hexdigest()[:10]
 
 
-class RegistrationError(Exception):
-    def __init__(self, error: str, description: str, status: int = 400):
-        super().__init__(description)
-        self.error = error
-        self.description = description
-        self.status = status
-
-
-class TokenError(Exception):
-    def __init__(self, error: str, description: str, status: int = 400):
-        super().__init__(description)
-        self.error = error
-        self.description = description
-        self.status = status
-
-
-class AuthorizeError(Exception):
-    """`redirect_uri` is set only when it is already known to be an allowed, registered URI."""
-
-    def __init__(
-        self,
-        error: str,
-        description: str,
-        redirect_uri: str | None = None,
-        state: str | None = None,
-    ):
-        super().__init__(description)
-        self.error = error
-        self.description = description
-        self.redirect_uri = redirect_uri
-        self.state = state
-
-
-@dataclass
-class OAuthClientRecord:
-    client_id: str
-    client_name: str
-    redirect_uris: list[str]
-    created_at: str
-
-    def to_json(self) -> str:
-        return json.dumps(asdict(self), separators=(",", ":"))
-
-    @classmethod
-    def from_json(cls, raw: str) -> "OAuthClientRecord":
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            raise ValueError("client record is corrupt")
-        uris = data.get("redirect_uris")
-        if not isinstance(uris, list) or not all(isinstance(u, str) for u in uris):
-            raise ValueError("client record is corrupt")
-        return cls(
-            client_id=str(data["client_id"]),
-            client_name=str(data.get("client_name") or "MCP client"),
-            redirect_uris=list(uris),
-            created_at=str(data.get("created_at") or ""),
-        )
-
-
-@dataclass
-class OAuthGrant:
-    id: str
-    client_id: str
-    client_name: str
-    email: str
-    created_at: str
-    last_used: str | None = None
-    access_hashes: list[str] = field(default_factory=list)
-    refresh_hash: str | None = None
-    code_hash: str | None = None
-    refresh_until: int = 0
-    # Set on every approval since apps have roles. A grant without it predates roles and
-    # keeps full access; a grant with it whose role key is missing fails closed to read.
-    roles: bool = False
-    # The named role (agent_roles.py) this connection was approved for, when the app
-    # signed in through `/mcp/role/<slug>`. None is a connection to plain `/mcp`.
-    agent_role: str | None = None
-    # Set once the app's switches (policy.FEATURES) are written down, which every approval
-    # since does. The grant is signed, so from then on a switches record that goes
-    # missing turns every part off instead of back on.
-    features_saved: bool = False
-    # Set when this is a trusted WAG issuer (trust_issuer), not an app that signed in,
-    # with the `aud_tenant` the platform puts in each agent's grant.
-    wag_issuer: str | None = None
-    wag_tenant: str | None = None
-    # The agents (`sub` or `agent_id`) of that issuer allowed to connect. Empty is all.
-    wag_agents: list[str] = field(default_factory=list)
-
-    def to_json(self) -> str:
-        data = asdict(self)
-        if self.wag_issuer is None:
-            # An app's record stays exactly as it was before WAG existed.
-            del data["wag_issuer"], data["wag_tenant"], data["wag_agents"]
-        return json.dumps(data, separators=(",", ":"))
-
-    @classmethod
-    def from_json(cls, raw: str) -> "OAuthGrant":
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            raise ValueError("grant record is corrupt")
-        hashes = data.get("access_hashes") or []
-        if not isinstance(hashes, list):
-            raise ValueError("grant record is corrupt")
-        return cls(
-            id=str(data["id"]),
-            client_id=str(data["client_id"]),
-            client_name=str(data.get("client_name") or "MCP client"),
-            email=str(data.get("email") or ""),
-            created_at=str(data.get("created_at") or ""),
-            last_used=data.get("last_used"),
-            access_hashes=[str(h) for h in hashes],
-            refresh_hash=data.get("refresh_hash"),
-            code_hash=data.get("code_hash"),
-            refresh_until=int(data.get("refresh_until") or 0),
-            roles=bool(data.get("roles", False)),
-            agent_role=str(data["agent_role"]) if data.get("agent_role") else None,
-            features_saved=bool(data.get("features_saved", False)),
-            wag_issuer=str(data["wag_issuer"]) if data.get("wag_issuer") else None,
-            wag_tenant=str(data["wag_tenant"]) if data.get("wag_tenant") else None,
-            wag_agents=[str(a) for a in data.get("wag_agents") or [] if isinstance(a, str)],
-        )
-
-
-@dataclass(frozen=True)
-class GrantView:
-    id: str
-    client_name: str
-    created_at: str
-    last_used: str | None
-    role: str = Role.ADMIN.value
-    # Full only because it was connected before apps had roles; the owner never chose it.
-    legacy_full: bool = False
-    # The name the app registered with. `client_name` above is what to show: the owner's
-    # own name for the connection when they gave it one, otherwise this.
-    app_name: str = ""
-    renamed: bool = False
-    # The named role this connection is limited to, if it signed in through one.
-    agent_role: str | None = None
-    # policy.FEATURES the owner left on for this app.
-    features: dict[str, bool] = field(default_factory=dict)
-    # When the connection ends (seconds since 1970): REFRESH_TTL after approval, however
-    # often it is used. 0 when not known yet. The app must be approved again after it.
-    ends_at: int = 0
-    # A trusted WAG issuer: its URL, its aud_tenant, and the agents limited to (empty is
-    # every agent).
-    wag_issuer: str | None = None
-    wag_tenant: str | None = None
-    wag_agents: tuple[str, ...] = ()
-
-
-# What a connected app may do, chosen by the owner on the consent page and changeable
-# later. A connection approved before roles existed has no stored role: it stays admin.
-APP_ROLES: tuple[str, ...] = (Role.VIEWER.value, Role.EDITOR.value, Role.ADMIN.value)
-DEFAULT_APP_ROLE = Role.VIEWER.value
-
-
-@dataclass(frozen=True)
-class AuthorizeRequest:
-    client_id: str
-    client_name: str
-    redirect_uri: str
-    state: str
-    code_challenge: str
-    resource: str
-    requested_scope: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {
-            "client_id": self.client_id,
-            "redirect_uri": self.redirect_uri,
-            "state": self.state,
-            "code_challenge": self.code_challenge,
-            "code_challenge_method": "S256",
-            "response_type": "code",
-            "resource": self.resource,
-            "scope": self.requested_scope,
-        }
-
-
 def done_redirect(base_url: str) -> str:
     return f"{base_url.rstrip('/')}/oauth/done"
 
@@ -496,130 +350,6 @@ def _principal_name(client_name: str) -> str:
 
 # The activity log and access requests name an OAuth app by this; the dashboard maps it back.
 principal_name = _principal_name
-
-
-def _at_key(digest: str) -> str:
-    return f"oauth:at:{digest}"
-
-
-def _rt_key(digest: str) -> str:
-    return f"oauth:rt:{digest}"
-
-
-def _code_key(digest: str) -> str:
-    return f"oauth:code:{digest}"
-
-
-def _retired_key(digest: str) -> str:
-    return f"oauth:rtused:{digest}"
-
-
-def _role_key(grant_id: str) -> str:
-    return f"oauth:role:{grant_id}"
-
-
-def _chosen_key(grant_id: str) -> str:
-    """Set once the owner picked a role for an app from before roles existed."""
-    return f"oauth:rolechosen:{grant_id}"
-
-
-def _pinned_key(grant_id: str) -> str:
-    """Set when the role of an app from before roles existed was written down for it."""
-    return f"oauth:rolepinned:{grant_id}"
-
-
-def _features_key(grant_id: str) -> str:
-    """Parts of the connection the owner switched on or off for this app (policy.FEATURES).
-    Missing means everything stays on, as for every app connected before the switches."""
-    return f"oauth:features:{grant_id}"
-
-
-def _features_json(features: dict[str, bool]) -> str:
-    return json.dumps(
-        {name: bool(features.get(name, feature_default(name))) for name in FEATURES},
-        sort_keys=True,
-    )
-
-
-def _features_from(raw: str | None, saved_before: bool = False) -> dict[str, bool]:
-    """The saved switches as `features_of` reads them: a missing part has its default
-    (policy.FEATURE_DEFAULTS: on, except acting on X), unreadable is all off. A missing
-    record has the defaults only for an app whose switches were never written down
-    (`saved_before` False, from before the switches existed); for any other it was
-    deleted, and every part is off."""
-    if raw is None:
-        if saved_before:
-            return {name: False for name in FEATURES}
-        return {name: feature_default(name) for name in FEATURES}
-    try:
-        saved = json.loads(raw)
-    except (TypeError, ValueError):
-        saved = None
-    if not isinstance(saved, dict):
-        return {name: False for name in FEATURES}
-    return {
-        name: saved[name] is True if name in saved else feature_default(name) for name in FEATURES
-    }
-
-
-def _label_key(grant_id: str) -> str:
-    """The owner's own name for a connection. A side key, like the role, so a token refresh
-    rewriting the grant record never loses it."""
-    return f"oauth:label:{grant_id}"
-
-
-def _seen_key(grant_id: str) -> str:
-    return f"oauth:seen:{grant_id}"
-
-
-class _SideValues(NamedTuple):
-    """What `McpOAuth.list_grants` reads beside each grant. The fields are read by name,
-    and `_side_reads` builds its keys from the same names, so the two cannot drift."""
-
-    label: str | None
-    seen: str | None
-    role: str | None
-    chosen: str | None
-    pinned: str | None
-    features: str | None
-
-
-_SIDE_KEYS: dict[str, Callable[[str], str]] = {
-    "label": _label_key,
-    "seen": _seen_key,
-    "role": _role_key,
-    "chosen": _chosen_key,
-    "pinned": _pinned_key,
-    "features": _features_key,
-}
-if tuple(_SIDE_KEYS) != _SideValues._fields:  # checked once, at import
-    raise RuntimeError("_SIDE_KEYS must name exactly the fields of _SideValues")
-
-
-def _side_reads(grant_id: str) -> list[tuple[str, str | None]]:
-    """The store reads for one grant's side keys, in `_SideValues` field order."""
-    return [(_SIDE_KEYS[name](grant_id), None) for name in _SideValues._fields]
-
-
-# How many grants `list_grants` reads per round trip.
-_LIST_BATCH = 25
-
-
-def _bounce_key(digest: str) -> str:
-    return f"oauth:bounce:{digest}"
-
-
-def _code_used_key(digest: str) -> str:
-    return f"oauth:codeused:{digest}"
-
-
-def _revoked_key(grant_id: str) -> str:
-    return f"oauth:revoked:{grant_id}"
-
-
-def _wag_tenant_key(tenant: str) -> str:
-    """Which trusted issuer (grant id) an `aud_tenant` belongs to."""
-    return f"oauth:wagtenant:{hashlib.sha256(tenant.encode()).hexdigest()}"
 
 
 class McpOAuth:
@@ -1844,6 +1574,15 @@ class McpOAuth:
         grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id) else None
         saved_before = grant.features_saved if grant is not None else True
         return _features_from(self.store.get(_features_key(grant_id)), saved_before)
+
+    def standing(self, grant_id: str) -> tuple[str, frozenset[str], str | None] | None:
+        """(owner, tools switched off, bound named role) of a connected app that can still
+        act, or None once it was disconnected or its owner can no longer sign in. For a
+        call made without its token: a download link opened in a browser."""
+        grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id or "") else None
+        if grant is None or not self._may_act(grant.email):
+            return None
+        return grant.email, tools_off(self.features_of(grant_id)), grant.agent_role
 
     def set_features(self, grant_id: str, email: str, features: dict[str, bool]) -> bool:
         """The owner switches parts of one of their apps on or off. Applies on its next call."""

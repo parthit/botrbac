@@ -130,6 +130,11 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "check_messages": ("checked for new mailbox messages", "check for new messages"),
     "get_thread": ("read a mailbox conversation", "read a mailbox conversation"),
     "mark_read": ("marked mailbox messages as read", "mark messages as read"),
+    "list_attachments": ("listed the files on a mailbox conversation", "list message files"),
+    "get_attachment": ("opened a file from a mailbox message", "open a file from a message"),
+    # One row per file, beside the tool's own row (tools/mailbox.py audit_attachment).
+    "attachments:send": ("attached {item} to a mailbox message", "attach {item} to a message"),
+    "attachments:read": ("opened {item} from a mailbox message", "open {item} from a message"),
     "list_assistants": ("checked which assistants it can reach", "check its paired assistants"),
     "set_status": ("updated its status for your other assistants", "update its status"),
     "list_tasks": ("checked requests between your assistants", "check requests"),
@@ -286,6 +291,11 @@ def _item_id(record: Mapping[str, Any]) -> str | None:
     return None
 
 
+def item_id(record: Mapping[str, Any]) -> str | None:
+    """The file, folder or page a record is about, if it names one."""
+    return _item_id(record)
+
+
 def _quoted(name: str) -> str:
     return f"“{name}”"
 
@@ -296,6 +306,10 @@ def _item_text(
     request_names: Mapping[str, str],
     tool: str = "",
 ) -> str:
+    filename = record.get("name")
+    if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
+        # The file's own (cleaned) name, written on the person's Activity only.
+        return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
     item = _item_id(record)
     if item and names.get(item) == MISSING:
         kind = "a folder" if tool in _FOLDER_TOOLS else "a file"
@@ -314,6 +328,11 @@ def _item_text(
     return "a file" if item or tool else "an item"
 
 
+# Where a refused Drive file's Activity row sends the person. The Activity page swaps it
+# for the request when one is still waiting (pages/requests.py).
+FILES_FIX_HREF = "/files"
+
+
 def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
     """(href, link text) for a refusal the person can lift on the dashboard, or ("", "")."""
     if guest:
@@ -324,7 +343,7 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
                 f"/connections#role-card-{named_role}",
                 f"Change the files in the role {named_role}",
             )
-        return "/files", "Choose what is allowed"
+        return FILES_FIX_HREF, "Choose what is allowed"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
     if reason.startswith("role ") or "may not call" in reason:
@@ -525,7 +544,7 @@ def _owner_row(
     decision = str(record.get("decision") or "allow")
     reason = str(record.get("reason") or "")
     item = _item_text(record, names, request_names)
-    client = str(record.get("client") or "an app")
+    client = str(record.get("client") or "an assistant")
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
     person = str(record.get("person") or "Someone you are paired with")
@@ -650,6 +669,16 @@ def _owner_row(
             f"You removed the Gmail label {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
+        "twitter_import": (
+            f"You allowed {record.get('added') or 0} X accounts from "
+            + ("everyone you follow" if record.get("which") == "following" else "your followers")
+            + " for your assistants.",
+            _ALLOWED,
+        ),
+        "twitter_remove_accounts": (
+            f"You removed all {record.get('removed') or 0} X accounts from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
         "twitter_actions": (
             "You changed what assistants may do on X"
             + _x_actions_changed(record.get("on"), record.get("off"))
@@ -751,7 +780,7 @@ def describe(
             badge=_BLOCKED,
             group="security",
             # Refused already and nothing for the person to do, so it does not count
-            # toward "Needs attention" (these come in bursts and drowned out real items).
+            # toward "Blocked" (these come in bursts and drowned out real items).
             attention=False,
             polling=False,
             detail=str(record.get("reason") or ""),
@@ -770,7 +799,7 @@ def describe(
 
 ACTIVITY_FILTERS: dict[str, str] = {
     "all": "All",
-    "attention": "Needs attention",
+    "attention": "Blocked",
     "assistant": "Assistants",
     "you": "Your changes",
 }

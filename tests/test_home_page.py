@@ -5,8 +5,6 @@ import re
 
 import pytest
 
-from scoped_drive_mcp import site_pages
-from scoped_drive_mcp.site_pages import FaqItem
 from tests.dash import client, login
 
 
@@ -73,16 +71,22 @@ def test_hero_buttons_come_right_after_the_pitch_and_caption(home) -> None:
     assert order == sorted(order)
 
 
-def test_setup_steps_are_an_ordered_list(home) -> None:
-    steps = _section(home, '<section class="setup"')
-    assert '<ol class="products steps">' in steps
-    items = re.findall(r'<li class="card product" id="(\w+)">\s*<h3>([^<]+)</h3>', steps)
-    assert items == [
-        ("signin", "Sign in"),
-        ("connect", "Connect"),
-        ("pick", "Allow"),
-        ("revoke", "Revoke"),
-    ]
+def test_setup_steps_are_an_ordered_list_in_the_closing_box(home) -> None:
+    closing = _section(home, '<section class="closing"')
+    steps = closing.split('<ol class="closing-steps" id="setup">', 1)[1].split("</ol>", 1)[0]
+    assert re.findall(r"<li><b>([^<]+)</b>", steps) == ["Sign in", "Connect", "Allow"]
+    assert closing.index("closing-steps") < closing.index('href="/login"')
+
+
+def test_the_page_is_short(home) -> None:
+    """The landing page says what it is, shows the dashboard, and gets out of the way: the
+    setup cards, the boundary list, the call diagram and the FAQ teaser were cut (their
+    content lives in the guides and on /faq)."""
+    main = home.split('<main id="main">', 1)[1].split("</main>", 1)[0]
+    assert main.count("<section") <= 5
+    for gone in ('class="setup"', 'class="split boundary"', 'class="diagram"', "faq-teaser"):
+        assert gone not in main, gone
+    assert 'href="/faq"' in _section(home, '<section class="closing"')
 
 
 def test_role_table_has_headers_with_scope(home) -> None:
@@ -110,26 +114,19 @@ def test_dashboard_preview_is_described_and_not_interactive(home) -> None:
     assert "<button" not in preview and "<a " not in preview and "<input" not in preview
 
 
-def test_faq_teaser_shows_the_first_four_questions(c, monkeypatch) -> None:
-    items = [FaqItem(f"Question {i}?", f"Answer {i}.") for i in range(6)]
-    monkeypatch.setattr(site_pages, "FAQ_ITEMS", items)
-    page = c.get("/").text
-    teaser = _section(page, '<section class="faq-teaser"')
-    assert "Common questions" in teaser
-    assert re.findall(r"<h3>(Question \d\?)</h3>", teaser) == [f"Question {i}?" for i in range(4)]
-    assert "<p>Answer 0.</p>" in teaser and "Question 4?" not in teaser
-    # Each answer is in the page, under a disclosure that opens it.
-    # The first answer starts open, so one is always visible.
-    assert teaser.count('<details class="faq-item" open>') == 1
-    assert teaser.count('<details class="faq-item">') == 3
-    assert "<summary><h3>Question 0?</h3></summary>" in teaser
-    assert '<a href="/faq">All questions</a>' in teaser
-
-
-def test_faq_teaser_is_absent_without_questions(c, monkeypatch) -> None:
-    monkeypatch.setattr(site_pages, "FAQ_ITEMS", [])
-    page = c.get("/").text
-    assert "faq-teaser" not in page and "Common questions" not in page
+def test_dashboard_preview_matches_the_real_allowed_tab_and_inbox(home) -> None:
+    preview = _section(home, '<section class="preview"')
+    # The Allowed tab's own columns: name, type, how it got there, and Remove.
+    rows = re.findall(
+        r'<li><span class="mock-name">([^<]+)</span><span class="mock-type">[^<]+</span>'
+        r'<span class="mock-how">([^<]+)</span><span class="mock-btn"[^>]*>Remove</span></li>',
+        preview,
+    )
+    assert len(rows) == 3 and {how for _, how in rows} <= {"You allowed", "Approved request"}
+    # The request as the Inbox shows it, with the same three buttons.
+    assert "Waiting for you" in preview and "Claude asks for “Q4 forecast”" in preview
+    for label in ("Approve", "Deny", "More choices"):
+        assert f">{label}</span>" in preview, label
 
 
 def test_signed_out_visitors_get_guides_and_faq_links(home) -> None:

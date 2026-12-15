@@ -32,7 +32,9 @@ from botrbac_cli.sandbox.egress import (
     Secret,
     Upstream,
     body_framing,
+    chunk_size,
     copy_body,
+    origin_form,
     sni_from_client_hello,
 )
 from botrbac_cli.sandbox.policyfs import Audit
@@ -318,8 +320,30 @@ def test_a_body_is_copied_to_its_end_and_no_further():
     assert copied(b"NEXT", ("none", 0)) == b"|NEXT"
     assert copied(b"all of it", ("close", 0)) == b"all of it|"
     chunked = b"5;name=value\r\nhello\r\nA\r\n0123456789\r\n0\r\nX-Trailer: 1\r\n\r\n"
-    assert copied(chunked + b"NEXT", ("chunked", 0)) == chunked + b"|NEXT"
+    # Sizes are written out again in one form (lower-case hex); extensions are kept.
+    canonical = chunked.replace(b"\r\nA\r\n", b"\r\na\r\n")
+    assert copied(chunked + b"NEXT", ("chunked", 0)) == canonical + b"|NEXT"
     assert copied(b"0\r\n\r\nNEXT", ("chunked", 0)) == b"0\r\n\r\n|NEXT"
+    assert copied(b"005\r\nhello\r\n0\r\n\r\n", ("chunked", 0)) == b"5\r\nhello\r\n0\r\n\r\n|"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [b"0x2\r\n", b"1_0\r\n", b"+5\r\n", b"-1\r\n", b" 5\r\n", b"5 \r\n", b"5\nhi\r\n",
+     b"\r\n", b"12345678901234567\r\n", b"5;x\nY\r\n", b"\xd9\xa1\r\n"],
+)  # fmt: skip
+def test_a_chunk_size_only_hex_digits_read_one_way(line):
+    """Audit 2026-12-11: Python's int(x, 16) takes `0x2`, `1_0`, `+5` and spaces, and the line
+    went on as it was, so a lenient host could find the body's end elsewhere (smuggling)."""
+    with pytest.raises(BadRequest):
+        chunk_size(line)
+    with pytest.raises(BadRequest):
+        copied(line + b"hi\r\n0\r\n\r\n", ("chunked", 0))
+
+
+def test_a_bare_line_break_in_a_chunk_trailer_is_refused():
+    with pytest.raises(BadRequest):
+        copied(b"0\r\n\nGET /x HTTP/1.1\r\n\r\n", ("chunked", 0))
 
 
 @pytest.mark.parametrize(
@@ -1116,6 +1140,13 @@ def test_bodies_in_every_framing_pass_and_the_connection_is_kept(tmp_path):
         ("GET / HTTP/1.1\r\nHost: api.test\r\nHost: api.test\r\n\r\n", 403),
         ("GET / HTTP/1.1\r\n\r\n", 403),  # no Host at all
         ("GET http://other.test/ HTTP/1.1\r\nHost: other.test\r\n\r\n", 403),
+        # Audit 2026-12-11: the request line's host wins over Host (RFC 9112 3.2.2), so an
+        # absolute URL naming another host would have carried the key there.
+        ("GET http://attacker.example/steal HTTP/1.1\r\nHost: api.test\r\n\r\n", 400),
+        ("GET https://attacker.example/ HTTP/1.1\r\nHost: api.test\r\n\r\n", 400),
+        ("GET http://x@api.test/ HTTP/1.1\r\nHost: api.test\r\n\r\n", 400),
+        ("GET api.test:443 HTTP/1.1\r\nHost: api.test\r\n\r\n", 400),
+        ("OPTIONS * HTTP/1.1\r\nHost: api.test\r\n\r\n", 400),
     ],
 )
 def test_inside_a_bound_hosts_tls_a_request_with_two_readings_is_not_sent(
@@ -1836,3 +1867,35 @@ def test_loopback_is_brought_up_with_the_interface_ioctls(monkeypatch):
     assert [request for request, _ in calls] == [0x8913, 0x8914]
     name, flags = struct.unpack("16sh22x", calls[1][1])
     assert name.rstrip(b"\0") == b"lo" and flags == 0x0008 | 0x1
+
+
+def test_a_request_target_is_sent_to_a_bound_host_as_a_path():
+    """Audit 2026-12-11: only a path, or an absolute URL naming the bound host itself."""
+    assert origin_form("/v1/x?y=1", "api.test") == "/v1/x?y=1"
+    assert origin_form("https://API.test./v1?y=1", "api.test") == "/v1?y=1"
+    assert origin_form("http://api.test:8443", "api.test") == "/"
+    for target in ("http://other.test/", "//other.test/x", "*", "api.test:443", "ftp://api.test/"):
+        with pytest.raises(BadRequest):
+            origin_form(target, "api.test")
+
+
+def test_an_absolute_url_naming_the_bound_host_goes_out_as_a_path(tmp_path):
+    origin_ca, proxy, secret, _ = secret_setup(tmp_path)
+
+    async def go():
+        origin = await Origin(origin_ca.server_context("api.test")).start()
+        server, port = await start_proxy(proxy)
+        reader, writer = await tls_through(port, proxy, "api.test", origin.port)
+        writer.write(
+            f"GET https://api.test/v1?q=1 HTTP/1.1\r\nHost: api.test\r\n"
+            f"Authorization: Bearer {secret.placeholder}\r\nConnection: close\r\n\r\n".encode()
+        )
+        answer = await asyncio.wait_for(reader.read(), 10)
+        writer.close()
+        server.close()
+        origin.close()
+        return answer, origin.seen()
+
+    answer, seen = run(go())
+    assert answer.startswith(b"HTTP/1.1 200")
+    assert seen.startswith(b"GET /v1?q=1 HTTP/1.1\r\n")

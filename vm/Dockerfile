@@ -33,7 +33,8 @@ RUN printf '%s\n' 'echo "botrbac sandbox: a file missing or read-only? \`botrbac
       mkdir -p "/home/agent/$(dirname "$f")" \
       && printf '%s\n' "You run in a botrbac sandbox: /work shows only the files its rules allow." \
          "If a file seems missing or a change is refused, run \`botrbac vm why\` for the rule." \
-         "Git hooks and config, .claude/, .vscode/, CI workflows and .envrc stay read-only." \
+         "Git hooks and config, agent settings (.claude/, .gemini/, .cursor/, .codex/), .vscode/," \
+         "CI files, git hook manager files and .envrc stay read-only." \
          > "/home/agent/$f"; \
     done \
  && chown -R agent:agent /home/agent

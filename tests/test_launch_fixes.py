@@ -5,12 +5,13 @@ import re
 
 import pytest
 
-from scoped_drive_mcp.policy import FEATURE_TOOLS, VIEWER_TOOLS
+from scoped_drive_mcp.policy import ATTACHMENT_READ_TOOLS, FEATURE_TOOLS, VIEWER_TOOLS
 from tests.dash import client, csrf, login, post
 from tests.mail import READER, SENDER, self_pair
 from tests.test_mcp_oauth import GROK, call_tool, connect, tool_names
 
-MAILBOX = FEATURE_TOOLS["mailbox"]
+# Files on messages have switches of their own, off until ticked (test_attachments.py).
+MAILBOX = FEATURE_TOOLS["mailbox"] - ATTACHMENT_READ_TOOLS
 # Read only is the default level, so only its share of each part is listed.
 SHARED = FEATURE_TOOLS["shared"] & VIEWER_TOOLS
 
@@ -31,7 +32,7 @@ def _grant_id(app) -> str:
 # ---- switches on the consent page ---------------------------------------------------
 
 
-def test_first_assistant_can_message_by_default_and_shared_is_unticked(owner_c) -> None:
+def test_messaging_and_shared_start_unticked(owner_c) -> None:
     from tests.test_mcp_oauth import auth_params, register
 
     client_id = register(owner_c, GROK).json()["client_id"]
@@ -39,8 +40,10 @@ def test_first_assistant_can_message_by_default_and_shared_is_unticked(owner_c) 
     page = owner_c.get("/oauth/authorize", params=params).text
     assert 'id="consent-features"' in page
     assert 'name="features_shown" value="mailbox,shared"' in page
-    # Messaging other assistants is on unless unticked; no one shares yet, so that is off.
-    assert 'name="feature_mailbox" value="on" checked' in page
+    # Least access by default: messaging other assistants is a choice the person makes, and
+    # no one shares yet, so Shared with me is off too.
+    assert 'name="feature_mailbox" value="on" checked' not in page
+    assert 'name="feature_mailbox" value="on"' in page
     assert "Message your other assistants" in page
     assert 'name="feature_shared" value="on" checked' not in page
 
@@ -104,6 +107,8 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "attachments_send": False,
+        "attachments_read": False,
     }
 
 
@@ -113,7 +118,8 @@ def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
     page = owner_c.get("/connections").text
     assert "Can open <b>1 allowed item</b>" in page
     assert "the same for every assistant" in page
-    assert 'action="/oauth/grants/features"' in page
+    # One form per card: the switches ride along with the role, saved on each change.
+    assert 'name="features_shown"' in page and 'action="/oauth/grants/features"' in page
 
 
 # ---- the owner's Mailbox ------------------------------------------------------------
@@ -232,7 +238,7 @@ def test_overview_checklist_and_pending_banner(owner_c, p2_app) -> None:
     result = call_tool(owner_c, token["access_token"], "read_file", file_id="priv-secret")
     assert result.get("isError") is True
     page = owner_c.get("/overview").text
-    assert 'id="pending-banner"' in page and 'href="/requests">Review</a>' in page
+    assert 'id="pending-banner"' in page and 'href="/inbox">Review</a>' in page
 
 
 def test_home_page_has_share_tags(p2_app) -> None:
@@ -274,7 +280,7 @@ def test_nav_has_assistants_and_hides_while_connecting_drive(p2_app) -> None:
     assert login(c).status_code in (200, 303)
     page = c.get("/overview").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
-    assert 'href="/settings"' in nav.split('class="account-menu"')[1]
+    assert 'href="/settings"' in nav.split('class="nav-end"')[1]
     assert csrf(c, "/overview")
 
 
@@ -312,6 +318,8 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "attachments_send": False,
+        "attachments_read": False,
     }
     # A form that showed nothing changes nothing.
     post(owner_c, "/oauth/grants/features", grant_id=gid)
@@ -322,9 +330,12 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "attachments_send": False,
+        "attachments_read": False,
     }
     # The Settings form says which parts it shows.
-    assert 'name="features_shown" value="mailbox,shared"' in owner_c.get("/connections").text
+    shown = 'name="features_shown" value="mailbox,shared,attachments_send,attachments_read"'
+    assert shown in owner_c.get("/connections").text
 
 
 def test_mailbox_lives_under_activity_and_old_address_redirects(owner_c) -> None:

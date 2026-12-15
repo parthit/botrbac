@@ -18,9 +18,9 @@ from ..wake import (
     check_scheme_target,
     deliver,
     hint,
-    open_secret,
-    record_slot,
-    seal,
+    open_record,
+    seal_for_target,
+    target_bound,
 )
 from .common import (
     _TOKEN_SHAPE,
@@ -125,38 +125,39 @@ class WebhookMixin:
         owner = self._hook_owner(you, app)
         current = self._hook(owner) or {}
         key = (sender_key or "").strip()
+        new_key = bool(key)
         if not key and current and not _key_carries(current, host, path, scheme):
             # Never carry a saved key to a different host (a Grok key must not reach
             # Anthropic, or the other way around), nor to another path on the same host:
             # a routine's token only starts that one routine, and a relay host serves
             # other people's paths too.
             current = {}
-        ciphertext: str | None
-        nonce: str | None
-        saved_hint: str | None
-        if key:
-            ciphertext, nonce = seal(key, self.wake.kek or b"", owner)
-            saved_hint = hint(key)
-            bound = True
-        else:
-            ciphertext = current.get("ciphertext")
-            nonce = current.get("nonce")
-            saved_hint = current.get("hint")
-            bound = bool(current.get("bound"))
-        if not ciphertext or not nonce:
+        saved_hint: str | None = hint(key) if key else current.get("hint")
+        if not key and current.get("ciphertext") and current.get("nonce"):
+            # The saved key, sealed again below for this URL and scheme. One that does not
+            # open (changed in the store, or another key's) is not carried.
+            try:
+                key = open_record(current, self.wake.kek or b"", owner)
+            except Exception:
+                key = ""
+        if not key:
             raise MailboxError(
                 "secret_required",
                 "A sender key is required the first time you save a webhook.",
             )
+        if not new_key and target_bound(current) and current.get("scheme") == scheme:
+            # Same slot, scheme, host and path: the sealed key is kept as it is, so the
+            # last result still describes this wake-up.
+            sealed = {k: current[k] for k in ("ciphertext", "nonce", "bound")}
+        else:
+            sealed = seal_for_target(key, self.wake.kek or b"", owner, scheme, url.strip())
         record = {
             "url": url.strip(),
             "scheme": scheme,
-            "ciphertext": ciphertext,
-            "nonce": nonce,
             "hint": saved_hint,
             "enabled": current.get("enabled", True) if enabled is None else bool(enabled),
-            # The key only opens for this slot (see wake.seal).
-            "bound": bound,
+            # The key opens only for this slot, this scheme and this URL (wake.py).
+            **sealed,
         }
         self.store.set(f"bridge:hook:{owner}", json.dumps(record))
         self.store.delete(f"bridge:hookerr:{owner}")
@@ -205,19 +206,20 @@ class WebhookMixin:
             )
         # The key is sealed for the slot it sits in, so it is sealed again for the new one.
         try:
-            key = open_secret(
-                str(record["ciphertext"]),
-                str(record["nonce"]),
-                self.wake.kek or b"",
-                record_slot(record, source),
-            )
+            key = open_record(record, self.wake.kek or b"", source)
         except Exception:
             raise MailboxError(
                 "invalid_state",
                 "That wake-up's key could not be read. Remove it and add it again.",
             ) from None
-        ciphertext, nonce = seal(key, self.wake.kek or b"", owner)
-        record = {**record, "ciphertext": ciphertext, "nonce": nonce, "bound": True}
+        sealed = seal_for_target(
+            key,
+            self.wake.kek or b"",
+            owner,
+            str(record.get("scheme") or "bearer"),
+            str(record["url"]),
+        )
+        record = {**record, **sealed}
         self.store.set(f"bridge:hook:{owner}", json.dumps(record))
         self.store.delete(f"bridge:hookerr:{owner}")
         self._index_hook(you, owner, present=True)
@@ -275,16 +277,20 @@ class WebhookMixin:
         return self._bind_hook(email, raw, parsed)
 
     def _bind_hook(self, slot: str, raw: str, record: dict[str, Any]) -> dict[str, Any]:
-        """Seal a key saved before keys were bound to their slot for this slot, once.
-        If that cannot be done now the record is returned as it is and still works."""
-        if record.get("bound") or not self.wake.kek:
+        """Seal a key saved before keys were bound to their endpoint (or, older still, to
+        their slot) for this slot and the URL and scheme it has now, once. From then on a
+        change to the URL or scheme in the store leaves the key shut. If that cannot be
+        done now the record is returned as it is and still works."""
+        if target_bound(record) or not self.wake.kek:
             return record
         try:
-            key = open_secret(str(record["ciphertext"]), str(record["nonce"]), self.wake.kek)
+            key = open_record(record, self.wake.kek, slot)
+            sealed = seal_for_target(
+                key, self.wake.kek, slot, str(record.get("scheme") or "bearer"), str(record["url"])
+            )
         except Exception:
             return record
-        ciphertext, nonce = seal(key, self.wake.kek, slot)
-        bound = {**record, "ciphertext": ciphertext, "nonce": nonce, "bound": True}
+        bound = {**record, **sealed}
         swap = getattr(self.store, "replace", None) or getattr(self.store, "swap", None)
         if swap is None or not swap(f"bridge:hook:{slot}", raw, json.dumps(bound)):
             logging.getLogger(__name__).warning("wake_key_not_bound_yet")

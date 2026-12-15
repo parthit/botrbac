@@ -7,8 +7,9 @@ own X allowlist (accounts and lists chosen on Files) is the inner limit that ass
 are held to.
 
 The reads are: the connected account, an account by id or handle, a list, an account's
-or a list's recent posts, one post, the connected account's own lists, and recent
-search. The writes are creating a post (`create_post`, the `tweet.write` scope), and
+or a list's recent posts, one post, the connected account's own lists, the accounts it
+follows and that follow it (`follows.read`, so the person can allow them all at once),
+and recent search. The writes are creating a post (`create_post`, the `tweet.write` scope), and
 liking and reposting a post (`like`, `like.write`; `repost`, `tweet.write`). Their scopes
 are asked for only when the deployment turns posting (TWITTER_ALLOW_POST) or liking and
 reposting (TWITTER_ALLOW_ENGAGE) on. Nothing here follows, sends messages, or deletes
@@ -34,9 +35,17 @@ AUTHORIZE_URL = "https://x.com/i/oauth2/authorize"
 TOKEN_URL = f"{API_BASE}/oauth2/token"
 REVOKE_URL = f"{API_BASE}/oauth2/revoke"
 
-# Reading: posts, accounts and lists. offline.access is what gives a refresh token (an
-# access token lasts two hours).
-READ_SCOPES: tuple[str, ...] = ("tweet.read", "users.read", "list.read", "offline.access")
+# Who the connected account follows and who follows it, for allowing them all at once.
+FOLLOWS_SCOPE = "follows.read"
+# Reading: posts, accounts, lists and follows. offline.access is what gives a refresh
+# token (an access token lasts two hours).
+READ_SCOPES: tuple[str, ...] = (
+    "tweet.read",
+    "users.read",
+    "list.read",
+    FOLLOWS_SCOPE,
+    "offline.access",
+)
 # Posting and reposting, asked for only when the deployment sets TWITTER_ALLOW_POST or
 # TWITTER_ALLOW_ENGAGE.
 WRITE_SCOPE = "tweet.write"
@@ -58,6 +67,11 @@ LIST_FIELDS = "name,owner_id,private,member_count,description"
 
 USER = "user"
 LIST = "list"
+# The connected account's follows: the accounts it follows, and those that follow it.
+FOLLOWING = "following"
+FOLLOWERS = "followers"
+# X returns at most this many accounts per page of follows.
+FOLLOWS_PAGE = 1000
 # What parse_source found: an account by id, an account by handle, or a list by id.
 BY_ID = "user_id"
 BY_HANDLE = "username"
@@ -323,6 +337,9 @@ class TwitterApi(Protocol):
     def user_by_username(self, username: str) -> dict[str, Any]: ...
     def get_list(self, list_id: str) -> dict[str, Any]: ...
     def owned_lists(self, user_id: str) -> dict[str, Any]: ...
+    def follows(
+        self, user_id: str, which: str, max_results: int, page_token: str | None = None
+    ) -> dict[str, Any]: ...
     def user_posts(self, user_id: str, max_results: int) -> dict[str, Any]: ...
     def list_posts(self, list_id: str, max_results: int) -> dict[str, Any]: ...
     def get_post(self, post_id: str) -> dict[str, Any]: ...
@@ -400,6 +417,21 @@ class HttpTwitterApi:
             f"/users/{user_id}/owned_lists",
             params={"max_results": 100, "list.fields": LIST_FIELDS},
         )
+
+    def follows(
+        self, user_id: str, which: str, max_results: int, page_token: str | None = None
+    ) -> dict[str, Any]:
+        """One page of the accounts `user_id` follows (FOLLOWING) or that follow it
+        (FOLLOWERS). `meta.next_token` in the answer asks for the next page."""
+        if which not in (FOLLOWING, FOLLOWERS):
+            raise ValueError(which)
+        params: dict[str, Any] = {
+            "max_results": max(1, min(max_results, FOLLOWS_PAGE)),
+            "user.fields": USER_FIELDS,
+        }
+        if page_token:
+            params["pagination_token"] = page_token
+        return self._call("GET", f"/users/{user_id}/{which}", params=params)
 
     def _post_params(self, max_results: int, low: int) -> dict[str, Any]:
         return {

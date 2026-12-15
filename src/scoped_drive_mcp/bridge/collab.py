@@ -22,8 +22,10 @@ from .common import (
     BOARD_MAX_TTL,
     BOARD_MIN_TTL,
     BOARD_TTL,
+    BOARD_WRITES_PER_HOUR,
     CARD_TTL,
     HANDLING,
+    HOUR,
     MAX_ABOUT_CHARS,
     MAX_STATUS_CHARS,
     MAX_SUBJECT_CHARS,
@@ -41,6 +43,7 @@ from .common import (
     _iso,
     _limit,
     _public_meta,
+    _retry,
     _self_addr,
     current_assistant,
     handling_for,
@@ -787,6 +790,7 @@ class CollabMixin:
                     "board_full",
                     f"This board holds {BOARD_MAX_NOTES} notes. Erase one first.",
                 )
+            self._charge_board(you)
             now = self._now()
             note = {
                 "key": key,
@@ -815,6 +819,18 @@ class CollabMixin:
                 self.store.set(store_key, raw, ex=ttl)
             self.store.hset(f"bridge:board:{link_id}", key, "1")
         return {"link_id": link_id, **self._note_view(note)}
+
+    def _charge_board(self, you: str) -> None:
+        """Count one board write for this account this hour, or refuse it. Charged once
+        the write's own checks passed, so a refused write costs nothing."""
+        bucket = int(self._now()) // HOUR
+        count = self.store.incr(f"bridge:boardrate:{you}:{bucket}", ex=HOUR)
+        if count > BOARD_WRITES_PER_HOUR:
+            raise MailboxError(
+                "rate_limited",
+                f"At most {BOARD_WRITES_PER_HOUR} board writes an hour for this account.",
+                retry_after_seconds=_retry(self._now(), bucket),
+            )
 
     def erase_board(
         self,
@@ -943,11 +959,17 @@ class CollabMixin:
         for thread in self.store.lrange(f"bridge:tasks:{link_id}", 0, -1):
             self.store.delete(f"bridge:task:{link_id}:{thread}")
         self.store.delete(f"bridge:tasks:{link_id}")
+        self._purge_board(link_id)
+        self._purge_plans(link_id)
+
+    def _purge_board(self, link_id: str) -> None:
+        """Delete every note on a pairing's board. Done when the pairing is turned off
+        too: nothing can be written there any more, and a board kept after that would
+        let one account grow the store by re-pairing the same two assistants."""
         index = f"bridge:board:{link_id}"
         for key in self.store.hgetall(index):
             self.store.delete(f"bridge:note:{link_id}:{key}")
             self.store.hdel(index, key)
-        self._purge_plans(link_id)
 
 
 _REACH = {

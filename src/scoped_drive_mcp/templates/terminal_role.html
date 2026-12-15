@@ -2,7 +2,7 @@
 {% from "_terminal_tabs.html" import terminal_tabs %}
 {% block title %}{{ role.name if role else "New role" }}{% endblock %}
 {% block content %}
-<h1>{% if not role %}New role{% elif role.builtin %}{{ role.name }}{% else %}Edit role: {{ role.name }}{% endif %}</h1>
+<h1>{% if not role %}New tool role{% elif role.builtin %}{{ role.name }}{% else %}Edit role: {{ role.name }}{% endif %}</h1>
 {{ terminal_tabs('roles') }}
 {% if role and role.builtin %}
 <section class="card">

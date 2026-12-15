@@ -11,7 +11,7 @@ from typing import Any
 from .access import AccessRequests
 from .auth import current_actor
 from .config import Settings
-from .connections import CONNECTIONS, NOTION_WITH_CREATE, twitter_connection
+from .connections import CONNECTIONS, NOTION_WITH_CREATE, Connection, twitter_connection
 from .drive_client import (
     BotNotConnectedError,
     DriveAccessError,
@@ -226,6 +226,13 @@ class DashboardContext:
         record = self._drive_sign_in()
         return bool(record and record.get("t"))
 
+    def drive_ended(self) -> bool:
+        """Google refused to renew the stored Drive connection the last time it was used,
+        so only connecting again fixes it (see drive_client.is_connection_ended)."""
+        if not self.vault.enabled:
+            return False
+        return self.vault.owner_ended(self._drive_sign_in())
+
     def notion_record(self) -> dict[str, str] | None:
         """This person's stored Notion connection, when Notion is offered here."""
         if self.notion is None or not self.vault.enabled:
@@ -268,6 +275,7 @@ class DashboardContext:
         rows = []
         for conn in CONNECTIONS.values():
             detail = None
+            needs_reconnect = False
             if conn.provider == "notion":
                 if self.notion is None:
                     continue
@@ -308,15 +316,29 @@ class DashboardContext:
                 # An older full-Drive (or unstamped) token is no longer used: the person
                 # is not connected until they reconnect, which revokes it first.
                 needs_upgrade = not connected and self.reconsent_needed()
+                # Still stored, but Google refused to renew it the last time it was used.
+                needs_reconnect = connected and self.drive_ended()
             rows.append(
                 {
                     "connection": conn,
                     "connected": connected,
                     "needs_upgrade": needs_upgrade,
+                    "needs_reconnect": needs_reconnect,
                     "detail": detail,
                 }
             )
         return rows
+
+    def unoffered_connections(self) -> list[Connection]:
+        """The services this server could offer but doesn't (their app keys aren't set), so
+        Connections can name them instead of leaving people to wonder."""
+        offered = {
+            "notion": self.notion is not None,
+            "microsoft": self.onedrive is not None,
+            "gmail": self.gmail_offered(),
+            "twitter": self.twitter is not None,
+        }
+        return [c for c in CONNECTIONS.values() if not offered.get(c.provider, True)]
 
     def disconnect_drive(self) -> str | None:
         """Forget this person's Drive token, current or old. Returns it so Google can

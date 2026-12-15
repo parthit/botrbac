@@ -12,6 +12,7 @@ import secrets
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
@@ -138,11 +139,13 @@ def action_done(
     to the JSON answer only, such as a new count for a tab label on the page.
     """
     if wants_json(request):
+        # ui.js shows this as it is, outside any template: take out what templates take
+        # out, so a file name cannot reorder the message.
         return JSONResponse(
             {
                 "ok": kind == "ok",
                 "kind": kind,
-                "message": message,
+                "message": _no_bidi_controls(message),
                 "changed": (kind == "ok") if changed is None else changed,
                 **(extra or {}),
             },
@@ -201,6 +204,24 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
         response.headers["content-security-policy"] = PICKER_CSP.decode()
     elif template == "shared.html" and ctx.get("drops_store_host"):
         response.headers["content-security-policy"] = direct_drop_csp(ctx["drops_store_host"])
+    return response
+
+
+# A public page that reads the same for every visitor: the CDN in front of the app may
+# keep it for five minutes and go on serving that copy while it fetches a new one, so a
+# visitor or a crawler does not wait for the function (or its cold start). Browsers still
+# ask every time (`max-age=0`). Only ever set on a response built without a session.
+PUBLIC_PAGE_CACHE = "public, max-age=0, s-maxage=300, stale-while-revalidate=86400"
+
+
+def cached_for_everyone[R: Response](response: R) -> R:
+    """Mark a response that holds nothing about any one visitor as cacheable by the CDN.
+
+    The caller answers for that: it must have built the response without reading the
+    session. Reading it makes the session middleware add `Vary: Cookie` (and perhaps a
+    cookie) after this returns, and the CDN then keeps nothing."""
+    if response.status_code == 200:
+        response.headers["cache-control"] = PUBLIC_PAGE_CACHE
     return response
 
 
@@ -307,7 +328,7 @@ def tool_label(tool: str) -> str:
         "update_file_content": "Edit a file",
         "rename_file": "Rename a file",
         "trash_file": "Move to trash",
-        "request_access": "Ask for access",
+        "request_access": "Get a file",
         "onedrive_list_folder": "List a OneDrive folder",
         "onedrive_read_file": "Read a OneDrive file",
         "onedrive_download_file": "Download a OneDrive file",
@@ -328,6 +349,19 @@ _env.globals["shared_href"] = shared_href
 _env.globals["human_size"] = human_size
 _env.globals["assistant_label"] = assistant_label
 _env.filters["when"] = when
+
+
+_H2 = re.compile(r'<h2 id="([^"]+)"[^>]*>(.*?)</h2>', re.S)
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def headings(html: str) -> list[tuple[str, Markup]]:
+    """The (id, text) of each <h2 id> in a guide's own template body, for its "On this page"
+    list. Only our templates go through it, so their text is already escaped HTML."""
+    return [(i, Markup(_TAGS.sub("", t).strip())) for i, t in _H2.findall(str(html))]  # noqa: S704
+
+
+_env.filters["headings"] = headings
 _env.filters["epoch"] = epoch_iso
 _env.globals["icon_kind"] = icon_kind
 _env.globals["role_labels"] = ROLE_LABELS

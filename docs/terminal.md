@@ -25,7 +25,7 @@ your MCP servers (GitHub, filesystem, …)
   blocked. Each computer has one, set on **Terminal → Terminals** in the Role column (pick, then
   **Change**). That is the only place a role is tied to a computer.
 - **Built-in roles**: Read-only (new computers start here), Full access (nothing blocked), No tools
-  (pause). **Terminal → Roles → New role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
+  (pause). **Terminal › Tool roles › New tool role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
 - **Activity**: every call, allowed or blocked, with the exact tool name to add when something you want
   is blocked.
 - **Unguarded server**: an MCP server the agent reaches directly, so no role covers it. `botrbac doctor`
@@ -139,7 +139,7 @@ The audit row's reason, which **Activity** reads, is unchanged.
 
 ## Roles
 
-**Terminal → Roles** on the website. Making a role is mostly ticking boxes:
+**Terminal › Tool roles** on the website. Making a role is mostly ticking boxes:
 
 - **Tools.** Claude Code's own tools and every tool your computers have reported are listed by server.
   Tick the ones the role may use, or use **All**, **Read-only** or **None** for a whole server. "Allow
@@ -348,6 +348,9 @@ after its quotes and backslashes are removed is blocked too, unless that text is
   `EOF`, then `)"`. The heredoc marker is quoted, so nothing in the message is expanded, and the only
   thing that runs is `cat`, which the role must allow (`cmd/cat`) along with `cmd/git`. Any other shape
   (an unquoted marker, anything after `cat`, text after the closing `EOF` line) is blocked as before.
+  So is a message with a line that starts with the marker but is not exactly it (`EOFs are fixed`,
+  `EOF ` with a trailing space): inside `$(…)` bash 5 can end the text at such a line and run the rest
+  of it. Reword that line, or use another marker.
   The message must also read the same to bash before 4.0 (macOS's `/bin/bash`), which scans it as shell
   text to find the closing `)`: no `$`, backticks or backslashes, and balanced quotes and parentheses
   (`Fix it (#123)` is blocked, since that scan may read `#123)` as a comment). For such a message, put
@@ -357,7 +360,10 @@ Inert text is still blocked when it could be kept or run: in an assignment (`X='
 `env 'BASH_ENV=$(…)'`, `PS4='$(…)'`), or in a command that starts a shell or any shell builtin except
 `echo`, `true`, `false` and `pwd`. The shell reads a builtin's arguments itself and some evaluate them
 (`test -v 'a[$(…)]'`, `let`, `read`); an external program such as `git` or `grep` only receives the
-text. A `#` at the start of a word starts a comment to the end of the line,
+text. For the same reason a variable (`$name`, `${name}`) is blocked in a command that starts a shell
+builtin other than those four and `cd`: its value is only known when the command runs, and can hold
+such text built so it never appears in the command (`test -v "$v"`, `printf -v "$v"`). Write the value out.
+A `#` at the start of a word starts a comment to the end of the line,
 as in bash, and the lines after it are still checked. A number is a file descriptor only when it touches
 the redirect (`2>f`); in `2 >f`, `2` is the program. An MCP server named `cmd` is checked as
 `cmd-upstream/<tool>`, so it can never match `cmd/` patterns. The row's reason names programs only; the command itself is recorded

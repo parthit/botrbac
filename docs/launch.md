@@ -64,8 +64,6 @@ Getting listed in search engines and MCP directories, with text ready to paste, 
   A second ruleset, "Protect tags", stops tags being moved or deleted.
 - **Tests run against fakes** of Drive, Notion, Microsoft Graph and X, not the live services. The
   Redis and Postgres stores are tested against real servers in CI.
-- **The first experimental feature a new person meets is on by default.** The consent page ticks
-  "Message your other assistants" (the mailbox) unless the person unticks it.
 - **The items each audit left open**, listed at the end of
   [AUDIT-2026-12-07.md](audits/AUDIT-2026-12-07.md#still-open).
 - **Known debt** in [architecture.md](architecture.md#known-debt).

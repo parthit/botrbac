@@ -518,6 +518,7 @@
     });
   }
   window.__askConfirm = askConfirm;
+  window.__showFlash = function (k, m) { showFlash(k, m); };
 
   document.addEventListener("submit", function (event) {
     var form = event.target;
@@ -551,6 +552,8 @@
       return response.json();
     });
   }
+  window.__postForm = postForm;
+
 
   function refreshSections(keepClosed) {
     return fetch(window.location.pathname, {
@@ -718,6 +721,96 @@
   }
   localTimes();
   window.__localTimes = localTimes;
+
+  // Activity: a heading for each day, in the reader's own time zone ("Today", "Yesterday",
+  // "Mon 7 Dec"). Under an earlier day a row shows only its time, since the heading has the
+  // date. Without this script the list stays flat, each row with its full date.
+  function activityDays() {
+    var list = document.querySelector("ol.activity");
+    if (!list || !window.Intl || list.hasAttribute("data-days")) return;
+    list.setAttribute("data-days", "");
+    var timeOnly = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+    var dayName = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+    var dayYear = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+    var now = new Date();
+    function key(d) { return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); }
+    var today = key(now);
+    var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    var yesterday = key(y);
+    var last = null;
+    Array.prototype.forEach.call(list.querySelectorAll(":scope > li.activity-row"), function (row) {
+      var el = row.querySelector("time[datetime]");
+      var t = el ? Date.parse(el.getAttribute("datetime")) : NaN;
+      if (isNaN(t)) return;
+      var d = new Date(t);
+      var k = key(d);
+      if (k !== today && el.getAttribute("data-time") !== "date") el.textContent = timeOnly.format(d);
+      if (k === last) return;
+      last = k;
+      var label = k === today ? "Today" : k === yesterday ? "Yesterday"
+        : (d.getFullYear() === now.getFullYear() ? dayName : dayYear).format(d);
+      var head = document.createElement("li");
+      head.className = "activity-day";
+      var h = document.createElement("h2");
+      h.textContent = label;
+      head.appendChild(h);
+      list.insertBefore(head, row);
+    });
+  }
+  activityDays();
+
+  // Files: All / Allowed / Not allowed, on the rows of this page. An item allowed through
+  // its folder counts as allowed. The choice lasts for this tab, and a row that changes
+  // state stays in view until the next choice, so it never vanishes under the pointer.
+  function fileFilter(root) {
+    var bar = (root || document).querySelector("[data-file-filter]");
+    if (!bar) return;
+    var list = document.querySelector("ul.files");
+    if (!list || list.hasAttribute("data-filter-init")) return;
+    list.setAttribute("data-filter-init", "");
+    var empty = document.querySelector("[data-file-filter-empty]");
+    function rows() { return Array.prototype.slice.call(list.querySelectorAll(":scope > li.file")); }
+    // data-covered is set when the page is drawn. Removing a folder reloads the page (it has
+    // no data-async), so it never goes stale here.
+    function on(row) { return row.getAttribute("data-access") === "on" || row.hasAttribute("data-covered"); }
+    // The counts follow each Allow or Remove at once; the rows shown change only on a choice.
+    function count() {
+      var all = rows();
+      var counts = { all: all.length, on: all.filter(on).length };
+      counts.off = counts.all - counts.on;
+      Array.prototype.forEach.call(bar.querySelectorAll("[data-show]"), function (b) {
+        var n = b.querySelector("[data-n]");
+        if (n) n.textContent = counts[b.getAttribute("data-show")];
+      });
+    }
+    function apply(show) {
+      var shown = 0;
+      rows().forEach(function (row) {
+        var keep = show === "all" || (show === "on") === on(row);
+        row.hidden = !keep;
+        if (keep) shown++;
+      });
+      Array.prototype.forEach.call(bar.querySelectorAll("[data-show]"), function (b) {
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-show") === show));
+      });
+      count();
+      if (empty) empty.hidden = shown > 0;
+      try { sessionStorage.setItem("files-show", show); } catch (e) { /* private mode */ }
+    }
+    if (window.MutationObserver) {
+      new MutationObserver(count).observe(list, { subtree: true, attributes: true, attributeFilter: ["data-access"] });
+    }
+    bar.hidden = false;
+    bar.addEventListener("click", function (event) {
+      var b = event.target.closest("[data-show]");
+      if (b) apply(b.getAttribute("data-show"));
+    });
+    var saved = "all";
+    try { saved = sessionStorage.getItem("files-show") || "all"; } catch (e) { /* private mode */ }
+    apply(/^(all|on|off)$/.test(saved) ? saved : "all");
+  }
+  fileFilter();
+  window.__fileFilter = fileFilter;
 
   // "Add from Google Drive", "Choose the file to approve", and each "Pick again" button.
   var pickButtons = document.querySelectorAll("#pick-drive, [data-pick]");
@@ -1499,6 +1592,7 @@
           if (doc.title) document.title = doc.title;
           if (window.__localTimes) window.__localTimes();
           if (window.__initBatch) placed.forEach(function (el) { window.__initBatch(el); });
+          if (window.__fileFilter) placed.forEach(function (el) { window.__fileFilter(el); });
           say(summary(q, placed));
         })
         .catch(function (error) {
@@ -1897,4 +1991,100 @@
       b.removeAttribute("aria-busy");
     });
   });
+  // ---- Section links that act as tabs (Connections) ---------------------------------
+  // The page holds every section, and its links are plain #anchors, so a link from
+  // anywhere (/connections#assistants, #app-…, #role-card-…) still lands right. Here only
+  // the section holding the anchor is shown; data-show on the wrapper does the hiding
+  // (app.css), so a section that ui.js later swaps in follows along.
+  (function () {
+    var root = document.querySelector("[data-hash-tabs]");
+    var nav = document.querySelector("[data-hash-tabs-nav]");
+    if (!root || !nav) return;
+    var links = nav.querySelectorAll('a[href^="#"]');
+    // A tab's own id would make the browser scroll down to it (even after load, when arriving
+    // from another page), hiding the heading and the tabs. With this script running, the
+    // sections answer to their hash by data attribute instead, so the page stays at the top.
+    Array.prototype.forEach.call(root.children, function (s) {
+      if (s.tagName === "SECTION" && s.id) { s.setAttribute("data-hash-id", s.id); s.removeAttribute("id"); }
+    });
+    function sectionOf(id) {
+      if (!id) return null;
+      var tab = root.querySelector(':scope > section[data-hash-id="' + id.replace(/["\\]/g, "") + '"]');
+      if (tab) return tab;
+      var el = document.getElementById(id);
+      while (el && el.parentNode !== root) el = el.parentNode;
+      return el && el.tagName === "SECTION" ? el : null;
+    }
+    function show(scroll) {
+      var id = decodeURIComponent((window.location.hash || "").slice(1));
+      var section = sectionOf(id) || root.querySelector(":scope > section");
+      if (!section) return;
+      var name = section.getAttribute("data-hash-id") || section.id;
+      root.setAttribute("data-show", name);
+      Array.prototype.forEach.call(root.children, function (s) { s.classList.toggle("is-shown", s === section); });
+      Array.prototype.forEach.call(links, function (a) {
+        if (a.getAttribute("href") === "#" + name) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      });
+      if (!scroll) return;
+      var target = id && document.getElementById(id);
+      // A tab keeps the page heading and the tabs in view; a deeper anchor scrolls to it.
+      if (!target) window.scrollTo(0, 0);
+      else target.scrollIntoView();
+    }
+    window.addEventListener("hashchange", function () { show(true); });
+    show(true);
+    if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
+  })();
+  // An assistant's card saves itself: changing the access level or ticking a box posts the
+  // form in the background and says so in a toast. If the server refuses, the card goes back
+  // to what is saved. Without this script the card keeps its Save changes button.
+  (function () {
+    Array.prototype.forEach.call(document.querySelectorAll("form.role-form"), function (form) {
+      if (!window.fetch || !window.FormData || !window.URLSearchParams || !window.__postForm) return;
+      var actions = form.querySelector(".actions");
+      if (actions) actions.hidden = true;
+      var note = form.querySelector(".autosave-note");
+      if (note) note.hidden = false;
+      form.setAttribute("data-autosave", "");
+      function values() { return new URLSearchParams(new FormData(form)).toString(); }
+      function restore(saved) {
+        var params = new URLSearchParams(saved);
+        Array.prototype.forEach.call(form.elements, function (el) {
+          if (el.type === "checkbox") el.checked = params.getAll(el.name).indexOf(el.value) !== -1;
+          else if (el.tagName === "SELECT" && params.has(el.name)) el.value = params.get(el.name);
+        });
+      }
+      var saved = values();
+      var timer = null;
+      var busy = false;
+      var again = false;
+      function save() {
+        // One save at a time: a change made while one is on its way is saved after it, so
+        // a refusal never rolls the card back past a newer change.
+        if (busy) { again = true; return; }
+        var now = values();
+        if (now === saved) return;
+        busy = true;
+        form.setAttribute("aria-busy", "true");
+        window.__postForm(form).then(function (answer) {
+          if (answer.ok) saved = now;
+          else restore(saved);
+          window.__showFlash(answer.ok ? "ok" : "error", answer.message);
+        }, function () {
+          restore(saved);
+          window.__showFlash("error", "Not saved: the connection dropped. Try again.");
+        }).then(function () {
+          busy = false;
+          form.removeAttribute("aria-busy");
+          if (again) { again = false; save(); }
+        });
+      }
+      form.addEventListener("change", function () {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(save, 350);
+      });
+      form.addEventListener("submit", function (event) { event.preventDefault(); save(); });
+    });
+  })();
 })();

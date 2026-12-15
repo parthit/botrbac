@@ -3,14 +3,15 @@
 **Status: beta.** The three levels for a connected app (read only, read and edit, full) are part of the core; named roles are newer. See the [maturity table](../README.md#how-mature-each-part-is).
 
 A connected assistant reaches everything on your allowed list, at the level you gave it (read only, read and
-edit, or full). A **named role** is narrower: a named part of that list with its own level. You make roles in
-**Connections → Roles** and an agent uses one by connecting to the role's address:
+edit, or full). A **named role** is narrower: a named part of that list with its own level. The dashboard
+calls one a **file list**. You make them in **Connections › File lists**, and an assistant uses one by
+connecting to its address:
 
 ```
 https://botrbac.com/mcp/role/<role>
 ```
 
-Each role's card in **Connections → Roles** shows its address, which assistants use it, and the steps to add
+Each list's card in **Connections › File lists** shows its address, which assistants use it, and the steps to add
 it in Claude, ChatGPT, Grok and Claude Code. You don't pick a role on an assistant's card: the **Can** setting
 there is the connection's level. An assistant already added with plain `/mcp` must be added again with the
 role's address.
@@ -56,7 +57,7 @@ allow starts as **No role**.
 Say Grok should only use Folder A and Claude only Folder B, and you still want them to ask each other for
 things. Make two roles and tick **May message your other assistants** on each:
 
-1. **Connections → Roles**: create `Folder A` listing folder A, and `Folder B` listing folder B, both with the
+1. **Connections › File lists**: create `Folder A` listing folder A, and `Folder B` listing folder B, both with the
    box ticked.
 2. Connect Grok to `https://botrbac.com/mcp/role/folder-a` and Claude to `https://botrbac.com/mcp/role/folder-b`.
 3. Ask one of them to pair with the other: it calls `request_link` and gives you an invite code, and you give
@@ -79,11 +80,13 @@ What the box does and does not do:
   [working together](sharing.md#working-together): `list_assistants`, `set_status`, `list_tasks`,
   `search_messages`, `read_board`, `write_board`, `erase_board`, and the plan tools `start_plan`,
   `list_plans`, `get_plan`, `update_step`, `change_plan`). Messages and board notes are text, up to
-  16 KB (16384 bytes). No file is ever passed between assistants: a message can name file ids, and the
-  reader opens them only if its own role has them.
-- A [checkout](sharing.md#checkouts-one-assistant-at-a-time-on-a-file) belongs to the connected app, not
-  to the role: a role holds only a file it can reach, the hold stops your other apps' writes there, and
-  two roles used through the same app share that app's holds.
+  16 KB (16384 bytes). A message can name file ids, and the reader opens them only if its own role has
+  them. Files go with a message only if you also tick the attachment boxes ([below](#files-on-messages)).
+- [Checkouts](sharing.md#checkouts-one-assistant-at-a-time-on-a-file) are not part of a role, with or
+  without this box: `checkout`, `checkin` and `list_checkouts` are refused through a role's address. A
+  hold one of your other apps has still stops the role's writes there (`checked_out`). Unless this box
+  is ticked, that answer leaves out the hold's note and who holds it, so no text reaches the role that
+  way.
 - **Text is the one thing that crosses between two roles**: messages, board notes, and each assistant's
   one-line status. An assistant can put what its own files say
   into a message, so tick the box only on roles whose contents you are happy for your other paired assistants
@@ -98,6 +101,23 @@ What the box does and does not do:
   role's address gets no mailbox.
 - Unticking the box takes the mailbox tools away on the assistant's next call. Mail already sent to it waits,
   unread, until it expires; turn the pairing off under Activity → Mailbox to stop the other side sending.
+
+### Files on messages
+
+Under the mailbox box, a role has its own boxes for files sent with messages (a doc, a patch, an image),
+all off for every role, including roles made before they existed:
+
+- **Send attachments** lets the role attach files to `send_message` and `reply`, and send a body over
+  16 KB on as a `message-overflow.md` file (`overflow="attach"`). What it attaches can carry what its
+  files say, as its messages can.
+- **Open attachments** adds `list_attachments` and `get_attachment`. The kinds of file ticked below it
+  decide which it may open (text and patches, PDF, images, and HTML and SVG, which can hold scripts and are
+  not ticked to start), and **Largest file it may open** caps the size (1, 5 or 10 MB). A file outside them
+  answers `attachment_blocked`, and the refusal is on Activity.
+
+Both need **May message your other assistants**. The kinds and the size are the reader's own: a role that
+opens only text cannot open a PNG another assistant sent, whatever the sender may send. Details, limits
+and the safety checks are in [tools.md](tools.md#files-on-messages-attachments).
 
 A role that does not exist answers `403 unknown_role`. It never falls back to the whole list. Deleting a
 role also disconnects the assistants that signed in through it, so a new role you later give the same name

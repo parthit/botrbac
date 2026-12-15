@@ -576,13 +576,80 @@ def test_no_request_is_filed_for_an_id_the_owner_could_not_approve(
         asked = access.request_access("a file", "to read it", "orphan-file", token_name=APP)
         assert asked["status"] == "not_found" and "request_id" not in asked
     sharer[0] = "carol@example.com"
-    shared = access.handle_denial("orphan-file", "read_file", APP)
+    token = as_caller(Role.VIEWER)
+    try:
+        shared = access.handle_denial("orphan-file", "read_file", APP)
+    finally:
+        current_principal.reset(token)
     assert (shared["error"], shared["owner"]) == ("shared_with_you", "carol@example.com")
     assert waiting(requests) == 0
     # A sign-in that only covers picked files cannot tell missing from not picked: ask.
     sharer[0], limited[0] = None, True
     assert access.handle_denial("orphan-file", "read_file", APP)["error"] == "access_required"
     assert waiting(requests) == 1
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        None,  # no tool call at all
+        {"role": Role.EDITOR, "tools_off": frozenset({"read_shared_file"})},  # switched off
+        {"role": Role.EDITOR, "agent_role": "research"},  # a named role has no shared tools
+    ],
+    ids=["no-caller", "shared-switched-off", "named-role"],
+)
+def test_who_shares_a_file_is_told_only_to_an_app_that_may_read_shared_files(
+    requests: AccessRequests, caller: dict[str, Any] | None
+) -> None:
+    """Audit 2026-12-11: `shared_with_you` named the paired person even to an app whose
+    "Shared with me" switch was off."""
+    asked: list[str] = []
+
+    def sharer_of(file_id: str) -> str | None:
+        asked.append(file_id)
+        return "carol@example.com"
+
+    access = service_for(
+        requests,
+        probe=lambda file_id: ("missing", None),
+        sharer_of=sharer_of,
+        limited_sign_in=lambda: True,
+    )
+    token = as_caller(**caller) if caller is not None else None
+    try:
+        answer = access.handle_denial("orphan-file", "read_file", APP)
+        asked_too = access.request_access("a file", "to read it", "orphan-file", token_name=APP)
+    finally:
+        if token is not None:
+            current_principal.reset(token)
+    assert answer["error"] == "access_required"
+    assert "carol" not in json.dumps(answer) and "carol" not in json.dumps(asked_too)
+    assert asked == []  # the pairings were not even looked at
+
+
+def test_an_approval_link_reads_the_same_for_a_real_file_and_a_made_up_id(
+    requests: AccessRequests,
+) -> None:
+    """Audit 2026-12-11: the hint about request_access was left out when the sign-in could
+    see the file's name, so the message told a real file from a made-up id."""
+    names = {"real-file": "payroll.txt"}
+    access = service_for(
+        requests,
+        probe=lambda file_id: ("found", names[file_id]) if file_id in names else ("missing", None),
+        limited_sign_in=lambda: True,
+    )
+    real = access.handle_denial("real-file", "read_file", APP)
+    made_up = access.handle_denial("madeUpId12345", "read_file", APP)
+    assert real["error"] == made_up["error"] == "access_required"
+
+    def shape(payload: dict[str, Any]) -> str:
+        return payload["message"].replace(payload["request_id"], "<id>")
+
+    assert shape(real) == shape(made_up)
+    assert "payroll" not in json.dumps(real)
+    # The name is still recorded for the owner's approval page.
+    stored = requests.get(real["request_id"])
+    assert stored is not None and stored.file_name == "payroll.txt"
 
 
 def test_a_stale_pointer_to_a_decided_request_does_not_stand_in_for_a_new_one(

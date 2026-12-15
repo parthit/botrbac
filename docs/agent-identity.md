@@ -29,7 +29,7 @@ X, Gmail), rate limits and the activity log all treat it like any other connecti
 1. In Claude, add a workload authorization grant credential to the agent's vault and copy its **issuer URL**.
    It starts with `https://identity.anthropic.com/issuers/`. Claude's own steps:
    [Workload authorization grants](https://platform.claude.com/docs/en/managed-agents/accept-workload-authorization-grants).
-2. In Bot RBAC, open **Connections → Assistants → Let agents connect with their own identity → Trust an issuer**.
+2. In Bot RBAC, open **Connections → Assistants → Advanced: agents that run without you → Trust an issuer** (at the end of the tab).
    Paste the issuer URL and choose:
    - what the agents can do (**Read only** by default);
    - optionally a named role, to limit them to that role's files. The agent then uses the role's

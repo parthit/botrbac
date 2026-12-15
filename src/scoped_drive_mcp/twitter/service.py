@@ -41,6 +41,10 @@ from ..untrusted import register, wrap
 from .client import (
     BY_HANDLE,
     BY_ID,
+    FOLLOWERS,
+    FOLLOWING,
+    FOLLOWS_PAGE,
+    FOLLOWS_SCOPE,
     LIKE_SCOPE,
     LIST,
     USER,
@@ -80,6 +84,10 @@ MAX_POSTS = 100
 QUERY_CHARS = 200
 # X's limit on a whole recent-search query (on the smaller API plans).
 SEARCH_QUERY_CHARS = 512
+# Accounts one "allow everyone you follow" (or "your followers") adds at most: one page
+# from X, and one write each to the store.
+MAX_FOLLOWS_IMPORT = FOLLOWS_PAGE
+
 # X counts some characters as two and every link as 23, so this is an upper bound; X
 # itself refuses a post that is too long by its own count.
 POST_CHARS = 280
@@ -210,6 +218,26 @@ def user_key(user_id: str) -> str:
 
 def list_key(list_id: str) -> str:
     return f"list:{list_id}"
+
+
+def _user_entry(data: dict[str, Any]) -> AllowEntry | None:
+    """The allowlist entry for an X account as X describes it, or None without an id."""
+    if not isinstance(data.get("id"), str) or not data["id"]:
+        return None
+    handle = str(data.get("username") or "")[:50]
+    name = str(data.get("name") or "")[:100]
+    label = f"@{handle}" + (f" ({name})" if name and name != handle else "")
+    return AllowEntry(id=user_key(data["id"]), name=label, mime_type=USER_MIME, permission_id=None)
+
+
+@dataclass(frozen=True)
+class FollowsImport:
+    """What allowing everyone the person follows (or their followers) did."""
+
+    added: int
+    already: int
+    # X had more accounts than MAX_FOLLOWS_IMPORT; the rest were not added.
+    more: bool
 
 
 def _invalid(message: str) -> PayloadToolError:
@@ -1069,19 +1097,82 @@ class TwitterService:
                     data = api.user_by_username(value).get("data") or {}
             except (TwitterNotFoundError, TwitterForbiddenError):
                 return None
-            if not isinstance(data.get("id"), str):
-                return None
-            handle = str(data.get("username") or "")[:50]
-            name = str(data.get("name") or "")[:100]
-            label = f"@{handle}" + (f" ({name})" if name and name != handle else "")
-            return AllowEntry(
-                id=user_key(data["id"]), name=label, mime_type=USER_MIME, permission_id=None
-            )
+            return _user_entry(data)
 
         entry = self._run(run)
         if entry is not None:
             self.allowlist.add(entry)
         return entry
+
+    def can_read_follows(self, record: dict[str, str] | None = None) -> bool:
+        """Whether the person's X connection was granted reading their follows."""
+        if record is None:
+            record = self._vault().twitter()
+        return bool(record and record.get("user_id")) and has_scope(record, FOLLOWS_SCOPE)
+
+    def allow_follows(self, which: str) -> FollowsImport:
+        """Allow, as separate accounts, everyone the connected account follows
+        (FOLLOWING) or everyone who follows it (FOLLOWERS), as X lists them now.
+
+        A copy, made once: an account followed later is not added by itself, and one
+        unfollowed later stays allowed until the person removes it. Accounts already
+        allowed are left as they are. At most MAX_FOLLOWS_IMPORT accounts."""
+        if which not in (FOLLOWING, FOLLOWERS):
+            raise ValueError(which)
+        record = self._vault().twitter()
+        if not record:
+            raise self._not_connected()
+        if not self.can_read_follows(record):
+            raise PayloadToolError(
+                {
+                    "error": "twitter_cannot_read_follows",
+                    "message": (
+                        "X didn’t let Bot RBAC see who you follow and who follows you. "
+                        "Choose Connect X again on Connections and approve everything X’s "
+                        "screen lists."
+                    ),
+                }
+            )
+
+        def run(api: TwitterApi) -> tuple[list[AllowEntry], bool]:
+            found: dict[str, AllowEntry] = {}
+            token: str | None = None
+            while len(found) < MAX_FOLLOWS_IMPORT:
+                try:
+                    page = api.follows(
+                        record["user_id"], which, MAX_FOLLOWS_IMPORT - len(found), token
+                    )
+                except TwitterNotFoundError:
+                    # X answers an account that follows nobody with no data.
+                    return list(found.values()), False
+                data = page.get("data")
+                for item in data if isinstance(data, list) else []:
+                    entry = _user_entry(item) if isinstance(item, dict) else None
+                    if entry is not None and len(found) < MAX_FOLLOWS_IMPORT:
+                        found.setdefault(entry.id, entry)
+                meta = page.get("meta")
+                nxt = meta.get("next_token") if isinstance(meta, dict) else None
+                token = nxt if isinstance(nxt, str) and nxt else None
+                if token is None:
+                    return list(found.values()), False
+            return list(found.values()), True
+
+        entries, more = self._run(run, record)
+        existing = self.allowlist.entries()
+        added = 0
+        for entry in entries:
+            if entry.id in existing:
+                continue
+            self.allowlist.add(entry)
+            added += 1
+        return FollowsImport(added=added, already=len(entries) - added, more=more)
+
+    def remove_accounts(self) -> int:
+        """Take every account (not the lists) off the person's X allowlist."""
+        ids = [e.id for e in self.allowlist.entries().values() if e.mime_type == USER_MIME]
+        for entry_id in ids:
+            self.allowlist.remove(entry_id)
+        return len(ids)
 
     def remove(self, entry_id: str) -> AllowEntry | None:
         if not isinstance(entry_id, str) or not entry_id.startswith(("user:", "list:")):
@@ -1103,6 +1194,8 @@ class TwitterService:
 
 __all__ = [
     "ACTIONS",
+    "MAX_FOLLOWS_IMPORT",
+    "FollowsImport",
     "LIST_MIME",
     "USER_MIME",
     "TwitterActions",

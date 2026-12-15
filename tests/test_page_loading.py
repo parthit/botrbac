@@ -87,6 +87,7 @@ def test_every_menu_page_has_a_loading_skeleton() -> None:
     # Every link in the menu, whatever its attributes, apart from the account menu's own.
     hrefs = re.findall(r'<a\b[^>]*\bhref="(/[^"?#]*)', nav.split('<details class="account', 1)[0])
     assert "/overview" in hrefs, hrefs
-    for href in hrefs:
+    # Help opens the public guides, a page of the site rather than the dashboard.
+    for href in (h for h in hrefs if h != "/docs"):
         assert page.match(href), f"{href} is in the menu but not in ui.js PAGE"
         assert href in titles, f"{href} is in the menu but not in ui.js TITLES"

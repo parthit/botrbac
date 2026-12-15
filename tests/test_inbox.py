@@ -177,6 +177,44 @@ def test_inbox_lists_a_request_and_approving_returns_to_it(c, p2_app) -> None:
     assert "asked for “payroll.txt”" in history and '<span class="pill ok">Approved' in history
 
 
+def test_a_folder_request_has_no_one_click_approve(c, p2_app) -> None:
+    """Audit 2026-12-11: the one-click Approve said "only this one item, not the folder it
+    is in" for a request that was itself a folder, and approving it allowed everything in
+    the folder. A folder now goes to the Requests page, and the Inbox says it is one."""
+    rid = mcp_call(c, "list_folder", folder_id="priv")["structuredContent"]["request_id"]
+    opened = c.get(f"/inbox?item=request:{rid}").text
+    assert f'action="/requests/{rid}/approve"' not in opened
+    assert "only this one item" not in opened
+    assert "<dt>Type</dt><dd>Folder</dd>" in opened
+    assert f'href="/requests/{rid}"' in opened
+    # A single file keeps its one click, and says what it is.
+    rid = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
+    opened = c.get(f"/inbox?item=request:{rid}").text
+    assert f'action="/requests/{rid}/approve"' in opened
+    assert "This allows only this one item, not the folder it is in." in opened
+    assert "<dt>Type</dt><dd>Text</dd>" in opened
+
+
+def test_one_click_approve_by_the_type_the_request_recorded() -> None:
+    """Audit 2026-12-11: folders and shortcuts get no one click. A request filed before
+    the type was kept still gets one, without claiming it is only one item."""
+    folder, shortcut, file, older = request_items(
+        [
+            _request("a", mime_type="application/vnd.google-apps.folder"),
+            _request("b", mime_type="application/vnd.google-apps.shortcut"),
+            _request("c", mime_type="text/plain"),
+            _request("d"),
+        ],
+        {},
+    )
+    assert folder.request is None and ("Type", "Folder") in folder.facts
+    assert shortcut.request is None
+    assert file.request is not None and "only this one item" in file.approve_confirm
+    assert older.request is not None and "only this one item" not in older.approve_confirm
+    assert "If it is a folder, everything in it is allowed too" in older.approve_confirm
+    assert not any(label == "Type" for label, _ in older.facts)
+
+
 def test_an_assistants_words_are_shown_as_text_never_as_markup_or_links(c) -> None:
     reason = 'Open <a href="https://evil.example">this</a> <script>alert(1)</script> now'
     filed = mcp_call(c, "request_access", description="the memo", reason=reason)
