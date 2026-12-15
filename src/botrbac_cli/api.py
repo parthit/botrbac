@@ -55,8 +55,7 @@ class Api:
     """`client` is injectable so tests can talk to the app in-process."""
 
     def __init__(self, server: str | None = None, client: httpx.Client | None = None):
-        creds = state.read_json("credentials.json", {}) or {}
-        self.server = (server or creds.get("server") or "").rstrip("/")
+        self.server = (server or str(_creds().get("server") or "")).rstrip("/")
         self.client = client or httpx.Client(timeout=TIMEOUT)
 
     # ---- login -------------------------------------------------------------------
@@ -121,6 +120,7 @@ class Api:
             private=True,
         )
         identity.remember_policy_key(key)
+        _forget_disconnected()
 
     # ---- authenticated calls -----------------------------------------------------
 
@@ -149,9 +149,8 @@ class Api:
                     again = _creds()
                     if again.get("refresh_token") != latest.get("refresh_token"):
                         return str(again["access_token"])
-                    raise NotLoggedIn(
-                        "This terminal was disconnected on the website. Run: botrbac login"
-                    )
+                    _note_disconnected()
+                    raise NotLoggedIn(DISCONNECTED_TEXT)
                 raise ApiError(r.status_code, _code(r))
             # The server this computer logged in to may rotate its key (ENCRYPTION_KEY
             # changed); any other server may not.
@@ -204,7 +203,43 @@ def _public_key() -> str | None:
 
 
 def _creds() -> dict[str, Any]:
-    return state.read_json("credentials.json", {}) or {}
+    creds = state.read_json("credentials.json", {})
+    return creds if isinstance(creds, dict) else {}
+
+
+DISCONNECTED = "disconnected"  # in state.json: the website refused this login's tokens
+DISCONNECTED_TEXT = "This terminal was disconnected on the website. Run: botrbac login"
+
+
+def _note_disconnected() -> None:
+    """Remember that the website ended this login, so `status` and `doctor` say so even
+    while the role saved here still applies offline. A new login clears it."""
+    if state.problem("state.json"):
+        return
+    data = state.read_json("state.json", {}) or {}
+    data[DISCONNECTED] = {"at": time.time(), "terminal_id": _creds().get("terminal_id")}
+    with contextlib.suppress(OSError):
+        state.write_json("state.json", data)
+
+
+def _forget_disconnected() -> None:
+    data = state.read_json("state.json", {})
+    if isinstance(data, dict) and DISCONNECTED in data:
+        data.pop(DISCONNECTED)
+        state.write_json("state.json", data)
+
+
+def disconnected() -> bool:
+    """Whether the website refused this login's tokens: the terminal was disconnected
+    there (or its login ended), and only `botrbac login` brings it back."""
+    data = state.read_json("state.json", {})
+    mark = data.get(DISCONNECTED) if isinstance(data, dict) else None
+    creds = _creds()
+    return (
+        isinstance(mark, dict)
+        and bool(creds)
+        and mark.get("terminal_id") == creds.get("terminal_id")
+    )
 
 
 @contextlib.contextmanager

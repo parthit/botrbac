@@ -10,17 +10,20 @@ import time
 from typing import Any
 
 from ..auth import current_actor
-from .backends import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
+from ..observability import note_store_op
+from . import page_reads
 from .keys import (
     AGENT_ROLES_KEY,
     ALLOWLIST_KEY,
     EXTERNAL_ALLOWLIST_KEY,
+    GMAIL_ALLOWLIST_KEY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
     TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
 )
+from .protocol import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")
@@ -33,18 +36,56 @@ class PrefixedStore:
         self.inner = inner
         self.prefix = prefix
         self.kind = getattr(inner, "kind", "custom")
+        # The store that holds the full key. A person's view (`u:{email}:` on top of
+        # this one) passes straight through, so page_reads.py sees each key once, whole.
+        self._root = prefix == KEY_PREFIX
 
     def __getattr__(self, name: str) -> Any:
         method = getattr(self.inner, name)
 
-        def call(key: str, *args: Any, **kwargs: Any) -> Any:
+        def run(key: str, *args: Any, **kwargs: Any) -> Any:
+            note_store_op()
             return method(self.prefix + key, *args, **kwargs)
 
-        return call
+        if not self._root:
+            return run
+        if name not in page_reads.READS:
+
+            def change(key: str, *args: Any, **kwargs: Any) -> Any:
+                page_reads.changed(self.prefix + key)
+                try:
+                    return run(key, *args, **kwargs)
+                finally:
+                    # Again afterwards: a read that began before the change finished
+                    # must not be kept either.
+                    page_reads.changed(self.prefix + key)
+
+            return change
+
+        def read(key: str, *args: Any, **kwargs: Any) -> Any:
+            # While a dashboard page is being built, a read it already made is not sent
+            # again (page_reads.py). Everywhere else this is a plain call.
+            if kwargs or not page_reads.active():
+                return run(key, *args, **kwargs)
+            named = page_reads.read_key(name, self.prefix + key, args)
+            if named is None:
+                return run(key, *args, **kwargs)
+            return page_reads.read_through(named, lambda: run(key, *args))
+
+        return read
 
     # The two calls that name more than one key.
     def read_many(self, reads: list[Read]) -> list[str | None]:
-        return read_many(self.inner, [(self.prefix + key, field) for key, field in reads])
+        full = [(self.prefix + key, field) for key, field in reads]
+
+        def run() -> list[str | None]:
+            note_store_op()
+            return read_many(self.inner, full)
+
+        if not self._root or not page_reads.active():
+            return run()
+        named = page_reads.read_key("read_many", full, ())
+        return run() if named is None else list(page_reads.read_through(named, run))
 
     def log_row(
         self,
@@ -56,6 +97,9 @@ class PrefixedStore:
         budgets: tuple[Budget, ...] = (),
         over: OverNote | None = None,
     ) -> str:
+        note_store_op()
+        if self._root:
+            page_reads.changed()
         return log_row(
             self.inner,
             self.prefix + key,
@@ -87,6 +131,7 @@ _SIGNED_HASHES = frozenset(
         ONEDRIVE_ALLOWLIST_KEY,
         TWITTER_ALLOWLIST_KEY,
         TWITTER_ACTIONS_KEY,
+        GMAIL_ALLOWLIST_KEY,
         AGENT_ROLES_KEY,
     }
 )

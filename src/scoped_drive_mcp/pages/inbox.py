@@ -58,6 +58,15 @@ def inbox_pages(kit: Kit) -> InboxPages:
             groups.append(drop_items(ctx.drops.received(DROPS_LISTED), human_size))
         return gather(*groups)
 
+    def push_off(email: str) -> bool:
+        """Notifications are offered on this server and no browser of theirs has them on."""
+        if ctx.pusher is None:
+            return False
+        try:
+            return not ctx.pusher.subscriptions(email).all()
+        except Exception:
+            return False
+
     def load(email: str, open_key: str) -> tuple[list[InboxItem], InboxItem | None]:
         items = collect(email)
         marks = ReadMarks(ctx.store)
@@ -74,6 +83,7 @@ def inbox_pages(kit: Kit) -> InboxPages:
         show = "all" if request.query_params.get("show") == "all" else ""
         open_key = request.query_params.get("item") or ""
         items, chosen = await blocking(load, email, open_key)
+        push_hint = await blocking(push_off, email)
         unread = [item for item in items if item.unread]
         # The open item stays in the Unread list after reading it, so the list doesn't jump.
         rows = items if show else [i for i in items if i.unread or i is chosen]
@@ -85,6 +95,7 @@ def inbox_pages(kit: Kit) -> InboxPages:
             missing=bool(open_key) and chosen is None,
             show=show,
             unread_count=len(unread),
+            push_hint=push_hint,
             any_unread=any(not item.waiting for item in unread),
             here=_target(show, chosen.key if chosen else ""),
             link=lambda key: _target(show, key),

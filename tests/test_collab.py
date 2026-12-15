@@ -9,11 +9,16 @@ import pytest
 from scoped_drive_mcp.bridge import (
     HANDLING,
     HANDLING_ACT,
+    Assistant,
     Mailbox,
     MailboxError,
     as_assistant,
 )
-from scoped_drive_mcp.bridge.common import BOARD_MAX_NOTES, MAX_WAIT_SECONDS
+from scoped_drive_mcp.bridge.common import (
+    BOARD_MAX_NOTES,
+    BOARD_WRITES_PER_HOUR,
+    MAX_WAIT_SECONDS,
+)
 from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.wake import WakeSettings
 from tests.conftest import EVE, OWNER_EMAIL
@@ -467,8 +472,9 @@ def test_deleting_a_pairings_mail_takes_its_tasks_and_board_too() -> None:
         box.write_board(ME, "plan", "text")
     box.revoke(ME, link_id)
     with as_assistant(CLAUDE):
-        # Off, but what was there stays readable until it is deleted or expires.
-        assert len(box.read_board(ME, link_id=link_id)["notes"]) == 1
+        # Off: the board goes at once (audit 2026-12-11); requests stay readable until
+        # the stored messages are deleted or expire.
+        assert box.read_board(ME, link_id=link_id)["notes"] == []
         assert len(box.list_tasks(ME)["tasks"]) == 1
         with pytest.raises(MailboxError) as exc:
             box.write_board(ME, "plan", "more", link_id=link_id)
@@ -478,6 +484,37 @@ def test_deleting_a_pairings_mail_takes_its_tasks_and_board_too() -> None:
         assert box.read_board(ME, link_id=link_id)["notes"] == []
         assert box.list_tasks(ME, state="all")["tasks"] == []
     assert box.store.get(f"bridge:task:{link_id}:{asked['thread_id']}") is None
+
+
+def test_turning_a_pairing_off_deletes_its_board() -> None:
+    """Audit 2026-12-11: a board outlived its pairing, so one account could fill the
+    shared store by filling a board, turning the pairing off and pairing again."""
+    box = _box()
+    link_id = self_pair(box)
+    with as_assistant(GROK):
+        for i in range(3):
+            box.write_board(ME, f"n{i}", "x" * 1000)
+    box.revoke(ME, link_id)
+    assert box.store.hgetall(f"bridge:board:{link_id}") == {}
+    assert all(box.store.get(f"bridge:note:{link_id}:n{i}") is None for i in range(3))
+
+
+def test_board_writes_have_an_hourly_limit_per_account() -> None:
+    """Audit 2026-12-11: board writes had no hourly limit."""
+    box = _box()
+    link_id = self_pair(box)
+    other = self_pair(box, CLAUDE, CURSOR)
+    with as_assistant(GROK):
+        for i in range(BOARD_WRITES_PER_HOUR):
+            box.write_board(ME, "n", f"v{i}", link_id=link_id)
+    with as_assistant(CLAUDE):
+        # Counted for the account, across its pairings and assistants.
+        with pytest.raises(MailboxError) as exc:
+            box.write_board(ME, "n", "one more", link_id=other)
+        assert _code(exc) == "rate_limited"
+        assert exc.value.details["retry_after_seconds"] > 0
+        # A refused write is not counted as a write: the note keeps its last version.
+        assert box.read_board(ME, key="n", link_id=link_id)["version"] == BOARD_WRITES_PER_HOUR
 
 
 # --- search ----------------------------------------------------------------------------------
@@ -760,6 +797,109 @@ def test_a_wait_reads_the_mail_only_when_the_inbox_changed_and_one_at_a_time() -
         # The slot is free again afterwards.
         box._sleep = lambda seconds: setattr(clock, "now", clock.now + seconds)
         assert "wait_skipped" not in box.check_messages(ME, wait_seconds=1)
+
+
+def test_waits_are_capped_per_process() -> None:
+    """A wait sleeps in a shared worker thread; past the cap it answers at once so that
+    many apps cannot hold every worker (audit 2026-12-11)."""
+    from scoped_drive_mcp.bridge import mail
+
+    clock = Clock()
+
+    box = _box(clock)
+    self_pair(box)
+    held = 0
+    while mail._OPEN_WAITS.acquire(blocking=False):
+        held += 1
+    try:
+        box._sleep = lambda seconds: pytest.fail("a wait past the cap slept")
+        with as_assistant(GROK):
+            got = box.check_messages(ME, wait_seconds=10)
+        assert got["wait_skipped"] and got["waited"] is False
+    finally:
+        for _ in range(held):
+            mail._OPEN_WAITS.release()
+
+
+def test_one_account_has_at_most_two_waits_open() -> None:
+    """Audit 2026-12-11: one person with 8 apps could hold every wait of a process, so
+    everyone else's waits were skipped. Two at a time per person; others still wait."""
+    clock = Clock()
+    box = _box(clock)
+    self_pair(box)
+    self_pair(box, CLAUDE, CURSOR)
+    clock.step = 0
+    seen: dict[str, dict] = {}
+
+    def nap(seconds: float) -> None:
+        clock.now += seconds
+        if "third" in seen:
+            return
+        # While Grok waits: Claude starts a second wait of the account (it waits too),
+        # and from inside that one Cursor tries a third.
+        if "second" not in seen:
+            seen["second"] = {}
+            with as_assistant(CLAUDE):
+                seen["second"] = box.check_messages(ME, wait_seconds=2)
+        else:
+            with as_assistant(CURSOR):
+                seen["third"] = box.check_messages(ME, wait_seconds=2)
+            with as_assistant(Assistant("eve-grant", "Eve's app")):
+                seen["other"] = box.check_messages(EVE, wait_seconds=2)
+
+    box._sleep = nap
+    with as_assistant(GROK):
+        first = box.check_messages(ME, wait_seconds=5)
+    assert first["waited"] is True and "wait_skipped" not in first
+    assert seen["second"]["waited"] is True
+    assert seen["third"]["waited"] is False and "2 waits open" in seen["third"]["wait_skipped"]
+    # Another person is not held back by it.
+    assert seen["other"]["waited"] is True and "wait_skipped" not in seen["other"]
+    # All slots are free again afterwards.
+    with as_assistant(CURSOR):
+        assert box.check_messages(ME, wait_seconds=1)["waited"] is True
+
+
+def test_a_store_error_while_a_wait_starts_gives_its_permit_back() -> None:
+    """Review of #180: a store error after the process permit was taken skipped every
+    release, and eight such errors would end waiting in that process for good."""
+    from scoped_drive_mcp.bridge import mail
+
+    clock = Clock()
+    box = _box(clock)
+    self_pair(box)
+    real = box.store.set_if_absent
+    calls = {"n": 0}
+
+    def flaky(key, *args, **kwargs):
+        if key.startswith("bridge:waiting:"):
+            calls["n"] += 1
+            raise ConnectionError("store down")
+        return real(key, *args, **kwargs)
+
+    box.store.set_if_absent = flaky
+    with as_assistant(GROK):
+        for _ in range(10):  # more than the cap of 8
+            with pytest.raises(ConnectionError):
+                box.check_messages(ME, wait_seconds=1)
+    assert calls["n"] == 10
+    box.store.set_if_absent = real
+    held = 0
+    while mail._OPEN_WAITS.acquire(blocking=False):
+        held += 1
+    for _ in range(held):
+        mail._OPEN_WAITS.release()
+    assert held == 8
+    # The account slots were given back too: a wait works again at once.
+    clock.step = 0
+
+    def nap(seconds: float) -> None:
+        clock.now += seconds
+
+    box._sleep = nap
+    with as_assistant(GROK):
+        got = box.check_messages(ME, wait_seconds=2)
+    assert got["waited"] is True and "wait_skipped" not in got
 
 
 def test_a_damaged_note_does_not_break_the_board() -> None:

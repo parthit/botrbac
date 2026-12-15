@@ -19,16 +19,16 @@ from ..audit import audit_owner
 from ..auth import current_actor
 from ..connections import get_connection
 from ..mcp_oauth import AuthorizeError, QueryMapping
-from ..notion_client import NotionApiError, NotionOAuthError
-from ..onedrive import can_write as onedrive_can_write
-from ..onedrive_client import READ_SCOPES as ONEDRIVE_READ_SCOPES
-from ..onedrive_client import SCOPES as ONEDRIVE_SCOPES
-from ..onedrive_client import WRITE_SCOPE as ONEDRIVE_WRITE_SCOPE
-from ..onedrive_client import OneDriveApiError, OneDriveOAuthError
-from ..onedrive_client import normalize_item_id as normalize_onedrive_id
-from ..onedrive_client import normalize_scopes as normalize_onedrive_scopes
-from ..onedrive_client import scopes_acceptable as onedrive_scopes_acceptable
-from ..onedrive_client import scopes_can_write as onedrive_scopes_can_write
+from ..notion.client import NotionApiError, NotionOAuthError
+from ..onedrive.client import READ_SCOPES as ONEDRIVE_READ_SCOPES
+from ..onedrive.client import SCOPES as ONEDRIVE_SCOPES
+from ..onedrive.client import WRITE_SCOPE as ONEDRIVE_WRITE_SCOPE
+from ..onedrive.client import OneDriveApiError, OneDriveOAuthError
+from ..onedrive.client import normalize_item_id as normalize_onedrive_id
+from ..onedrive.client import normalize_scopes as normalize_onedrive_scopes
+from ..onedrive.client import scopes_acceptable as onedrive_scopes_acceptable
+from ..onedrive.client import scopes_can_write as onedrive_scopes_can_write
+from ..onedrive.service import can_write as onedrive_can_write
 from ..policy import PayloadToolError
 from .common import STATE_MAX_AGE, beside
 from .kit import FormHandler, Handler, Kit
@@ -63,9 +63,11 @@ def connection_pages(
     start_oauth: Callable[..., RedirectResponse],
     login_rate_limited: Callable[[Request], Awaitable[Response | None]],
     twitter: Any = None,
+    gmail: Any = None,
 ) -> ConnectionPages:
-    """`twitter` is pages.twitter.TwitterPages: connecting and disconnecting X start here
-    like every other service, and the rest of X's pages live in that module."""
+    """`twitter` is pages.twitter.TwitterPages and `gmail` pages.gmail.GmailPages:
+    connecting and disconnecting them start here like every other service, and the rest
+    of their pages live in those modules."""
     ctx = kit.ctx
     oauth = kit.oauth
     serializer = kit.serializer
@@ -119,6 +121,8 @@ def connection_pages(
             return render(request, "error.html", 404, message="Unknown connection.")
         if connection.provider == "twitter" and (ctx.twitter is None or twitter is None):
             return render(request, "error.html", 404, message="Unknown connection.")
+        if connection.provider == "gmail" and (ctx.gmail is None or gmail is None):
+            return render(request, "error.html", 404, message="Unknown connection.")
         limited = await login_rate_limited(request)
         if limited is not None:
             return limited
@@ -129,6 +133,8 @@ def connection_pages(
             return start_onedrive(request, read_only=form.get("access") == "read")
         if connection.provider == "twitter":
             return await twitter.start(request)
+        if connection.provider == "gmail":
+            return await gmail.start(request, drafts=form.get("drafts") == "on")
         if connection.key == "google_drive":
             # An old full-Drive token is revoked before Google's consent screen. Revoking
             # ends this app's whole grant for the account, so doing it after the new
@@ -167,6 +173,10 @@ def connection_pages(
             if ctx.twitter is None or twitter is None:
                 return render(request, "error.html", 404, message="Unknown connection.")
             return await twitter.disconnect(request)
+        if connection.provider == "gmail":
+            if ctx.gmail is None or gmail is None:
+                return render(request, "error.html", 404, message="Unknown connection.")
+            return await gmail.disconnect(request)
         email = current_actor.get()
         # An old full-Drive token is kept until Google confirms it is revoked, so a failed
         # revoke can be retried. It is never used meanwhile.

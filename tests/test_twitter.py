@@ -28,7 +28,7 @@ from scoped_drive_mcp.store import (
     TWITTER_TOKEN_KEY,
     MemoryStore,
 )
-from scoped_drive_mcp.twitter_client import (
+from scoped_drive_mcp.twitter.client import (
     API_BASE,
     BY_HANDLE,
     BY_ID,
@@ -50,7 +50,7 @@ from tests.test_multi_user import as_actor
 
 ME, BOB, CAROL, DAVE = "1", "2", "3", "4"
 FRIENDS = "100"  # a list owned by ME, with DAVE in it
-READ = "tweet.read users.read list.read offline.access"
+READ = "tweet.read users.read list.read follows.read offline.access"
 WITH_POST = READ + " tweet.write"
 WITH_ENGAGE = WITH_POST + " like.write"
 
@@ -70,6 +70,8 @@ class FakeTwitter:
                       "member_count": 1},
         }  # fmt: skip
         self.members = {FRIENDS: {DAVE}}
+        self.following = {ME: [BOB, CAROL]}
+        self.followers = {ME: [CAROL, DAVE]}
         self.posts = {
             "1001": {"id": "1001", "author_id": BOB, "text": "bob says hi",
                      "created_at": "2026-11-27T10:00:00.000Z"},
@@ -133,6 +135,20 @@ class FakeTwitterApi:
         self._check("owned_lists", user_id)
         return {"data": [lst for lst in self.world.lists.values() if lst["owner_id"] == user_id]}
 
+    def follows(
+        self, user_id: str, which: str, max_results: int, page_token: str | None = None
+    ) -> dict:
+        self._check("follows", user_id, which, page_token)
+        ids = getattr(self.world, which).get(user_id, [])
+        if not ids:
+            raise TwitterNotFoundError(404, "resource-not-found")
+        start = int(page_token or 0)
+        chunk = ids[start : start + min(max_results, 2)]  # two per page, to test paging
+        page: dict = {"data": [self.world.users[i] for i in chunk]}
+        if start + len(chunk) < len(ids):
+            page["meta"] = {"next_token": str(start + len(chunk))}
+        return page
+
     def user_posts(self, user_id: str, max_results: int) -> dict:
         self._check("user_posts", user_id)
         posts = [p for p in self.world.posts.values() if p["author_id"] == user_id]
@@ -157,7 +173,7 @@ class FakeTwitterApi:
         self._check("search", query)
         self.world.searches.append(query)
         if self.world.search_forbidden:
-            from scoped_drive_mcp.twitter_client import TwitterForbiddenError
+            from scoped_drive_mcp.twitter.client import TwitterForbiddenError
 
             raise TwitterForbiddenError(403, "client-not-enrolled")
         # Answers as if the query were ignored: every post. Bot RBAC must filter.
@@ -512,6 +528,76 @@ def test_allow_needs_csrf(c, memstore) -> None:
     assert memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}") == {}
 
 
+def import_follows(c, which: str):
+    token = csrf(c, "/files?tab=twitter")
+    return c.post("/twitter/import", data={"csrf": token, "which": which})
+
+
+def test_allow_everyone_you_follow_adds_each_account_by_id(c, x, memstore) -> None:
+    connect(c)
+    assert "Allow everyone you follow" in c.get("/files?tab=twitter").text
+    x.users["5"] = {"id": "5", "username": "erin", "name": "Erin"}
+    x.following[ME] = [BOB, CAROL, "5"]  # two pages
+    r = import_follows(c, "following")
+    assert r.status_code == 303
+    stored = memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}")
+    assert set(stored) == {f"user:{BOB}", f"user:{CAROL}", "user:5"}
+    assert [call[3] for call in x.calls if call[0] == "follows"] == [None, "2"]
+    out = call(c, "twitter_read_timeline", source="@carol")["structuredContent"]
+    assert "carol secret" in out["content"]
+    # Followers only adds who is not allowed yet.
+    import_follows(c, "followers")
+    stored = memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}")
+    assert set(stored) == {f"user:{BOB}", f"user:{CAROL}", "user:5", f"user:{DAVE}"}
+    page = c.get("/files?tab=twitter").text
+    assert "@dave (Dave)" in page and 'id="twitter-remove-accounts"' in page
+
+
+def test_allow_follows_stops_at_the_cap(c, x, memstore, monkeypatch) -> None:
+    from scoped_drive_mcp.twitter import service
+
+    monkeypatch.setattr(service, "MAX_FOLLOWS_IMPORT", 1)
+    connect(c)
+    import_follows(c, "following")
+    stored = memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}")
+    assert set(stored) == {f"user:{BOB}"}
+
+
+def test_allow_follows_with_nobody_followed_adds_nothing(c, x, memstore) -> None:
+    connect(c)
+    x.following[ME] = []
+    assert import_follows(c, "following").status_code == 303
+    assert memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}") == {}
+
+
+def test_allow_follows_needs_the_scope(c, x, x_oauth, memstore) -> None:
+    x_oauth.grant = "tweet.read users.read list.read offline.access"
+    connect(c)
+    assert 'id="twitter-import-reconnect"' in c.get("/files?tab=twitter").text
+    import_follows(c, "following")
+    assert memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}") == {}
+    assert not [call for call in x.calls if call[0] == "follows"]
+
+
+def test_allow_follows_needs_csrf_and_a_known_choice(c, x, memstore) -> None:
+    connect(c)
+    assert c.post("/twitter/import", data={"which": "following"}).status_code in (400, 403)
+    import_follows(c, "everyone")
+    assert memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}") == {}
+    assert not [call for call in x.calls if call[0] == "follows"]
+
+
+def test_remove_all_accounts_keeps_lists(allowed, memstore) -> None:
+    import_follows(allowed, "followers")
+    token = csrf(allowed, "/files?tab=twitter")
+    r = allowed.post("/twitter/remove-accounts", data={"csrf": token})
+    assert r.status_code == 303
+    stored = memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}")
+    assert set(stored) == {f"list:{FRIENDS}"}
+    out = call(allowed, "twitter_read_timeline", source="@bob")
+    assert out["structuredContent"]["error"] == "twitter_not_allowed"
+
+
 def test_remove_stops_reading_at_once(allowed) -> None:
     token = csrf(allowed, "/files?tab=twitter")
     allowed.post("/twitter/remove", data={"csrf": token, "source": f"user:{BOB}"})
@@ -622,7 +708,7 @@ def test_an_expired_token_is_refreshed(allowed, x, x_oauth, memstore) -> None:
 
 
 def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth, monkeypatch) -> None:
-    import scoped_drive_mcp.twitter as twitter_module
+    import scoped_drive_mcp.twitter.service as twitter_module
 
     monkeypatch.setattr(twitter_module, "REFRESH_RACE_WAITS", (0,))
     x.tokens = set()
@@ -636,7 +722,7 @@ def test_a_refused_refresh_asks_to_reconnect(allowed, x, x_oauth, monkeypatch) -
 
 
 def test_a_refresh_that_loses_a_race_uses_the_winners_token(allowed, x, x_oauth, monkeypatch):
-    import scoped_drive_mcp.twitter as twitter_module
+    import scoped_drive_mcp.twitter.service as twitter_module
 
     ctx = allowed.app.state.dashboard
     x.tokens = {"x-access-won"}
@@ -1283,7 +1369,9 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
     # A record saved before X existed (no x keys) reads the same way.
     oauth.store.set(f"oauth:features:{gid}", '{"mailbox": true, "shared": true}')
     assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
-                                      "x_write": False}  # fmt: skip
+                                      "x_write": False, "gmail": False,
+                                      "gmail_drafts": False, "attachments_send": False,
+                                      "attachments_read": False}  # fmt: skip
     assert "twitter_read_timeline" in _x_tools(c, token)
     assert "twitter_like" not in _x_tools(c, token)
 
@@ -1293,7 +1381,7 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
 
 def _service(x, max_chars: int = 100_000):
     from scoped_drive_mcp.store import AllowEntry, Allowlist
-    from scoped_drive_mcp.twitter import USER_MIME, TwitterActions, TwitterService, user_key
+    from scoped_drive_mcp.twitter.service import USER_MIME, TwitterActions, TwitterService, user_key
 
     store = MemoryStore()
     allowlist = Allowlist(store, "t:x:allow")

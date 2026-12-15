@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from scoped_drive_mcp import notion as notion_mod
 from scoped_drive_mcp.audit import actor_tag, app_tag, audit_owner
 from scoped_drive_mcp.auth import current_actor
 from scoped_drive_mcp.bridge import UNTRUSTED_END, present_untrusted, preview_untrusted
 from scoped_drive_mcp.external import SHARED_END, SHARED_START, wrap_untrusted
+from scoped_drive_mcp.notion import service as notion_mod
 from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.store.records import APP_ROWS_PER_HOUR, ActivityLog
 from scoped_drive_mcp.terminal.device import Terminals

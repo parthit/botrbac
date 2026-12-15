@@ -35,6 +35,7 @@ from . import audit as audit_module
 from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
 from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
+from .attachment_route import attachment_download_route
 from .audit import audit_owner
 from .auth import (
     BearerAuthMiddleware,
@@ -45,15 +46,9 @@ from .auth import (
 )
 from .bodylimit import DEFAULT_LIMIT, SMALL_LIMIT, BodyLimitMiddleware
 from .bridge import Mailbox
-from .config import Settings
-from .dashboard import (
-    DashboardContext,
-    SecurityHeadersMiddleware,
-    TimingMiddleware,
-    build_dashboard,
-    legal_routes,
-    render_plain,
-)
+from .config import Settings, setting_name
+from .dashboard import build_dashboard
+from .dashboard_context import DashboardContext
 from .drive_client import (
     BotNotConnectedError,
     DriveClient,
@@ -76,25 +71,38 @@ from .drop_storage import (
 )
 from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
+from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
+from .gmail.service import GmailService
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
+from .metrics import Metrics, prometheus_route, usable_metrics_token
 from .notify import MailSettings, RequestNotifier, send_smtp
 from .notify import Sender as MailSender
-from .notion import NotionService
-from .notion_client import HttpNotionApi, NotionApi, NotionOAuth
+from .notion.client import HttpNotionApi, NotionApi, NotionOAuth
+from .notion.service import NotionService
 from .oauth import GoogleOAuthClient, OAuthClient
-from .onedrive import OneDriveService
-from .onedrive_client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
-from .ops import readiness_route, sweep_route, usable_cron_secret
+from .observability import (
+    ObservabilityMiddleware,
+    install_log_record_ids,
+    server_error,
+    tool_call,
+)
+from .onedrive.client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
+from .onedrive.service import OneDriveService
+from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
 from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
+from .public_site import legal_routes
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
+from .rendering import render_plain
 from .request_memo import RequestMemoMiddleware
 from .scope import ScopeGuard
+from .security_headers import SecurityHeadersMiddleware, TimingMiddleware
 from .service import DriveService
 from .shared_sources import DriveSharedSource, SharedWithMe
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
+    GMAIL_ALLOWLIST_KEY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
@@ -117,9 +125,11 @@ from .store import (
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
 from .tools import access as access_tools
+from .tools import checkouts as checkout_tools
 from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
+from .tools import gmail as gmail_tools
 from .tools import mailbox as mailbox_tools
 from .tools import notion as notion_tools
 from .tools import onedrive as onedrive_tools
@@ -127,6 +137,7 @@ from .tools import shared as shared_tools
 from .tools import twitter as twitter_tools
 from .tools import uploads as upload_tools
 from .tools.instructions import (
+    GMAIL_INSTRUCTIONS,
     INSTRUCTIONS,
     NOTION_CREATE_INSTRUCTIONS,
     NOTION_INSTRUCTIONS,
@@ -135,9 +146,10 @@ from .tools.instructions import (
     TWITTER_POST_INSTRUCTIONS,
 )
 from .tools.instructions import WATCH_MAIL as WATCH_MAIL  # imported from here by tests
-from .twitter import TwitterActions, TwitterService
-from .twitter_client import HttpTwitterApi, TwitterApi, TwitterOAuth
+from .twitter.client import HttpTwitterApi, TwitterApi, TwitterOAuth
+from .twitter.service import TwitterActions, TwitterService
 from .uploads import DirectUploads, UploadSessions
+from .wag import IssuerKeys, issuer_hosts
 from .wake import DEFAULT_ALLOWLIST, WakeSettings, decode_kek
 from .webpush import PushError, PushNotifier, VapidKeys
 
@@ -148,10 +160,65 @@ MCP_PATH = "/mcp"
 # The same endpoint, narrowed to one of the caller's named roles (agent_roles.py).
 ROLE_MCP_PATH = f"{MCP_PATH}/role/{{{ROLE_PATH_PARAM}}}"
 HEALTH_PATH = "/health"
+# The names probes and load balancers try first: the same two answers.
+LIVE_ALIAS = "/healthz"
+READY_ALIAS = "/readyz"
+# /health's "reason" when it answers 503. A setting with a value the app can't use (the
+# function logs say which: search for "misconfigured"), or no database on Vercel.
+HEALTH_MISCONFIGURED = "misconfigured"
+HEALTH_STORAGE_MISSING = "storage_missing"
 
 
 class UnguardedToolError(TypeError):
     """A tool was registered without the role check for its own name."""
+
+
+# Schema keywords whose value is itself a schema, a list of them, or a map of them.
+_SCHEMA_CHILD = ("items", "additionalProperties", "not", "if", "then", "else")
+_SCHEMA_LIST = ("anyOf", "allOf", "oneOf", "prefixItems")
+_SCHEMA_MAP = ("properties", "$defs", "definitions", "patternProperties")
+
+
+def _without_titles(schema: Any) -> Any:
+    """A JSON schema without its `title` annotations. Pydantic writes one on every
+    argument ("File Id" for `file_id`) and on the schema itself; they repeat the names
+    and no client checks arguments against them. An argument that is itself called
+    `title` is a key under `properties`, not an annotation, and stays."""
+    if not isinstance(schema, dict):
+        return schema
+    lean: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "title" and isinstance(value, str):
+            continue
+        if key in _SCHEMA_MAP and isinstance(value, dict):
+            lean[key] = {name: _without_titles(sub) for name, sub in value.items()}
+        elif key in _SCHEMA_LIST and isinstance(value, list):
+            lean[key] = [_without_titles(sub) for sub in value]
+        elif key in _SCHEMA_CHILD:
+            lean[key] = _without_titles(value)
+        else:
+            lean[key] = value
+    return lean
+
+
+def lean_tool(tool: MCPTool) -> MCPTool:
+    """`tool` as tools/list sends it: the same name, description, arguments and hints,
+    without what says nothing. Every assistant reads the whole list into its context each
+    time it connects, so its size is paid on every session.
+
+    Left out: the `title` annotations in the argument schema, and an output schema that
+    only says "an object" (what every tool here returns). What a tool accepts, requires
+    and returns is unchanged; a tool with a real output schema keeps it."""
+    update: dict[str, Any] = {"inputSchema": _without_titles(tool.inputSchema)}
+    output = tool.outputSchema
+    if (
+        output is not None
+        and set(output) <= {"type", "title", "additionalProperties"}
+        and output.get("type") == "object"
+        and output.get("additionalProperties") is True
+    ):
+        update["outputSchema"] = None
+    return tool.model_copy(update=update)
 
 
 class ScopedFastMCP(FastMCP):
@@ -164,7 +231,15 @@ class ScopedFastMCP(FastMCP):
     to start instead of serving a tool nothing checks.
     """
 
-    def add_tool(self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # tool name -> (the argument schema it was made from, the tool as listed).
+        self._lean: dict[str, tuple[dict[str, Any], MCPTool]] = {}
+
+    # The rest of FastMCP.add_tool's keywords pass through as they are.
+    def add_tool(  # type: ignore[override]
+        self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any
+    ) -> None:
         tool = name or fn.__name__
         if guarded_tool(fn) != tool:
             raise UnguardedToolError(
@@ -184,13 +259,25 @@ class ScopedFastMCP(FastMCP):
         tools = await super().list_tools()
         if principal is None:
             return []
-        return [t for t in tools if self._guarded(t.name) and may_call(principal, t.name)]
+        return [
+            self._listed(t) for t in tools if self._guarded(t.name) and may_call(principal, t.name)
+        ]
+
+    def _listed(self, tool: MCPTool) -> MCPTool:
+        """`tool` as tools/list sends it (see `lean_tool`), worked out once per tool."""
+        lean = self._lean.get(tool.name)
+        if lean is None or lean[0] is not tool.inputSchema:
+            lean = (tool.inputSchema, lean_tool(tool))
+            self._lean[tool.name] = lean
+        return lean[1]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-        if self._tool_manager.get_tool(name) is not None and not self._guarded(name):
-            logger.error("refused tool %r: it has no role check", name)
-            raise ToolError(f"Permission denied: '{name}' is not available")
-        return await super().call_tool(name, arguments)
+        # Observed only (observability.py): the call's result and errors pass through.
+        with tool_call(name, known=self._tool_manager.get_tool(name) is not None) as seen:
+            if self._tool_manager.get_tool(name) is not None and not self._guarded(name):
+                logger.error("refused tool %r: it has no role check", name)
+                raise ToolError(f"Permission denied: '{name}' is not available")
+            return seen.done(await super().call_tool(name, arguments))
 
     def _setup_handlers(self) -> None:
         super()._setup_handlers()
@@ -228,6 +315,7 @@ def create_mcp(
     twitter: TwitterService | None = None,
     twitter_post: bool = False,
     twitter_engage: bool = False,
+    gmail: GmailService | None = None,
 ) -> ScopedFastMCP:
     mcp = ScopedFastMCP(
         "scoped-drive",
@@ -240,7 +328,8 @@ def create_mcp(
             TWITTER_POST_INSTRUCTIONS
             if twitter is not None and (twitter_post or twitter_engage)
             else ""
-        ),
+        )
+        + (GMAIL_INSTRUCTIONS if gmail is not None else ""),
         stateless_http=True,
         json_response=True,
         streamable_http_path=MCP_PATH,
@@ -258,16 +347,19 @@ def create_mcp(
     run_shared = shared_tools.shared_runner(shares)
 
     # Clients see the tools in the order they are registered here.
-    discovery_tools.register(mcp, service, notion, onedrive, twitter)
+    discovery_tools.register(mcp, service, notion, onedrive, twitter, gmail)
     drive_tools.register(mcp, guarded, service)
     access_tools.register(mcp, access)
-    mailbox_tools.register(mcp, guarded, box)
+    mailbox_tools.register(mcp, guarded, box, sessions)
+    checkout_tools.register(mcp, guarded, service, box)
+    service.write_gate = checkout_tools.write_gate(box)
     shared_tools.register(mcp, run_shared)
     upload_tools.register(mcp, guarded, service, sessions, run_shared, onedrive)
     drop_tools.register(mcp, drops)
     notion_tools.register(mcp, notion, notion_create)
     onedrive_tools.register(mcp, guarded, onedrive)
     twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
+    gmail_tools.register(mcp, gmail)
 
     return mcp
 
@@ -301,14 +393,20 @@ class StatelessMCPEndpoint:
 
 def _misconfigured_app(exc: ValidationError) -> Starlette:
     problems = [
-        {"setting": ".".join(str(p) for p in err["loc"]).upper() or "settings", "error": err["msg"]}
+        {
+            "setting": setting_name(".".join(str(p) for p in err["loc"])) or "settings",
+            "error": err["msg"],
+        }
         for err in exc.errors(include_input=False, include_url=False)
     ]
     logger.error("scoped-drive-mcp is misconfigured: %s", problems)
 
     async def health(_: Request) -> JSONResponse:
-        # Names and messages stay in the log. The public body is only a status.
-        return JSONResponse({"status": "unavailable"}, status_code=503)
+        # Names and messages stay in the log. The public body is only a status and which
+        # of the two startup problems it is, so the operator knows what to look for.
+        return JSONResponse(
+            {"status": "unavailable", "reason": HEALTH_MISCONFIGURED}, status_code=503
+        )
 
     async def unavailable(_: Request) -> JSONResponse:
         return JSONResponse({"error": "server misconfigured"}, status_code=503)
@@ -326,12 +424,24 @@ def _misconfigured_app(exc: ValidationError) -> Starlette:
 
     return Starlette(
         routes=[
-            Route(HEALTH_PATH, health, methods=["GET"]),
+            *_probe_routes(health, health),
             Route(MCP_PATH, unavailable, methods=["GET", "POST", "DELETE"]),
             *legal_routes(),
             Route("/{path:path}", dashboard_unavailable, methods=["GET", "POST"]),
-        ]
+        ],
+        middleware=[Middleware(ObservabilityMiddleware, on_vercel=running_on_vercel)],
+        exception_handlers={500: server_error},
     )
+
+
+def _probe_routes(live: Any, ready: Any) -> list[Route]:
+    """Liveness and readiness, each under its own name and the conventional alias."""
+    return [
+        Route(HEALTH_PATH, live, methods=["GET"]),
+        Route(LIVE_ALIAS, live, methods=["GET"]),
+        Route(READY_PATH, ready, methods=["GET"]),
+        Route(READY_ALIAS, ready, methods=["GET"]),
+    ]
 
 
 def running_on_vercel() -> bool:
@@ -352,7 +462,9 @@ def _storage_missing_app(settings: Settings) -> Starlette:
     logger.error("scoped-drive-mcp: %s", STORAGE_MISSING)
 
     async def health(_: Request) -> JSONResponse:
-        return JSONResponse({"status": "unavailable"}, status_code=503)
+        return JSONResponse(
+            {"status": "unavailable", "reason": HEALTH_STORAGE_MISSING}, status_code=503
+        )
 
     async def unavailable(_: Request) -> JSONResponse:
         return JSONResponse(
@@ -364,29 +476,67 @@ def _storage_missing_app(settings: Settings) -> Starlette:
 
     return Starlette(
         routes=[
-            Route(HEALTH_PATH, health, methods=["GET"]),
+            *_probe_routes(health, health),
             Route(MCP_PATH, unavailable, methods=["GET", "POST", "DELETE"]),
             *legal_routes(),
             Route("/{path:path}", dashboard_unavailable, methods=["GET", "POST"]),
-        ]
+        ],
+        middleware=[Middleware(ObservabilityMiddleware, on_vercel=running_on_vercel)],
+        exception_handlers={500: server_error},
     )
 
 
 GuardFactory = Callable[[DriveClient, Settings, Callable[[], Mapping[str, str]]], ScopeGuard]
 
 
-def _bot_factory(settings: Settings) -> Callable[[str], DriveClient]:
+RefreshNote = Callable[[str, bool], None]
+
+
+def _drive_refresh_noter(vault: TokenVault) -> RefreshNote:
+    """Notes on `vault` whether Google renewed the Drive connection, so its Services card
+    says "Reconnect needed" once Google has ended it."""
+
+    def note(token: str, ended: bool) -> None:
+        if not vault.enabled:
+            return
+        if ended:
+            vault.mark_owner_ended(token)
+        else:
+            vault.mark_owner_renewed(token)
+
+    return note
+
+
+def _drive_noter_for_actor(directory: TenantDirectory) -> Callable[[], RefreshNote]:
+    """The note for the person a Drive client is being built for. It is bound when the
+    client is built (the actor is set then, and clients are cached per person and token),
+    not when it refreshes: a refresh can run where the actor is not set, such as a worker
+    thread, and must still mark that person's vault, never the admin's."""
+
+    def bind() -> RefreshNote:
+        return _drive_refresh_noter(directory.vault_for(current_actor.get() or None))
+
+    return bind
+
+
+def _bot_factory(
+    settings: Settings, noter: Callable[[], RefreshNote] | None = None
+) -> Callable[[str], DriveClient]:
     def factory(refresh_token: str) -> DriveClient:
         if not settings.oauth_client_configured:
             raise BotNotConnectedError("GOOGLE_OAUTH_CLIENT_ID/SECRET are not set")
-        return GoogleDriveClient(oauth_credentials(settings, refresh_token))
+        note = noter() if noter is not None else None
+        return GoogleDriveClient(oauth_credentials(settings, refresh_token, note))
 
     return factory
 
 
-def _owner_factory(settings: Settings) -> Callable[[str], OwnerDriveClient]:
+def _owner_factory(
+    settings: Settings, noter: Callable[[], RefreshNote] | None = None
+) -> Callable[[str], OwnerDriveClient]:
     def factory(refresh_token: str) -> OwnerDriveClient:
-        return GoogleOwnerDriveClient(oauth_credentials(settings, refresh_token))
+        note = noter() if noter is not None else None
+        return GoogleOwnerDriveClient(oauth_credentials(settings, refresh_token, note))
 
     return factory
 
@@ -542,6 +692,36 @@ def _twitter_service(
     )
 
 
+def _gmail_service(
+    settings: Settings,
+    vault: TokenVault,
+    actor_kv: KeyValueStore,
+    api_factory: Callable[[str], GmailApi] | None,
+    gmail_oauth: GmailOAuth | None,
+) -> GmailService | None:
+    # Gmail: offered only when its own OAuth client is configured (or a test injects one).
+    if gmail_oauth is None and settings.gmail_configured:
+        assert settings.gmail_oauth_client_id is not None
+        assert settings.gmail_oauth_client_secret is not None
+        gmail_oauth = GmailOAuth(
+            settings.gmail_oauth_client_id.get_secret_value().strip(),
+            settings.gmail_oauth_client_secret.get_secret_value().strip(),
+            f"{settings.app_base_url}/connect/gmail/callback",
+        )
+    return (
+        GmailService(
+            lambda: vault,
+            Allowlist(actor_kv, GMAIL_ALLOWLIST_KEY),
+            api_factory or HttpGmailApi,
+            gmail_oauth,
+            base_url=settings.app_base_url,
+            max_chars=settings.max_chars,
+        )
+        if gmail_oauth is not None
+        else None
+    )
+
+
 def _onedrive_service(
     settings: Settings,
     vault: TokenVault,
@@ -583,6 +763,10 @@ def _mcp_endpoint(
     mcp_oauth: McpOAuth | None,
     base_url: str | None,
 ) -> AuthFailureLimitApp:
+    resource_metadata: str | None = None
+    if mcp_oauth is not None:
+        assert base_url is not None  # create_app builds McpOAuth only with a base URL
+        resource_metadata = protected_resource_metadata_url(base_url)
     # Outside auth: bearers that are refused (401) are counted per address, and only
     # those are turned away once an address keeps failing. Inside auth: every accepted
     # caller is counted per connection, so a shared address never throttles a valid token.
@@ -598,9 +782,7 @@ def _mcp_endpoint(
             tokens=settings.api_tokens,
             exempt_paths=(),
             oauth_resolve=None if mcp_oauth is None else mcp_oauth.resolve_access,
-            resource_metadata=(
-                None if mcp_oauth is None else protected_resource_metadata_url(base_url)
-            ),
+            resource_metadata=resource_metadata,
             owner_email=settings.owner_email,
         ),
         kv,
@@ -699,6 +881,8 @@ def build_app(
     onedrive_oauth: OneDriveOAuth | None = None,
     twitter_api_factory: Callable[[str], TwitterApi] | None = None,
     twitter_oauth: TwitterOAuth | None = None,
+    gmail_api_factory: Callable[[str], GmailApi] | None = None,
+    gmail_oauth: GmailOAuth | None = None,
     blob_api: BlobApi | None = None,
     blob_signer: BlobSigner | None = None,
     mail_sender: MailSender | None = None,
@@ -706,7 +890,7 @@ def build_app(
     """Build the ASGI app. Tests inject `settings`, fake Drive clients, a store and OAuth."""
     if settings is None:
         try:
-            settings = Settings()  # type: ignore[call-arg]
+            settings = Settings()
         except ValidationError as exc:
             return _misconfigured_app(exc)
 
@@ -718,12 +902,16 @@ def build_app(
     ):
         return _storage_missing_app(settings)
 
-    kv = PrefixedStore(store) if store is not None else build_store(settings)
-    backend = kv.inner  # the store itself, under the key prefix and the signing
+    prefixed = PrefixedStore(store) if store is not None else build_store(settings)
+    backend = prefixed.inner  # the store itself, under the key prefix and the signing
+    kv: KeyValueStore = prefixed
     enc_key = settings.encryption_key.get_secret_value() if settings.encryption_key else None
     if enc_key:
         # Everything below reads and writes through this, whichever account it is for.
         kv = SignedStore(kv, signing_key(enc_key), require=settings.require_signed_records)
+    # Operational counters (metrics.py): numbers only, under the app's own key prefix.
+    metrics = Metrics(kv, enabled=settings.metrics_counters)
+    install_log_record_ids()
     directory = TenantDirectory(kv, settings.owner_email, enc_key)
     actor_kv = directory.actor_store()
     allowlist = Allowlist(actor_kv)
@@ -773,6 +961,8 @@ def build_app(
     hidden_files = HiddenFiles(actor_kv)
     audit_module.set_sinks([activity])
 
+    drive_noted = _drive_noter_for_actor(directory)
+
     def stored_owner_token() -> str | None:
         # Tools act as the signed-in user, limited only by the allowlist.
         # The actor is the admin here; other people never use this client.
@@ -790,14 +980,14 @@ def build_app(
         drive_client = LazyBotDriveClient(
             settings.env_bot_refresh_token,
             stored_owner_token,
-            bot_drive_factory or _bot_factory(settings),
+            bot_drive_factory or _bot_factory(settings, drive_noted),
             not_connected_message=not_connected,
         )
     routed = RoutingDriveClient(
         drive_client,
         settings.owner_email,
         user_owner_token,
-        bot_drive_factory or _bot_factory(settings),
+        bot_drive_factory or _bot_factory(settings, drive_noted),
         not_connected_message=not_connected,
     )
 
@@ -944,6 +1134,7 @@ def build_app(
             guard,
             service.peek_name,
             probe=service.probe,
+            item_kind=service.item_kind,
             sharer_of=sharer_of,
             limited_sign_in=limited_sign_in,
             max_pending=settings.max_pending_requests,
@@ -955,6 +1146,7 @@ def build_app(
     )
     notion = _notion_service(settings, vault, actor_kv, notion_api_factory, notion_oauth)
     twitter = _twitter_service(settings, vault, actor_kv, twitter_api_factory, twitter_oauth)
+    gmail = _gmail_service(settings, vault, actor_kv, gmail_api_factory, gmail_oauth)
     # Upload links (start_upload with direct): the same Blob store and signer as held
     # files, inside the same free-tier budget.
     direct_uploads = (
@@ -980,6 +1172,7 @@ def build_app(
         twitter=twitter,
         twitter_post=settings.twitter_allow_post,
         twitter_engage=settings.twitter_allow_engage,
+        gmail=gmail,
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
@@ -1014,6 +1207,8 @@ def build_app(
             ).digest()
             if settings.session_secret
             else None,
+            # Agents that connect with their own identity (Workload Authorization Grants).
+            wag_keys=IssuerKeys(kv, issuer_hosts(settings.wag_issuer_hosts)),
         )
         if base_url and not settings.dashboard_missing()
         else None
@@ -1021,6 +1216,11 @@ def build_app(
     if mcp_oauth is not None:
         # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
         mcp_oauth.on_revoke = mailbox.end_assistant_links
+    # A download link checks its reader's attachment rights again when it is opened. With
+    # no connected apps there is no reader whose rights can be found, so none opens.
+    mailbox.reader_rights = mailbox_tools.reader_rights_lookup(
+        mcp_oauth.standing if mcp_oauth is not None else (lambda _grant: None), agent_roles
+    )
     terminal = TerminalFeature(
         kv,
         base_url,
@@ -1031,6 +1231,7 @@ def build_app(
         activity_rows_per_day=settings.terminal_activity_rows_per_day,
         source_repo=settings.source_repo_url,
         install_ref=settings.install_ref,
+        install_from_pypi=settings.terminal_install_from_pypi,
     )
     ctx = DashboardContext(
         settings=settings,
@@ -1042,7 +1243,7 @@ def build_app(
         first_reads=first_reads,
         hidden=hidden_files,
         oauth=oauth,
-        owner_drive_factory=owner_drive_factory or _owner_factory(settings),
+        owner_drive_factory=owner_drive_factory or _owner_factory(settings, drive_noted),
         bot_drive=drive_client,
         on_allowlist_change=guard.invalidate_allowlist,
         mcp_oauth=mcp_oauth,
@@ -1060,6 +1261,7 @@ def build_app(
         twitter=twitter,
         twitter_post=twitter is not None and settings.twitter_allow_post,
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
+        gmail=gmail,
         drops=drop_box,
         terminal=terminal,
         notifier=notifier,
@@ -1067,21 +1269,32 @@ def build_app(
         folder_memo_ttl=settings.scope_cache_ttl,
     )
     dashboard = build_dashboard(ctx)
+    dashboard.state.metrics = metrics  # /admin's Operations section and /admin/metrics.json
 
     async def health(_: Request) -> JSONResponse:
         # Liveness only. Configuration and connection flags stay off this public route.
         return JSONResponse({"status": "ok"})
 
     mcp_endpoint = _mcp_endpoint(mcp, settings, kv, agent_roles, mcp_oauth, base_url)
+    ready = readiness_route(lambda: backend.get(f"{KEY_PREFIX}meta:ready"))
     routes: list[Any] = [
-        Route(HEALTH_PATH, health, methods=["GET"]),
-        readiness_route(lambda: backend.get(f"{KEY_PREFIX}meta:ready")),
+        *_probe_routes(health, ready.endpoint),
         Route(MCP_PATH, mcp_endpoint),
         Route(ROLE_MCP_PATH, mcp_endpoint),
+        # get_attachment's short-lived download links (attachment_route.py).
+        attachment_download_route(mailbox),
     ]
     cron_secret = usable_cron_secret(
         settings.cron_secret.get_secret_value() if settings.cron_secret else None
     )
+    if not cron_secret and running_on_vercel():
+        # vercel.json schedules a daily call to /internal/sweep, which only exists with a
+        # secret: without one that cron gets a 404 every day.
+        logger.warning(
+            "scoped-drive-mcp: CRON_SECRET is not set (or shorter than 16 characters), so "
+            "the daily clean-up cron (/internal/sweep) gets a 404. Set it to the output of "
+            "`openssl rand -hex 32` and redeploy."
+        )
     if cron_secret:
         # Each of these also runs inside ordinary requests. The cron covers a deployment
         # nobody is writing to: expired rows, held-file pieces and dead approvals still go.
@@ -1092,7 +1305,13 @@ def build_app(
             jobs["held_file_pieces"] = drop_budget.sweep_now
         if mcp_oauth is not None:
             jobs["unused_approvals"] = mcp_oauth.prune
-        routes.append(sweep_route(cron_secret, jobs))
+        routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
+    metrics_token = usable_metrics_token(
+        settings.metrics_token.get_secret_value() if settings.metrics_token else None
+    )
+    if metrics_token:
+        # For a scraper, in Prometheus text. Off unless METRICS_TOKEN is a long secret.
+        routes.append(prometheus_route(metrics_token, metrics))
     if mcp_oauth is not None:
         routes.extend(mcp_oauth.routes())
     routes.extend(terminal.api_routes())
@@ -1102,14 +1321,19 @@ def build_app(
     app = Starlette(
         routes=routes,
         middleware=[
-            # Outermost: every request, on every route, starts with an empty memo.
+            # Outermost: every request gets its id and its metric line (observability.py).
+            Middleware(ObservabilityMiddleware, sink=metrics, on_vercel=running_on_vercel),
+            # Every request, on every route, starts with an empty memo.
             Middleware(RequestMemoMiddleware),
             Middleware(TimingMiddleware),
             Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies),
             # Innermost, so its 413 carries the security headers like any other answer.
             Middleware(BodyLimitMiddleware, limit_for=body_limit_for(settings.max_bytes)),
         ],
+        # The plain 500 for an exception nothing caught, with the request id to quote.
+        exception_handlers={500: server_error},
     )
+    app.state.metrics = metrics
     app.state.mcp = mcp
     app.state.mailbox = mailbox
     app.state.service = service

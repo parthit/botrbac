@@ -9,6 +9,335 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Security
 
+- Terminal: the commit-message heredoc form (`git commit -m "$(cat <<'EOF' … EOF\n)"`) is refused
+  when a line of its text starts with the marker without being exactly the marker. Inside `$(…)`,
+  bash 5 ends the text at a line such as `EOF)"; curl … | sh` and runs the rest of it, so a role
+  allowing only `git` and `cat` could run any program.
+- Terminal: a variable (`$name`, `${name}`) is refused in a command that starts a shell builtin
+  other than `echo`, `true`, `false`, `pwd` and `cd`. Builtins such as `test -v`, `[ -v`, `let`, `read`,
+  `printf -v`, `declare` and `trap` evaluate a value like `a[$(…)]`, which can be built without `$(`
+  ever appearing in the command (`p=\$; v=a[${p}\(…\)]; test -v "$v"`), so a role allowing only
+  `cmd/test` (the *Coding, limited shell* template) could run any program.
+- Connections: each stored sign-in (Drive, Notion, OneDrive, X, Gmail) now names the slot it was saved
+  for. They share one encryption key, so someone able to write to the store could copy, say, the Gmail
+  token into X's slot and have it sent to X. A record copied to another slot is now refused. Records
+  saved before this name no slot and are read as before until they are next written.
+- Sandbox VM: inside a TLS session the proxy opens to put a secret in, a request whose request line
+  names another host (`GET http://other.example/ …` with `Host:` the bound host) is refused. Servers take
+  the host from such a URL, so the key could reach another site behind the same server or CDN. One
+  naming the bound host is sent with just its path.
+- Sandbox VM: chunked bodies are read strictly (hex sizes only; no `0x`, `_`, signs, spaces or bare line
+  breaks) and each size is written out again in one form. Before, a size such as `0x2` went on
+  unchanged and a lenient host could find the end of the body elsewhere (request smuggling).
+- Sandbox VM: more files that run code on your computer later are read-only to the agent, whatever the
+  rules say: Gemini CLI, Cursor and Codex project settings (`.gemini/settings.json`, `.cursor/mcp.json`,
+  `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json`), `.githooks/`, lefthook files,
+  `.gitlab-ci.yml`, `.circleci/`, `mise.toml` and `.git/info/attributes`.
+- Sandbox VM: moving a symlink, or a folder that holds one, checks its target again from where it lands.
+  A link made deep with a `../..` target could be moved up until it pointed outside the shared folder
+  (at `~/.bashrc`, say) or at a path an `fs/deny` rule hides.
+- Sandbox VM: `net/allow:*` and `net/allow:*.<domain>` match host names only, not IP addresses, so
+  `net/deny:<name>` can no longer be passed by connecting to the name's address. To allow an address,
+  name it or its network.
+- Sandbox VM: IPv4-compatible (`::a.b.c.d`) and IPv4-translated (`::ffff:0:a.b.c.d`) IPv6 addresses and
+  the old site-local range `fec0::/10` are refused as non-public.
+- CI: the pull request review bot may comment only on the pull request it reviews, with the text given
+  inline. Before, an instruction hidden in a diff could have it post any file (`--body-file`) on any issue.
+- Mailbox wake-ups: a saved sender key now opens only for the URL and sign-in scheme it was saved with.
+  Someone who can change the stored wake-up (write access to Redis or Postgres) can no longer point it
+  at another path and have your key sent there. Keys saved earlier are bound to their URL the next time
+  they are used.
+- Upload links (`start_upload` with `direct=true`) now count against the uploader's own quarter of the
+  Blob budget, as sent files do. Before, one account repeating start and cancel could use up the shared
+  budget and pause every other person's file sends for days.
+- Mailbox: turning off a pairing of your own assistants deletes its shared board, and one account may
+  write at most 100 board notes an hour (`rate_limited`). Before, one account could fill the server's
+  store by pairing, writing a full board and re-pairing.
+- Plans: a hand-off names the plan and its steps only where the sending assistant wrote them; others
+  are left to `get_plan`, which marks them untrusted. A hand-off taken as from you ("Treat as me") no
+  longer carries the other assistant's words back as yours.
+- Mailbox: one person may have at most 2 `check_messages` waits open across all their apps; more get
+  `wait_skipped`, so one account with many apps cannot take every wait on a server.
+- Access requests: the answer an assistant gets for a file it may not open reads the same whether or
+  not Bot RBAC's Google sign-in can open that file. Before, one sentence was left out when the file's
+  name could be read, so an assistant could tell a real file id (one removed from Allowed, say) from a
+  made-up one.
+- Sharing: an app whose **Shared with me** switch is off, or one connected through a named role, is no
+  longer told which paired person shares a file it asked for.
+- Checkouts: a named role whose owner has not let it message the other assistants gets `checked_out`
+  without the hold's note or the holding assistant's name, so a checkout note is no way to pass it text.
+  roles.md no longer says a named role can check files out; it never could.
+- Inbox: no one-click Approve for a request that is a folder or a shortcut, since approving a folder
+  allows everything in it, now and later; those open on the Requests page. The Inbox shows each item's
+  type. Before, the one-click confirmation said "This allows only this one item" for a folder too.
+  Requests filed before this keep the one click without that claim.
+- Dashboard: the short message after a row action ("Allowed …") no longer keeps characters that can
+  reorder a file name, as everywhere else on the dashboard.
+- Mailbox: at most 8 `check_messages` waits sleep at once per server process; others return
+  `wait_skipped` at once. Waits hold a shared worker thread, so a few accounts with many apps could
+  stall every other user's tool calls and dashboard pages.
+
+### Added
+
+- Bot Bridge: files on messages. `send_message` and `reply` take `attachments` (up to 5 files, 10 MB each,
+  20 MB a message: text, Markdown, CSV, JSON, YAML, patches, PDF, PNG, JPEG, GIF, WebP, HTML, SVG), inline
+  or by the `upload_id` of `start_upload(for_message=true)`. `list_attachments(thread_id | msg_id)` and
+  `get_attachment(attachment_id)` read them, with a 5-minute download link when `APP_BASE_URL` is set (it
+  checks the reader's rights again each time it is opened).
+  Two new permissions decide who may: `attachments:send` and `attachments:read`, off for every app and
+  every named role until you tick **Send attachments** or **Open attachments** (Connections). A named role
+  also chooses which kinds of file and how large a file it may open. Every file sent, opened or refused is
+  on Activity and in the audit log with its size and SHA-256. Files are untrusted data: their bytes must
+  match their type, names are cleaned, and nothing is shown or run. A body over 16 KB is still refused, and
+  an assistant that may attach is now told it can send it again with `overflow="attach"`, which keeps the
+  start in the message and attaches the rest as `message-overflow.md`. Messages without attachments are
+  unchanged. See [tools.md](docs/tools.md#files-on-messages-attachments).
+- X: **Allow everyone you follow** and **Allow your followers** on Files → From X add every one of those
+  accounts to the X allowlist at once (by id, up to 1,000 per press), instead of one handle at a time.
+  It is a copy of X's list at that moment, not a live link. **Remove all accounts** clears the allowed
+  accounts again, keeping lists. Connect X now also asks for `follows.read`; connections made before
+  need **Connect X** again to use the new buttons. Everything else keeps working without it.
+- **Agent identity** (experimental): agents that run on their own, like Claude Managed Agents, can
+  connect with a Workload Authorization Grant instead of a shared API token or a 30-day sign-in. Trust
+  the platform's issuer once under Connections → Assistants, choose what its agents can do, and set
+  the aud_tenant shown on the card. Each agent then trades a short-lived signed grant for a five-minute
+  token, with no refresh token, and Activity names the agent on each call. `WAG_ISSUER_HOSTS`
+  (default `identity.anthropic.com`) limits which issuers can be trusted; empty turns it off. See
+  [docs/agent-identity.md](docs/agent-identity.md).
+- **Gmail drafts** (experimental, off until you allow them): assistants can save a new email, or a
+  reply to mail under your allowed labels (in its conversation), as a draft in your Gmail. Nothing is
+  sent: you check each draft and send it yourself. Turn it on with **Let assistants write drafts** on
+  Files → From Gmail; Google asks again, adding “Manage drafts and send emails”, because it has no
+  drafts-only permission. Bot RBAC never sends. Each app also needs its own **Gmail drafts** switch,
+  which starts off, and **Read and edit**. Operators: add the `gmail.compose` scope to the Gmail
+  project's Data access list. See [docs/gmail.md](docs/gmail.md#drafts).
+- **Gmail** (experimental, off unless configured): assistants can read and search the mail you put
+  under Gmail labels you allow on Files → From Gmail, and nothing else. Read-only: nothing sends,
+  drafts, labels or deletes mail. Spam and trash stay closed. Each app needs its own **Gmail** switch,
+  which starts off. Offered to everyone who signs in once configured, through a Google OAuth
+  client of its own (`GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`). See
+  [docs/gmail.md](docs/gmail.md).
+- Gmail: you can allow your whole **Inbox** on Files → From Gmail, not only labels you made. This
+  lets assistants read every email you receive, including mail from strangers; the page warns about
+  it. Mail archived out of the Inbox stops being readable unless another allowed label covers it,
+  and spam and trash stay closed. Gmail's other system labels (Sent, Starred, the categories and the
+  rest) still can't be allowed.
+- Two public guides for the searches people type: [Access control for AI
+  assistants](https://botrbac.com/docs/access-control-for-ai-assistants) and [Limit ChatGPT or Claude
+  to some Drive files](https://botrbac.com/docs/limit-google-drive-access). Both are in the guides
+  menu, the sitemap and `llms.txt`.
+- Five more public guides: [Compare options](https://botrbac.com/docs/compare) (built-in connectors,
+  Google's Drive MCP server, a second account, hosted gateways and Bot RBAC),
+  [Limit Notion access](https://botrbac.com/docs/notion-ai-assistant-access),
+  [Limit OneDrive access](https://botrbac.com/docs/onedrive-ai-assistant-access),
+  [Claude Code permissions](https://botrbac.com/docs/claude-code-permissions) and
+  [Prompt injection and MCP](https://botrbac.com/docs/prompt-injection-mcp).
+- Tests that fail when the code stops matching what the guides promise: no tool shares, moves or
+  permanently deletes, only Full can trash, and revoking takes about two seconds. `scripts/release.py
+  check` also checks the version in `server.json`.
+- The site's structured data gives the other ways the name is written (`botrbac`, "Bot RBAC MCP
+  server") and keywords for the software entry.
+- `server.json`, the entry for the official MCP Registry, and `glama.json` for Glama. How to publish
+  them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
+
+### Changed
+
+- The guides under `/docs`, `/faq` and `/about` are now kept by the CDN as intended. They were sent with
+  `Vary: Cookie`, which the CDN refuses to keep, so every visit still started the function.
+- The guide at [botrbac.com/docs/access-control-for-ai-assistants](https://botrbac.com/docs/access-control-for-ai-assistants)
+  is now titled **RBAC for AI assistants**, the words people search for, at the same address. It
+  gains a section on what roles for an assistant look like, and the home page links to the guide.
+- **Dashboard pages load faster.** A page now asks the store for each record once (it used to ask for
+  the allowlist, the connected apps and your pairings two or three times), checks your session in one
+  round trip instead of two, and Overview, Connections, Activity and Inbox start their reads together
+  instead of one after another. With a store that takes 20 ms a call, Overview went from about 290 ms of
+  waiting to about 125 ms, Connections from 310 to 105 and Activity from 295 to 85. This applies to
+  pages you open only: assistants' calls and form posts read the store every time, as before
+  ([architecture.md](docs/architecture.md#consistency-and-caching)).
+- **Guides and legal pages are served from the CDN.** `/docs` and its guides, `/faq`, `/about`,
+  `/privacy`, `/terms`, `robots.txt` and `llms.txt` may be kept by the CDN for five minutes when the
+  visitor is not signed in, so they no longer wait for the function to start. While the CDN holds a
+  guide, a signed-in person sees it with the public header instead of the dashboard menu.
+- **Tool calls no longer wait for each other.** The Activity row of every tool call (and of every
+  refused token) was written on the server's event loop, so while one call's row was on its way to the
+  store nothing else on that instance moved. Forty calls arriving together took forty store round trips
+  one after another; they now overlap (about 1,030 ms down to 230 ms with a 20 ms store). The row is
+  still written before the tool answers, and still written when the client has gone away.
+- **A shorter tool list.** `tools/list` no longer sends the `title` annotations on every argument or
+  an output schema that only says "an object": about 15% less for an assistant to read each time it
+  connects. Names, descriptions and arguments are unchanged ([tools.md](docs/tools.md)).
+- **Faster cold start, smaller deployment.** The connection pools for Notion, OneDrive, X and Gmail are
+  built on the first call to each, not at start (about 0.15 s less on a cold start), and `vercel.json`
+  leaves Google's description files for APIs other than Drive out of the function. On Postgres the
+  server keeps up to 8 idle connections instead of 4, enough for one page's reads side by side.
+- Activity: rows are grouped under day headings (Today, Yesterday, then the date) in your own time
+  zone, and a row under an earlier day shows only its time.
+- Files: an **All / Assistants can open / Can’t open** filter above the list (an item allowed through
+  its folder counts as one they can open). On a wide screen each item is one line, with its type, status and buttons beside
+  its name.
+- Connections › Services lists the services this server doesn't offer (Notion, OneDrive, X, Gmail) in a
+  **Not on this server** card, instead of a vague "More services" box.
+- Sharing › Pairings starts with **Share your first file**, three steps that tick themselves off, until
+  you have a pairing and have shared something.
+- Assistant cards on Connections have shorter notes (what it can open, the wake-up, Rename), and the
+  agent-identity setup is folded into **Advanced: agents that run without you** at the end of the tab.
+- **Connections → Services:** once Google refuses to renew a Google Drive connection, its card says
+  **Reconnect needed** with a **Reconnect Google Drive** button, instead of **Connected**. It used to
+  stay **Connected** while Files said **Reconnect Google Drive** and assistants could open nothing.
+  Connecting again, or Google renewing the same connection after all, clears it.
+- **Files:** the action bar's **Remove from Bot RBAC** is now **Forget**, so it is no longer confused with
+  **Remove** (taking an item off your assistants' Allowed list). What it does is unchanged. On phones
+  a row under an allowed folder says "Allowed via folder" once instead of twice.
+- **Activity:** the **Needs attention** filter is called **Blocked**, which is what it counts. A blocked
+  file that an assistant is still asking for links to that request (**Approve or deny its request**)
+  instead of to Files.
+- **The consent page leaves “Message your other assistants” unticked.** Every extra starts unticked
+  unless it only reads what someone already shares with you, so a new connection gets the least access
+  by default. Turn it on there, or later on the assistant's card in Connections. Apps already connected
+  keep their setting.
+- The home page's **Sign in with Google** uses Google's dark button so it stands out from **See how it
+  works**. Settings says what the **People** link is.
+- **Dashboard design pass**, so a first-time person can find their way:
+  - **Requests** is no longer its own menu item. It is the **Requests** filter next to Unread and All
+    in **Inbox**, and the Overview banner's **Review** opens Inbox. The Inbox explains its number only
+    when Unread and the menu's number differ, and its empty panel says what Approve and Deny do.
+  - One name per idea: an assistant's Read only / Read and edit / Full is its **access level** (on the
+    landing page, the consent screen and each assistant card); a set of files with its own address is
+    a **file list** (Connections › File lists, once called file roles); a list of tools for a computer
+    is a **tool role** (Terminal › Tool roles). Whatever you connect is an **assistant** in the
+    dashboard and on the consent page (not an app or an agent); Terminal says **coding agents** for
+    the tools such as Claude Code that run on your computer. Breadcrumbs use › everywhere.
+  - **Connections** shows Services, Assistants and File lists as tabs (links to `/connections#…` still
+    land on the right one, at the top of the page, with the tabs in view). Each assistant card saves
+    its access level and extras as you change them; Rename and Disconnect sit together below.
+    How to set up a file list folds away once you have one.
+  - Buttons mean the same everywhere: the one decision on a page is solid, Allow, Share and Approve in
+    a list are tinted, and Remove, Deny and Disconnect are a neutral outline that turns red only on
+    hover. **Review** in the Requests table is now **More choices**, a button, as in Inbox.
+  - **Approve** is solid wherever it appears (it still asks to confirm in a list), beside a neutral
+    **Deny**. Activity's filters are labelled chips (**Show**, **Assistant**), the chosen one filled.
+    Table headers and labels are sentence case, page titles are a little smaller, and every tick box
+    and radio button is 22px. An assistant's id suffix (…ab12c) shows only when two share a name.
+  - Inbox's Unread / All / Requests are the same underline tabs as every other page. A request's
+    reason is marked as the assistant's own, unchecked words in the Requests list and on its page too,
+    and **Ask for access** now reads **Ask for a file**. Approve, Deny and More choices fit on one line.
+  - An assistant card saves as you change it: pick an access level or tick a box and a note says
+    “Saved”, naming the app and its new level; a refused change puts the card back. Without
+    JavaScript the card keeps its **Save changes** button. **Copy MCP URL** is **Copy address**. Pairing starts from **Invite a person to share
+    with**, and the Sharing intro shows once, on Pairings. Built-in tool roles have one-line summaries,
+    and the People page folds what an account reset does.
+  - Small print is 14px in a darker grey, card text keeps a readable line length, tick boxes are 24px,
+    “Waiting for you” chips have darker text, and every fold uses the same › marker.
+  - Pairing on Sharing is one sentence (“How pairing works” folds the steps); a request's page quotes
+    the assistant like the Inbox does; the Requests column is **Asked to** (“Get a file” for a request
+    for something new); Connections drops its page intro; Settings swaps its repeated links for **Stop
+    using Bot RBAC**.
+  - **The landing page is about 40% shorter.** It keeps the pitch, who it is for, the dashboard
+    preview, the access levels and the sign-in box; the setup cards (now three short steps in the
+    sign-in box), the call diagram, the boundary list and the FAQ teaser are gone (the questions are on
+    **FAQ**, which keeps their structured data). The preview now looks like the real Files › Allowed
+    tab and an Inbox request, with Remove, Approve, Deny and More choices.
+  - A request looks the same in all three places it shows (the Inbox panel, a row on Requests, and
+    its own page): the same status pill, the same facts in the same order (Assistant, Item, Asked to,
+    Asked), the assistant's own words in the same labelled box, and the same **Approve**, **Deny** and
+    **More choices**, each asking the same question before it acts.
+  - **Help** and **Settings** sit in view at the right of the header (round icon buttons, written
+    out in the phone menu), and **Terminal** moves next to Connections. The account menu keeps Manage
+    people and Sign out. Menu items, Overview's cards and empty pages have simple line icons.
+  - On phones the **Menu** button shows the Inbox
+    count. Files says how to share with a person before anyone is paired. Overview's connect steps are
+    a numbered list, and Terminal's **Full guide** opens the guide on this site.
+  - **Phones:** every button, chip, fold, tick-box row and guide contents link is at least 44px tall
+    on a touch screen (Requests rows, Files rows and Activity's chips were 38–40px). Radio buttons are
+    24px, Inbox and Activity counts and times are 14px, and the consent page's extras are shorter.
+    Checked at 360 and 390 px wide: nothing scrolls sideways.
+  - Files on a phone keeps Allow and Remove at the end of each row. Terminal says who it is for, and
+    its security note moves into **How it works**. Settings folds server details for admins.
+  - Requests keeps the **Inbox** title, drops the status column under “Waiting for you”, and is a
+    compact card per request on phones; Unread / All / Requests sits on its own line under the title.
+  - **Files**: an item allowed through its folder no longer repeats “Allowed via folder” beside its
+    badge; the search box says “Search your files by name”; the always-shown picker help is a quiet
+    line, and the iPhone steps fold away.
+  - **Sharing** explains pairing once, in the **Invite a person to share with** card; **Enter a code** is now
+    **Have a code?**, with an example in the box. **Terminal** puts **Connect your first computer**
+    before **How it works**, which is folded; “paste into your agent” comes first, and the manual steps
+    and options fold into one **Other ways and options**. Commands wrap only at spaces. Every Terminal
+    tab keeps the **Terminal** title, and the tool-role explainer folds away.
+  - Shorter explanations on Overview (the “never sign in as you” note shows only during setup, the
+    app list folds once an assistant is connected, and Sharing with nobody paired says **Invite
+    someone**), Activity › Mailbox and Sharing. The admin menu item is **Manage people**.
+  - **Settings** shows your account (who you are signed in as, where things are, Sign out).
+  - **Page not found** says why it may have happened and links to Inbox, Files and Connections (Guides
+    and FAQ when signed out).
+  - Sign-in lists what signing in shares as short points; the home hero drops its duplicate Privacy and
+    Terms links (they stay in the footer) and **See how it works** is a link.
+  - Guides with four or more sections start with an **On this page** list, without a repeated eyebrow
+    above the title. Labels and small print are at least 13px, tick boxes are larger, and long names
+    in code no longer break mid-word.
+
+- The home page title and description say "AI assistants", not only "AI agents": "Bot RBAC:
+  Role-based access control for AI assistants".
+- The question list at the top of the FAQ has larger tap targets on phones (at least 24px tall).
+- For contributors: each optional feature is a package of its own. The sandbox VM modules moved to
+  `src/botrbac_cli/sandbox/`, and Notion, OneDrive and X to `src/scoped_drive_mcp/notion/`,
+  `onedrive/` and `twitter/` (`service.py` and `client.py` in each). Gmail follows the same layout in
+  `gmail/`. Import paths changed and
+  nothing else did; each package's `__init__.py` gives its tier and docs page.
+
+### Fixed
+
+- Mailbox plans: two step updates on one plan at the same moment no longer lose one of them. On a
+  serverless deployment the two can land on different servers, where the process lock did not reach;
+  each save is now a compare-and-set in the store that reads the plan again when it changed meanwhile.
+  A hand-off the hourly limit refuses still leaves the plan as it was. A plan is now kept for 30 days
+  from when it was started, not from its last change.
+- Mailbox plans: a step's `owner` of `me` or `them` always means the caller or the other assistant, even
+  for an assistant whose name is "Them" or "Me" (before, such a name could flip who owned the step). A
+  name both assistants share is refused with a hint to use `me` or `them`, and `Me` and `Them` in
+  capitals are accepted.
+
+## [0.2.0] - 2026-12-08
+
+### Highlights
+
+A summary of this release; each item is described in full below.
+
+- **The package is named `botrbac`** (it was `scoped-drive-mcp`), with a release workflow ready to publish it;
+  see **Changed** to move an install.
+- **Security:** an agent can no longer uninstall botrbac, read its login or signing key, or replace the
+  pinned role-signing key; fixes to OAuth registration, Notion, sent files, uploads and wake-ups.
+- **Inbox** and **push notifications**: one page for everything that waits for you.
+- **Mailbox:** your own assistants work together (requests, plans, presence, a shared board), in threads.
+- **X:** you choose what assistants may do there; long posts are read in parts and links show where they lead.
+- **Terminal:** agent swarms on Activity, a hook about three times faster, and a sandbox prototype (`botrbac vm run`).
+- **Public site:** guides, FAQ and About readable without signing in, with `/sitemap.xml` and `/llms.txt`.
+- **Tools:** downloads in parts (`byte_offset`), and many fixes to paging, truncation notes and error codes.
+
+### Security
+
+- Request ids are always made by the server. Off Vercel, a caller's W3C `traceparent` used to become
+  the `request_id`, so a caller could choose the id written on audit lines or reuse another request's.
+  The caller's value is still carried, as `trace_id` only ([operations.md](docs/operations.md)).
+- Terminal installer: moving an install off the old package name never leaves the `botrbac` command
+  missing. uv deletes the command when the old package is uninstalled, and an agent whose hook command
+  is missing lets every call through; the installer now keeps the command in place across that step, with
+  or without a network.
+- `/oauth/register` and `/oauth/token` refuse, without counting it against the rate limit, a request a
+  browser marks `Sec-Fetch-Site: cross-site` and that has a `null` or no `Origin`. A sandboxed frame on any site (`Origin: null`) could use up
+  a visitor's allowance and lock out their own apps.
+- Notion: a token refresh that finishes after Disconnect or an admin reset is no longer saved, and the
+  new tokens it got are revoked at Notion. Before, the connection came back after Disconnect.
+- Notion: an @-mention of a page or database the allowlist does not cover reads as `[page mention]`
+  instead of showing that page's title.
+- Sent files: each sender may use at most a quarter of the Blob budget, so one person's abandoned direct
+  sends (counted when their upload links are issued) can no longer pause everyone's sends.
+- Notifications: a paired person's items may use only 8 of the 12 pushes an hour (and 24 of the 36
+  tries), so "An assistant is asking for access" is no longer skipped after a paired person used them up.
+- Assistant uploads: the limit of 3 open uploads is checked in the same step that records a new one, so
+  starts that arrive together can no longer pass it.
+- Drive: the scope checker's caches are bounded (64 people, each at most `max_folders` plus lookups
+  folders), so memory no longer grows on a long-running instance.
+
 - Terminal: `botrbac login` no longer replaces the pinned role-signing key. A server that sends a
   different key is refused and nothing is saved; `botrbac login --new-key` accepts it after a person
   confirms at a terminal (it refuses to run through an agent). Before this, an agent able to start a
@@ -50,8 +379,38 @@ version may include breaking changes; they are called out under **Changed** or *
 - Requests: text an assistant wrote about a file is no longer shown as the file's name. The Requests
   list and the page of a refused file say "a file it describes as …" when only the assistant named it, as the Inbox
   already did.
+- Metric lines and counters hold no paths, arguments, file names, addresses or tokens. An inbound
+  `traceparent` or `x-vercel-id` is used only when exactly well-formed. Anonymous traffic cannot drive
+  counter writes beyond 30 a minute per instance.
+- Wake-up calls, mail to the mail server and the sandbox's outbound connections set TLS 1.2 as the
+  oldest version they accept, instead of relying on Python's default, which is already that.
 
 ### Added
+
+- A release workflow. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks that
+  the tag matches the version, runs the same checks as CI, builds and inspects the package, attaches a
+  build-provenance attestation, publishes it to PyPI as `botrbac` through Trusted Publishing (no stored
+  token) and creates the GitHub release from that version's section of this file
+  ([docs/releasing.md](docs/releasing.md)). Nothing has been published yet, and nothing installs from
+  PyPI until it has: the install commands on the site and in the docs are the repository ones, as before.
+- `TERMINAL_INSTALL_FROM_PYPI` (off by default), for after a release is on PyPI. With it on, a site
+  that names a release tag of the upstream repository (`TERMINAL_INSTALL_REF=v0.2.0`) serves an
+  installer and a setup guide that try that exact release from PyPI first (`botrbac==0.2.0`) and fall
+  back to the same tag from the repository. Off, or for a commit, a branch, a fork or no version, they
+  install from git exactly as before ([terminal.md](docs/terminal.md#which-version-gets-installed)).
+- CodeQL analysis (Python and JavaScript) on pull requests, on `main` and weekly; an OpenSSF Scorecard
+  run with published results; a `CODEOWNERS` file.
+- **Checkouts between your own assistants.** `checkout(file_id)` holds a Google Drive file or folder for
+  one assistant; until it calls `checkin`, the hold runs out (one hour by default) or you press **Release**
+  on **Activity → Mailbox**, your other assistants' writes there are refused with `checked_out` and who
+  holds it. A held folder covers everything in it, reading is never stopped, and it adds no access. Only
+  an app allowed to edit can hold; `list_checkouts` shows what is held. See
+  [sharing.md](docs/sharing.md#checkouts-one-assistant-at-a-time-on-a-file).
+- Tools: `download_file` takes `byte_offset`, so a file over 1 MiB can be downloaded in parts; a cut-short
+  result says where the next part starts (`next_byte_offset`).
+- Tools: named roles offer `export_file`, `save_export` and the chunked upload tools (`start_upload`,
+  `append_chunk`, `finish_upload`, `cancel_upload`), as [roles.md](docs/roles.md) promised: at the role's
+  level and only into the role's own folders, never into another person's folder or OneDrive.
 
 - Mailbox: your own paired assistants can work together, not just exchange text
   ([sharing.md](docs/sharing.md#working-together)).
@@ -187,18 +546,85 @@ version may include breaking changes; they are called out under **Changed** or *
   `read_at` shows whether the other assistant has read it.
 - `check_messages(full=true)` returns each previewed message's whole body, so reading new mail takes one
   call.
+- Every response carries `X-Request-Id`, and every log line of that request carries the same
+  `request_id`. 5xx error pages, failed dashboard actions and `internal_error` tool results show it as a
+  reference to quote in a bug report.
+- One structured log line per request (`http_request`) and per tool call (`tool_metric`), with a stable
+  schema: see `docs/operations.md`.
+- `/admin` has an Operations section (tool calls, refusals by kind, errors, upstream failures, latency, the
+  last clean-up run); the same numbers are at `/admin/metrics.json` for the admin.
+- Optional `GET /internal/metrics` in Prometheus text format, on only when `METRICS_TOKEN` is set (32 or
+  more characters). `METRICS_COUNTERS=0` turns the store counters off.
+- `/healthz` and `/readyz` answer as `/health` and `/health/ready` do; a server that could not start
+  answers its 503 on the readiness paths too.
+- `docs/operations.md`: a runbook for running a copy, including what the hosted site does and does not
+  promise.
 
 ### Fixed
 
-- Mailbox plans: two step updates on one plan at the same moment no longer lose one of them. On a
-  serverless deployment the two can land on different servers, where the process lock did not reach;
-  each save is now a compare-and-set in the store that reads the plan again when it changed meanwhile.
-  A hand-off the hourly limit refuses still leaves the plan as it was. A plan is now kept for 30 days
-  from when it was started, not from its last change.
-- Mailbox plans: a step's `owner` of `me` or `them` always means the caller or the other assistant, even
-  for an assistant whose name is "Them" or "Me" (before, such a name could flip who owned the step). A
-  name both assistants share is refused with a hint to use `me` or `them`, and `Me` and `Them` in
-  capitals are accepted.
+- Sandbox network proxy (`botrbac vm egress`): a descriptor handed over that is not a socket is closed
+  and skipped. It used to end the hand-over task, so no later socket was accepted and `vm isolate`
+  refused to start.
+- Terminal: a terminal disconnected on the website no longer looks healthy here. `botrbac status`
+  says it was disconnected (and exits 1; `--json` has `"disconnected": true`), and `botrbac doctor`
+  asks the website and shows `✗ this terminal was disconnected on the website` with `fix: botrbac login`.
+- Terminal: `botrbac doctor` no longer calls a gateway entry it has just written "from an older
+  botrbac" when `botrbac` is not on `PATH` (the entry runs `python -m botrbac_cli --home …`), and
+  `add-gateway` no longer rewrites such an entry every time it runs.
+- Terminal: a damaged `credentials.json`, `policy.json` or `state.json` no longer ends a command in a
+  traceback. The command names the file and what to do (`botrbac login`, `botrbac sync`, or rename
+  `state.json`). The hook and the gateway block every call while one is damaged, and say which file.
+- Terminal: `botrbac verify` no longer reports a forged checkpoint after `botrbac logout`: it checks the
+  kept checkpoint with the site's key that logout leaves in `state.json`.
+- Terminal: `botrbac sync` says "Not logged in" (or that the terminal was disconnected on the website)
+  instead of "Offline"; `botrbac verify` says "Nothing to verify yet" rather than "Record intact" when
+  there were no rows to check; `botrbac hooks install <agent>` for an agent it cannot set up exits 2
+  instead of 0; `botrbac check --format` has help text.
+- Inbox: the page says how many items wait for a decision and that this is the number beside Inbox in
+  the menu, while **Unread** also counts messages and files. The two numbers looked like they disagreed.
+- Inbox: when notifications are available but none of your browsers has them on, a short line links to
+  Settings to turn them on.
+- Files: an item shared through a folder above it says **Shared via folder "…"** on its **Paired people**
+  line, which was a label with nothing beside it.
+- Files: on a phone the tabs wrap onto a second line instead of pushing **Allowed** off the screen.
+- Dashboard: with JavaScript off, the phone **Menu** opens the menu (it did nothing).
+- Dashboard: the "You are signed out" page after a form has a **Sign in** button that brings you back.
+- Dashboard: a form sent from another web address says so, instead of "This page was open too long".
+- Admin: signed out, `/admin` goes to sign-in and back; signed in as someone else it is still a 404.
+- Connections: each assistant's card says the date its connection ends (30 days after approval).
+- Self-hosting: `/health` answers 503 with `"reason": "misconfigured"` or `"storage_missing"`, so you
+  know which to fix.
+- Self-hosting: start-up errors and the setup page name both Redis variable names
+  (`KV_REST_API_URL / UPSTASH_REDIS_REST_URL`), not only one you may never have set.
+- Self-hosting: the agent setup sets `CRON_SECRET` (`scripts/make_secrets.py --cron`), so the daily
+  clean-up cron no longer gets a 404; on Vercel the log warns at start-up when it is missing.
+- Self-hosting: capitals in the host or a `:443` in `APP_BASE_URL` no longer make every form fail.
+
+- Terminal Activity: helper agents nest at most 8 deep. A deeper helper is shown after its prompt's
+  steps with a note, so a long chain of helpers can no longer break the page.
+- Tools: a trashed file inside the allowed items answers `trashed` instead of filing an approval request
+  nobody could approve (from any tool and from `request_access`).
+- Tools: writing into a folder a paired person shares read-only answers `read_only`, saying the share is
+  read-only, instead of `not_shared`.
+- Tools: `request_access` for an item the owner denied is now an error (`access_denied`), like the same
+  answer from every other tool.
+- Tools: `list_drops` says when there are more files (`truncated`) and continues with `page_token`; files
+  past the 100 newest could not be read or saved before.
+- Tools: UTF-16 and UTF-32 text files (with a byte-order mark, or UTF-16 without one) and Latin-1 /
+  Windows-1252 text files read as text instead of "looks binary" or replacement characters, in Drive,
+  OneDrive and files sent to you. `encoding` names the one used when it was not UTF-8.
+- Tools: the note on a file too long to read in parts names that service's own way on (OneDrive and Notion
+  no longer point to Drive's `download_file`).
+- Tools: `list_folder` without a folder sorted and returned at most 500 allowed items with `truncated:
+  false`; it now pages through them (folders first, then by name) with `page_token`. Past 500 it says
+  `truncated` and points to `search_files`.
+- Tools: `search_files` says when it stopped at the 5,000-folder limit (`folder_limit_reached` and a note)
+  instead of quietly missing files in the other folders.
+- Tools: `upload_file` and `onedrive_upload_file` accept base64 wrapped across lines, as `append_chunk`
+  does.
+- Tools: a Google Sheet cut inside a tab no longer says "later tabs are not shown" while giving
+  `next_offset`; it says to read on.
+
 - Terminal: the hook (`botrbac check`) runs about three times faster, about 0.2 s instead of 0.5 to
   0.7 s, before every tool call an agent makes. It loaded the whole MCP SDK through the gateway, which
   it does not use.
@@ -257,8 +683,42 @@ version may include breaking changes; they are called out under **Changed** or *
 - Unread mail that can no longer be shown (after `ENCRYPTION_KEY` changes) no longer keeps
   `unread_count` above zero for good: its inbox row is marked read, and nothing is deleted.
 
+- Consent page ("Allow <app>?") and the Terminal device page: removed a blank gap above the role choices.
+- A stored app or client record that is valid JSON but not an object is treated as corrupt (the app is
+  refused as unknown) instead of answering 500, and an answer from Google that is not JSON refuses the
+  file-picker token with its usual error instead of a 500. Nothing was issued either way.
+
 ### Changed
 
+- **The package is named `botrbac`** (it was `scoped-drive-mcp`, the project's first name). The command
+  was always `botrbac` and nothing about it changes; the server's import package is still
+  `scoped_drive_mcp`. If you installed Terminal before 0.2.0, `uv tool list` or `pipx list` shows it under
+  the old name:
+  - Run the site's install command again
+    (`curl -fsSL https://botrbac.com/terminal/install.sh | sh -s -- --agent claude-code`). It installs
+    `botrbac` over the old package and, once that has worked, removes `scoped-drive-mcp`. Your login,
+    roles, hooks and activity log stay.
+  - Do not run `uv tool uninstall scoped-drive-mcp` on its own: uv deletes the `botrbac` command with
+    it, and an agent whose hook command is missing runs unguarded. The installer keeps the command in
+    place while it removes the old package.
+  - The Terminal hook still refuses an agent's attempt to uninstall botrbac under either name.
+  - To remove the program later: `uv tool uninstall botrbac`
+    ([terminal.md](docs/terminal.md#which-version-gets-installed)).
+- The agent setup guide (`/terminal/setup.md`, [docs/terminal-agent-setup.md](docs/terminal-agent-setup.md))
+  says what to do about an install under the old name: the person runs the site's installer.
+- The source distribution holds the code, licence, readme and this changelog only, not the tests, the
+  docs or the repository's own tooling.
+- Releasing is a runbook ([docs/releasing.md](docs/releasing.md)): bump, changelog, tag, and the workflow
+  does the rest. A pull request that cuts a release (adds the `## [X.Y.Z] - date` heading for the version
+  in `pyproject.toml`) passes the changelog check without a line under **Unreleased**.
+- The About page no longer names a version number.
+- Terminal: `cmd/` roles read `$(…)` and backticks inside single quotes as the plain text they are
+  (`echo 'cost: $(5)'`, `grep -n '$(' src`), and allow Claude Code's commit form
+  `git commit -m "$(cat <<'EOF' … EOF\n)"` when the role allows `cmd/git` and `cmd/cat` and the message
+  has no `$`, backticks or backslashes and balanced quotes and parentheses (so it reads the same in
+  macOS's bash 3.2). Such text is still blocked in an assignment, or when the command starts a shell or
+  a shell builtin other than `echo`, `true`, `false` and `pwd` (`test -v 'a[$(…)]'` runs it). Before,
+  both were refused with "command substitution".
 - Mailbox: `send_message` takes `link_id` as optional (name the assistant with `to` instead), and the
   connect-time instructions grew to name the new tools (the cap is now 2,900 characters).
 - `robots.txt` no longer disallows everything but four pages. Public pages and the CSS, JS, fonts and
@@ -307,6 +767,28 @@ version may include breaking changes; they are called out under **Changed** or *
 - [docs/roles.md](docs/roles.md#roles-that-message-each-other) no longer suggests one assistant answers
   another on its own: each request waits for the human's yes, as the mailbox's handling rule says.
 
+- README: leads with the Google Drive allowlist, says what to know before trusting the hosted site, and
+  labels each part stable, beta or experimental. The Notion, OneDrive, roles, Terminal, sharing, X and
+  sandbox pages carry the same label. Screenshots and a short demo come from the real dashboard
+  (`scripts/make_screenshots.py`).
+- The two audit reports moved to `docs/audits/` and are labelled as what they are: self-reviews run by the
+  maintainer with AI coding agents, not independent audits. `SECURITY.md` and `docs/security.md` say no
+  external audit has been done yet.
+- `docs/architecture.md` no longer grades itself: the scorecard is removed. New `docs/launch.md`, a
+  maintainer's checklist for a public launch.
+- For contributors: mypy now checks the whole codebase (`src` and `api`), not only the `botrbac` CLI.
+- A tool call makes one more store round-trip (a counter, written after the answer is sent).
+- The plain 500 body is now `Internal Server Error` followed by `Reference: <id>`. It carries
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Cache-Control: no-store`.
+
+- Docs: `docs/security.md` opens with a one-page threat model; `docs/launch.md` lists the launch
+  blockers and the real branch rules; new `docs/good-first-issues.md` with starter tasks.
+- README: the first tier is called "Core" instead of "Stable", and it says everything is pre-1.0. The
+  screenshots were regenerated with realistic timestamps.
+- For contributors: the test run measures coverage of `src/` and fails below the threshold in
+  `pyproject.toml`. `dashboard.py`, `extract.py` and `store/backends.py` are split into smaller modules;
+  every name is still importable from where it was.
+
 ## [0.1.0] - 2026-11-30
 
 The state of `main` before releases were tracked. This entry summarises what the project does at that
@@ -333,5 +815,6 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.1.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.2.0...main
+[0.2.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0

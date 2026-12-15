@@ -16,15 +16,25 @@ from cryptography.fernet import Fernet
 
 from ..store import KeyValueStore, purpose_fernet
 from ..wake import WakeSettings
+from .attachments import AttachmentMixin, AttachmentRights
 from .collab import CollabMixin
 from .common import _iso
+from .holds import HoldsMixin
 from .mail import MailMixin
 from .pairing import PairingMixin
 from .plans import PlansMixin
 from .webhooks import WebhookMixin
 
 
-class Mailbox(PairingMixin, MailMixin, CollabMixin, PlansMixin, WebhookMixin):
+class Mailbox(
+    PairingMixin,
+    MailMixin,
+    CollabMixin,
+    PlansMixin,
+    HoldsMixin,
+    WebhookMixin,
+    AttachmentMixin,
+):
     def __init__(
         self,
         store: KeyValueStore,
@@ -52,6 +62,17 @@ class Mailbox(PairingMixin, MailMixin, CollabMixin, PlansMixin, WebhookMixin):
         # Mail saved before that was encrypted with ENCRYPTION_KEY itself. It is still
         # read until it expires (MESSAGE_TTL), see `_open_body`.
         self._legacy_fernet = Fernet(encryption_key.strip().encode()) if encryption_key else None
+        # Attachments have their own key too (attachments.py).
+        self._att_fernet = (
+            purpose_fernet(encryption_key, "mailbox-attachments") if encryption_key else None
+        )
+        # Told of every attachment sent, read or refused (tools/mailbox.py writes the audit
+        # line): (action, decision, reason, fields).
+        self.on_attachment_event: Callable[[str, str, str, dict[str, str | None]], None] | None = (
+            None
+        )
+        # The rights a download link's reader has now (attachments.py `open_download`).
+        self.reader_rights: Callable[[str, str | None], AttachmentRights | None] | None = None
         self.wake = wake or WakeSettings()
         # Called with (a, b) when two people stop being paired, so each person's Sharing
         # list stops naming the other: re-pairing later must not bring that access back.

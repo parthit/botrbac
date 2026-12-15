@@ -9,11 +9,16 @@
   {% if signed_out %}<div class="flash ok" role="status">You’ve signed out.</div>{% endif %}
   <h1>Sign in</h1>
   {% if purpose %}<p class="sub" id="login-purpose"><b>Sign in to {{ purpose }}.</b> {{ purpose_hint }}</p>{% endif %}
-  <p class="sub">Sign in with your own Google account so Bot RBAC knows which settings are yours. Each person’s connections and lists stay separate.</p>
-  <p class="disclosure">Signing in asks Google only for your email address. It does not give Bot RBAC access to your Drive or anything else. After you sign in, you choose which services to connect (Google Drive, and optionally Notion or OneDrive), each as a separate step. An assistant can then open only the files, folders and pages you allow. Those contents go only to an assistant you connect. They are not sold, not used for advertising, and not used to train a model. If you use Terminal, you add each computer yourself by approving the code <code>botrbac login</code> shows you.</p>
-  <p class="legal-links">This is described in the <a href="/privacy">privacy policy</a> and the <a href="/terms">terms of service</a>.</p>
+  <p class="sub">Use your own Google account. Signing in shares only your email: your Drive and everything else stay closed until you choose to connect them.</p>
+  <ul class="login-facts disclosure-list">
+    <li>After signing in, you connect Google Drive (and, if you like, Notion or OneDrive) one at a time.</li>
+    <li>Assistants open only the files, folders and pages you allow. Their contents are never sold, used for ads, or used to train a model.</li>
+    <li>Each computer you add to Terminal needs its own approval.</li>
+  </ul>
+  {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
   <div class="ctas">
     {% with href="/auth/login?next=" ~ (next | urlencode), track="Sign in: login page" %}{% include "_google_button.html" %}{% endwith %}
   </div>
+  <p class="legal-links">Details are in the <a href="/privacy">privacy policy</a> and the <a href="/terms">terms of service</a>.</p>
 </section>
 {% endblock %}

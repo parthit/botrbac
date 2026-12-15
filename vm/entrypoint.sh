@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs as root in the sandbox: mount the rules-checked filesystem, then start the agent
-# without any privileges. Prototype; see src/botrbac_cli/vm.py.
+# without any privileges. Prototype; see src/botrbac_cli/sandbox/vm.py.
 set -eu
 
 : "${BOTRBAC_RULES:?BOTRBAC_RULES names the rules file}"
@@ -47,7 +47,7 @@ until mountpoint -q /work; do
 done
 
 # `--network rules` / `learn`: a proxy in this namespace, the agent in one holding only loopback
-# (see src/botrbac_cli/egress.py). `vm isolate` makes that namespace as root, hands its
+# (see src/botrbac_cli/sandbox/egress.py). `vm isolate` makes that namespace as root, hands its
 # listening socket to the proxy, checks there is no direct route out, then starts the agent.
 isolate=""
 net_pid=""

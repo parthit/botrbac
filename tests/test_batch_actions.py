@@ -73,7 +73,7 @@ def test_forget_takes_an_item_off_both_lists_and_hides_it(people, world) -> None
     assert "loose-doc" in ctx.ext_allowlist.entries()
 
     page = owner.get("/files").text
-    assert 'value="forget"' in page and "Remove from Bot RBAC" in page
+    assert 'value="forget"' in page and ">Forget<" in page
     r = batch(owner, "forget", "loose-doc")
     assert r.status_code == 303
     assert "loose-doc" not in ctx.allowlist.entries()
@@ -81,11 +81,11 @@ def test_forget_takes_an_item_off_both_lists_and_hides_it(people, world) -> None
     assert "loose-two" in ctx.allowlist.entries()
 
     page = owner.get("/files").text
-    assert "Removed “Loose memo” from Bot RBAC" in page
+    assert "Forgot “Loose memo”" in page
     # Honest about what Google still allows.
     assert "Google still lists Bot RBAC as able to open it" in page
     assert 'value="loose-doc"' not in page and "Second memo" in page
-    assert "1 item you removed from Bot RBAC is not listed" in page
+    assert "1 item you told Bot RBAC to forget is not listed" in page
     # Search leaves it out too; inside folders nothing is hidden.
     assert 'value="loose-doc"' not in owner.get("/files?q=memo").text
 
@@ -93,7 +93,7 @@ def test_forget_takes_an_item_off_both_lists_and_hides_it(people, world) -> None
     token = csrf(owner, "/files")
     owner.post("/grant", data={"csrf": token, "file_id": "loose-doc", "next": "/files"})
     page = owner.get("/files").text
-    assert 'value="loose-doc"' in page and "removed from Bot RBAC" not in page
+    assert 'value="loose-doc"' in page and "told Bot RBAC to forget" not in page
 
     # Forgetting an item on neither list still hides it; sharing it brings it back.
     batch(owner, "forget", "proj")

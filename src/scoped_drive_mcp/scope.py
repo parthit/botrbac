@@ -33,6 +33,7 @@ Rules:
 import re
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -52,6 +53,17 @@ REF_FIELDS = "id,parents,trashed,mimeType"
 NOT_IN_SCOPE = "file not found or not shared with the assistant"
 PROTECTED = "items the owner granted directly cannot be renamed or trashed"
 HOLDS_PROTECTED = "this folder holds an item the owner granted directly, so it cannot be trashed"
+# Cache partitions (an actor, or an actor and a guest) a guard keeps; the least recently
+# stored goes first. Each keeps at most max_folders + max_lookups folders.
+MAX_PARTITIONS = 64
+
+
+def _lru_put[K, V](cache: OrderedDict[K, V], key: K, value: V, limit: int) -> None:
+    """Store `key` as the newest entry, dropping the oldest entries past `limit`."""
+    cache[key] = value
+    cache.move_to_end(key)
+    while len(cache) > limit:
+        cache.popitem(last=False)
 
 
 class ForbiddenError(Exception):
@@ -63,6 +75,21 @@ class OutOfScopeError(ForbiddenError):
 
     def __init__(self, file_id: str, message: str = NOT_IN_SCOPE):
         super().__init__(message)
+        self.file_id = file_id
+
+
+TRASHED = (
+    "this item is in the trash, so it cannot be used. Ask your human to restore it "
+    "from the Google Drive trash if you need it"
+)
+
+
+class TrashedError(ForbiddenError):
+    """The item is in the trash inside what the assistant may reach. No access request is
+    filed for it: approving one would not bring it back."""
+
+    def __init__(self, file_id: str):
+        super().__init__(TRASHED)
         self.file_id = file_id
 
 
@@ -162,9 +189,16 @@ class ScopeGuard:
         # Caches are partitioned by the actor email. An unset actor shares one cache so
         # single-tenant tests keep their current behavior. User A's allowlist must not
         # satisfy user B's scope check.
-        self._ancestors: dict[str, dict[str, tuple[float, FileRef | None]]] = {}
-        self._folders: dict[str, tuple[float, frozenset[str], tuple[str, ...]]] = {}
-        self._allowed: dict[str, tuple[float, dict[str, str]]] = {}
+        # Each is bounded (MAX_PARTITIONS partitions, least recently stored out first), so a
+        # warm instance that sees many people does not grow without end.
+        self._ancestors: OrderedDict[str, OrderedDict[str, tuple[float, FileRef | None]]] = (
+            OrderedDict()
+        )
+        self._folders: OrderedDict[str, tuple[float, frozenset[str], tuple[str, ...]]] = (
+            OrderedDict()
+        )
+        self._allowed: OrderedDict[str, tuple[float, dict[str, str]]] = OrderedDict()
+        self.max_partitions = MAX_PARTITIONS
 
     def partition_by(
         self, partition: Callable[[], str], *, protected: ProtectedSource | None = None
@@ -240,7 +274,7 @@ class ScopeGuard:
         if root:
             items[root] = FOLDER_MIME
         with self._lock:
-            self._allowed[who] = (now + self.allowlist_ttl, items)
+            _lru_put(self._allowed, who, (now + self.allowlist_ttl, items), self.max_partitions)
         return items
 
     def invalidate_allowlist(self) -> None:
@@ -271,26 +305,33 @@ class ScopeGuard:
         who = self._who()
         now = self._clock()
         with self._lock:
-            cached = self._ancestors.get(who, {}).get(folder_id)
+            cached = self._ancestors.get(who, OrderedDict()).get(folder_id)
             if cached is not None and cached[0] > now:
                 return cached[1]
         ref = self._fetch(folder_id)
         with self._lock:
-            self._ancestors.setdefault(who, {})[folder_id] = (now + self.ttl, ref)
+            self._put_ancestor(who, folder_id, (now + self.ttl, ref))
         return ref
+
+    def _put_ancestor(self, who: str, folder_id: str, entry: tuple[float, FileRef | None]) -> None:
+        """Under the lock: cache one folder, within the partition and folder bounds."""
+        bucket = self._ancestors.get(who)
+        if bucket is None:
+            bucket = OrderedDict()
+        _lru_put(self._ancestors, who, bucket, self.max_partitions)
+        _lru_put(bucket, folder_id, entry, self.max_folders + self.max_lookups)
 
     def remember(self, ref: FileRef) -> None:
         """Seed the ancestor cache with a folder we just saw from Drive."""
         if ref.is_folder:
             with self._lock:
-                bucket = self._ancestors.setdefault(self._who(), {})
-                bucket[ref.id] = (self._clock() + self.ttl, ref)
+                self._put_ancestor(self._who(), ref.id, (self._clock() + self.ttl, ref))
 
     def invalidate(self, file_id: str | None = None) -> None:
         with self._lock:
             if file_id is not None:
                 for key in self._owned_keys(self._ancestors):
-                    self._ancestors.get(key, {}).pop(file_id, None)
+                    self._ancestors.get(key, OrderedDict()).pop(file_id, None)
             for key in self._owned_keys(self._folders):
                 self._folders.pop(key, None)
 
@@ -302,9 +343,46 @@ class ScopeGuard:
             raise OutOfScopeError(file_id)
         return ref
 
+    def chain_above(self, folder_id: str) -> tuple[list[str], bool]:
+        """`chain_ids` for a folder known only by id (the parent of a new file)."""
+        folder = self._ancestor(folder_id)
+        return self.chain_ids(folder) if folder is not None else ([], True)
+
+    def chain_ids(self, ref: FileRef) -> tuple[list[str], bool]:
+        """The ids of the folders above an item, nearest first, as far up as this sign-in
+        can see, and whether that is all of them. The walk is bounded like the scope
+        walk; False means it stopped early, so a folder further up may be missing. For
+        checkouts: a hold on a folder covers what is in it."""
+        seen = {ref.id}
+        chain: list[str] = []
+        frontier = list(ref.parents)
+        lookups = 0
+        for _depth in range(self.max_depth):
+            next_frontier: list[str] = []
+            for parent_id in frontier:
+                if parent_id in seen:
+                    continue
+                seen.add(parent_id)
+                chain.append(parent_id)
+                lookups += 1
+                if lookups > self.max_lookups:
+                    return chain, False
+                parent = self._ancestor(parent_id)
+                if parent is not None and parent.id == parent_id:
+                    next_frontier.extend(parent.parents)
+            frontier = [item for item in next_frontier if item not in seen]
+            if not frontier:
+                return chain, True
+        return chain, False
+
     # ---- scope checks --------------------------------------------------
 
-    def _reaches_allowed(self, ref: FileRef, allowed: Mapping[str, str]) -> bool:
+    def _reaches_allowed(
+        self, ref: FileRef, allowed: Mapping[str, str], *, through_trash: bool = False
+    ) -> bool:
+        """`through_trash` also walks through trashed folders (and trashed allowlisted
+        anchors). Only for telling a trashed in-scope item from one outside the scope;
+        it never grants access."""
         if ref.id in allowed:
             return True
         visited = {ref.id}
@@ -319,14 +397,16 @@ class ScopeGuard:
                     continue
                 visited.add(parent_id)
                 if parent_id in allowed:
-                    if not self._allowlisted_anchor_unusable(parent_id):
+                    if through_trash or not self._allowlisted_anchor_unusable(parent_id):
                         return True
                     continue
                 lookups += 1
                 if lookups > self.max_lookups:
                     return False
                 parent = self._ancestor(parent_id)
-                if parent is None or parent.trashed or parent.id != parent_id:
+                if parent is None or parent.id != parent_id:
+                    continue
+                if parent.trashed and not through_trash:
                     continue
                 next_frontier.extend(parent.parents)
             frontier = next_frontier
@@ -367,12 +447,18 @@ class ScopeGuard:
         validate_drive_id(file_id)
         if ref is None:
             ref = self.resolve(file_id)
-        if ref.id != file_id or ref.trashed:
+        if ref.id != file_id:
             # Drive aliases such as "root" resolve to a different item for the bot than
             # for the owner. Report the canonical id so an access request is not filed
             # under the alias (which the owner would load as their own My Drive).
-            raise OutOfScopeError(ref.id if ref.id != file_id else file_id)
+            raise OutOfScopeError(ref.id)
         allowed = self.allowed()
+        if ref.trashed:
+            # In the trash inside the scope: say so, instead of filing a request nobody
+            # can approve. Outside the scope it stays "not found or not shared".
+            if self._reaches_allowed(ref, allowed, through_trash=True):
+                raise TrashedError(file_id)
+            raise OutOfScopeError(file_id)
         if ref.id in allowed:
             if not allow_root:
                 raise ForbiddenError(PROTECTED)
@@ -442,6 +528,16 @@ class ScopeGuard:
         if frontier:
             return True
         cleared.update(visited)
+        return False
+
+    def trashed_in_scope(self, file_id: str) -> bool:
+        """Whether `file_id` is in the trash inside the scope (see TrashedError)."""
+        try:
+            self.assert_in_scope(file_id)
+        except TrashedError:
+            return True
+        except (ForbiddenError, InvalidInputError):
+            return False
         return False
 
     def is_in_scope(self, file_id: str, *, ref: FileRef | None = None) -> bool:
@@ -514,8 +610,13 @@ class ScopeGuard:
 
         folders = tuple(seen)
         with self._lock:
-            self._folders[who] = (now + self.ttl, key, folders)
+            _lru_put(self._folders, who, (now + self.ttl, key, folders), self.max_partitions)
         return folders
+
+    def folder_cap_reached(self) -> bool:
+        """Whether folders_in_scope stopped at `max_folders`: a search then misses what is
+        in the folders past it."""
+        return len(self.folders_in_scope()) >= self.max_folders
 
     def individual_files(self) -> set[str]:
         """Allowlisted ids that are not folders (searched separately)."""

@@ -65,7 +65,7 @@ def link(row: dict[str, Any], seq: int, prev_hash: str) -> dict[str, Any]:
     return row
 
 
-def is_hash(value: Any) -> bool:
+def is_hash(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and bool(_HEX64.match(value))
 
 
@@ -104,6 +104,8 @@ def remember_checkpoint(response: Any) -> None:
     checkpoint = response.get("checkpoint") if isinstance(response, dict) else None
     if not isinstance(checkpoint, dict) or not is_seq(checkpoint.get("seq")):
         return
+    if state.problem("state.json"):
+        return  # damaged: commands say so (state.Damaged); don't write over it
     data = state.read_json("state.json", {}) or {}
     old = data.get("checkpoint") or {}
     if (

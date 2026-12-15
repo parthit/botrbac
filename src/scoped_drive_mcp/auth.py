@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+import anyio
 import anyio.to_thread
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -50,8 +51,14 @@ class Principal:
     # Set with `agent_role`: the owner let that named role message their other assistants,
     # and this call is a connected app (a mailbox address is an app, so API tokens have none).
     role_mailbox: bool = False
+    # Set with `agent_role`: which attachment permissions (policy.ATTACHMENT_PERMISSIONS)
+    # the owner turned on for that named role. Empty for every role until they do.
+    role_attachments: frozenset[str] = frozenset()
     # OAuth only: tools of the parts the owner switched off for this app (policy.FEATURES).
     tools_off: frozenset[str] = frozenset()
+    # WAG only (wag.py): which agent of a trusted issuer made this call, as the issuer
+    # names it. For the activity log; never used to decide what the call may do.
+    workload: str | None = None
 
 
 current_principal: ContextVar[Principal | None] = ContextVar("current_principal", default=None)
@@ -61,7 +68,10 @@ current_actor: ContextVar[str | None] = ContextVar("current_actor", default=None
 # While another person's assistant (or that person on the dashboard) reads the actor's
 # Sharing list: that reader's email. It decides which shared items they may see.
 current_guest: ContextVar[str | None] = ContextVar("current_guest", default=None)
-GUEST_PARTITION_SEP = "|"  # never in an email address
+# Between owner and reader in a cache key. An address may contain "|" (usable_email
+# allows it), so this is not unambiguous by itself: two (owner, reader) pairs could run
+# together only if an owner address had "|" after its "@", and no verified domain has one.
+GUEST_PARTITION_SEP = "|"
 
 
 def guest_partition(actor: str | None, guest: str | None) -> str:
@@ -154,7 +164,11 @@ class BearerAuthMiddleware:
             principal = await anyio.to_thread.run_sync(self.oauth_resolve, token)
         if principal is None:
             reason = "missing_token" if header is None else "invalid_token"
-            audit_auth_failure(reason, scope.get("path", ""))
+            # The refusal's Activity row is a store round trip too: off the loop, so a
+            # run of bad tokens cannot hold up the requests of people who are signed in.
+            # Shielded, so the row is kept when the caller has already gone away.
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(audit_auth_failure, reason, scope.get("path", ""))
             await _unauthorized(send, reason, self._metadata_for(scope))
             return
         # Pre-shared API tokens are the admin's legacy bearer. OAuth already set email.

@@ -57,7 +57,7 @@
 
 <h2 id="consent">What does the consent page ask?</h2>
 <p class="answer">It names the app by the service its sign-in belongs to and asks which role it gets: Read only, Read and edit, or Full. It also has a box for messaging your other assistants and one for files other people share with you. Unticked, those tools are neither shown to the app nor callable.</p>
-<p>The app’s own name is shown only as a second line, because any app can register under any name. Connected apps appear under <b>Connections → Assistants</b>, where you can change a role, rename an app or disconnect it. The roles themselves are explained in the <a href="/docs/roles">roles guide</a>.</p>
+<p>The app’s own name is shown only as a second line, because any app can register under any name. Connected apps appear under <b>Connections › Assistants</b>, where you can change a role, rename an app or disconnect it. The roles themselves are explained in the <a href="/docs/roles">roles guide</a>.</p>
 
 <h2 id="first-call">What should the assistant do first?</h2>
 <p class="answer">It should call <code>list_allowed</code>. That one call returns the connection’s role, the services it can use, the first allowed items of each, and the size limits for reading files. If the list is empty, nothing is allowed yet: go back to Files and pick something, then ask again in the same chat.</p>
@@ -68,7 +68,7 @@
 
 <h2 id="troubleshooting">What if the assistant cannot read a file I allowed?</h2>
 <p class="answer">Picking a folder in Google’s file picker may not open every file already inside it to Bot RBAC. Google then answers “not found” for those files until you pick them too. Open Files, choose Add from Google Drive again, and pick the file itself. Files the assistant creates inside an allowed folder stay reachable.</p>
-<p>If the assistant says Google Drive is not connected, reconnect it under <b>Connections → Services</b>. For anything else, check <b>Activity</b>: every refused call is listed with a reason. More answers are on the <a href="/faq">FAQ</a>.</p>
+<p>If the assistant says Google Drive is not connected, reconnect it under <b>Connections › Services</b>. For anything else, check <b>Activity</b>: every refused call is listed with a reason. More answers are on the <a href="/faq">FAQ</a>.</p>
 {% endblock %}
 {% block cta %}
 <h2 id="cta-title">Ready to connect?</h2>

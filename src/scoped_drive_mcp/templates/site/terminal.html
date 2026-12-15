@@ -44,7 +44,7 @@
 
 <h2 id="roles">What is a Terminal role?</h2>
 <p class="answer">A Terminal role is a list of tools an agent on that computer may use, such as <code>claude-code/Edit</code>, <code>github/get_*</code> or <code>cmd/git</code>. Anything not on the list is blocked. Each computer has exactly one role, chosen on the Terminals page, and new computers start on the built-in Read-only role until you choose another.</p>
-<p>Built-in roles are <b>Read-only</b>, <b>Full access</b> (nothing blocked) and <b>No tools</b> (a pause). Under <b>Terminal → Roles</b> you make your own by ticking the tools each server offers, starting from a template such as <i>Reviewer</i>, <i>Coding</i> or <i>Coding, limited shell</i>. Underneath, a role is a list of patterns:</p>
+<p>Built-in roles are <b>Read-only</b>, <b>Full access</b> (nothing blocked) and <b>No tools</b> (a pause). Under <b>Terminal › Tool roles</b> you make your own by ticking the tools each server offers, starting from a template such as <i>Reviewer</i>, <i>Coding</i> or <i>Coding, limited shell</i>. Underneath, a role is a list of patterns:</p>
 <table class="gtable">
   <caption>Tool patterns in a Terminal role</caption>
   <thead><tr><th scope="col">Pattern</th><th scope="col">Means</th></tr></thead>
@@ -62,7 +62,7 @@
 <p class="answer">Start the agent with a named role for that run, for example <code>claude --botrbac --role reviewer</code> after adding one line to your shell’s startup file. The session’s tools are what both the computer’s role and the named role allow. Subagents and child processes inherit it, and a session started inside another can only narrow, never widen.</p>
 <pre class="guide-code"><code>eval "$(botrbac shell-init)"          # bash or zsh
 claude --botrbac --role reviewer</code></pre>
-<p>Without <code>--botrbac</code>, the agent starts exactly as before. Each session is linked on <b>Terminal → Activity</b>, where you can revoke it; a revoked session and everything under it is blocked the next time the computer checks in, about a minute while online.</p>
+<p>Without <code>--botrbac</code>, the agent starts exactly as before. Each session is linked on <b>Terminal › Activity</b>, where you can revoke it; a revoked session and everything under it is blocked the next time the computer checks in, about a minute while online.</p>
 
 <h2 id="activity">What does the activity log show?</h2>
 <p class="answer">Every call, allowed or blocked, with the exact tool name, the computer, the agent, its session and, for subagents, which agent started them. A blocked call has a “To allow it” link that opens the role with that tool already added. Rows are written on the computer first and sent to the website about every minute.</p>

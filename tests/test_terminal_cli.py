@@ -136,7 +136,8 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
     assert f"Account:  {OWNER_EMAIL}" in out and "Role:     Read-only" in out
     assert "online" in out and "Waiting:  0 audit rows" in out
     assert main(["status", "--json"]) == 0
-    status = json.loads(capsys.readouterr().out)
+    # The last line: the in-process server's own log lines share this stdout.
+    status = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert status["logged_in"] is True and status["account"] == OWNER_EMAIL
     assert status["role"] == "Read-only" and status["online"] is True
     assert status["waiting"] == 0 and isinstance(status["patterns"], list)

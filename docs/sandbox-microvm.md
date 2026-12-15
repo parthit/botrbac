@@ -1,6 +1,6 @@
 # Sandbox in a VM of its own (design, and an untested prototype)
 
-**Status: design, plus a prototype launcher that has not been run on a real VM.** `botrbac vm run
+**Status: experimental. A design, plus a prototype launcher that has not been run on a real VM.** `botrbac vm run
 --backend lima` and [`vm/lima/botrbac.yaml`](../vm/lima/botrbac.yaml) exist and their `--dry-run`
 output is tested, but no VM was booted while writing them: the machine they were written on has no
 KVM. Lima 1.0.7's `limactl validate` and `limactl create` accepted the generated config there (for

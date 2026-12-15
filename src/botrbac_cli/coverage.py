@@ -68,6 +68,9 @@ def pinned(spec: Any) -> bool:
     """A gateway entry that names botrbac's folder with --home (botrbac from before
     --home existed wrote entries without it)."""
     args = [str(a) for a in (spec or {}).get("args") or []] if isinstance(spec, dict) else []
+    if args[:2] == ["-m", "botrbac_cli"]:
+        # Without botrbac on PATH the entry runs `python -m botrbac_cli --home PATH …`.
+        args = args[2:]
     return strip_home(args) != args
 
 

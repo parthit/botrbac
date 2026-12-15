@@ -227,6 +227,38 @@ def test_open_uploads_are_capped_until_one_ends_or_expires(sessions, clock) -> N
         _start(sessions, b"x" * 10)
 
 
+def test_starts_that_arrive_together_cannot_pass_the_open_limit(sessions, monkeypatch) -> None:
+    """Audit C1: the limit is checked in the same step that records the upload. Here every
+    other start lands while the first one is part-way through its own."""
+    started: list[str] = []
+    refused: list[str] = []
+    incr = sessions.store.incr
+    racing = [True]
+
+    def start_one() -> None:
+        try:
+            started.append(_start(sessions, b"x" * 10)["upload_id"])
+        except UploadError as exc:
+            refused.append(exc.code)
+
+    def incr_with_others_meanwhile(key: str, ex: int) -> int:
+        if racing[0]:
+            racing[0] = False
+            for _ in range(MAX_OPEN):
+                start_one()
+        return incr(key, ex)
+
+    monkeypatch.setattr(sessions.store, "incr", incr_with_others_meanwhile)
+    start_one()
+    assert len(started) == MAX_OPEN
+    assert refused == ["too_many_uploads"]
+    assert sessions._open_uploads(OWNER_EMAIL) == MAX_OPEN
+    # Ending one frees its place.
+    sessions.cancel(ME, started[0])
+    start_one()
+    assert len(started) == MAX_OPEN + 1
+
+
 def test_chunk_count_is_capped(clock) -> None:
     big = UploadSessions(MemoryStore(clock), max_bytes=4 * 1024 * 1024, clock=clock)
     size = MAX_CHUNKS * 1024 + 1
@@ -502,7 +534,7 @@ def test_a_paired_person_can_upload_into_a_folder_they_may_edit(setup, world) ->
         )
 
     # Read-only until the owner marks the folder editable.
-    assert _error(start())["error"] == "not_shared"
+    assert _error(start())["error"] == "read_only"
     _set(owner, "proj")
     assert _error(start(parent="priv"))["error"] == "not_shared"
 
@@ -602,3 +634,20 @@ async def test_viewers_can_export_but_not_save(exportable, clock) -> None:
         await _call(mcp, "save_export", role=Role.VIEWER, file_id="doc-deep")
     saved = await _call(mcp, "save_export", file_id="doc-deep")
     assert exportable.files[saved["id"]].content == PDF
+
+
+def test_a_start_whose_session_cannot_be_saved_gives_its_slot_back(sessions, monkeypatch) -> None:
+    """Review of #170: the session was saved after the slot's try block, so a failed save
+    held the slot until it expired. With every slot taken, nothing more could start."""
+    data = os.urandom(1024)
+    real_set = sessions.store.set
+
+    def failing_set(key, value, **kw):  # slots use set_if_absent; the session uses set
+        raise RuntimeError("store down")
+
+    monkeypatch.setattr(sessions.store, "set", failing_set)
+    for _ in range(MAX_OPEN + 1):
+        with pytest.raises(RuntimeError):
+            _start(sessions, data)
+    monkeypatch.setattr(sessions.store, "set", real_set)
+    assert _start(sessions, data)["upload_id"]

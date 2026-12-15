@@ -9,12 +9,12 @@ import secrets
 import time
 from typing import Any
 
-from .backends import (
-    KeyValueStore,
-    utc_now,
-)
 from .keys import (
     USERS_INDEX,
+)
+from .protocol import (
+    KeyValueStore,
+    utc_now,
 )
 from .records import (
     TokenVault,
@@ -126,6 +126,16 @@ class TenantDirectory:
         if not isinstance(sid, str) or not sid:
             return False
         return self.store.get(_session_key(sid)) == email
+
+    def signed_in(self, sid: Any, email: str) -> bool:
+        """`session_alive` and `is_known_user` together, in one round trip: every
+        dashboard page asks both before it does anything else."""
+        if not isinstance(sid, str) or not sid:
+            return False
+        session, known = self.store.read_many([(_session_key(sid), None), (USERS_INDEX, email)])
+        if session != email:
+            return False
+        return known is not None or self.has_owner_refresh(email)
 
     def close_session(self, sid: Any) -> None:
         if isinstance(sid, str) and sid:

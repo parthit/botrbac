@@ -4,7 +4,8 @@ denying one, and the activity log.
 
 import re
 import time
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -28,13 +29,15 @@ from ..errors import report_exception
 from ..grants import GrantError
 from ..humanize import (
     ACTIVITY_FILTERS,
+    FILES_FIX_HREF,
     app_names,
     describe,
     group_repeats,
+    item_id,
     item_ids,
     matches,
 )
-from ..onedrive_client import OneDriveApiError, normalize_item_id
+from ..onedrive.client import OneDriveApiError, normalize_item_id
 from ..policy import PayloadToolError
 from ..ratelimit import allow
 from ..scope import InvalidInputError, validate_drive_id
@@ -350,7 +353,12 @@ def request_pages(kit: Kit) -> RequestPages:
                 if entry.name:
                     names.setdefault(entry.id, entry.name)
         request_names: dict[str, str] = {}
+        # A Drive file an assistant was refused and is still asking for: its Activity row
+        # links to that request rather than to Files.
+        waiting: dict[str, str] = {}
         for req in ctx.requests.recent(300):
+            if req.status == PENDING and req.file_id and not req.is_onedrive:
+                waiting.setdefault(req.file_id, req.id)
             if req.file_id and req.file_name:
                 names.setdefault(req.file_id, req.file_name)
             if req.granted_id and req.granted_name:
@@ -373,7 +381,12 @@ def request_pages(kit: Kit) -> RequestPages:
                         names[item] = str(meta["name"])
             except Exception:
                 logger.warning("activity name lookup failed", exc_info=True)
-        return {"names": names, "request_names": request_names, "apps": my_app_names()}
+        return {
+            "names": names,
+            "request_names": request_names,
+            "apps": my_app_names(),
+            "waiting": waiting,
+        }
 
     async def activity(request: Request) -> Response:
         view = request.query_params.get("view") or "all"
@@ -394,7 +407,14 @@ def request_pages(kit: Kit) -> RequestPages:
             if ctx.mcp_oauth is not None
             else []
         )
-        named = {app_tag(g.id): f"{g.client_name} (…{g.id[-5:]})" for g in grants}
+        # The id's last characters only tell apart two apps with the same name.
+        seen = Counter(g.client_name for g in grants)
+        named = {
+            app_tag(g.id): (
+                f"{g.client_name} (…{g.id[-5:]})" if seen[g.client_name] > 1 else g.client_name
+            )
+            for g in grants
+        }
         app_choices: dict[str, str] = {}
         for r in records:
             tag = r.get("app")
@@ -410,10 +430,15 @@ def request_pages(kit: Kit) -> RequestPages:
         shown_ids = [i for i, row in enumerate(rows) if matches(row, view, show_checks)]
         page = shown_ids[:limit]
         lookup = await blocking(activity_names, [records[i] for i in page])
-        page_rows = [
-            describe(records[i], lookup["names"], lookup["request_names"], lookup["apps"])
-            for i in page
-        ]
+        page_rows = []
+        for i in page:
+            row = describe(records[i], lookup["names"], lookup["request_names"], lookup["apps"])
+            rid = lookup["waiting"].get(item_id(records[i]) or "")
+            if rid and row.fix_href == FILES_FIX_HREF:
+                row = replace(
+                    row, fix_href=f"/requests/{rid}", fix_label="Approve or deny its request"
+                )
+            page_rows.append(row)
         counts = {k: sum(1 for r in rows if matches(r, k, show_checks)) for k in ACTIVITY_FILTERS}
 
         def href(**changes: Any) -> str:

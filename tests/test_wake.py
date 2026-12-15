@@ -10,12 +10,20 @@ import ssl
 import threading
 
 import pytest
+from cryptography.exceptions import InvalidTag
 
 from scoped_drive_mcp import wake as wake_module
 from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
 from scoped_drive_mcp.server import INSTRUCTIONS, WATCH_MAIL
 from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.wake import WakeSettings, _public, seal
+from scoped_drive_mcp.wake import (
+    TARGET_BOUND,
+    WakeSettings,
+    _public,
+    open_record,
+    seal,
+    seal_for_target,
+)
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.mail import READER, SENDER, THIRD, cross_pair, legacy_peer_mail, self_pair
@@ -485,6 +493,81 @@ def test_a_wake_up_copied_to_another_slot_does_not_fire() -> None:
     assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
 
 
+def test_a_saved_key_is_not_sent_to_a_url_changed_in_the_store() -> None:
+    # Someone who can write to the store but holds no key points a saved wake-up at
+    # another path on an allowed host. The key was sealed for its URL, so it stays shut
+    # and nothing is sent.
+    posts: list[dict] = []
+    box = _wake_box(posts)
+    box.set_webhook(OWNER_EMAIL, URL, sender_key=SECRET, app=APP)
+    slot = f"bridge:hook:{OWNER_EMAIL}#{APP}"
+    record = json.loads(box.store.get(slot))
+    record["url"] = HOOK + "ATTACKER-CONTROLLED"
+    box.store.set(slot, json.dumps(record))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is False
+    assert posts == []
+    # Nor when the scheme is changed instead (it decides which headers carry the key).
+    record = {**json.loads(box.store.get(slot)), "url": URL}
+    record["scheme"] = "bearer_and_x_automation_key"
+    box.store.set(slot, json.dumps(record))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is False
+    assert posts == []
+    # Put back as it was saved, it works.
+    box.store.set(slot, json.dumps({**record, "scheme": "bearer"}))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
+    assert posts[-1]["authorization"] == f"Bearer {SECRET}"
+
+
+def test_a_key_bound_only_to_its_slot_is_bound_to_its_url_once_and_then_holds() -> None:
+    posts: list[dict] = []
+    box = _wake_box(posts)
+    box.set_webhook(OWNER_EMAIL, URL, sender_key=SECRET, app=APP)
+    slot = f"bridge:hook:{OWNER_EMAIL}#{APP}"
+    old = json.loads(box.store.get(slot))
+    old["ciphertext"], old["nonce"] = seal(SECRET, KEK, f"{OWNER_EMAIL}#{APP}")
+    old["bound"] = True
+    box.store.set(slot, json.dumps(old))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
+    assert json.loads(box.store.get(slot))["bound"] == TARGET_BOUND
+    record = {**json.loads(box.store.get(slot)), "url": HOOK + "elsewhere"}
+    box.store.set(slot, json.dumps(record))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is False
+    assert len(posts) == 1
+
+
+def test_saving_again_keeps_the_key_only_for_the_same_endpoint() -> None:
+    posts: list[dict] = []
+    box = _wake_box(posts)
+    box.set_webhook(OWNER_EMAIL, URL, sender_key=SECRET, app=APP)
+    # The same URL (written differently) and another scheme carry the key, sealed again.
+    box.set_webhook(OWNER_EMAIL, " " + URL.replace("api2.cursor.sh", "API2.cursor.sh"), app=APP)
+    box.set_webhook(OWNER_EMAIL, URL, auth_scheme="bearer_and_x_automation_key", app=APP)
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
+    assert posts[-1]["x-automation-key"] == SECRET
+    with pytest.raises(MailboxError) as refused:
+        box.set_webhook(OWNER_EMAIL, HOOK + "other", app=APP)
+    assert refused.value.payload()["error"] == "secret_required"
+
+
+def test_a_key_sealed_for_an_endpoint_opens_only_for_that_slot_scheme_and_url() -> None:
+    sealed = seal_for_target(SECRET, KEK, "a@example.com#g1", "bearer", URL)
+    record = {"url": URL, "scheme": "bearer", **sealed}
+    assert open_record(record, KEK, "a@example.com#g1") == SECRET
+    # Host case and a trailing dot name the same endpoint.
+    same = {**record, "url": URL.replace("api2.cursor.sh", "API2.cursor.sh.")}
+    assert open_record(same, KEK, "a@example.com#g1") == SECRET
+    for changed, slot in (
+        ({**record, "url": HOOK + "abd"}, "a@example.com#g1"),
+        ({**record, "url": URL.replace("api2.cursor.sh", "relay.example.com")}, "a@example.com#g1"),
+        ({**record, "scheme": "bearer_and_x_automation_key"}, "a@example.com#g1"),
+        (record, "a@example.com#g2"),
+        ({**record, "bound": True}, "a@example.com#g1"),
+        ({key: value for key, value in record.items() if key != "bound"}, "a@example.com#g1"),
+    ):
+        with pytest.raises(InvalidTag):
+            open_record(changed, KEK, slot)
+
+
 def test_a_wake_up_saved_before_keys_were_bound_still_fires_and_is_bound() -> None:
     box = _wake_box([])
     box.set_webhook(OWNER_EMAIL, URL, sender_key=SECRET, app=APP)
@@ -494,7 +577,7 @@ def test_a_wake_up_saved_before_keys_were_bound_still_fires_and_is_bound() -> No
     del old["bound"]
     box.store.set(slot, json.dumps(old))
     assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
-    assert json.loads(box.store.get(slot))["bound"] is True
+    assert json.loads(box.store.get(slot))["bound"] == TARGET_BOUND
     # Moving it to another app seals it again for that slot.
     box.move_webhook(OWNER_EMAIL, GROK.grant_id, APP)
     assert box.test_webhook(OWNER_EMAIL, GROK.grant_id)["ok"] is True

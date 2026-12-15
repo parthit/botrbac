@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from ..notion import MAX_SEARCH_OFFSET, NotionService
+from ..notion.service import MAX_SEARCH_OFFSET, NotionService
 from ..paging import add_next, start_offset
 from ..policy import require
 from .common import MAX_CHARS, MAX_RESULTS, OFFSET, PAGE_TOKEN, READ_ONLY, WRITE, _run

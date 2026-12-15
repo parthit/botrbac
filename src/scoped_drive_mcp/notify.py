@@ -66,6 +66,7 @@ def send_smtp(mail: MailSettings, message: EmailMessage) -> None:
     STARTTLS on any other. A server that offers neither is not used, so the password and
     the approval link never cross the network in the clear."""
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     client: smtplib.SMTP
     if mail.port == IMPLICIT_TLS_PORT:
         client = smtplib.SMTP_SSL(mail.host, mail.port, timeout=SEND_TIMEOUT, context=context)

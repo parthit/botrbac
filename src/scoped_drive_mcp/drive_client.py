@@ -19,7 +19,10 @@ from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
 from .config import Settings
+from .observability import upstream_call
 from .request_memo import DRIVE_SIGN_IN, forget, recall
+
+logger = logging.getLogger("scoped_drive_mcp.drive_client")
 
 # googleapiclient logs a warning with the full request URL before each retry, and a list
 # request's URL holds the search text (`q=`) and file ids. Keep the warning and the
@@ -226,8 +229,8 @@ class DriveClient(Protocol):
 
     def export(self, file_id: str, mime_type: str) -> bytes: ...
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
-        """Return at most `max_bytes` bytes of the file's content."""
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
+        """Return at most `max_bytes` bytes of the file's content, from byte `start`."""
         ...
 
     def create(
@@ -279,7 +282,11 @@ class CredentialsProvider(Protocol):
     def __call__(self, settings: Settings) -> Any: ...
 
 
-def oauth_credentials(settings: Settings, refresh_token: str) -> Any:
+def oauth_credentials(
+    settings: Settings,
+    refresh_token: str,
+    on_refresh: Callable[[str, bool], None] | None = None,
+) -> Any:
     """Credentials whose every access token is limited to `drive.file`, as Google confirms.
 
     Each refresh asks Google for `drive.file` only, so even an older refresh token that
@@ -290,9 +297,22 @@ def oauth_credentials(settings: Settings, refresh_token: str) -> Any:
 
     The refresh runs on a private copy, so a token that fails the check is never set on
     these (shared) credentials, not even for a moment.
+
+    `on_refresh(refresh_token, ended)` is told how each refresh went: `ended` is True when
+    Google refused to renew the connection (see `is_connection_ended`), False when it
+    renewed it. A failure that is only for now (Google busy) is not reported. Whatever the
+    callback raises is logged and ignored: it never changes the Drive call's outcome.
     """
     from google.auth import exceptions
     from google.oauth2.credentials import Credentials
+
+    def report(token: str | None, ended: bool) -> None:
+        if on_refresh is None or not token:
+            return
+        try:
+            on_refresh(token, ended)
+        except Exception:  # noqa: BLE001 - a status note must not fail the Drive call
+            logger.warning("could not record how the Drive connection refresh went", exc_info=True)
 
     class PickedFilesCredentials(Credentials):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -319,14 +339,24 @@ def oauth_credentials(settings: Settings, refresh_token: str) -> Any:
                     token_uri=self.token_uri,
                     scopes=self.scopes,
                 )
-                trial.refresh(request)
+                used = self.refresh_token
+                try:
+                    trial.refresh(request)
+                except exceptions.RefreshError as exc:
+                    if is_connection_ended(exc):
+                        report(used, True)
+                    raise
                 if not scopes_acceptable(trial.granted_scopes or ()):
                     # Drop the old token as well: this sign-in no longer refreshes to
                     # a narrow one, so no further Drive call should go out on it.
                     self.token = None
+                    # Refused here, not by Google, but the same way out: only connecting
+                    # again with per-file access fixes it, so the card asks for that.
+                    report(used, True)
                     raise exceptions.RefreshError(
                         "Google returned a token wider than drive.file; refusing to use it"
                     )
+                report(used, False)
                 self._granted_scopes = trial.granted_scopes
                 self._id_token = trial.id_token
                 if trial.refresh_token:
@@ -396,7 +426,8 @@ class GoogleDriveClient:
         from googleapiclient.errors import HttpError
 
         try:
-            return request.execute(num_retries=2)
+            with upstream_call("drive"):  # timed for the request's metric line
+                return request.execute(num_retries=2)
         except HttpError as exc:
             if exc.resp is not None and exc.resp.status == 404:
                 raise DriveNotFoundError(str(exc.resp.status)) from None
@@ -457,7 +488,7 @@ class GoogleDriveClient:
             else:
                 # As in _execute: the error's text would include the request URL.
                 if hasattr(exception, "uri"):
-                    exception.uri = None  # type: ignore[attr-defined]
+                    exception.uri = None
                 out[file_id] = exception
 
         for start in range(0, len(ids), BATCH_GET_LIMIT):
@@ -529,16 +560,17 @@ class GoogleDriveClient:
                 raise DriveExportTooLargeError(mime_type) from None
             raise
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
         files = self._service().files()
         request = files.get_media(fileId=file_id, supportsAllDrives=True)
-        request.headers["Range"] = f"bytes=0-{max_bytes - 1}"
+        request.headers["Range"] = f"bytes={start}-{start + max_bytes - 1}"
         from googleapiclient.errors import HttpError
 
         try:
             data = self._execute(request)
         except HttpError as exc:
-            # 416 Range Not Satisfiable is what Drive returns for an empty file.
+            # 416 Range Not Satisfiable is what Drive returns for an empty file (or a
+            # start past the end).
             if exc.resp is not None and exc.resp.status == 416:
                 return b""
             raise
@@ -720,8 +752,8 @@ class LazyBotDriveClient:
     def export(self, file_id: str, mime_type: str) -> bytes:
         return self._inner().export(file_id, mime_type)
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
-        return self._inner().download(file_id, max_bytes)
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
+        return self._inner().download(file_id, max_bytes, start)
 
     def create(
         self,
@@ -831,8 +863,8 @@ class RoutingDriveClient:
     def export(self, file_id: str, mime_type: str) -> bytes:
         return self._client().export(file_id, mime_type)
 
-    def download(self, file_id: str, max_bytes: int) -> bytes:
-        return self._client().download(file_id, max_bytes)
+    def download(self, file_id: str, max_bytes: int, start: int = 0) -> bytes:
+        return self._client().download(file_id, max_bytes, start)
 
     def create(
         self,

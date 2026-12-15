@@ -42,10 +42,17 @@ Rules:
 Check what is available, then install with the first that works{{ pin_note }}:
 
 ```sh
-uv --version && uv tool install {{ source }}
+uv --version && uv tool install {{ install }}
 # or, without uv:
-pipx --version && pipx install {{ source }}
+pipx --version && pipx install {{ install }}
 ```
+{{ install_fallback }}
+If uv answers `Executable already exists: botrbac`, an install from before 0.2.0 is still there under
+the package's old name, `scoped-drive-mcp`. Do not uninstall it: that deletes the `botrbac` command, and
+an agent whose hook command is missing runs unguarded (botrbac's hook refuses the uninstall from an agent
+for that reason). Ask the person to run the one-line installer themselves,
+`curl -fsSL {{ server }}/terminal/install.sh | sh -s -- --agent <agent>`: it puts the new package in over
+the old one, keeps the command in place throughout, and then removes the old package.
 
 If neither `uv` nor `pipx` is installed, ask the person whether to install uv with Astral's installer
 (`curl -LsSf https://astral.sh/uv/install.sh | sh`, into `~/.local/bin`, no sudo), then open a new shell
@@ -194,9 +201,10 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool install --upgrade {{ source }}` (or `pipx install --force {{ source }}`).
+1. Update it if they ask: `uv tool install --upgrade {{ install }}` (or `pipx install --force {{ install }}`).
    This installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
-   pinned install (the package is named `scoped-drive-mcp`, the command `botrbac`).
+   pinned install. The package and the command are both named `botrbac`; installs from before 0.2.0
+   are listed as `scoped-drive-mcp` (`uv tool list`); section 1 says how to move one over.
 2. `botrbac status`: which account and site, the role, and how many rows are waiting to be sent.
 3. `botrbac doctor`: run each `fix:` command it prints (ask first only for `botrbac wrap`). After an
    update it usually asks to run `botrbac hooks install <agent> --user --allow-unguarded` and

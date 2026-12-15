@@ -73,6 +73,96 @@ def read_json(name: str, default: Any = None) -> Any:
         return default
 
 
+# What to do about each file botrbac cannot work without, when it is damaged.
+FIXES = {
+    "credentials.json": "Run botrbac login to sign in again; it writes a new one.",
+    "policy.json": "Run botrbac sync to fetch this computer's role again; it writes a new one.",
+    "state.json": "Rename it (for example to state.json.damaged), then run botrbac sync; "
+    "botrbac starts a new one.",
+}
+
+
+class Damaged(Exception):
+    """One of botrbac's own files is there but cannot be used. The message names the
+    file and what to do; the hook blocks every call while it lasts."""
+
+    def __init__(self, name: str, why: str):
+        self.name = name
+        self.why = why
+        fix = FIXES.get(name, "Move it aside and run the command again.")
+        super().__init__(f"botrbac's {name} ({home() / name}) is damaged: {why}. {fix}")
+
+
+def _is_number(value: Any) -> bool:
+    if value is None:
+        return True
+    try:
+        float(value)
+    except (TypeError, ValueError):
+        return False
+    return not isinstance(value, bool)
+
+
+def _shape(name: str, data: dict[str, Any]) -> str:
+    """Why a parsed file's fields cannot be used, or "" (only the fields botrbac reads)."""
+    if name == "credentials.json":
+        for key in ("server", "access_token", "refresh_token", "terminal_id", "policy_key"):
+            if data.get(key) is not None and not isinstance(data[key], str):
+                return f"its {key} is not text"
+        if not _is_number(data.get("expires_at")):
+            return "its expires_at is not a number"
+    elif name == "policy.json":
+        pol = data.get("policy")
+        if not isinstance(pol, dict):
+            return "it holds no role"
+        if not _is_number(data.get("fetched_at")):
+            return "its fetched_at is not a number"
+        if "role" in pol and not isinstance(pol["role"], dict):
+            return "its role is not an object"
+        if pol.get("terminal") is not None and not isinstance(pol["terminal"], dict):
+            return "its terminal is not an object"
+        for key in ("roles", "revoked_sessions"):
+            if pol.get(key) is not None and not isinstance(pol[key], list):
+                return f"its {key} is not a list"
+        role = pol.get("role") or {}
+        if role.get("patterns") is not None and not isinstance(role["patterns"], list):
+            return "its role's patterns are not a list"
+        if not _is_number(role.get("offline_days")) or not _is_number(pol.get("issued_at")):
+            return "its role's dates are not numbers"
+    elif name == "state.json":
+        if data.get("checkpoint") is not None and not isinstance(data["checkpoint"], dict):
+            return "its checkpoint is not an object"
+        for key in ("tools", "unguarded", "hooks_expected"):
+            if data.get(key) is not None and not isinstance(data[key], list):
+                return f"its {key} is not a list"
+    return ""
+
+
+def problem(name: str) -> str:
+    """Why the file `name` cannot be used, or "" when it is fine or not there at all."""
+    try:
+        text = (home() / name).read_text()
+    except FileNotFoundError:
+        return ""
+    except OSError as exc:
+        return f"it cannot be read ({exc.strerror or type(exc).__name__})"
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return "it is not valid JSON"
+    if not isinstance(data, dict):
+        return "it is not a JSON object"
+    return _shape(name, data)
+
+
+def require_intact(*names: str) -> None:
+    """Raise Damaged for the first of `names` that is there but cannot be used."""
+    for name in names:
+        why = problem(name)
+        if why:
+            raise Damaged(name, why)
+
+
 def write_json(name: str, data: Any, *, private: bool = False) -> Path:
     """Atomic write; `private` files are readable by this user only."""
     target = home() / name
@@ -96,7 +186,10 @@ def remove(name: str) -> None:
 
 
 def note_seen(tools: list[str] | None = None, unguarded: list[str] | None = None) -> None:
-    """Remember what to report at the next sync (tools for the website's role picker)."""
+    """Remember what to report at the next sync (tools for the website's role picker).
+    A damaged state.json is left as it is: writing over it would hide the damage."""
+    if problem("state.json"):
+        return
     data = read_json("state.json", {}) or {}
     if tools:
         known = set(data.get("tools") or [])

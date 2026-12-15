@@ -1,0 +1,61 @@
+{% extends "site/_layout.html" %}
+{% block eyebrow %}Coding agents{% endblock %}
+{% block h1 %}Claude Code permissions: allow and deny tools{% endblock %}
+{% block lede %}How Claude Code’s own allow and deny rules work, where they stop short, and how Bot RBAC Terminal adds one role per computer, checked shell programs and a central log.{% endblock %}
+{% block body %}
+<h2 id="built-in">How do Claude Code’s own permissions work?</h2>
+<p class="answer">Claude Code reads permission rules from settings files. Rules under allow run without asking, rules under ask always prompt, and rules under deny are refused. Deny is checked first, then ask, then allow, and the first match decides. Lists from the user, project, local and managed settings files are combined rather than replaced, so a deny anywhere wins.</p>
+<pre class="guide-code"><code>{
+  "permissions": {
+    "allow": ["Bash(npm run test *)", "Edit(/src/**)", "mcp__github__get_issue"],
+    "deny":  ["Read(./.env)", "Read(./secrets/**)", "WebFetch"]
+  }
+}</code></pre>
+<p>The settings files are <code>~/.claude/settings.json</code> for you, <code>.claude/settings.json</code> for a project (committed), <code>.claude/settings.local.json</code> for your own copy of a project, and managed settings that an organisation sets. The rule syntax and the permission modes are in Anthropic’s <a href="https://code.claude.com/docs/en/permissions" rel="noopener">permissions documentation</a>.</p>
+
+<h2 id="rule-syntax">What do the rules look like?</h2>
+<p class="answer">A rule is a tool name with an optional pattern in brackets. Bash rules match a command and can end in a wildcard, such as Bash(npm run test *). Read and Edit rules take paths, WebFetch takes a domain, and MCP tools are named mcp__server__tool, or mcp__server__* for every tool of one server.</p>
+<table class="gtable">
+  <caption>Examples of Claude Code permission rules</caption>
+  <thead><tr><th scope="col">Rule</th><th scope="col">Matches</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>Bash(npm run test *)</code></th><td>Any command that starts with <code>npm run test</code></td></tr>
+    <tr><th scope="row"><code>Read(./.env)</code></th><td>Reading <code>.env</code> in the working folder</td></tr>
+    <tr><th scope="row"><code>Edit(/src/**/*.ts)</code></th><td>Editing TypeScript files under <code>src</code>, relative to the settings file</td></tr>
+    <tr><th scope="row"><code>WebFetch(domain:example.com)</code></th><td>Fetching pages on that domain</td></tr>
+    <tr><th scope="row"><code>mcp__github__*</code></th><td>Every tool of the MCP server named <code>github</code></td></tr>
+  </tbody>
+</table>
+
+<h2 id="limits">Where do the built-in rules stop short?</h2>
+<p class="answer">Anthropic’s own documentation says a Bash rule is not a security boundary: an allow rule can be matched by a command that does more than you meant, and file deny rules do not stop a shell command that reads files without naming them. The rules also live on each computer, in files you edit by hand, with no shared log.</p>
+<p>For hard limits Anthropic recommends sandboxing, or a <code>PreToolUse</code> hook that inspects each call. A hook can refuse a call, and a hook’s allow can never override a deny or ask rule. That hook is where Bot RBAC Terminal plugs in.</p>
+
+<h2 id="terminal">What does Bot RBAC Terminal add?</h2>
+<p class="answer">One role per computer, defined on the website instead of in settings files, checked by a PreToolUse hook on every tool call. The role lists allowed tools such as claude-code/Edit and shell programs such as cmd/git. Every allowed and blocked call goes to one Activity log, and the same role works for Codex, Cursor and Gemini CLI.</p>
+<ul>
+  <li><b>Shell programs, read conservatively.</b> A command is allowed only if every program in it is on the role. Commands Bot RBAC cannot read safely, such as <code>$(…)</code>, <code>eval</code> or <code>bash -c</code>, are blocked with a reason.</li>
+  <li><b>Signed roles.</b> The website signs each role. If an agent edits the cached copy, every tool is blocked until a fresh one is fetched.</li>
+  <li><b>Protected files.</b> Whatever the role, an agent cannot edit Claude Code’s settings, other agents’ hook files or botrbac’s own folder, so it cannot switch the check off.</li>
+  <li><b>MCP servers too.</b> MCP servers that do not go through the botrbac gateway are blocked by default, so a new server is not a way around the role.</li>
+</ul>
+
+<h2 id="setup">How do I put Claude Code behind a role?</h2>
+<p class="answer">Install the botrbac command, log in by approving a code in your browser, and install the hook for Claude Code. New computers start on a Read-only role. Pick a template such as Coding or Coding, limited shell on the website, then add tools from Activity when something you want is blocked. The whole setup takes a few minutes.</p>
+<pre class="guide-code"><code>botrbac login
+botrbac hooks install claude-code --user
+botrbac doctor</code></pre>
+<p>The full steps, including the install command for your system, are in the <a href="/docs/terminal">Terminal guide</a>.</p>
+
+<h2 id="both">Should I use both?</h2>
+<p class="answer">Yes. They do not conflict: Claude Code’s deny rules still refuse what they match, and Bot RBAC’s hook refuses what the role does not allow, so a call must pass both. Keep a few deny rules for secrets in your settings files, and use a Bot RBAC role for the shared, logged limit across your computers and agents.</p>
+
+<h2 id="honest-limits">What can neither of them stop?</h2>
+<p class="answer">The person who owns the computer. They can edit settings, remove a hook or uninstall botrbac. Bot RBAC Terminal limits agents, not you. It also only sees calls that pass through its hook or gateway, and an allowed program can still be misused, so an allowed git can push to any branch your credentials reach.</p>
+<p>The full list is in <a href="/docs/terminal">the Terminal guide</a> and the <a href="/docs/security">security guide</a>.</p>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Give your coding agent a role</h2>
+<p>Start on Read only, watch Activity, and add only the tools it needs. Free and open source.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/terminal">Terminal guide</a></p>
+{% endblock %}

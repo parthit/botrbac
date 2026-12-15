@@ -5,7 +5,7 @@
     "api/index.py": {
       "maxDuration": 120,
       "includeFiles": "src/scoped_drive_mcp/templates/**",
-      "excludeFiles": "{tests/**,docs/**,scripts/**,.venv/**,**/__pycache__/**,node_modules/**}"
+      "excludeFiles": "{tests/**,docs/**,scripts/**,.venv/**,**/__pycache__/**,node_modules/**,**/googleapiclient/discovery_cache/documents/[a-ce-z0-9]*.json,**/googleapiclient/discovery_cache/documents/d[a-qs-z0-9]*.json}"
     },
     "api/blob-sign.mjs": {
       "maxDuration": 10

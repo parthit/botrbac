@@ -37,6 +37,9 @@ VALID_ARGS = {
     "request_access": {"description": "the budget sheet", "reason": "to answer a question"},
     "check_access_request": {"request_id": "A" * 32},
 }
+# What the person's assistants hold. Seeing the list is for every role; holding stops the
+# others' writes, so it is for a connection that may write.
+CHECKOUT_TOOLS = {"checkout", "checkin"}
 
 MAILBOX_TOOLS = {
     "request_link",
@@ -47,6 +50,8 @@ MAILBOX_TOOLS = {
     "get_thread",
     "reply",
     "mark_read",
+    "list_attachments",
+    "get_attachment",
     "list_assistants",
     "set_status",
     "list_tasks",
@@ -97,7 +102,26 @@ TWITTER_READ_TOOLS = {
     "twitter_read_post",
     "twitter_search",
 }
-OPTIONAL_TOOLS = NOTION_READ_TOOLS | ONEDRIVE_READ_TOOLS | ONEDRIVE_WRITE_TOOLS | TWITTER_READ_TOOLS
+# Read-only, the person's own Gmail, registered only when Gmail is configured.
+GMAIL_READ_TOOLS = {
+    "gmail_list_allowed",
+    "gmail_search",
+    "gmail_read_message",
+    "gmail_read_thread",
+}
+# Drafts in the person's own Gmail, for connections that may edit; never sent.
+GMAIL_DRAFT_TOOLS = {"gmail_create_draft", "gmail_draft_reply"}
+# Files on messages: listed only for a connected app whose owner turned on
+# attachments:read (test_attachments.py), so never for these token-only principals.
+ATTACHMENT_TOOLS = {"list_attachments", "get_attachment"}
+OPTIONAL_TOOLS = (
+    GMAIL_DRAFT_TOOLS
+    | NOTION_READ_TOOLS
+    | ONEDRIVE_READ_TOOLS
+    | ONEDRIVE_WRITE_TOOLS
+    | TWITTER_READ_TOOLS
+    | GMAIL_READ_TOOLS
+)
 UPLOAD_TOOLS = {"start_upload", "append_chunk", "finish_upload", "cancel_upload", "save_export"}
 SHARED_WRITE_TOOLS = {
     "create_shared_doc",
@@ -117,12 +141,14 @@ VIEWER_EXPECTED = (
         "export_file",
         "request_access",
         "check_access_request",
+        "list_checkouts",
     }
     | MAILBOX_TOOLS
     | SHARED_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
+    | GMAIL_READ_TOOLS
     | DROP_READ_TOOLS
 )
 EXPECTED = {
@@ -135,21 +161,27 @@ EXPECTED = {
         "update_file_content",
         "rename_file",
     }
+    | CHECKOUT_TOOLS
     | SHARED_WRITE_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
-    | ONEDRIVE_WRITE_TOOLS,
+    | ONEDRIVE_WRITE_TOOLS
+    | GMAIL_DRAFT_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
+    | {"list_checkouts"}
+    | CHECKOUT_TOOLS
     | MAILBOX_TOOLS
     | SHARED_TOOLS
     | SHARED_WRITE_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
+    | GMAIL_READ_TOOLS
     | DROP_READ_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
-    | ONEDRIVE_WRITE_TOOLS,
+    | ONEDRIVE_WRITE_TOOLS
+    | GMAIL_DRAFT_TOOLS,
 }
 
 FORBIDDEN_TOOL_WORDS = ("move", "share", "permission", "delete", "parent")
@@ -224,7 +256,7 @@ async def test_list_tools_filtered_by_role(service) -> None:
             names = {t.name for t in await mcp.list_tools()}
         finally:
             current_principal.reset(token)
-        assert names == EXPECTED[role] - OPTIONAL_TOOLS
+        assert names == EXPECTED[role] - OPTIONAL_TOOLS - ATTACHMENT_TOOLS
     assert await mcp.list_tools() == []
 
 

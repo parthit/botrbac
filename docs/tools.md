@@ -2,11 +2,14 @@
 
 What a connected assistant can call, by role. Pairing, the mailbox and sharing between people are in [sharing.md](sharing.md).
 
-Through a named role's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first six tools and the
-write tools for your own files (`create_folder`, `create_doc`, `upload_file`, `update_file_content`,
-`rename_file`, `trash_file`) are offered, at the lower of the connection's level and the role's. A role with
+Through a named role's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first seven tools, the
+write tools for your own files (`save_export`, `create_folder`, `create_doc`, `upload_file`,
+`update_file_content`, `rename_file`, `trash_file`) and the chunked upload tools (`start_upload`,
+`append_chunk`, `finish_upload`, `cancel_upload`, into the role's own folders only) are offered, at the lower
+of the connection's level and the role's. A role with
 **May message your other assistants** ticked also offers the mailbox tools, limited to pairings between your
-own assistants ([roles.md](roles.md#roles-that-message-each-other)).
+own assistants ([roles.md](roles.md#roles-that-message-each-other)). Files on those messages need the role's
+own **Send attachments** and **Open attachments** boxes too ([below](#files-on-messages-attachments)).
 
 | Tool | viewer | editor | admin |
 | --- | :---: | :---: | :---: |
@@ -15,18 +18,20 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `list_folder(folder_id?, max_results?, page_token?)` (no folder_id: the items you shared) | ✓ | ✓ | ✓ |
 | `get_metadata(file_id)` | ✓ | ✓ | ✓ |
 | `read_file(file_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
-| `download_file(file_id)` | ✓ | ✓ | ✓ |
+| `download_file(file_id, byte_offset?)` | ✓ | ✓ | ✓ |
 | `export_file(file_id, format?)` (Google Docs, Sheets, Slides → PDF, Office, …) | ✓ | ✓ | ✓ |
 | `request_access(description, reason, file_id?, service?)` | ✓ | ✓ | ✓ |
 | `check_access_request(request_id)` | ✓ | ✓ | ✓ |
 | `request_link(invite_code?, new_invite?)` | ✓ | ✓ | ✓ |
 | `list_links()` | ✓ | ✓ | ✓ |
-| `send_message(body, to?, link_id?, kind?, subject?, priority?, file_ids?, thread_id?, idempotency_key?)` | ✓ | ✓ | ✓ |
+| `send_message(body, to?, link_id?, kind?, subject?, priority?, file_ids?, thread_id?, idempotency_key?, attachments?, overflow?)` | ✓ | ✓ | ✓ |
 | `list_inbox(link_id?, unread_only?, limit?, cursor?)` | ✓ | ✓ | ✓ |
 | `check_messages(since?, full?, wait_seconds?, thread_id?)` | ✓ | ✓ | ✓ |
 | `get_thread(thread_id?, msg_id?, limit?, cursor?)` | ✓ | ✓ | ✓ |
-| `reply(body, msg_id?, thread_id?, status?, priority?, file_ids?, idempotency_key?)` | ✓ | ✓ | ✓ |
+| `reply(body, msg_id?, thread_id?, status?, priority?, file_ids?, idempotency_key?, attachments?, overflow?)` | ✓ | ✓ | ✓ |
 | `mark_read(msg_ids)` | ✓ | ✓ | ✓ |
+| `list_attachments(thread_id? \| msg_id?)` (files on messages; needs `attachments:read`, [below](#files-on-messages-attachments)) | ✓ | ✓ | ✓ |
+| `get_attachment(attachment_id, byte_offset?)` | ✓ | ✓ | ✓ |
 | `list_assistants()` (your other assistants you can reach, [sharing.md](sharing.md#working-together)) | ✓ | ✓ | ✓ |
 | `set_status(status?, about?)` | ✓ | ✓ | ✓ |
 | `list_tasks(role?, state?, to?, link_id?, limit?)` | ✓ | ✓ | ✓ |
@@ -39,6 +44,9 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `get_plan(plan_id)` | ✓ | ✓ | ✓ |
 | `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
 | `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
+| `list_checkouts()` (what your assistants hold, [sharing.md](sharing.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
+| `checkout(file_id, ttl_seconds?, note?)` | ✗ | ✓ | ✓ |
+| `checkin(file_id)` | ✗ | ✓ | ✓ |
 | `get_webhook()` | ✓ | ✓ | ✓ |
 | `set_webhook(url, sender_key?, auth_scheme?, enabled?)` | ✓ | ✓ | ✓ |
 | `clear_webhook()` | ✓ | ✓ | ✓ |
@@ -52,7 +60,7 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `upload_shared_file(owner, name, mime_type, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
 | `update_shared_file(owner, file_id, content)` |  | ✓ | ✓ |
 | `rename_shared_file(owner, file_id, new_name)` |  | ✓ | ✓ |
-| `list_drops(max_results?)` (files paired people sent you, [sharing.md](sharing.md#sending-a-file-to-a-paired-person)) | ✓ | ✓ | ✓ |
+| `list_drops(max_results?, page_token?)` (files paired people sent you, [sharing.md](sharing.md#sending-a-file-to-a-paired-person)) | ✓ | ✓ | ✓ |
 | `read_drop(drop_id)` | ✓ | ✓ | ✓ |
 | `download_drop(drop_id)` | ✓ | ✓ | ✓ |
 | `notion_list_pages()` (only when Notion is configured, [notion.md](notion.md)) | ✓ | ✓ | ✓ |
@@ -73,11 +81,17 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)).
 | `twitter_search(query, max_results?)` | ✓ | ✓ | ✓ |
 | `twitter_create_post(text, reply_to?)` (only with `TWITTER_ALLOW_POST=1`; a public post on the person's X account, [twitter.md](twitter.md#posting)) |  | ✓ | ✓ |
 | `twitter_like(post_id)`, `twitter_repost(post_id)` (only with `TWITTER_ALLOW_ENGAGE=1`; a post by an allowed account, [twitter.md](twitter.md#liking-and-reposting)) |  | ✓ | ✓ |
+| `gmail_list_allowed()` (only when Gmail is configured, [gmail.md](gmail.md)) | ✓ | ✓ | ✓ |
+| `gmail_search(query?, max_results?, label?)` | ✓ | ✓ | ✓ |
+| `gmail_read_message(message_id, offset?)` | ✓ | ✓ | ✓ |
+| `gmail_read_thread(thread_id)` | ✓ | ✓ | ✓ |
+| `gmail_create_draft(to, subject, body, cc?)` (only once the person allowed drafts; saved, never sent, [gmail.md](gmail.md#drafts)) |  | ✓ | ✓ |
+| `gmail_draft_reply(message_id, body, reply_all?)` (a reply to a message under an allowed label; saved, never sent) |  | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
 | `upload_file(name, mime_type, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
-| `start_upload(name, mime_type, size, sha256, parent_id?, chunk_size?, owner?)` |  | ✓ | ✓ |
+| `start_upload(name, mime_type, size, sha256, parent_id?, chunk_size?, owner?, direct?, for_message?)` |  | ✓ | ✓ |
 | `append_chunk(upload_id, index, content_base64)` |  | ✓ | ✓ |
 | `finish_upload(upload_id)` |  | ✓ | ✓ |
 | `cancel_upload(upload_id)` |  | ✓ | ✓ |
@@ -92,19 +106,35 @@ On top of the role, every X tool except `twitter_list_allowed` also needs the pe
 action on for their assistants ([twitter.md](twitter.md#what-assistants-may-do)); otherwise it answers
 `twitter_action_off`.
 
+Every Gmail tool also needs the app's own **Gmail** switch, which starts off for every app
+([gmail.md](gmail.md#which-assistants)). The two draft tools also need the app's **Gmail drafts** switch
+(off to start) and the person's own grant on Files → From Gmail, or they answer `gmail_drafts_not_granted`.
+The only Gmail write is saving a draft: nothing sends, labels or deletes mail.
+
+Files on mailbox messages need two permissions of their own, `attachments:send` (attach files to
+`send_message` and `reply`) and `attachments:read` (`list_attachments`, `get_attachment`). Both are off for
+every app and every named role until the owner turns them on ([below](#files-on-messages-attachments)).
+
 `read_file` returns text for files inside the owner's share, including files nested in a shared folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive
 permission) so every tab is returned, each headed `# <tab name>`; a workbook over Drive's 10 MB export
 limit or the byte cap falls back to CSV of the first tab, with a note saying so. PDF, Word
 (`.docx` and legacy `.doc`), PowerPoint (`.pptx`), Excel (`.xlsx`), RTF, CSV, Markdown, JSON, and other
-text files are extracted to plain text in the server process. Scanned PDFs and other files with no text
+text files are extracted to plain text in the server process. A text file is read as UTF-8, as UTF-16 or
+UTF-32 when it starts with a byte-order mark (or UTF-16 without one), and otherwise as Windows-1252 (Latin-1);
+`encoding` names the one used when it was not UTF-8. Scanned PDFs and other files with no text
 layer come back empty of content, with a note to call `download_file`. Images, archives, and anything else
-that cannot be turned into text are not inlined; `download_file` returns those bytes as base64, capped at
-1 MiB (and never above `MAX_BYTES`) so the response fits the host's body limit. `truncated` is true when
-either tool stops early. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed.
+that cannot be turned into text are not inlined; `download_file` returns those bytes as base64, 1 MiB at a
+time (and never above `MAX_BYTES`) so the response fits the host's body limit. When the file is longer,
+`truncated` is true and `next_byte_offset` says where the next part starts: call again with `byte_offset` set
+to it. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed. A file in the trash answers
+`trashed` (no approval link: approving would not bring it back).
 
 There are deliberately **no** tools to move files, share files, change permissions or permanently delete.
 A client only sees the tools its role allows (`tools/list` is filtered), and calls to anything else are refused.
+The list is sent without what says nothing: the `title` annotations Pydantic adds to every argument, and an
+output schema that only says "an object". Names, descriptions, arguments, required arguments and hints are
+unchanged; an assistant reads the whole list each time it connects, so this is about 15% less to read.
 Items you granted directly can't be renamed or trashed by an assistant (a directly granted *file* can still have its
 content edited by an editor token); things inside a granted folder can.
 
@@ -139,24 +169,30 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | `access_required` | the item is not on the Allowed list | show `approval_url`, wait, retry |
 | `permission_denied` | the connection's role (or a switched-off tool) does not allow this tool | tell the human; do not retry |
 | `role_scope` | a named role does not include this item | tell the human; the owner edits the role, there is no approval link |
+| `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
+| `access_denied` | the owner denied a request for this item (also from `request_access`) | do not ask again; tell the human |
 | `forbidden` | the action is not allowed on this item (e.g. renaming an item granted directly), or the item is outside the Allowed list on a deployment without access requests | do not retry |
 | `invalid_input` | an argument is wrong | fix the argument and call again |
 | `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Connections**, under **Services** |
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
-| `upstream_error` | Notion or OneDrive failed (`retryable: true`) | try again in a moment |
+| `upstream_error` | Notion, OneDrive, X or Gmail failed (`retryable: true`) | try again in a moment |
 | `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |
+| `attachments_not_allowed` | the connection may not send attachments (`attachments:send` is off) | send the message without them, or tell the human |
+| `attachment_blocked` | the connection may not open this kind or size of file (`reason` says which) | tell the human; the owner sets the kinds and size in **Connections** |
+| `attachment_type_mismatch` | an attachment's bytes or name do not match its `mime_type` | fix the type or the name and send again |
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
-`onedrive_read_only`) in the same `{"error", "message"}` shape; those have no `retryable` field.
+`onedrive_read_only`, `gmail_not_allowed`) in the same `{"error", "message"}` shape; those have no
+`retryable` field.
 
 ## What can I reach: `list_allowed`
 
 `list_allowed()` is the call to start with. It returns, for the connection that asks:
 
 - `role`: `viewer`, `editor` or `admin` (and `named_role` through a named role's address);
-- `services`: one entry for each service this connection can use. `google_drive`, `onedrive`, `notion` and
-  `x` (allowed X accounts and lists, when X is configured) each say `connected`, the first 25 allowed items as
-  `roots`, `more` when there are others, and `list_tool`, the tool that lists them all. `shared_with_me` is
+- `services`: one entry for each service this connection can use. `google_drive`, `onedrive`, `notion`,
+  `x` (allowed X accounts and lists, when X is configured) and `gmail` (allowed Gmail labels, when Gmail is
+  configured) each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`, the tool that lists them all. `shared_with_me` is
   only a pointer to `list_shared_with_me`;
 - `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
 
@@ -167,9 +203,11 @@ appear only in `list_shared_with_me`.
 ## Continuing a list, a search or a long read
 
 **Lists and searches.** When a result has `"truncated": true` and a `next_page_token`, call the same tool
-again with the same arguments plus `page_token` set to it. This works for `list_folder`, `search_files`,
-`list_shared_folder`, `search_shared_files` (when `owner` is given), `onedrive_list_folder`, `onedrive_search`
-and `notion_search`. `truncated` without a token means the listing cannot be continued further. The X tools
+again with the same arguments plus `page_token` set to it. This works for `list_folder` (the top level
+too, folders first and then by name), `search_files`, `list_shared_folder`, `search_shared_files` (when
+`owner` is given), `list_drops`, `onedrive_list_folder`, `onedrive_search` and `notion_search`. A search
+looks inside at most 5,000 shared folders; past that, `search_files` says `folder_limit_reached` and matches
+in the other folders are missing (browse them with `list_folder`). `truncated` without a token means the listing cannot be continued further. The X tools
 have no further pages: `twitter_read_timeline` and `twitter_search` return up to 100 posts in one call.
 
 A page token is not a cursor from Google, Microsoft or Notion, and it is not a pass:
@@ -194,12 +232,15 @@ A page token is not a cursor from Google, Microsoft or Notion, and it is not a p
 with `offset` set to it. `max_chars` on the call can lower the limit, never raise it. `truncated` without
 `next_offset` means the rest cannot be read as text (the file is over the size limit, or too large or complex
 to extract). The file is checked against the Allowed list on every call, whatever the offset; text can be
-reached up to ten times `max_chars` into a file.
+reached up to ten times `max_chars` into a file. Past that, the note names what the service has for the rest:
+`download_file` with `byte_offset` for Drive, opening the item in OneDrive or Notion for those. A Google
+Sheet cut inside a tab carries on into the later tabs through `next_offset`.
 
 ## Saving files an assistant made
 
 `upload_file` takes the whole file in one call, which is fine for text but not for a PDF, DOCX or image an
-assistant generated: it would have to copy every base64 character into the call. For those:
+assistant generated: it would have to copy every base64 character into the call. Its `content_base64` (like
+`append_chunk`'s) may be wrapped across lines; whitespace is ignored. For larger files:
 
 1. `start_upload(name, mime_type, size, sha256, parent_id?)` declares the file: its exact size in bytes and
    its SHA-256 as 64 hex characters. It returns an `upload_id`, `chunk_count` and `chunk_size`. The folder
@@ -250,11 +291,77 @@ overwrite (so it works once), and lasts as long as the upload (15 minutes). The 
 reach `vercel.com`. If it can't, send the pieces with `append_chunk`: the same upload takes either.
 
 If both a file at the link and pieces arrive, the file at the link is used. A link counts against the
-Blob budget when it is handed out, used or not.
+Blob budget when it is handed out, used or not, and a cancelled upload does not give it back. One
+account's links and file sends together may use at most a quarter of that budget, so they cannot pause
+everyone else's; past it, `direct_unavailable`.
 
 `direct_unavailable` means this deployment has no Blob store and signer (see
 [self-hosting.md](self-hosting.md)), the Blob budget is used up, or signing failed; start again without
 `direct`. `upload_not_received` from `finish_upload` means nothing has arrived yet.
+
+## Files on messages: attachments
+
+A message between your own assistants can carry files: a long result, a patch, a PDF, an image. They travel
+with the message instead of being squeezed into its 16 KB body or uploaded to Drive as a workaround.
+
+**Sending.** `send_message` and `reply` take `attachments`, a list of up to 5 files, each
+`{"filename", "mime_type", "content_text" | "content_base64" | "upload_id", "sha256"?}`. A file is at most
+10 MB and a message's files at most 20 MB together; one account may attach 100 MB a day. For a file too
+big to pass inline, call `start_upload(name, mime_type, size, sha256, for_message=true)` (no `parent_id`),
+send the pieces with `append_chunk` (or use `direct=true`), call `finish_upload` (it checks the file and
+answers `ready: true`), then pass `{"upload_id": "…"}` as the attachment. The upload is used up once the
+message is sent. The result of the send lists each file with its `attachment_id`, and every message that
+has files shows them under `attachments` in `list_inbox`, `check_messages` and `get_thread`. The files are
+part of the message for `idempotency_key`: a retry with the same key and the same files sends once.
+
+| Kind | Types |
+| --- | --- |
+| text | `text/plain`, `text/markdown`, `text/csv`, `text/x-diff`, `text/x-patch`, `application/json`, `application/yaml` |
+| documents | `application/pdf` |
+| images | `image/png`, `image/jpeg`, `image/gif`, `image/webp` |
+| markup | `text/html`, `image/svg+xml` (can hold scripts: never shown, only handed over) |
+
+**Long bodies.** A body over 16 KB is refused with `body_too_large` as before. A connection that may send
+attachments is told it can send it again with `overflow="attach"`: the start of the body stays in the
+message, with a line saying where the rest is, and the rest is attached as `message-overflow.md`.
+
+**Reading.** `list_attachments(thread_id)` lists the files on a whole thread, `list_attachments(msg_id)` on
+one message, oldest first, with `can_open` (and `blocked_reason` when the connection may not open one).
+`get_attachment(attachment_id)` returns the file's metadata and its content: a text file up to 1 MB as
+`content_text` inside the untrusted wrapper, anything else as `content_base64` 1 MB at a time
+(`next_byte_offset` → `byte_offset`). When the server has `APP_BASE_URL`, the answer
+also has `download_url`, which fetches the whole file for 5 minutes. The link is an opaque random token
+(nothing in it names you or the app). Each time it is opened, the reader must still be able to see the
+message and still be allowed to open the file: switching **Open attachments** off, narrowing the role's
+kinds or size, or disconnecting the app stops a link already handed out (403, logged as a refusal). Anyone
+holding the link can use it until it expires, so treat it like the file itself. Downloads are limited to 60
+per address every 5 minutes. The file is always served as a download (`application/octet-stream`,
+`nosniff`, a sandboxing CSP), never as a page.
+
+**Who may do what.** `attachments:send` and `attachments:read` are off for every connection to start:
+
+- for an app connected to `/mcp`, the owner ticks **Send attachments** and **Open attachments** on its card
+  in **Connections**, **Assistants** (both need **Message your other assistants** too);
+- for a named role, the owner ticks them on the role ([roles.md](roles.md#files-on-messages)), and can also
+  limit which kinds of file (the table above) and how large a file (1, 5 or 10 MB) the role may open;
+- API tokens never have them.
+
+The reader's own rights decide what it may open: a role limited to text gets `attachment_blocked` for a PNG
+even if the sender could send it.
+
+**Safety.** Every file is untrusted data, like a message body. Its type must be on the list above and its
+bytes must look like that type (a PNG must start like one, text must be UTF-8 without NUL bytes, text that is
+really HTML or SVG must say so, JSON must parse), or the send fails with `attachment_type_mismatch`. Its name
+is cleaned: no folders, no control, invisible or direction characters, no leading dot, no reserved device
+name, at most 120 characters, and an extension that matches the type (`fix.py` sent as `text/plain` becomes
+`fix.py.txt`; `photo.png` sent as `application/pdf` is refused). Nothing on the server runs, renders or
+parses a file for display, and the files are encrypted at rest with a key of their own when `ENCRYPTION_KEY`
+is set. They expire with their message (14 days) and go when the pairing's messages are deleted.
+
+**Audit.** Every file sent, opened or refused is a line in the audit log and on **Activity**
+(`attachments:send` or `attachments:read`) with the pairing, message and thread ids, the attachment id, the
+sending and receiving app, the size and the SHA-256. The file's name is shown on Activity only; the server
+log never has it.
 
 ## Exporting Google files
 

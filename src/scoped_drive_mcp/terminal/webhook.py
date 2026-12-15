@@ -195,7 +195,8 @@ class AuditWebhook:
         record = self.get(email)
         if not record:
             return None
-        last = record.get("last") if isinstance(record.get("last"), dict) else {}
+        found = record.get("last")
+        last = found if isinstance(found, dict) else {}
         failures = int(last.get("failures") or 0)
         if failures >= MAX_FAILURES and self.clock() - float(last.get("at") or 0) < PAUSE:
             return None  # paused: these rows are not sent, now or later

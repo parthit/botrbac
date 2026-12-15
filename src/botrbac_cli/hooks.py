@@ -167,9 +167,10 @@ def expect_hook(agent: str, expected: bool) -> None:
 
 def hook_report(cwd: Path | None = None) -> dict[str, str]:
     """{agent: status} for every agent botrbac installed a hook for."""
-    data = state.read_json("state.json", {}) or {}
+    data = state.read_json("state.json", {})
+    expected = data.get("hooks_expected") if isinstance(data, dict) else None
     report: dict[str, str] = {}
-    for agent in data.get("hooks_expected") or []:
+    for agent in expected if isinstance(expected, list) else []:
         if agent == "claude-code":
             report[agent] = claude_code_hook_status(cwd)
         else:

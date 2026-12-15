@@ -12,7 +12,6 @@ from typing import Any
 
 from ..auth import current_actor
 from ..request_memo import DRIVE_SIGN_IN, forget
-from .backends import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -21,14 +20,19 @@ from .keys import (
     ACTIVITY_MAX,
     ALLOWLIST_KEY,
     BOT_TOKEN_KEY,
+    GMAIL_EPOCH_KEY,
+    GMAIL_TOKEN_KEY,
     GUEST_ROW_EVERY,
+    NOTION_EPOCH_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_EPOCH_KEY,
     ONEDRIVE_TOKEN_KEY,
+    OWNER_ENDED_KEY,
     OWNER_TOKEN_KEY,
     TWITTER_EPOCH_KEY,
     TWITTER_TOKEN_KEY,
 )
+from .protocol import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")
@@ -219,7 +223,16 @@ class TokenVault:
         payload: dict[str, str] = {"t": token, "email": email, "at": utc_now()}
         if scopes:
             payload["scopes"] = scopes
-        self.store.set(key, self._fernet.encrypt(json.dumps(payload).encode()).decode())
+        self.store.set(key, self._seal(key, payload))
+
+    def _seal(self, key: str, payload: dict[str, str]) -> str:
+        """The record encrypted, naming the slot it is saved in. Every connection shares
+        one key, so without this a record copied into another connection's slot (a Gmail
+        token into X's) would be sent to that other service."""
+        if self._fernet is None:
+            raise RuntimeError("ENCRYPTION_KEY is not set")
+        sealed = {**payload, "slot": key}
+        return self._fernet.encrypt(json.dumps(sealed).encode()).decode()
 
     def _take(self, key: str) -> dict[str, str] | None:
         if self._fernet is None:
@@ -230,12 +243,20 @@ class TokenVault:
         from cryptography.fernet import InvalidToken
 
         try:
-            return json.loads(self._fernet.decrypt(raw.encode()))
+            record = json.loads(self._fernet.decrypt(raw.encode()))
         except (InvalidToken, ValueError):
             return None
+        if not isinstance(record, dict):
+            return None
+        # A record saved for another slot was moved here: refused. One saved before
+        # records named their slot has none, and is read as before.
+        if record.get("slot", key) != key:
+            return None
+        return record
 
     def set_owner(self, token: str, email: str, scopes: str | None = None) -> None:
         self._put(OWNER_TOKEN_KEY, token, email, scopes)
+        self.store.delete(OWNER_ENDED_KEY)  # a new connection starts unrefused
         forget(DRIVE_SIGN_IN)  # this request reads the new sign-in from here on
 
     def owner(self) -> dict[str, str] | None:
@@ -293,9 +314,13 @@ class TokenVault:
         email: str,
         workspace_id: str = "",
         workspace_name: str = "",
-    ) -> None:
+        *,
+        epoch: str | None = None,
+    ) -> bool:
         """This person's Notion connection. Encrypted like the Drive token, and naming the
-        account it belongs to, so a record copied into another person's slot is refused."""
+        account it belongs to, so a record copied into another person's slot is refused.
+        `epoch` works as for set_onedrive: a refresh passes the epoch it read before calling
+        Notion, and its write is refused (False) once the connection was ended or replaced."""
         if self._fernet is None:
             raise RuntimeError("ENCRYPTION_KEY is not set")
         payload = {
@@ -307,9 +332,13 @@ class TokenVault:
         }
         if refresh_token:
             payload["r"] = refresh_token
-        self.store.set(
-            NOTION_TOKEN_KEY, self._fernet.encrypt(json.dumps(payload).encode()).decode()
-        )
+        blob = self._seal(NOTION_TOKEN_KEY, payload)
+        if epoch is not None:
+            return self._put_refreshed(
+                NOTION_TOKEN_KEY, NOTION_EPOCH_KEY, epoch, access_token, blob
+            )
+        self._change(NOTION_EPOCH_KEY, lambda: self.store.set(NOTION_TOKEN_KEY, blob))
+        return True
 
     def notion(self) -> dict[str, str] | None:
         """The stored Notion connection for the current person, or None."""
@@ -324,12 +353,14 @@ class TokenVault:
         return record
 
     def clear_notion(self) -> None:
-        self.store.delete(NOTION_TOKEN_KEY)
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(NOTION_EPOCH_KEY, lambda: self.store.delete(NOTION_TOKEN_KEY))
 
-    # ---- connection epochs (OneDrive, X) -----------------------------------------------
+    # ---- connection epochs (Notion, OneDrive, X) ---------------------------------------
 
     def connection_epoch(self, key: str) -> str:
-        """The current epoch of a connection (ONEDRIVE_EPOCH_KEY or TWITTER_EPOCH_KEY)."""
+        """The current epoch of a connection (NOTION_EPOCH_KEY, ONEDRIVE_EPOCH_KEY or
+        TWITTER_EPOCH_KEY)."""
         return self.store.get(key) or ""
 
     def _new_epoch(self, key: str) -> None:
@@ -400,7 +431,7 @@ class TokenVault:
             payload["scp"] = scopes
         if refresh_token:
             payload["r"] = refresh_token
-        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        blob = self._seal(ONEDRIVE_TOKEN_KEY, payload)
         if epoch is not None:
             return self._put_refreshed(
                 ONEDRIVE_TOKEN_KEY, ONEDRIVE_EPOCH_KEY, epoch, access_token, blob
@@ -458,7 +489,7 @@ class TokenVault:
             payload["r"] = refresh_token
         if actions_saved:
             payload["acts"] = "1"
-        blob = self._fernet.encrypt(json.dumps(payload).encode()).decode()
+        blob = self._seal(TWITTER_TOKEN_KEY, payload)
         if epoch is not None:
             return self._put_refreshed(
                 TWITTER_TOKEN_KEY, TWITTER_EPOCH_KEY, epoch, access_token, blob
@@ -482,6 +513,54 @@ class TokenVault:
         # A refresh still running sees the new epoch and does not write back.
         self._change(TWITTER_EPOCH_KEY, lambda: self.store.delete(TWITTER_TOKEN_KEY))
 
+    def set_gmail(
+        self,
+        access_token: str,
+        refresh_token: str | None,
+        email: str,
+        expires_at: float,
+        scopes: str,
+        *,
+        epoch: str | None = None,
+    ) -> bool:
+        """This person's Gmail connection. Encrypted like the Drive token, and naming the
+        account it belongs to (the mailbox's own address, checked to be the signed-in
+        one), so a record copied into another person's slot is refused. `scopes` is what
+        Google granted; a record whose scopes are not acceptable is never used
+        (gmail.service). `epoch` works as for set_onedrive."""
+        if self._fernet is None:
+            raise RuntimeError("ENCRYPTION_KEY is not set")
+        payload = {
+            "t": access_token,
+            "email": email,
+            "at": utc_now(),
+            "exp": str(int(expires_at)),
+            "scp": scopes,
+        }
+        if refresh_token:
+            payload["r"] = refresh_token
+        blob = self._seal(GMAIL_TOKEN_KEY, payload)
+        if epoch is not None:
+            return self._put_refreshed(GMAIL_TOKEN_KEY, GMAIL_EPOCH_KEY, epoch, access_token, blob)
+        self._change(GMAIL_EPOCH_KEY, lambda: self.store.set(GMAIL_TOKEN_KEY, blob))
+        return True
+
+    def gmail(self) -> dict[str, str] | None:
+        """The stored Gmail connection for the current person, or None."""
+        record = self._take(GMAIL_TOKEN_KEY)
+        if not record or not record.get("t"):
+            return None
+        want = self.expected() if self.expected is not None else None
+        have = record.get("email")
+        if want and (not have or str(have).strip().lower() != want.strip().lower()):
+            logger.warning("stored Gmail connection belongs to a different account; ignored")
+            return None
+        return record
+
+    def clear_gmail(self) -> None:
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(GMAIL_EPOCH_KEY, lambda: self.store.delete(GMAIL_TOKEN_KEY))
+
     def bot(self) -> dict[str, str] | None:
         """A bot-account token from before sign-in became per person. Nothing writes
         one any more; this only reads what an old store may still hold."""
@@ -489,7 +568,33 @@ class TokenVault:
 
     def clear_owner(self) -> None:
         self.store.delete(OWNER_TOKEN_KEY)
+        self.store.delete(OWNER_ENDED_KEY)
         forget(DRIVE_SIGN_IN)
+
+    # Google refusing to renew the Drive connection. Only a hash of the refused token is
+    # kept, apart from the token's record, so marking never races a reconnect: the new
+    # token's hash differs, and the old mark then matches nothing.
+    @staticmethod
+    def _ended_tag(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()[:32]
+
+    def mark_owner_ended(self, token: str) -> None:
+        """Google refused to renew `token`: the Services card asks to reconnect."""
+        tag = self._ended_tag(token)
+        if self.store.get(OWNER_ENDED_KEY) != tag:
+            self.store.set(OWNER_ENDED_KEY, tag)
+
+    def mark_owner_renewed(self, token: str) -> None:
+        """Google renewed `token` after all (its client settings were put back)."""
+        if self.store.get(OWNER_ENDED_KEY) == self._ended_tag(token):
+            self.store.delete(OWNER_ENDED_KEY)
+
+    def owner_ended(self, record: dict[str, str] | None) -> bool:
+        """Whether Google refused to renew the token in `record` (from `owner()`)."""
+        token = record.get("t") if record else None
+        if not token:
+            return False
+        return self.store.get(OWNER_ENDED_KEY) == self._ended_tag(token)
 
 
 # ---- activity log -----------------------------------------------------------

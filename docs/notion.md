@@ -1,5 +1,7 @@
 # Notion
 
+**Status: beta.** Works and is tested against a fake Notion; newer than the Drive core, and details may change. See the [maturity table](../README.md#how-mature-each-part-is).
+
 Notion is an optional second connection, next to Google Drive. Assistants can **read** the Notion pages and
 databases a person allows. They cannot edit Notion.
 
@@ -23,7 +25,9 @@ To share more pages with Bot RBAC, use **Pick pages in Notion** on the same tab.
 screen.
 
 Disconnecting Notion clears the list of allowed Notion pages, and so does connecting a different
-workspace. A copy of a synced block shows content from another page; it is read only when that page is
+workspace. A token refresh that finishes after Disconnect (or an admin reset) is not saved, and the
+new tokens it got are revoked at Notion, so the connection cannot come back. An @-mention of a page or
+database that the list does not cover reads as `[page mention]`, without its title. A copy of a synced block shows content from another page; it is read only when that page is
 allowed too.
 
 ## Tools
@@ -82,7 +86,7 @@ If it doesn't work:
 
 | Symptom | Fix |
 | --- | --- |
-| No Notion card on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
+| Notion is listed under **Not on this server** on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
 | Notion shows an error about the redirect URI instead of its consent screen | The connection's redirect URI must be exactly `<APP_BASE_URL>/connect/notion/callback`: same scheme and host, no trailing slash |
 | "Notion connection expired" | Connecting took too long or finished in another browser. Choose **Connect Notion** again |
 | A page is missing from **Files → From Notion** | It wasn't shared on Notion's screen. Use **Pick pages in Notion** on that tab |

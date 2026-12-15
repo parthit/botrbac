@@ -21,7 +21,7 @@ repository. The agent-facing text is listed below. Sizes are bytes at `34480e4`,
 | `docs/tools.md` | 18,033 | assistants using the product | tool and role table, error codes |
 | `docs/agent-setup.md` | 12,015 | an agent setting up a deployment | runbook (a different task type) |
 | `docs/terminal-agent-setup.md` | 14,959 | an agent setting up Terminal | runbook, generated from `templates/terminal_setup.md` (14,721) |
-| `AUDIT-2026-12-03.md` | 21,584 | maintainers | dated report, not instructions |
+| `AUDIT-2026-12-03.md` (now `docs/audits/AUDIT-2026-12-03.md`) | 21,584 | maintainers | dated report, not instructions |
 
 Out of scope: product docs for people (`README.md`, `docs/self-hosting.md`, `docs/terminal.md`,
 `docs/sharing.md`, and the rest of `docs/`). They are not instructions for working on the code.
@@ -71,7 +71,8 @@ The layout block (≈80 lines) is R: each line repeats a module's docstring. Unt
   (`test_botrbac_cli_does_not_import_the_server`).
 - Data model, consistency, failure handling, known debt: J (design rationale for people).
 - Scorecard: two claims were stale. "No type checker in CI" was false (mypy runs in CI), and
-  "1,700 tests" was false (the suite has over 3,000). Corrected.
+  "1,700 tests" was false (the suite has over 3,000). Corrected. (The scorecard has since been
+  removed: a project should not grade itself.)
 
 ### `docs/security.md`
 A threat model and the promises the server makes. J for people. Where a promise is mechanical, the
@@ -84,8 +85,9 @@ read it, but `test_tools_md_role_table_matches_policy` now fails when the two di
 error code must exist in the code (`test_tools_md_error_codes_exist_in_code`).
 
 ### `AUDIT-2026-12-03.md`
-A dated report, not instructions. Left as it is. It is flagged here because it sits at the root,
-where an agent may read it as current guidance.
+A dated report, not instructions. Left as it is. It is flagged here because it sat at the root,
+where an agent may read it as current guidance. It has since moved to
+[audits/](audits/README.md), which says what it is: a self-review, not an independent audit.
 
 ## 3. What moved into checks
 

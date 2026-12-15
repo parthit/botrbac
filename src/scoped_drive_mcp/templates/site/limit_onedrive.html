@@ -1,0 +1,59 @@
+{% extends "site/_layout.html" %}
+{%- set home = site.base_url or "https://botrbac.com" -%}
+{%- set mcp_url = home ~ "/mcp" -%}
+{%- set howto_steps = [
+  "Sign in at " ~ home ~ " and connect Google Drive first; OneDrive is added next to it.",
+  "On Files, open From OneDrive and choose Connect OneDrive, or Connect for reading only if assistants should never write.",
+  "Browse your OneDrive and choose Allow on the folder or files an assistant may use.",
+  "Add " ~ mcp_url ~ " to ChatGPT, Claude, Grok or Cursor as a custom connector, sign in, and choose Read only.",
+  "Ask for a file you did not allow and check that it is refused with an approval link.",
+] -%}
+{% block jsonld %}{{ ld.article(page) }}{{ ld.howto("Limit an AI assistant to one OneDrive folder", howto_steps) }}{% endblock %}
+{% block eyebrow %}How to{% endblock %}
+{% block h1 %}Give ChatGPT or Claude only one OneDrive folder{% endblock %}
+{% block lede %}How to let an AI assistant use one OneDrive folder, read only or with editing, while the rest of your OneDrive stays out of its reach.{% endblock %}
+{% block body %}
+<h2 id="problem">Can I give an assistant one OneDrive folder?</h2>
+<p class="answer">Not through Microsoft’s permissions alone. For personal accounts, Microsoft offers apps access to the whole OneDrive or nothing; there is no per-folder permission. To keep an assistant in one folder, something has to check each request against a list. Bot RBAC does that: you allow a folder, and every call outside it is refused.</p>
+
+<h2 id="how">How do I set it up?</h2>
+<p class="answer">Sign in to Bot RBAC, connect OneDrive, and choose Allow on the folder the assistant may use. Then add Bot RBAC’s address to your assistant as a custom connector and give it a role. Every OneDrive call is checked against your list before Bot RBAC asks Microsoft for anything, and the rest is refused.</p>
+<ol class="guide-steps">
+  <li><b>Sign in</b> at <a href="/login">{{ home }}</a>. Google Drive is the first connection; OneDrive is added next to it.</li>
+  <li><b>Connect OneDrive</b> on <b>Files → From OneDrive</b>. Choose <b>Connect for reading only</b> if assistants should never write.</li>
+  <li><b>Allow the folder.</b> Browse your OneDrive and choose <b>Allow</b>. Everything inside an allowed folder is included. The top of the drive cannot be allowed, so the whole drive is never shared by one click.</li>
+  <li><b>Connect the assistant</b> to <code>{{ mcp_url }}</code>, sign in, and choose <b>Read only</b> to start.</li>
+  <li><b>Test it.</b> Ask for a file outside the folder; it should be refused, with an approval link for you.</li>
+</ol>
+
+<h2 id="the-catch">What is different from Google Drive?</h2>
+<p class="answer">The first wall is missing. With Google Drive, Google itself opens only the files you picked to Bot RBAC. Microsoft has no such permission for personal OneDrive, so Bot RBAC’s server can reach the whole drive and its list is the only check. That matters if you use the hosted copy, because its operator holds the token.</p>
+<p>If that is a concern, <a href="/docs/self-hosting">run your own copy</a> so you hold the token, or keep sensitive files in a OneDrive you never connect. The <a href="/docs/security">security guide</a> explains the difference between services.</p>
+
+<h2 id="read-or-edit">Can the assistant change files in the folder?</h2>
+<p class="answer">Only with the right role and connection. Read only lists, searches, reads and downloads allowed files. Read and edit and Full can also create folders, upload new files, replace a file’s content and rename items inside allowed folders. No role can delete, move or share a OneDrive item, and a replaced file keeps its earlier version in OneDrive’s history.</p>
+<table class="gtable">
+  <caption>What each role may do in an allowed OneDrive folder</caption>
+  <thead><tr><th scope="col">Action</th><th scope="col">Read only</th><th scope="col">Read and edit, Full</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">List, search, read, download</th><td>Yes</td><td>Yes</td></tr>
+    <tr><th scope="row">Create folders, upload new files</th><td>No</td><td>Yes, inside allowed folders</td></tr>
+    <tr><th scope="row">Replace content, rename</th><td>No</td><td>Yes, inside allowed folders</td></tr>
+    <tr><th scope="row">Delete, move, share</th><td>No</td><td>No</td></tr>
+  </tbody>
+</table>
+<p>A connection made with <b>Connect for reading only</b> never writes, whatever the role. Work and school accounts whose administrators approve only reading can use it too.</p>
+
+<h2 id="which-assistants">Which assistants can I use with it?</h2>
+<p class="answer">Any assistant that can add a remote MCP server with OAuth sign-in: ChatGPT in developer mode, Claude on the web, desktop and mobile, Grok, Cursor and Muse. The same connection covers Google Drive, Notion and OneDrive, and each assistant you connect gets its own role, so one can edit a folder while another only reads it.</p>
+<p>The menu for each assistant is in <a href="/docs/connect#clients">Connect an assistant</a>.</p>
+
+<h2 id="revoke">How do I take access back?</h2>
+<p class="answer">Remove the folder on Files, or disconnect the assistant under Connections; the next call is refused within about two seconds. Disconnecting OneDrive deletes the token and clears the list. Microsoft gives apps like this no way to revoke a token, so also remove the permission in your Microsoft account’s app consent settings.</p>
+<p>For a personal account that is account.live.com/consent/Manage; for a work or school account, myapps.microsoft.com. The dashboard reminds you when you disconnect.</p>
+{% endblock %}
+{% block cta %}
+<h2 id="cta-title">Allow your first OneDrive folder</h2>
+<p>Connect for reading only, allow one folder, and ask your assistant about a file in it. Free and open source.</p>
+<p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/compare">Compare options</a></p>
+{% endblock %}

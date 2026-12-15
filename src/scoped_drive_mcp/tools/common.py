@@ -38,6 +38,10 @@ OFFSET = Field(
     description="Character position to start reading from: the next_offset of the "
     "previous chunk. Omit (0) to start at the beginning."
 )
+BYTE_OFFSET = Field(
+    description="Byte position to start from: the next_byte_offset of the previous part. "
+    "Omit (0) to start at the beginning."
+)
 MAX_CHARS = Field(
     description="Most characters of text to return. It can only lower the server's own "
     "limit (see list_allowed), never raise it."

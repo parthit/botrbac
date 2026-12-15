@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import fsrules, policyfs
-from botrbac_cli.fsrules import WINDOWS_ALIAS, Access, FileRules, split, windows_alias
-from botrbac_cli.policyfs import Audit, PolicyOps, RulesFile
+from botrbac_cli.sandbox import fsrules, policyfs
+from botrbac_cli.sandbox.fsrules import WINDOWS_ALIAS, Access, FileRules, split, windows_alias
+from botrbac_cli.sandbox.policyfs import Audit, PolicyOps, RulesFile
 
 RULES = """
 fs/write:src/**

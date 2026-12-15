@@ -33,7 +33,8 @@ SENT_MESSAGE = (
 
 @dataclass(frozen=True)
 class Kit:
-    """The dashboard helpers these pages use (all defined in dashboard.py)."""
+    """The dashboard helpers these pages use (the wrappers are made in dashboard.py,
+    `render` and `flash` are in rendering.py)."""
 
     owner_only: Callable[[Handler], Handler]
     csrf_protected: Callable[[FormHandler], Handler]

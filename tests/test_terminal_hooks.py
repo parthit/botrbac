@@ -127,8 +127,10 @@ def test_hooks_command(home, monkeypatch, capsys) -> None:
     assert main(["hooks", "install", "codex"]) == 0
     codex = json.loads((home / ".codex" / "hooks.json").read_text())["hooks"]["PreToolUse"][0]
     assert "check --agent codex --block-unguarded" in codex["hooks"][0]["command"]
-    assert main(["hooks", "install", "aider"]) == 0
-    assert "botrbac check --agent aider" in capsys.readouterr().out
+    capsys.readouterr()
+    assert main(["hooks", "install", "aider"]) == 2  # nothing installed: not a success
+    err = capsys.readouterr().err
+    assert "no hook was installed" in err and "botrbac check --agent aider" in err
     assert "--home" in codex["hooks"][0]["command"]
 
 

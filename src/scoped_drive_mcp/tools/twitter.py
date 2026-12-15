@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 
 from ..policy import require
-from ..twitter import TwitterService
+from ..twitter.service import TwitterService
 from .common import OFFSET, READ_ONLY, WRITE, _run
 
 

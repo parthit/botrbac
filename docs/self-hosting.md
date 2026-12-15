@@ -127,7 +127,7 @@ In Vercel, **Settings → Environment Variables** (Production), add:
 | `GOOGLE_OAUTH_CLIENT_ID` | from step 1.4 |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | from step 1.4 |
 | `OWNER_EMAIL` | your Google address. The admin, and the only account that can open `/admin` |
-| `APP_BASE_URL` | e.g. `https://botrbac-yourname.vercel.app`, no trailing `/` |
+| `APP_BASE_URL` | e.g. `https://botrbac-yourname.vercel.app`, no trailing `/`. Capitals in the host and a `:443` are tidied away at start-up, so forms still match the address the browser reports |
 | `SESSION_SECRET` | from `make_secrets.py` |
 | `ENCRYPTION_KEY` | from `make_secrets.py`. Keep it safe: changing it makes stored Drive tokens unreadable |
 | `GOOGLE_PICKER_API_KEY` | from step 1.5 |
@@ -150,8 +150,18 @@ curl https://<your-domain>/health
 # {"status":"ok"}
 ```
 
-`{"status":"unavailable"}` with HTTP 503 means a setting is malformed. The reason is in the Vercel function
-logs (the project's **Logs** tab; search for `misconfigured`), with names only, never values. A setting that
+HTTP 503 says which of two problems it is in `"reason"`:
+
+- `{"status":"unavailable","reason":"misconfigured"}`: a setting is malformed. The details are in the Vercel
+  function logs (the project's **Logs** tab; search for `misconfigured`), with names only, never values.
+- `{"status":"unavailable","reason":"storage_missing"}`: no database is connected. Connect Upstash for Redis
+  or Neon Postgres under the project's **Storage** tab, then redeploy.
+
+`/healthz` answers the same as `/health`. `/health/ready` (alias `/readyz`) also checks that the store
+answers; point an uptime monitor at that one. What to watch once it is running, the log format and
+backups are in [operations.md](operations.md).
+
+A setting that
 is missing altogether shows a "Setup incomplete" page that lists what to add. After you sign in,
 **Settings → Server** lists anything still missing, such as the file picker's two settings.
 
@@ -190,7 +200,8 @@ secret fields empty, sign in when the browser opens, and choose what the app may
 Drive without going through Bot RBAC. Also check <https://myaccount.google.com/permissions>.
 
 Connected apps appear in **Connections → Assistants**, where you can change their role, rename or
-disconnect them.
+disconnect them. Each card shows the date the connection ends: 30 days after you approved it, however
+often it is used. After that the assistant has to be approved again.
 
 Other OAuth clients: the server only accepts the redirect URLs listed in `ALLOWED_REDIRECT_URIS` in
 `src/scoped_drive_mcp/mcp_oauth.py`. Add your client's exact callback there if it isn't listed.
@@ -311,8 +322,8 @@ built from it.
 
 ## Emails about access requests
 
-Optional. When an assistant asks for something that is not on a person's list, the request waits on their
-**Requests** page. The assistant is told to show them the link, but an assistant that runs on a schedule or
+Optional. When an assistant asks for something that is not on a person's list, the request waits in their
+**Inbox** (and on the Requests page it links to). The assistant is told to show them the link, but an assistant that runs on a schedule or
 was woken by another has nobody to show it to. With a mail server set, the person also gets an email with
 the link.
 
@@ -333,7 +344,8 @@ must be an address your provider lets you send from, written plainly (`botrbac@e
 
 ## Push notifications
 
-Optional. Each person can turn on browser notifications under **Settings → Notifications on this device**.
+Optional. Each person can turn on browser notifications under **Settings → Notifications on this device**;
+until one of their browsers has, the Inbox shows a short link there.
 They get one when an assistant asks for access, or a person they are paired with asks them for something or
 sends them a file, and tapping it opens the item in their Inbox. Chrome, Edge, Firefox and
 Safari on a computer work; on iPhone and iPad (iOS 16.4 or later) the person first adds the site to their
@@ -358,7 +370,9 @@ are off`.
   push service sees an app name, a file name or anyone's words ([security.md](security.md)).
 - Messages go only to Google's, Mozilla's, Apple's and Microsoft's push services, over HTTPS, without
   following redirects. At most 12 an hour per person, of all kinds together (an assistant that files many
-  requests can use them up; the rest still wait in the Inbox), and 10 browsers per person.
+  requests can use them up; the rest still wait in the Inbox), and 10 browsers per person. Paired
+  people's items (their requests and sent files) may use only 8 of the 12 (and 24 of the 36 tries below),
+  so a paired person cannot use up the pushes for "An assistant is asking for access".
 - The push is sent during the call that caused it, to all of the person's browsers at once, and that call
   waits at most 3 seconds for it. A push service slower than that is not waited for. If a push fails, the
   call answers as usual and the item waits in the Inbox. Only pushes a browser took count toward the 12 (a burst at the same moment can go a few over), and
@@ -376,9 +390,10 @@ are off`.
 | "Sign-in failed: Google rejected the sign-in code" | Usually `GOOGLE_OAUTH_CLIENT_SECRET` doesn't match the OAuth client (a typo, or the secret was rotated in Google Cloud). Paste it again and redeploy |
 | Plain text "This server can't start because one of its settings has a value it can't use" | Same as `/health` returning 503 below: the function logs name the setting |
 | Site says "Setup incomplete" and that it has no database | Connect Upstash Redis or Neon Postgres to the Vercel project, then redeploy |
-| `/health` returns 503 | A variable is malformed (e.g. `ENCRYPTION_KEY` is not a Fernet key, `APP_BASE_URL` is `http://` on a non-local host). Check the function logs |
+| `/health` returns 503 with `"reason":"misconfigured"` | A variable is malformed (e.g. `ENCRYPTION_KEY` is not a Fernet key, `APP_BASE_URL` is `http://` on a non-local host). Check the function logs. A Redis variable is named both ways, e.g. `KV_REST_API_URL / UPSTASH_REDIS_REST_URL`: fix whichever you set |
+| `/health` returns 503 with `"reason":"storage_missing"` | No database on Vercel. Connect Upstash for Redis or Neon Postgres under **Storage**, then redeploy |
 | `/health` is fine but `/health/ready` returns 503 | The app is up and cannot reach its store. Check the Upstash or Postgres integration and its variables |
-| Files says **Reconnect Google Drive**, or Drive stops working after a week | Google ended the connection. Reconnect in **Connections → Services**. If it happens every 7 days, the Google app is in Testing: publish it (step 1.7). If it started right after `GOOGLE_OAUTH_CLIENT_SECRET` or the OAuth client changed, fix that setting first, then reconnect |
+| Files says **Reconnect Google Drive**, the Google Drive card in **Connections → Services** says **Reconnect needed**, or Drive stops working after a week | Google ended the connection. Reconnect in **Connections → Services** (the card shows **Reconnect needed** once the ended connection has been used, by a page or an assistant). If it happens every 7 days, the Google app is in Testing: publish it (step 1.7). If it started right after `GOOGLE_OAUTH_CLIENT_SECRET` or the OAuth client changed, fix that setting first, then reconnect |
 | Assistant sees your whole Drive | Its built-in Google Drive connector is still connected. Disconnect it |
 | No **Add from Google Drive** button | `GOOGLE_PICKER_API_KEY` or `GOOGLE_CLOUD_PROJECT_NUMBER` is missing |
 | Picker opens, then errors | The API key's website restriction doesn't include this site, or the Picker API isn't enabled or allowed on the key |
@@ -431,7 +446,9 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `ROOT_FOLDER_ID` | none | a Drive folder that is always allowed for the admin, on top of the ticks. It must also be picked, or Google won't open it |
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | none | overrides the admin's dashboard Drive connection (from `scripts/bootstrap_oauth.py`, which needs a Desktop client). Every access token it yields is limited to `drive.file` |
 | `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required | Google's file picker, which is how files are added. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
-| `CRON_SECRET` | unset | a random string of 16+ characters (`openssl rand -hex 32`). Vercel sends it with the daily clean-up cron in `vercel.json` (`/internal/sweep`: expired Postgres rows, expired held-file pieces, unfinished app approvals). Unset: the route does not exist and clean-up only happens during ordinary requests |
+| `CRON_SECRET` | unset | a random string of 16+ characters (`openssl rand -hex 32`). Vercel sends it with the daily clean-up cron in `vercel.json` (`/internal/sweep`: expired Postgres rows, expired held-file pieces, unfinished app approvals). Unset: the route does not exist, the cron gets a 404, clean-up only happens during ordinary requests, and on Vercel the log says `CRON_SECRET is not set` at start-up. `scripts/make_secrets.py --cron --write-env .env` writes one into `.env` |
+| `METRICS_TOKEN` | unset | a random string of 32+ characters (`openssl rand -hex 32`). Set: `GET /internal/metrics` returns the Operations totals in Prometheus text format to a caller that sends `Authorization: Bearer <value>`. Unset or shorter: the route does not exist. See [operations.md](operations.md#the-operations-numbers) |
+| `METRICS_COUNTERS` | 1 | `0` stops the server keeping its few operational totals in the store (one extra write per tool call). `/admin` → Operations then shows zeros; the metric log lines are still written |
 | `MAX_BYTES` | 5242880 | bytes fetched per read |
 | `MAX_CHARS` | 100000 | characters returned per read |
 | `DROP_HOLD_HOURS` | 24 | hours a file a paired person sent is held for its recipient to save (24 to 168); then it is deleted |
@@ -461,9 +478,12 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `TWITTER_OAUTH_CLIENT_ID`, `TWITTER_OAUTH_CLIENT_SECRET` | unset | optional X (Twitter) connection, read-only; both set turns it on ([twitter.md](twitter.md)) |
 | `TWITTER_ALLOW_POST` | off | X is read-only unless this is `1`. On, `editor` and `admin` connections get `twitter_create_post` ([twitter.md](twitter.md#posting)) |
 | `TWITTER_ALLOW_ENGAGE` | off | On (`1`), `editor` and `admin` connections get `twitter_like` and `twitter_repost` ([twitter.md](twitter.md#liking-and-reposting)) |
+| `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` | unset | optional Gmail connection, read-only, from a Google Cloud project of its own; both set turns it on ([gmail.md](gmail.md#set-it-up-operator)) |
+| `WAG_ISSUER_HOSTS` | `identity.anthropic.com` | hosts whose agent issuers owners may trust, comma separated; empty turns agent identity off ([agent-identity.md](agent-identity.md)) |
 | `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([sharing.md](sharing.md)) |
 | `SOURCE_REPO_URL` | `https://github.com/parthit/botrbac` | the repository this copy's code comes from: the site's source links, and what the Terminal installer installs `botrbac` from. A plain `https://` repository address with no user name, token, query or spaces; anything else stops the server from starting. Automatic pinning needs it written exactly as `https://github.com/<owner>/<repo>` ([What a fork must change](#what-a-fork-must-change)) |
-| `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch ([terminal.md](terminal.md#which-version-gets-installed)) |
+| `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch. ([terminal.md](terminal.md#which-version-gets-installed)) |
+| `TERMINAL_INSTALL_FROM_PYPI` | `false` | `true`: when `TERMINAL_INSTALL_REF` is a release tag (`v0.2.0`) of `https://github.com/parthit/botrbac`, the installer and the setup guide try that exact release on PyPI (`botrbac==0.2.0`) before git. Turn it on only once that release is on PyPI: whoever holds the name there decides what such an install runs ([releasing.md](releasing.md#after-the-first-release)). No effect for a commit, a branch, a fork or no version |
 | `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG` | set by Vercel | read to pin the Terminal installer to the running commit. Vercel sets them for a deployment made from git while **Automatically expose System Environment Variables** is on (the default). Never set them by hand |
 | `VERCEL_OBSERVABILITY` | on | `off` removes Vercel Speed Insights and Web Analytics scripts. On, Web Analytics also gets custom events named by `data-track` on a few links (Sign in, See how it works, GitHub) and on the "Exactly what Bot RBAC can see" disclosure; Vercel shows custom events only on plans that include them. Signed-in people land on `/overview`, so `/` in Web Analytics is the public home page alone |
 | `OAUTH_TEST_CALLBACK` | off | `1` accepts this server's own `/oauth/done` as an OAuth redirect, for local testing only |

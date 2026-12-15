@@ -280,7 +280,12 @@ def test_metadata_is_public(c) -> None:
     assert document["token_endpoint"] == f"{BASE_URL}/oauth/token"
     assert document["registration_endpoint"] == f"{BASE_URL}/oauth/register"
     assert document["response_types_supported"] == ["code"]
-    assert document["grant_types_supported"] == ["authorization_code", "refresh_token"]
+    # The jwt-bearer grant is for agents with their own identity (tests/test_wag.py).
+    assert document["grant_types_supported"] == [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    ]
     assert document["code_challenge_methods_supported"] == ["S256"]
     assert document["token_endpoint_auth_methods_supported"] == ["none"]
     assert document["authorization_response_iss_parameter_supported"] is True
@@ -340,6 +345,7 @@ def test_preshared_api_token_is_not_an_oauth_lookup(world, p2_settings, oauth) -
         "get_plan",
         "update_step",
         "change_plan",
+        "list_checkouts",
         "get_webhook",
         "set_webhook",
         "clear_webhook",
@@ -652,7 +658,7 @@ def test_consent_headlines_the_platform_not_the_self_reported_name(owner_c) -> N
     assert "Allow Claude?" not in page.text
     assert "Only allow this if you just started connecting from Grok yourself." in page.text
     # The name the app chose is still shown, but only as what it calls itself.
-    assert "The app calls itself “Claude”" in page.text
+    assert "The assistant calls itself “Claude”" in page.text
     assert "What may Grok do" in page.text
 
 
@@ -711,7 +717,7 @@ def test_pkce_and_redirect_mismatch_fail_and_code_is_single_use(owner_c, memstor
     assert hash_in(access) in stored
 
     names = tool_names(owner_c, access)
-    assert len(names) == 58
+    assert len(names) == 61
     assert "trash_file" in names
     # A real tool call: an allowed file reads; one the owner did not allow does not.
     assert post(owner_c, "/grant", file_id="proj-notes").status_code in (200, 303)
@@ -1054,3 +1060,27 @@ def test_another_site_cannot_spend_a_visitors_token_allowance(owner_c, monkeypat
     # A desktop app's own kind of origin is not a website.
     r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers={"origin": "null"})
     assert r.status_code == 400
+
+
+def test_a_sandboxed_frame_on_another_site_cannot_spend_the_allowance(owner_c, monkeypatch) -> None:
+    """Audit S4: a sandboxed frame sends `Origin: null`, as desktop apps do. The browser marks
+    it `Sec-Fetch-Site: cross-site`, so it is refused before it is counted."""
+    client_id, tokens = connect(owner_c)
+    monkeypatch.setattr(owner_c.app.state.dashboard.mcp_oauth, "rate_limit", (3, 600))
+    framed = {"origin": "null", "sec-fetch-site": "cross-site"}
+    for _ in range(10):
+        r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers=framed)
+        assert r.status_code == 403
+        r = owner_c.post("/oauth/register", json={"redirect_uris": [GROK]}, headers=framed)
+        assert r.status_code == 403
+    # With no Origin at all, the browser's marking is enough.
+    r = owner_c.post(
+        "/oauth/token", data={"grant_type": "x"}, headers={"sec-fetch-site": "cross-site"}
+    )
+    assert r.status_code == 403
+    # An app's own origin is let through even when its embedded browser marks it cross-site.
+    app = {"origin": "vscode-file://vscode-app", "sec-fetch-site": "cross-site"}
+    r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers=app)
+    assert r.status_code == 400
+    assert refresh(owner_c, client_id, tokens["refresh_token"]).status_code == 200
+    assert register(owner_c, GROK).status_code == 201

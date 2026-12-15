@@ -40,6 +40,15 @@ PRIORITIES = ("low", "normal", "urgent")
 # one that asked may cancel. The last four are final: a follow-up is a new request.
 TASK_STATES = ("open", "working", "needs_input", "done", "failed", "declined", "cancelled")
 TASK_FINAL = frozenset({"done", "failed", "declined", "cancelled"})
+# Checkouts (bridge/holds.py): how long a hold lasts, and how many one assistant has.
+HOLD_TTL = 3600
+HOLD_MIN_TTL = 60
+HOLD_MAX_TTL = 24 * 3600
+HOLD_MAX = 20
+MAX_HOLD_NOTE = 200
+# The short store lock around one checkout, and how often a waiting one looks again.
+HOLD_TURN_SECONDS = 10
+HOLD_TURN_TRIES = 40
 # How often a task update is retried when another server changed the task meanwhile.
 TASK_SWAP_TRIES = 4
 ASSIGNEE_STATES = frozenset({"working", "needs_input", "done", "failed", "declined"})
@@ -62,6 +71,9 @@ BOARD_MAX_NOTES = 50
 BOARD_TTL = 14 * DAY
 BOARD_MAX_TTL = 30 * DAY
 BOARD_MIN_TTL = 60
+# Board writes one account may make an hour, across all its pairings. A note is up to
+# 16 KB, so this bounds how fast one account can grow the shared store.
+BOARD_WRITES_PER_HOUR = 100
 # An assistant's own line about what it is doing goes stale after a day; what it says
 # it is for ("about") is kept while it stays connected.
 STATUS_TTL = DAY
@@ -300,6 +312,8 @@ def _sent(
     for name in META_FIELDS:
         if message.get(name):
             out[name] = message[name]
+    if out.get("attachments"):
+        out["attachments"] = public_attachments(message)
     if wake is not None:
         out["wake"] = wake
     return out
@@ -353,7 +367,10 @@ def _next_step(
 # What a message may carry besides its body. Only values that are not the default are
 # stored, so a plain note is the same record it always was.
 # plan_id is set only by the server, on the hand-off mail a plan sends (plans.py).
-META_FIELDS = ("kind", "subject", "priority", "file_ids", "status", "plan_id")
+# attachments: what each file attached to the message is (name, type, size, SHA-256);
+# the bytes are stored beside the message (attachments.py).
+META_FIELDS = ("kind", "subject", "priority", "file_ids", "status", "plan_id", "attachments")
+MAX_FILENAME_CHARS = 120
 
 
 def _meta(
@@ -419,6 +436,34 @@ def _public_meta(message: dict[str, Any]) -> dict[str, Any]:
     out = _meta_of(message)
     if "subject" in out:
         out["subject"] = one_line(str(out["subject"]), MAX_SUBJECT_CHARS)
+    if "attachments" in out:
+        out["attachments"] = public_attachments(message)
+    return out
+
+
+def attachment_id(msg_id: str, index: int) -> str:
+    """An attachment's id: its message's id and its place on the message. A retry of the
+    same send (same idempotency key) therefore names the same files."""
+    return f"att_{msg_id.removeprefix('msg_')}_{index}"
+
+
+def public_attachments(message: dict[str, Any]) -> list[dict[str, Any]]:
+    """The attachments of a message as a reader sees them: ids added, names flattened
+    and defanged (a name is text another assistant wrote)."""
+    out: list[dict[str, Any]] = []
+    for index, row in enumerate(message.get("attachments") or []):
+        if not isinstance(row, dict):
+            continue
+        shown: dict[str, Any] = {
+            "attachment_id": attachment_id(str(message["msg_id"]), index),
+            "filename": one_line(str(row.get("filename") or ""), MAX_FILENAME_CHARS),
+            "mime_type": row.get("mime_type"),
+            "size": row.get("size"),
+            "sha256": row.get("sha256"),
+        }
+        if row.get("source"):
+            shown["source"] = row["source"]
+        out.append(shown)
     return out
 
 

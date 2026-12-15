@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import vmclone
-from botrbac_cli.fsrules import FileRules
 from botrbac_cli.main import main
-from botrbac_cli.vm import docker_args
+from botrbac_cli.sandbox import vmclone
+from botrbac_cli.sandbox.fsrules import FileRules
+from botrbac_cli.sandbox.vm import docker_args
 
 pytestmark = [
     pytest.mark.skipif(shutil.which("git") is None, reason="needs git"),
@@ -242,7 +242,7 @@ def test_no_changes_gives_an_empty_patch(tmp_path, capsys):
     folder = make_folder(tmp_path)
     _, result = clone_run(tmp_path, folder, lambda work: None)
     assert result.files == [] and result.patch.read_bytes() == b""
-    from botrbac_cli.vm import _report_clone
+    from botrbac_cli.sandbox.vm import _report_clone
 
     _report_clone(tmp_path / "out", folder)
     assert "changed no files" in capsys.readouterr().out
@@ -251,7 +251,7 @@ def test_no_changes_gives_an_empty_patch(tmp_path, capsys):
 def test_report_says_how_to_apply(tmp_path, capsys):
     folder = make_folder(tmp_path)
     _, result = clone_run(tmp_path, folder, agent_edits)
-    from botrbac_cli.vm import _report_clone
+    from botrbac_cli.sandbox.vm import _report_clone
 
     _report_clone(tmp_path / "out", folder)
     out = capsys.readouterr().out

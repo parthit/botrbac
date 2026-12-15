@@ -11,6 +11,7 @@ from ..auth import current_actor
 from ..humanize import parse_ts
 from ..store import SignedStore, sign_existing_records
 from .kit import FormHandler, Handler, Kit
+from .metrics import metrics_of, operations_summary
 
 
 @dataclass(frozen=True)
@@ -37,19 +38,25 @@ def admin_pages(kit: Kit) -> AdminPages:
 
     async def admin_page(request: Request) -> Response:
         email = await signed_in_user(request)
+        if not email:
+            # Signed out: sign in first, as on every other dashboard page. Who is the admin
+            # is only decided after that, so this tells a stranger nothing.
+            return RedirectResponse("/login?next=%2Fadmin", status_code=303)
         if email != settings.owner_email:
+            # Signed in as someone else: the page is not there for them at all.
             return render(request, "error.html", 404, message="Page not found.")
         reset = current_actor.set(email)
         try:
             await remember_pending(request)
             people = await blocking(_directory_rows)
+            ops = await blocking(operations_summary, metrics_of(request))
         finally:
             current_actor.reset(reset)
         signing = None
         if isinstance(ctx.store, SignedStore):
             signing = {"required": ctx.store.require}
         legacy = sum(1 for person in people if person["legacy"])
-        return render(request, "admin.html", people=people, signing=signing, legacy=legacy)
+        return render(request, "admin.html", people=people, signing=signing, legacy=legacy, ops=ops)
 
     async def admin_revoke_legacy(request: Request, form: dict[str, str]) -> Response:
         """Revoke and delete every stored full-Drive (or unstamped) token, for everyone.
@@ -236,6 +243,21 @@ def admin_pages(kit: Kit) -> AdminPages:
                     confirmed = ctx.twitter.oauth.revoke(record[key], hint) and confirmed
             return "revoked" if confirmed else "unconfirmed"
 
+        def end_gmail() -> str:
+            if ctx.gmail is None:
+                return "off"
+            record = ctx.gmail_record()
+            ctx.vault.clear_gmail()
+            # The list belongs to that mailbox, like the token.
+            ctx.gmail.clear()
+            if not record:
+                return "none"
+            if ctx.gmail.oauth is None:
+                return "cleared"
+            # One revoke ends the whole grant at Google.
+            token = record.get("r") or record.get("t") or ""
+            return "revoked" if ctx.gmail.oauth.revoke(token) else "unconfirmed"
+
         def run() -> tuple[bool, dict[str, str], list[str]] | None:
             assert ctx.directory is not None
             if email not in ctx.directory.known_users():
@@ -252,6 +274,7 @@ def admin_pages(kit: Kit) -> AdminPages:
                 step("notion", done, failed, end_notion)
                 step("onedrive", done, failed, end_onedrive)
                 step("twitter", done, failed, end_twitter)
+                step("gmail", done, failed, end_gmail)
             finally:
                 current_actor.reset(as_them)
             # Last, and whatever happened above: the address is free to be tied again.
@@ -281,7 +304,9 @@ def admin_pages(kit: Kit) -> AdminPages:
             **done,
         )
         unconfirmed = [
-            name for name in ("drive", "notion", "twitter") if done.get(name) == "unconfirmed"
+            name
+            for name in ("drive", "notion", "twitter", "gmail")
+            if done.get(name) == "unconfirmed"
         ]
         summary = (
             f"{email} is no longer tied to a Google account. Its signed-in sessions were "

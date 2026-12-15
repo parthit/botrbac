@@ -182,3 +182,21 @@ def test_check_script_runs_every_ci_command() -> None:
     script = (REPO / "scripts" / "check").read_text()
     missing = sorted(c for c in commands if c not in script)
     assert not missing, f"scripts/check is missing CI steps: {missing}"
+
+
+# --- the review bot reads untrusted pull request text -----------------------------------------
+
+
+def test_review_bot_comments_only_on_its_pull_request_with_inline_text() -> None:
+    """Audit 2026-12-11: `Bash(gh pr comment:*)` let an instruction hidden in a diff post any
+    file (`--body-file /proc/self/environ`) on any issue or pull request."""
+    workflow = (REPO / ".github" / "workflows" / "claude-review.yml").read_text()
+    allowed = re.search(r'--allowedTools "([^"]+)"', workflow)
+    assert allowed, "claude-review.yml must list the review bot's tools with --allowedTools"
+    tools = allowed.group(1).split(",")
+    comment = [t for t in tools if "gh pr comment" in t]
+    assert comment == ["Bash(gh pr comment ${{ github.event.pull_request.number }} --body *)"], (
+        f"the review bot may comment only on its pull request, with --body: {comment}"
+    )
+    assert not any("body-file" in t or re.search(r"\bgh (?!pr (diff|view):\*)", t)
+                   for t in tools if t not in comment), tools  # fmt: skip

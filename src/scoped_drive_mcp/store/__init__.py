@@ -7,10 +7,11 @@ its REST API, and `PostgresStore` talks to Neon when `DATABASE_URL` or `POSTGRES
 All keys are prefixed with `sdm:`. The admin keeps the original key names. Every other person
 is stored under `u:{email}:` on that same prefixed store.
 
-The code is split by layer: `backends` (the protocol and the three stores), `keys` (key
-names and limits), `wrappers` (prefixed, signed and per-person views), `records` (allowlist,
-token vault, activity) and `tenancy` (each person's store and sessions). Choosing the store
-and the one-off Redis-to-Postgres copy live here. Import from `store`, not from the parts.
+The code is split by layer: `protocol`, `memory`, `redis` and `backends` (the protocol and
+the three stores; Postgres is the one in `backends`), `keys` (key names and limits),
+`wrappers` (prefixed, signed and per-person views), `records` (allowlist, token vault,
+activity) and `tenancy` (each person's store and sessions). Choosing the store and the
+one-off Redis-to-Postgres copy live here. Import from `store`, not from the parts.
 """
 
 import json
@@ -18,24 +19,7 @@ import logging
 import time  # noqa: F401 - kept as an attribute of this module, as it was before the split
 from typing import Any
 
-from .backends import (
-    _HSWAP_SCRIPT,
-    _INBOX_TOKEN,
-    _INCR_SCRIPT,
-    _LDROP_EXPIRED_SCRIPT,
-    _LREPLACE_SCRIPT,
-    _PG_INCR_SQL,
-    _REPLACE_LIST_SCRIPT,
-    _SWAP_SCRIPT,
-    KeyValueStore,
-    MemoryStore,
-    PostgresStore,
-    RedisStore,
-    log_row,
-    parse_inbox_token,
-    read_many,
-    utc_now,
-)
+from .backends import _PG_INCR_SQL, PostgresStore
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -47,13 +31,18 @@ from .keys import (
     AUDIENCE_LINKED,
     BOT_TOKEN_KEY,
     EXTERNAL_ALLOWLIST_KEY,
+    GMAIL_ALLOWLIST_KEY,
+    GMAIL_EPOCH_KEY,
+    GMAIL_TOKEN_KEY,
     GUEST_ROW_EVERY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
+    NOTION_EPOCH_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
     ONEDRIVE_EPOCH_KEY,
     ONEDRIVE_TOKEN_KEY,
+    OWNER_ENDED_KEY,
     OWNER_TOKEN_KEY,
     REDIS_IMPORT_FLAG,
     REDIS_IMPORT_LOCK,
@@ -63,6 +52,15 @@ from .keys import (
     TWITTER_EPOCH_KEY,
     TWITTER_TOKEN_KEY,
     USERS_INDEX,
+)
+from .memory import MemoryStore
+from .protocol import (
+    _INBOX_TOKEN,
+    KeyValueStore,
+    log_row,
+    parse_inbox_token,
+    read_many,
+    utc_now,
 )
 from .records import (
     FIRST_READ_EVERY,
@@ -76,6 +74,15 @@ from .records import (
     HiddenFiles,
     TokenVault,
     _audience,
+)
+from .redis import (
+    _HSWAP_SCRIPT,
+    _INCR_SCRIPT,
+    _LDROP_EXPIRED_SCRIPT,
+    _LREPLACE_SCRIPT,
+    _REPLACE_LIST_SCRIPT,
+    _SWAP_SCRIPT,
+    RedisStore,
 )
 from .tenancy import (
     ACCOUNT_BOUND,
@@ -137,6 +144,9 @@ __all__ = [
     "FIRST_READS_MAX",
     "FIRST_READ_EVERY",
     "FirstReads",
+    "GMAIL_ALLOWLIST_KEY",
+    "GMAIL_EPOCH_KEY",
+    "GMAIL_TOKEN_KEY",
     "GUEST_ROW_EVERY",
     "HIDDEN_FILES_KEY",
     "HiddenFiles",
@@ -144,6 +154,7 @@ __all__ = [
     "KeyValueStore",
     "MemoryStore",
     "NOTION_ALLOWLIST_KEY",
+    "NOTION_EPOCH_KEY",
     "NOTION_TOKEN_KEY",
     "ONEDRIVE_ALLOWLIST_KEY",
     "ONEDRIVE_EPOCH_KEY",
@@ -152,6 +163,7 @@ __all__ = [
     "TWITTER_ALLOWLIST_KEY",
     "TWITTER_EPOCH_KEY",
     "TWITTER_TOKEN_KEY",
+    "OWNER_ENDED_KEY",
     "OWNER_TOKEN_KEY",
     "PostgresStore",
     "PrefixedStore",

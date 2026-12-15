@@ -360,6 +360,10 @@ UPLOAD_HOURS = 1
 SWEEP_LISTS = 2
 # How often an upload may trigger a sweep of expired pieces.
 SWEEP_EVERY_SECONDS = 6 * 3600
+# One person's sends may use at most this fraction (1/n) of each Blob cap. A direct send is
+# counted when its upload URLs are issued, abandoned or not (nothing here can see whether
+# the browser used them), so without a share one pair could block everyone's sends.
+SENDER_SHARE = 4
 
 
 class BlobBudget:
@@ -372,7 +376,8 @@ class BlobBudget:
       tier includes 1 GB.
 
     Counted in the shared (not per-person) store, before the upload, so a failed upload
-    still counts. Sends that arrive together may pass a cap by a few pieces."""
+    still counts. Sends that arrive together may pass a cap by a few pieces. A held file's
+    sender is also counted on their own, and held to 1/SENDER_SHARE of each cap."""
 
     def __init__(
         self,
@@ -393,11 +398,20 @@ class BlobBudget:
         self.window_days = -(-hours // 24) + 1
         self.clock = clock
 
-    def _month_key(self, now: datetime) -> str:
-        return f"{BUDGET_PREFIX}ops:{now:%Y-%m}"
+    @staticmethod
+    def _who(sender: str | None) -> str:
+        """The key part for one sender's own counters ("" for the shared ones). A digest,
+        so the store's key names carry no address."""
+        if sender is None:
+            return ""
+        digest = hashlib.sha256(sender.strip().lower().encode()).hexdigest()[:24]
+        return f"by:{digest}:"
 
-    def _day_key(self, day: datetime) -> str:
-        return f"{BUDGET_PREFIX}pieces:{day:%Y-%m-%d}"
+    def _month_key(self, now: datetime, sender: str | None = None) -> str:
+        return f"{BUDGET_PREFIX}{self._who(sender)}ops:{now:%Y-%m}"
+
+    def _day_key(self, day: datetime, sender: str | None = None) -> str:
+        return f"{BUDGET_PREFIX}{self._who(sender)}pieces:{day:%Y-%m-%d}"
 
     def _count(self, key: str) -> int:
         try:
@@ -405,30 +419,44 @@ class BlobBudget:
         except ValueError:
             return 0
 
-    def usage(self) -> dict[str, int]:
+    def usage(self, sender: str | None = None) -> dict[str, int]:
+        """What was counted: everyone's, or with `sender`, that sender's own share."""
         now = self.clock()
         held = sum(
-            self._count(self._day_key(now - timedelta(days=d))) for d in range(self.window_days)
+            self._count(self._day_key(now - timedelta(days=d), sender))
+            for d in range(self.window_days)
         )
-        return {"month_uploads": self._count(self._month_key(now)), "recent_pieces": held}
+        return {"month_uploads": self._count(self._month_key(now, sender)), "recent_pieces": held}
 
-    def allows(self, pieces: int) -> bool:
-        """Whether `pieces` more uploads fit under both caps now (counts nothing)."""
+    def allows(self, pieces: int, sender: str | None = None) -> bool:
+        """Whether `pieces` more uploads fit under both caps now (counts nothing). With
+        `sender`, also under that sender's share: 1/SENDER_SHARE of each cap, so no one
+        sender (abandoned direct sends included) can use up what everyone shares. A
+        sender who has used none of it may still send one file larger than the share."""
         use = self.usage()
-        return (
+        if not (
             use["month_uploads"] + pieces <= self.monthly_uploads
             and use["recent_pieces"] + pieces <= self.held_pieces
-        )
-
-    def reserve(self, pieces: int) -> bool:
-        """Count `pieces` uploads, or return False (and count nothing) when they would
-        pass a cap."""
-        now = self.clock()
-        if not self.allows(pieces):
+        ):
             return False
+        if sender is None:
+            return True
+        own = self.usage(sender)
+        return own["month_uploads"] + pieces <= max(
+            pieces, self.monthly_uploads // SENDER_SHARE
+        ) and own["recent_pieces"] + pieces <= max(pieces, self.held_pieces // SENDER_SHARE)
+
+    def reserve(self, pieces: int, sender: str | None = None) -> bool:
+        """Count `pieces` uploads, or return False (and count nothing) when they would
+        pass a cap (or `sender`'s share of one)."""
+        now = self.clock()
+        if not self.allows(pieces, sender):
+            return False
+        whose = [None] if sender is None else [None, sender]
         for _ in range(pieces):
-            self.store.incr(self._month_key(now), 40 * 86400)
-            self.store.incr(self._day_key(now), (self.window_days + 1) * 86400)
+            for who in whose:
+                self.store.incr(self._month_key(now, who), 40 * 86400)
+                self.store.incr(self._day_key(now, who), (self.window_days + 1) * 86400)
         return True
 
     def maybe_sweep(self) -> None:

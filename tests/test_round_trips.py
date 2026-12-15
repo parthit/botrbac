@@ -128,12 +128,13 @@ def test_a_tool_call_is_a_handful_of_round_trips(connected, memstore) -> None:
     c, token = connected
     assert c.post("/mcp", json=INIT, headers=bearer(token)).status_code == 200
     first = _trips(memstore, lambda: call_tool(c, token, "read_file", file_id="proj-notes"))
-    # Four as for any request, the allowlist, and one for the Activity row.
-    assert len(first) <= 6, first
-    assert first[-1] == "log_row"
+    # Four as for any request, the allowlist, one for the Activity row, and one counter
+    # for the admin's Operations numbers (metrics.py), written after the answer was sent.
+    assert len(first) <= 7, first
+    assert first[-2] == "log_row" and first[-1].startswith("incr sdm:metrics:")
     # A repeat within the hour is folded into the row above: still one round trip.
     again = _trips(memstore, lambda: call_tool(c, token, "read_file", file_id="proj-notes"))
-    assert len(again) <= 6, again
+    assert len(again) <= 7, again
     assert again.count("log_row") == 1
 
 
