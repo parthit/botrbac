@@ -142,6 +142,10 @@ version may include breaking changes; they are called out under **Changed** or *
 - For contributors: a test fails when a relative link in the README or `docs/` names a file or heading
   that does not exist; `swap`, `getdel` and `replace_list` are part of the `KeyValueStore` interface, so
   the type checker proves every backend has them; CI runs the CLI's tests on macOS as well.
+- Sandbox VM: a secret can be limited to paths and methods. `vm run --secret NAME=host/path` puts the
+  key in only for requests at or below that path, and `--secret-methods NAME=GET,HEAD` only for those
+  methods; any other request to that host is refused. See
+  [Secrets the agent never holds](docs/sandbox-vm.md#secrets-the-agent-never-holds).
 
 ### Changed
 
