@@ -10,12 +10,20 @@ import ssl
 import threading
 
 import pytest
+from cryptography.exceptions import InvalidTag
 
 from scoped_drive_mcp import wake as wake_module
 from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
 from scoped_drive_mcp.server import INSTRUCTIONS, WATCH_MAIL
 from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.wake import WakeSettings, _public, seal
+from scoped_drive_mcp.wake import (
+    TARGET_BOUND,
+    WakeSettings,
+    _public,
+    open_record,
+    seal,
+    seal_for_target,
+)
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.mail import READER, SENDER, THIRD, cross_pair, legacy_peer_mail, self_pair
@@ -213,6 +221,88 @@ def test_public_address_helper_rejects_mapped_loopback() -> None:
     assert _public("::ffff:127.0.0.1") is False
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "fec0::1",  # site-local IPv6
+        "203.0.113.5",  # documentation
+        "198.51.100.7",
+        "192.0.2.9",
+        "2001:db8::1",
+        "198.18.0.1",  # benchmarking
+        "198.19.255.254",
+        "192.0.0.8",  # protocol assignments
+        "100.64.0.1",  # carrier-grade NAT
+        "100.127.255.254",
+        "192.88.99.1",  # 6to4 relay anycast
+        "::ffff:10.0.0.1",  # IPv4-mapped private
+        "::ffff:192.168.1.1",
+        "::ffff:169.254.169.254",
+        "::ffff:100.64.0.1",
+        "fd00::1",  # unique local
+        "fe80::1",  # link-local
+        "::1",
+        "::",
+        "0.0.0.0",  # noqa: S104 (an address to refuse, not one to bind)
+        "240.0.0.1",  # reserved
+        "224.0.0.1",  # multicast
+        "ff02::1",
+    ],
+)
+def test_public_address_helper_rejects_ranges_that_are_not_globally_routed(address) -> None:
+    assert _public(address) is False
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        # An IPv4 address carried inside an IPv6 one: refused whether the inner address
+        # is private or public.
+        "64:ff9b::a00:1",  # NAT64 of 10.0.0.1
+        "64:ff9b::a9fe:a9fe",  # NAT64 of 169.254.169.254
+        "64:ff9b::808:808",  # NAT64 of 8.8.8.8
+        "64:ff9b:1::a00:1",  # NAT64, local use
+        "2002:a00:1::1",  # 6to4 of 10.0.0.1
+        "2002:7f00:1::1",  # 6to4 of 127.0.0.1
+        "2002:808:808::1",  # 6to4 of 8.8.8.8
+        "2001:0:a00:1::1",  # Teredo
+        "2001:0:808:808:8000:63bf:3fff:fdd2",
+    ],
+)
+def test_public_address_helper_refuses_addresses_that_embed_an_ipv4_address(address) -> None:
+    assert _public(address) is False
+
+
+@pytest.mark.parametrize(
+    "address", ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"]
+)
+def test_public_address_helper_accepts_ordinary_public_addresses(address) -> None:
+    assert _public(address) is True
+
+
+def test_the_pinned_ranges_do_not_depend_on_the_ipaddress_flags(monkeypatch) -> None:
+    """Were a Python release to start calling these global, they would still be refused."""
+    import ipaddress
+
+    for cls in (ipaddress.IPv4Address, ipaddress.IPv6Address):
+        for flag in ("is_private", "is_reserved", "is_link_local", "is_site_local"):
+            if hasattr(cls, flag):
+                monkeypatch.setattr(cls, flag, property(lambda _self: False))
+        monkeypatch.setattr(cls, "is_global", property(lambda _self: True))
+    for address in (
+        "100.64.0.1",
+        "203.0.113.5",
+        "198.18.0.1",
+        "fec0::1",
+        "2001:db8::1",
+        "64:ff9b::a00:1",
+        "2002:a00:1::1",
+        "2001:0:a00:1::1",
+        "::ffff:100.64.0.1",
+    ):
+        assert _public(address) is False, address
+
+
 def test_claude_routine_scheme_only_targets_a_routine_fire_url() -> None:
     posts: list[dict] = []
     box = _wake_box(posts)
@@ -403,6 +493,81 @@ def test_a_wake_up_copied_to_another_slot_does_not_fire() -> None:
     assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
 
 
+def test_a_saved_key_is_not_sent_to_a_url_changed_in_the_store() -> None:
+    # Someone who can write to the store but holds no key points a saved wake-up at
+    # another path on an allowed host. The key was sealed for its URL, so it stays shut
+    # and nothing is sent.
+    posts: list[dict] = []
+    box = _wake_box(posts)
+    box.set_webhook(OWNER_EMAIL, URL, sender_key=SECRET, app=APP)
+    slot = f"bridge:hook:{OWNER_EMAIL}#{APP}"
+    record = json.loads(box.store.get(slot))
+    record["url"] = HOOK + "ATTACKER-CONTROLLED"
+    box.store.set(slot, json.dumps(record))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is False
+    assert posts == []
+    # Nor when the scheme is changed instead (it decides which headers carry the key).
+    record = {**json.loads(box.store.get(slot)), "url": URL}
+    record["scheme"] = "bearer_and_x_automation_key"
+    box.store.set(slot, json.dumps(record))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is False
+    assert posts == []
+    # Put back as it was saved, it works.
+    box.store.set(slot, json.dumps({**record, "scheme": "bearer"}))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
+    assert posts[-1]["authorization"] == f"Bearer {SECRET}"
+
+
+def test_a_key_bound_only_to_its_slot_is_bound_to_its_url_once_and_then_holds() -> None:
+    posts: list[dict] = []
+    box = _wake_box(posts)
+    box.set_webhook(OWNER_EMAIL, URL, sender_key=SECRET, app=APP)
+    slot = f"bridge:hook:{OWNER_EMAIL}#{APP}"
+    old = json.loads(box.store.get(slot))
+    old["ciphertext"], old["nonce"] = seal(SECRET, KEK, f"{OWNER_EMAIL}#{APP}")
+    old["bound"] = True
+    box.store.set(slot, json.dumps(old))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
+    assert json.loads(box.store.get(slot))["bound"] == TARGET_BOUND
+    record = {**json.loads(box.store.get(slot)), "url": HOOK + "elsewhere"}
+    box.store.set(slot, json.dumps(record))
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is False
+    assert len(posts) == 1
+
+
+def test_saving_again_keeps_the_key_only_for_the_same_endpoint() -> None:
+    posts: list[dict] = []
+    box = _wake_box(posts)
+    box.set_webhook(OWNER_EMAIL, URL, sender_key=SECRET, app=APP)
+    # The same URL (written differently) and another scheme carry the key, sealed again.
+    box.set_webhook(OWNER_EMAIL, " " + URL.replace("api2.cursor.sh", "API2.cursor.sh"), app=APP)
+    box.set_webhook(OWNER_EMAIL, URL, auth_scheme="bearer_and_x_automation_key", app=APP)
+    assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
+    assert posts[-1]["x-automation-key"] == SECRET
+    with pytest.raises(MailboxError) as refused:
+        box.set_webhook(OWNER_EMAIL, HOOK + "other", app=APP)
+    assert refused.value.payload()["error"] == "secret_required"
+
+
+def test_a_key_sealed_for_an_endpoint_opens_only_for_that_slot_scheme_and_url() -> None:
+    sealed = seal_for_target(SECRET, KEK, "a@example.com#g1", "bearer", URL)
+    record = {"url": URL, "scheme": "bearer", **sealed}
+    assert open_record(record, KEK, "a@example.com#g1") == SECRET
+    # Host case and a trailing dot name the same endpoint.
+    same = {**record, "url": URL.replace("api2.cursor.sh", "API2.cursor.sh.")}
+    assert open_record(same, KEK, "a@example.com#g1") == SECRET
+    for changed, slot in (
+        ({**record, "url": HOOK + "abd"}, "a@example.com#g1"),
+        ({**record, "url": URL.replace("api2.cursor.sh", "relay.example.com")}, "a@example.com#g1"),
+        ({**record, "scheme": "bearer_and_x_automation_key"}, "a@example.com#g1"),
+        (record, "a@example.com#g2"),
+        ({**record, "bound": True}, "a@example.com#g1"),
+        ({key: value for key, value in record.items() if key != "bound"}, "a@example.com#g1"),
+    ):
+        with pytest.raises(InvalidTag):
+            open_record(changed, KEK, slot)
+
+
 def test_a_wake_up_saved_before_keys_were_bound_still_fires_and_is_bound() -> None:
     box = _wake_box([])
     box.set_webhook(OWNER_EMAIL, URL, sender_key=SECRET, app=APP)
@@ -412,7 +577,7 @@ def test_a_wake_up_saved_before_keys_were_bound_still_fires_and_is_bound() -> No
     del old["bound"]
     box.store.set(slot, json.dumps(old))
     assert box.test_webhook(OWNER_EMAIL, APP)["ok"] is True
-    assert json.loads(box.store.get(slot))["bound"] is True
+    assert json.loads(box.store.get(slot))["bound"] == TARGET_BOUND
     # Moving it to another app seals it again for that slot.
     box.move_webhook(OWNER_EMAIL, GROK.grant_id, APP)
     assert box.test_webhook(OWNER_EMAIL, GROK.grant_id)["ok"] is True
@@ -428,7 +593,7 @@ def test_send_says_no_wakeup_when_the_recipient_has_none() -> None:
     sent = _send(box, link_id, "hi grok", CLAUDE)
     assert sent["wake"]["status"] == "no_wakeup"
     assert "Grok has no wake-up saved" in sent["wake"]["hint"]
-    assert "Settings" in sent["wake"]["hint"]
+    assert "Connections" in sent["wake"]["hint"]
     assert posts == []
 
 
@@ -629,7 +794,7 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
     owner = client(app)
     assert login(owner).status_code == 303
     _grok(owner, "Grok Ada")
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     assert "Add a wake-up for Grok Ada" in page
     grant = re.search(r'id="app-([^"]+)"', page).group(1)
 
@@ -638,14 +803,14 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
     r = owner.post(
         "/bridge/webhook",
         data={
-            "csrf": csrf(owner, "/settings"),
+            "csrf": csrf(owner, "/connections"),
             "action": "save",
             "url": HOOK + "x",
             "sender_key": "k-1234",
         },
     )
     assert r.status_code == 303
-    assert "Choose which assistant this wake-up starts" in owner.get("/settings").text
+    assert "Choose which assistant this wake-up starts" in owner.get("/connections").text
     assert app.state.mailbox.get_webhook(OWNER_EMAIL, "")["configured"] is False
 
     saved = post(
@@ -656,12 +821,12 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
         url=HOOK + "grok",
         sender_key="grok-key-1234",
     )
-    assert saved.headers["location"].startswith("/settings")
-    page = owner.get("/settings").text
+    assert saved.headers["location"].startswith("/connections")
+    page = owner.get("/connections").text
     assert "Key ends in <code>1234</code>" in page and "No wake sent yet" in page
 
     post(owner, "/bridge/webhook", action="test", app=grant)
-    page = owner.get("/settings").text
+    page = owner.get("/connections").text
     assert "Test wake sent (HTTP 200)" in page and "delivered" in page
     assert len(posts) == 1
 

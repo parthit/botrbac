@@ -10,17 +10,20 @@ import time
 from typing import Any
 
 from ..auth import current_actor
-from .backends import (
-    KeyValueStore,
-)
+from ..observability import note_store_op
+from . import page_reads
 from .keys import (
     AGENT_ROLES_KEY,
     ALLOWLIST_KEY,
     EXTERNAL_ALLOWLIST_KEY,
+    GMAIL_ALLOWLIST_KEY,
     KEY_PREFIX,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
+    TWITTER_ACTIONS_KEY,
+    TWITTER_ALLOWLIST_KEY,
 )
+from .protocol import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")
@@ -33,14 +36,79 @@ class PrefixedStore:
         self.inner = inner
         self.prefix = prefix
         self.kind = getattr(inner, "kind", "custom")
+        # The store that holds the full key. A person's view (`u:{email}:` on top of
+        # this one) passes straight through, so page_reads.py sees each key once, whole.
+        self._root = prefix == KEY_PREFIX
 
     def __getattr__(self, name: str) -> Any:
         method = getattr(self.inner, name)
 
-        def call(key: str, *args: Any, **kwargs: Any) -> Any:
+        def run(key: str, *args: Any, **kwargs: Any) -> Any:
+            note_store_op()
             return method(self.prefix + key, *args, **kwargs)
 
-        return call
+        if not self._root:
+            return run
+        if name not in page_reads.READS:
+
+            def change(key: str, *args: Any, **kwargs: Any) -> Any:
+                page_reads.changed(self.prefix + key)
+                try:
+                    return run(key, *args, **kwargs)
+                finally:
+                    # Again afterwards: a read that began before the change finished
+                    # must not be kept either.
+                    page_reads.changed(self.prefix + key)
+
+            return change
+
+        def read(key: str, *args: Any, **kwargs: Any) -> Any:
+            # While a dashboard page is being built, a read it already made is not sent
+            # again (page_reads.py). Everywhere else this is a plain call.
+            if kwargs or not page_reads.active():
+                return run(key, *args, **kwargs)
+            named = page_reads.read_key(name, self.prefix + key, args)
+            if named is None:
+                return run(key, *args, **kwargs)
+            return page_reads.read_through(named, lambda: run(key, *args))
+
+        return read
+
+    # The two calls that name more than one key.
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        full = [(self.prefix + key, field) for key, field in reads]
+
+        def run() -> list[str | None]:
+            note_store_op()
+            return read_many(self.inner, full)
+
+        if not self._root or not page_reads.active():
+            return run()
+        named = page_reads.read_key("read_many", full, ())
+        return run() if named is None else list(page_reads.read_through(named, run))
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        note_store_op()
+        if self._root:
+            page_reads.changed()
+        return log_row(
+            self.inner,
+            self.prefix + key,
+            value,
+            max_items,
+            once=None if once is None else (self.prefix + once[0], once[1]),
+            budgets=tuple((self.prefix + counter, ex, limit) for counter, ex, limit in budgets),
+            over=None if over is None else (self.prefix + over[0], over[1]),
+        )
 
 
 # ---- signed records ---------------------------------------------------------
@@ -61,6 +129,9 @@ _SIGNED_HASHES = frozenset(
         EXTERNAL_ALLOWLIST_KEY,
         NOTION_ALLOWLIST_KEY,
         ONEDRIVE_ALLOWLIST_KEY,
+        TWITTER_ALLOWLIST_KEY,
+        TWITTER_ACTIONS_KEY,
+        GMAIL_ALLOWLIST_KEY,
         AGENT_ROLES_KEY,
     }
 )
@@ -102,6 +173,8 @@ _SIGNED_PREFIXES = (
     "term:webhook:",
     # A request from a paired person (peer_requests.py): it names who would get access.
     "peerreq:",
+    # Which Google account an address belongs to (tenancy.py): it decides who may sign in.
+    "acct:sub:",
 )
 _TENANT_PREFIX = re.compile(r"^u:[^:]+:")
 # A tenant email becomes part of `u:{email}:`, so it may not hold the ':' delimiter (the
@@ -200,6 +273,13 @@ class SignedStore:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.inner, name)
 
+    def key_id(self) -> str:
+        """A short id of the signing key, safe to store in the open. A record can carry it
+        to say which key signed it, so one signed under an earlier ENCRYPTION_KEY can be
+        told apart from one that was tampered with. It reveals nothing about the key."""
+        digest = hmac.new(self._key, b"botrbac signing key id v1", hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(digest[:9]).decode()
+
     def _mac(self, key: str, field: str | None, value: str) -> str:
         message = "\x00".join((key, field or "", value)).encode()
         digest = hmac.new(self._key, message, hashlib.sha256).digest()
@@ -286,15 +366,56 @@ class SignedStore:
                 out[name] = value
         return out
 
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        """Each value checked exactly as `get` and `hget` check it."""
+        raws = read_many(self.inner, reads)
+        return [
+            raw if raw is None or not signs(key) else self._open(key, field, raw)
+            for (key, field), raw in zip(reads, raws, strict=True)
+        ]
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        """Passed on as it is. It writes rows and counters unsealed, so it is refused for
+        a key whose records are signed."""
+        touched = [key, *(k for k, _ in filter(None, (once, over))), *(b[0] for b in budgets)]
+        if any(signs(name) for name in touched):
+            raise ValueError("log_row cannot write a signed record")
+        return log_row(self.inner, key, value, max_items, once=once, budgets=budgets, over=over)
+
+    def replace_raw(self, key: str, raw: str, new: str) -> bool:
+        """Replace the stored record only if it is still exactly `raw`, as stored and
+        whether or not it verifies, with `new` signed. For a record signed under an
+        earlier key, which `replace` cannot match. False when it changed meanwhile or
+        the store below cannot swap."""
+        swap = getattr(self.inner, "swap", None)
+        if swap is None:
+            return False
+        return bool(swap(key, raw, self._seal(key, None, new) if signs(key) else new))
+
     def replace(self, key: str, old: str, new: str) -> bool:
         """Change a string from `old` to `new` only if it still says `old`. Keeps its expiry.
         False both when it changed meanwhile and when the store below cannot swap; a
         caller that retries ends with a plain write either way."""
         raw = self.inner.get(key)
         swap = getattr(self.inner, "swap", None)
-        if raw is None or swap is None or self._open(key, None, raw) != old:
+        if raw is None or swap is None:
             return False
-        return bool(swap(key, raw, self._seal(key, None, new) if signs(key) else new))
+        if not signs(key):
+            # Read as `get` reads it: a record of a kind that is never signed is not
+            # refused for having no signature.
+            return bool(swap(key, old, new))
+        if self._open(key, None, raw) != old:
+            return False
+        return bool(swap(key, raw, self._seal(key, None, new)))
 
     def hreplace(self, key: str, field: str, old: str, new: str) -> bool:
         """Change one hash field from `old` to `new` only if it still says `old`."""
@@ -468,3 +589,26 @@ class ActorStore:
 
     def set_if_absent(self, key: str, value: str, ex: int) -> bool:
         return bool(self.inner.set_if_absent(self._key(key), value, ex))
+
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        return read_many(self.inner, [(self._key(key), field) for key, field in reads])
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        return log_row(
+            self.inner,
+            self._key(key),
+            value,
+            max_items,
+            once=None if once is None else (self._key(once[0]), once[1]),
+            budgets=tuple((self._key(counter), ex, limit) for counter, ex, limit in budgets),
+            over=None if over is None else (self._key(over[0]), over[1]),
+        )

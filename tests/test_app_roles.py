@@ -32,7 +32,7 @@ def _grant_id(memstore) -> str:
 
 
 def _manage(owner_c, action: str, grant: str, **data):
-    data = {"csrf": csrf(owner_c, "/settings"), "grant_id": grant, **data}
+    data = {"csrf": csrf(owner_c, "/connections"), "grant_id": grant, **data}
     return owner_c.post(f"/oauth/grants/{action}", data=data)
 
 
@@ -83,7 +83,7 @@ def test_changing_the_role_applies_on_the_next_call(owner_c, memstore) -> None:
     token = _connect(owner_c, "Grok Bot")
     grant = _grant_id(memstore)
     assert not tool_names(owner_c, token) & WRITE_TOOLS
-    assert f'id="role-{grant}"' in owner_c.get("/settings").text
+    assert f'id="role-{grant}"' in owner_c.get("/connections").text
     assert _manage(owner_c, "role", grant, role="editor").status_code == 303
     assert WRITE_TOOLS <= tool_names(owner_c, token)
     assert "You changed what Grok Bot can do: read and edit." in owner_c.get("/activity").text
@@ -96,7 +96,7 @@ def test_changing_the_role_applies_on_the_next_call(owner_c, memstore) -> None:
 def test_apps_connected_before_roles_keep_full_access(owner_c, memstore) -> None:
     token = _connect(owner_c)
     grant = _grant_id(memstore)
-    assert "connected before you could choose" not in owner_c.get("/settings").text
+    assert "connected before you could choose" not in owner_c.get("/connections").text
     memstore.delete(f"sdm:oauth:role:{grant}")
     # A grant approved since roles exist fails closed when its role key is gone.
     names = tool_names(owner_c, token)
@@ -105,7 +105,7 @@ def test_apps_connected_before_roles_keep_full_access(owner_c, memstore) -> None
     # Settings says that is only because it is old.
     _drop_role_markers(memstore, grant)
     assert "trash_file" in tool_names(owner_c, token)
-    assert "connected before you could choose" in owner_c.get("/settings").text
+    assert "connected before you could choose" in owner_c.get("/connections").text
 
 
 @before_signing
@@ -146,7 +146,7 @@ def test_only_the_owner_can_change_an_apps_role_or_name(owner_c, memstore) -> No
     assert unsealed(memstore.get(f"sdm:oauth:label:{grant}")) is None
     missing = owner_c.post(
         "/oauth/grants/rename",
-        data={"csrf": csrf(owner_c, "/settings"), "grant_id": "no-such-grant-id", "name": "x"},
+        data={"csrf": csrf(owner_c, "/connections"), "grant_id": "no-such-grant-id", "name": "x"},
         follow_redirects=True,
     )
     assert "not connected" in missing.text
@@ -170,12 +170,12 @@ def test_renaming_shows_the_new_name_everywhere(owner_c, memstore) -> None:
     token = _connect(owner_c, "Cursor")
     grant = _grant_id(memstore)
     oauth = owner_c.app.state.dashboard.mcp_oauth
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert f'id="rename-{grant}"' in page
     assert "registered as" not in page
 
     assert _manage(owner_c, "rename", grant, name="  Grok   Bot ").status_code == 303
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert "Grok Bot" in page and "registered as Cursor" in page
 
     view = oauth.list_grants(OWNER_EMAIL)[0]

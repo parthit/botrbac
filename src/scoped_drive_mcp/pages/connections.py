@@ -5,6 +5,7 @@ the Notion and OneDrive OAuth callbacks and their allow/remove lists.
 import hmac
 import secrets
 from collections.abc import Awaitable, Callable
+from concurrent.futures import wait
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
@@ -18,18 +19,18 @@ from ..audit import audit_owner
 from ..auth import current_actor
 from ..connections import get_connection
 from ..mcp_oauth import AuthorizeError, QueryMapping
-from ..notion_client import NotionApiError, NotionOAuthError
-from ..onedrive import can_write as onedrive_can_write
-from ..onedrive_client import READ_SCOPES as ONEDRIVE_READ_SCOPES
-from ..onedrive_client import SCOPES as ONEDRIVE_SCOPES
-from ..onedrive_client import WRITE_SCOPE as ONEDRIVE_WRITE_SCOPE
-from ..onedrive_client import OneDriveApiError, OneDriveOAuthError
-from ..onedrive_client import normalize_item_id as normalize_onedrive_id
-from ..onedrive_client import normalize_scopes as normalize_onedrive_scopes
-from ..onedrive_client import scopes_acceptable as onedrive_scopes_acceptable
-from ..onedrive_client import scopes_can_write as onedrive_scopes_can_write
+from ..notion.client import NotionApiError, NotionOAuthError
+from ..onedrive.client import READ_SCOPES as ONEDRIVE_READ_SCOPES
+from ..onedrive.client import SCOPES as ONEDRIVE_SCOPES
+from ..onedrive.client import WRITE_SCOPE as ONEDRIVE_WRITE_SCOPE
+from ..onedrive.client import OneDriveApiError, OneDriveOAuthError
+from ..onedrive.client import normalize_item_id as normalize_onedrive_id
+from ..onedrive.client import normalize_scopes as normalize_onedrive_scopes
+from ..onedrive.client import scopes_acceptable as onedrive_scopes_acceptable
+from ..onedrive.client import scopes_can_write as onedrive_scopes_can_write
+from ..onedrive.service import can_write as onedrive_can_write
 from ..policy import PayloadToolError
-from .common import STATE_MAX_AGE
+from .common import STATE_MAX_AGE, beside
 from .kit import FormHandler, Handler, Kit
 
 
@@ -61,7 +62,12 @@ def connection_pages(
     *,
     start_oauth: Callable[..., RedirectResponse],
     login_rate_limited: Callable[[Request], Awaitable[Response | None]],
+    twitter: Any = None,
+    gmail: Any = None,
 ) -> ConnectionPages:
+    """`twitter` is pages.twitter.TwitterPages and `gmail` pages.gmail.GmailPages:
+    connecting and disconnecting them start here like every other service, and the rest
+    of their pages live in those modules."""
     ctx = kit.ctx
     oauth = kit.oauth
     serializer = kit.serializer
@@ -94,8 +100,8 @@ def connection_pages(
             next_url = "/"
         client_name = await blocking(waiting_client, next_url)
         if drive_row_connected(rows) and next_url == "/" and not client_name:
-            # Set up already: the services list lives in Settings now.
-            return RedirectResponse("/settings#services", status_code=303)
+            # Set up already: the services list lives in Connections now.
+            return RedirectResponse("/connections#services", status_code=303)
         return render(
             request,
             "connect.html",
@@ -113,6 +119,10 @@ def connection_pages(
             return render(request, "error.html", 404, message="Unknown connection.")
         if connection.provider == "microsoft" and ctx.onedrive is None:
             return render(request, "error.html", 404, message="Unknown connection.")
+        if connection.provider == "twitter" and (ctx.twitter is None or twitter is None):
+            return render(request, "error.html", 404, message="Unknown connection.")
+        if connection.provider == "gmail" and (ctx.gmail is None or gmail is None):
+            return render(request, "error.html", 404, message="Unknown connection.")
         limited = await login_rate_limited(request)
         if limited is not None:
             return limited
@@ -121,6 +131,10 @@ def connection_pages(
             return start_notion(request)
         if connection.provider == "microsoft":
             return start_onedrive(request, read_only=form.get("access") == "read")
+        if connection.provider == "twitter":
+            return await twitter.start(request)
+        if connection.provider == "gmail":
+            return await gmail.start(request, drafts=form.get("drafts") == "on")
         if connection.key == "google_drive":
             # An old full-Drive token is revoked before Google's consent screen. Revoking
             # ends this app's whole grant for the account, so doing it after the new
@@ -155,6 +169,14 @@ def connection_pages(
             if ctx.onedrive is None:
                 return render(request, "error.html", 404, message="Unknown connection.")
             return await onedrive_disconnect(request)
+        if connection.provider == "twitter":
+            if ctx.twitter is None or twitter is None:
+                return render(request, "error.html", 404, message="Unknown connection.")
+            return await twitter.disconnect(request)
+        if connection.provider == "gmail":
+            if ctx.gmail is None or gmail is None:
+                return render(request, "error.html", 404, message="Unknown connection.")
+            return await gmail.disconnect(request)
         email = current_actor.get()
         # An old full-Drive token is kept until Google confirms it is revoked, so a failed
         # revoke can be retried. It is never used meanwhile.
@@ -167,7 +189,7 @@ def connection_pages(
                 "Google didn\u2019t confirm that your old Drive connection was ended, so it "
                 "is kept (and still unused). Choose Disconnect again in a minute.",
             )
-            return RedirectResponse("/settings#services", status_code=303)
+            return RedirectResponse("/connections#services", status_code=303)
         # A current per-file token is removed here at once, as asked, then revoked.
         token = await blocking(ctx.disconnect_drive)
         confirmed = True
@@ -213,7 +235,7 @@ def connection_pages(
         nonce = request.session.pop("notion_nonce", None)
         request.session.pop("oauth_next", None)
         retry_actions = [
-            {"label": "Back to Settings", "href": "/settings#services", "primary": True},
+            {"label": "Back to Connections", "href": "/connections#services", "primary": True},
         ]
         if params.get("error"):
             cancelled = params.get("error") == "access_denied"
@@ -305,30 +327,36 @@ def connection_pages(
                 "connection. In Notion, open Settings → Connections and remove Bot RBAC "
                 "to be sure.",
             )
-        return RedirectResponse("/settings#services", status_code=303)
+        return RedirectResponse("/connections#services", status_code=303)
 
     async def notion_files(request: Request) -> Response:
         """Files → From Notion: what assistants may read, and what Notion shows Bot RBAC."""
         query = (request.query_params.get("q") or "").strip()[:200]
 
         def gather() -> dict[str, Any]:
-            record = ctx.notion_record()
-            allowed = sorted(ctx.notion.allowlist.entries().values(), key=lambda e: e.name.lower())
-            out: dict[str, Any] = {
-                "notion_connected": record is not None,
-                "workspace": (record or {}).get("workspace_name") or "",
-                "allowed": allowed,
-                "visible": [],
-                "notion_error": None,
-            }
-            if record is None:
-                return out
+            # The allowlist is read while the connection is read and Notion searches;
+            # each is read once for the page.
+            listed = beside(ctx.notion.allowlist.entries)
             try:
-                out["visible"] = ctx.notion.visible(query)
-            except PayloadToolError as exc:
-                out["notion_error"] = str(exc.payload.get("message") or "Notion refused.")
-            except NotionApiError:
-                out["notion_error"] = "Notion didn’t answer. Reload the page in a minute."
+                record = ctx.notion_record()
+                out: dict[str, Any] = {
+                    "notion_connected": record is not None,
+                    "workspace": (record or {}).get("workspace_name") or "",
+                    "visible": [],
+                    "notion_error": None,
+                }
+                if record is not None:
+                    try:
+                        out["visible"] = ctx.notion.visible(
+                            query, allowed_ids=lambda: set(listed.result()), record=record
+                        )
+                    except PayloadToolError as exc:
+                        out["notion_error"] = str(exc.payload.get("message") or "Notion refused.")
+                    except NotionApiError:
+                        out["notion_error"] = "Notion didn’t answer. Reload the page in a minute."
+            finally:
+                wait([listed])
+            out["allowed"] = sorted(listed.result().values(), key=lambda e: e.name.lower())
             return out
 
         data = await blocking(gather)
@@ -398,7 +426,7 @@ def connection_pages(
         nonce = request.session.pop("onedrive_nonce", None)
         request.session.pop("oauth_next", None)
         retry_actions = [
-            {"label": "Back to Settings", "href": "/settings#services", "primary": True},
+            {"label": "Back to Connections", "href": "/connections#services", "primary": True},
         ]
         error = params.get("error")
         if error:
@@ -422,7 +450,7 @@ def connection_pages(
                         "href": "/files?tab=onedrive#onedrive-connect",
                         "primary": True,
                     },
-                    {"label": "Back to Settings", "href": "/settings#services"},
+                    {"label": "Back to Connections", "href": "/connections#services"},
                 ]
             elif error == "access_denied":
                 title = "You didn’t connect OneDrive"
@@ -561,7 +589,7 @@ def connection_pages(
             "RBAC’s permission at Microsoft too, open account.live.com/consent/Manage "
             "(personal account) or myapps.microsoft.com (work or school account).",
         )
-        return RedirectResponse("/settings#services", status_code=303)
+        return RedirectResponse("/connections#services", status_code=303)
 
     async def onedrive_files(request: Request) -> Response:
         """Files → From OneDrive: what assistants may read, and the person's drive."""
@@ -570,7 +598,14 @@ def connection_pages(
         rid = (request.query_params.get("request") or "").strip()[:64]
 
         def gather() -> dict[str, Any]:
-            record = ctx.onedrive_record()
+            # The allowlist is read while the connection is read; each is read once for
+            # the page, and the folder view below gets both.
+            listed = beside(ctx.onedrive.allowlist.entries)
+            try:
+                record = ctx.onedrive_record()
+            finally:
+                wait([listed])
+            entries = listed.result()
             # Picking the item for an assistant's request: Allow answers that request. Only
             # for a request without an id: one that names an item is answered on its own
             # page, with that item or its folder (pages/requests.py approve_onedrive).
@@ -579,9 +614,7 @@ def connection_pages(
                 picking.is_onedrive and picking.status == PENDING and not picking.file_id
             ):
                 picking = None
-            allowed = sorted(
-                ctx.onedrive.allowlist.entries().values(), key=lambda e: e.name.lower()
-            )
+            allowed = sorted(entries.values(), key=lambda e: e.name.lower())
             out: dict[str, Any] = {
                 "onedrive_connected": record is not None,
                 "onedrive_can_write": onedrive_can_write(record),
@@ -594,7 +627,9 @@ def connection_pages(
             if record is None:
                 return out
             try:
-                out["listing"] = ctx.onedrive.browse(folder or None, query)
+                out["listing"] = ctx.onedrive.browse(
+                    folder or None, query, entries=entries, record=record
+                )
             except PayloadToolError as exc:
                 out["onedrive_error"] = str(exc.payload.get("message") or "Microsoft refused.")
             except OneDriveApiError:

@@ -1,0 +1,176 @@
+name: Release
+
+# Pushing a tag vX.Y.Z publishes that version: to PyPI as `botrbac`, and as a GitHub release
+# with that version's CHANGELOG.md section as its notes. docs/releasing.md is the runbook,
+# including the one-time setup on PyPI and GitHub that this workflow depends on.
+#
+# No secrets: PyPI trusts this workflow through Trusted Publishing (OIDC), limited to the
+# `pypi` environment. Each job has only the permissions it uses.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The tag names a commit on main whose version, lock file and changelog all say the same.
+  verify:
+    name: Tag matches the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # All of main, to check the tagged commit is on it.
+          fetch-depth: 0
+
+      - name: Version, lock file and changelog match the tag
+        run: python3 scripts/release.py check "$GITHUB_REF_NAME"
+
+      - name: The tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  # Everything CI runs, on the tagged commit.
+  checks:
+    name: Checks
+    needs: verify
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build and inspect
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No cache: what is published is built from the tagged commit and nothing else.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+
+      # The source distribution, then the wheel from it, so the sdist is known to build.
+      - name: Build
+        run: uv build
+
+      - name: Exactly one wheel and one sdist, named for this version
+        run: |
+          ls -l dist
+          test "$(ls dist | sort | tr '\n' ' ')" = "botrbac-$VERSION-py3-none-any.whl botrbac-$VERSION.tar.gz "
+
+      - name: Metadata renders on PyPI (twine check)
+        run: uvx twine==7.0.0 check --strict dist/*
+
+      # Templates and licence in, tests and secret-looking files out, `botrbac` entry point.
+      - name: Wheel contents
+        run: python3 scripts/release.py wheel "dist/botrbac-$VERSION-py3-none-any.whl"
+
+      # Outside the checkout, so the installed package is what runs, not the source tree.
+      - name: Install the wheel in a clean environment and run it
+        working-directory: ${{ runner.temp }}
+        run: |
+          uv venv --python 3.12 smoke
+          uv pip install --python smoke/bin/python "$GITHUB_WORKSPACE/dist/botrbac-$VERSION-py3-none-any.whl"
+          test "$(smoke/bin/botrbac --version)" = "botrbac $VERSION"
+          smoke/bin/botrbac --help > /dev/null
+          smoke/bin/python -c "import scoped_drive_mcp.server, scoped_drive_mcp.terminal.feature as f; assert f.INSTALL_SH.is_file() and f.SETUP_MD.is_file()"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # A signed statement that these exact files were built by this workflow from this commit.
+  # Check one with: gh attestation verify <file> --repo parthit/botrbac
+  provenance:
+    name: Build provenance
+    needs: [checks, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+  # Trusted Publishing: PyPI accepts the upload because it comes from this repository,
+  # this workflow file and the `pypi` environment. There is no token to leak. The action
+  # also uploads PyPI's own attestations (PEP 740) for each file.
+  publish:
+    name: Publish to PyPI
+    needs: [verify, provenance]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/botrbac/${{ needs.verify.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    name: GitHub release
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Release notes from CHANGELOG.md
+        run: python3 scripts/release.py notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY"
+          --verify-tag
+          --title "Bot RBAC $VERSION"
+          --notes-file "$RUNNER_TEMP/notes.md"

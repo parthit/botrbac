@@ -1,0 +1,42 @@
+# botrbac sandbox VM for Lima (prototype, UNTESTED; see docs/sandbox-microvm.md).
+# `botrbac vm run --backend lima` makes one VM per shared folder from this template, with
+# vmType, mountType and mounts filled in. To use it by hand, fill those in the same way.
+vmType: VMTYPE
+mountType: MOUNTTYPE
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: "x86_64"
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+cpus: 4
+memory: "4GiB"
+disk: "20GiB"
+# Only what botrbac lists: never the home folder, which Lima's own templates mount.
+mounts: []
+# No SSH agent and no X11 from the host.
+ssh:
+  forwardAgent: false
+  forwardX11: false
+# No containerd or nerdctl: the image runs under Docker, as on the host.
+containerd:
+  system: false
+  user: false
+# Forward no guest port to the host.
+portForwards:
+  - guestIP: "0.0.0.0"
+    guestPortRange: [1, 65535]
+    proto: any
+    ignore: true
+  - guestIP: "127.0.0.1"
+    guestPortRange: [1, 65535]
+    proto: any
+    ignore: true
+provision:
+  - mode: system
+    script: |
+      #!/bin/sh
+      set -eu
+      if ! command -v docker >/dev/null 2>&1; then
+        apt-get update
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io
+      fi

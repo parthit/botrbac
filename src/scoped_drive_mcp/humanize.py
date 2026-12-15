@@ -5,7 +5,7 @@ lists and requests) and passes them in, so the audit log itself still holds only
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -49,6 +49,17 @@ def when(value: Any, empty: str = "—", date_only: bool = False) -> Markup:
             iso, text, day
         )
     return Markup('<time datetime="{}" data-time title="{}">{}</time>').format(iso, text, text)
+
+
+def human_size(size: int | None) -> str:
+    if size is None:
+        return ""
+    value = float(size)
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{int(value)} {unit}" if unit == "bytes" else f"{value:.1f} {unit}"
+        value /= 1024
+    return ""
 
 
 # ---- who -------------------------------------------------------------------------
@@ -112,11 +123,33 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "check_access_request": ("checked on an access request", "check on an access request"),
     "request_link": ("started a pairing", "start a pairing"),
     "list_links": ("checked its pairings", "check its pairings"),
+    "list_allowed": ("checked what it can reach", "check what it can reach"),
     "send_message": ("sent a mailbox message", "send a mailbox message"),
     "reply": ("replied to a mailbox message", "reply to a mailbox message"),
     "list_inbox": ("read its mailbox", "read its mailbox"),
     "check_messages": ("checked for new mailbox messages", "check for new messages"),
+    "get_thread": ("read a mailbox conversation", "read a mailbox conversation"),
     "mark_read": ("marked mailbox messages as read", "mark messages as read"),
+    "list_attachments": ("listed the files on a mailbox conversation", "list message files"),
+    "get_attachment": ("opened a file from a mailbox message", "open a file from a message"),
+    # One row per file, beside the tool's own row (tools/mailbox.py audit_attachment).
+    "attachments:send": ("attached {item} to a mailbox message", "attach {item} to a message"),
+    "attachments:read": ("opened {item} from a mailbox message", "open {item} from a message"),
+    "list_assistants": ("checked which assistants it can reach", "check its paired assistants"),
+    "set_status": ("updated its status for your other assistants", "update its status"),
+    "list_tasks": ("checked requests between your assistants", "check requests"),
+    "search_messages": ("searched its mailbox", "search its mailbox"),
+    "read_board": ("read a shared board", "read a shared board"),
+    "write_board": ("wrote a note on a shared board", "write on a shared board"),
+    "erase_board": ("erased a note from a shared board", "erase a shared board note"),
+    "checkout": ("checked out a file or folder", "check out a file or folder"),
+    "checkin": ("checked in a file or folder", "check in a file or folder"),
+    "list_checkouts": ("looked at what is checked out", "look at what is checked out"),
+    "start_plan": ("started a plan with another assistant", "start a plan"),
+    "list_plans": ("checked plans between your assistants", "check plans"),
+    "get_plan": ("read a plan", "read a plan"),
+    "update_step": ("updated a step of a plan", "update a plan step"),
+    "change_plan": ("changed a plan", "change a plan"),
     "get_webhook": ("checked its wake-up setting", "check its wake-up setting"),
     "set_webhook": ("changed its wake-up setting", "change its wake-up setting"),
     "clear_webhook": ("removed its wake-up setting", "remove its wake-up setting"),
@@ -141,6 +174,19 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "onedrive_upload_file": ("added a file to OneDrive", "add a file to OneDrive"),
     "onedrive_update_file": ("changed a OneDrive file", "change a OneDrive file"),
     "onedrive_rename_file": ("renamed a OneDrive item", "rename a OneDrive item"),
+    "twitter_list_allowed": ("listed your allowed X accounts", "list your X accounts"),
+    "twitter_read_timeline": ("read posts on X", "read posts on X"),
+    "twitter_read_post": ("read a post on X", "read a post on X"),
+    "twitter_search": ("searched your allowed X accounts", "search your X accounts"),
+    "twitter_create_post": ("posted on X for you", "post on X for you"),
+    "twitter_like": ("liked a post on X for you", "like a post on X for you"),
+    "twitter_repost": ("reposted a post on X for you", "repost a post on X for you"),
+    "gmail_list_allowed": ("listed your allowed Gmail labels", "list your Gmail labels"),
+    "gmail_search": ("searched your allowed Gmail labels", "search your Gmail"),
+    "gmail_read_message": ("read an email", "read an email"),
+    "gmail_read_thread": ("read an email conversation", "read an email conversation"),
+    "gmail_create_draft": ("saved an email draft", "save an email draft"),
+    "gmail_draft_reply": ("saved a reply draft", "save a reply draft"),
     "create_shared_doc": ("created a doc in {item}", "create a doc in {item}"),
     "create_shared_folder": ("created a folder in {item}", "create a folder in {item}"),
     "upload_shared_file": ("uploaded a file to {item}", "upload a file to {item}"),
@@ -189,7 +235,10 @@ _BLOCKED = Badge("bad", "Blocked", "!")
 _FAILED = Badge("bad", "Failed", "!")
 _DONE = Badge("", "Done", "✓")
 _SENT = Badge("ok", "Sent", "✓")
+# Calls that never pass the Allowed list get a word for what happened instead of
+# "Allowed": mailbox and pairing calls, and list_allowed, which only reports it.
 _MAIL_BADGES: dict[str, Badge] = {
+    "list_allowed": _DONE,
     "send_message": _SENT,
     "reply": _SENT,
     "send_file": _SENT,
@@ -197,7 +246,22 @@ _MAIL_BADGES: dict[str, Badge] = {
     "list_links": _DONE,
     "list_inbox": _DONE,
     "check_messages": _DONE,
+    "get_thread": _DONE,
     "mark_read": _DONE,
+    "list_assistants": _DONE,
+    "set_status": _DONE,
+    "list_tasks": _DONE,
+    "search_messages": _DONE,
+    "read_board": _DONE,
+    "write_board": _DONE,
+    "erase_board": _DONE,
+    "checkin": _DONE,
+    "list_checkouts": _DONE,
+    "start_plan": _SENT,
+    "list_plans": _DONE,
+    "get_plan": _DONE,
+    "update_step": _DONE,
+    "change_plan": _DONE,
     "get_webhook": _DONE,
     "set_webhook": _DONE,
     "clear_webhook": _DONE,
@@ -227,6 +291,11 @@ def _item_id(record: Mapping[str, Any]) -> str | None:
     return None
 
 
+def item_id(record: Mapping[str, Any]) -> str | None:
+    """The file, folder or page a record is about, if it names one."""
+    return _item_id(record)
+
+
 def _quoted(name: str) -> str:
     return f"“{name}”"
 
@@ -237,6 +306,10 @@ def _item_text(
     request_names: Mapping[str, str],
     tool: str = "",
 ) -> str:
+    filename = record.get("name")
+    if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
+        # The file's own (cleaned) name, written on the person's Activity only.
+        return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
     item = _item_id(record)
     if item and names.get(item) == MISSING:
         kind = "a folder" if tool in _FOLDER_TOOLS else "a file"
@@ -255,18 +328,26 @@ def _item_text(
     return "a file" if item or tool else "an item"
 
 
+# Where a refused Drive file's Activity row sends the person. The Activity page swaps it
+# for the request when one is still waiting (pages/requests.py).
+FILES_FIX_HREF = "/files"
+
+
 def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
     """(href, link text) for a refusal the person can lift on the dashboard, or ("", "")."""
     if guest:
         return "", ""
     if reason == "out_of_scope":
         if named_role:
-            return f"/settings#role-{named_role}", f"Change the files in the role {named_role}"
-        return "/files", "Choose what is allowed"
+            return (
+                f"/connections#role-card-{named_role}",
+                f"Change the files in the role {named_role}",
+            )
+        return FILES_FIX_HREF, "Choose what is allowed"
     if "switched off for this app" in reason:
-        return "/settings#assistants", "Turn it on for this assistant"
+        return "/connections#assistants", "Turn it on for this assistant"
     if reason.startswith("role ") or "may not call" in reason:
-        return "/settings#assistants", "Change what this assistant can do"
+        return "/connections#assistants", "Change what this assistant can do"
     return "", ""
 
 
@@ -332,6 +413,24 @@ _REFUSALS = {
     "onedrive_locked": "the OneDrive file was locked",
     "onedrive_unexpected": "Microsoft put the change somewhere unexpected",
     "name_taken": "that name is already taken",
+    "twitter_not_allowed": "that X account or list isn’t allowed",
+    "twitter_not_connected": "X isn’t connected",
+    "twitter_reconnect": "X needs to be connected again",
+    "twitter_error": "X returned an error",
+    "twitter_rate_limited": "X was limiting calls",
+    "twitter_search_unavailable": "X search isn’t available to this app",
+    "twitter_cannot_post": "the X connection isn’t allowed to post",
+    "twitter_cannot_engage": "the X connection isn’t allowed to like or repost",
+    "twitter_action_off": "you haven’t turned that on for assistants on X",
+    "twitter_post_refused": "X refused the post",
+    "twitter_unavailable": "X didn’t answer; the post may or may not exist",
+    "gmail_not_allowed": "that email isn’t under a label you allowed",
+    "gmail_not_connected": "Gmail isn’t connected",
+    "gmail_reconnect": "Gmail needs to be connected again",
+    "gmail_drafts_not_granted": "you haven’t allowed Gmail drafts",
+    "gmail_error": "Gmail returned an error",
+    "gmail_rate_limited": "Gmail was limiting calls",
+    "gmail_unavailable": "Google didn’t answer",
 }
 
 
@@ -426,6 +525,16 @@ _ROLE_WORDS = {
 }
 
 
+def _x_actions_changed(on: Any, off: Any) -> str:
+    """ ": turned on post, reply; turned off search" from a twitter_actions record."""
+    parts = []
+    for word, raw in (("turned on", on), ("turned off", off)):
+        names = [n for n in str(raw or "").split(",") if n and n != "-"]
+        if names:
+            parts.append(f"{word} {', '.join(names)}")
+    return ": " + "; ".join(parts) if parts else ""
+
+
 def _owner_row(
     record: Mapping[str, Any],
     names: Mapping[str, str],
@@ -435,7 +544,7 @@ def _owner_row(
     decision = str(record.get("decision") or "allow")
     reason = str(record.get("reason") or "")
     item = _item_text(record, names, request_names)
-    client = str(record.get("client") or "an app")
+    client = str(record.get("client") or "an assistant")
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
     person = str(record.get("person") or "Someone you are paired with")
@@ -495,6 +604,8 @@ def _owner_row(
         "pairing_approve": ("You approved a pairing.", Badge("ok", "Approved", "✓")),
         "pairing_deny": ("You declined a pairing.", Badge("bad", "Declined", "✕")),
         "pairing_revoke": ("You turned off a pairing.", Badge("", "Turned off", "–")),
+        "pairing_invite": ("You made a pairing invite.", _DONE),
+        "pairing_join": ("You joined a pairing with an invite code.", _DONE),
         "pairing_cancel": ("You cancelled a pairing invite.", _DONE),
         "pairing_dismiss": ("You removed an ended pairing from your list.", _DONE),
         "pairing_purge": ("You deleted the stored messages of a pairing.", _DONE),
@@ -508,6 +619,11 @@ def _owner_row(
             _DONE,
         ),
         "share_all": ("You shared your allowed items with the bot account.", _DONE),
+        "notify_requests": (
+            "You turned emails about access requests "
+            f"{'off' if record.get('state') == 'off' else 'on'}.",
+            _DONE,
+        ),
         "role_save": (f"You saved the role {record.get('name') or 'a role'}.", _DONE),
         "role_delete": (
             f"You deleted the role {record.get('name') or 'a role'}.",
@@ -533,6 +649,42 @@ def _owner_row(
             f"You removed the OneDrive item {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
+        "twitter_connect": ("You connected X.", Badge("ok", "Connected", "✓")),
+        "twitter_disconnect": ("You disconnected X.", Badge("", "Disconnected", "–")),
+        "twitter_allow": (
+            f"You allowed the X account or list {notion_name} for your assistants.",
+            _ALLOWED,
+        ),
+        "twitter_remove": (
+            f"You removed the X account or list {notion_name} from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
+        "gmail_connect": ("You connected Gmail.", Badge("ok", "Connected", "✓")),
+        "gmail_disconnect": ("You disconnected Gmail.", Badge("", "Disconnected", "–")),
+        "gmail_allow": (
+            f"You allowed the Gmail label {notion_name} for your assistants.",
+            _ALLOWED,
+        ),
+        "gmail_remove": (
+            f"You removed the Gmail label {notion_name} from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
+        "twitter_import": (
+            f"You allowed {record.get('added') or 0} X accounts from "
+            + ("everyone you follow" if record.get("which") == "following" else "your followers")
+            + " for your assistants.",
+            _ALLOWED,
+        ),
+        "twitter_remove_accounts": (
+            f"You removed all {record.get('removed') or 0} X accounts from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
+        "twitter_actions": (
+            "You changed what assistants may do on X"
+            + _x_actions_changed(record.get("on"), record.get("off"))
+            + ".",
+            Badge("", "Changed", "✎"),
+        ),
     }
     group = "you"
     if decision == "deny":
@@ -543,6 +695,18 @@ def _owner_row(
                 "Connecting Google Drive was refused: Google returned a different account."
             ),
             "csrf": "A form was refused because it didn’t come from this site.",
+            "gmail_connect": (
+                "Connecting Gmail was refused"
+                + (
+                    ": Google returned a different account."
+                    if reason == "other_account"
+                    # Nothing records "not_offered" any more (GMAIL_ALLOWED_ACCOUNTS was
+                    # removed); kept so older Activity entries still read well.
+                    else ": Gmail wasn’t offered to this account."
+                    if reason == "not_offered"
+                    else "."
+                )
+            ),
             "oauth_ended": (
                 f"{client} was disconnected: a sign-in token was used twice, which means a "
                 "copy of it may have been taken. Connect it again if it was yours."
@@ -616,7 +780,7 @@ def describe(
             badge=_BLOCKED,
             group="security",
             # Refused already and nothing for the person to do, so it does not count
-            # toward "Needs attention" (these come in bursts and drowned out real items).
+            # toward "Blocked" (these come in bursts and drowned out real items).
             attention=False,
             polling=False,
             detail=str(record.get("reason") or ""),
@@ -635,7 +799,7 @@ def describe(
 
 ACTIVITY_FILTERS: dict[str, str] = {
     "all": "All",
-    "attention": "Needs attention",
+    "attention": "Blocked",
     "assistant": "Assistants",
     "you": "Your changes",
 }
@@ -674,7 +838,7 @@ def is_onedrive_record(record: Mapping[str, Any]) -> bool:
     return name.startswith("onedrive_")
 
 
-def item_ids(records: list[Mapping[str, Any]]) -> list[str]:
+def item_ids(records: Sequence[Mapping[str, Any]]) -> list[str]:
     """Ids from the person's own Drive that a page of records mentions (not other people's
     shared items, which carry `owner`)."""
     seen: list[str] = []

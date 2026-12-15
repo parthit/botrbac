@@ -17,6 +17,7 @@ or Postgres for storage. Allow about 30 minutes the first time.
 - [6. Connect an assistant](#6-connect-an-assistant)
 - [7. Test it](#7-test-it)
 - [Run it on your computer](#run-it-on-your-computer)
+- [What a fork must change](#what-a-fork-must-change)
 - [Troubleshooting](#troubleshooting)
 - [Reference: all environment variables](#reference-all-environment-variables)
 
@@ -35,7 +36,11 @@ uv sync
 
 ## 1. Google Cloud: OAuth client and file picker
 
-Signed in to <https://console.cloud.google.com/> with your own account:
+Signed in to <https://console.cloud.google.com/> with your own account.
+
+Steps 4 and 5 ask for your site's address. If you don't know it yet, do the first two items of
+[step 2](#2-vercel-project-and-storage) (deploy, then note the domain) and come back, so you only type it
+once.
 
 1. **Project:** project picker → **New project** → name it (e.g. `botrbac`) → **Create**.
 2. **APIs:** **APIs & Services → Library** → enable **Google Drive API** and **Google Picker API**.
@@ -69,11 +74,15 @@ Signed in to <https://console.cloud.google.com/> with your own account:
 Bot RBAC only ever gets the files people pick in Google's file picker (the `drive.file` permission).
 Google enforces that, so the rest of each Drive stays closed to your server.
 
-While the app is in **Testing**, Google shows an "unverified app" warning (click **Advanced → Go to …**) and
-expires sign-ins after 7 days, so you will need to reconnect Drive weekly. For personal use you can instead
-click **Publish app** on the Audience page: the warning stays, but tokens stop expiring. Opening it to the
-public needs brand verification (`drive.file` is not a restricted scope, so no security assessment); see
-[google-verification.md](google-verification.md).
+7. **Publish (recommended):** on the **Audience** page, click **Publish app**. While the app is in
+   **Testing**, Google ends every Drive connection after 7 days: the Files page then says **Reconnect Google
+   Drive** and assistants are refused until you do. Publishing stops that. Google still shows an
+   "unverified app" warning when you sign in (click **Advanced → Go to …**), which is fine for a copy only
+   you use. Once published, any Google account can reach the sign-in, so set `ALLOWED_EMAILS`
+   ([step 3](#3-environment-variables)) to the addresses that may use your copy.
+
+Opening it to the public needs brand verification (`drive.file` is not a restricted scope, so no security
+assessment); see [google-verification.md](google-verification.md).
 
 ## 2. Vercel: project and storage
 
@@ -118,7 +127,7 @@ In Vercel, **Settings → Environment Variables** (Production), add:
 | `GOOGLE_OAUTH_CLIENT_ID` | from step 1.4 |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | from step 1.4 |
 | `OWNER_EMAIL` | your Google address. The admin, and the only account that can open `/admin` |
-| `APP_BASE_URL` | e.g. `https://botrbac-yourname.vercel.app`, no trailing `/` |
+| `APP_BASE_URL` | e.g. `https://botrbac-yourname.vercel.app`, no trailing `/`. Capitals in the host and a `:443` are tidied away at start-up, so forms still match the address the browser reports |
 | `SESSION_SECRET` | from `make_secrets.py` |
 | `ENCRYPTION_KEY` | from `make_secrets.py`. Keep it safe: changing it makes stored Drive tokens unreadable |
 | `GOOGLE_PICKER_API_KEY` | from step 1.5 |
@@ -141,16 +150,29 @@ curl https://<your-domain>/health
 # {"status":"ok"}
 ```
 
-`{"status":"unavailable"}` with HTTP 503 means a setting is malformed. The reason is in the Vercel function
-logs (names only, never values). After you sign in, the overview page also lists missing settings.
+HTTP 503 says which of two problems it is in `"reason"`:
+
+- `{"status":"unavailable","reason":"misconfigured"}`: a setting is malformed. The details are in the Vercel
+  function logs (the project's **Logs** tab; search for `misconfigured`), with names only, never values.
+- `{"status":"unavailable","reason":"storage_missing"}`: no database is connected. Connect Upstash for Redis
+  or Neon Postgres under the project's **Storage** tab, then redeploy.
+
+`/healthz` answers the same as `/health`. `/health/ready` (alias `/readyz`) also checks that the store
+answers; point an uptime monitor at that one. What to watch once it is running, the log format and
+backups are in [operations.md](operations.md).
+
+A setting that
+is missing altogether shows a "Setup incomplete" page that lists what to add. After you sign in,
+**Settings → Server** lists anything still missing, such as the file picker's two settings.
 
 Preview deployments are usually behind Vercel's login, so use the production URL everywhere.
 
 ## 5. Sign in and allow a test folder
 
 1. Open `https://<your-domain>/` → **Sign in with Google**. Google asks only for your email.
-2. On **Connections**, click **Connect Google Drive** and allow it with the same account. That is a
-   second Google screen, for Drive.
+2. The **Connect your services** page opens. Click **Allow Bot RBAC to access Google Drive** and allow it
+   with the same account. That is a second Google screen, for Drive. (Later, this lives under
+   **Connections → Services**.)
 3. In Drive, make a folder `Bot RBAC test` with a doc inside ("Test plan"). Put another doc ("Private note")
    **outside** it.
 4. In the dashboard, open **Files** → **Add from Google Drive**. Google's own window opens; pick
@@ -177,8 +199,9 @@ secret fields empty, sign in when the browser opens, and choose what the app may
 **Disconnect the assistant's own Google Drive connector** if it has one. Otherwise it can reach your whole
 Drive without going through Bot RBAC. Also check <https://myaccount.google.com/permissions>.
 
-Connected apps appear in **Settings → Assistants**, where you can change their role, rename or
-disconnect them.
+Connected apps appear in **Connections → Assistants**, where you can change their role, rename or
+disconnect them. Each card shows the date the connection ends: 30 days after you approved it, however
+often it is used. After that the assistant has to be approved again.
 
 Other OAuth clients: the server only accepts the redirect URLs listed in `ALLOWED_REDIRECT_URIS` in
 `src/scoped_drive_mcp/mcp_oauth.py`. Add your client's exact callback there if it isn't listed.
@@ -215,7 +238,7 @@ curl https://api.x.ai/v1/responses \
    doc's URL). It should reply with an approval link like `https://<your-domain>/requests/…` instead of
    the content.
 3. **Approve:** open the link, choose what to share, **Approve**. Ask again: it works.
-4. **Revoke:** in **Access**, **Remove** the item. Within about 2 seconds the assistant is refused again.
+4. **Revoke:** in **Files → Allowed**, **Remove** the item. Within about 2 seconds the assistant is refused again.
 5. **Activity** shows every call, grant, revoke and refusal (never file contents).
 
 ## Run it on your computer
@@ -258,16 +281,119 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
+## What a fork must change
+
+A copy deployed from an unchanged fork works as it is. These are the places that still name the original
+project, and what to do about each:
+
+| What | Where | What to do |
+| --- | --- | --- |
+| The repository the site links to ("GitHub" in the header and footer) and that the Terminal installer installs `botrbac` from | `SOURCE_REPO_URL` | Set it to your fork, e.g. `https://github.com/you/botrbac`, if your code differs from upstream. It must be a plain `https://` address that the people installing `botrbac` can clone without signing in (a public repository). Left unset, the links and the installer use `https://github.com/parthit/botrbac`. Write it exactly as `https://github.com/<owner>/<repo>` (a trailing `.git` is fine): with `www.github.com`, or a longer address such as `…/tree/main`, the links may still work but the installer is no longer pinned to the running commit, with no error |
+| The version of `botrbac` the installer installs | `TERMINAL_INSTALL_REF`, or automatic on Vercel | See [terminal.md](terminal.md#which-version-gets-installed). A Vercel deployment built from the repository in `SOURCE_REPO_URL` pins the installer to the commit it runs. A fork that leaves `SOURCE_REPO_URL` unset is not pinned unless you set `TERMINAL_INSTALL_REF` to an upstream tag or commit |
+| The site a computer logs in to | `APP_BASE_URL` | Nothing extra. `/terminal/install.sh`, `/terminal/setup.md` and the **Terminal** page carry your `APP_BASE_URL`, so `botrbac login --server <your site>` is what people run. The CLI's built-in default is `https://botrbac.com`: someone who types a bare `botrbac login` reaches that site, not yours, so point people at your Terminal page or have them set `BOTRBAC_SERVER` |
+| Who to write to | `CONTACT_EMAIL` | Set it to show a contact address on the home page, the footer and the About page, and in the site's structured data |
+| The public guides, FAQ and About page | `src/scoped_drive_mcp/site_pages.py` and `templates/site/` | They describe Bot RBAC itself and are written for botrbac.com. Edit them if your copy differs, or remove a page from `SITE_PAGES` ([public pages and search engines](#public-pages-and-search-engines)) |
+| Privacy policy and terms | `src/scoped_drive_mcp/templates/privacy.html`, `terms.html` | Read them and edit them to describe how you run your copy |
+| Assistants allowed to connect | `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py` | Only if you add an assistant that is not listed ([step 6](#6-connect-an-assistant)) |
+| Links in the docs and README | the `docs/` folder | They point at the original repository. Change them only if your docs differ |
+
+## Public pages and search engines
+
+Anyone can read these without signing in: the home page, `/privacy`, `/terms`, the guides under `/docs`,
+`/faq` and `/about`. One list, `SITE_PAGES` in `src/scoped_drive_mcp/site_pages.py`, says which guides
+exist; the routes, `/sitemap.xml`, `/robots.txt` and each page's canonical address and structured data are
+built from it.
+
+- **`/robots.txt`** allows the public pages and the files they need to render (CSS, JS, fonts, icons) and
+  disallows every signed-in page; anything not listed stays closed. `/mcp`, `/.well-known/`,
+  `/oauth/register` and `/oauth/token` stay open, because assistants fetch them. AI search crawlers (GPTBot, OAI-SearchBot, PerplexityBot, ClaudeBot,
+  Google-Extended and others) get the same rules. A test fails if a new route is neither public nor
+  disallowed.
+- **`/sitemap.xml`** lists the public pages with the date each was last updated. It needs `APP_BASE_URL`
+  and answers 404 without it.
+- **`/llms.txt`** is a short summary of the product for AI assistants, with links to the guides and FAQ.
+  (The `llms.txt` at the root of the repository is a different file, for agents working on the code.)
+- **Share previews** (Open Graph and Twitter tags, a 1200×630 image at `/icons/og-image.png`) and
+  canonical addresses appear on public pages only, and need `APP_BASE_URL`. `/login`, error pages and
+  every signed-in page carry `noindex`.
+- **Structured data** (JSON-LD: Organization, WebSite, SoftwareApplication, FAQPage, BreadcrumbList,
+  TechArticle, HowTo) is sent as data blocks, which browsers do not run, so the Content-Security-Policy is
+  unchanged.
+
+## Emails about access requests
+
+Optional. When an assistant asks for something that is not on a person's list, the request waits in their
+**Inbox** (and on the Requests page it links to). The assistant is told to show them the link, but an assistant that runs on a schedule or
+was woken by another has nobody to show it to. With a mail server set, the person also gets an email with
+the link.
+
+Set `SMTP_HOST` and `NOTIFY_FROM`, and for most providers `SMTP_USERNAME` and `SMTP_PASSWORD`. Any provider
+with SMTP works (Resend, Postmark, Amazon SES, Mailgun, a Google Workspace relay). Use port 587 or 465: the
+connection is always encrypted, and a server that offers neither STARTTLS nor TLS is not used. `NOTIFY_FROM`
+must be an address your provider lets you send from, written plainly (`botrbac@example.com`).
+
+- Each person gets the emails at the address they sign in with, and can turn them off under
+  **Settings → Notifications**. That section is only shown when the two settings are set.
+- One email per new request, at most 6 an hour per person. A request for an item that already has one
+  waiting sends nothing.
+- The email names the app and links to the request. It never holds the assistant's description or reason,
+  or a file name ([security.md](security.md)).
+- The email is sent during the assistant's call, so a slow mail server slows that one call (each step
+  gives up after 4 seconds). If sending fails, the call answers as usual and the server logs
+  `access request email not sent`.
+
+## Push notifications
+
+Optional. Each person can turn on browser notifications under **Settings → Notifications on this device**;
+until one of their browsers has, the Inbox shows a short link there.
+They get one when an assistant asks for access, or a person they are paired with asks them for something or
+sends them a file, and tapping it opens the item in their Inbox. Chrome, Edge, Firefox and
+Safari on a computer work; on iPhone and iPad (iOS 16.4 or later) the person first adds the site to their
+Home Screen and opens it from there.
+
+Make a key pair once and set three variables:
+
+```bash
+uv run python scripts/make_secrets.py --push --write-env .env   # or without --write-env to print them
+```
+
+| Variable | Value |
+| --- | --- |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | the pair from the script. They identify this server to the browsers' push services. Keep the private key secret. Changing the pair turns notifications off in every browser until each person turns them on again |
+| `VAPID_SUBJECT` | `mailto:` and an address where a push service can reach you (`mailto:ops@example.com`), or an `https://` page |
+
+`APP_BASE_URL` must be set too. A pair that does not match is ignored, and the log says `push notifications
+are off`.
+
+- A notification says only what kind of thing waits ("An assistant is asking for access"). The message
+  carries the Inbox item's id and nothing else, encrypted to the browser, so neither a lock screen nor the
+  push service sees an app name, a file name or anyone's words ([security.md](security.md)).
+- Messages go only to Google's, Mozilla's, Apple's and Microsoft's push services, over HTTPS, without
+  following redirects. At most 12 an hour per person, of all kinds together (an assistant that files many
+  requests can use them up; the rest still wait in the Inbox), and 10 browsers per person. Paired
+  people's items (their requests and sent files) may use only 8 of the 12 (and 24 of the 36 tries below),
+  so a paired person cannot use up the pushes for "An assistant is asking for access".
+- The push is sent during the call that caused it, to all of the person's browsers at once, and that call
+  waits at most 3 seconds for it. A push service slower than that is not waited for. If a push fails, the
+  call answers as usual and the item waits in the Inbox. Only pushes a browser took count toward the 12 (a burst at the same moment can go a few over), and
+  at most 36 are tried an hour, so a push service that is down does not slow every new item. A
+  browser the push service says is gone is forgotten.
+
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
 | Google says `redirect_uri_mismatch` | The redirect URI in the Google client must be exactly `<APP_BASE_URL>/auth/callback`. No trailing slash, same scheme and host |
 | "Access blocked: app has not completed verification" | Add the address as a **Test user** on the consent screen |
-| Site says storage is missing | Connect Upstash Redis or Neon Postgres to the Vercel project, then redeploy |
-| `/health` returns 503 | A variable is malformed (e.g. `ENCRYPTION_KEY` is not a Fernet key, `APP_BASE_URL` is `http://` on a non-local host). Check the function logs |
+| "This account can't sign in here" | The address isn't in `ALLOWED_EMAILS` (and isn't `OWNER_EMAIL`). The page doesn't name the setting, because any refused visitor sees it. Add the address and redeploy, or sign in with an account that is listed |
+| "That sign-in didn’t go through" | Sign-in took more than a few minutes, finished in a different browser from the one it started in, or Google sent the person back without completing it. Start again from the home page |
+| "Sign-in failed: Google rejected the sign-in code" | Usually `GOOGLE_OAUTH_CLIENT_SECRET` doesn't match the OAuth client (a typo, or the secret was rotated in Google Cloud). Paste it again and redeploy |
+| Plain text "This server can't start because one of its settings has a value it can't use" | Same as `/health` returning 503 below: the function logs name the setting |
+| Site says "Setup incomplete" and that it has no database | Connect Upstash Redis or Neon Postgres to the Vercel project, then redeploy |
+| `/health` returns 503 with `"reason":"misconfigured"` | A variable is malformed (e.g. `ENCRYPTION_KEY` is not a Fernet key, `APP_BASE_URL` is `http://` on a non-local host). Check the function logs. A Redis variable is named both ways, e.g. `KV_REST_API_URL / UPSTASH_REDIS_REST_URL`: fix whichever you set |
+| `/health` returns 503 with `"reason":"storage_missing"` | No database on Vercel. Connect Upstash for Redis or Neon Postgres under **Storage**, then redeploy |
 | `/health` is fine but `/health/ready` returns 503 | The app is up and cannot reach its store. Check the Upstash or Postgres integration and its variables |
-| Drive stops working after a week | The Google app is in Testing. Reconnect Drive, or publish the app (step 1) |
+| Files says **Reconnect Google Drive**, the Google Drive card in **Connections → Services** says **Reconnect needed**, or Drive stops working after a week | Google ended the connection. Reconnect in **Connections → Services** (the card shows **Reconnect needed** once the ended connection has been used, by a page or an assistant). If it happens every 7 days, the Google app is in Testing: publish it (step 1.7). If it started right after `GOOGLE_OAUTH_CLIENT_SECRET` or the OAuth client changed, fix that setting first, then reconnect |
 | Assistant sees your whole Drive | Its built-in Google Drive connector is still connected. Disconnect it |
 | No **Add from Google Drive** button | `GOOGLE_PICKER_API_KEY` or `GOOGLE_CLOUD_PROJECT_NUMBER` is missing |
 | Picker opens, then errors | The API key's website restriction doesn't include this site, or the Picker API isn't enabled or allowed on the key |
@@ -277,7 +403,32 @@ uv run ruff check . && uv run ruff format --check .
 | "Google gave more access than Bot RBAC asks for" | An older full-Drive grant came back. Remove Bot RBAC at myaccount.google.com/permissions and connect again; remove `…/auth/drive` from the consent screen's scopes |
 | Assistant's OAuth fails with a redirect error | Its callback URL isn't in `ALLOWED_REDIRECT_URIS` (see step 6) |
 | Everyone got signed out | `SESSION_SECRET` changed. Expected |
+| Activity shows a refused sign-in with reason `account_unreadable` | The record tying that address to a Google account is in the store but failed its signature (it was written or changed by something other than this app, or `ENCRYPTION_KEY` changed). The person sees the same "different Google account" page. Look at who can write to the store, then reset the address on `/admin`, **Google accounts** |
+| "This address is now a different Google account" at sign-in | The address was first used here by another Google account (see the upgrade note below). If it really moved to a new account, the admin resets it on `/admin`, **Google accounts** |
 | "Reconnect Google Drive" after changing `ENCRYPTION_KEY` | Stored tokens can't be decrypted with the new key. Reconnect Drive |
+
+## Upgrade note: addresses are tied to Google accounts
+
+From this version on, each address is tied to the Google account that signs in with it
+([security.md](security.md)). There is nothing to run: each person is tied at their next sign-in, and
+that includes you. Until someone has signed in once after the upgrade, their address is not tied yet.
+
+- **It is first come.** If an address already passed to a different Google account before you
+  upgraded, whichever account signs in first is the one it is tied to. Sign in yourself straight
+  after upgrading, and ask the people who use this site to do the same. `/admin`, **Google accounts**,
+  lists the addresses not tied yet. If the wrong account got there first, reset the address there and
+  have the right person sign in.
+
+- If an address later belongs to a different Google account, that account is refused. When that is
+  expected (a person got a new Google account with the same address), open `/admin`, **Google
+  accounts**, pick the address and reset it. That signs the address out everywhere and disconnects
+  its assistants, terminals and Google Drive, Notion and OneDrive connections. Whoever signs in with
+  it next takes over what is still stored for it (allowed files, sharing, pairings), so do this only
+  when you know who that will be.
+- If it is your own `OWNER_EMAIL` that moved, you cannot reach `/admin`. Delete the key
+  `sdm:acct:sub:<your address>` from the store (Redis: `DEL`; Postgres: delete that key from `sdm_kv`), then sign in.
+- Do not roll back to an older version and forward again expecting the ties to be gone: they stay in
+  the store, and an older version simply ignores them.
 
 ## Reference: all environment variables
 
@@ -295,7 +446,9 @@ uv run ruff check . && uv run ruff format --check .
 | `ROOT_FOLDER_ID` | none | a Drive folder that is always allowed for the admin, on top of the ticks. It must also be picked, or Google won't open it |
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | none | overrides the admin's dashboard Drive connection (from `scripts/bootstrap_oauth.py`, which needs a Desktop client). Every access token it yields is limited to `drive.file` |
 | `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required | Google's file picker, which is how files are added. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
-| `CRON_SECRET` | unset | a random string of 16+ characters (`openssl rand -hex 32`). Vercel sends it with the daily clean-up cron in `vercel.json` (`/internal/sweep`: expired Postgres rows, expired held-file pieces, unfinished app approvals). Unset: the route does not exist and clean-up only happens during ordinary requests |
+| `CRON_SECRET` | unset | a random string of 16+ characters (`openssl rand -hex 32`). Vercel sends it with the daily clean-up cron in `vercel.json` (`/internal/sweep`: expired Postgres rows, expired held-file pieces, unfinished app approvals). Unset: the route does not exist, the cron gets a 404, clean-up only happens during ordinary requests, and on Vercel the log says `CRON_SECRET is not set` at start-up. `scripts/make_secrets.py --cron --write-env .env` writes one into `.env` |
+| `METRICS_TOKEN` | unset | a random string of 32+ characters (`openssl rand -hex 32`). Set: `GET /internal/metrics` returns the Operations totals in Prometheus text format to a caller that sends `Authorization: Bearer <value>`. Unset or shorter: the route does not exist. See [operations.md](operations.md#the-operations-numbers) |
+| `METRICS_COUNTERS` | 1 | `0` stops the server keeping its few operational totals in the store (one extra write per tool call). `/admin` → Operations then shows zeros; the metric log lines are still written |
 | `MAX_BYTES` | 5242880 | bytes fetched per read |
 | `MAX_CHARS` | 100000 | characters returned per read |
 | `DROP_HOLD_HOURS` | 24 | hours a file a paired person sent is held for its recipient to save (24 to 168); then it is deleted |
@@ -310,6 +463,9 @@ uv run ruff check . && uv run ruff format --check .
 | `SCOPE_CACHE_TTL` | 60 | seconds folder ancestry is cached, and how long the Files pages remember a folder's name and parent |
 | `ALLOWLIST_CACHE_TTL` | 2 | seconds the allowlist is cached; bounds how fast a revoke takes effect |
 | `MAX_PENDING_REQUESTS` | 50 | access requests one app may have waiting |
+| `SMTP_HOST`, `NOTIFY_FROM` | unset | both set turns on [emails about access requests](#emails-about-access-requests): the mail server's host name, and the plain address the emails come from |
+| `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | 587 / unset / unset | the mail server's port and login. Port 465 uses TLS from the start; any other port must offer STARTTLS |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | all three set turns on [push notifications](#push-notifications) |
 | `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS` | 30 / 600 | sign-in attempts per IP |
 | `MCP_RATE_LIMIT`, `MCP_RATE_WINDOW_SECONDS` | 300 / 60 | `/mcp` calls per token |
 | `REQUIRE_SIGNED_RECORDS` | on | Unsigned allowlist, app and pairing records are ignored. A deployment from before records were signed sets `0`, runs **Sign existing records** on `/admin`, then removes it. See [security.md](security.md) |
@@ -319,7 +475,16 @@ uv run ruff check . && uv run ruff format --check .
 | `NOTION_OAUTH_CLIENT_ID`, `NOTION_OAUTH_CLIENT_SECRET` | unset | optional Notion connection; both set turns it on ([notion.md](notion.md)) |
 | `NOTION_ALLOW_CREATE` | off | Notion is read-only unless this is `1`. On, `editor` and `admin` connections get `notion_create_page` ([notion.md](notion.md#creating-a-page)) |
 | `ONEDRIVE_OAUTH_CLIENT_ID`, `ONEDRIVE_OAUTH_CLIENT_SECRET` | unset | optional OneDrive connection (read, plus writes for editor roles); both set turns it on ([onedrive.md](onedrive.md)) |
+| `TWITTER_OAUTH_CLIENT_ID`, `TWITTER_OAUTH_CLIENT_SECRET` | unset | optional X (Twitter) connection, read-only; both set turns it on ([twitter.md](twitter.md)) |
+| `TWITTER_ALLOW_POST` | off | X is read-only unless this is `1`. On, `editor` and `admin` connections get `twitter_create_post` ([twitter.md](twitter.md#posting)) |
+| `TWITTER_ALLOW_ENGAGE` | off | On (`1`), `editor` and `admin` connections get `twitter_like` and `twitter_repost` ([twitter.md](twitter.md#liking-and-reposting)) |
+| `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` | unset | optional Gmail connection, read-only, from a Google Cloud project of its own; both set turns it on ([gmail.md](gmail.md#set-it-up-operator)) |
+| `WAG_ISSUER_HOSTS` | `identity.anthropic.com` | hosts whose agent issuers owners may trust, comma separated; empty turns agent identity off ([agent-identity.md](agent-identity.md)) |
 | `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([sharing.md](sharing.md)) |
-| `VERCEL_OBSERVABILITY` | on | `off` removes Vercel Speed Insights and Web Analytics scripts |
+| `SOURCE_REPO_URL` | `https://github.com/parthit/botrbac` | the repository this copy's code comes from: the site's source links, and what the Terminal installer installs `botrbac` from. A plain `https://` repository address with no user name, token, query or spaces; anything else stops the server from starting. Automatic pinning needs it written exactly as `https://github.com/<owner>/<repo>` ([What a fork must change](#what-a-fork-must-change)) |
+| `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch. ([terminal.md](terminal.md#which-version-gets-installed)) |
+| `TERMINAL_INSTALL_FROM_PYPI` | `false` | `true`: when `TERMINAL_INSTALL_REF` is a release tag (`v0.2.0`) of `https://github.com/parthit/botrbac`, the installer and the setup guide try that exact release on PyPI (`botrbac==0.2.0`) before git. Turn it on only once that release is on PyPI: whoever holds the name there decides what such an install runs ([releasing.md](releasing.md#after-the-first-release)). No effect for a commit, a branch, a fork or no version |
+| `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG` | set by Vercel | read to pin the Terminal installer to the running commit. Vercel sets them for a deployment made from git while **Automatically expose System Environment Variables** is on (the default). Never set them by hand |
+| `VERCEL_OBSERVABILITY` | on | `off` removes Vercel Speed Insights and Web Analytics scripts. On, Web Analytics also gets custom events named by `data-track` on a few links (Sign in, See how it works, GitHub) and on the "Exactly what Bot RBAC can see" disclosure; Vercel shows custom events only on plans that include them. Signed-in people land on `/overview`, so `/` in Web Analytics is the public home page alone |
 | `OAUTH_TEST_CALLBACK` | off | `1` accepts this server's own `/oauth/done` as an OAuth redirect, for local testing only |
-| `OAUTH_LOOPBACK_CALLBACK` | off | `1` accepts `http://localhost:8787/callback` and `http://127.0.0.1:8787/callback` as OAuth redirects, for a local MCP client you run yourself |
+| `OAUTH_LOOPBACK_CALLBACK` | off | `1` accepts `http://localhost:8787/callback` and `http://127.0.0.1:8787/callback` as OAuth redirects, for a local MCP client such as Claude Code (`claude mcp add --transport http --callback-port 8787 …`). Whatever program listens on that port on the approver's computer gets the access; the consent page says so. With it on, the Connections page and the guides show the Claude Code command |

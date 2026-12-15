@@ -33,7 +33,7 @@ def sign_in(c: TestClient, code: str = "owner-code", path: str = "/auth/login"):
 
 def connect_drive(c: TestClient, code: str = "owner-code", next_url: str = "/"):
     """Step 2: the explicit Connect Google Drive button on /connect."""
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     state = start_oauth(c, "/connect/google_drive", csrf=token, next=next_url)
     return c.get("/auth/callback", params={"code": code, "state": state})
 
@@ -46,7 +46,7 @@ def login(c: TestClient, code: str = "owner-code"):
     return r
 
 
-def csrf(c: TestClient, page: str = "/") -> str:
+def csrf(c: TestClient, page: str = "/overview") -> str:
     r = c.get(page)
     assert r.status_code == 200, r.text
     m = _CSRF.search(r.text)

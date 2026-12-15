@@ -1,6 +1,7 @@
 """Named roles: `/mcp/role/<slug>` narrows a call to part of the allowlist and a level."""
 
 import json
+import re
 
 import pytest
 
@@ -159,7 +160,8 @@ def test_a_role_reaches_only_its_own_files(owner_c) -> None:
         text = error_text(refused)
         assert "role 'researcher'" in text
         # No approval link: approving would not add the file to the role.
-        assert "structuredContent" not in refused or not refused["structuredContent"]
+        payload = refused.get("structuredContent") or {}
+        assert payload.get("error") == "role_scope" and "approval_url" not in payload
     # Not allowlisted at all: the same refusal, and nothing waiting for the owner.
     error_text(role_call(owner_c, "researcher", "read_file", file_id="priv-secret"))
     # The same token without the role still reaches the whole allowlist.
@@ -272,11 +274,11 @@ def test_the_dashboard_refuses_a_role_with_nothing_allowed(owner_c, p2_app) -> N
 
 
 def test_settings_shows_each_role_and_its_address(owner_c) -> None:
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert 'id="roles"' in page and 'id="new-role"' in page
     save_role(owner_c, "Research Reader", "viewer", "loose-doc")
-    page = owner_c.get("/settings").text
-    assert 'id="role-research-reader"' in page
+    page = owner_c.get("/connections").text
+    assert 'id="role-card-research-reader"' in page
     assert "https://drive-test.example.com/mcp/role/research-reader" in page
 
 
@@ -362,7 +364,7 @@ def test_a_role_connection_is_refused_everywhere_else(owner_c, p2_app) -> None:
     assert read["result"]["isError"] is False
     grant = p2_app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)[0]
     assert grant.agent_role == "researcher"
-    assert "Connected through the role <b>researcher</b>" in owner_c.get("/settings").text
+    assert "Works only at the address of <b>researcher</b>" in owner_c.get("/connections").text
     assert "not approved for" in owner_c.get("/activity").text
 
 
@@ -458,3 +460,125 @@ def test_the_tool_check_refuses_a_bound_connection_off_its_role() -> None:
     )
     assert may_call(on_role, "read_file") is True
     assert may_call(Principal(token_name="app", role=Role.VIEWER), "read_file") is True
+
+
+def test_list_allowed_through_a_role_shows_only_the_roles_files(owner_c) -> None:
+    assert save_role(owner_c, "Researcher", "viewer", "loose-doc").status_code == 303
+    out = role_call(owner_c, "researcher", "list_allowed")
+    assert out["isError"] is False
+    seen = out["structuredContent"]
+    assert seen["role"] == "viewer" and seen["named_role"] == "researcher"
+    # Only the Drive part, and in it only what the role holds: nothing the role's own
+    # list_folder would not show, and no pointer to tools a role is not offered.
+    assert set(seen["services"]) == {"google_drive"}
+    roots = seen["services"]["google_drive"]["roots"]
+    assert [r["id"] for r in roots] == ["loose-doc"]
+    listed = role_call(owner_c, "researcher", "list_folder")["structuredContent"]["files"]
+    assert roots == listed
+    assert "proj" not in str(seen) and "loose-two" not in str(seen)
+    # A role cannot call request_access, so the note does not send it there.
+    assert "request_access" not in seen["note"] and "Roles" in seen["note"]
+
+
+def test_list_allowed_roots_are_the_first_of_what_list_folder_shows(owner_c, world) -> None:
+    """With more allowed items than list_allowed shows, its roots are the first ones of
+    list_folder's sorted listing, in the same order, not an arbitrary 25."""
+    for n in range(30):
+        # Names that sort before, between and after the three already allowed.
+        name = f"{'azm'[n % 3]} file {29 - n:02d}"
+        world.add(f"extra-{n:02d}", name, "text/plain", ["owner-root"], b"x", owner=OWNER_EMAIL)
+        assert post(owner_c, "/grant", file_id=f"extra-{n:02d}").status_code == 303
+    listed = mcp_call(owner_c, "list_folder")["structuredContent"]["files"]
+    assert len(listed) == 33
+    part = mcp_call(owner_c, "list_allowed")["structuredContent"]["services"]["google_drive"]
+    assert part["more"] is True and len(part["roots"]) == 25
+    assert part["roots"] == listed[:25]
+
+
+def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> None:
+    created = post(
+        owner_c, "/roles/save", name="Researcher", level="viewer", item="loose-doc", new="1"
+    )
+    assert created.status_code == 303
+    assert created.headers["location"].endswith("/connections#role-card-researcher")
+    page = owner_c.get("/connections").text
+    # The steps, the role's own address in each client's instructions, and no user yet.
+    assert 'id="roles-steps"' in page
+    assert 'id="connect-role-researcher" open' in page
+    assert "/mcp/role/researcher" in page
+    # OAUTH_LOOPBACK_CALLBACK is off here, so Claude Code's own sign-in would be refused.
+    assert "claude mcp add --web drive-researcher" in page
+    assert "--callback-port" not in page
+    assert "No assistant uses this list yet" in page
+
+    role_connect(owner_c, "researcher", role="viewer")
+    page = owner_c.get("/connections").text
+    grant = p2_app.state.dashboard.mcp_oauth.list_grants(OWNER_EMAIL)[0]
+    assert f'Used by <a href="#app-{grant.id}">{grant.client_name}</a>' in page
+    # Connected through a role, so it is not told to move onto one.
+    assert "Not limited to a role" not in page
+    # Once something uses it, the steps fold away.
+    assert 'id="connect-role-researcher" open' not in page
+    assert 'id="connect-role-researcher"' in page
+
+
+def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
+    save_role(owner_c, "Researcher", "viewer", "loose-doc")
+    client_id = register(owner_c, GROK).json()["client_id"]
+    verifier, params = auth_params(client_id, GROK, resource=RESOURCE)
+    assert owner_c.get("/oauth/authorize", params=params).status_code == 200
+    allowed = post(owner_c, "/oauth/authorize", decision="allow", role="viewer")
+    code = code_from(posted_redirect(owner_c, allowed))
+    assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
+    page = owner_c.get("/connections").text
+    assert "Not limited to a file list" in page
+    assert "can’t be moved onto one" in page
+
+
+def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
+    # A role whose name matches another id on the page keeps its card unique: "url x"
+    # against the address field of role "x", "Steps" against the steps list.
+    for name in ("X", "Url x", "Steps", "Not dropdown", "Users x"):
+        post(owner_c, "/roles/save", name=name, level="viewer", item="loose-doc", new="1")
+    page = owner_c.get("/connections").text
+    for slug in ("x", "url-x", "steps", "not-dropdown", "users-x"):
+        assert page.count(f'id="role-card-{slug}"') == 1
+    ids = re.findall(r'id="([^"]+)"', page)
+    assert len(ids) == len(set(ids))
+
+
+def test_claude_code_recipe_needs_the_loopback_callback(owner_c, monkeypatch) -> None:
+    """Claude Code signs in on http://localhost:<port>/callback. Only port 8787, and only with
+    OAUTH_LOOPBACK_CALLBACK on, is accepted, so the command must pin that port."""
+    from scoped_drive_mcp.dashboard import _env
+
+    role = {"name": "Researcher", "level": "viewer", "item": "loose-doc", "new": "1"}
+    saved = post(owner_c, "/roles/save", **role)
+    assert saved
+    monkeypatch.setitem(_env.globals["site"], "claude_code", True)
+    page = owner_c.get("/connections").text
+    assert "claude mcp add --transport http --callback-port 8787 drive-researcher" in page
+    assert "--web drive-researcher" not in page
+    assert "--callback-port 8787 botrbac" in owner_c.get("/docs/connect").text
+    assert "--callback-port 8787 drive-researcher" in owner_c.get("/docs/roles").text
+    monkeypatch.setitem(_env.globals["site"], "claude_code", False)
+    assert "claude mcp add --web botrbac" in owner_c.get("/docs/connect").text
+    assert "--callback-port" not in owner_c.get("/docs/roles").text
+
+
+def test_the_recipe_follows_the_setting() -> None:
+    from scoped_drive_mcp.dashboard import _env
+    from scoped_drive_mcp.mcp_oauth import LOOPBACK_REDIRECT_URIS, redirect_allowlist
+    from scoped_drive_mcp.server import build_app
+    from tests.conftest import make_settings
+    from tests.fake_drive import FakeDrive
+
+    # The port in the command is the one the server accepts.
+    assert "http://localhost:8787/callback" in LOOPBACK_REDIRECT_URIS
+    callback = "http://localhost:8787/callback"
+    assert callback in redirect_allowlist("https://x", loopback_callback=True)
+    assert callback not in redirect_allowlist("https://x")
+    for on in (True, False):  # ends off, the default, for the tests after this one
+        settings = make_settings(oauth_loopback_callback=on)
+        build_app(settings, FakeDrive(), store=MemoryStore())
+        assert _env.globals["site"]["claude_code"] is on

@@ -1,5 +1,7 @@
 # Bot RBAC Terminal
 
+**Status: beta.** The two self-reviews in [audits/](audits/README.md) found ways for an agent to get around a Terminal role; the ones found are fixed, and [what it can and cannot guarantee](#what-it-can-and-cannot-guarantee) lists the limits that remain. See the [maturity table](../README.md#how-mature-each-part-is).
+
 Roles defined on the website, enforced on your own computers by the `botrbac` CLI, for any agent that
 speaks MCP: Claude Code, Codex, Cursor, Gemini CLI and others. Coding agents setting it up: follow
 [terminal-agent-setup.md](terminal-agent-setup.md). It sits next to the hosted Drive server and
@@ -23,7 +25,7 @@ your MCP servers (GitHub, filesystem, …)
   blocked. Each computer has one, set on **Terminal → Terminals** in the Role column (pick, then
   **Change**). That is the only place a role is tied to a computer.
 - **Built-in roles**: Read-only (new computers start here), Full access (nothing blocked), No tools
-  (pause). **Terminal → Roles → New role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
+  (pause). **Terminal › Tool roles › New tool role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
 - **Activity**: every call, allowed or blocked, with the exact tool name to add when something you want
   is blocked.
 - **Unguarded server**: an MCP server the agent reaches directly, so no role covers it. `botrbac doctor`
@@ -46,11 +48,13 @@ browser.
   A new computer starts as Read-only, so with the hook the agent can read but not edit or run commands
   until you give it a wider role. Before installing anything it prints what and from where. If this computer is already logged in to a
   different site, it logs in again to this one. It never uses sudo and can be run again. Read it first at the
-  same address: `https://botrbac.com/terminal/install.sh`.
+  same address: `https://botrbac.com/terminal/install.sh`. It installs the exact version the site names
+  ([below](#which-version-gets-installed)).
 - **Paste into your agent:** `Set up Bot RBAC Terminal for me by following https://botrbac.com/terminal/setup.md`.
   The agent follows [terminal-agent-setup.md](terminal-agent-setup.md) (the same text the site serves).
 - **Step by step:**
-  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`).
+  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`). The **Terminal**
+     page shows this command with the site's version added (`…@<commit>`); copy it from there.
   2. `botrbac login`. Open the link it prints, check the code matches, pick a role and approve. It connects
      to `https://botrbac.com` unless you give `--server URL` or set `BOTRBAC_SERVER`; the page shows the
      right command for the site you are on.
@@ -69,6 +73,51 @@ Then put MCP servers behind the gateway so their tools follow the role:
 
 `botrbac doctor` lists anything that still bypasses Bot RBAC.
 
+### Which version gets installed
+
+`botrbac` holds this computer's login, so the installer does not take whatever is newest. The site puts an
+exact version into `/terminal/install.sh`, `/terminal/setup.md` and the install command on the **Terminal**
+page: `git+<repository>@<version>`. The script prints it (`Version: …`) before it installs anything.
+
+Everything is installed from the repository, with git. **PyPI is off unless a site turns it on.** Releases
+are meant to be published to PyPI under the name `botrbac` from 0.2.0 on, but whoever holds that name there
+decides what an install from it runs, so nothing here uses it until the project's own release is there.
+Once it is, a site that names a release tag of `https://github.com/parthit/botrbac`
+(`TERMINAL_INSTALL_REF=v0.2.0`) can set `TERMINAL_INSTALL_FROM_PYPI=true`: its script then tries that exact
+release on PyPI first and says so, and installs the same tag from the repository if PyPI does not have it
+or cannot be reached. A commit, a branch, another repository or a site that names no version is installed
+from git whatever the setting ([self-hosting.md](self-hosting.md#reference-all-environment-variables)).
+
+- **On Vercel** the version is the commit the site itself is running, so the CLI always matches the server.
+  This applies when the deployment was built from the repository named in `SOURCE_REPO_URL`
+  (by default `https://github.com/parthit/botrbac`).
+- **`TERMINAL_INSTALL_REF`** names a tag, branch or commit instead, and wins when set. Use a tag or a full
+  commit: a branch name moves, which is what pinning is meant to avoid.
+- **Neither** (running locally, a deployment not made from git, or a fork that left `SOURCE_REPO_URL`
+  unset): the repository's default branch is installed, and the script says so
+  (`Note: … does not name a version`).
+
+**Upgrading.** Run the site's install command again. It installs the version the site names now, moving an
+existing install forward (or back) to it, and skips the steps that are already done. `uv tool upgrade` and
+`pipx upgrade` do not move a pinned install: it stays on its commit until the installer runs again.
+
+**Installed before 0.2.0?** The package was then named `scoped-drive-mcp` (the command was always
+`botrbac`), and `uv tool list` or `pipx list` still shows it under that name. The site's install command
+moves it over: it installs `botrbac` over the old package, and only once that has worked removes
+`scoped-drive-mcp`, so a failed install leaves the botrbac you have. The `botrbac` command is kept in
+place while the old package is removed, so an agent's hook never finds it missing, even with no network.
+Your login, roles, hooks and activity log stay as they are. By hand, the safe order is the same, run by
+you and not by an agent (the hook refuses an agent's attempt to uninstall botrbac under either name):
+install the new package over the old one with `--force`, using the install command from the **Terminal**
+page (`uv tool install --force git+https://github.com/parthit/botrbac@<commit>`), and prefer the site's
+install command for the rest. Without `--force` uv stops with `Executable already exists: botrbac`.
+`uv tool uninstall scoped-drive-mcp` on its own deletes the `botrbac` command, new package or not, and
+leaves agents unguarded until it is installed again.
+
+The version has to be something the computer can fetch: the repository must be readable without signing
+in, and the commit must still be in it. If the site runs a commit that was since removed from the
+repository (a force-push), the install fails and leaves the botrbac already there untouched.
+
 Tools appear to the agent as `<server>__<tool>`. Tools the role does not allow are not listed, and calling
 one anyway returns an error that names the role.
 
@@ -82,7 +131,7 @@ asks you for the right thing:
 | `github/create_issue is not in role 'Dev'` … "add github/create_issue to this computer's role" | The computer's role does not list the tool. | Add the pattern, or use the "To allow it" link on **Activity**. |
 | `… is not in role 'Reviewer', a role this run was narrowed to with botrbac run --role` | The computer's role allows it; a `--role` does not. The message names the role that refused, not just the innermost one. | Start the run with a wider `--role`, or add the pattern to that role. |
 | `running cmd/head is not in role …` "The shell here runs only: git, ls." | A role with `cmd/` patterns does not list that program. | Add `cmd/head`, or the agent runs only listed programs. |
-| `botrbac does not check …` / `could not read this command` … "no role change is needed" | The command uses `$(…)`, a loop, a heredoc or similar, which a role with `cmd/` patterns cannot check. | Nothing on the site: the agent runs it again as plain commands. |
+| `botrbac does not check …` / `could not read this command` … "no role change is needed" | The command uses `$(…)` outside single quotes, a loop, a heredoc or similar, which a role with `cmd/` patterns cannot check. | Nothing on the site: the agent runs it again as plain commands. |
 | `not logged in` / `offline for more than N days` / `this session was revoked` … "Every tool is blocked until that is fixed" | No usable login, policy or session. | `botrbac login`, `botrbac sync`, or a new run. A wider role changes nothing. |
 | `… does not go through the botrbac gateway` | An unguarded server, with the hook's `--block-unguarded`. | You run `botrbac wrap` (an agent may not change its own MCP settings). |
 
@@ -90,7 +139,7 @@ The audit row's reason, which **Activity** reads, is unchanged.
 
 ## Roles
 
-**Terminal → Roles** on the website. Making a role is mostly ticking boxes:
+**Terminal › Tool roles** on the website. Making a role is mostly ticking boxes:
 
 - **Tools.** Claude Code's own tools and every tool your computers have reported are listed by server.
   Tick the ones the role may use, or use **All**, **Read-only** or **None** for a whole server. "Allow
@@ -150,7 +199,8 @@ tools** until you give it another role. Each role also sets an **offline grace**
 
 Patterns go by tool **names**. Read-only allows tools whose names start with read, get, list or search,
 which is not a promise about what a server's tool really does, so check them. It also allows Claude Code's
-Read, Grep, Glob and LS, which can read any file the computer's user can, including `~/.config/botrbac`,
+Read, Grep, Glob and LS (and Cursor's Read and Gemini CLI's glob), which can read any file the computer's
+user can except botrbac's login file and signing key (see **Protected files** below),
 and ToolSearch, which Claude Code uses to load the MCP tools it holds back until needed (without it, no
 MCP tool can be used). Roles limit which tools run, not which files those tools touch.
 
@@ -202,7 +252,8 @@ This adds a `PreToolUse` hook that runs `botrbac check --agent claude-code --blo
 tool call. The call is checked as `claude-code/<Tool>`, so give roles the tools you want, such as
 `claude-code/Read`, `claude-code/Edit` or `claude-code/*`. With `--block-unguarded`, MCP tools that do not
 come through `botrbac gateway` are blocked; pass `--allow-unguarded` to check them as `<server>/<tool>`
-instead.
+instead. The check reads only files on the computer, so it adds about 0.2 s to a tool call (most of it
+Python starting up).
 
 Claude Code also gets `UserPromptSubmit`, `PostToolUse` and `PostToolUseFailure` hooks running the same command.
 `botrbac check` reads `hook_event_name` from the payload: `PreToolUse` (or no event) is the check above;
@@ -224,6 +275,17 @@ subagents), plus `permission_mode` and `cwd`. Codex's `turn_id` and Cursor's `co
 `origin` remote as `host/owner/name`, with any user name, token and scheme taken out), `branch` and `head`
 (the commit). git gets about a second, the answer is cached for a few seconds in `git-cache.json`, and a
 failure just leaves them out; it never changes the decision. `botrbac hooks remove` takes all four out.
+
+MCP tools that go through `botrbac gateway` (`mcp__botrbac__…`) get the same ids. The hook does not write a
+row for them (the gateway's row is the record of the decision, so each call is counted once); it leaves the
+ids in `handoff.db` in the Bot RBAC folder (readable by you only, like `audit.db`), with the tool's name and a
+sha256 of its arguments, never the arguments. The gateway takes them for its row: by the call's own id when
+the agent sends it in the request's `_meta` (Claude Code's `claudecode/toolUseId`), otherwise the oldest
+entry for the same tool and the same arguments whose call id (if both have one) is the same. Nothing
+looser: a call that matches neither is logged without ids rather than with another agent's. A client that
+sends no call id can still swap two helpers' ids when they make the same call with the same arguments
+within two minutes, as entries are then taken oldest first. Entries are deleted when used and expire after two minutes. They never change a decision: with none, the gateway logs the call without
+the ids, as before. `transcript_path` is never kept.
 
 Each install keeps the rest of the file, backs it up first (`<file>.botrbac-backup-<time>`), changes
 nothing when run again, and refuses to touch a file it cannot parse. `botrbac hooks remove <agent>` takes
@@ -295,7 +357,35 @@ program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`. The call is **blocked*
 `$(…)`, backticks, `<(…)`, `>(…)`, `eval`, `bash -c`/`sh -c`, a `( … )` subshell, shell control flow
 (`if`, `for`, `while`, `case`, `!` …), a variable as the program, or anything else it cannot read; the
 reason says why. Also blocked: heredocs (`<<`, `<<-`; `<<<` is fine), ANSI-C and locale quoting (`$'…'`,
-`$"…"`) and quotes inside `${…}`. A `#` at the start of a word starts a comment to the end of the line,
+`$"…"`), quotes inside `${…}`, and every expansion that can evaluate a variable's value as code:
+`$[…]`, `$x[…]`, and any `${…}` other than `${NAME}`, `${#NAME}` and the plain substitution and trimming
+forms (`${NAME:-text}`, `${NAME%.txt}`, `${NAME//a/b}` …), so offsets (`${x:1}`), subscripts, `${!x}`,
+`@` operators (`${x@P}`) and zsh flags (`${(e)x}`) are blocked. A word that holds `$(` or a backtick
+after its quotes and backslashes are removed is blocked too, unless that text is inert:
+
+- **Single quotes:** bash never expands what is inside them, so `echo 'cost: $(5)'` and
+  `grep -n '$(' src` are read as plain text. This applies only to real single quotes, not to a `'`
+  inside double quotes or after a backslash.
+- **Claude Code's commit message:** `git commit -m "$(cat <<'EOF'`, the message, a line holding only
+  `EOF`, then `)"`. The heredoc marker is quoted, so nothing in the message is expanded, and the only
+  thing that runs is `cat`, which the role must allow (`cmd/cat`) along with `cmd/git`. Any other shape
+  (an unquoted marker, anything after `cat`, text after the closing `EOF` line) is blocked as before.
+  So is a message with a line that starts with the marker but is not exactly it (`EOFs are fixed`,
+  `EOF ` with a trailing space): inside `$(…)` bash 5 can end the text at such a line and run the rest
+  of it. Reword that line, or use another marker.
+  The message must also read the same to bash before 4.0 (macOS's `/bin/bash`), which scans it as shell
+  text to find the closing `)`: no `$`, backticks or backslashes, and balanced quotes and parentheses
+  (`Fix it (#123)` is blocked, since that scan may read `#123)` as a comment). For such a message, put
+  it in single quotes: `git commit -m 'Fix it (#123)'`.
+
+Inert text is still blocked when it could be kept or run: in an assignment (`X='$(…)'`,
+`env 'BASH_ENV=$(…)'`, `PS4='$(…)'`), or in a command that starts a shell or any shell builtin except
+`echo`, `true`, `false` and `pwd`. The shell reads a builtin's arguments itself and some evaluate them
+(`test -v 'a[$(…)]'`, `let`, `read`); an external program such as `git` or `grep` only receives the
+text. For the same reason a variable (`$name`, `${name}`) is blocked in a command that starts a shell
+builtin other than those four and `cd`: its value is only known when the command runs, and can hold
+such text built so it never appears in the command (`test -v "$v"`, `printf -v "$v"`). Write the value out.
+A `#` at the start of a word starts a comment to the end of the line,
 as in bash, and the lines after it are still checked. A number is a file descriptor only when it touches
 the redirect (`2>f`); in `2 >f`, `2` is the program. An MCP server named `cmd` is checked as
 `cmd-upstream/<tool>`, so it can never match `cmd/` patterns. The row's reason names programs only; the command itself is recorded
@@ -315,7 +405,7 @@ the reason on stderr; any error inside the check also exits 2. `--format json` p
 
 The hook command uses botrbac's full path. If that file is removed, the agent cannot run the hook, and most
 agents (Claude Code included) then let the call go ahead: run `botrbac doctor` after moving or reinstalling
-botrbac. MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
+botrbac. The hook refuses an agent's own attempt to uninstall or remove it (see Protected files below). MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
 alone is not enough: the hook reads the agent's MCP config files (the ones `botrbac doctor` reads, plus
 `.mcp.json` in the working folder) and the list of tools the gateway last offered. A call is treated as going
 around the gateway, and checked as `botrbac-upstream/…`, when a server called `botrbac` there runs something
@@ -364,8 +454,26 @@ cover that, from strongest to weakest:
 - **Protected files.** Whatever the role, a tool call that would change Claude Code's settings
   (`.claude/settings.json`, `.claude/settings.local.json`), `~/.claude.json`, the other agents' hook and MCP
   files (`.codex/hooks.json`, `.codex/config.toml`, `.gemini/settings.json`, `.cursor/hooks.json`,
-  `.cursor/mcp.json`) or botrbac's own folder is refused, as is one that mentions `disableAllHooks` or `botrbac hooks remove`. Paths are followed through
-  symlinks and `..`. Reading those files is allowed, except botrbac's login file, which holds its tokens.
+  `.cursor/mcp.json`) or botrbac's own folder is refused, as is one that mentions `disableAllHooks`,
+  `botrbac hooks remove`, `botrbac login` or `botrbac logout` (only you switch this computer's login;
+  any command that names `botrbac` and then `login` or `logout` is refused, so a commit message such as
+  `-m "document botrbac login"` is too).
+  Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
+  working folder. Reading those files is allowed, except botrbac's login file and the terminal's signing
+  key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
+  refused too: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`, `find`, `fd`, `cp -r`, `rsync`, `tar` or
+  `zip` over `~`, `~/.config` or botrbac's folder (a search with no folder counts as the working folder).
+  The same goes for any read tool that gives file contents back when it is handed such a folder, or a glob
+  that starts from one (Gemini CLI's `read_many_files`); tools that give only names back (Glob, LS,
+  `list_directory`) may still look. An argument called `pattern`, `query`, `regex`, `content`, `text` or
+  `prompt` is read as what the tool looks for, not as a folder.
+  Taking botrbac itself out is refused as well, since the hook cannot run without it: `pip uninstall`,
+  `uv pip uninstall`, `uv tool uninstall` or `pipx uninstall` of `botrbac` or `scoped-drive-mcp`,
+  `pipx uninstall-all` and `uv tool uninstall --all`, and `rm` or `mv` of the `botrbac` program, the folders
+  of its code, or a folder they are in. This closes the plain ways only: `chmod`, a redirect over the
+  program or a script still get past it, so keep `botrbac doctor` in your routine.
+  Like the rest of this check it reads the command's text: a script, or a path built at run time, still
+  gets past it.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, split quotes, `cd DIR && …` and `sh -c` are followed; looking (`ls`, `find`,
@@ -380,6 +488,10 @@ cover that, from strongest to weakest:
   "hook_off": [...], "unguarded_servers": N}`. The Terminal page shows it per computer, for example
   "Coverage 2/3 agents hooked, 0 unguarded servers", and names the command that hooks the rest. It is
   what the computer says about itself: a hint for you, never used to allow anything.
+
+For a limit on files that does not depend on reading the call's text, see the
+[sandbox VM prototype](sandbox-vm.md): the agent runs in a Linux sandbox and every file operation
+is checked against file rules.
 
 Extras for stricter setups, outside botrbac: put the hook and gateway in Claude Code's **managed settings**
 (an administrator's file the user and agent cannot override, including `disableAllHooks`); add
@@ -413,7 +525,8 @@ walks the chain in `audit.db`, fetches the latest checkpoint (or uses the kept o
 checks its signature against the key pinned at login, and says whether the row the site signed is still
 here, unchanged. It exits 1 if anything is wrong. If the checkpoint's row was already pruned locally, it
 says "Not verified" rather than "Record intact", and exits 1 when fewer sent rows remain than botrbac
-keeps. **Terminal → Activity → Checkpoints** downloads every
+keeps. With no rows recorded yet it says "Nothing to verify yet". After `botrbac logout` it still checks
+the kept checkpoint, with the site's key that logout leaves in `state.json`. **Terminal → Activity → Checkpoints** downloads every
 terminal's checkpoint, with the site's public key, as JSON.
 
 What this shows and what it doesn't. Deleting, reordering or editing rows on the computer breaks the
@@ -429,7 +542,9 @@ blocked rows are kept in a list of their own with the same limits, so a flood of
 computer cannot push blocks out of the log. The site keeps rows for `TERMINAL_ACTIVITY_DAYS` (default 180) and at most `TERMINAL_ACTIVITY_MAX_ROWS`
 per person (default 20,000), whichever comes first. Old rows are trimmed by when they arrived. The Activity
 page shows 100 rows at a time, newest first, with **Older** to go further back through everything
-kept. Its filters (computer, agent, blocked only) are applied as it reads, so they reach the whole log;
+kept. Its filters (computer, agent, blocked only, and the links on a row's Details: one prompt, one agent
+session, one helper agent with `?agent_id=`, or every helper one agent started with `?parent_agent_id=`)
+are applied as it reads, so they reach the whole log;
 one page reads at most 5,000 rows, and when nothing matches in those it offers to look further back.
 Exports stream everything kept. Each row is about 1–2 KB (up to about 40 KB with a recorded command), so
 raising `TERMINAL_ACTIVITY_MAX_ROWS` costs only storage in your Redis.
@@ -513,7 +628,25 @@ The site sets these on every row it stores, whatever the computer sent:
   or a policy cached while offline, legitimately differs; a computer that lies can write anything there.
 
 The Activity page shows the chain on each row, for example "you → terminal vm → claude-code (subagent
-…1a2b3c4d)", with a signed or unsigned mark. The exports carry the same fields as JSON.
+…1a2b3c4d)", with a signed or unsigned mark. The kind is the row's `agent_type` (for example `Explore`);
+"subagent" when the row names a parent (`parent_agent_id`) but no type; "agent" when it has only an
+`agent_id`, as some agents id their main loop too. The exports carry the same fields as JSON.
+
+Work handed to a helper agent (a subagent: Claude Code's `Task` or `Agent` tool) shows as one step,
+"Started a helper agent". Under it the helper is a thread, like comments under a post: its kind, counts
+and how the handoff ended at the top, then what it was asked (the tool's `prompt`, only with Record
+commands on, as it is part of the recorded input; never the model's `description`), then every later step
+of that helper, its MCP calls through the gateway included, as the replies, oldest first. Click the
+thread's head to fold it away. A helper is a row with an `agent_id` and a `parent_agent_id` or `agent_type`. It goes
+under the handoff made by its parent (the main agent when it names none) on the same computer, agent
+session and prompt, of the helper's kind when the recorded input names it, before the helper's first step
+and, once the handoff finished, after its last. Only when exactly one handoff fits. Helpers started
+together are told apart as they finish (each handoff ends after its own helper's last step) or by their
+kind; until then they are threads after their prompt's steps, with a note saying so. Threads nest at
+most 8 deep (a helper's helper's helper ...): a helper that would go deeper is a thread after its
+prompt's steps too, with a note saying why, so a long chain cannot break the page. A helper whose
+prompt isn't shown (its handoff aged out, or the agent didn't send ids) is a card of its own, labelled as
+a helper agent.
 
 ### Export and webhook
 
@@ -552,39 +685,77 @@ changes nothing, and an amend does not add a second trailer. An existing hook is
 fails a commit. `botrbac trailer remove` takes the hook out and puts the old one back. The link opens only
 for you; anyone who reads the commit sees the site's address and the session id.
 
+## When something isn't working
+
+Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with the command to run.
+
+| What you see | What to do |
+| --- | --- |
+| `botrbac: command not found` after installing | Open a new terminal window, or run `uv tool update-shell` (uv) or `pipx ensurepath` (pipx), so `~/.local/bin` is on your `PATH` |
+| `✗ not logged in`, or every tool is blocked with `not logged in` | `botrbac login`, then approve the code in the browser |
+| `✗ this terminal was disconnected on the website` (`botrbac status` says the same, and exits 1) | The computer was disconnected on **Terminal → Terminals**, or its login ended. Its saved role still applies offline until the grace runs out. `botrbac login` connects it again |
+| `botrbac's credentials.json (…) is damaged`, or the same for `policy.json` or `state.json`; every tool is blocked | The file can't be read. `credentials.json`: `botrbac login`. `policy.json`: `botrbac sync`. `state.json`: rename it (for example to `state.json.damaged`), then `botrbac sync`. The hook blocks every call until then |
+| "The code expired before it was approved" | The code is good for 10 minutes. Run `botrbac login` again and approve straight away |
+| `✗ no policy cached`, or `offline for more than N days` | `botrbac sync` while online. The role's offline grace sets N ([Offline](#offline)) |
+| The agent can read but not edit or run commands | New computers start as **Read-only**. Pick a wider role for the computer on **Terminal → Terminals** |
+| One tool you want is blocked | Open **Terminal → Activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
+| `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
+| `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded`. In Codex, also run `/hooks` once to trust it |
+| Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user` again, then `botrbac doctor` |
+| Changed the role on the website, nothing changed here | An online terminal checks in about once a minute. `botrbac sync` fetches it now; `botrbac status` shows the role in force |
+
+## Uninstall
+
+Each step undoes one thing set-up did. Do them in this order so the agent is never left pointing at a
+missing program.
+
+1. Take out the hooks: `botrbac hooks remove <agent> --user` for each agent you set up (and without
+   `--user` in any project where you installed one).
+2. Put your MCP servers back: `botrbac wrap` and `botrbac add-gateway` left the original file next to the
+   changed one as `<name>.botrbac-backup-<time>`. Copy the newest backup over the file, or delete the
+   `botrbac` server from the agent's MCP settings and add your own servers again. For Claude Code,
+   `claude mcp remove botrbac --scope user` removes the gateway.
+3. If you added `eval "$(botrbac shell-init)"` to your shell's startup file, delete that line.
+4. `botrbac logout`, then **Disconnect** the computer on **Terminal → Terminals** on the website.
+5. Remove the program: `uv tool uninstall botrbac` (or `pipx uninstall botrbac`). An install from before
+   0.2.0 is named `scoped-drive-mcp` instead (`uv tool list` or `pipx list` shows which you have). Delete
+   `~/.config/botrbac` if you no longer want the local activity log.
+
 ## Commands
 
 | Command | |
 | --- | --- |
-| `botrbac login [--server URL]` | Connect this computer (device code approved on the website; default `https://botrbac.com`) |
+| `botrbac login [--server URL] [--new-key]` | Connect this computer (device code approved on the website; default `https://botrbac.com`). A server whose role-signing key differs from the one this computer trusts is refused; `--new-key` accepts it after you confirm at the keyboard, and refuses to run through an agent |
 | `botrbac add-gateway --agent A` | Add the gateway to Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
-| `botrbac status` | Account, role, policy age, rows waiting, current session |
+| `botrbac status` | Account, role, policy age, rows waiting, current session. `--json` prints one JSON object; exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
 | `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns |
 | `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
-| `botrbac doctor` | Login, policy age, each agent's hook and gateway, servers that bypass Bot RBAC |
+| `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
-| `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor` |
+| `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |
 | `botrbac check --agent A [--tool T] [--format json] [--block-unguarded]` | The hook adapter (reads the tool call on stdin) |
-| `botrbac sync [--retry-rejected]` / `botrbac log [-n N]` | Send waiting rows now (`--retry-rejected` also resends rows the site refused) / show the last N rows (20) |
+| `botrbac sync [--retry-rejected]` / `botrbac log [-n N]` | Send waiting rows now (`--retry-rejected` also resends rows the site refused; it says when nobody is logged in or the terminal was disconnected, rather than "Offline") / show the last N rows (20) |
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |
 | `botrbac trailer install [--repo P] [--site URL]` / `remove` | Opt-in git hook: `Botrbac-Session:` trailer on commits made in a session |
+| `botrbac vm run --rules F [--folder D] [--no-network] -- cmd …` / `vm explain` | Prototype: run an agent in a sandbox that sees files only through rules ([sandbox-vm.md](sandbox-vm.md)) |
 | `botrbac --home PATH …` | Use this folder instead of `BOTRBAC_HOME` (installed hooks and the gateway carry it) |
 | `botrbac logout` | Forget this computer's login and key (disconnect it on the website too) |
 
 Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json` (mode 0600),
 `terminal_key.json` (the terminal's signing key, mode 0600), `policy.json`, `config.json`, `audit.db`,
-`sessions/`, `state.json` and `git-cache.json`.
+`handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`
+and `git-cache.json`.
 
 ## Server side
 
 | Endpoint | Auth | |
 | --- | --- | --- |
-| `GET /terminal/setup.md` | none | Setup steps for a coding agent, with this site's address |
-| `GET /terminal/install.sh` | none | The install script, with this site's address |
+| `GET /terminal/setup.md` | none | Setup steps for a coding agent, with this site's address, repository and version |
+| `GET /terminal/install.sh` | none | The install script, with this site's address, repository (`SOURCE_REPO_URL`) and version |
 | `POST /api/terminal/device` | none, rate-limited per address | Start a device login (RFC 8628) |
 | `POST /api/terminal/token` | device code or refresh token | Tokens: `brt_at_…` (1 hour), `brt_rt_…` (90 days, rotated); optional `public_key` registers the terminal's signing key once |
 | `GET /api/terminal/policy` | terminal access token | Role, roles, revoked sessions, version |

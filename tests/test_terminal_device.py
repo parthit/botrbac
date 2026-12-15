@@ -185,6 +185,26 @@ def test_device_page_states(world, memstore, oauth) -> None:
     assert c.post("/device/other", data={"csrf": token}).status_code == 404
 
 
+def test_device_page_warns_first_and_shows_the_claimed_name_as_a_claim(
+    world, memstore, oauth
+) -> None:
+    c = dash.client(terminal_app(world, memstore, oauth))
+    dash.login(c)
+    claimed = '<img src=x onerror=1>"Your own MacBook'
+    started = c.post("/api/terminal/device", json={"hostname": claimed}).json()
+    page = c.get("/device", params={"code": started["user_code"]}).text
+    # The name is whatever the other computer sent: escaped, and labelled as its claim.
+    assert "<img src=x" not in page
+    assert "&lt;img src=x onerror=1&gt;" in page
+    assert "The name that computer gave" in page
+    assert "it is not checked" in page
+    # The warning comes before the name and before the Approve button.
+    warning = page.index('id="device-warning"')
+    assert "Approve only a code you started yourself" in page
+    assert warning < page.index('id="device-claimed-name"') < page.index(">Approve</button>")
+    assert "choose Refuse" in page
+
+
 def test_terminal_actions(world, memstore, oauth) -> None:
     app = terminal_app(world, memstore, oauth)
     c = dash.client(app)

@@ -226,15 +226,21 @@ def test_fetch_time_cannot_stretch_the_offline_grace() -> None:
 
 
 def test_login_pins_the_key_and_refresh_keeps_it() -> None:
-    from botrbac_cli.api import Api
+    from botrbac_cli.api import Api, KeyChanged
 
     api = Api("https://example.test")
     base = {"access_token": "a", "refresh_token": "r", "expires_in": 3600}
     api._save({**base, "policy_key": "KEY"})
     api._save(base)  # an answer without a key keeps the pinned one
     assert state.read_json("credentials.json", {})["policy_key"] == "KEY"
-    api._save({**base, "policy_key": "NEW"})  # a new server key replaces it
+    # A different key is never taken silently (a server the agent runs could sign any
+    # role): only `botrbac login --new-key`, confirmed by a person, replaces it.
+    with pytest.raises(KeyChanged):
+        api._save({**base, "policy_key": "NEW"})
+    assert state.read_json("credentials.json", {})["policy_key"] == "KEY"
+    api._save({**base, "policy_key": "NEW"}, allow_new_key=True)
     assert state.read_json("credentials.json", {})["policy_key"] == "NEW"
+    assert state.read_json("state.json", {})["policy_key"] == "NEW"
 
 
 # ---- paths through symlinks and `..` ---------------------------------------------------

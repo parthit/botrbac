@@ -214,12 +214,15 @@ def cmd_hooks(args: Any) -> int:
     if agent == "gemini-cli":
         agent = "gemini"
     if agent not in OTHER_AGENTS:
+        # Nothing was installed: say so with an exit code a script can see.
         print(
-            "Automatic hook setup is for claude-code, codex, gemini and cursor. For another "
+            f"botrbac: no hook was {'installed' if args.action == 'install' else 'removed'}: "
+            "automatic hook setup is for claude-code, codex, gemini and cursor. For another "
             f"agent, make its pre-tool hook run: botrbac check --agent {args.agent} "
-            "(see docs/terminal.md)."
+            "(see docs/terminal.md).",
+            file=sys.stderr,
         )
-        return 0
+        return 2
     path = hook_file(agent, args.user)
     try:
         if args.action == "remove":
@@ -493,7 +496,9 @@ def _gemini(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _cursor(payload: dict[str, Any]) -> dict[str, Any]:
     event = payload.get("hook_event_name")
-    keep = {k: payload[k] for k in ("hook_event_name", "conversation_id") if k in payload}
+    keep: dict[str, Any] = {
+        k: payload[k] for k in ("hook_event_name", "conversation_id") if k in payload
+    }
     has_tool = isinstance(payload.get("tool_name"), str)
     if event == "beforeShellExecution" or (event is None and not has_tool and "command" in payload):
         command = payload.get("command")

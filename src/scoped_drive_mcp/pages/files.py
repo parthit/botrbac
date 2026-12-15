@@ -3,6 +3,7 @@ the Google Picker session, and allow/remove for one item or a batch.
 """
 
 from collections.abc import Awaitable, Callable
+from concurrent.futures import Future
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass
 from typing import Any
@@ -12,6 +13,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from ..access import PENDING
+from ..agent_roles import AgentRoleError
+from ..audit import audit_owner
 from ..auth import current_actor
 from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
 from ..errors import report_exception
@@ -19,20 +22,26 @@ from ..grants import OWNER_FIELDS, GrantError, GrantService
 from ..oauth import OAuthError
 from ..scope import InvalidInputError, clean_search_text, parents_clause, validate_drive_id
 from .common import (
+    ALLOWED_KINDS,
+    AUDIENCE_ACTIONS,
+    AUDIENCE_LIMIT,
     BATCH_ACTIONS,
     BATCH_LIMIT,
     COVER_CHECK_LIMIT,
     LIST_FIELDS,
     MAX_BREADCRUMBS,
+    NAMED_KINDS,
     SEARCH_PAGE,
     OwnerNotConnectedError,
     _drive_pool,
     _dupes,
+    beside,
     browse_pager,
     describe_mime,
     fetch_metas,
     fetch_parents,
     icon_kind,
+    is_connection_ended,
     lookup_folders,
     normalize_page_token,
 )
@@ -45,6 +54,7 @@ class FilePages:
     the helpers other page modules call."""
 
     home: Handler
+    overview: Handler
     browse: Handler
     access: Handler
     picker_session: Handler
@@ -65,7 +75,6 @@ def file_pages(kit: Kit) -> FilePages:
     peer_requests = kit.peer_requests
     logger = kit.logger
     signed_in_user = kit.signed_in_user
-    remember_pending = kit.remember_pending
     render = kit.render
     render_plain = kit.render_plain
     flash = kit.flash
@@ -77,15 +86,15 @@ def file_pages(kit: Kit) -> FilePages:
 
     async def home(request: Request) -> Response:
         # Logged-out visitors get the public page linked from the Google consent screen.
+        # Signed-in people go to /overview, so "/" in Web Analytics counts only the
+        # public page and its bounce rate is not mixed with returning users.
         email = await signed_in_user(request)
         if not email:
             return render_plain("home.html")
-        reset = current_actor.set(email)
-        try:
-            await remember_pending(request)
-            return await overview(request)
-        finally:
-            current_actor.reset(reset)
+        target = "/overview"
+        if request.url.query:
+            target += "?" + request.url.query
+        return RedirectResponse(target, status_code=303)
 
     async def overview(request: Request) -> Response:
         def gather() -> dict[str, Any]:
@@ -235,9 +244,16 @@ def file_pages(kit: Kit) -> FilePages:
                     memo.put(folder_id, current)
                 node: dict[str, Any] | None = current
                 seen: set[str] = set()
-                while node is not None and len(crumbs) < MAX_BREADCRUMBS:
+                # Why the folders between the top of Files and the walk's last crumb
+                # are not shown, if some are: the "…" crumb says so.
+                gap: str | None = None
+                while node is not None:
+                    if len(crumbs) >= MAX_BREADCRUMBS:
+                        gap = "More folders above"
+                        break
                     nid = str(node["id"])
                     if nid in seen:
+                        gap = "More folders above"
                         break
                     seen.add(nid)
                     name = (
@@ -254,6 +270,17 @@ def file_pages(kit: Kit) -> FilePages:
                     above = str(parents[0])
                     # My Drive is known by its id: its crumb needs no lookup.
                     node = {"id": above} if above == root_id else folder_meta(above)
+                    if node is None:
+                        # Google opens only picked items to this app (drive.file), so
+                        # the folder above a picked one usually can't be read.
+                        gap = "Folders Bot RBAC can’t open"
+                if crumbs and crumbs[0]["id"] != "root":
+                    # The walk stopped short of My Drive. The breadcrumb still starts at
+                    # the top of Files, so there is always a way back. It is not called
+                    # My Drive, since the folder may be in a shared drive or shared with
+                    # this person. A folder with no parent at all gets no "…".
+                    top = {"id": "root", "name": "All files"}
+                    crumbs[:0] = [top, {"id": "", "name": "…", "gap": gap}] if gap else [top]
         except BaseException:
             # Let the list finish before leaving, so nothing is still talking to Drive
             # for this request once its answer has gone out.
@@ -508,6 +535,30 @@ def file_pages(kit: Kit) -> FilePages:
                 peer_picking = None
         if peer_picking is not None:
             picking = None
+        email = str(current_actor.get() or "")
+        # Whether to offer Share: a pairing read that needs nothing from Drive, so it runs
+        # while Drive lists the folder instead of after.
+        mailbox = ctx.mailbox if ctx.ext_allowlist is not None else None
+        pairing = beside(lambda: bool(mailbox.active_peers(email))) if mailbox else None
+        try:
+            return await browse_page(
+                request, folder, q, page_token, prev, picking, peer_picking, pairing
+            )
+        finally:
+            if pairing is not None:
+                # Never left running past the request (a Drive error, a redirect).
+                await blocking(wait_for, [pairing])
+
+    async def browse_page(
+        request: Request,
+        folder: str,
+        q: str | None,
+        page_token: str | None,
+        prev: list[str],
+        picking: Any,
+        peer_picking: Any,
+        pairing: "Future[bool] | None",
+    ) -> Response:
         try:
             data = await blocking(browse_data, folder, q, page_token)
         except (InvalidInputError, OwnerNotConnectedError):
@@ -538,6 +589,7 @@ def file_pages(kit: Kit) -> FilePages:
                 "is_root": True,
                 "next_token": None,
                 "drive_error": True,
+                "drive_ended": is_connection_ended(exc),
             }
         here = request.url.path + ("?" + request.url.query if request.url.query else "")
         pager = browse_pager(
@@ -551,12 +603,7 @@ def file_pages(kit: Kit) -> FilePages:
         if peer_picking:
             keep_peer = "&" + urlencode({"peer_request": peer_picking.id})
             pager = {k: (v + keep_peer if v else v) for k, v in pager.items()}
-        email = str(current_actor.get() or "")
-        has_pairing = bool(
-            ctx.mailbox is not None
-            and ctx.ext_allowlist is not None
-            and await blocking(ctx.mailbox.active_peers, email)
-        )
+        has_pairing = bool(pairing is not None and await blocking(pairing.result))
         return render(
             request,
             "browse.html",
@@ -574,6 +621,16 @@ def file_pages(kit: Kit) -> FilePages:
     async def picker_session(request: Request) -> Response:
         if not settings.picker_configured:
             return JSONResponse({"error": "picker_not_configured"}, status_code=404)
+        # The answer holds a Google access token and only this site's own page script
+        # asks for it. A browser says where a request came from; one another site made
+        # it send is refused before Google is asked for anything. (Browsers that send no
+        # such header are served as before.)
+        if request.headers.get("sec-fetch-site", "same-origin").strip().lower() not in (
+            "same-origin",
+            "none",
+        ):
+            audit_owner("csrf", "deny", path=request.url.path)
+            return JSONResponse({"error": "cross_site_request"}, status_code=403)
         record = await blocking(ctx.vault.owner)
         if not record or not record.get("t"):
             return JSONResponse({"error": "sign_in_required"}, status_code=401)
@@ -723,6 +780,35 @@ def file_pages(kit: Kit) -> FilePages:
     def plural(n: int, one: str = "item", many: str = "items") -> str:
         return f"{n} {one if n == 1 else many}"
 
+    async def set_audience(
+        request: Request, audience: str, ids: list[str], slugs: list[str], next_url: str
+    ) -> Response:
+        """Who can use the ticked allowed items: every assistant, chosen roles, or no role.
+        Only assistants connected through a role are affected; the allowlist is unchanged."""
+        roles = ctx.agent_roles
+        if roles is None:
+            return action_done(request, "error", "Roles are not set up on this server.", next_url)
+
+        def run() -> tuple[int, list[str]]:
+            n = roles.set_audience(ids, audience, ctx.allowlist.entries(), slugs)
+            return n, [r.name for r in roles.all() if r.slug in slugs]
+
+        try:
+            n, names = await blocking(run)
+        except AgentRoleError as exc:
+            return action_done(request, "error", str(exc), next_url)
+        # The scope guard caches each role's part of the list.
+        ctx.on_allowlist_change()
+        audit_owner("audience_set", audience=audience, count=str(n), roles=",".join(slugs) or "-")
+        if audience == "everyone":
+            done = f"Every assistant can now use {plural(n)}, whatever its role."
+        elif audience == "roles":
+            who = names[0] if len(names) == 1 else f"{len(names)} roles"
+            done = f"Only {who} can now use {plural(n)}, next to assistants with no role."
+        else:
+            done = f"No role can use {plural(n)} now. Assistants with no role still can."
+        return action_done(request, "ok", done, next_url)
+
     async def files_batch(request: Request, form: dict[str, str]) -> Response:
         """One action on several ticked items: the action bar on Files and Sharing.
 
@@ -745,10 +831,14 @@ def file_pages(kit: Kit) -> FilePages:
             )
         if not ids:
             return action_done(request, "error", "Tick at least one item first.", next_url)
-        if len(ids) > BATCH_LIMIT:
+        limit = AUDIENCE_LIMIT if action in AUDIENCE_ACTIONS else BATCH_LIMIT
+        if len(ids) > limit:
             return action_done(
-                request, "error", f"Choose at most {BATCH_LIMIT} items at a time.", next_url
+                request, "error", f"Choose at most {limit} items at a time.", next_url
             )
+        if action in AUDIENCE_ACTIONS:
+            slugs = [str(v) for v in (await request.form()).getlist("role")]
+            return await set_audience(request, AUDIENCE_ACTIONS[action], ids, slugs, next_url)
         if action in ("share", "unshare") and ctx.ext_allowlist is None:
             return action_done(request, "error", "Sharing is not set up on this server.", next_url)
         own = ctx.grants()
@@ -785,18 +875,18 @@ def file_pages(kit: Kit) -> FilePages:
                         names.append(entry.name)
                         unhide(fid, entry.id)
                     elif action == "remove":
-                        entry = ctx.allowlist.get(fid)
-                        if entry is None:
+                        listed_own = ctx.allowlist.get(fid)
+                        if listed_own is None:
                             continue
-                        names.append(entry.name)
+                        names.append(listed_own.name)
                         own.revoke(fid)
                         changed.append(fid)
                     elif action == "unshare":
                         assert ext is not None and ctx.ext_allowlist is not None
-                        entry = ctx.ext_allowlist.get(fid)
-                        if entry is None:
+                        listed_shared = ctx.ext_allowlist.get(fid)
+                        if listed_shared is None:
                             continue
-                        names.append(entry.name)
+                        names.append(listed_shared.name)
                         ext.revoke(fid)
                         changed.append(fid)
                     else:  # forget: off both lists, then off this list
@@ -847,7 +937,7 @@ def file_pages(kit: Kit) -> FilePages:
             "share": f"Shared {what} with the assistants of people you are paired with.",
             "unshare": f"Stopped sharing {what}. Paired people\u2019s assistants can no longer "
             f"read {'it' if done == 1 else 'them'}.",
-            "forget": f"Removed {what} from Bot RBAC. No assistant can open "
+            "forget": f"Forgot {what}. No assistant can open "
             f"{'it' if done == 1 else 'them'}. Google still lists Bot RBAC as able to open "
             f"{'it' if done == 1 else 'them'} until you remove the app in your Google Account.",
         }[action]
@@ -916,35 +1006,51 @@ def file_pages(kit: Kit) -> FilePages:
         return found[1] if found else None
 
     async def access(request: Request) -> Response:
+        def by_name(entries: dict[str, Any]) -> list[Any]:
+            return sorted(entries.values(), key=lambda e: e.name.lower())
+
         def gather() -> dict[str, Any]:
-            return {
-                "entries": ctx.allowlist.entries(),
-                "bot": ctx.bot_status(),
-                "drive_connected": ctx.drive_connected(),
-                # The other sources' lists, so every allowed item is on one tab.
-                "onedrive_allowed": (
-                    sorted(ctx.onedrive.allowlist.entries().values(), key=lambda e: e.name.lower())
-                    if ctx.onedrive is not None
-                    else None
-                ),
-                "notion_allowed": (
-                    sorted(ctx.notion.allowlist.entries().values(), key=lambda e: e.name.lower())
-                    if ctx.notion is not None
-                    else None
-                ),
-            }
+            # Reads the Drive check below does not need run beside it: the roles, and
+            # the other sources' lists (so every allowed item is on one tab).
+            side: dict[str, Any] = {}
+            if ctx.agent_roles is not None:
+                roles = ctx.agent_roles
+                side["roles"] = beside(roles.all)
+                side["shared"] = beside(lambda: set(roles.shared()))
+            if ctx.onedrive is not None:
+                onedrive = ctx.onedrive
+                side["onedrive_allowed"] = beside(lambda: by_name(onedrive.allowlist.entries()))
+            if ctx.notion is not None:
+                notion = ctx.notion
+                side["notion_allowed"] = beside(lambda: by_name(notion.allowlist.entries()))
+            try:
+                entries = ctx.allowlist.entries()
+                data: dict[str, Any] = {
+                    "entries": entries,
+                    "bot": ctx.bot_status(),
+                    "drive_connected": ctx.drive_connected(),
+                }
+                rows = sorted(entries.values(), key=lambda e: e.granted_at, reverse=True)
+                data["rows"] = rows
+                data["status"] = entry_status(rows, entries, data["drive_connected"])
+            finally:
+                wait_for(side.values())
+            data["roles"] = side["roles"].result() if "roles" in side else []
+            data["shared"] = side["shared"].result() if "shared" in side else set()
+            for key in ("onedrive_allowed", "notion_allowed"):
+                data[key] = side[key].result() if key in side else None
+            return data
 
-        data = await blocking(gather)
-        rows = sorted(data["entries"].values(), key=lambda e: e.granted_at, reverse=True)
-
-        def entry_status() -> tuple[dict[str, str], set[str]]:
+        def entry_status(
+            rows: list[Any], entries: dict[str, Any], drive_connected: bool
+        ) -> tuple[dict[str, str], set[str]]:
             # covered: an entry inside another allowed folder. Removing it alone changes
             # nothing, so the list says so. needs_pick: Google opens a file to this app
             # only once it is picked (drive.file); an entry from an older connection
             # stays on the list but can't be opened until it is picked again.
             # One pass for both, with each level of folder lookups run in parallel.
             # Bounded, since each check walks up the folder tree.
-            if not data["drive_connected"] or not rows:
+            if not drive_connected or not rows:
                 return {}, set()
             try:
                 drive, token = ctx.owner_drive_and_token()
@@ -968,7 +1074,8 @@ def file_pages(kit: Kit) -> FilePages:
                 return found
 
             try:
-                covers, not_found = ctx.grants().entry_status(ids, fetch)
+                # The list this page just read, not read again.
+                covers, not_found = ctx.grants().entry_status(ids, fetch, entries)
             except Exception:
                 logger.exception("allowed list status check failed")
                 return {}, set()
@@ -982,7 +1089,48 @@ def file_pages(kit: Kit) -> FilePages:
                 covers = {}
             return {fid: c[1] for fid, c in covers.items() if c[0] != fid}, not_found
 
-        covered, needs_pick = await blocking(entry_status)
+        data = await blocking(gather)
+        rows = data["rows"]
+        covered, needs_pick = data["status"]
+        # Finding items in a long list: by name, type and who can use them. The bar's
+        # Select all then ticks what is shown, so one action covers everything that matches.
+        params = request.query_params
+        q = " ".join((params.get("q") or "").split())[:200]
+        kind = params.get("kind") if params.get("kind") in ALLOWED_KINDS else ""
+        who = params.get("who") or ""
+        shared, own_roles = data["shared"], {r.slug: set(r.items) for r in data["roles"]}
+        if who not in ("everyone", "none") and who not in own_roles:
+            who = ""
+        total = len(rows)
+
+        def shown(entry: Any) -> bool:
+            if q and q.lower() not in (entry.name or entry.id).lower():
+                return False
+            # "other" is every type the named kinds do not cover, an empty one included
+            # (its own value in ALLOWED_KINDS is "", which must not count as named).
+            if kind == "other" and entry.mime_type in NAMED_KINDS:
+                return False
+            if kind and kind != "other" and entry.mime_type != ALLOWED_KINDS[kind]:
+                return False
+            if who == "everyone":
+                return entry.id in shared
+            if who == "none":
+                return entry.id not in shared and not any(
+                    entry.id in items for items in own_roles.values()
+                )
+            return not who or entry.id in own_roles[who]
+
+        filtered = bool(q or kind or who)
+        if filtered:
+            rows = [entry for entry in rows if shown(entry)]
+        here = "/files?" + urlencode(
+            {"tab": "allowed", **{k: v for k, v in (("q", q), ("kind", kind), ("who", who)) if v}}
+        )
+        # Who can use each item, shown once there is a role to tell apart from "everyone".
+        in_roles: dict[str, list[str]] = {}
+        for role in data["roles"]:
+            for item in role.items:
+                in_roles.setdefault(item, []).append(role.name)
         return render(
             request,
             "access.html",
@@ -990,6 +1138,15 @@ def file_pages(kit: Kit) -> FilePages:
             needs_pick=needs_pick,
             picker_ready=settings.picker_configured,
             rows=rows,
+            total=total,
+            filtered=filtered,
+            q=q,
+            kind=kind,
+            who=who,
+            here=here,
+            roles=data["roles"],
+            for_everyone=data["shared"],
+            in_roles=in_roles,
             root_folder_id=ctx.visible_root_folder_id(),
             describe_mime=describe_mime,
             bot=data["bot"],
@@ -1000,6 +1157,7 @@ def file_pages(kit: Kit) -> FilePages:
 
     return FilePages(
         home=home,
+        overview=overview,
         browse=browse,
         access=access,
         picker_session=picker_session,

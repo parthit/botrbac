@@ -85,19 +85,19 @@ def test_listing_what_is_shared_with_you_is_logged_for_the_owner(setup, memstore
 
 def test_a_new_reader_shows_on_overview_once(setup) -> None:
     _app_, owner, (eve, token), _carol = setup
-    assert "New readers" not in owner.get("/").text
+    assert "New readers" not in owner.get("/overview").text
     for _ in range(2):
         _mcp(eve, token, "read_shared_file", owner=OWNER_EMAIL, file_id="loose-doc")
-    page = owner.get("/").text
+    page = owner.get("/overview").text
     assert "New readers of what you share" in page
     assert page.count(f"<b>{EVE}</b>’s assistant read something") == 1
 
-    cleared = owner.post("/first-reads/clear", data={"csrf": csrf(owner, "/")})
+    cleared = owner.post("/first-reads/clear", data={"csrf": csrf(owner, "/overview")})
     assert cleared.status_code == 303
-    assert "New readers" not in owner.get("/").text
+    assert "New readers" not in owner.get("/overview").text
     # A later read by the same person is not news again.
     _mcp(eve, token, "read_shared_file", owner=OWNER_EMAIL, file_id="loose-doc")
-    assert "New readers" not in owner.get("/").text
+    assert "New readers" not in owner.get("/overview").text
 
 
 def test_browsing_shared_with_me_yourself_is_not_a_new_reader(setup) -> None:

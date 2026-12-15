@@ -158,7 +158,44 @@ def test_pages_link_every_bundled_asset_by_its_versioned_url(c) -> None:
         assert asset_url(name) in page and f'"/{name}"' not in page
         assert c.get(asset_url(name)).headers["cache-control"] == IMMUTABLE
     login(c)
-    signed_in = c.get("/").text
+    signed_in = c.get("/overview").text
     assert asset_url("confirm.js") in signed_in
     script = c.get(asset_url("confirm.js"))
     assert script.headers["cache-control"] == IMMUTABLE and b"data-confirm" in script.content
+
+
+_TRACK_HARNESS = r"""
+const fs = require("fs");
+const handlers = {};
+global.window = { location: new URL("https://botrbac.example/") };
+global.document = {
+  referrer: "",
+  addEventListener: (type, fn) => { handlers[type] = fn; },
+};
+new Function(fs.readFileSync(process.argv[1], "utf8"))();
+const click = (found) => handlers.click({ target: { closest: (sel) => found[sel] || null } });
+const link = { getAttribute: () => "Sign in: hero" };
+const details = (open, marked) => ({
+  tagName: "DETAILS", open, hasAttribute: () => marked, getAttribute: () => "Exactly",
+});
+click({ "a[data-track]": link });
+click({});
+click({ summary: { parentElement: details(false, true) } });  // opens it: sent
+click({ summary: { parentElement: details(true, true) } });   // closes it: not sent
+click({ summary: { parentElement: details(false, false) } }); // not marked: not sent
+console.log(JSON.stringify(window.vaq.filter((c) => c[0] === "event").map((c) => c[1])));
+"""
+
+
+def test_marked_links_and_disclosures_send_a_fixed_event_name() -> None:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    result = subprocess.run(  # noqa: S603 - fixed args: node, this test's harness, the script
+        [node, "-e", _TRACK_HARNESS, str(TEMPLATES_DIR / "observability.js")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert json.loads(result.stdout) == [{"name": "Sign in: hero"}, {"name": "Exactly"}]

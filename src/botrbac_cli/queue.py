@@ -13,8 +13,9 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import chain, identity, policy, provenance, sealing, state
 
@@ -28,7 +29,7 @@ def _private_file(path: Path) -> None:
         os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
 
 
-def _locked(method):
+def _locked[F: Callable[..., Any]](method: F) -> F:
     """Run under the queue's lock: one statement sequence at a time on the connection."""
 
     @functools.wraps(method)
@@ -36,7 +37,7 @@ def _locked(method):
         with self._lock:
             return method(self, *args, **kwargs)
 
-    return run
+    return cast(F, run)
 
 
 class AuditQueue:

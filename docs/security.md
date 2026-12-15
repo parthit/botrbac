@@ -1,8 +1,53 @@
 # Security
 
+## Assurance
+
+No external security audit or penetration test of Bot RBAC has been done yet. What exists: the test
+suite (it runs in CI with lint, a type check and a dependency audit), and two self-reviews the
+maintainer ran with AI coding agents, in [audits/](audits/README.md). Those are not independent
+audits; that page says what they exercised and what they did not. If you review the code or the
+hosted site yourself, findings are welcome: [SECURITY.md](../SECURITY.md) says how to report them.
+
+## Threat model in one page
+
+**What is protected:** the files, pages and accounts a person connected, and the tokens that reach
+them. An assistant should get the items its person allowed, at the level they chose, and nothing else.
+
+**The two enforcement points.** Both run on every tool call, before anything is fetched.
+
+1. The **role check**: an app or named role can call only the tools its level allows
+   ([How the restriction works](#how-the-restriction-works), [named roles](#named-roles)).
+2. The **allowlist check**: the item, or a folder above it, must be on the person's list. It is
+   looked up fresh and fails closed ([two walls](#two-walls)). For Drive, Google is a wall in front
+   of both: the server's token only opens files the person picked.
+
+**Who it defends against**
+
+| Attacker | What stops them |
+| --- | --- |
+| An assistant that misbehaves or was steered by a document | The two checks above. No tool moves, shares or permanently deletes. A refusal becomes a request the person decides ([prompt injection](#prompt-injection)) |
+| Another user of the same server | Each person's records sit under their own key prefix, and records that decide access are signed, so one cannot be copied to another person ([signed records](#signed-records), [architecture](architecture.md#data-model)). Paired people see only a separate Sharing list ([requests between people](#requests-between-people)) |
+| An attacker on the network or another website | HTTPS with HSTS, a strict Content-Security-Policy, CSRF tokens on every form, exact OAuth redirect matching with PKCE ([security headers](#security-headers), [OAuth for assistants](#oauth-for-assistants)) |
+| Someone holding a leaked assistant token | The token carries one app's role and that person's list and is stored only as a hash. An OAuth token expires and is ended by Disconnect ([tokens](#tokens)). A leaked Drive token opens only picked files ([stored secrets](#stored-secrets)) |
+| Someone who can write to the store but has no `ENCRYPTION_KEY` | A record that fails its signature reads as missing, and missing never means allowed ([signed records](#signed-records)) |
+
+**What it does not protect against**
+
+- **Whoever operates the server.** They hold `ENCRYPTION_KEY` and can read every item a person
+  connected: for Drive, the picked files and no more ([stored secrets](#stored-secrets)). On
+  botrbac.com that is the maintainer. Run your own copy to be the operator.
+- **Prompt injection inside allowed files.** A document on the list can still tell an assistant
+  what to do with the other allowed files. Read-only roles limit the damage; nothing removes it
+  ([prompt injection](#prompt-injection)).
+- **Whole-account scope on OneDrive, X and Gmail.** The permissions Microsoft, X and Google (for
+  Gmail) give the server reach the whole account, so there the allowlist is the only wall
+  ([OneDrive](#onedrive), [X](#x-twitter), [Gmail](#gmail)). Notion is in between ([Notion](#notion)).
+- **The owner of the computer, for Terminal.** The `botrbac` CLI limits agents, not the person
+  who can edit its files ([Terminal](#terminal)).
+
 ## Security notes
 
-- **Two walls.** Google is the first: connecting Drive grants only `drive.file`, so Google opens to this
+- <a id="two-walls"></a>**Two walls.** Google is the first: connecting Drive grants only `drive.file`, so Google opens to this
   server only the files a person picked in Google's file picker and the files the app created. The rest
   of the Drive is closed by Google, whatever this server does. The allowlist is the second: an assistant
   is refused anything not on the person's list, even among the files Google has opened. A file that isn't
@@ -29,27 +74,110 @@
   random id the server also keeps: Sign out deletes the id, and it expires 8 hours after sign-in however
   recently the cookie was used. Signing in again, as the same or another account, ends the browser's
   previous session on the server, so an old copy of the cookie stops working. Every form has a CSRF token
-  and a same-origin check. Addresses that contain `:`, whitespace, control characters or `*?[]\` are
+  and a same-origin check; the refusal says which failed (a different web address, or a page open too
+  long). A signed-out visit to `/admin` goes to sign-in; signed in as anyone but the admin it is a 404. Addresses that contain `:`, whitespace, control characters or `*?[]\` are
   refused at sign-in (and in `OWNER_EMAIL`, `ALLOWED_EMAILS` and pairing addresses), because each
   person's records are stored under `u:{email}:`.
-- **Security headers.** Every response gets a strict Content-Security-Policy: scripts, images and
+- **An address belongs to one Google account.** Sign-in goes by the verified address, and also by
+  Google's own account id (`sub`), which never changes and is never given to another account. The first
+  sign-in with an address ties it to that account; for accounts from before this existed, that is their
+  next sign-in, and nothing has to be migrated. After that, a different Google account presenting the
+  same address (a Workspace address handed to someone else, a domain that changed hands) is refused at
+  sign-in and at Connect, the token Google just issued to it is revoked, and the refusal is written to
+  the admin's Activity. The address is lower-cased first, so its spelling does not matter, and an address
+  `ALLOWED_EMAILS` does not let in is never tied. Approving an assistant, a terminal or a pairing all go
+  by the dashboard session, so they follow from this. The record is signed like the other records that
+  decide access and holds a hash of the id, never the id; the id is not logged.
+  - A record that is there but fails its signature refuses sign-in for that address instead of being
+    taken as "none yet". The same goes for one with no signature at all, also while
+    `REQUIRE_SIGNED_RECORDS=0` lets older kinds of record through: there are no bindings from before
+    signing. The check only runs against a store that verifies signatures, which is every store a
+    running dashboard has (it does not start without `ENCRYPTION_KEY`); given any other, it ties
+    nothing and refuses the sign-in. If Google does not confirm that the refused account's token was
+    revoked, the sign-in is still refused and the server log says so.
+  - **After `ENCRYPTION_KEY` changes.** Every binding then fails its signature, which would otherwise
+    lock everyone out, the admin included. So a binding also records a short id of the key that signed
+    it (derived from the key; it reveals nothing about it). One that fails and names an earlier key is
+    treated like a reset: the next sign-in with that address binds it again, first come, and from then on
+    only that account. One that fails and names the current key is tampering and still refuses sign-in.
+    A binding from before the id was recorded gets it at its next verified sign-in; one that fails before
+    then is refused, except the admin's (`OWNER_EMAIL`), so the admin can always sign in and reset the
+    others on `/admin`. Forging an earlier key's id gains nothing a store writer could not already do by
+    deleting the record (below).
+  - The admin can reset one address on `/admin` (**Google accounts**), with a confirmation, when it
+    really did move to a new Google account. A reset first ends that address's open dashboard
+    sessions, disconnects its assistants and its terminals, removes its stored Google Drive sign-in
+    (and asks Google to revoke it) and its Notion, OneDrive and X connections (Notion's and X's
+    tokens are revoked; Microsoft has no call for that, so they are deleted here; X's allowed
+    accounts and lists are cleared with its connection), and only then unties the
+    address. Each step runs whatever happened to the one before, the address is untied in any case,
+    and one row on the admin's Activity says how many of each were ended and which steps failed
+    (never the address or a token). **The next Google account to sign in with that address takes
+    over what is still stored for it**: allowed files, sharing, pairings with other people and
+    activity. It has to connect its own services.
+  - Open sessions are found through a list kept per address at sign-in and trimmed at sign-out
+    (at most 50 at once; past that the ones ending soonest are ended), so nothing is read for it
+    when a page loads. A session opened before this version is not on the list and lasts until it
+    expires (8 hours at most).
+  - **The window this cannot close.** Tying happens at the first sign-in, so it is first come: an
+    address that had *already* passed to a different Google account before the upgrade is tied to
+    whichever of the two accounts signs in first afterwards, and until a person has signed in once
+    their address is tied to nobody. `/admin` lists the addresses not tied yet. Have people sign in
+    soon after upgrading, and reset an address if the wrong account got there first.
+  - The record does not expire (it is written once more without an expiry after the first write
+    claims it).
+  - What it does not stop: someone who can delete records from the store can remove a binding, which
+    unties the address without the clean-up a reset does. That alone gives nothing; they would also need to hold a Google account with
+    that verified address. Google's full-page file picker returns a token that cannot be asked for
+    `sub`, so a pick is still matched by address only; nothing from it is stored, and what was picked
+    is opened with the connection the person already has.
+- <a id="security-headers"></a>**Security headers.** Every response gets a strict Content-Security-Policy: scripts, images and
   connections from this site only, no `unsafe-eval`, no frames, `frame-ancestors 'none'`, `base-uri
   'none'`, `object-src 'none'`, plus `X-Frame-Options: DENY`, `nosniff`, `no-store` and HSTS. Only the
   pages that can open the Google Picker (Files, Allowed files and a single access request), and only when
   the Picker is configured, get the looser policy the Picker needs (Google's script hosts with
   `unsafe-eval`, Google frames and `googleapis.com` connections). The MCP bearer
   tokens don't work on the dashboard, and the dashboard cookie doesn't work on `/mcp`.
-- **Stored secrets:** the Drive refresh token is encrypted with `ENCRYPTION_KEY` (Fernet) before it goes into
+- **Names shown as written.** Every value a dashboard page prints is HTML-escaped, and the characters that
+  reorder the text around them (the bidi embeddings, overrides and isolates, U+202A to U+202E and U+2066 to
+  U+2069) are taken out first, also from the messages a row action answers with, so a file name cannot be made to read as another one on the page where you
+  approve it. Text only an assistant supplied about a file is labelled as its description, never shown as
+  the file's name.
+- **Request bodies are capped.** Every path has a limit on the request body it reads (1 MB for
+  dashboard forms, 64 KB for the terminal sign-in endpoints, room for one `MAX_BYTES` file on `/mcp`,
+  and each upload route's own size). More than that is answered `413`, by its `Content-Length` before
+  anything is read, or as soon as a body without one passes the limit. This holds under plain uvicorn
+  too, where no platform caps bodies. The `/mcp` limit is `6 × MAX_BYTES + 1 MB`, which is above
+  Vercel's own 4.5 MB cap even at the default `MAX_BYTES` and grows when it is raised; on Vercel the
+  platform's cap is reached first and this one is the backstop. Under plain uvicorn it is the only
+  cap: one authenticated `/mcp` request of up to `6 × MAX_BYTES + 1 MB` is held in memory while it is
+  parsed (about 31 MB at the default 5 MB, about 301 MB at the 50 MB maximum), so raising `MAX_BYTES`
+  raises that too.
+- **The Picker token is not handed to other sites' requests.** `/picker/session` answers only this
+  site's own page: a request a browser marks as coming from another site is refused before Google is
+  asked for a token. Every answer also sends a `Permissions-Policy` that switches off camera,
+  microphone, location and similar device features.
+- <a id="stored-secrets"></a>**Stored secrets:** the Drive refresh token is encrypted with `ENCRYPTION_KEY` (Fernet) before it goes into
   the store. Anyone with `ENCRYPTION_KEY` *and* store access could use it, so keep both private. Because the
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
   The operator is in the same position: they can reach picked files, never the rest of the Drive.
-- **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored Drive sign-ins. Mailbox text and the
+- **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored connection sign-ins: Google Drive,
+  Notion, OneDrive, X and Gmail. Each sealed record names the slot it was saved for, so one copied into
+  another connection's slot (a Gmail sign-in put where X's goes, say) is refused rather than sent to the
+  wrong service. A record saved before this names no slot and is read as before until it is next written.
+  Mailbox text and the
   parked sign-in code each use their own key derived from it, so someone who can write to the store cannot
   get the mailbox to decrypt a Drive sign-in, or to produce one the vault accepts. Mail saved before this
   is still read for its 14 days, except a body that turns out to be a vault record. A wake-up's sender key
   (`WEBHOOK_KEK`) is sealed for the slot it was saved in, so a record copied to another person's or app's
   slot does not open. A key saved before that is sealed again for its slot the next time it is read.
-- **Named roles** (`/mcp/role/<role>`, [roles.md](roles.md)) only narrow a call: the files are the allowlist
+  A saved key is used only for the URL it was saved with: changing the host or the path (any scheme)
+  needs the key again, so an assistant cannot point a wake-up at another path on an allowed host and
+  have your key sent there. The key is also sealed for that URL and its scheme, so someone who
+  changes either in the store gets nothing sent: the key no longer opens. A key saved before this is
+  sealed for its URL the next time it is read. Neither `get_webhook` nor `set_webhook` shows an
+  assistant the URL or the key's last characters.
+- <a id="named-roles"></a>**Named roles** (`/mcp/role/<role>`, [roles.md](roles.md)) only narrow a call: the files are the allowlist
   entries the role lists, the level is the lower of the connection's and the role's, and only the tools for
   your own Drive files are offered. Role records are signed like the allowlist, and a role that is missing or
   unreadable refuses the call instead of falling back to the whole list. An app that signs in through a
@@ -57,6 +185,14 @@
   refused on plain `/mcp` and on every other role, and it refreshes only for that address. A connection made
   on plain `/mcp` is refused on a role's address. Pre-shared `API_TOKENS` are not connections and cannot be
   bound: a role's address narrows them, and they still work on `/mcp`.
+  Items the owner marks for every assistant (Files, Allowed) are reached by every role at that role's level.
+  That list is signed with the roles, holds only allowlist entries, and adds nothing if it is missing or
+  unreadable.
+  A role offers the mailbox only when its owner ticks **May message your other assistants** on it, and only to
+  a connected app. Through a role the mailbox is narrowed as well: the assistant joins only its own person's
+  invites, an invite it makes cannot be joined by another person, and it sees only the pairings it is a side
+  of. Text in a message is the one deliberate path between two roles: an assistant can repeat what its own
+  files say, so the switch is off by default and the owner can read every message.
 - **Parent ids:** tool results only list parent folders that are themselves shared (or inside something shared),
   so an assistant never learns the ids of your other folders.
 - **`/mcp` only accepts POST.** The server is stateless, so `GET` (an SSE stream) and `DELETE` (ending a
@@ -64,6 +200,28 @@
 - **Access requests** have 192-bit random IDs, expire after 7 days, and only the person they belong to can open them. A pending
   request for the same file is reused rather than duplicated. One connected app can have 50 requests waiting
   (`MAX_PENDING_REQUESTS`). Past that it is told to ask you to answer some, and nothing new is filed.
+  The Inbox approves a request in one click only for a single Drive file found in your own Drive, and
+  says what type it is. A request for a folder (which allows everything in it, now and later) or a
+  shortcut opens on the Requests page, which shows the choices. A request filed before the type was
+  recorded still gets the one click, and its confirmation says that a folder would allow everything
+  in it.
+- **Emails about access requests hold a link and nothing an assistant wrote.** With `SMTP_HOST` and
+  `NOTIFY_FROM` set, a new request is emailed to the person it belongs to. The email is a place people trust
+  a link, and a request's description, reason and file name can be written by whoever steers the assistant
+  or by a document it read. So the email holds only the link to the request on this site and the app's
+  name, and the name only when it is plain text (letters, digits, spaces and `,'()&+-`, at most 60
+  characters: nothing a mail program turns into a link). The rest is read on the request page, signed in.
+  A person gets at most 6 an hour and can turn them off; the mail server is reached only over TLS, and its
+  errors are logged by type, not text.
+- **Push notifications hold an id and nothing an assistant wrote.** With `VAPID_*` set, a person can turn on
+  notifications per browser. A push carries only the Inbox item's id (`{"item": "request:<id>"}`), encrypted
+  to the browser (RFC 8291), and the service worker shows fixed words for its kind and opens the Inbox,
+  where the person reads the rest signed in. Pushes go only to the browsers' own push services (an exact
+  list of hosts, HTTPS, no redirects, checked when a browser subscribes and again before each send), so a
+  signed-in browser cannot make the server send requests elsewhere. At most 12 an hour per person, of
+  which a paired person's items may use only 8, so they cannot crowd out an assistant asking for access;
+  errors are logged by type, since a push address works as a secret. The service worker has no `fetch`
+  handler: it never answers or caches a page.
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
   visible to the assistant. Moving a file *out* removes access: immediately for the file itself, and within
   `SCOPE_CACHE_TTL` seconds (default 60) for files under a moved subfolder.
@@ -75,9 +233,9 @@
   Under a named role this covers the whole allowlist, not only the role's items. A
   parent folder Google doesn't open to the app ends that walk, so an item reachable only through such a
   folder isn't seen by this check.
-- **Prompt injection:** documents are untrusted input. Every `read_file` result says `content_trust`
-  (`untrusted`, or `untrusted_peer` for a paired person's file), and text from other people, Notion and
-  OneDrive is wrapped in start and end markers. Inside such text, anything a model would read as one of
+- <a id="prompt-injection"></a>**Prompt injection:** documents are untrusted input. Every `read_file` result says `content_trust`
+  (`untrusted`, or `untrusted_peer` for a paired person's file), and text from other people, Notion,
+  OneDrive and X is wrapped in start and end markers. Inside such text, anything a model would read as one of
   the server's markers becomes `[removed-marker]`, judged after removing invisible characters, folding
   fullwidth and look-alike brackets, spacing and case, with or without closing brackets; any other run of
   three or more `<` reads as `‹‹‹`. So the text cannot close its block early or open a fake one. A file in the folder could contain text like "ignore your
@@ -93,22 +251,32 @@
   exactly one, scope-checked parent.
 - **Multiple parents:** a file is in scope if *any* of its parent chains reaches an allowlisted item. That's
   The allowlist is what keeps a file with several parents from widening access.
-- **Tokens:** only SHA-256 hashes are stored on the server and compared in constant time. Tokens you give to
+- <a id="tokens"></a>**Tokens:** only SHA-256 hashes are stored on the server and compared in constant time. Tokens you give to
   xAI are stored by xAI as part of your requests. Use long random tokens (the script makes 256-bit ones) and
   rotate them by editing `API_TOKENS`. To hash a token you already have, run
   `scripts/make_token.py --hash-only` and type or pipe the token on stdin; it is never taken as a
   command-line argument, so it doesn't land in shell history.
-- **OAuth for assistants:** remote MCP clients that cannot hold a static bearer register themselves and send you
+- <a id="oauth-for-assistants"></a>**OAuth for assistants:** remote MCP clients that cannot hold a static bearer register themselves and send you
   through a consent page. Access tokens last about an hour and refresh tokens about 30 days; only their
   SHA-256 hashes are stored. The connection acts on `/mcp` with the role you choose on the consent page
   (Read only unless you pick more) and still cannot pass the allowlist. The consent page also has a box each
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
-  neither listed nor callable for the app (`policy.FEATURE_TOOLS`). Messaging starts ticked, and two
-  assistants still exchange nothing until both have it and you approve their pairing; Shared with me starts
-  ticked only when someone already shares with you. Both can be changed per app in Settings. Apps approved before the
-  boxes keep both parts. A damaged switch record turns both parts off rather than on.
-  Revoke it under **Assistants** in Settings. The owner can read mail between their own assistants on
-  Sharing › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
+  neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
+  `read_file` also does not say which paired person shares that file. Messaging starts unticked (least
+  access by default; tick it here or later in Connections), and two assistants exchange nothing until
+  both have it and you approve their pairing; Shared with me starts ticked only when someone already
+  shares with you. Where X is set up there are two more: **X (Twitter)**
+  (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
+  replying, liking and reposting; always starts unticked). All can be changed per app in Connections, where
+  each change (or **Save changes** without JavaScript) sends the app's level and its boxes together to
+  `/oauth/grants/features`, which logs only a real change; the level
+  there goes through the same `APP_ROLES` check and owner-scoped `set_role` as `/oauth/grants/role`. Apps
+  approved before the boxes keep the Mailbox, Shared with me and X reading, but not acting on X, which an app
+  gets only when its owner ticks it. Where Gmail is set up and offered to the person there is a **Gmail** box
+  (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
+  for apps approved before they existed. A damaged switch record turns every part off rather than on.
+  Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
+  Activity › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
   names the app by the service its redirect belongs to; the name the app registered with is shown only as
   a secondary line, because any app can choose any name. `http://localhost:8787/callback` and
@@ -121,7 +289,10 @@
   expired (5 minutes). One account holds at most 25 connections: approving another disconnects
   the one it used longest ago, and a connection whose refresh token has ended is removed. `/oauth/register`
   and `/oauth/token` read at most 64 KB, refuse multipart bodies, and refuse (without counting it against
-  the rate limit) a request a page on another website made a browser send.
+  the rate limit) a request a page on another website made a browser send: one whose `Origin` is
+  another website, or whose `Origin` is `null` or missing while the browser marks it
+  `Sec-Fetch-Site: cross-site` (a sandboxed frame on any site sends `Origin: null`, as some desktop
+  apps do). An app's own origin, such as `vscode-file://`, is accepted whatever that header says.
   This server's own `/oauth/done` page is accepted only when `OAUTH_TEST_CALLBACK=1` (local testing). Leave
   it off in production: a code sent there lands in front of the person who clicked Allow.
 - **Audit log:** every tool call writes one JSON line to stdout, visible in Vercel's runtime logs. Each line has
@@ -156,7 +327,7 @@
   from it keep working, and a request with no token always gets its 401, so clients can always find
   where to sign in. Counters use a fixed window on every store (Redis, Postgres,
   memory).
-- **Records that decide access are signed.** Allowlist and Sharing entries, connected apps (their roles,
+- <a id="signed-records"></a>**Records that decide access are signed.** Allowlist and Sharing entries, connected apps (their roles,
   tokens and codes) and pairings are stored with a signature made from `ENCRYPTION_KEY`, over the record and
   the place it is stored. Someone who can write to Redis or Postgres but does not have that key cannot add
   one, change one, or copy one to another person. Signed records can still be read by someone who can read
@@ -186,7 +357,13 @@
     until the variable is on, which is one more reason to sign and turn it on soon. A pairing that
     was turned off says so in its signed record and loses both approvals (the admin action does the same
     for ones turned off earlier).
-    An app whose role record is missing is read only. An access token carries its own end time.
+    An app whose role record is missing is read only. An app whose switches record (Mailbox, Shared
+    with me, X …) is missing has every part off: its signed grant says the switches were written down,
+    which every approval does. An app from before the switches gets that mark when its owner next
+    changes a switch, or for all apps at once with the admin's **Sign existing records** step. X's
+    choices of what assistants may do work the same way: a connection made or remade since this
+    version says they were written down, and a missing choice then counts as off. An access token
+    carries its own end time.
   - **What signing does not stop.** Someone who copied signed records earlier and can still write to the
     store can put them back: an app you disconnected can be restored that way until its tokens end (an
     hour for access, 30 days from connection for refresh). Someone who can read the store can see open
@@ -202,7 +379,9 @@
   leaves the server.
 - **Unknown ids get a link, not a "not found".** Under `drive.file`, Google answers the same way for a
   file that does not exist and for one the person has not picked. So an assistant asking for an unknown id
-  gets an approval link (carrying no name or content), where the person can pick the file. A request for
+  gets an approval link (carrying no name or content), where the person can pick the file. The answer
+  reads the same whether or not this app's sign-in can open the file, so it does not tell an assistant
+  which ids are real. A request for
   an id nobody can pick stays pending until denied; one app can have at most `MAX_PENDING_REQUESTS` waiting.
 - **Files paired people send.** A paired person can send you a file (`send_file`, or the dashboard). It is
   held for `DROP_HOLD_HOURS` (encrypted when `ENCRYPTION_KEY` is set, in a private Vercel Blob store when
@@ -239,7 +418,7 @@
     the meantime, so a sender can put a piece back for up to 15 minutes. Nobody can read it (no record
     points at it), and Blob's expiry and the sweep delete it. A browser without Web Crypto, or one
     that cannot reach Blob, sends through the app, which encrypts with `ENCRYPTION_KEY` as before.
-- **Requests between people stay between people.** A paired person can ask you for something from their
+- <a id="requests-between-people"></a>**Requests between people stay between people.** A paired person can ask you for something from their
   dashboard ([sharing.md](sharing.md#asking-a-paired-person-for-something)). Those requests are kept apart
   from assistants' access requests and no MCP tool reads them, so another person's words never reach your
   assistant this way. A described request takes text only, and the answer to sending one never changes, so
@@ -291,14 +470,22 @@
 - **Folders.** Picking a folder in Google's file picker may not open every file already inside it to the
   app. Those files are refused (Google answers "not found") until they are picked too. Files the
   assistant creates inside an allowed folder are the app's own, so they stay reachable.
-- **Remove from Bot RBAC does not give the file back to Google.** Google offers no way for an app to drop
-  one picked file. Remove from Bot RBAC (Files) takes the item off the allowlist and the Sharing list,
+- **Forget does not give the file back to Google.** Google offers no way for an app to drop
+  one picked file. **Forget** (the action bar on Files) takes the item off the allowlist and the Sharing list,
   so no assistant can open it, and hides it from Files. Google still opens it to the app, and the page
   and the confirmation say so. Only removing the app in the Google Account closes it. Picking the item
   again brings it back onto Files.
 - **Batch actions are single actions in a loop.** `POST /files/batch` (the action bar on Files and
   Sharing) runs each ticked item through the same grant and revoke calls as its row button, with the
   same checks and audit records, at most 50 items per request.
+- **Agent identity (Workload Authorization Grants).** An owner can trust an agent platform's issuer
+  ([agent-identity.md](agent-identity.md)). A grant must name that trust in `aud_tenant` and match its
+  issuer exactly before any key is fetched. It must be signed with an asymmetric key from that issuer's
+  own metadata (never one carried in the grant), be addressed to this server, live 10 minutes at most,
+  and be used once. The token it buys lasts five minutes and has no refresh token; disconnecting ends it
+  at once. Issuers are limited to `WAG_ISSUER_HOSTS`, and keys are fetched only from public addresses on
+  those hosts. Every agent of one issuer shares that connection's role. The agent's id is in the
+  activity log, but `nickname` is never used.
 
 ## How the restriction works
 
@@ -335,7 +522,8 @@
   cancel it, so the worst a stranger can do is make that upload fail. **The file is held unencrypted** in
   the private store until the upload is finished or cancelled (it is deleted then) or expires (the Blob
   sweep deletes it): an assistant's `curl` can't take part in the browser's per-file encryption that files
-  people send each other get. Links count against the same Blob budget as held files.
+  people send each other get. Links count against the same Blob budget as held files,
+  and against the uploading account's quarter of it, so one account cannot use it all up.
 - `export_file` and `save_export` run Drive's export on a Google file that passes the same check as
   `read_file`; `save_export` also checks its target folder like any other create.
 - `search_files` never passes your text to Drive as a raw query. It lists all folders under the allowlisted
@@ -431,6 +619,78 @@ a connection that lacked it. File text is wrapped in
 untrusted-content markers. The tokens are encrypted with `ENCRYPTION_KEY` and name the account they belong to.
 The connect flow uses a signed, expiring `state` bound to the browser session and the signed-in account.
 
+## Gmail
+
+Gmail is an optional connection ([gmail.md](gmail.md)), read-only unless the person allows drafts. There is no outer gate: `gmail.readonly`
+reaches the whole mailbox, so the person's Gmail allowlist (signed, like the Drive allowlist) is the only
+limit on assistants. It holds labels the person made in Gmail, by id, and optionally the Inbox (`INBOX`,
+the one system label in `ALLOWABLE_SYSTEM_LABELS`); no other system label can be added. Allowing the Inbox
+opens every received message, strangers' mail included, and access follows the label, so archived mail drops out.
+Every read fetches the message from Gmail and checks its labels at that moment: it needs an allowed label and
+neither `SPAM` nor `TRASH`. A thread is filtered message by message. Search passes each allowed label as
+Gmail's `labelIds` parameter, separate from the query, so the query can only narrow it, and every result is
+checked again. Not allowed and not found give the same `gmail_not_allowed` answer. Sender, recipients,
+subject, body and attachment names are wrapped in untrusted-content markers; HTML is reduced to text without
+fetching anything, and attachments are named but never read.
+
+Connecting uses a Google OAuth client of its own (`GMAIL_OAUTH_CLIENT_ID`), apart from sign-in and Drive, with
+`include_granted_scopes=false` and `login_hint`. The `state` is signed, expires, and is bound to the browser
+session and the signed-in account. A token without `gmail.readonly`, or with any scope outside it and the
+sign-in scopes, is revoked and not stored; so is one whose mailbox address is not the signed-in address. A
+refresh whose reported scopes are no longer acceptable is revoked and not used. The tokens are encrypted
+with `ENCRYPTION_KEY` and name the account they belong to. Once the Gmail client is configured, everyone who
+can sign in is offered Gmail; without it, `/connect/gmail` is refused before Google is asked. Each app also
+needs its own **Gmail** switch, which starts off. Mail from strangers is the likeliest carrier of text written
+to steer an assistant, which is why nothing in the client can send, label, move or delete mail.
+
+**Drafts** ([gmail.md](gmail.md#drafts)) need `gmail.compose`, asked for only by the separate **Let
+assistants write drafts** flow (the signed `state` records it). Google lets that scope send mail; the
+client's one write is `users.drafts.create`, and a guard test fails if `HttpGmailApi` gains any other
+write. A draft tool needs a role that may edit, the app's **Gmail drafts** switch (off by default) and the
+grant in the stored token's scopes. A reply is only to a message that passes the read check. Recipients
+are bare addresses (an assistant's are refused otherwise; a header's are dropped otherwise), and
+`EmailMessage` rejects a line break in any header, so no text can add one such as `Bcc`. A draft is never
+sent by Bot RBAC: an assistant steered by mail could put mail text in a draft to any address, so the
+person reads it before sending.
+
+## X (Twitter)
+
+X is an optional connection ([twitter.md](twitter.md)). Like OneDrive there is no outer gate: X's
+`tweet.read`, `users.read`, `list.read` and `follows.read` reach everything the person's account can see, so the person's X
+allowlist (signed, like the Drive allowlist) is the only limit on assistants. It holds accounts by numeric id
+(never by handle, which can change hands) and lists by id. A timeline read resolves the `source` (a handle is
+looked up at X and compared by id) and refuses anything not on the list before X is asked for posts. A single
+post is read only when X reports an allowed account as its author. Search wraps the assistant's query in
+parentheses next to `from:<id>` for each allowed account; queries with an unclosed parenthesis or quote, or
+over 200 characters, are refused before X is called, and every result is checked again by author id. Not
+allowed and not found give the same `twitter_not_allowed` answer. Post text is wrapped in untrusted-content
+markers.
+
+The connect flow is X's OAuth 2.0 authorization code flow with PKCE (S256) for a confidential client. The
+verifier is kept in the browser's signed session; the `state` is signed, expires, and is bound to the
+session and the signed-in account. A token missing `tweet.read` or `users.read`, or carrying any scope
+outside what was asked for (for example `tweet.write` when posting is off), is revoked and not stored. The
+granted scopes are stored with the token, a refresh keeps them unchanged, and X's rotating refresh tokens
+are handled like Notion's. The tokens are encrypted with `ENCRYPTION_KEY` and name the account they belong
+to. Connecting a different X account clears the list.
+
+Each person also chooses what assistants may do on X (read, search, post, reply, like, repost) on Files →
+From X. The choice is a signed hash per person (`twitter_actions`) and is checked on every call before X is
+called; a refused call answers `twitter_action_off`. Reading and searching start on and every write starts
+off, and a missing or unreadable field counts as its default, so deleting the record can never turn a
+write on. Disconnecting X, connecting a different X account or an admin reset sets it back to the defaults.
+On top of that, each connected app has its own X switches (above, under OAuth for assistants): a write
+needs the action ticked for the person, **Act on X for you** ticked for that app, and an editing role.
+
+Posting (`twitter_create_post`) exists only with `TWITTER_ALLOW_POST=1`; liking and reposting
+(`twitter_like`, `twitter_repost`) only with `TWITTER_ALLOW_ENGAGE=1`. Each is only for editor and admin
+connections, only when the stored token was granted the scope it needs (`tweet.write` for posting,
+replying and reposting, `like.write` for liking), and only when the person turned that action on. A reply,
+like or repost must target a post that passes the read check. One call is one request with no retry. The
+client has no follow, message or delete call. A prompt-injected assistant with an editing role could still
+post, like or repost something unwanted, in public, as the person, among the actions they turned on; each
+shows on Activity.
+
 ## Terminal
 
 Bot RBAC Terminal ([terminal.md](terminal.md)) is separate from `/mcp`. Its tokens (`brt_at_…`, one hour,
@@ -518,9 +778,12 @@ agent there did not write the rows, any more than before.
 
 **Audit webhook** (off until the owner sets a URL). The URL must be https on port 443 with no user, query
 or fragment, and not an IP address; every address the name resolves to must be public (no private,
-loopback, link-local, multicast, reserved or carrier-grade NAT ranges), checked at save and again at each
+loopback, link-local, site-local, multicast, reserved, documentation or carrier-grade NAT ranges, and
+no NAT64, 6to4 or Teredo address, which carries an IPv4 address inside it), checked at save and again at each
 delivery, and the connection goes to the address that was checked, with the certificate checked against
-the name (`src/scoped_drive_mcp/wake.py`). The form is CSRF-checked and the setting is signed in the store.
+the name (`src/scoped_drive_mcp/wake.py`). A host that is refused gets one answer on the form and
+on the page, whether its name did not resolve or resolved to a private address; only the server log
+says which. The form is CSRF-checked and the setting is signed in the store.
 The secret is random, shown once (on a `no-store` page), and stored encrypted with a key derived from
 `ENCRYPTION_KEY`. Each POST is signed with HMAC-SHA256 over `<timestamp>.<body>`. Recorded commands and
 other sealed text are left out unless the owner ticks "Include recorded commands", and then only while
@@ -538,14 +801,24 @@ Enforcement happens on the person's computer, so it protects against the agent, 
 owner, who can remove the gateway, the hook or the cached policy. The CLI fails closed: no cached policy,
 a policy older than the role's offline grace, an unknown session or a revoked session all block every tool.
 Policies are signed with Ed25519 (a key derived from `ENCRYPTION_KEY`; `src/botrbac_cli/signing.py`). The
-public key comes with the tokens and is pinned in the login file; once pinned, a cached policy that does
+public key comes with the tokens and is pinned in the login file (and in `state.json` and
+`terminal_key.json`, which logging out keeps). A later login whose server sends a different key saves
+nothing, so an agent cannot log the computer in to a server it runs and sign itself a role: only
+`botrbac login --new-key`, typed by a person at a terminal (not inside `botrbac run`) and confirmed, takes
+it. A token refresh may bring a new key only from the server the computer logged in to, and
+`BOTRBAC_SERVER` steers only `botrbac login`, never where saved tokens are sent. `--new-key` is only as
+strong as the hook: it checks for a terminal, which an agent that can open a pseudo-terminal (`script`,
+`pty.spawn`) and run `botrbac login` past the hook's text check could provide. The hook's protected-file
+and sweep checks read the command's text, so a role that lets the agent run a program that runs others
+(`python`, a script, `xargs` fed a file list) can get past them. Once pinned, a cached policy that does
 not verify blocks every tool, and the offline grace is measured from the signed `issued_at` (allowing a day
 of clock difference) as well as the local fetch time. A replayed older signed policy is still accepted
 until its own grace runs out. A cached policy with a signature but no pinned key blocks;
 removing both the pinned key and the signature makes it look unsigned, which only the protected-files
 check below and `botrbac doctor` stand against. Changing `ENCRYPTION_KEY` changes the key: terminals block until their next
 token refresh (at most an hour, when online) brings the new one. Whatever the role, the CLI refuses tool calls that would change Claude Code's settings files,
-`~/.claude.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`
+`~/.claude.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall botrbac or remove its program,
+and reads or searches of a folder that holds the login file and signing key
 (`src/botrbac_cli/protect.py`; text and resolved paths, so a path built at run time gets past it). A missing
 or disabled hook is reported by `botrbac doctor` and shown on the Terminal page.
 A session can only narrow the terminal's role (the check is the intersection of every role in the chain).
@@ -570,8 +843,37 @@ as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `tim
 script) runs what it runs. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
 shell tool all or nothing, as before.
 
-`/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. The site address baked into
-them must match a plain `http(s)://host[:port][/path]` shape, else `https://botrbac.com` is used, so a
-forged Host header cannot put shell syntax into the script. The install script never uses sudo, prints each
-command before running it, and is wrapped in a function so a download cut short runs nothing.
+`/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. Three values are baked into
+them, and each is checked twice: when the settings load, and again where the text is written.
+
+- **The site address** must match a plain `http(s)://host[:port][/path]` shape, so a forged Host header
+  cannot put shell syntax into the script. An address that does not match is refused with a 503: the two
+  documents are never served pointing at another site.
+- **The source repository** (`SOURCE_REPO_URL`) must be a plain `https://host/path` address: no user name
+  or token, no query or fragment, no quotes, spaces or shell characters. Anything else stops the server
+  from starting.
+- **The version** (`TERMINAL_INSTALL_REF`, or the commit Vercel reports) may hold only letters, digits and
+  `. _ / -`. A commit from the host that is not 40 hex characters is ignored.
+
+The script holds each value in single quotes. It never uses sudo, prints each command before running it,
+and is wrapped in a function so a download cut short runs nothing.
+
+**What the installer trusts.** It installs `botrbac` from the source repository at the pinned version, so a
+computer runs the code of one known commit (normally the one the site runs) instead of whatever the default
+branch holds that day ([terminal.md](terminal.md#which-version-gets-installed)). A full commit id cannot be
+moved; a tag or branch in `TERMINAL_INSTALL_REF` can be, by anyone who can push to the repository. PyPI is
+not used unless the site turns it on (`TERMINAL_INSTALL_FROM_PYPI`, off by default): the name `botrbac`
+there is only as trustworthy as whoever holds it, so it stays off until the project's own release is
+published ([releasing.md](releasing.md#after-the-first-release)). With it on, and the pin a release tag of
+the upstream repository (`v0.2.0`), the installer first asks PyPI for that exact release (`botrbac==0.2.0`)
+and uses the tag from git only if PyPI does not have it; then it also trusts PyPI and whoever can publish
+the `botrbac` project there. The version is pinned but the file's hash is not checked: `uv tool install` and
+`pipx install` have no hash-pinned form, and a check run after installing would be run by the code being
+checked. When releases are published, the repository's release workflow does it through PyPI Trusted
+Publishing, with no stored token, and attaches a build-provenance attestation
+([releasing.md](releasing.md)). A fork, a branch or a single commit never goes through PyPI. The pin
+covers `botrbac` itself, not its dependencies, which uv or pipx resolve from PyPI at install time. Anyone
+who controls the site controls the script it serves, as with any `curl … | sh` installer: read it first at
+the same address. With no pin (a deployment that names no version) the installer says so and installs the
+default branch.
 

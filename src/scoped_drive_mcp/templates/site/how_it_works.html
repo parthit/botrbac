@@ -1,0 +1,62 @@
+{% extends "site/_layout.html" %}
+{% block eyebrow %}Concepts{% endblock %}
+{% block h1 %}How Bot RBAC checks every call{% endblock %}
+{% block lede %}An assistant never talks to Google Drive, Notion or OneDrive directly. Each call goes to Bot RBAC first and is carried out, as you, only if it passes two checks.{% endblock %}
+{% block body %}
+<figure class="guide-flow">
+  <ol aria-label="The path of one call">
+    <li><span class="eye">1</span><b>Assistant</b> Calls a tool, such as <code>read_file</code></li>
+    <li><span class="eye">2</span><b>Role check</b> May this connection use this tool?</li>
+    <li><span class="eye">3</span><b>Allowlist check</b> Is this item, or a folder above it, on your list?</li>
+    <li><span class="eye">4</span><b>Service</b> Bot RBAC calls Drive, Notion or OneDrive as you</li>
+  </ol>
+  <figcaption>A call that fails either check gets nothing from the service.</figcaption>
+</figure>
+
+<h2 id="path">What happens when an assistant makes a call?</h2>
+<p class="answer">The assistant sends the call to your Bot RBAC address, which ends in <code>/mcp</code>. Bot RBAC identifies the connection from its sign-in, checks that the connection’s role allows the tool, checks that the file, folder or page is on your Allowed list, and only then asks the service for it, using your own connected account.</p>
+<p>Bot RBAC is an MCP server. MCP, the <a href="https://modelcontextprotocol.io" rel="noopener">Model Context Protocol</a>, is the open standard Claude, ChatGPT, Grok, Cursor and other assistants use to call tools. The tools Bot RBAC offers are things like <code>list_allowed</code>, <code>search_files</code>, <code>read_file</code> and, for roles that may write, <code>create_doc</code> or <code>update_file_content</code>. The full list per role is in the <a href="/docs/roles">roles guide</a>.</p>
+
+<h2 id="role-check">What is the role check?</h2>
+<p class="answer">The role check decides which tools a connection may use. Every connected app has one of three roles: Read only, Read and edit, or Full. An app is only shown the tools its role allows, and a call to any other tool is refused with <code>permission_denied</code>. You pick the role when you approve the app.</p>
+<p>A <a href="/docs/roles#named">named role</a> narrows this further: an agent that connects to <code>/mcp/role/&lt;name&gt;</code> reaches only the items that role lists, at the lower of the connection’s level and the role’s.</p>
+
+<h2 id="allowlist-check">What is the allowlist check?</h2>
+<p class="answer">The allowlist check decides which items a call may touch. Bot RBAC fetches the requested item fresh from the service and walks up its parent folders. If the item, or a folder above it, is on your Allowed list, the call goes ahead. If the walk cannot reach an allowed item, the call is refused and nothing is sent.</p>
+<ul class="pts">
+  <li><b>Folders include what is inside them.</b> Allowing a folder allows the files and subfolders in it, including files the assistant creates there.</li>
+  <li><b>Searches are checked too.</b> A search only looks inside allowed folders, and every result is checked again before it is returned.</li>
+  <li><b>Shortcuts are not followed.</b> A Drive shortcut inside an allowed folder cannot point the assistant anywhere else.</li>
+  <li><b>Other folders stay hidden.</b> Results only name parent folders that are allowed or inside an allowed folder, so an assistant never learns the ids of your other folders.</li>
+</ul>
+
+<h2 id="refused">What does an assistant get when a call is refused?</h2>
+<p class="answer">It gets a short error it can act on. For an item that is not on your list, the answer is <code>access_required</code> with an approval link. For a tool its role does not allow, it is <code>permission_denied</code>. A named role that does not include the item answers <code>role_scope</code>. None of these answers carries the item’s name or contents.</p>
+<table class="gtable">
+  <caption>The main refusals an assistant sees</caption>
+  <thead><tr><th scope="col">Answer</th><th scope="col">Meaning</th><th scope="col">What happens next</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>access_required</code></th><td>The item is not on your Allowed list</td><td>The assistant shows you the approval link, waits, and retries once you approve</td></tr>
+    <tr><th scope="row"><code>permission_denied</code></th><td>The connection’s role does not allow this tool</td><td>The assistant tells you; you can change the app’s role in Connections</td></tr>
+    <tr><th scope="row"><code>role_scope</code></th><td>A named role does not include this item</td><td>You add the item to the role; there is no approval link</td></tr>
+    <tr><th scope="row"><code>not_allowed</code></th><td>A Notion page is not on your Allowed list</td><td>You choose <b>Allow</b> on it under Files; Notion pages get no approval link</td></tr>
+    <tr><th scope="row"><code>forbidden</code></th><td>The action is not allowed on this item, such as renaming an item you allowed directly</td><td>The assistant does not retry</td></tr>
+  </tbody>
+</table>
+
+<h2 id="approval">How do approval links work?</h2>
+<p class="answer">When an assistant asks for a Drive or OneDrive item you have not allowed, Bot RBAC files a request and gives the assistant a link to show you. Open it signed in to approve or deny. Only you can open it, and it expires after 7 days. If the site has email set up, the link is emailed too.</p>
+<p>A request for the same file is reused rather than duplicated, and one connected app can have at most 50 requests waiting; past that it is told to ask you to answer some first. The email, when there is one, holds only the link and the app’s name, never anything the assistant wrote, because a document can steer what an assistant writes. Under Google’s <code>drive.file</code> permission Google answers the same way for a file that does not exist and one you have not picked, so an unknown id also gets a link rather than “not found”. That way an assistant cannot use refusals to probe which files exist.</p>
+
+<h2 id="revoke">How fast does revoking access take effect?</h2>
+<p class="answer">On the next call. When you untick an item, disconnect an app or change a role, the change is saved straight away, and every server instance re-reads the list at least every two seconds. So within about two seconds every new call is checked against the new list. Anything an assistant already received is not recalled.</p>
+<p>You can revoke at several levels: untick one item on <b>Files</b>, disconnect one app under <b>Connections</b>, disconnect a whole service, use <b>Disconnect all assistants</b> under Connections, or remove Bot RBAC from your Google Account. A file moved out of an allowed folder in Drive stops being reachable straight away; files under a moved subfolder stop within about a minute.</p>
+
+<h2 id="log">What is recorded about each call?</h2>
+<p class="answer">Every tool call, grant, revoke and refusal is logged with the time, the app, the tool, the item’s id, and whether it was allowed, denied or failed, with a reason. Your Activity page shows these rows. File contents, file names, search text and secrets are never written to the log.</p>
+<p>On Activity, repeated reads of the same item by one app are kept once an hour, and writes and dashboard actions are kept on a separate list, so a flood of reads or refusals cannot push them out of view. The full rules are in the <a href="/docs/security">security guide</a>.</p>
+
+<h2 id="untrusted">Does Bot RBAC check what a document says?</h2>
+<p class="answer">No. Bot RBAC controls which items an assistant can reach, not what the text inside them says. A document can contain instructions written to steer an assistant, so every file read is marked as untrusted and wrapped in markers that the document cannot fake. Give an app Read only unless it really needs to write.</p>
+<p>More answers are on the <a href="/faq">FAQ</a>, including <a href="/faq#prompt-injection">whether a document can trick your assistant</a>.</p>
+{% endblock %}

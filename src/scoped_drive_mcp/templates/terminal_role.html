@@ -2,7 +2,7 @@
 {% from "_terminal_tabs.html" import terminal_tabs %}
 {% block title %}{{ role.name if role else "New role" }}{% endblock %}
 {% block content %}
-<h1>{% if not role %}New role{% elif role.builtin %}{{ role.name }}{% else %}Edit role: {{ role.name }}{% endif %}</h1>
+<h1>{% if not role %}New tool role{% elif role.builtin %}{{ role.name }}{% else %}Edit role: {{ role.name }}{% endif %}</h1>
 {{ terminal_tabs('roles') }}
 {% if role and role.builtin %}
 <section class="card">
@@ -22,7 +22,7 @@
   {% if not t.calls %}
   <p>No calls to test against{% if t.computers %} from {{ t.computers | join(", ") }}{% endif %} in the last {{ t.days }} days. Once agents on these computers have used some tools, test again.</p>
   {% else %}
-  <p class="term-test-sum">{% if t.changed %}With this role, <b>{{ c.newly_blocked }} call{{ "s" if c.newly_blocked != 1 }} that {{ "were" if c.newly_blocked != 1 else "was" }} allowed would be blocked</b> and <b>{{ c.newly_allowed }} that {{ "were" if c.newly_allowed != 1 else "was" }} blocked would be allowed</b>.{% elif c.unknown %}<b>No call is sure to change</b>, but {{ c.unknown }} can't be told from what was recorded (below).{% else %}<b>Nothing would change.</b> Every call that was allowed would still be allowed, and every block would stay.{% endif %}</p>
+  <p class="term-test-sum">{% if t.changed %}With this tool role, <b>{{ c.newly_blocked }} call{{ "s" if c.newly_blocked != 1 }} that {{ "were" if c.newly_blocked != 1 else "was" }} allowed would be blocked</b> and <b>{{ c.newly_allowed }} that {{ "were" if c.newly_allowed != 1 else "was" }} blocked would be allowed</b>.{% elif c.unknown %}<b>No call is sure to change</b>, but {{ c.unknown }} can't be told from what was recorded (below).{% else %}<b>Nothing would change.</b> Every call that was allowed would still be allowed, and every block would stay.{% endif %}</p>
   <p class="muted small">{{ t.calls }} call{{ "s" if t.calls != 1 }} on {{ t.computers | join(", ") }}: {{ c.still_allowed }} still allowed, {{ c.still_blocked }} still blocked{% if c.unknown %}, {{ c.unknown }} it can't tell about{% endif %}{% if c.other %}, {{ c.other }} blocked for reasons a role doesn't decide{% endif %}. Nothing was saved.{% if t.covered_days == 0 %} Every call tested is from the last 24 hours.{% elif t.covered_days < t.days - 1 %} The oldest call kept is from {{ t.covered_days }} day{{ "s" if t.covered_days != 1 }} ago.{% endif %}{% if t.short %} The log doesn't keep {{ t.days }} days of every call, so older ones aren't counted.{% endif %}</p>
   {% for key, title, help in [
     ("newly_blocked", "Would be blocked", "Allowed before. Add the pattern to keep it allowed."),
@@ -33,7 +33,7 @@
   <div class="term-test-table"><table class="cards">
     <thead><tr><th scope="col">Tool</th><th scope="col">Calls</th><th scope="col">Last</th><th scope="col">{{ "Computers" if key != "unknown" else "Why" }}</th></tr></thead>
     <tbody>{% for i in items[:max_listed] %}
-      <tr><td><code>{{ i.label }}</code>{% if key == "newly_blocked" and i.program %} <span class="muted small">needs <code>{{ i.pattern }}</code></span>{% endif %}</td><td>{{ i.calls }}</td><td><time datetime="{{ when(i.last_ts) }}">{{ when(i.last_ts)[:10] }}</time></td><td>{{ i.computers | join(", ") if key != "unknown" else i.why }}</td></tr>
+      <tr><td data-label="Tool"><code>{{ i.label }}</code>{% if key == "newly_blocked" and i.program %} <span class="muted small">needs <code>{{ i.pattern }}</code></span>{% endif %}</td><td data-label="Calls">{{ i.calls }}</td><td data-label="Last"><time datetime="{{ when(i.last_ts) }}">{{ when(i.last_ts)[:10] }}</time></td><td data-label="{{ "Computers" if key != "unknown" else "Why" }}">{{ i.computers | join(", ") if key != "unknown" else i.why }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
   {% if items | length > max_listed %}<p class="muted small">And {{ items | length - max_listed }} more tools.</p>{% endif %}
@@ -44,11 +44,11 @@
 <p class="muted lead">Tick the tools agents may use; everything else is blocked. Then pick the computers that should use this role and save.</p>
 {% set starters = [
   ("Reviewer", "Reads code and looks things up. No edits, no shell.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "*/read*", "*/get*", "*/list*", "*/search*"]),
+   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "*/read*", "*/get*", "*/list*", "*/search*"]),
   ("Coding", "Claude Code can read, edit and run any shell command. MCP servers: read tools only.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Bash", "*/read*", "*/get*", "*/list*", "*/search*"]),
+   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "*/read*", "*/get*", "*/list*", "*/search*"]),
   ("Coding, limited shell", "Like Coding, but the shell may run only the programs listed below. Add more as Activity shows them.",
-   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Bash", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/npm", "cmd/node", "cmd/python3", "cmd/uv", "*/read*", "*/get*", "*/list*", "*/search*"]),
+   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo", "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test", "cmd/npm", "cmd/node", "cmd/python3", "cmd/uv", "*/read*", "*/get*", "*/list*", "*/search*"]),
 ] %}
 {% if not role %}
 <section class="card term-starters" id="starters" aria-labelledby="starters-title">

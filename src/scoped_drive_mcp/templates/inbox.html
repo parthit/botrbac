@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% from "_icons.html" import empty_icon %}
+{% from "_request.html" import quick_decide, quote, status_pill with context %}
+{% block title %}Inbox{% endblock %}
+{% block content %}
+<div class="inbox-head" data-skeleton-keep>
+  <h1>Inbox</h1>
+  <nav class="tabs inbox-filter" aria-label="Show">
+    <a href="/inbox" {% if not show %}aria-current="page"{% endif %}>Unread{% if unread_count %} <span class="inbox-n" aria-label="{{ unread_count }} unread">{{ unread_count }}</span>{% endif %}</a>
+    <a href="/inbox?show=all" {% if show %}aria-current="page"{% endif %}>All</a>
+    <a href="/requests">Requests</a>
+  </nav>
+  {% if any_unread %}
+  <form class="inline inbox-all" method="post" action="/inbox/mark">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="all">
+    <input type="hidden" name="show" value="{{ show }}">
+    <button type="submit">Mark all read</button>
+  </form>
+  {% endif %}
+</div>
+{#- The menu's Inbox number counts only what waits for a decision; Unread above counts
+    everything not yet read (messages and files too). Say both, so they don't look at odds. -#}
+{% set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
+<p class="muted inbox-lead" data-skeleton-keep>What came in for you: requests, pairings, messages and files.{% if waiting and waiting != unread_count %} <span class="inbox-waiting"><b>{{ waiting }}</b> {{ "waits" if waiting == 1 else "wait" }} for your decision: that is the number beside Inbox in the menu. Unread also counts messages and files.</span>{% endif %}</p>
+{% if push_hint %}
+<p class="small muted inbox-push" data-skeleton-keep>Want to hear when something new arrives? <a href="/settings#push">Turn on notifications in Settings</a>.</p>
+{% endif %}
+{% if missing %}
+<div class="flash error">That item is no longer here. It may have been decided or expired.</div>
+{% endif %}
+
+<div class="inbox{% if chosen %} has-item{% endif %}">
+  <section class="inbox-list" aria-label="Items" data-skeleton-pane="inbox-item">
+    {% if rows %}
+    <ul>
+      {% for it in rows %}
+      <li>
+        <a class="inbox-row{% if it.unread %} unread{% endif %}" href="{{ link(it.key) }}"{% if chosen and chosen.key == it.key %} aria-current="true"{% endif %}>
+          <span class="inbox-dot" aria-hidden="true"></span>
+          <span class="inbox-text">
+            <span class="inbox-title">{% if it.unread %}<span class="sr-only">Unread: </span>{% endif %}{{ it.title }}</span>
+            <span class="inbox-kind">{{ it.kind_label }} · {{ it.at | when }}</span>
+            {% if it.status %}<span><span class="pill {{ it.status_class }}">{{ it.status }}</span></span>{% endif %}
+          </span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif show %}
+    <div class="inbox-empty">{{ empty_icon("inbox") }}<p><b>Your inbox is empty.</b></p>
+      <p class="muted">When an assistant asks for something, a person you are paired with asks or sends you a file, or your assistants message each other, it shows up here.</p></div>
+    {% else %}
+    <div class="inbox-empty">{{ empty_icon("check") }}<p><b>You’re all caught up.</b></p>
+      <p class="muted"><a href="/inbox?show=all">Show all</a> to see what you already read or decided.</p></div>
+    {% endif %}
+  </section>
+
+  <section class="inbox-item" id="inbox-item" aria-label="Selected item">
+    {% if chosen %}
+    <a class="inbox-back" href="{{ link('') }}">← Back to Inbox</a>
+    <p class="inbox-meta"><span>{{ chosen.kind_label }}</span>{% if chosen.status %} {{ status_pill(chosen.status, chosen.status_class) }}{% endif %}</p>
+    <h2>{{ chosen.title }}</h2>
+    {% if chosen.summary %}<p class="muted">{{ chosen.summary }}</p>{% endif %}
+    {% if chosen.facts %}
+    <dl class="inbox-facts">
+      {% for label, value in chosen.facts %}
+      <dt>{{ label }}</dt><dd>{{ value }}</dd>
+      {% endfor %}
+    </dl>
+    {% endif %}
+    {% if chosen.quote %}
+    {{ quote(chosen.quote_label, chosen.quote) }}
+    {% endif %}
+    <div class="actions inbox-actions">
+      {% set r = chosen.request %}
+      {% if r %}
+      {{ quick_decide(r, chosen.who, "/inbox", chosen.approve_confirm) }}
+      {% else %}
+      <a class="btn{% if chosen.waiting %} primary{% endif %}" href="{{ chosen.href }}">{{ chosen.href_label }}</a>
+      {% endif %}
+      {% if not chosen.waiting %}
+      <form class="inline inbox-toggle" method="post" action="/inbox/mark">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="item" value="{{ chosen.key }}">
+        <input type="hidden" name="show" value="{{ show }}">
+        <input type="hidden" name="action" value="{{ 'read' if chosen.unread else 'unread' }}">
+        <button type="submit">{{ "Mark read" if chosen.unread else "Mark unread" }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if chosen.waiting %}<p class="small muted">Stays in Unread until you decide.</p>{% endif %}
+    {% elif rows %}
+    <div class="inbox-pick">
+      <p class="muted">Choose an item on the left to read it and decide.</p>
+    </div>
+    {% else %}
+    <div class="inbox-pick">
+      <p class="muted small">Past decisions are under <a href="/requests">Requests</a>. Everything your assistants did is in <a href="/activity">Activity</a>.</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,8 @@
+# Only what `pip install .` needs.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src/**
+!vm/entrypoint.sh
+**/__pycache__

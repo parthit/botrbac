@@ -19,7 +19,7 @@ def c(p2_app):
 
 
 def _disconnect(c):
-    return c.post("/connect/google_drive/disconnect", data={"csrf": csrf(c, "/settings")})
+    return c.post("/connect/google_drive/disconnect", data={"csrf": csrf(c, "/connections")})
 
 
 @pytest.fixture
@@ -48,13 +48,13 @@ def test_signed_in_without_drive_sees_the_connect_step(signed_in) -> None:
     assert page.text.index("see, edit, create, and delete") < page.text.index(
         "Allow Bot RBAC to access Google Drive"
     )
-    overview = signed_in.get("/")
+    overview = signed_in.get("/overview")
     assert overview.status_code == 200
     # The admin's deployment bot token is set in these settings, but Browse and Allow
     # need this person's own Drive, so the banner still shows until step 2 is done.
     assert 'id="connect-drive"' in overview.text
     assert connect_drive(signed_in).status_code == 303
-    assert 'id="connect-drive"' not in signed_in.get("/").text
+    assert 'id="connect-drive"' not in signed_in.get("/overview").text
 
 
 @pytest.mark.parametrize("page", DRIVE_PAGES)
@@ -78,7 +78,7 @@ def test_connect_asks_for_drive_offline_for_the_signed_in_account(
     assert raw and "rt-owner" not in raw
     assert p2_app.state.dashboard.vault.owner()["t"] == f"rt-{OWNER_EMAIL}"
     assert signed_in.get("/files").status_code == 200
-    page = signed_in.get("/settings").text
+    page = signed_in.get("/connections").text
     assert "Allow Bot RBAC to access Google Drive" not in page
     assert "Disconnect" in page
 
@@ -107,7 +107,7 @@ def test_connect_needs_csrf_and_a_session(c, signed_in) -> None:
 
 
 def test_unknown_connection_is_404(signed_in) -> None:
-    token = csrf(signed_in, "/settings")
+    token = csrf(signed_in, "/connections")
     assert signed_in.post("/connect/dropbox", data={"csrf": token}).status_code == 404
 
 
@@ -144,7 +144,7 @@ def _plant_old_full_drive_token(p2_app) -> str:
 def test_old_full_drive_token_is_revoked_before_reconnecting(signed_in, oauth, p2_app) -> None:
     old = _plant_old_full_drive_token(p2_app)
     vault = p2_app.state.dashboard.vault
-    page = signed_in.get("/settings").text
+    page = signed_in.get("/connections").text
     assert "Reconnect Google Drive" in page
     assert 'action="/connect/google_drive"' in page
     oauth.revoked.clear()
@@ -155,7 +155,7 @@ def test_old_full_drive_token_is_revoked_before_reconnecting(signed_in, oauth, p
     assert vault.legacy_owner() is None
     assert vault.owner()["scopes"].split() == sorted(["openid", "email", DRIVE_SCOPE])
     assert "https://www.googleapis.com/auth/drive" not in vault.owner()["scopes"].split()
-    page = signed_in.get("/settings").text
+    page = signed_in.get("/connections").text
     assert "Reconnect Google Drive" not in page
 
 
@@ -197,7 +197,7 @@ def test_assistant_consent_waits_for_a_drive_connection(signed_in) -> None:
 def test_old_connection_shows_reconnect_with_explanation(signed_in, oauth, p2_app) -> None:
     connect_drive(signed_in)
     _plant_old_full_drive_token(p2_app)
-    page = signed_in.get("/settings").text
+    page = signed_in.get("/connections").text
     card = page[page.index('id="connection-google_drive"') :].split("</article>", 1)[0]
     assert "Not connected" in card and 'id="old-connection"' in card
     assert ">Reconnect Google Drive</button>" in card
@@ -209,7 +209,7 @@ def test_old_token_is_kept_when_google_does_not_confirm_the_revoke(
 ) -> None:
     old = _plant_old_full_drive_token(p2_app)
     oauth.revoke_fails = True
-    r = signed_in.post("/connect/google_drive", data={"csrf": csrf(signed_in, "/settings")})
+    r = signed_in.post("/connect/google_drive", data={"csrf": csrf(signed_in, "/connections")})
     assert r.status_code == 503 and "nothing was changed" in r.text
     vault = p2_app.state.dashboard.vault
     # Still stored so it can be revoked later, and still never used.
@@ -228,7 +228,7 @@ def test_disconnect_revokes_an_old_full_drive_token_once_google_confirms(
     assert _disconnect(signed_in).status_code == 303
     # Not confirmed gone: kept so it can be revoked later, and still never used.
     assert vault.legacy_owner()["t"] == old and vault.owner() is None
-    assert "Choose Disconnect again" in signed_in.get("/settings").text
+    assert "Choose Disconnect again" in signed_in.get("/connections").text
     oauth.revoke_fails = False
     oauth.revoked.clear()
     assert _disconnect(signed_in).status_code == 303
@@ -243,3 +243,88 @@ def test_disconnect_says_so_when_google_does_not_confirm(signed_in, oauth, p2_ap
     assert r.status_code == 303
     assert p2_app.state.dashboard.vault.owner() is None
     assert "myaccount.google.com/permissions" in signed_in.get("/connect").text
+
+
+def _drive_card(c) -> str:
+    page = c.get("/connections").text
+    return page[page.index('id="connection-google_drive"') :].split("</article>", 1)[0]
+
+
+def test_services_card_asks_to_reconnect_once_google_ended_the_connection(
+    signed_in, p2_app
+) -> None:
+    connect_drive(signed_in)
+    vault = p2_app.state.dashboard.vault
+    token = vault.owner()["t"]
+    assert "Connected" in _drive_card(signed_in)
+    vault.mark_owner_ended(token)
+    card = _drive_card(signed_in)
+    assert "Reconnect needed" in card and "✓</span> Connected" not in card
+    assert 'id="drive-ended"' in card and "Your allowed list is kept" in card
+    assert ">Reconnect Google Drive</button>" in card
+    assert 'action="/connect/google_drive"' in card
+    # Disconnect stays offered: the token is still stored.
+    assert 'action="/connect/google_drive/disconnect"' in card
+    # Google renewing the same token after all (client settings put back) clears it.
+    vault.mark_owner_renewed(token)
+    assert "Reconnect needed" not in _drive_card(signed_in)
+
+
+def test_connecting_again_clears_reconnect_needed(signed_in, p2_app) -> None:
+    connect_drive(signed_in)
+    vault = p2_app.state.dashboard.vault
+    vault.mark_owner_ended(vault.owner()["t"])
+    assert "Reconnect needed" in _drive_card(signed_in)
+    assert connect_drive(signed_in).status_code == 303
+    card = _drive_card(signed_in)
+    assert "Reconnect needed" not in card and "✓</span> Connected" in card
+
+
+def test_an_ended_mark_for_another_token_is_ignored(signed_in, p2_app) -> None:
+    connect_drive(signed_in)
+    p2_app.state.dashboard.vault.mark_owner_ended("rt-someone-else")
+    assert "Reconnect needed" not in _drive_card(signed_in)
+
+
+def test_disconnecting_forgets_the_ended_mark(signed_in, p2_app, memstore) -> None:
+    from scoped_drive_mcp.store import OWNER_ENDED_KEY
+
+    connect_drive(signed_in)
+    vault = p2_app.state.dashboard.vault
+    vault.mark_owner_ended(vault.owner()["t"])
+    _disconnect(signed_in)
+    assert not [k for k in memstore._values if k.endswith(OWNER_ENDED_KEY)]
+
+
+def test_a_refused_refresh_marks_that_persons_vault_not_the_admins(
+    p2_app, p2_settings, monkeypatch
+) -> None:
+    """A per-person Drive client marks its own person's vault, even when the refresh runs
+    where no actor is set (a worker thread), and never touches the admin's mark."""
+    from google.auth import exceptions
+
+    from scoped_drive_mcp.auth import current_actor
+    from scoped_drive_mcp.server import _bot_factory, _drive_noter_for_actor
+
+    directory = p2_app.state.dashboard.directory
+    admin = directory.vault_for(None)
+    admin.set_owner("rt-admin", OWNER_EMAIL, " ".join(sorted(["openid", "email", DRIVE_SCOPE])))
+    admin.mark_owner_ended("rt-admin")
+    eve = directory.vault_for("eve@example.com")
+    eve.set_owner("rt-eve", "eve@example.com", "x")
+
+    def refused(*_a, **_k):
+        raise exceptions.RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr("google.oauth2.reauth.refresh_grant", refused)
+    factory = _bot_factory(p2_settings, _drive_noter_for_actor(directory))
+    reset = current_actor.set("eve@example.com")
+    try:
+        client = factory("rt-eve")
+    finally:
+        current_actor.reset(reset)
+    with pytest.raises(exceptions.RefreshError):
+        client._credentials.refresh(None)  # no actor set here
+    assert eve.owner_ended({"t": "rt-eve"})
+    assert admin.owner_ended({"t": "rt-admin"})  # the admin's own mark is untouched
+    assert not admin.owner_ended({"t": "rt-eve"})

@@ -329,12 +329,18 @@ def test_search_skips_a_sharer_whose_drive_fails(pair, world, monkeypatch) -> No
 
 
 def test_shared_search_is_rate_limited(pair, monkeypatch) -> None:
+    from types import SimpleNamespace
+
     import scoped_drive_mcp.dashboard as dash
+    import scoped_drive_mcp.ratelimit as ratelimit
 
     app, owner, eve = pair
     _pair(app, OWNER_EMAIL, EVE)
     assert post(owner, "/sharing/add", file_id="proj").status_code == 303
     monkeypatch.setattr(dash, "SHARED_SEARCH_LIMIT", 2)
+    # The limit counts in fixed 60-second windows. With the real clock, three searches
+    # that straddle a window's end are counted in two windows and the third is allowed.
+    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(time=lambda: 6_000_030.0))
     assert eve.get("/shared/search?q=roadmap").status_code == 200
     assert eve.get("/shared/search?q=roadmap").status_code == 200
     limited = eve.get("/shared/search?q=roadmap")

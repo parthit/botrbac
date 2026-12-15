@@ -3,9 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Bot RBAC{% endblock %} · Bot RBAC</title>
+{#- Search and share metadata. A content page (rendered with page=SitePage) gets its title,
+    description and address from the SITE_PAGES entry; other public pages set the blocks
+    description, canonical_path, og_title and robots. A public page with a canonical_path is
+    indexable; every other page says noindex, and signed-in pages carry no share tags. #}
+{% set sp = page if (page is defined and page and page.path is defined) else none %}
+{#- " · Bot RBAC" is added unless the title already names the brand. -#}
+<title>{% block full_title %}{% set t %}{% block title %}{{ page.title if (page is defined and page and page.title is defined) else "Bot RBAC" }}{% endblock %}{% endset %}{{ t | trim }}{% if "Bot RBAC" not in t %} · Bot RBAC{% endif %}{% endblock %}</title>
+{% set desc_block %}{% block description %}{% endblock %}{% endset %}
+{%- set path_block %}{% block canonical_path %}{% endblock %}{% endset %}
+{%- set robots_block %}{% block robots %}{% endblock %}{% endset %}
+{%- set og_title_block %}{% block og_title %}{% endblock %}{% endset %}
+{%- set desc = sp.description if sp else desc_block | trim %}
+{%- set cpath = sp.path if sp else path_block | trim %}
+{%- set public = not owner and (status_code | default(200)) == 200 %}
+{% if desc %}<meta name="description" content="{{ desc }}">
+{% endif %}
+{%- if public and cpath %}
+{%- if site.base_url %}<link rel="canonical" href="{{ site.base_url ~ cpath }}">
+{% endif %}
+{%- else %}<meta name="robots" content="{{ (robots_block | trim) if (public and robots_block | trim) else 'noindex' }}">
+{% endif %}
+{%- if public and (cpath or og_title_block | trim) %}
+{%- set og_title = (og_title_block | trim) or (sp.title if sp else self.title() | trim) %}
+<meta property="og:site_name" content="Bot RBAC">
+<meta property="og:type" content="{{ 'article' if sp and sp.path.startswith('/docs/') else 'website' }}">
+<meta property="og:title" content="{{ og_title }}">
+{% if desc %}<meta property="og:description" content="{{ desc }}">
+{% endif %}
+{%- if site.base_url %}
+{% if cpath %}<meta property="og:url" content="{{ site.base_url ~ cpath }}">
+{% endif -%}
+<meta property="og:image" content="{{ site.base_url }}/icons/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bot RBAC: Pick what agents see. Refuse the rest.">
+{% endif -%}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ og_title }}">
+{% if desc %}<meta name="twitter:description" content="{{ desc }}">
+{% endif %}
+{%- endif %}
 {% block meta %}{% endblock %}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f2ea">
+<meta name="apple-mobile-web-app-title" content="Bot RBAC">
 <link rel="preload" href="/fonts/geist-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/geist-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin>
@@ -13,6 +58,7 @@
 {% if csrf %}<meta name="csrf" content="{{ csrf }}">{% endif %}
 </head>
 <body>
+{% from "_icons.html" import icon %}
 {% macro current(on) %}{% if on %}class="on" aria-current="page"{% endif %}{% endmacro %}
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -21,43 +67,65 @@
       <svg class="mark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 20V10a7 7 0 0 1 14 0v10h-3.2V10a3.8 3.8 0 0 0-7.6 0v10H5z"/></svg>
       <span>Bot RBAC</span>
     </a>
-    {% if owner %}
-    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    {% if focused %}
+    {#- One decision on this page (consent.html): nothing here leads away from it. -#}
+    {% elif owner %}
+    {%- set waiting = (pending_count or 0) + (mailbox_count | default(0)) + (own_pair_count | default(0)) %}
+    {#- On a phone the menu is folded: its button carries the Inbox count too. -#}
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting">{{ waiting }}</span>{% endif %}</button>
+    {#- Without JavaScript the button above does nothing: this link opens the menu instead
+        (#site-nav:target in app.css). ui.js marks the page and the button takes over. -#}
+    <a class="btn nav-menu-link" href="#site-nav">Menu</a>
     <nav id="site-nav" aria-label="Dashboard">
+      <div class="nav-menu-close"><a href="#main">Close menu</a></div>
       {#- While Drive is still being connected, the other pages have nothing to show yet. -#}
       {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
-      <a href="/" {{ current(nav == '/') }}>Overview</a>
-      <a href="/files" {{ current(nav.startswith('/files')) }}>Files</a>
-      <a href="/settings#assistants" {{ current(nav.startswith('/settings')) }}>Assistants</a>
-      <a href="/requests" {{ current(nav.startswith('/requests')) }}>Requests{% if pending_count %} <span class="count" aria-label="{{ pending_count }} waiting">{{ pending_count }}</span>{% endif %}</a>
-      <a href="/sharing" {{ current(nav.startswith('/shar')) }}>Sharing{% if mailbox_count %} <span class="count" aria-label="{{ mailbox_count }} waiting for your approval">{{ mailbox_count }}</span>{% endif %}</a>
-      <a href="/activity" {{ current(nav == '/activity') }}>Activity</a>
-      {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>Terminal</a>{% endif %}
+      <a href="/overview" {{ current(nav == '/overview') }}>{{ icon("overview") }}Overview</a>
+      {#- One count for everything that waits on a decision: requests from assistants and
+          people, and pairings to approve. The pages they live on no longer carry it. -#}
+      {#- Requests is part of Inbox (its "Requests" filter), so it has no menu item of its own. -#}
+      <a href="/inbox" {{ current(nav.startswith('/inbox') or nav.startswith('/requests')) }}>{{ icon("inbox") }}Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
+      <a href="/files" {{ current(nav.startswith('/files')) }}>{{ icon("files") }}Files</a>
+      <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
+      {#- Terminal sits beside Connections: both say what an assistant may use. -#}
+      {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>{{ icon("terminal") }}Terminal</a>{% endif %}
+      <a href="/sharing" {{ current(nav.startswith('/shar')) }}>{{ icon("sharing") }}Sharing</a>
+      <a href="/activity" {{ current(nav == '/activity') }}>{{ icon("activity") }}Activity</a>
       {% endif %}
+      {#- Help and Settings stay in view at the right, as round icon buttons with their names
+          as tooltips; in the phone menu they are ordinary rows with their names written out. -#}
+      <span class="nav-end">
+        <a class="nav-icon" href="/docs" title="Guides and help">{{ icon("help", 20) }}<span class="nav-icon-label">Help</span></a>
+        <a class="nav-icon" href="/settings" title="Settings" {{ current(nav.startswith('/settings')) }}>{{ icon("settings", 20) }}<span class="nav-icon-label">Settings</span></a>
       <details class="account">
         <summary aria-label="Account menu for {{ owner }}"><span class="avatar" aria-hidden="true">{{ owner[:1] | upper }}</span><span class="summary-email">{{ owner }}</span></summary>
         <div class="account-menu">
           <span class="nav-user">{{ owner }}</span>
-          <a href="/settings" {{ current(nav.startswith('/connect')) }}>Settings</a>
           {% if is_admin %}
-          <a href="/admin" {{ current(nav == '/admin') }}>People <span class="muted">(admin)</span></a>
+          <a href="/admin" {{ current(nav == '/admin') }}>{{ icon("people") }}Manage people</a>
           {% endif %}
           <form class="inline" method="post" action="/logout">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit">Sign out</button>
+            <button type="submit">{{ icon("signout") }}Sign out</button>
           </form>
         </div>
       </details>
+      </span>
     </nav>
-    {% elif nav != '/login' %}
-    <a class="btn ghost nav-signin" href="/login">Sign in</a>
+    {% else %}
+    <nav class="pub-nav" aria-label="Site">
+      <a href="/docs" {{ current((nav or '').startswith('/docs')) }} data-track="Guides: header">Guides</a>
+      <a href="/faq" {{ current(nav == '/faq') }} data-track="FAQ: header">FAQ</a>
+    </nav>
+    <a class="nav-github" href="{{ site.repo_url }}" rel="noopener" aria-label="{{ site.repo_title }}" title="{{ site.repo_title }}" data-track="GitHub: header">{% include "_github_icon.html" %}</a>
+    {% if nav != '/login' %}<a class="btn ghost nav-signin" href="/login" data-track="Sign in: header">Sign in</a>{% endif %}
     {% endif %}
   </div>
 </header>
 <main id="main">
   <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <div id="live-alert" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
-  {% if reconsent %}{% include "_reconsent.html" %}{% endif %}
+  {% if reconsent and not focused %}{% include "_reconsent.html" %}{% endif %}
   {% for kind, message in flashes %}
   <div class="flash {{ kind }}">{{ message }}</div>
   {% endfor %}
@@ -69,9 +137,16 @@
       <svg class="mark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 20V10a7 7 0 0 1 14 0v10h-3.2V10a3.8 3.8 0 0 0-7.6 0v10H5z"/></svg>
       <span>Bot RBAC</span>
     </a>
-    <nav aria-label="Legal">
+    <nav aria-label="Footer">
+      {% if not owner and not focused %}
+      <a href="/docs">Guides</a>
+      <a href="/faq">FAQ</a>
+      <a href="/about">About</a>
+      <a href="/docs/security">Security</a>
+      {% endif %}
       <a href="/privacy">Privacy policy</a>
       <a href="/terms">Terms of service</a>
+      <a href="{{ site.repo_url }}" rel="noopener">{{ site.repo_name }}</a>
       {% if site.contact %}<a href="mailto:{{ site.contact }}">Contact</a>{% endif %}
       {% if not owner %}<a href="/login">Sign in</a>{% endif %}
     </nav>

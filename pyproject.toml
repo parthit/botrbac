@@ -1,9 +1,24 @@
 [project]
-name = "scoped-drive-mcp"
-version = "0.1.0"
+name = "botrbac"
+version = "0.2.0"
 description = "MCP server that gives AI assistants only the Google Drive, Notion and OneDrive items you allow"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+keywords = ["mcp", "mcp-server", "google-drive", "notion", "onedrive", "rbac", "access-control", "ai-agents"]
 dependencies = [
     "mcp>=1.30,<2",
     "google-api-python-client>=2.150",
@@ -26,23 +41,50 @@ dependencies = [
     "vercel-blob>=0.6.2",
     # Imported directly (the botrbac CLI, Notion and OneDrive clients, webhooks).
     "httpx>=0.27",
+    # Workload Authorization Grants (wag.py) are JWTs. Already installed through mcp.
+    "pyjwt[crypto]>=2.10",
 ]
+
+[project.optional-dependencies]
+# `botrbac vm fs`, the sandbox's rules-checked filesystem (prototype). Needs libfuse.
+vm = ["mfusepy>=3.2,<4"]
+
+[project.urls]
+Homepage = "https://botrbac.com"
+Repository = "https://github.com/parthit/botrbac"
+Documentation = "https://github.com/parthit/botrbac#documentation"
+Issues = "https://github.com/parthit/botrbac/issues"
+Changelog = "https://github.com/parthit/botrbac/blob/main/CHANGELOG.md"
 
 [project.scripts]
 botrbac = "botrbac_cli.main:main"
 
 [dependency-groups]
 dev = [
+    "mypy>=1.13",
     "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "pytest-xdist>=3.6",
     "ruff>=0.7",
 ]
 
 [build-system]
-requires = ["hatchling"]
+# The SPDX `license` string and `license-files` (PEP 639) need hatchling 1.27 or newer.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/scoped_drive_mcp", "src/botrbac_cli"]
+# Hatchling writes the newest metadata version it knows (2.5 today), which upload tools a
+# few months old refuse. Nothing here needs more than 2.4 (the PEP 639 licence fields).
+core-metadata-version = "2.4"
+
+# The source distribution on PyPI: the code and what describes it (hatchling adds
+# pyproject.toml, the readme and the licence). The tests, docs, audits and the repository's
+# own tooling stay in the repository.
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/CHANGELOG.md"]
+core-metadata-version = "2.4"
 
 [tool.vercel]
 entrypoint = "api.index:app"
@@ -50,17 +92,60 @@ entrypoint = "api.index:app"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+markers = [
+    "wall_clock: asserts a wall-clock time bound, so it needs the CPU to itself (CI runs these serially, apart from the parallel run)",
+]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
+
+# Line coverage of src/, measured by the parallel test run (`--cov` in scripts/check and CI) and
+# only there: the serial wall_clock run is not traced, because tracing slows the very code whose
+# time those tests bound. Code reached only by that run (tests/test_extract.py is all wall_clock)
+# needs a test outside it to count.
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+# Lines and branches together (`branch = true` above): a line whose `if` only ever went one way
+# counts as partly covered. CI measures 92.1% (93.7% of lines, 87.4% of branches) with its Postgres
+# and Redis services; about 91.5% without them, as on a laptop, because tests/test_store_backends.py
+# skips. Raise this when the total rises; a change that lowers it needs tests, not a lower number.
+fail_under = 91
+precision = 2
+skip_covered = true
+
+# Type checking covers everything that ships: the botrbac CLI, the server package
+# (src/scoped_drive_mcp) and the Vercel entry point (api). All of it is clean under these settings.
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "api"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true
+
+# Libraries that ship neither inline types nor a py.typed marker: what they return is Any.
+[[tool.mypy.overrides]]
+module = ["defusedxml.*", "googleapiclient.*", "olefile.*", "openpyxl.*"]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "D100"]
 ignore = ["S101", "SIM300"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106"]
+"tests/**" = ["S105", "S106", "D100"]
+# Every module under src/ and api/ says what it is for in its docstring (D100): that, not a
+# hand-kept file list, is the map of the code.
+"scripts/**" = ["D100"]
+"vm/**" = ["D100"]
+# The agent-text eval drives subprocesses (claude, uv, git) and prints wide tables.
+"evals/**" = ["S", "E501"]

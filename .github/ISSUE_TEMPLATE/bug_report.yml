@@ -1,0 +1,69 @@
+name: Bug report
+description: Something does not work the way the docs or the dashboard say it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. **Do not report vulnerabilities here**: use
+        [Security → Report a vulnerability](https://github.com/parthit/botrbac/security/advisories/new) instead.
+
+        Please leave out tokens, secrets, `.env` contents, and the names or contents of private files.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where are you running it?
+      options:
+        - Hosted (botrbac.com)
+        - My own copy on Vercel
+        - On my computer (uvicorn)
+        - Terminal (the botrbac CLI)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Google Drive
+        - Notion
+        - OneDrive
+        - Dashboard
+        - Connecting an assistant (MCP / OAuth)
+        - Sharing, pairing or mailbox
+        - Terminal CLI
+        - Self-hosting or setup
+        - Documentation
+        - Other
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead. Include the error code a tool returned (for example `not_allowed` or `access_required`) if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Assistant or agent
+      description: For example Claude, ChatGPT, Cursor, Claude Code. Leave empty if it does not apply.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The commit you deployed, or the output of `botrbac --version` for the CLI.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Logs or screenshots, with secrets and private file names removed.

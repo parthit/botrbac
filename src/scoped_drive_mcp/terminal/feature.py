@@ -31,6 +31,7 @@ from botrbac_cli.patterns import validate_all as validate_patterns
 
 from ..audit import audit_owner
 from ..auth import current_actor, extract_token
+from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
 from ..ratelimit import allow, ip_identity
 from . import backtest, identity, present
 from . import export as otlp_export
@@ -60,7 +61,8 @@ KEY_PREFIX = "term:"
 
 @dataclass
 class Kit:
-    """The dashboard helpers these pages use (all defined in dashboard.py)."""
+    """The dashboard helpers these pages use (the wrappers are made in dashboard.py,
+    `render` and `flash` are in rendering.py)."""
 
     owner_only: Callable[[Handler], Handler]
     csrf_protected: Callable[[FormHandler], Handler]
@@ -104,6 +106,9 @@ TERMINAL_LIMIT = 240
 REFRESH_LIMIT = 30
 MAX_BODY = 2 * 1024 * 1024
 MAX_UNGUARDED = 50
+# Activity links that narrow the page to one thing by its id: one prompt, one agent
+# session, one helper agent (subagent), or the helpers one agent started.
+LINK_FILTERS = ("prompt_id", "agent_session_id", "agent_id", "parent_agent_id")
 ACTIVITY_PAGE = PAGE_ROWS
 # Newest rows read to fill the agent filter and tell whether there is any activity.
 ACTIVITY_SAMPLE = 500
@@ -125,10 +130,15 @@ AGENTS = (
 )
 
 
+WEBHOOK_HOST_REFUSED = (
+    "That host could not be used. Use a public https address whose name can be looked up."
+)
 WEBHOOK_ERRORS = {
     "invalid_webhook_url": "Use an https address on port 443, with no user, query or fragment.",
-    "webhook_host_unknown": "That host could not be found.",
-    "webhook_host_not_public": "That host is on a private network. Use a public https address.",
+    # One answer for a name that does not resolve and for one that resolves to a private
+    # address, so the form does not say which names exist inside this server's network.
+    "webhook_host_unknown": WEBHOOK_HOST_REFUSED,
+    "webhook_host_not_public": WEBHOOK_HOST_REFUSED,
     "webhook_disabled": "This site has no ENCRYPTION_KEY, so it cannot send audit webhooks.",
     "": "That webhook could not be saved.",
 }
@@ -143,9 +153,58 @@ def install_command(base: str, agent: str = "claude-code") -> str:
     return f"curl -fsSL {safe_site(base)}/terminal/install.sh | sh -s -- --agent {agent}"
 
 
-def install_script(base: str) -> str:
-    """/terminal/install.sh with this site's address filled in."""
-    return INSTALL_SH.read_text(encoding="utf-8").replace("{{ server }}", safe_site(base))
+def safe_repo(repo: str | None) -> str:
+    """The source repository, checked again where it is written into a script or a page
+    (Settings already refused anything else), so no caller can bake in something odd."""
+    return clean_source_repo(repo or "") or DEFAULT_SOURCE_REPO
+
+
+def safe_ref(ref: str | None) -> str:
+    """The git ref the installer is pinned to, or "" for the default branch."""
+    return clean_install_ref(ref or "") or ""
+
+
+def install_source(repo: str | None = None, ref: str | None = None) -> str:
+    """What uv and pipx are told to install: `git+<repo>`, at `@<ref>` when pinned."""
+    source = f"git+{safe_repo(repo)}"
+    pinned = safe_ref(ref)
+    return f"{source}@{pinned}" if pinned else source
+
+
+# The name botrbac is published under on PyPI, and the shape of a release tag there.
+PYPI_NAME = "botrbac"
+_RELEASE_TAG = re.compile(r"v(\d{1,5}\.\d{1,5}\.\d{1,5})")
+
+
+def pypi_requirement(
+    repo: str | None = None, ref: str | None = None, from_pypi: bool = False
+) -> str:
+    """The same version as a PyPI requirement (`botrbac==0.2.0`), or "" when there is none.
+
+    Off unless the deployment says so (TERMINAL_INSTALL_FROM_PYPI): whoever holds the
+    `botrbac` name on PyPI decides what such an install runs, so a site turns this on only
+    once the release it names is published there by this project. Even then only the
+    upstream repository's tagged releases (`vX.Y.Z`) qualify: a fork, a branch, a single
+    commit or no version at all is installed from git."""
+    if not from_pypi or safe_repo(repo) != DEFAULT_SOURCE_REPO:
+        return ""
+    match = _RELEASE_TAG.fullmatch(safe_ref(ref))
+    return f"{PYPI_NAME}=={match.group(1)}" if match else ""
+
+
+def install_script(
+    base: str, repo: str | None = None, ref: str | None = None, from_pypi: bool = False
+) -> str:
+    """/terminal/install.sh with this site's address, repository and version filled in.
+    Every value has passed a pattern with no quote, space or shell character in it, and
+    the script holds each one in single quotes."""
+    return (
+        INSTALL_SH.read_text(encoding="utf-8")
+        .replace("{{ server }}", safe_site(base))
+        .replace("{{ source }}", install_source(repo, ref))
+        .replace("{{ pypi }}", pypi_requirement(repo, ref, from_pypi))
+        .replace("{{ ref }}", safe_ref(ref))
+    )
 
 
 def login_command(base: str) -> str:
@@ -154,11 +213,38 @@ def login_command(base: str) -> str:
     return "botrbac login" if base == DEFAULT_SERVER else f"botrbac login --server {base}"
 
 
-def setup_markdown(base: str) -> str:
+def setup_markdown(
+    base: str, repo: str | None = None, ref: str | None = None, from_pypi: bool = False
+) -> str:
     """The setup steps a coding agent follows (/terminal/setup.md), for this site."""
     base = safe_site(base)
+    pinned = safe_ref(ref)
+    source = install_source(repo, ref)
+    # From PyPI first only where the site opted in and names a release published there,
+    # with git as the way on. Otherwise git alone, always at the site's version.
+    primary = pypi_requirement(repo, ref, from_pypi)
+    mark = primary.removeprefix(PYPI_NAME) or f"@{pinned}"
+    note = (
+        f" (`{mark}` is the version this site runs; keep it, so botrbac matches the site)"
+        if pinned
+        else ""
+    )
+    fallback = (
+        f"\nIf PyPI does not have `{primary}`, install the same code from the repository "
+        f"instead:\n`uv tool install {source}` (or `pipx install {source}`).\n"
+        if primary
+        else ""
+    )
     text = SETUP_MD.read_text(encoding="utf-8")
-    return text.replace("{{ server }}", base).replace("{{ login }}", login_command(base))
+    return (
+        text.replace("{{ server }}", base)
+        .replace("{{ login }}", login_command(base))
+        .replace("{{ install }}", primary or source)
+        .replace("{{ install_fallback }}", fallback)
+        .replace("{{ source }}", source)
+        .replace("{{ repo }}", safe_repo(repo))
+        .replace("{{ pin_note }}", note)
+    )
 
 
 async def _body(request: Request) -> dict[str, Any]:
@@ -222,6 +308,11 @@ class TerminalFeature:
     activity_days: int = RETENTION_DAYS
     activity_max_rows: int = RETENTION_MAX_ROWS
     activity_rows_per_day: int = ROWS_PER_DAY
+    # SOURCE_REPO_URL, and what the installer is pinned to (Settings.install_ref).
+    source_repo: str = DEFAULT_SOURCE_REPO
+    install_ref: str | None = None
+    # TERMINAL_INSTALL_FROM_PYPI: try PyPI first for a pinned upstream release.
+    install_from_pypi: bool = False
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
@@ -246,6 +337,13 @@ class TerminalFeature:
 
     def site(self, request: Request) -> str:
         return safe_site(self.base_url or str(request.base_url))
+
+    def own_site(self, request: Request) -> str | None:
+        """This site's address for the install script and setup guide, or None when it
+        cannot be written into them safely. Those two send a computer's login somewhere,
+        so they are refused then, never pointed at the default site instead."""
+        base = (self.base_url or str(request.base_url)).rstrip("/")
+        return base if _SAFE_SITE.fullmatch(base) else None
 
     def policy_for(self, terminal: Terminal) -> dict[str, Any]:
         """What the CLI enforces: this terminal's role, every role it may narrow to with
@@ -543,14 +641,33 @@ class TerminalFeature:
             body = await _run(self.checkpoint_for, terminal.email, terminal.id)
             return JSONResponse({"checkpoint": body}, headers={"cache-control": "no-store"})
 
+        def no_address() -> Response:
+            return PlainTextResponse(
+                "This site's address cannot be written into the installer. Whoever runs "
+                "it: set APP_BASE_URL to a plain https://host address (letters, digits, "
+                "dots and dashes, an optional port and path).\n",
+                status_code=503,
+                headers={"cache-control": "no-store"},
+            )
+
         async def setup_md(request: Request) -> Response:
-            text = await _run(setup_markdown, self.site(request))
+            site = self.own_site(request)
+            if site is None:
+                return no_address()
+            text = await _run(
+                setup_markdown, site, self.source_repo, self.install_ref, self.install_from_pypi
+            )
             return PlainTextResponse(
                 text, media_type="text/markdown", headers={"cache-control": "no-cache"}
             )
 
         async def install_sh(request: Request) -> Response:
-            text = await _run(install_script, self.site(request))
+            site = self.own_site(request)
+            if site is None:
+                return no_address()
+            text = await _run(
+                install_script, site, self.source_repo, self.install_ref, self.install_from_pypi
+            )
             return PlainTextResponse(
                 text, media_type="text/x-shellscript", headers={"cache-control": "no-cache"}
             )
@@ -584,8 +701,9 @@ class TerminalFeature:
                 role_names=names,
                 summary=present.role_summary,
                 chains=chains,
-                site=site,
+                site_url=site,
                 login_cmd=login_command(site),
+                install_source=install_source(self.source_repo, self.install_ref),
                 agents=AGENTS,
                 install_cmds={a: install_command(site, a) for a, _ in AGENTS},
                 unhooked=unhooked,
@@ -917,7 +1035,7 @@ class TerminalFeature:
                     return False
                 if q.get("blocked") == "1" and r.get("decision") != "deny":
                     return False
-                return all(r.get(k) == q[k] for k in ("prompt_id", "agent_session_id") if q.get(k))
+                return all(r.get(k) == q[k] for k in LINK_FILTERS if q.get(k))
 
             return keep
 
@@ -968,6 +1086,8 @@ class TerminalFeature:
                 agents=agents,
                 q=request.query_params,
                 export_query=urlencode(filters),
+                link_filters=LINK_FILTERS,
+                max_helper_depth=present.MAX_HELPER_DEPTH,
             )
 
         async def activity_export(request: Request) -> Response:

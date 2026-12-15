@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest a change or a new capability
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help?
+      description: The change you have in mind. A rough idea is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: Effect on access control
+      description: Would this let an assistant reach or change anything it cannot today (new tools, new services, wider roles)? Say "none" if not.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

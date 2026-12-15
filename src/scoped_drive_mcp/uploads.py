@@ -59,8 +59,9 @@ MAX_OPEN = 3
 MISSING_SHOWN = 50
 
 # Where a finished upload is written. A session started before targets existed has none
-# and is a Drive upload.
-TARGETS = frozenset({"drive", "onedrive"})
+# and is a Drive upload. "attachment": nowhere; send_message or reply takes its bytes as
+# a file on a message (tools/mailbox.py).
+TARGETS = frozenset({"drive", "onedrive", "attachment"})
 
 KEY = "upload:"
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -164,24 +165,27 @@ class UploadSessions:
         return f"{KEY}{upload_id}:finishing"
 
     @staticmethod
-    def _open_key(email: str) -> str:
-        return f"{KEY}open:{email}"
+    def _slot_key(email: str, slot: int) -> str:
+        return f"{KEY}open:{email}:{slot}"
 
     def _open_uploads(self, email: str) -> int:
-        """Uploads this account has open, dropping ones that have expired."""
-        key = self._open_key(email)
-        now = self.clock()
-        live = 0
-        for upload_id, expires in self.store.hgetall(key).items():
-            try:
-                alive = float(expires) > now
-            except ValueError:
-                alive = False
-            if alive:
-                live += 1
-            else:
-                self.store.hdel(key, upload_id)
-        return live
+        """Uploads this account has open (each holds one of MAX_OPEN slots until it ends
+        or expires)."""
+        return sum(1 for slot in range(MAX_OPEN) if self.store.get(self._slot_key(email, slot)))
+
+    def _take_slot(self, email: str, upload_id: str) -> bool:
+        """Claim one of the account's MAX_OPEN slots for `upload_id`. Each claim is one
+        atomic set-if-absent, so starts that arrive together cannot pass the limit."""
+        return any(
+            self.store.set_if_absent(self._slot_key(email, slot), upload_id, ex=self.ttl)
+            for slot in range(MAX_OPEN)
+        )
+
+    def _free_slot(self, email: str, upload_id: str) -> None:
+        for slot in range(MAX_OPEN):
+            key = self._slot_key(email, slot)
+            if self.store.get(key) == upload_id:
+                self.store.delete(key)
 
     # ---- sessions --------------------------------------------------------------------
 
@@ -198,10 +202,13 @@ class UploadSessions:
         owner: str | None = None,
         target: str = "drive",
         direct: bool = False,
+        max_bytes: int | None = None,
     ) -> dict[str, Any]:
         """Open a session. The caller has already checked the name, type and parent.
         `target` is where finish_upload writes the file: "drive" (Google Drive, the
-        person's own or `owner`'s shared folder) or "onedrive" (the person's OneDrive)."""
+        person's own or `owner`'s shared folder), "onedrive" (the person's OneDrive), or
+        "attachment" (a file on a mailbox message, with its own `max_bytes`)."""
+        limit = self.max_bytes if max_bytes is None else max_bytes
         if target not in TARGETS:
             raise UploadError("invalid_input", "unknown upload target")
         if not isinstance(direct, bool):
@@ -216,11 +223,11 @@ class UploadSessions:
             raise UploadError(
                 "invalid_input", "size must be at least 1; use upload_file for an empty file"
             )
-        if size > self.max_bytes:
+        if size > limit:
             raise UploadError(
                 "too_large",
-                f"size is over this server's {self.max_bytes}-byte upload limit",
-                max_bytes=self.max_bytes,
+                f"size is over this server's {limit}-byte upload limit",
+                max_bytes=limit,
             )
         if not MIN_CHUNK <= chunk_size <= MAX_CHUNK:
             raise UploadError(
@@ -238,42 +245,46 @@ class UploadSessions:
                 min_chunk_size=math.ceil(size / MAX_CHUNKS),
             )
         email = str(who["email"])
-        if self._open_uploads(email) >= MAX_OPEN:
+        upload_id = secrets.token_urlsafe(18)
+        # The slot is taken before anything else, in the same step that checks the limit.
+        if not self._take_slot(email, upload_id):
             raise UploadError(
                 "too_many_uploads",
                 f"At most {MAX_OPEN} uploads can be open at once. Finish or cancel one first.",
             )
-
-        starts = self.store.incr(f"{KEY}starts:{who['email']}", self.ttl)
-        if starts > MAX_STARTS:
-            raise UploadError(
-                "too_many_uploads",
-                f"At most {MAX_STARTS} uploads can be started in {self.ttl // 60} minutes. "
-                "Finish or cancel the open ones, then try again later.",
-            )
-
-        upload_id = secrets.token_urlsafe(18)
-        now = self.clock()
-        expires_at = now + self.ttl
-        link = self._link(upload_id, expires_at, size) if direct else None
-        meta = {
-            "email": who.get("email"),
-            "token_name": who.get("token_name"),
-            "grant_id": who.get("grant_id"),
-            "owner": owner,
-            "target": target,
-            "name": name,
-            "mime_type": mime_type,
-            "parent_id": parent_id,
-            "size": size,
-            "sha256": sha256,
-            "chunk_size": chunk_size,
-            "chunk_count": chunk_count,
-            "expires_at": expires_at,
-            "blob_path": link["path"] if link else None,
-        }
-        self.store.set(self._meta_key(upload_id), json.dumps(meta), ex=self.ttl)
-        self.store.hset(self._open_key(email), upload_id, str(expires_at))
+        try:
+            starts = self.store.incr(f"{KEY}starts:{who['email']}", self.ttl)
+            if starts > MAX_STARTS:
+                raise UploadError(
+                    "too_many_uploads",
+                    f"At most {MAX_STARTS} uploads can be started in {self.ttl // 60} minutes. "
+                    "Finish or cancel the open ones, then try again later.",
+                )
+            now = self.clock()
+            expires_at = now + self.ttl
+            link = self._link(upload_id, expires_at, size, email) if direct else None
+            meta = {
+                "email": who.get("email"),
+                "token_name": who.get("token_name"),
+                "grant_id": who.get("grant_id"),
+                "owner": owner,
+                "target": target,
+                "name": name,
+                "mime_type": mime_type,
+                "parent_id": parent_id,
+                "size": size,
+                "sha256": sha256,
+                "chunk_size": chunk_size,
+                "chunk_count": chunk_count,
+                "expires_at": expires_at,
+                "blob_path": link["path"] if link else None,
+            }
+            self.store.set(self._meta_key(upload_id), json.dumps(meta), ex=self.ttl)
+        except BaseException:
+            # Whatever failed (the start limit, signing, or saving the session), the slot
+            # is given back rather than held until it expires.
+            self._free_slot(email, upload_id)
+            raise
         started: dict[str, Any] = {
             "upload_id": upload_id,
             "chunk_size": chunk_size,
@@ -287,13 +298,17 @@ class UploadSessions:
             started["upload_command"] = upload_command(link["url"], link["headers"])
         return started
 
-    def _link(self, upload_id: str, expires_at: float, size: int) -> dict[str, Any]:
+    def _link(self, upload_id: str, expires_at: float, size: int, email: str) -> dict[str, Any]:
         """A presigned PUT for this upload's pathname, at most `size` bytes. Signed first
         and charged to the Blob budget after, so a failed signing costs nothing. A link
-        that is never used still counts: there is no telling whether it was."""
+        that is never used still counts: there is no telling whether it was, so a
+        cancelled upload is not refunded. Charged to `email` too, so one account's links
+        use at most its share of the budget (drop_storage.SENDER_SHARE), as its file
+        sends do, and cannot pause everyone else's."""
         assert self.direct is not None
         budget = self.direct.budget
-        if budget is not None and not budget.allows(max(1, math.ceil(size / PIECE_BYTES))):
+        pieces = max(1, math.ceil(size / PIECE_BYTES))
+        if budget is not None and not budget.allows(pieces, email):
             raise _unavailable("Upload links are used up for now.")
         path = blob_path(upload_id, expires_at)
         try:
@@ -318,7 +333,7 @@ class UploadSessions:
             # Dropping a header would make the upload fail at Blob for no stated reason.
             logger.error("refused an upload link with %d unexpected header(s)", len(unsafe))
             raise _unavailable("An upload link could not be made just now.")
-        if budget is not None and not budget.reserve(max(1, math.ceil(size / PIECE_BYTES))):
+        if budget is not None and not budget.reserve(pieces, email):
             raise _unavailable("Upload links are used up for now.")
         return {"path": path, "url": url, "headers": headers}
 
@@ -520,7 +535,7 @@ class UploadSessions:
                 # The Blob sweep deletes it once its expiry has passed.
                 report_exception(exc, where="upload_link_delete")
         if meta.get("email"):
-            self.store.hdel(self._open_key(str(meta["email"])), upload_id)
+            self._free_slot(str(meta["email"]), upload_id)
         for index in range(int(meta.get("chunk_count") or 0)):
             self.store.delete(self._chunk_key(upload_id, index))
         self.store.delete(self._claim_key(upload_id))

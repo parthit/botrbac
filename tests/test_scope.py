@@ -176,6 +176,32 @@ def test_injection_attempts_stay_literal(drive, guard: ScopeGuard, payload: str)
     assert "'outside-folder' in parents" not in q
 
 
+def test_scope_caches_are_bounded(drive, clock) -> None:
+    """Audit C2: the caches keep at most `max_partitions` people, and each at most
+    max_folders + max_lookups folders, so a warm instance does not grow without end."""
+    from scoped_drive_mcp.auth import current_actor
+
+    guard = ScopeGuard(drive, ROOT, ttl=60, clock=clock, max_folders=6, max_lookups=4)
+    guard.max_partitions = 3
+    for n in range(10):
+        reset = current_actor.set(f"user{n}@example.com")
+        try:
+            guard.allowed()
+            guard.folders_in_scope()
+            guard.is_in_scope("doc-deep")
+        finally:
+            current_actor.reset(reset)
+    assert len(guard._allowed) == len(guard._folders) == len(guard._ancestors) == 3
+    assert "user9@example.com" in guard._ancestors and "user0@example.com" not in guard._allowed
+    for n in range(40):
+        drive.add(f"many-{n}", f"m{n}", FOLDER_MIME, [ROOT])
+    guard.max_partitions = 64
+    guard.folders_in_scope()
+    assert all(len(bucket) <= 10 for bucket in guard._ancestors.values())
+    # Still answers correctly after evicting.
+    assert guard.is_in_scope("doc-deep") and not guard.is_in_scope("outside-file")
+
+
 def test_folder_cap_stops_later_groups_on_the_same_level(drive, clock) -> None:
     """Once max_folders is hit, sibling parent groups at that depth are not listed."""
     drive.add("cap-a", "A", FOLDER_MIME, [ROOT])
@@ -400,3 +426,24 @@ def test_refused_writes_do_not_use_up_the_quota(shared, monkeypatch) -> None:
     assert first["isError"] is False, first
     second = as_eve("create_shared_doc", title="ok2", content="ok", parent_id="proj")
     assert _error(second)["error"] == "rate_limited"
+
+
+def test_chain_ids_lists_the_folders_above_and_says_when_it_stopped_early(drive, clock) -> None:
+    parent = ROOT
+    for i in range(10):
+        drive.add(f"walk-{i:02d}", f"w{i}", FOLDER_MIME, [parent])
+        parent = f"walk-{i:02d}"
+    drive.add("walk-leaf", "leaf.txt", "text/plain", [parent])
+    full = ScopeGuard(drive, ROOT, ttl=60, clock=clock)
+    chain, complete = full.chain_ids(full.resolve("walk-leaf"))
+    assert complete is True
+    assert chain[:10] == [f"walk-{i:02d}" for i in range(9, -1, -1)] and ROOT in chain
+    assert full.chain_above("walk-09") == (chain[1:], True)
+    for caps in ({"max_depth": 5}, {"max_lookups": 3}):
+        short = ScopeGuard(drive, ROOT, ttl=60, clock=clock, **caps)
+        cut, complete = short.chain_ids(short.resolve("walk-leaf"))
+        assert complete is False and "walk-00" not in cut
+    # A loop of folders ends, and is not reported as cut short.
+    looped = ScopeGuard(drive, ROOT, ttl=60, clock=clock)
+    chain, complete = looped.chain_ids(looped.resolve("cycle-file"))
+    assert complete is True and set(chain) == {"cycle-a", "cycle-b"}

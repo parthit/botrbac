@@ -3,20 +3,31 @@
 import functools
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any, ParamSpec, TypeVar
 
+import anyio
 import anyio.to_thread
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from .audit import app_tag, audit
+from .audit import Decision, app_tag, audit
 from .auth import Principal, current_principal
 from .config import Role
-from .drive_client import BotNotConnectedError
-from .notion_client import NotionApiError
-from .onedrive_client import OneDriveApiError
-from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
+from .drive_client import (
+    DRIVE_CONNECTION_ENDED,
+    DRIVE_UNAVAILABLE,
+    BotNotConnectedError,
+    is_connection_ended,
+    is_drive_unavailable,
+)
+from .gmail.client import GmailApiError
+from .notion.client import NotionApiError
+from .observability import reference_note
+from .onedrive.client import OneDriveApiError
+from .scope import ForbiddenError, InvalidInputError, OutOfScopeError, TrashedError
+from .twitter.client import TwitterApiError
 
 logger = logging.getLogger(__name__)
 
@@ -32,23 +43,60 @@ GUEST_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-# Reading the person's own Notion, limited to what they allowed (notion.py). Read-only.
+# Reading the person's own Notion, limited to what they allowed (notion/service.py). Read-only.
 NOTION_TOOLS: frozenset[str] = frozenset({"notion_list_pages", "notion_read_page", "notion_search"})
-# Creating a new page under an allowed Notion page (notion.py). Never edits or deletes one.
+# Creating a new page under an allowed Notion page (notion/service.py). Never edits or deletes one.
 # Off unless the deployment sets NOTION_ALLOW_CREATE: see OPT_IN_TOOLS below.
 NOTION_WRITE_TOOLS: frozenset[str] = frozenset({"notion_create_page"})
 
-# Reading the person's own OneDrive, limited to what they allowed (onedrive.py). Read-only.
+# Reading the person's own OneDrive, limited to what they allowed (onedrive/service.py). Read-only.
 ONEDRIVE_TOOLS: frozenset[str] = frozenset(
     {"onedrive_list_folder", "onedrive_read_file", "onedrive_download_file", "onedrive_search"}
 )
+
+# Reading the person's own X, limited to the accounts and lists they allowed (twitter/service.py).
+TWITTER_TOOLS: frozenset[str] = frozenset(
+    {"twitter_list_allowed", "twitter_read_timeline", "twitter_read_post", "twitter_search"}
+)
+# Posting on the person's X account (twitter/service.py). Off unless the deployment sets
+# TWITTER_ALLOW_POST: see OPT_IN_TOOLS below.
+TWITTER_POST_TOOLS: frozenset[str] = frozenset({"twitter_create_post"})
+# Liking and reposting posts by allowed accounts (twitter/service.py). Off unless the deployment
+# sets TWITTER_ALLOW_ENGAGE. Nothing on X follows, messages or deletes.
+TWITTER_ENGAGE_TOOLS: frozenset[str] = frozenset({"twitter_like", "twitter_repost"})
+# Every X write. On top of the role, each needs the person to have turned that action on
+# (twitter.ACTIONS, Files → From X); the service checks it on every call.
+TWITTER_WRITE_TOOLS: frozenset[str] = TWITTER_POST_TOOLS | TWITTER_ENGAGE_TOOLS
+
+# Reading the person's own Gmail, limited to the labels they allowed (gmail/service.py).
+GMAIL_TOOLS: frozenset[str] = frozenset(
+    {"gmail_list_allowed", "gmail_search", "gmail_read_message", "gmail_read_thread"}
+)
+# Saving a draft in the person's Gmail: a new email, or a reply to a message they allowed.
+# Only for a connection allowed to edit, with its own switch ("gmail_drafts", off), and only
+# once the person granted Google's compose scope. Nothing sends mail or changes a draft.
+GMAIL_DRAFT_TOOLS: frozenset[str] = frozenset({"gmail_create_draft", "gmail_draft_reply"})
+
+# Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
+# app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
+# attachments:send, to attach files to send_message and reply (and overflow="attach");
+# attachments:read, to list and open the files on messages. They are not tools: a
+# connection's switches name them like tools (tools_off), and `has_permission` checks them.
+ATTACHMENT_SEND = "attachments:send"
+ATTACHMENT_READ = "attachments:read"
+ATTACHMENT_PERMISSIONS: tuple[str, ...] = (ATTACHMENT_SEND, ATTACHMENT_READ)
+ATTACHMENT_READ_TOOLS: frozenset[str] = frozenset({"list_attachments", "get_attachment"})
 
 VIEWER_TOOLS: frozenset[str] = (
     GUEST_TOOLS
     | NOTION_TOOLS
     | ONEDRIVE_TOOLS
+    | TWITTER_TOOLS
+    | GMAIL_TOOLS
     | frozenset(
         {
+            # What this connection can reach, in one call (tools/discovery.py).
+            "list_allowed",
             "search_files",
             "list_folder",
             "get_metadata",
@@ -62,8 +110,28 @@ VIEWER_TOOLS: frozenset[str] = (
             "send_message",
             "list_inbox",
             "check_messages",
+            "get_thread",
             "reply",
             "mark_read",
+            # Files on messages; each also needs attachments:read (has_permission).
+            "list_attachments",
+            "get_attachment",
+            # Working together (bridge/collab.py): who is around, requests, the board.
+            "list_assistants",
+            "set_status",
+            "list_tasks",
+            "search_messages",
+            "read_board",
+            "write_board",
+            "erase_board",
+            # Work in several steps (bridge/plans.py).
+            "start_plan",
+            "list_plans",
+            "get_plan",
+            "update_step",
+            "change_plan",
+            # What the person's assistants hold (bridge/holds.py).
+            "list_checkouts",
             "get_webhook",
             "set_webhook",
             "clear_webhook",
@@ -91,7 +159,7 @@ GUEST_WRITE_TOOLS: frozenset[str] = frozenset(
 UPLOAD_TOOLS: frozenset[str] = frozenset(
     {"start_upload", "append_chunk", "finish_upload", "cancel_upload", "save_export"}
 )
-# Changing the person's own OneDrive, inside what they allowed (onedrive.py). Like the
+# Changing the person's own OneDrive, inside what they allowed (onedrive/service.py). Like the
 # Drive writes: only for a connection allowed to edit. Nothing deletes, moves or shares.
 ONEDRIVE_WRITE_TOOLS: frozenset[str] = frozenset(
     {
@@ -113,12 +181,17 @@ EDITOR_TOOLS: frozenset[str] = (
     | DROP_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
+    | GMAIL_DRAFT_TOOLS
     | {
         "create_folder",
         "create_doc",
         "upload_file",
         "update_file_content",
         "rename_file",
+        # Holding a file or folder stops the other assistants' writes to it, so only a
+        # connection that may write can hold one.
+        "checkout",
+        "checkin",
     }
 )
 ADMIN_TOOLS: frozenset[str] = EDITOR_TOOLS | {"trash_file"}
@@ -134,6 +207,7 @@ ALL_TOOLS = ADMIN_TOOLS
 # Parts of a connection the owner can switch off for one app (consent page, Settings).
 # "mailbox": messages and pairings between the owner's own assistants, and wake-ups.
 # "shared": what paired people share with the owner, and files they send.
+# "x", "x_write": the owner's X, and writing on it (see below).
 FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "mailbox": frozenset(
         {
@@ -142,8 +216,25 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
             "send_message",
             "list_inbox",
             "check_messages",
+            "get_thread",
             "reply",
             "mark_read",
+            "list_attachments",
+            "get_attachment",
+            # Working together (bridge/collab.py): who is around, requests, the board.
+            "list_assistants",
+            "set_status",
+            "list_tasks",
+            "search_messages",
+            "read_board",
+            "write_board",
+            "erase_board",
+            # Work in several steps (bridge/plans.py).
+            "start_plan",
+            "list_plans",
+            "get_plan",
+            "update_step",
+            "change_plan",
             "get_webhook",
             "set_webhook",
             "clear_webhook",
@@ -152,8 +243,34 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "shared": GUEST_TOOLS
     | GUEST_WRITE_TOOLS
     | frozenset({"list_drops", "read_drop", "download_drop", "send_file", "save_drop"}),
+    # "x": the person's X at all, for this app. "x_write": posting, replying, liking and
+    # reposting on X for this app (what the person also turned on on Files → From X).
+    "x": TWITTER_TOOLS | TWITTER_WRITE_TOOLS,
+    "x_write": TWITTER_WRITE_TOOLS,
+    # "gmail": the person's Gmail at all (reading the labels they allowed) for this app.
+    # "gmail_drafts": saving drafts in it, which the person sends themselves.
+    "gmail": GMAIL_TOOLS | GMAIL_DRAFT_TOOLS,
+    "gmail_drafts": GMAIL_DRAFT_TOOLS,
+    # Files on mailbox messages: sending them, and opening them. Both need "mailbox" too.
+    "attachments_send": frozenset({ATTACHMENT_SEND}),
+    "attachments_read": ATTACHMENT_READ_TOOLS | {ATTACHMENT_READ},
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
+# A part with no saved choice for an app is on, as for every app connected before the
+# switches existed, except these: acting on X in the person's name, and reading their
+# mail, are chosen per app.
+# Files on messages are new: every app connected before them starts without them.
+FEATURE_DEFAULTS: dict[str, bool] = {
+    "x_write": False,
+    "gmail": False,
+    "gmail_drafts": False,
+    "attachments_send": False,
+    "attachments_read": False,
+}
+
+
+def feature_default(name: str) -> bool:
+    return FEATURE_DEFAULTS.get(name, True)
 
 
 def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
@@ -168,32 +285,90 @@ def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
 
 
 # What a call made through a named role (agent_roles.py) may use: the tools for this
-# person's own Drive files, which the role cuts down to its own items. Everything else
-# (the mailbox, pairing, webhooks, access requests, other people's shared files) is not
-# part of a role, so a role-limited agent is not offered it.
+# person's own Drive files, which the role cuts down to its own items. Access requests and
+# other people's shared files are not part of a role, so a role-limited agent is not
+# offered them. The mailbox is separate: see AGENT_ROLE_MAIL_TOOLS below.
 AGENT_ROLE_TOOLS: frozenset[str] = frozenset(
     {
+        "list_allowed",
         "search_files",
         "list_folder",
         "get_metadata",
         "read_file",
         "download_file",
+        "export_file",
+        "save_export",
         "create_folder",
         "create_doc",
         "upload_file",
+        # A file sent in pieces into the role's own folders. Into another person's folder
+        # (owner) or OneDrive these stay refused: that needs a tool a role does not carry.
+        "start_upload",
+        "append_chunk",
+        "finish_upload",
+        "cancel_upload",
         "update_file_content",
         "rename_file",
         "trash_file",
     }
 )
 
+# What a named role adds when its owner turned on "message your other assistants" for it
+# (AgentRole.mailbox) and the caller is a connected app: the mailbox between this person's
+# own assistants. The mailbox narrows itself for such a caller (bridge: Assistant.scoped):
+# it pairs only with this person's other assistants and sees only its own pairings.
+AGENT_ROLE_MAIL_TOOLS: frozenset[str] = FEATURE_TOOLS["mailbox"]
+
+
+def has_permission(principal: Principal | None, permission: str) -> bool:
+    """Whether this call holds one of ATTACHMENT_PERMISSIONS. Only a connected app can:
+    through a named role, when its owner turned the permission on for the role (and the
+    role's mailbox); otherwise when its owner turned it on for the app. API tokens and
+    calls with no sign-in never do."""
+    if principal is None or principal.grant_id is None or off_its_role(principal):
+        return False
+    if permission not in ATTACHMENT_PERMISSIONS:
+        return False
+    if principal.agent_role is not None:
+        return permission in principal.role_attachments
+    return permission not in principal.tools_off
+
+
+# What the two attachment switches of an app turn off (FEATURE_TOOLS). Through a named
+# role, the role's own boxes decide instead (AgentRole.attachments_*, has_permission): the
+# consent page for a role's address shows no switches, so the app's would always be off.
+_ATTACHMENT_SWITCHED: frozenset[str] = (
+    FEATURE_TOOLS["attachments_send"] | FEATURE_TOOLS["attachments_read"]
+)
+
+
+def _switched_off(principal: Principal, tool: str) -> bool:
+    if principal.agent_role is not None and tool in _ATTACHMENT_SWITCHED:
+        return False
+    return tool in principal.tools_off
+
+
+def _needs_permission(principal: Principal, tool: str) -> str | None:
+    """The permission a tool also needs that this call does not hold, if any."""
+    if tool in ATTACHMENT_READ_TOOLS and not has_permission(principal, ATTACHMENT_READ):
+        return ATTACHMENT_READ
+    return None
+
+
+def outside_its_role(principal: Principal, tool: str) -> bool:
+    """A call made through a named role, for a tool that role does not carry."""
+    if principal.agent_role is None or tool in AGENT_ROLE_TOOLS:
+        return False
+    return not (principal.role_mailbox and tool in AGENT_ROLE_MAIL_TOOLS)
+
+
 # Tools that are not in the role sets above and exist only when a deployment turns them on
 # with a setting; tools/ registers them only then. Until it does, there is no such tool
 # to list or call, whatever this says. Like create_doc, they are for connections that may
 # edit.
 OPT_IN_TOOLS: dict[Role, frozenset[str]] = {
-    Role.EDITOR: NOTION_WRITE_TOOLS,
-    Role.ADMIN: NOTION_WRITE_TOOLS,
+    Role.EDITOR: NOTION_WRITE_TOOLS | TWITTER_WRITE_TOOLS,
+    Role.ADMIN: NOTION_WRITE_TOOLS | TWITTER_WRITE_TOOLS,
 }
 _OPT_IN_NAMES: frozenset[str] = frozenset().union(*OPT_IN_TOOLS.values())
 
@@ -202,12 +377,35 @@ _OPT_IN_NAMES: frozenset[str] = frozenset().union(*OPT_IN_TOOLS.values())
 # Activity: they are never folded or counted against the app's hourly row budget, so a
 # bot cannot hide them behind a burst of reads (store.records.ActivityLog).
 SENDING_TOOLS: frozenset[str] = frozenset(
-    {"request_access", "request_link", "send_message", "reply", "set_webhook", "clear_webhook"}
+    {
+        "request_access",
+        "request_link",
+        "send_message",
+        "reply",
+        "set_webhook",
+        "clear_webhook",
+        "write_board",
+        "erase_board",
+        "start_plan",
+        "update_step",
+        "change_plan",
+        "checkout",
+        "checkin",
+    }
 )
 
 
 def changes_something(tool: str) -> bool:
+    if tool == ATTACHMENT_SEND:
+        return True
+    if tool == ATTACHMENT_READ:
+        return False
     return tool != "append_chunk" and (tool not in VIEWER_TOOLS or tool in SENDING_TOOLS)
+
+
+# Refusals a tool returns as a payload (PayloadToolError) that are a permission saying no,
+# not a bad call: audited as `deny`, like a role check, not as `error`.
+DENIED_PAYLOAD_CODES: frozenset[str] = frozenset({"attachments_not_allowed", "attachment_blocked"})
 
 
 NEW_ITEM_TOOLS: frozenset[str] = frozenset(
@@ -223,6 +421,15 @@ _AUDITED_ID_ARGS = (
     "page_id",
     "parent_page_id",
     "upload_id",
+    "source",
+    "post_id",
+    "reply_to",
+    # Mailbox: which message, thread and pairing a call was about.
+    "msg_id",
+    "thread_id",
+    "link_id",
+    "plan_id",
+    "attachment_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -269,9 +476,11 @@ def may_call(principal: Principal | None, tool: str) -> bool:
     """The level check, plus the shorter tool list of a call made through a named role."""
     if principal is None or off_its_role(principal):
         return False
-    if principal.agent_role is not None and tool not in AGENT_ROLE_TOOLS:
+    if outside_its_role(principal, tool):
         return False
-    if tool in principal.tools_off:
+    if _switched_off(principal, tool):
+        return False
+    if _needs_permission(principal, tool):
         return False
     return is_allowed(principal.role, tool)
 
@@ -281,14 +490,25 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         raise PermissionDeniedError("not authenticated")
     if off_its_role(principal):
         raise PermissionDeniedError("this connection only works through its named role")
-    if principal.agent_role is not None and tool not in AGENT_ROLE_TOOLS:
+    if outside_its_role(principal, tool):
+        if tool in AGENT_ROLE_MAIL_TOOLS and principal.grant_id is not None:
+            raise PermissionDeniedError(
+                f"'{tool}' is not available through a named role unless its owner lets the "
+                "role message their other assistants (Bot RBAC Connections, Roles)"
+            )
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
-    if tool in principal.tools_off:
+    if _switched_off(principal, tool):
         raise PermissionDeniedError(
-            f"'{tool}' is switched off for this app; its owner can turn it on in Settings"
+            f"'{tool}' is switched off for this app; its owner can turn it on in Connections"
         )
     if not is_allowed(principal.role, tool):
         raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
+    missing = _needs_permission(principal, tool)
+    if missing:
+        raise PermissionDeniedError(
+            f"'{tool}' needs the {missing} permission, which is off for this connection; "
+            "its owner can turn it on in Bot RBAC Connections"
+        )
     return principal
 
 
@@ -303,6 +523,30 @@ class PayloadToolError(ToolError):
     def __init__(self, payload: dict[str, Any]) -> None:
         super().__init__(json.dumps(payload))
         self.payload = payload
+
+
+class CodedToolError(ToolError):
+    """A plain tool error that also has a stable code (`permission_denied`, `forbidden`,
+    `invalid_input`, ...). The text is unchanged; `coded_error_result` adds the code as
+    structuredContent, so an assistant can branch on it instead of parsing prose."""
+
+    def __init__(self, code: str, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+
+    def payload(self) -> dict[str, Any]:
+        return {"error": self.code, "message": str(self), "retryable": self.retryable}
+
+
+def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
+    """The error result for a CodedToolError: the text a client always saw, plus the
+    machine-readable payload."""
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)],
+        structuredContent=exc.payload(),
+        isError=True,
+    )
 
 
 def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
@@ -321,6 +565,40 @@ def access_required_result(payload: dict[str, Any]) -> CallToolResult:
         structuredContent=payload,
         isError=True,
     )
+
+
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _unencodable(value: Any, depth: int = 0) -> bool:
+    """Whether any string in a tool's arguments holds a lone surrogate. Arguments nested
+    deeper than any tool takes are not searched further: they count as holding one."""
+    if isinstance(value, str):
+        return _SURROGATE.search(value) is not None
+    if depth > 8:
+        return isinstance(value, dict | list | tuple)
+    if isinstance(value, dict):
+        return any(_unencodable(v, depth + 1) for kv in value.items() for v in kv)
+    if isinstance(value, list | tuple):
+        return any(_unencodable(v, depth + 1) for v in value)
+    return False
+
+
+async def _record(**row: Any) -> None:
+    """`audit(**row)`, off the event loop. The Activity row is a store round trip, and a
+    tool's wrapper runs on the loop: written there, every other request this instance is
+    serving waited for it (forty calls at once took forty round trips, one after another).
+
+    It is awaited, so the row is written before the tool's answer goes out, as before, and
+    shielded, so a call that was cancelled (the client went away) is still recorded. The
+    worker thread gets a copy of this call's context: the person, the app, the request id."""
+    with anyio.CancelScope(shield=True):
+        await anyio.to_thread.run_sync(functools.partial(_audit_row, row))
+
+
+def _audit_row(row: dict[str, Any]) -> None:
+    # Looked up when called, so a test that replaces `policy.audit` still sees every row.
+    audit(**row)
 
 
 def require(
@@ -355,84 +633,143 @@ def require(
             if principal and principal.grant_id:
                 # Which connection made the call: two apps may register the same name.
                 who["app"] = app_tag(principal.grant_id)
+            if principal and principal.workload:
+                # Which agent of a trusted issuer (WAG): many agents share one connection.
+                who["agent"] = principal.workload
             named_role = principal.agent_role if principal else None
             if named_role:
                 who["agent_role"] = named_role
             try:
                 check_permission(principal, tool)
             except PermissionDeniedError as exc:
-                audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
-                raise ToolError(f"Permission denied: {exc}") from None
+                await _record(tool=tool, decision="deny", reason=str(exc), **who, **ids)
+                raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None
+
+            if _unencodable((args, kwargs)):
+                # Half of a surrogate pair cannot be written as UTF-8: stored, it broke
+                # every page and tool answer that later showed it, the other person's too.
+                await _record(tool=tool, decision="deny", reason="invalid_input", **who, **ids)
+                raise CodedToolError(
+                    "invalid_input",
+                    "Invalid input: the text holds a character that is not valid Unicode "
+                    "(half of a surrogate pair), or is nested too deeply to check. Send it "
+                    "again without that character.",
+                )
 
             try:
                 result = await fn(*args, **kwargs)
             except OutOfScopeError as exc:
-                audit(tool=tool, decision="deny", reason="out_of_scope", **who, **ids)
+                await _record(tool=tool, decision="deny", reason="out_of_scope", **who, **ids)
                 if named_role:
                     # No access request: approving one adds to the allowlist, not to the
                     # role, so the retry would be refused again. The owner edits the role.
-                    raise ToolError(
+                    raise CodedToolError(
+                        "role_scope",
                         f"Forbidden: not available to the role '{named_role}'. "
-                        "Its owner chooses the role's files in Bot RBAC Settings."
+                        "Its owner chooses the role's files in Bot RBAC Connections.",
                     ) from None
                 if on_scope_denied is None:
-                    raise ToolError(f"Forbidden: {exc}") from None
+                    raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
                 try:
                     payload = await anyio.to_thread.run_sync(
                         on_scope_denied, exc.file_id, tool, who["token_name"]
                     )
                 except Exception:
                     logger.exception("could not record an access request")
-                    raise ToolError(f"Forbidden: {exc}") from None
+                    raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
                 return access_required_result(payload)  # type: ignore[return-value]
+            except TrashedError as exc:
+                await _record(tool=tool, decision="deny", reason="trashed", **who, **ids)
+                raise CodedToolError("trashed", f"Not found: {exc}") from None
             except ForbiddenError as exc:
-                audit(tool=tool, decision="deny", reason=str(exc), **who, **ids)
-                raise ToolError(f"Forbidden: {exc}") from None
+                await _record(tool=tool, decision="deny", reason=str(exc), **who, **ids)
+                raise CodedToolError("forbidden", f"Forbidden: {exc}") from None
             except InvalidInputError as exc:
-                audit(tool=tool, decision="error", reason=str(exc), **who, **ids)
-                raise ToolError(f"Invalid input: {exc}") from None
+                await _record(tool=tool, decision="error", reason=str(exc), **who, **ids)
+                raise CodedToolError("invalid_input", f"Invalid input: {exc}") from None
             except PayloadToolError as exc:
                 reason = str(exc.payload.get("error") or "error")
-                audit(tool=tool, decision="error", reason=reason, **who, **ids)
+                decision: Decision = "deny" if reason in DENIED_PAYLOAD_CODES else "error"
+                await _record(tool=tool, decision=decision, reason=reason, **who, **ids)
                 if reason == "onedrive_not_allowed":
                     item_id = exc.payload.get("file_id")
                     # A named role gets no request, as for Drive above.
                     if on_onedrive_denied is not None and not named_role and item_id:
                         try:
-                            payload = await anyio.to_thread.run_sync(
+                            denied = await anyio.to_thread.run_sync(
                                 on_onedrive_denied, str(item_id), tool, who["token_name"]
                             )
                         except Exception:
                             logger.exception("could not record a OneDrive access request")
-                            payload = None
-                        if payload is not None:
-                            return access_required_result(payload)  # type: ignore[return-value]
+                            denied = None
+                        if denied is not None:
+                            return access_required_result(denied)  # type: ignore[return-value]
                 return payload_error_result(tool, exc.payload)  # type: ignore[return-value]
             except ToolError as exc:
-                audit(tool=tool, decision="error", reason=str(exc), **who, **ids)
+                await _record(tool=tool, decision="error", reason=str(exc), **who, **ids)
                 raise
             except BotNotConnectedError as exc:
-                audit(tool=tool, decision="error", reason="bot_not_connected", **who, **ids)
-                raise ToolError(exc.user_message) from None
+                await _record(tool=tool, decision="error", reason="bot_not_connected", **who, **ids)
+                raise CodedToolError("not_connected", exc.user_message) from None
             except NotionApiError as exc:
-                audit(tool=tool, decision="error", reason="notion_error", **who, **ids)
+                await _record(tool=tool, decision="error", reason="notion_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
                 if getattr(exc, "code", "") == "validation_error":
                     # On API version 2022-06-28, a database with more than one data source
                     # answers with a validation error.
-                    raise ToolError(
+                    raise CodedToolError(
+                        "notion_unsupported",
                         "Notion refused that request. A database with more than one data "
-                        "source can't be read yet."
+                        "source can't be read yet.",
                     ) from None
-                raise ToolError("Notion request failed. Try again in a moment.") from None
+                raise CodedToolError(
+                    "upstream_error",
+                    "Notion request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
             except OneDriveApiError as exc:
-                audit(tool=tool, decision="error", reason="onedrive_error", **who, **ids)
+                await _record(tool=tool, decision="error", reason="onedrive_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
-                raise ToolError("OneDrive request failed. Try again in a moment.") from None
+                raise CodedToolError(
+                    "upstream_error",
+                    "OneDrive request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
+            except TwitterApiError as exc:
+                await _record(tool=tool, decision="error", reason="twitter_error", **who, **ids)
+                logger.warning("tool %s: %s", tool, exc)
+                raise CodedToolError(
+                    "upstream_error",
+                    "X request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
+            except GmailApiError as exc:
+                await _record(tool=tool, decision="error", reason="gmail_error", **who, **ids)
+                logger.warning("tool %s: %s", tool, exc)
+                raise CodedToolError(
+                    "upstream_error",
+                    "Gmail request failed. Try again in a moment.",
+                    retryable=True,
+                ) from None
             except Exception as exc:
-                audit(tool=tool, decision="error", reason=type(exc).__name__, **who, **ids)
+                await _record(tool=tool, decision="error", reason=type(exc).__name__, **who, **ids)
                 logger.exception("tool %s failed", tool)
-                raise ToolError("Drive request failed; see server logs") from None
+                if is_connection_ended(exc):
+                    # Google refused to renew the Drive connection: only the human
+                    # reconnecting fixes it, as the Files page says too.
+                    raise CodedToolError("not_connected", DRIVE_CONNECTION_ENDED) from None
+                if is_drive_unavailable(exc):
+                    # Google's token service was down or busy: a later try works.
+                    raise CodedToolError(
+                        "upstream_error", DRIVE_UNAVAILABLE, retryable=True
+                    ) from None
+                # Not retryable: an unexpected failure is as likely a bug as a blip, and
+                # an agent told to retry would loop on a bug.
+                raise CodedToolError(
+                    "internal_error",
+                    "The request failed on the server. Do not keep retrying: tell your "
+                    "human it failed (the server's logs have the cause)." + reference_note(),
+                ) from None
             if tool == "request_access" and not ids.get("request_id") and isinstance(result, dict):
                 # Lets Activity name the row from the request ("asked for … budget sheet").
                 rid = result.get("request_id")
@@ -452,7 +789,11 @@ def require(
                 # The new page, next to the parent it was asked for (parent_page_id).
                 pid = result.get("id")
                 ids["page_id"] = pid if isinstance(pid, str) else None
-            audit(tool=tool, decision="allow", reason="ok", **who, **ids)
+            if tool == "twitter_create_post" and isinstance(result, dict):
+                # The new post, next to the post it replies to (reply_to).
+                new_post = result.get("id")
+                ids["post_id"] = new_post if isinstance(new_post, str) else None
+            await _record(tool=tool, decision="allow", reason="ok", **who, **ids)
             return result
 
         setattr(wrapper, GUARDED_ATTR, tool)

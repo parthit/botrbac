@@ -4,7 +4,11 @@ Bot RBAC's own controls live in files on the computer: Claude Code's settings (w
 the hook), ~/.claude.json (which lists the MCP servers, including the gateway) and
 botrbac's own folder (the cached role, sessions, the login). An agent that could edit
 those could switch Bot RBAC off or widen its own role, so tool calls that name them are
-refused for every role. Reading is allowed, except for the login (it holds tokens).
+refused for every role. Reading is allowed, except for the login (it holds tokens) and
+the terminal's signing key. A search or copy that sweeps a folder holding them (`Grep`
+over ~/.config, `grep -r`, `rg`, `cp -r`, `tar`) is refused too, and so is any read tool
+that gives contents back when it is handed such a folder (`read_many_files`). Uninstalling
+botrbac or removing its program is refused as well: the hook cannot run without it.
 
 This reads the tool call's text. It stops an agent that writes to these files the
 ordinary way (Edit/Write, `sed -i`, `echo >`, `rm`, an MCP file tool); it cannot follow
@@ -14,10 +18,13 @@ It guards against the agent, not the person who owns the computer.
 
 import fnmatch
 import glob
+import importlib.util
 import itertools
 import os
 import re
 import shlex
+import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -77,13 +84,24 @@ def markers() -> tuple[set[str], set[str]]:
         "disableallhooks",
         "hooks remove",
     }
-    login = {"botrbac/credentials.json"} | _variants(state.home() / "credentials.json")
+    login = {"botrbac/credentials.json", "botrbac/terminal_key"}
+    for path in _secret_files():
+        login |= _variants(path)
     return {m.lower() for m in protected}, {m.lower() for m in login}
 
 
-def _targets() -> tuple[list[Path], Path]:
-    """(protected files and folders, the login file), with symlinks resolved."""
-    home, cwd = Path.home(), Path.cwd()
+# Files no agent may read: the login's tokens and the key that signs the terminal's
+# audit rows (identity.KEY_FILE, identity.PENDING_FILE).
+SECRET_FILES = ("credentials.json", "terminal_key.json", "terminal_key.pending.json")
+
+
+def _secret_files() -> list[Path]:
+    return [state.home() / name for name in SECRET_FILES]
+
+
+def _targets(cwd: Path) -> tuple[list[Path], list[Path]]:
+    """(protected files and folders, the secret files), with symlinks resolved."""
+    home = Path.home()
     files = [
         home / ".claude" / "settings.json",
         home / ".claude" / "settings.local.json",
@@ -93,16 +111,16 @@ def _targets() -> tuple[list[Path], Path]:
         *(base / name for base in (home, cwd) for name in OTHER_AGENT_FILES),
         state.home(),
     ]
-    return [Path(os.path.realpath(f)) for f in files], Path(
-        os.path.realpath(state.home() / "credentials.json")
-    )
+    return [Path(os.path.realpath(f)) for f in files], [
+        Path(os.path.realpath(f)) for f in _secret_files()
+    ]
 
 
-def _folders() -> tuple[set[Path], set[Path]]:
+def _folders(cwd_path: Path) -> tuple[set[Path], set[Path]]:
     """(folders that hold protected files, and the folders above them, which removing
     or moving would take the files along; home, the working folder and what is above
     them, which only `rm`/`mv` of the whole folder counts against)."""
-    home, cwd = Path(os.path.realpath(Path.home())), Path(os.path.realpath(Path.cwd()))
+    home, cwd = Path(os.path.realpath(Path.home())), Path(os.path.realpath(cwd_path))
     agent = {base / name for base in (home, cwd) for name in AGENT_FOLDERS}
     agent.add(Path(os.path.realpath(state.home())))
     broad = {home, cwd, *home.parents, *cwd.parents}
@@ -123,6 +141,51 @@ _LOOK_COMMANDS = frozenset(
      "realpath", "diff", "cmp", "md5sum", "sha256sum", "shasum", "jq", "bat", "test",
      "[", "find", "fd", "echo", "printf", "type", "which", "mkdir", "touch"}
 )  # fmt: skip
+# Commands that read whole folders: a folder holding the login is refused to them.
+# `find` lists names only, but its list is what `| xargs cat` reads.
+_SWEEP_COMMANDS = frozenset(
+    {"rg", "ag", "ack", "ack-grep", "tar", "zip", "7z", "7za", "rsync", "scp", "cpio",
+     "pax", "zstd", "gzip", "bzip2", "xz", "find", "fd"}
+)  # fmt: skip
+# Commands that read every file under a folder only when told to recurse: their flags.
+_RECURSIVE_COMMANDS = {"grep": "rR", "egrep": "rR", "fgrep": "rR", "cp": "rRa"}
+# Searches whose first plain word is the pattern, not a path (`rg token`).
+_PATTERN_FIRST = frozenset({"rg", "ag", "ack", "ack-grep", "grep", "egrep", "fgrep"})
+# Options whose value is the pattern: then every plain word is a path.
+_PATTERN_OPTIONS = frozenset({"-e", "-f", "--regexp", "--file"})
+# Search options that take a separate value, which is not a path.
+_VALUE_OPTIONS = frozenset(
+    {"-d", "--directories", "-D", "--devices", "-m", "--max-count", "-A", "-B", "-C",
+     "--context", "--after-context", "--before-context", "--label", "--include",
+     "--exclude", "--exclude-dir", "--binary-files", "-g", "--glob", "-t", "--type",
+     "-T", "--type-not", "-M", "--max-columns", "--max-depth", "--ignore-dir"}
+)  # fmt: skip
+# Logging in again (to another server or account) or out changes whose role applies
+# here: only the person does that. `botrbac [global options] login`, any spelling.
+# Words may be split by spaces, quotes or commas (`pty.spawn(['botrbac','login'])`).
+_LOGIN_COMMAND = re.compile(r"\bbotrbac(?:_cli)?\b[^;&|\n]*?\b(?:login|logout)\b")
+_SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
+# Read tools that only give names back (`Glob`, `LS`, `list_directory`): they may look
+# at a folder that holds the login. Every other read tool gives file contents back, and
+# one handed a folder (Gemini CLI's `read_many_files`) reads every file under it.
+_NAME_TOOLS = frozenset({"Glob", "LS", "glob", "list_directory"})
+_NAME_WORDS = frozenset({"list", "glob", "ls", "stat"})
+# Arguments of a read tool that are text to look for, not a path.
+_TEXT_KEYS = frozenset({"pattern", "query", "regex", "regexp", "content", "text", "prompt"})
+# Taking botrbac itself out with a package manager leaves the hook's command missing,
+# and most agents then let every call through. `uv tool uninstall scoped-drive-mcp`,
+# `pip uninstall -y botrbac`, `python -m pip uninstall …`, `pipx uninstall …`. Both names
+# stay: the distribution is `botrbac` from 0.2.0, and installs made before that are still
+# listed as `scoped-drive-mcp`.
+_UNINSTALL_COMMAND = re.compile(
+    r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b[^;&|\n]*?\b(?:uninstall|remove)\b"
+    r"[^;&|\n]*?\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
+)
+# The forms that name no package and take every tool out: `pipx uninstall-all`,
+# `uv tool uninstall --all`.
+_UNINSTALL_ALL = re.compile(
+    r"\b(?:pipx|uv)\b[^;&|\n]*?(?:\buninstall-all\b|\buninstall\b[^;&|\n]*?(?<!\S)--all\b)"
+)
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
 _COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "install"})
 # Copy commands whose -t names the destination folder (rsync's -t keeps times).
@@ -136,7 +199,8 @@ _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _GLOB = re.compile(r"[*?\[]")
 _MAX_WORDS = 400
 
-# (word, folder it is relative to, "look" | "remove" | "change")
+# (word, folder it is relative to, "look" | "sweep" | "remove" | "change"). A sweep
+# only looks, but reads every file under the folder it names.
 Word = tuple[str, Path, str]
 
 
@@ -149,6 +213,47 @@ def _tokens(command: str) -> list[str]:
         return list(lex)
     except ValueError:  # unbalanced quotes: the raw words
         return command.split()
+
+
+def _paths(name: str, rest: list[str]) -> list[str]:
+    """The words of a sweep that may name a folder. A search's first plain word is its
+    pattern, unless an option gave the pattern: a file named like the pattern must not
+    stand in for the folder (`touch token && rg token`)."""
+    plain = []
+    skip = False
+    for a in rest:
+        if skip:
+            skip = False  # an option's value (`-d recurse`, `-e token`), not a path
+        elif a in _PATTERN_OPTIONS or (name in _PATTERN_FIRST and a in _VALUE_OPTIONS):
+            skip = True
+        elif not a.startswith("-"):
+            plain.append(a)
+    if name in _PATTERN_FIRST and not any(a in _PATTERN_OPTIONS for a in rest):
+        return plain[1:]
+    if name == "git":
+        return []  # `git grep`: the repository, or the paths after `--`
+    return plain
+
+
+def _recursive(name: str, args: list[str]) -> bool:
+    """Whether `grep`/`cp` were told to recurse (`-r`, `-R`, `-a`, `-d recurse` …)."""
+    flags = set(_RECURSIVE_COMMANDS.get(name, ""))
+    if not flags:
+        return False
+    for i, a in enumerate(args):
+        if i == 0:
+            continue
+        if a == "--":
+            return False
+        if a in ("--recursive", "--dereference-recursive", "--archive") or a.startswith(
+            "--directories=recurse"
+        ):
+            return True
+        if a in ("-d", "--directories") and args[i + 1 : i + 2] == ["recurse"]:
+            return True
+        if a.startswith("-") and not a.startswith("--") and set(a[1:]) & flags:
+            return True
+    return False
 
 
 def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
@@ -180,6 +285,10 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
             out += _shell_words(rest[rest.index("-c") + 1], base, depth + 1)
         elif depth < 3 and name == "eval":
             out += _shell_words(" ".join(rest), base, depth + 1)
+        git_grep = name == "git" and "grep" in rest
+        sweep = name in _SWEEP_COMMANDS or _recursive(name, args) or git_grep
+        if sweep and not any(_exists(a, base) for a in _paths(name, rest)):
+            out.append((".", base, "sweep"))  # `rg token`: searches the working folder
         if name in _REMOVE_COMMANDS:
             kind = "remove"
         elif name in _LOOK_COMMANDS and not any(
@@ -200,6 +309,8 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
             message = name == "git" and i > 0 and args[i - 1] in ("-m", "--message")
             source = name in _COPY_COMMANDS and i < last and i != dest
             out.append((word, base, "look" if message or source else kind))
+            if sweep and i > 0:
+                out.append((word, base, "sweep"))
         if len(out) > _MAX_WORDS:
             break
     return out[:_MAX_WORDS]
@@ -251,6 +362,19 @@ def _resolved(text: str, base: Path | None = None) -> Path | None:
         return None
 
 
+_AGENT_FILES = (".claude/settings.json", ".claude/settings.local.json", *OTHER_AGENT_FILES)
+
+
+def _agent_file(path: Path) -> bool:
+    text = path.as_posix()
+    return any(text.endswith("/" + name) for name in _AGENT_FILES)
+
+
+def _exists(text: str, base: Path) -> bool:
+    found = _resolved(text, base)
+    return found is not None and found.exists()
+
+
 def _within(path: Path, target: Path) -> bool:
     return path == target or target in path.parents
 
@@ -298,15 +422,87 @@ def _candidates(word: str, base: Path) -> tuple[list[Path], list[str] | None]:
     return paths, _pattern_parts(word, base)
 
 
-def _words(tool: str, raw: list[str]) -> list[Word]:
+def _path_arguments(value: Any, depth: int = 0) -> list[str]:
+    """A read tool's arguments that may name a file or folder (not what it looks for)."""
+    if depth > 6:
+        return []
+    if isinstance(value, str):
+        return [value] if len(value) <= 4096 else []
+    if isinstance(value, dict):
+        return [
+            s
+            for k, v in value.items()
+            if not (isinstance(v, str) and str(k).lower() in _TEXT_KEYS)
+            for s in _path_arguments(v, depth + 1)
+        ]
+    if isinstance(value, list):
+        return [s for v in value for s in _path_arguments(v, depth + 1)]
+    return []
+
+
+def _glob_folder(word: str, base: Path) -> str | None:
+    """The folder a glob starts from (`~/.config` for `~/.config/**/*.json`)."""
+    if not _GLOB.search(word) or word.startswith("-"):
+        return None
+    try:
+        path = Path(_expand(word))
+        parts = (path if path.is_absolute() else base / path).parts
+    except (ValueError, RuntimeError):
+        return None
+    fixed = next((i for i, part in enumerate(parts) if _GLOB.search(part)), len(parts))
+    return str(Path(*parts[:fixed])) if fixed else None
+
+
+def _reads_contents(tool: str) -> bool:
     name = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
-    cwd = Path.cwd()
+    # By its first whole word (`list_directory`, `listFiles`): `lsp_read` and
+    # `status_report` are not listings.
+    first = re.split(r"[_\-.]+|(?<=[a-z])(?=[A-Z])", name)[0].lower()
+    return is_read_only(tool) and name not in _NAME_TOOLS and first not in _NAME_WORDS
+
+
+def _program_files() -> list[Path]:
+    """botrbac's own program, as the hook's command names it and where it really is, and
+    the folders of the code it runs: with either gone the hook cannot start."""
+    found = {shutil.which("botrbac"), sys.argv[0] if sys.argv and sys.argv[0] else None}
+    out: set[Path] = set()
+    for text in found:
+        if text and os.path.basename(text).startswith("botrbac") and os.path.isabs(text):
+            out |= {Path(os.path.abspath(text)), Path(os.path.realpath(text))}
+    for package in ("botrbac_cli", "scoped_drive_mcp"):
+        try:
+            spec = importlib.util.find_spec(package)
+        except (ImportError, ValueError):
+            spec = None
+        for folder in (spec.submodule_search_locations or []) if spec else []:
+            out.add(Path(os.path.realpath(folder)))
+    return sorted(out)
+
+
+def _words(tool: str, raw: list[str], arguments: Any, cwd: Path) -> list[Word]:
+    name = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
     short = [t for t in raw if len(t) <= 100_000]
     kind = "look" if is_read_only(tool) else "change"
     # Each whole argument (a path with spaces) and each word of it (a command's paths).
     # Only whole arguments and shell words count against folders: a word in an edit's
     # text is not the path being changed.
     out: list[Word] = [(t, cwd, kind) for t in short if len(t) <= 4096]
+    if name in _SEARCH_TOOLS:
+        # A search tool reads every file under its folder (the working folder if none).
+        where = arguments if isinstance(arguments, dict) else {}
+        folder = next(
+            (where[k] for k in ("path", "dir_path", "directory", "dir") if where.get(k)), "."
+        )
+        if isinstance(folder, str):
+            out.append((folder, cwd, "sweep"))
+    if _reads_contents(tool):
+        # Any tool that gives contents back reads every file under a folder it is
+        # handed, or under the folder its glob starts from.
+        for text in _path_arguments(arguments)[:_MAX_WORDS]:
+            out.append((text, cwd, "sweep"))
+            start = _glob_folder(text, cwd)
+            if start is not None:
+                out.append((start, cwd, "sweep"))
     if name in SHELL_TOOLS:
         for text in short:
             out += _shell_words(text, cwd)
@@ -349,46 +545,69 @@ def is_read_only(tool: str) -> bool:
     )
 
 
-def refusal(tool: str, arguments: Any) -> str | None:
-    """Why this call must be refused, or None. `arguments` is the tool's input."""
+def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
+    """Why this call must be refused, or None. `arguments` is the tool's input; `cwd`
+    the agent's working folder, which relative paths are read against (the hook's own
+    folder when the agent does not say)."""
     raw = _strings(arguments)
     if not raw:
         return None
+    base_dir = Path(cwd) if cwd and os.path.isabs(cwd) else Path.cwd()
     texts = _normalised(raw)
     protected, login = markers()
-    targets, login_file = _targets()
-    folders, broad = _folders()
+    targets, secrets = _targets(base_dir)
+    folders, broad = _folders(base_dir)
     read_only = is_read_only(tool)
+    programs = [] if read_only else _program_files()
     found: str | None = None
-    for word, base, kind in _words(tool, raw):
+    for word, base, kind in _words(tool, raw, arguments, base_dir):
         paths, pattern = _candidates(word, base)
-        if login_file in paths or (pattern and _glob_matches(pattern, login_file)):
-            return "it names botrbac's login file, which holds its tokens"
+        for secret in secrets:
+            if secret in paths or (pattern and _glob_matches(pattern, secret)):
+                return "it names botrbac's login file or key, which hold its tokens"
+            if kind == "sweep" and any(_within(secret, p) for p in paths):
+                return (
+                    "it searches or copies a folder that holds botrbac's login file and "
+                    "key. Name a folder that does not contain botrbac's own folder"
+                )
         if read_only or found is not None:
             continue
         hit = next((p for p in paths for t in targets if _within(p, t)), None)
-        if hit is None and kind != "look":
+        if hit is None:
+            # An agent's settings file under any folder, whatever the working folder is
+            # (`cd .claude`, then `> settings.json`).
+            hit = next((p for p in paths if _agent_file(p)), None)
+        if hit is None and kind not in ("look", "sweep"):
             hit = next(
                 (p for p in paths if p in folders or (kind == "remove" and p in broad)),
                 None,
             )
+        if hit is None and kind == "remove":
+            # botrbac's own program, or a folder it is in: without it the hook cannot run.
+            hit = next((p for p in paths for b in programs if _within(b, p)), None)
         if hit is None and pattern:
             hit = next((t for t in targets if _glob_matches(pattern, t)), None)
-            if hit is None and kind != "look":
+            if hit is None and kind not in ("look", "sweep"):
                 hit = next((f for f in folders if _glob_matches(pattern, f)), None)
             if hit is None and kind == "remove":
                 hit = next((b for b in broad if _glob_matches(pattern, b)), None)
         if hit is not None:
             found = str(hit)
     if any(m in t for t in texts for m in login):
-        return "it names botrbac's login file, which holds its tokens"
+        return "it names botrbac's login file or key, which hold its tokens"
     if read_only:
         return None
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
+    if found is None and any(_LOGIN_COMMAND.search(t) for t in texts):
+        found = "botrbac login"
+    if found is None and any(
+        _UNINSTALL_COMMAND.search(t) or _UNINSTALL_ALL.search(t) for t in texts
+    ):
+        found = "uninstall botrbac"
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "
-            "settings, ~/.claude.json, botrbac's own folder, the folders that hold them, "
-            "or switching hooks off). Ask the person to make that change"
+            "settings, ~/.claude.json, botrbac's own folder or program, the folders that "
+            "hold them, or switching hooks off). Ask the person to make that change"
         )
     return None

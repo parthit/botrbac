@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import sys
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,8 +23,8 @@ from mcp.client.streamable_http import streamablehttp_client
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import __version__, policy, state
-from .patterns import normalize_server
+from . import __version__, handoff, policy, state
+from .patterns import normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
 from .sealing import describe
@@ -31,17 +32,12 @@ from .sealing import describe
 logger = logging.getLogger("botrbac.gateway")
 SEPARATOR = "__"
 SYNC_EVERY = 60.0
-_UNSAFE = re.compile(r"[^A-Za-z0-9_.:-]")
 
 
 def load_config() -> dict[str, Any]:
     data = state.read_json("config.json", {}) or {}
     servers = data.get("servers")
     return {"servers": servers if isinstance(servers, dict) else {}}
-
-
-def safe_tool(name: str) -> str:
-    return (_UNSAFE.sub("_", name) or "tool")[:128]
 
 
 @dataclass
@@ -79,12 +75,10 @@ class Gateway:
         for raw_name, spec in servers.items():
             name = normalize_server(str(raw_name))
             try:
-                session = await stack.enter_async_context(_open(spec))
-                await session.initialize()
-                upstream = Upstream(name, session, await _all_tools(session))
+                upstream = await _start(stack, name, spec)
             except Exception as exc:  # noqa: BLE001 - one broken server must not stop the rest
                 self.failed[name] = type(exc).__name__
-                print(f"botrbac: could not start {name}: {exc}", file=sys.stderr)
+                print(f"botrbac: could not start {name}: {_reason(exc)}", file=sys.stderr)
                 continue
             self.add(upstream)
 
@@ -125,7 +119,12 @@ class Gateway:
             )
         return out
 
-    async def call(self, exposed: str, arguments: dict[str, Any]) -> types.CallToolResult:
+    async def call(
+        self, exposed: str, arguments: dict[str, Any], tool_use_id: str | None = None
+    ) -> types.CallToolResult:
+        # The agent's ids (session, prompt, call, subagent), left by its PreToolUse hook.
+        # Provenance only: they never change the decision below.
+        ids: dict[str, Any] = await asyncio.to_thread(handoff.take, exposed, arguments, tool_use_id)
         route = self.routes.get(exposed)
         if route is None:
             self.queue.add(
@@ -136,6 +135,7 @@ class Gateway:
                 via="gateway",
                 command=describe(arguments),
                 **policy.session_fields(),
+                **ids,
             )
             return _error(f"Unknown tool {exposed!r}.")
         decision = self.enforcer.decide(route.tool_id)
@@ -146,6 +146,7 @@ class Gateway:
             "via": "gateway",
             "command": describe(arguments),
             **policy.session_fields(),
+            **ids,
         }
         guarded = refusal(route.tool_id, arguments)
         if guarded:
@@ -184,7 +185,7 @@ class Gateway:
         @app.call_tool(validate_input=False)
         async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
             self._note_agent(app)
-            return await self.call(name, arguments)
+            return await self.call(name, arguments, _tool_use_id(app))
 
         return app
 
@@ -194,6 +195,21 @@ class Gateway:
         with contextlib.suppress(Exception):
             info = app.request_context.session.client_params.clientInfo  # type: ignore[union-attr]
             self.agent = re.sub(r"[^A-Za-z0-9_.-]", "-", info.name)[:40] or None
+
+
+# Keys under which an MCP client may send the agent's own call id in a request's
+# `_meta` (Claude Code uses the first). Used only to pair the hook's ids with the call.
+_META_CALL_IDS = ("claudecode/toolUseId", "toolUseId", "tool_use_id")
+
+
+def _tool_use_id(app: Server) -> str | None:
+    with contextlib.suppress(Exception):
+        meta = app.request_context.meta
+        extra = meta.model_dump() if meta is not None else {}
+        for key in _META_CALL_IDS:
+            if isinstance(extra.get(key), str):
+                return str(extra[key])
+    return None
 
 
 def _error(message: str) -> types.CallToolResult:
@@ -215,7 +231,7 @@ async def _all_tools(session: ClientSession) -> list[types.Tool]:
 
 
 @contextlib.asynccontextmanager
-async def _open(spec: dict[str, Any]):
+async def _open(spec: dict[str, Any]) -> AsyncIterator[ClientSession]:
     """A client session to one upstream: {command, args, env} or {url, headers}."""
     if spec.get("url"):
         async with (
@@ -239,6 +255,55 @@ async def _open(spec: dict[str, Any]):
         ClientSession(read, write) as session,
     ):
         yield session
+
+
+def _reason(exc: BaseException) -> str:
+    """One line for a failure, looking inside the group a transport's tasks raise."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return str(exc) or type(exc).__name__
+
+
+async def _start(stack: AsyncExitStack, name: str, spec: dict[str, Any]) -> Upstream:
+    """Open one upstream in a task of its own and wait until it has listed its tools.
+
+    A transport runs background tasks, and one that fails (a web server that cannot be
+    reached) cancels whatever task opened it. Opened in the gateway's own task, that took
+    every other server down with it. In its own task, only that upstream is lost. The
+    task stays until the gateway closes, so the transport is closed where it was opened.
+    """
+    loop = asyncio.get_running_loop()
+    ready: asyncio.Future[Upstream] = loop.create_future()
+    done = asyncio.Event()
+
+    async def run() -> None:
+        try:
+            async with _open(spec) as session:
+                await session.initialize()
+                upstream = Upstream(name, session, await _all_tools(session))
+                if not ready.done():
+                    ready.set_result(upstream)
+                await done.wait()
+        except BaseException as exc:  # noqa: BLE001 - reported below, never raised into the gateway
+            if not ready.done():
+                # Cancelled by its own transport's failure, or failed outright.
+                ready.set_exception(RuntimeError(_reason(exc)))
+            elif not done.is_set() and not isinstance(exc, asyncio.CancelledError):
+                print(f"botrbac: lost {name}: {_reason(exc)}", file=sys.stderr)
+            if isinstance(exc, asyncio.CancelledError):
+                raise  # cancelled stays cancelled: `close` below, or the loop shutting down
+
+    task = asyncio.create_task(run(), name=f"botrbac-upstream-{name}")
+
+    async def close() -> None:
+        done.set()
+        with contextlib.suppress(BaseException):
+            await asyncio.wait_for(task, 5)
+        if ready.done() and not ready.cancelled():
+            ready.exception()  # read, so one nobody waited for is not reported at exit
+
+    stack.push_async_callback(close)
+    return await ready
 
 
 async def serve(agent: str | None, api: Any) -> None:

@@ -46,6 +46,10 @@ class PairingMixin:
     _purge: Callable[[str], int]
     # From `WebhookMixin`: an assistant that is removed loses its wake-up webhook.
     _index_hook: Callable[[str, str, bool], None]
+    # From `HoldsMixin`: an assistant that is removed gives up the files it held.
+    _drop_holds: Callable[[str, str], None]
+    # From `CollabMixin`: a pairing that is turned off loses its board.
+    _purge_board: Callable[[str], None]
 
     def request_link(
         self, email: str, invite_code: str | None = None, new_invite: bool = False
@@ -85,7 +89,7 @@ class PairingMixin:
                 side = "a" if you == link["email_a"] else "b"
                 if not self._approved(link_id, side, link=link):
                     needs += 1
-        unread = len(self._inbox_index(you, None, unread_only=True))
+        unread = len(self._inbox_index(you, None, True))
         return {
             "needs_approval": needs,
             "active": active,
@@ -96,8 +100,15 @@ class PairingMixin:
 
     def needs_approval_count(self, email: str) -> int:
         """Pairings waiting on this person's approval. Cheap enough for every page's nav."""
+        people, own = self.needs_approval_counts(email)
+        return people + own
+
+    def needs_approval_counts(self, email: str) -> tuple[int, int]:
+        """Pairings waiting on this person's approval: (with other people, between two of
+        their own assistants). The dashboard shows the first on Sharing, the second on
+        Activity, where those assistants' messages are."""
         you = _email(email)
-        count = 0
+        people = own = 0
         for link_id in self._user_link_ids(you):
             peer = self._peer(link_id)
             if not peer or self._revoked(link_id):
@@ -107,8 +118,13 @@ class PairingMixin:
                 continue
             side = "a" if you == link["email_a"] else "b"
             if not self._approved(link_id, side, peer, link):
-                count += 1
-        return count
+                # Same rule as the dashboard's is_own_pairing, so a badge and its card
+                # are always on the same page.
+                if link.get("same_account") or link.get("own_only"):
+                    own += 1
+                else:
+                    people += 1
+        return people, own
 
     def list_links(self, email: str) -> dict[str, Any]:
         you = _email(email)
@@ -116,6 +132,8 @@ class PairingMixin:
         for link_id in self._user_link_ids(you):
             link = self._link(link_id)
             if link is None or you not in _parties(link, self._peer(link_id)):
+                continue
+            if not self._in_scope(link):
                 continue
             links.append(self._public_link(link, you))
         links.sort(key=lambda item: item["created_at"], reverse=True)
@@ -288,7 +306,7 @@ class PairingMixin:
                 link_id = _id("lnk")
                 if not self.store.set_if_absent(f"bridge:invite:{code}", link_id, ex=INVITE_TTL):
                     continue
-                link = {
+                link: dict[str, Any] = {
                     "link_id": link_id,
                     "email_a": you,
                     "invite_code": code,
@@ -299,6 +317,10 @@ class PairingMixin:
                 if assistant is not None:
                     link["grant_a"] = assistant.grant_id
                     link["label_a"] = assistant.label
+                    if assistant.scoped:
+                        # Made through a named role: only this person's own assistants
+                        # may join it (see `_redeem`).
+                        link["own_only"] = True
                 self.store.set(f"bridge:link:{link_id}", json.dumps(link))
                 self.store.hset(f"bridge:user:{you}", link_id, link["created_at"])
                 return self._public_link(link, you)
@@ -316,8 +338,17 @@ class PairingMixin:
         if link is None or link["invite_code"] != code:
             self._charge_attempt(you)
             raise MailboxError("invite_not_found", "That invite code does not exist.")
+        if link.get("own_only") and you != link["email_a"]:
+            # An invite made through a named role never becomes a pairing with another
+            # person. Answered like a code that does not exist.
+            self._charge_attempt(you)
+            raise MailboxError("invite_not_found", "That invite code does not exist.")
         if you == link["email_a"] and self._self_join(link):
             return self._redeem_self(you, link)
+        if not self._in_scope(link):
+            # A call through a named role joins only its own person's assistants.
+            self._charge_attempt(you)
+            raise MailboxError("invite_not_found", "That invite code does not exist.")
         if link.get("same_account"):
             assistant = current_assistant.get()
             grants = (link.get("grant_a"), link.get("grant_b"))
@@ -340,7 +371,7 @@ class PairingMixin:
             raise MailboxError(
                 "already_paired",
                 f"You already have a pairing with {link['email_a']}. Use that one, or turn it "
-                "off on the Sharing page (People) before joining a new one.",
+                "off on the Sharing page (Pairings) before joining a new one.",
                 link_id=existing["link_id"],
                 status=self._status(existing),
                 manage_url=self._page(),
@@ -393,10 +424,10 @@ class PairingMixin:
             raise MailboxError(
                 "already_paired",
                 "These two assistants are already paired. Use that pairing, or turn it off "
-                "on the Sharing page (People) before joining a new one.",
+                "on the Activity page (Mailbox) before joining a new one.",
                 link_id=existing["link_id"],
                 status=self._status(existing),
-                manage_url=self._page(),
+                manage_url=self._page(own=True),
             )
         claim = f"bridge:selfclaim:{link_id}"
         peer_key = f"bridge:peer:{link_id}"
@@ -427,7 +458,8 @@ class PairingMixin:
         self.store.delete(f"bridge:hook:{slot}")
         self.store.delete(f"bridge:hookerr:{slot}")
         self.store.delete(f"bridge:hooklast:{slot}")
-        self._index_hook(you, slot, present=False)
+        self._index_hook(you, slot, False)
+        self._drop_holds(you, grant_id)
         ended = 0
         for link_id in self._user_link_ids(you):
             link = self._link(link_id)
@@ -504,7 +536,7 @@ class PairingMixin:
         if peer:
             peer_side = "b" if you == link["email_a"] else "a"
             peer_approved = self._approved(link["link_id"], peer_side, link=link)
-        page = self._page()
+        page = self._page(own=bool(link.get("own_only")))
         code_live = self._invite_live(link)
         show_code = status in ("awaiting_peer", "pending_approval") and code_live
         needs_you = status == "pending_approval" and not you_approved
@@ -524,6 +556,9 @@ class PairingMixin:
             # A pairing with another person shares documents only. It never carries mail.
             "mailbox": False,
             "created_by_you": link["email_a"] == you,
+            # False for an invite made through a named role: only this person's own
+            # assistants may join it (see `_redeem`). The Sharing page reads this.
+            "peer_can_join": not link.get("own_only"),
             **({"invite_code": link["invite_code"]} if show_code else {}),
             **(
                 {"invite_expires_at": link["invite_expires_at"]}
@@ -542,7 +577,13 @@ class PairingMixin:
             ),
             "manage_url": page,
             "created_at": link["created_at"],
-            "next_step": _next_step(shown, you_approved, peer, ended, you),
+            "next_step": (
+                "Give this invite code to another of your human's own assistants. It joins "
+                "with request_link, then your human approves the pair on the Activity page "
+                "(Mailbox). Another person cannot join this invite."
+                if link.get("own_only") and shown == "awaiting_peer"
+                else _next_step(shown, you_approved, peer, ended, you)
+            ),
         }
 
     def _public_self_link(self, link: dict[str, Any], you: str) -> dict[str, Any]:
@@ -553,12 +594,12 @@ class PairingMixin:
         status = self._status(link)
         ended = self._ended(link["link_id"]) if status == "revoked" else None
         approved = self._approved(link["link_id"], "a", link=link)
-        page = self._page()
+        page = self._page(own=True)
         needs_you = status == "pending_approval" and not approved
         you_label = str(link.get(f"label_{side}") or link.get("label_a") or "") if side else None
         peer_label = str(link.get(f"label_{other}") or "your other assistant")
         if status == "pending_approval":
-            step = "Approve on the Sharing page (People) to connect your two assistants."
+            step = "Approve on the Activity page (Mailbox) to connect your two assistants."
         elif status == "active":
             step = (
                 f"Your assistants are connected. Send to {peer_label} on this link_id."
@@ -600,8 +641,9 @@ class PairingMixin:
             "next_step": step,
         }
 
-    def _page(self) -> str:
-        return f"{self.base_url}/sharing?tab=people" if self.base_url else "/sharing?tab=people"
+    def _page(self, own: bool = False) -> str:
+        path = "/activity?tab=mailbox" if own else "/sharing?tab=people"
+        return f"{self.base_url}{path}" if self.base_url else path
 
     def _invite_live(self, link: dict[str, Any]) -> bool:
         return self._stamp(link["invite_expires_at"]) > self._now()
@@ -618,11 +660,30 @@ class PairingMixin:
             assistant = current_assistant.get()
             if assistant is not None and link.get("grant_a") not in (None, assistant.grant_id):
                 continue
+            if not self._in_scope(link):
+                continue  # a named role is not handed the person's dashboard invite
             if self.store.get(f"bridge:invite:{link['invite_code']}") != link_id:
                 continue
             if found is None or link["created_at"] > found["created_at"]:
                 found = link
         return found
+
+    def dashboard_invites_waiting(self, email: str) -> int:
+        """Invites this person made on the dashboard (with no assistant) that nobody has
+        joined and that have not expired. The dashboard caps these. Codes an assistant
+        made are left out: some can only be joined by the person's own assistants, and
+        the person may not even know they exist, so they must not use up the cap."""
+        you = _email(email)
+        waiting = 0
+        for link_id in self._user_link_ids(you):
+            if self._revoked(link_id) or self._peer(link_id):
+                continue
+            link = self._link(link_id)
+            if link is None or link["email_a"] != you or link.get("grant_a"):
+                continue
+            if self._invite_live(link):
+                waiting += 1
+        return waiting
 
     def _live_link_between(self, you: str, other: str) -> dict[str, Any] | None:
         """An active or pending pairing between these two people, if there is one."""
@@ -659,6 +720,12 @@ class PairingMixin:
         self._mark_ended(link, at)
         for side in ("a", "b"):
             self.store.hdel(f"bridge:appr:{link['link_id']}", side)
+        try:
+            # A board can be written only while the pairing is on, so it goes with it.
+            self._purge_board(link["link_id"])
+        except Exception:
+            # The pairing is off either way; the notes then end at their own expiry.
+            logging.getLogger(__name__).warning("board_purge_failed", exc_info=True)
         peer = self._peer(link["link_id"])
         if self.on_unpaired is None or link.get("same_account") or not peer:
             return
@@ -708,7 +775,20 @@ class PairingMixin:
         link = self._link(link_id)
         if link is None or you not in _parties(link, self._peer(link_id)):
             raise MailboxError("not_found", "No matching link for this person.")
+        if not self._in_scope(link):
+            raise MailboxError("not_found", "No matching link for this person.")
         return link
+
+    def _in_scope(self, link: dict[str, Any]) -> bool:
+        """Whether this call may see the pairing at all. Only a call through a named role
+        (`Assistant.scoped`) is narrowed: to pairings of this person's own assistants
+        that the calling app is a side of, and its own invites nobody joined yet."""
+        assistant = current_assistant.get()
+        if assistant is None or not assistant.scoped:
+            return True
+        if link.get("same_account"):
+            return assistant.grant_id in (link.get("grant_a"), link.get("grant_b"))
+        return link.get("grant_a") == assistant.grant_id and not self._peer(link["link_id"])
 
     def _require_active(self, you: str, link_id: str) -> dict[str, Any]:
         link = self._require_party(you, link_id)
@@ -864,8 +944,11 @@ class PairingMixin:
 
     def _mine(self, you: str) -> set[str]:
         """Every address this call may read mail for."""
-        found = {you}
         assistant = current_assistant.get()
+        if assistant is not None and assistant.scoped:
+            # Through a named role: this app's own inbox, never the account's.
+            return {_self_addr(you, assistant.grant_id)}
+        found = {you}
         # Not gated on the switch: mail already delivered stays readable until it expires.
         if assistant is not None:
             found.add(_self_addr(you, assistant.grant_id))

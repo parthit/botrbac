@@ -1,371 +1,46 @@
-"""The storage backends: the `KeyValueStore` protocol and its in-memory, Upstash Redis and
-Postgres implementations, with the Lua scripts and SQL they run."""
+"""The Postgres backend (`PostgresStore`, with the SQL it runs), and the name the other
+backends are imported under.
+
+The protocol is in `protocol.py`, the in-memory store in `memory.py` and Upstash Redis
+in `redis.py`; all three stay importable from here. `PostgresStore` stays in this module
+because its settings (`PG_IDLE_SECONDS` and the rest) are looked up here.
+"""
 
 import contextlib
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any
+
+from .memory import MemoryStore  # noqa: F401
+from .protocol import (  # noqa: F401
+    _INBOX_TOKEN,
+    Budget,
+    KeyValueStore,
+    Once,
+    OverNote,
+    Read,
+    log_row,
+    log_row_in_steps,
+    parse_inbox_token,
+    read_many,
+    utc_now,
+)
+from .redis import (  # noqa: F401
+    _HSWAP_SCRIPT,
+    _INCR_SCRIPT,
+    _LDROP_EXPIRED_SCRIPT,
+    _LOG_ROW_SCRIPT,
+    _LREPLACE_SCRIPT,
+    _READ_MANY_SCRIPT,
+    _REPLACE_LIST_SCRIPT,
+    _SWAP_SCRIPT,
+    RedisStore,
+)
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")
-
-_REPLACE_LIST_SCRIPT = """
-redis.call('DEL', KEYS[1])
-for i = #ARGV, 1, -1 do
-    redis.call('LPUSH', KEYS[1], ARGV[i])
-end
-return #ARGV
-"""
-
-_INCR_SCRIPT = """
-local n = redis.call('INCR', KEYS[1])
-if tonumber(n) == 1 then
-    redis.call('EXPIRE', KEYS[1], ARGV[1])
-end
-return n
-"""
-
-# Inbox rows are msg_id|link_id|created_epoch|expires_epoch|unread. Anything else is dropped.
-_INBOX_TOKEN = re.compile(r"^([^|]+)\|([^|]+)\|([0-9]+)\|([0-9]+)\|([01])$")
-
-_LDROP_EXPIRED_SCRIPT = """
-local now = tonumber(ARGV[1])
-local removed = 0
-for _, value in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
-    local expires = string.match(value, '^[^|]+|[^|]+|[0-9]+|([0-9]+)|[01]$')
-    if (not expires) or (tonumber(expires) <= now) then
-        redis.call('LREM', KEYS[1], 0, value)
-        removed = removed + 1
-    end
-end
-return removed
-"""
-
-_SWAP_SCRIPT = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-    redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
-    return 1
-end
-return 0
-"""
-
-_HSWAP_SCRIPT = """
-if redis.call('HGET', KEYS[1], ARGV[1]) == ARGV[2] then
-    redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
-    return 1
-end
-return 0
-"""
-
-_LREPLACE_SCRIPT = """
-local replaced = 0
-local index = 0
-while true do
-    local value = redis.call('LINDEX', KEYS[1], index)
-    if not value then
-        break
-    end
-    if value == ARGV[1] then
-        redis.call('LSET', KEYS[1], index, ARGV[2])
-        replaced = replaced + 1
-    end
-    index = index + 1
-end
-return replaced
-"""
-
-
-def parse_inbox_token(value: str) -> tuple[str, str, int, int, bool] | None:
-    """Return msg_id, link_id, created epoch, expires epoch, and unread. None if malformed."""
-    match = _INBOX_TOKEN.fullmatch(value)
-    if match is None:
-        return None
-    return (
-        match.group(1),
-        match.group(2),
-        int(match.group(3)),
-        int(match.group(4)),
-        match.group(5) == "1",
-    )
-
-
-def utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-class KeyValueStore(Protocol):
-    def get(self, key: str) -> str | None: ...
-    def set(self, key: str, value: str, ex: int | None = None) -> None: ...
-    def delete(self, key: str) -> None: ...
-    def hset(self, key: str, field: str, value: str) -> None: ...
-    def hget(self, key: str, field: str) -> str | None: ...
-    def hgetall(self, key: str) -> dict[str, str]: ...
-    def hdel(self, key: str, field: str) -> None: ...
-    def lpush(self, key: str, value: str) -> None: ...
-    def ltrim(self, key: str, start: int, stop: int) -> None: ...
-    def lrange(self, key: str, start: int, stop: int) -> list[str]: ...
-    def lrem(self, key: str, value: str) -> int: ...
-    def lreplace(self, key: str, old: str, new: str) -> int: ...
-    def ldrop_expired(self, key: str, now: int) -> int: ...
-    def incr(self, key: str, ex: int) -> int: ...
-    def set_if_absent(self, key: str, value: str, ex: int) -> bool: ...
-
-
-class MemoryStore:
-    """Thread-safe in-memory store with expiring keys. Per process only."""
-
-    kind = "memory"
-
-    def __init__(self, clock: Callable[[], float] = time.time):
-        self._clock = clock
-        self._lock = threading.Lock()
-        self._values: dict[str, tuple[float | None, Any]] = {}
-
-    def _live(self, key: str) -> Any:
-        item = self._values.get(key)
-        if item is None:
-            return None
-        expires, value = item
-        if expires is not None and expires <= self._clock():
-            del self._values[key]
-            return None
-        return value
-
-    def get(self, key: str) -> str | None:
-        with self._lock:
-            value = self._live(key)
-            return value if isinstance(value, str) else None
-
-    def getdel(self, key: str) -> str | None:
-        """Return a string value and delete it. Expired keys disappear."""
-        with self._lock:
-            value = self._live(key)
-            self._values.pop(key, None)
-            return value if isinstance(value, str) else None
-
-    def set(self, key: str, value: str, ex: int | None = None) -> None:
-        with self._lock:
-            expires = self._clock() + ex if ex else None
-            self._values[key] = (expires, value)
-
-    def swap(self, key: str, old: str, new: str) -> bool:
-        """Replace a string with `new` only if it still says `old`. Keeps its expiry."""
-        with self._lock:
-            if self._live(key) != old:
-                return False
-            self._values[key] = (self._values[key][0], new)
-            return True
-
-    def hswap(self, key: str, field: str, old: str, new: str) -> bool:
-        """Replace one hash field with `new` only if it still says `old`."""
-        with self._lock:
-            current = self._live(key)
-            if not isinstance(current, dict) or current.get(field) != old:
-                return False
-            current[field] = new
-            return True
-
-    def delete(self, key: str) -> None:
-        with self._lock:
-            self._values.pop(key, None)
-
-    def hset(self, key: str, field: str, value: str) -> None:
-        with self._lock:
-            current = self._live(key)
-            if not isinstance(current, dict):
-                current = {}
-                self._values[key] = (None, current)
-            current[field] = value
-
-    def hget(self, key: str, field: str) -> str | None:
-        with self._lock:
-            current = self._live(key)
-            return current.get(field) if isinstance(current, dict) else None
-
-    def hgetall(self, key: str) -> dict[str, str]:
-        with self._lock:
-            current = self._live(key)
-            return dict(current) if isinstance(current, dict) else {}
-
-    def hdel(self, key: str, field: str) -> None:
-        with self._lock:
-            current = self._live(key)
-            if isinstance(current, dict):
-                current.pop(field, None)
-
-    def lpush(self, key: str, value: str) -> None:
-        with self._lock:
-            current = self._live(key)
-            if not isinstance(current, list):
-                current = []
-                self._values[key] = (None, current)
-            current.insert(0, value)
-
-    def ltrim(self, key: str, start: int, stop: int) -> None:
-        with self._lock:
-            current = self._live(key)
-            if isinstance(current, list):
-                end = None if stop == -1 else stop + 1
-                current[:] = current[start:end]
-
-    def lrange(self, key: str, start: int, stop: int) -> list[str]:
-        with self._lock:
-            current = self._live(key)
-            if not isinstance(current, list):
-                return []
-            end = None if stop == -1 else stop + 1
-            return list(current[start:end])
-
-    def lrem(self, key: str, value: str) -> int:
-        with self._lock:
-            current = self._live(key)
-            if not isinstance(current, list):
-                return 0
-            kept = [item for item in current if item != value]
-            removed = len(current) - len(kept)
-            current[:] = kept
-            return removed
-
-    def lreplace(self, key: str, old: str, new: str) -> int:
-        with self._lock:
-            current = self._live(key)
-            if not isinstance(current, list):
-                return 0
-            replaced = 0
-            for index, item in enumerate(current):
-                if item == old:
-                    current[index] = new
-                    replaced += 1
-            return replaced
-
-    def ldrop_expired(self, key: str, now: int) -> int:
-        """Remove expired or malformed inbox rows. A concurrent push of a new row stays."""
-        with self._lock:
-            current = self._live(key)
-            if not isinstance(current, list):
-                return 0
-            kept = []
-            removed = 0
-            for item in current:
-                parsed = parse_inbox_token(item)
-                if parsed is not None and parsed[3] > now:
-                    kept.append(item)
-                else:
-                    removed += 1
-            current[:] = kept
-            return removed
-
-    def incr(self, key: str, ex: int) -> int:
-        """Add one and return the new value. An expired key starts again at 1."""
-        with self._lock:
-            current = self._live(key)
-            if isinstance(current, str) and current.isdigit():
-                # A fixed window, like Redis: the first hit sets the expiry, later ones keep it.
-                expires = self._values[key][0]
-                count = int(current) + 1
-            else:
-                expires = self._clock() + ex if ex else None
-                count = 1
-            self._values[key] = (expires, str(count))
-            return count
-
-    def set_if_absent(self, key: str, value: str, ex: int) -> bool:
-        """Set `key` only when it is missing or expired. True when this caller won."""
-        with self._lock:
-            if self._live(key) is not None:
-                return False
-            expires = self._clock() + ex if ex else None
-            self._values[key] = (expires, value)
-            return True
-
-    def replace_list(self, key: str, items: list[str]) -> None:
-        """Replace a list in one step. `items` is newest-first, the same order as `lrange`."""
-        with self._lock:
-            self._values[key] = (None, list(items))
-
-
-class RedisStore:
-    """Upstash Redis over its REST API (`upstash-redis`)."""
-
-    kind = "redis"
-
-    def __init__(self, url: str, token: str):
-        from upstash_redis import Redis
-
-        self._redis = Redis(url=url, token=token, allow_telemetry=False, rest_retries=1)
-
-    def get(self, key: str) -> str | None:
-        value = self._redis.get(key)
-        return None if value is None else str(value)
-
-    def getdel(self, key: str) -> str | None:
-        value = self._redis.getdel(key)
-        return None if value is None else str(value)
-
-    def set(self, key: str, value: str, ex: int | None = None) -> None:
-        self._redis.set(key, value, ex=ex)
-
-    def delete(self, key: str) -> None:
-        self._redis.delete(key)
-
-    def hset(self, key: str, field: str, value: str) -> None:
-        self._redis.hset(key, field, value)
-
-    def hget(self, key: str, field: str) -> str | None:
-        value = self._redis.hget(key, field)
-        return None if value is None else str(value)
-
-    def hgetall(self, key: str) -> dict[str, str]:
-        return {str(k): str(v) for k, v in (self._redis.hgetall(key) or {}).items()}
-
-    def hdel(self, key: str, field: str) -> None:
-        self._redis.hdel(key, field)
-
-    def lpush(self, key: str, value: str) -> None:
-        self._redis.lpush(key, value)
-
-    def ltrim(self, key: str, start: int, stop: int) -> None:
-        self._redis.ltrim(key, start, stop)
-
-    def lrange(self, key: str, start: int, stop: int) -> list[str]:
-        return [str(v) for v in self._redis.lrange(key, start, stop) or []]
-
-    def lrem(self, key: str, value: str) -> int:
-        removed = self._redis.lrem(key, 0, value)
-        return int(removed or 0)
-
-    def swap(self, key: str, old: str, new: str) -> bool:
-        return bool(self._redis.eval(_SWAP_SCRIPT, keys=[key], args=[old, new]))
-
-    def hswap(self, key: str, field: str, old: str, new: str) -> bool:
-        return bool(self._redis.eval(_HSWAP_SCRIPT, keys=[key], args=[field, old, new]))
-
-    def lreplace(self, key: str, old: str, new: str) -> int:
-        value = self._redis.eval(_LREPLACE_SCRIPT, keys=[key], args=[old, new])
-        return int(value or 0)
-
-    def ldrop_expired(self, key: str, now: int) -> int:
-        """Remove expired or malformed inbox rows inside one script. New pushes stay."""
-        value = self._redis.eval(_LDROP_EXPIRED_SCRIPT, keys=[key], args=[now])
-        return int(value or 0)
-
-    def incr(self, key: str, ex: int) -> int:
-        """INCR and, on the first hit, EXPIRE. One script so the TTL cannot be skipped."""
-        value = self._redis.eval(_INCR_SCRIPT, keys=[key], args=[ex])
-        return int(value)
-
-    def set_if_absent(self, key: str, value: str, ex: int) -> bool:
-        """SET NX with a TTL. True only when this caller created the key."""
-        result = self._redis.set(key, value, nx=True, ex=ex)
-        return result is True or result == "OK"
-
-    def replace_list(self, key: str, items: list[str]) -> None:
-        """Replace a list in one Redis script so two copies cannot interleave item by item."""
-        self._redis.eval(_REPLACE_LIST_SCRIPT, keys=[key], args=list(items))
 
 
 # A fixed window, like Redis and MemoryStore: the expiry is set when the counter starts
@@ -394,6 +69,96 @@ RETURNING value
 """
 
 
+# `read_many` as one statement: each (key, field) pair in order, from the strings when
+# the field is NULL and from the hashes when it is not. An expired string reads as missing.
+_PG_READ_MANY_SQL = """
+SELECT COALESCE(k.value, h.value)
+FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY AS r(key, field, ord)
+LEFT JOIN sdm_kv k
+    ON r.field IS NULL AND k.key = r.key
+    AND (k.expires_at IS NULL OR k.expires_at > NOW())
+LEFT JOIN sdm_hash h
+    ON r.field IS NOT NULL AND h.key = r.key AND h.field = r.field
+ORDER BY r.ord
+"""
+
+# `log_row` as one statement. Each step is a CTE that reads the one before it:
+#   first    the once key is claimed (a new row, or one that had expired); with no once
+#            key it is simply one row.
+#   counts   every budget counter goes up by one, as in _PG_INCR_SQL, only if `first`.
+#   verdict  how many counters are past their limit, and how many just passed it.
+#   pushed   the row, or the "over" note, goes onto its list.
+#   trimmed  that list keeps its newest rows. The statement cannot see the row it just
+#            added, so it keeps one fewer of the others. Two of these at the same moment
+#            cannot see each other's row either, so the list can be one over until the
+#            next row trims it.
+_PG_LOG_ROW_SQL = """
+WITH budgets AS (
+    SELECT * FROM unnest(%(counters)s::text[], %(lifetimes)s::int[], %(limits)s::bigint[])
+        AS b(key, ex, lim)
+),
+first AS (
+    {first}
+),
+counts AS (
+    INSERT INTO sdm_kv (key, value, expires_at)
+    SELECT b.key, '1', NOW() + (b.ex * INTERVAL '1 second')
+    FROM budgets b
+    WHERE EXISTS (SELECT 1 FROM first)
+    ON CONFLICT (key) DO UPDATE
+    SET value = (
+        CASE
+            WHEN sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW() THEN 1
+            WHEN sdm_kv.value ~ '^[0-9]+$' THEN sdm_kv.value::bigint + 1
+            ELSE 1
+        END
+    )::text,
+    expires_at = (
+        CASE
+            WHEN sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW()
+                THEN EXCLUDED.expires_at
+            WHEN sdm_kv.value ~ '^[0-9]+$' THEN sdm_kv.expires_at
+            ELSE EXCLUDED.expires_at
+        END
+    )
+    RETURNING key, value::bigint AS n
+),
+verdict AS (
+    SELECT
+        EXISTS (SELECT 1 FROM first) AS first,
+        (SELECT count(*) FROM counts c JOIN budgets b USING (key) WHERE c.n > b.lim) AS over,
+        (SELECT count(*) FROM counts c JOIN budgets b USING (key) WHERE c.n = b.lim + 1)
+            AS just_over
+),
+pushed AS (
+    INSERT INTO sdm_list (key, value)
+    SELECT %(key)s, %(value)s FROM verdict WHERE first AND over = 0
+    UNION ALL
+    SELECT %(over_key)s, %(over_value)s FROM verdict
+    WHERE first AND over = 1 AND just_over = 1 AND %(over_key)s::text IS NOT NULL
+    RETURNING key
+),
+trimmed AS (
+    DELETE FROM sdm_list l USING pushed p
+    WHERE l.key = p.key AND l.pos NOT IN (
+        SELECT pos FROM sdm_list WHERE key = p.key
+        ORDER BY pos DESC LIMIT %(keep)s
+    )
+)
+SELECT first, over, just_over, (SELECT count(*) FROM pushed) FROM verdict
+"""
+_PG_LOG_ROW_ALWAYS = "SELECT 1"
+# As set_if_absent: a row only for a key that was missing or had expired.
+_PG_LOG_ROW_ONCE = """
+    INSERT INTO sdm_kv (key, value, expires_at)
+    VALUES (%(once)s, '1', NOW() + (%(once_ex)s * INTERVAL '1 second'))
+    ON CONFLICT (key) DO UPDATE
+    SET value = EXCLUDED.value, expires_at = EXCLUDED.expires_at
+    WHERE sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW()
+    RETURNING 1
+"""
+
+
 def _close_quietly(conn: Any) -> None:
     with contextlib.suppress(Exception):  # already unusable; nothing to report
         conn.close()
@@ -403,12 +168,19 @@ def _close_quietly(conn: Any) -> None:
 # serverless instance is frozen between requests and the pooler closes idle sockets, so
 # an older one is replaced instead of trusted.
 PG_IDLE_SECONDS = 10.0
-PG_POOL_SIZE = 4
+# Idle connections kept. A dashboard page makes up to eight reads side by side (the nav
+# badges and the page's own, pages/common.py `warm`), and each needs a connection: with
+# fewer kept than that, every page would open new ones (TCP, TLS and sign-in each time)
+# and close them again when it was done.
+PG_POOL_SIZE = 8
 # Expired rows are only removed when their own key is read again, so keys that are
 # written once (rate-limit windows, idempotency marks, abandoned upload pieces) need a
 # sweep. An instance runs a small one (PG_SWEEP_INLINE rows) at most this often, inside
 # whichever request comes next; the daily cron runs full batches until none are left.
 PG_SWEEP_EVERY = 3600.0
+# Advisory lock key that makes instances create the schema one at a time. Any fixed
+# 64-bit number works; this one spells "sdm_ddl" in ASCII.
+PG_SCHEMA_LOCK = 0x73646D5F64646C
 PG_SWEEP_BATCH = 5000
 PG_SWEEP_INLINE = 500
 
@@ -456,44 +228,57 @@ class PostgresStore:
             return
         with self._lock:
             if self._ready:
-                return
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sdm_kv (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL,
-                    expires_at TIMESTAMPTZ
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sdm_hash (
-                    key TEXT NOT NULL,
-                    field TEXT NOT NULL,
-                    value TEXT NOT NULL,
-                    PRIMARY KEY (key, field)
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sdm_list (
-                    pos BIGSERIAL PRIMARY KEY,
-                    key TEXT NOT NULL,
-                    value TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute("CREATE INDEX IF NOT EXISTS sdm_list_key_pos ON sdm_list (key, pos DESC)")
-            # For sweep_expired: only rows that can expire are indexed.
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS sdm_kv_expires ON sdm_kv (expires_at)
-                WHERE expires_at IS NOT NULL
-                """
-            )
+                # Another thread may have finished while this one waited for the lock.
+                return  # type: ignore[unreachable]
+            # CREATE ... IF NOT EXISTS is not safe when two sessions run it at the same
+            # moment on a database that has no tables yet: one of them fails with a
+            # unique violation on the catalog. That happens when several instances (or
+            # test workers) start together on a fresh database. A transaction-level
+            # advisory lock makes them take turns; the lock is released at commit.
+            with conn.transaction():
+                conn.execute("SELECT pg_advisory_xact_lock(%s)", (PG_SCHEMA_LOCK,))
+                self._create_schema(conn)
             self._ready = True
+
+    @staticmethod
+    def _create_schema(conn: Any) -> None:
+        """The tables and indexes, each created only if missing."""
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sdm_kv (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                expires_at TIMESTAMPTZ
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sdm_hash (
+                key TEXT NOT NULL,
+                field TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY (key, field)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sdm_list (
+                pos BIGSERIAL PRIMARY KEY,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS sdm_list_key_pos ON sdm_list (key, pos DESC)")
+        # For sweep_expired: only rows that can expire are indexed.
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS sdm_kv_expires ON sdm_kv (expires_at)
+            WHERE expires_at IS NOT NULL
+            """
+        )
 
     def _checkout(self) -> tuple[Any, bool]:
         """A connection, and whether it is one that was used before."""
@@ -879,3 +664,51 @@ class PostgresStore:
                     )
 
         self._run(write)
+
+    def read_many(self, reads: list[Read]) -> list[str | None]:
+        if not reads:
+            return []
+
+        def read(conn: Any) -> list[str | None]:
+            rows = conn.execute(
+                _PG_READ_MANY_SQL, ([key for key, _ in reads], [field for _, field in reads])
+            ).fetchall()
+            return [None if row[0] is None else str(row[0]) for row in rows]
+
+        return list(self._read(read))
+
+    def log_row(
+        self,
+        key: str,
+        value: str,
+        max_items: int,
+        *,
+        once: Once | None = None,
+        budgets: tuple[Budget, ...] = (),
+        over: OverNote | None = None,
+    ) -> str:
+        sql = _PG_LOG_ROW_SQL.format(first=_PG_LOG_ROW_ONCE if once else _PG_LOG_ROW_ALWAYS)
+        params = {
+            "key": key,
+            "value": value,
+            "keep": max(max_items - 1, 0),
+            "once": once[0] if once else None,
+            "once_ex": once[1] if once else None,
+            "counters": [counter for counter, _, _ in budgets],
+            "lifetimes": [ex for _, ex, _ in budgets],
+            "limits": [limit for _, _, limit in budgets],
+            "over_key": over[0] if over else None,
+            "over_value": over[1] if over else None,
+        }
+        if not once:
+            del params["once"], params["once_ex"]
+
+        def write(conn: Any) -> str:
+            first, passed, just_passed, pushed = conn.execute(sql, params).fetchone()
+            if not first:
+                return "repeat"
+            if not passed:
+                return "kept"
+            return "noted" if pushed else "over"
+
+        return str(self._run(write))

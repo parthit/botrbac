@@ -1,7 +1,7 @@
 # Architecture
 
 How Bot RBAC is put together, why, and where its limits are. Security rules are in
-[security.md](security.md); the file-by-file layout is in [development.md](development.md).
+[security.md](security.md); implementation notes are in [development.md](development.md).
 
 ## The problem
 
@@ -10,7 +10,12 @@ speaks MCP on one side and the Drive API on the other, and refuses every call th
 the person allowed. Two things follow from that:
 
 - **It must fail closed.** If it cannot tell whether a file is allowed, the answer is no.
-- **It must stay small enough to audit.** One function, one store, no background workers.
+- **The part that decides access must stay small enough to read.** The repository is not small:
+  it also holds the dashboard, the other connections, sharing, the Terminal CLI and a sandbox. What
+  a reviewer has to trust is narrower. Every tool call passes the role check (`policy.py`), the
+  allowlist check (`scope.py`, called from `service.py`) and the signed records they read
+  (`store/`), and every caller is identified by `auth.py` and the OAuth server (`mcp_oauth.py`).
+  The rest sits behind those. One function, one store, no background workers.
 
 ## System
 
@@ -43,10 +48,11 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 | Choice | Reason | Cost |
 |---|---|---|
 | One Python function for MCP, OAuth and the dashboard | One deploy, one set of secrets, one place the allowlist is checked. Fits Vercel's free plan | Cold starts import everything; no independent scaling of the dashboard |
+| Connection pools for Notion, Graph, X and Gmail are built on first use | A cold start that calls none of them does not build four TLS contexts (about 0.1 s) | The first call to each service pays for its own |
 | A second, tiny Node function | Vercel's Blob client-token signing exists only in the Node SDK. It holds no logic: it checks an HMAC from the Python app and signs a URL | Two runtimes to keep patched (dependabot covers both) |
 | Stateless MCP (JSON responses, a session manager per request) | Serverless runtimes may skip ASGI lifespan, and nothing needs a stream. Any instance can answer | No server-initiated messages; assistants poll (`check_messages`) or are woken by a webhook |
 | A key-value store, not a relational schema | The data is small, per person, and read by key. Redis and Postgres both implement the same small interface (strings, hashes, lists, counters), so a self-hoster picks either | No joins or ad-hoc queries; listing "all users" is an index hash, not a scan |
-| No queue or worker | Every job is short. Clean-up runs inside requests and from one daily cron | A job that outlives a request cannot exist; uploads are capped to fit |
+| No queue or worker | Every job is short. Clean-up runs inside requests and from one daily cron | A job that outlives a request cannot exist; uploads are capped to fit. The optional email about a new access request is sent inside the tool call that filed it |
 
 ## A tool call, step by step
 
@@ -74,20 +80,57 @@ Blocking work (the Google client, the store) runs in worker threads; context var
 
 ## Where the code is
 
+The server, `src/scoped_drive_mcp/`. Files at the top level are the core; each optional feature
+is a package of its own, and its `__init__.py` says what it is, its tier and its docs page.
+
 ```
 api/index.py ──▶ server.py            build_app(): the one place everything is wired together
-                   ├─ auth.py, ratelimit.py, mcp_oauth.py      who is calling
-                   ├─ tools/        one module per group of MCP tools; each tool wrapped by policy.require
-                   │    └─ service.py ─▶ scope.py ─▶ drive_client.py     allowlist check, then Google
-                   ├─ dashboard.py   session, CSRF and error wrappers, headers, assets, route table
-                   │    └─ pages/    one module per group of pages
-                   ├─ bridge/, external.py, drops.py            pairing, mail, sharing with people
-                   ├─ ops.py         readiness and scheduled clean-up
-                   └─ store/         backends ─ wrappers (prefix, signing, per-person) ─ records
+
+Core
+  auth.py, ratelimit.py, mcp_oauth.py      who is calling (oauth_records.py, oauth_keys.py:
+                                           what the OAuth server stores, and where)
+  policy.py                                roles: which tools a caller may use
+  tools/        one module per group of MCP tools; each tool wrapped by policy.require
+    └─ service.py ─▶ scope.py ─▶ drive_client.py     allowlist check, then Google Drive
+  extract.py    text from PDF and Office files (extract_*.py, in a child: extract_worker.py)
+  dashboard.py  session, CSRF and error wrappers, route table
+    ├─ rendering.py, security_headers.py, static_assets.py, public_site.py
+    └─ pages/   one module per group of pages
+  ops.py        readiness and scheduled clean-up
+  observability.py, metrics.py   request ids, metric log lines, store counters
+  store/        backends ─ wrappers (prefix, signing, per-person) ─ records
+                page_reads.py: one read per key while a dashboard page is built
+
+Optional features, each offered only when it is configured
+  notion/       Beta           Notion pages and databases            docs/notion.md
+  onedrive/     Beta           OneDrive files and folders            docs/onedrive.md
+  terminal/     Beta           the server side of the botrbac CLI    docs/terminal.md
+  external.py, drops.py, peer_requests.py
+                Beta           sharing and sending files to people   docs/sharing.md
+  bridge/       Beta / Experimental
+                               pairing (Beta); the mailbox and plans between your own
+                               assistants (Experimental)             docs/sharing.md
+  twitter/      Experimental   X (Twitter)                           docs/twitter.md
+  gmail/        Experimental   Gmail, read-only                      docs/gmail.md
+```
+
+A connection package holds `service.py` (the allowlist and what each tool returns) and
+`client.py` (the provider's API). Its tools stay in `tools/` and its pages in `pages/`, with the
+other tools and pages.
+
+The CLI, `src/botrbac_cli/` (Beta, [terminal.md](terminal.md)):
+
+```
+main.py        the botrbac command
+  check.py, protect.py, shellcmd.py, policy.py, patterns.py   the hook: is this tool call allowed
+  gateway.py, hooks.py, agents.py, coverage.py                 wiring agents and MCP servers
+  queue.py, chain.py, sync.py, signing.py, sealing.py          the signed audit log
+  sandbox/     Experimental   the sandbox VM (botrbac vm)       docs/sandbox-vm.md
 ```
 
 Dependencies point down and to the right: tools and pages call services, services call the store
-and the Drive client, and nothing below `server.py` imports it.
+and the Drive client, and nothing below `server.py` imports it. The CLI never imports the server,
+and nothing in the CLI imports `sandbox/` except `main.py`.
 
 ## Data model
 
@@ -97,7 +140,7 @@ that handles one person's data cannot name another's.
 
 | Records | Key (below the prefix) | Notes |
 |---|---|---|
-| Allowlist, Sharing list, Notion and OneDrive lists | `allowlist`, `ext_allowlist`, … (hashes) | **Signed.** Field is the file id |
+| Allowlist, Sharing list, Notion, OneDrive and X lists | `allowlist`, `ext_allowlist`, … (hashes) | **Signed.** Field is the file id |
 | Stored sign-ins | `vault:*` | Fernet-encrypted with `ENCRYPTION_KEY`; the record names its account |
 | Connected apps | `oauth:grants`, `oauth:at:<hash>`, `oauth:rt:<hash>`, `oauth:code:<hash>` | **Signed.** Tokens stored as SHA-256 only, each with a TTL |
 | Access requests | `req:<id>`, pending index | TTL; deduplicated per file |
@@ -131,16 +174,59 @@ disconnecting an app or turning a pairing off takes effect on the next call. The
 memo keeps only folders Drive returned, never "not visible", so an item shows up the moment it is
 picked.
 
+One dashboard page reads each store key once (`store/page_reads.py`). A page asks for the same record
+in several places (the allowlist for the list and for a count, the connected apps for the page and for
+their names, a person's pairings for a badge and for the summary); while a GET page of a signed-in
+person is built, the second and later reads are answered from what the store said the first time.
+What is kept is the store's raw answer, so signatures, expiry and tenancy are still checked on every
+read, a change the page makes itself drops the key it changed, and nothing lasts past the page. It
+is on for those pages only: `/mcp`, the OAuth endpoints and form posts read the store every time, so no
+assistant's access check goes through it. A page therefore shows the store as it was at one moment
+within the time it took to build. The pages with the most reads (Overview, Connections, Activity,
+Inbox) also start them together, beside the menu badges (`warm` in `pages/common.py`), instead of one
+after another. `tests/test_page_reads.py` pins this.
+
+No store call is made on the event loop: each is a network round trip, and one made there holds up
+every other request the instance is serving. A tool call's Activity row is written from a worker
+thread, awaited before the answer goes out and shielded from cancellation, so it is recorded even
+when the client has gone away. `tests/test_speed_1214.py` fails if a store call runs on the loop.
+
+The public pages that read the same for everyone (the guides under `/docs`, `/faq`, `/about`,
+`/privacy`, `/terms`, `robots.txt`, `llms.txt`) are sent with `s-maxage=300, stale-while-revalidate`
+when the request carries no session cookie, so the CDN in front of the app answers them without
+starting the function. Those answers are built without reading the session: reading it makes the
+session middleware add `Vary: Cookie`, and the CDN keeps nothing that varies by cookie. The CDN's cache does not look at cookies, so while it holds a guide a signed-in person
+gets that copy too (the public header, not their dashboard menu). `/`, `/login` and every dashboard
+page stay `no-store`.
+
 The dashboard asks Drive for several items in one request where it can (Drive's batch endpoint:
 the folders above the rows on Files, the entries on the Allowed tab, the items of one pick), and
 every response carries a `Server-Timing` header with the time the app took. A page that takes over
 a second is logged as `slow page` with its path.
+
+Lookups on one page that need nothing from each other go out together: a OneDrive folder is listed
+while it is looked up, a tab's allowlist is read while Notion, Graph or X answers, the Allowed tab's
+count is read beside the menu badges, and Files reads pairings while Drive lists. Each page reads the
+person's stored connection once and hands it to the service call. Calls to Notion, Microsoft Graph
+and X share one pool of open connections per service across requests (`httppool.py`): the pool holds
+connections, never tokens, which each call's own client sends. It reads `HTTPS_PROXY`, `HTTP_PROXY`,
+`ALL_PROXY` and `NO_PROXY` itself (httpx skips them for a client given a transport), so a deployment
+behind an egress proxy still sends these calls through it. Access checks are not shared this
+way: the pairing, scope and role checks still run where they always did.
+`tests/test_service_page_speed.py` pins these.
 
 Counters (`incr`), claims (`set_if_absent`), single-use codes (`getdel`) and compare-and-swap are
 atomic on every backend (Lua on Redis, single statements or a transaction on Postgres). Where two store writes must
 both happen, the code orders them so that a crash in between leaves less access, not more: a revoke
 removes the allowlist entry before it touches Drive, and a marker closes the race between a revoke
 and a token being issued.
+
+Every store call is a network round trip, and every `/mcp` request makes several before the tool
+runs, so the two busiest paths are batched. `read_many` returns several strings and hash fields in
+one round trip (signatures are checked exactly as for single reads): checking a bearer token reads
+the grant and its role, name and switches that way. `log_row` writes an Activity row together with
+its once-an-hour check and its row budgets in one step. Both are one Lua script on Redis and one
+statement on Postgres. `tests/test_round_trips.py` pins how many round trips a request makes.
 
 ## When something fails
 
@@ -151,7 +237,8 @@ and a token being issued.
 | Record tampered with in the store | Reads as missing; the call is refused |
 | A document that tries to exhaust the parser | The child process hits its memory, CPU or time limit and is killed; the tool returns no text |
 | Misconfiguration at start | A 503 app that logs the setting names. On Vercel with no store configured it refuses to serve instead of using per-instance memory |
-| Clean-up job fails | Reported, the other jobs still run, the cron run is marked failed. Nothing depends on clean-up for correctness |
+| Clean-up job fails | Reported, the other jobs still run, the cron run is marked failed and `/admin` → Operations shows it. Nothing depends on clean-up for correctness |
+| An exception nothing caught | A plain 500 that names the request id; one `error` log line with the id and the exception's class. The Operations counters and log lines never fail a request: a counter that cannot be written is logged and dropped |
 
 ## Limits
 
@@ -161,7 +248,9 @@ Sized for a personal or small-team deployment on free tiers. Where it stops scal
    ancestor. Listing the top level with many allowed items reads each one. Google's per-user quota
    is the first ceiling a heavy user meets.
 2. **Store round-trips per call.** About ten for a tool call (token, grant, rate limit, allowlist,
-   activity). Upstash REST is one HTTPS request each; Postgres reuses a connection for them.
+   activity), plus one counter written after the answer is sent ([operations.md](operations.md#the-operations-numbers);
+   `METRICS_COUNTERS=0` removes it). Upstash REST is one HTTPS request each; Postgres reuses a
+   connection for them. Each request's log line says how many it made (`store_ops`).
 3. **Activity is one list per person**, capped at 500. It is a recent-history view, not an audit
    archive. For retention, drain the JSON audit lines from the function's logs.
 4. **Fixed-window rate limits** allow up to twice the limit across a window boundary.
@@ -172,15 +261,23 @@ Sized for a personal or small-team deployment on free tiers. Where it stops scal
 
 Written down so it is a decision, not a surprise.
 
-- **`Mailbox` is one class in three files.** `bridge/` splits it into pairing, mail and webhooks
+- **`Mailbox` is one class in six files.** `bridge/` splits it into pairing, mail, working together
+  (`collab.py`: requests, presence, the shared board), plans (`plans.py`), checkouts (`holds.py`) and webhooks
   as mixins, with what each needs from the others declared. That made it reviewable without
   changing how anything calls it, but mixins are a step, not the end: the webhook part needs only
   the store and the wake settings (bar one report), and should become its own object that
   `Mailbox` holds.
-- **The largest modules left** are `mcp_oauth.py` (1,550 lines, the OAuth server), `extract.py`
-  (1,400, one parser per file format) and `dashboard.py` (1,200: the session, CSRF and error
-  wrappers, security headers, static assets and the route table). Each does one job; `extract.py`
-  would split by format if it grows.
+- **The largest modules left** are single classes: `mcp_oauth.py` (the OAuth server),
+  `onedrive/service.py`, `service.py` and the like. Each does one job, and none splits by moving code:
+  cutting a class up means mixins or new objects, which is a design change (see `Mailbox` above).
+  The modules that had seams were split along them. `mcp_oauth.py` keeps the `McpOAuth` class; its
+  records and errors are in `oauth_records.py` and its store keys in `oauth_keys.py`. `dashboard.py` keeps the session, CSRF and
+  error wrappers and the route table (`build_dashboard` is one long function on purpose, so every
+  route's checks are read in one place), with the rest in `dashboard_context.py`, `rendering.py`,
+  `security_headers.py`, `static_assets.py` and `public_site.py`. `extract.py` chooses the parser;
+  the parsers are in `extract_pdf.py`, `extract_ooxml.py` and `extract_legacy.py` over the shared
+  budget in `extract_budget.py`, and each work allowance is defined only in the module that reads
+  it. The store has a module per backend.
 - **Atomic operations are not all in the store interface.** `swap`, `getdel` and `replace_list` exist
   on every backend but are reached with `getattr`, and `replace` exists only on `SignedStore`.
   Without `ENCRYPTION_KEY` (static-token deployments only) two pairing updates fall back to
@@ -188,26 +285,8 @@ Written down so it is a decision, not a surprise.
 - **Refresh rotation is not transactional.** If the store fails between retiring the old refresh
   token and saving the new one, the app's next refresh is treated as reuse and the app is
   disconnected. It fails closed; the person reconnects the app.
-- **"Read only" apps can use the mailbox** (`send_message`, `reply`, `set_webhook`). Those change
+- **"Read only" apps can use the mailbox** (`send_message`, `reply`, `set_webhook`, `write_board`). Those change
   state. Moving them to the edit role is a product decision.
 - **Terminal's enforcement is on the person's own computer.** A person who edits the cached policy
   and its signature key can widen their own role ([security.md](security.md) says so). It limits
   agents, not the human who owns the machine.
-
-## Scorecard
-
-Scored against what a design review would ask of a system this size. 10 is "nothing a reviewer
-would change".
-
-| Area | Score | Why |
-|---|---|---|
-| Access control correctness | 9.5 | Role and allowlist checks cannot be skipped: registration enforces the first, every service method goes through the guard, and both fail closed. Signed records, hashed tokens, per-tenant key prefixes |
-| OAuth and sessions | 9 | Exact redirect match, S256 only, atomic single-use codes, rotation with reuse detection, CSRF on every form. Non-transactional rotation (above) costs the point |
-| Untrusted input | 9 | Documents parsed in a limited child process; Drive queries built from a fixed template; webhook targets allowlisted and pinned to a public address |
-| Data layer | 8.5 | One contract over three backends, tested against real servers; atomic primitives; expiry and sweep on all of them. The interface gap above keeps it from higher |
-| Reliability and operations | 8.5 | Liveness and readiness, scheduled clean-up, fail-closed startup, errors labelled by cause. No tracing or metrics beyond logs and Vercel's own |
-| Performance and cost | 8.5 | Static assets served from the CDN, pooled store connections, bounded Drive fan-out, blocking work off the event loop. Top-level listing is still one read per allowed item |
-| Testing | 9 | 1,700 tests with no network, a fake Drive that enforces the same query grammar, backend contract tests, a Node suite for the signer |
-| Delivery | 8.5 | Locked dependencies, pinned actions, drift check for the deploy manifest, dependabot. No type checker in CI |
-| Documentation | 9 | Threat model, self-hosting, every tool and every setting, and this document |
-| Code organisation | 8.5 | One composition root (`server.build_app`); tools, pages, store and pairing each split by concern, with no module over 1,550 lines and most under 900. `Mailbox` as mixins and the three large single-purpose modules (above) keep it from higher |

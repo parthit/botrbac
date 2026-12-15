@@ -52,6 +52,10 @@ SEALED = ("command", "task")
 _KEK_CONTEXT = b"botrbac terminal audit webhook v1"
 
 
+# check_url's two refusals of a host: told apart in the server log, never to the person.
+HOST_ERRORS = frozenset({"webhook_host_unknown", "webhook_host_not_public"})
+
+
 class WebhookError(ValueError):
     pass
 
@@ -191,7 +195,8 @@ class AuditWebhook:
         record = self.get(email)
         if not record:
             return None
-        last = record.get("last") if isinstance(record.get("last"), dict) else {}
+        found = record.get("last")
+        last = found if isinstance(found, dict) else {}
         failures = int(last.get("failures") or 0)
         if failures >= MAX_FAILURES and self.clock() - float(last.get("at") or 0) < PAUSE:
             return None  # paused: these rows are not sent, now or later
@@ -230,6 +235,10 @@ class AuditWebhook:
         except Exception as exc:  # noqa: BLE001 - delivery never fails the upload
             error = str(exc) if isinstance(exc, WebhookError) else type(exc).__name__
             logger.warning("terminal audit webhook not delivered: %s", error)
+            # The page shows this. Like the form, it does not say whether the name
+            # failed to resolve or resolved to a private address; the log line does.
+            if error in HOST_ERRORS:
+                error = "webhook_host_refused"
         with contextlib.suppress(Exception):  # only shown on the page
             self.store.set(
                 LAST_KEY.format(email=email),

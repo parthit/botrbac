@@ -77,7 +77,12 @@ def test_favicon_and_robots_do_not_redirect(c) -> None:
     assert robots.status_code == 200
     assert robots.headers["content-type"].startswith("text/plain")
     assert "User-agent: *" in robots.text
-    assert "Disallow: /" in robots.text
+    # Public pages and the assets they load are crawlable; signed-in pages are not.
+    # (tests/test_site_seo.py checks the rules in full.)
+    assert "\nAllow: /$\n" in robots.text and "\nAllow: /app.css\n" in robots.text
+    # Anything not listed stays closed (the final catch-all).
+    assert "\nDisallow: /inbox\n" in robots.text
+    assert robots.text.rstrip().count("\nDisallow: /\n") == 1
     css = c.get("/app.css")
     assert css.status_code == 200 and ".skip" in css.text
 
@@ -184,14 +189,14 @@ def test_browse_previous_and_next(owner_c, monkeypatch) -> None:
 def test_old_full_drive_token_is_never_used(owner_c, p2_app) -> None:
     vault = p2_app.state.dashboard.vault
     record = vault.owner()
-    assert 'id="reconsent"' not in owner_c.get("/").text
+    assert 'id="reconsent"' not in owner_c.get("/overview").text
     for old in ("openid email https://www.googleapis.com/auth/drive", None):
         vault.set_owner(record["t"], record["email"], old)
         p2_app.state.dashboard.forget_drive(OWNER_EMAIL)
         assert vault.owner() is None and vault.legacy_owner()["t"] == record["t"]
-        page = owner_c.get("/").text
+        page = owner_c.get("/overview").text
         assert 'id="reconsent"' in page
-        assert 'href="/settings#connection-google_drive"' in page
+        assert 'href="/connections#connection-google_drive"' in page
         # Not connected: Drive pages send the person to reconnect, and tools get nothing.
         assert owner_c.get("/files").headers["location"].startswith("/connect")
         listed = mcp_call(owner_c, "list_folder", folder_id="proj")
@@ -225,6 +230,33 @@ def test_picker_session_returns_access_token_not_refresh(owner_c, monkeypatch) -
     assert payload["api_key"] == "AIzaSyTestKeyValue"
     assert payload["app_id"] == "123456789012"
     assert "rt-" not in body.text
+
+
+@with_picker
+@pytest.mark.parametrize("site", ["cross-site", "same-site", "Cross-Site"])
+def test_picker_session_refuses_a_request_another_site_made(owner_c, monkeypatch, site) -> None:
+    asked = []
+    monkeypatch.setattr(
+        "scoped_drive_mcp.dashboard.refresh_access_token",
+        lambda *_args, **_kwargs: asked.append(1) or "ya29-test-token",
+    )
+    denied = owner_c.get("/picker/session", headers={"sec-fetch-site": site})
+    assert denied.status_code == 403
+    assert "access_token" not in denied.text
+    # Refused before Google is asked for a token.
+    assert asked == []
+
+
+@with_picker
+@pytest.mark.parametrize("site", ["same-origin", "none"])
+def test_picker_session_serves_this_sites_own_requests(owner_c, monkeypatch, site) -> None:
+    monkeypatch.setattr(
+        "scoped_drive_mcp.dashboard.refresh_access_token",
+        lambda *_args, **_kwargs: "ya29-test-token",
+    )
+    body = owner_c.get("/picker/session", headers={"sec-fetch-site": site})
+    assert body.status_code == 200
+    assert body.json()["access_token"] == "ya29-test-token"
 
 
 @pytest.mark.parametrize(

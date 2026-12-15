@@ -10,17 +10,26 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from ..drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError
+from ..drive_client import (  # noqa: F401
+    FOLDER_MIME,
+    SHORTCUT_MIME,
+    DriveNotFoundError,
+    is_connection_ended,
+)
 from ..drop_storage import PIECE_BYTES
 from ..grants import OWNER_FIELDS
+from ..store import page_reads
 
 logger = logging.getLogger("scoped_drive_mcp.dashboard")
 
+# The dashboard's session cookie. A request without it has no session at all.
+SESSION_COOKIE = "sdm_session"
 SESSION_MAX_AGE = 8 * 3600
 STATE_MAX_AGE = 600
 
@@ -58,6 +67,48 @@ class OwnerNotConnectedError(Exception):
 # so its threads and their Drive connections are reused between requests.
 DRIVE_LOOKUP_WORKERS = 8
 _drive_pool = ThreadPoolExecutor(DRIVE_LOOKUP_WORKERS, thread_name_prefix="drive-lookup")
+
+# Store reads a page makes while it waits on another service (Notion, Graph, X): the
+# allowlist it shows, read while that service answers instead of before it.
+_beside_pool = ThreadPoolExecutor(8, thread_name_prefix="page-read")
+
+
+def beside[T](fn: Callable[[], T]) -> "Future[T]":
+    """Start `fn` on another thread, in this request's context (the signed-in person,
+    the request memo), and return its Future. The caller must take `.result()` (or wait
+    for it) before it returns, so nothing outlives the request."""
+    return _beside_pool.submit(copy_context().run, fn)
+
+
+# Store reads a page starts together before it is built (`warm`). Its own pool: a read
+# started here may itself use `beside`, and one pool waiting on itself could stall.
+_warm_pool = ThreadPoolExecutor(16, thread_name_prefix="page-warm")
+
+
+def warm(*reads: Callable[[], Any]) -> None:
+    """Make these store reads side by side and wait for them all. Nothing is returned:
+    while a page is being built each store key is read once (store/page_reads.py), so
+    the page finds the answers where it always asked for them, without waiting for one
+    after another. Only reads that change nothing belong here. One that fails is left
+    for the page to make, and report, itself. Outside a page this does nothing."""
+    if not page_reads.active() or not reads:
+        return
+    if len(reads) == 1:
+        futures = []
+        last = reads[0]
+    else:
+        futures = [_warm_pool.submit(copy_context().run, read) for read in reads[:-1]]
+        last = reads[-1]
+    try:
+        last()
+    except Exception:  # noqa: BLE001 - the page makes the read again and reports it
+        logger.debug("a page read made ahead failed", exc_info=True)
+    for future in futures:
+        try:
+            future.result()
+        except Exception:  # noqa: BLE001 - as above
+            logger.debug("a page read made ahead failed", exc_info=True)
+
 
 Meta = dict[str, Any] | None | Exception
 
@@ -173,13 +224,32 @@ def lookup_folders(
     return out
 
 
-WAKE_HOME = "/settings#assistants"
+WAKE_HOME = "/connections#assistants"
 LIST_FIELDS = OWNER_FIELDS + ",modifiedTime"
 COVER_CHECK_LIMIT = 25
 # The action bar on Files and Sharing. Each item is one Drive lookup at most, run in turn,
 # so a batch stays well inside one function call.
-BATCH_ACTIONS = ("allow", "remove", "share", "unshare", "forget")
+# Files, Allowed: the types its filter offers. "other" is everything not named here.
+ALLOWED_KINDS = {
+    "folder": "application/vnd.google-apps.folder",
+    "doc": "application/vnd.google-apps.document",
+    "sheet": "application/vnd.google-apps.spreadsheet",
+    "slides": "application/vnd.google-apps.presentation",
+    "pdf": "application/pdf",
+    "other": "",
+}
+# The types the named kinds cover; "other" is everything else.
+NAMED_KINDS = frozenset(mime for kind, mime in ALLOWED_KINDS.items() if kind != "other")
+# Who can use allowed items (Files, Allowed): every assistant, chosen roles, or no role.
+AUDIENCE_ACTIONS = {
+    "audience_everyone": "everyone",
+    "audience_roles": "roles",
+    "audience_none": "none",
+}
+BATCH_ACTIONS = ("allow", "remove", "share", "unshare", "forget", *AUDIENCE_ACTIONS)
 BATCH_LIMIT = 50
+# Setting who can use items asks Drive nothing, so a whole list can go at once.
+AUDIENCE_LIMIT = 1000
 # How each app role is named on the consent page and in Settings.
 ROLE_LABELS = {
     "viewer": "Read only",

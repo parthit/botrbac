@@ -8,6 +8,11 @@ still have to be finished in Google Cloud and Search Console. Because no restric
 Google's restricted-scope security assessment (CASA) does not apply. This page is the list of those
 clicks. Nothing here changes Vercel settings for you.
 
+The optional Gmail connection asks for `gmail.readonly`, a restricted scope, so it has a Google Cloud
+project and OAuth client of its own (`GMAIL_OAUTH_CLIENT_ID`) and is never added to this project's data
+access. Left unverified, it serves a small, listed group of accounts; see
+[gmail.md](gmail.md#google-verification). Nothing on this page changes for it.
+
 ## What the server already does
 
 - Google is asked twice. **Sign-in** (`/auth/login`) requests only `openid` and `email`, online access,

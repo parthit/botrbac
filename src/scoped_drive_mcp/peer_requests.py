@@ -279,10 +279,19 @@ def _audience_of(entry: AllowEntry) -> str | tuple[str, ...]:
 class PeerRequestService:
     """Sending, listing and deciding requests between paired people (dashboard only)."""
 
-    def __init__(self, directory: Any, mailbox: Any, clock: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        directory: Any,
+        mailbox: Any,
+        clock: Callable[[], float] = time.time,
+        on_create: Callable[[str, PeerRequest], Any] | None = None,
+    ):
         self.directory = directory
         self.mailbox = mailbox
         self.clock = clock
+        # Told (the person asked, the request) for each new request: the push notification
+        # (webpush.py). It never raises.
+        self.on_create = on_create
         key = getattr(directory, "encryption_key", None)
         self._fernet = purpose_fernet(key, "peer request text") if key else None
 
@@ -362,6 +371,8 @@ class PeerRequestService:
             audit_owner("peer_request", request_id=req.id, person=you, kind=kind)
         with acting_as(you):
             audit_owner("peer_request_sent", person=them, kind=kind)
+        if self.on_create is not None:
+            self.on_create(them, req)
         return True
 
     def sent(self, requester: str) -> list[dict[str, Any]]:

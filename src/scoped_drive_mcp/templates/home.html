@@ -1,91 +1,110 @@
 {% extends "base.html" %}
-{% block title %}Give your AI assistant only the folders you choose{% endblock %}
+{% block title %}Roles for your AI agents{% endblock %}
+{#- The brand leads the homepage title, so it is not appended a second time. -#}
+{% block full_title %}Bot RBAC: Role-based access control for AI assistants{% endblock %}
+{% block og_title %}Bot RBAC: Pick what agents see. Refuse the rest.{% endblock %}
+{% block canonical_path %}/{% endblock %}
+{% block description %}Access control for AI agents and assistants. Connect Claude, ChatGPT or Cursor to Drive, Notion or OneDrive; they open only files you allow. Free, open source.{% endblock %}
 {% block meta %}
-{%- set desc = "Connect Claude, ChatGPT, Grok or Cursor to Google Drive without handing over the whole Drive. You pick the folders; your assistant can open those and nothing else." %}
-<meta name="description" content="{{ desc }}">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Bot RBAC">
-<meta property="og:title" content="Bot RBAC: your AI assistant sees only the folders you choose">
-<meta property="og:description" content="{{ desc }}">
-{% if site.base_url %}<meta property="og:url" content="{{ site.base_url }}/">{% endif %}
-<meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Bot RBAC: your AI assistant sees only the folders you choose">
-<meta name="twitter:description" content="{{ desc }}">
+{%- import "_jsonld.html" as ld with context %}
+{{ ld.org_and_site() }}
+{{ ld.software_app() }}
+{{ ld.speakable([".hero h1", ".hero .sub"]) }}
 {% endblock %}
 {% block content %}
 <section class="hero">
   <h1>Pick what agents see.<br>Refuse the rest.</h1>
-  <p class="sub">Connect Claude, ChatGPT, Grok or Cursor to your Google Drive without handing over the whole Drive. You pick the folders. Your assistant can open those and nothing else, and you can take access back with one click.</p>
+  <p class="sub">Give each AI agent a role. Claude, ChatGPT, Grok or Cursor open only the Drive, Notion and OneDrive files you allow. Claude Code, Codex, Cursor or Gemini CLI use only the tools their role allows.</p>
+  {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
+  <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick. Each computer you add to Terminal is its own approval.</p>
+  <div class="ctas">
+    {% with href="/login", track="Sign in: hero" %}{% include "_google_button.html" %}{% endwith %}
+    <a class="btn ghost cta-more" href="/docs/how-it-works" data-track="See how it works">See how it works</a>
+  </div>
+  <p class="cost-note">Free and open source · MIT licence · <a href="{{ site.repo_url }}" rel="noopener" data-track="GitHub: hero">Read the code</a></p>
   <ul class="trust">
-    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the folders.</b> Bot RBAC can only see files you pick in Google’s own file picker.</span></li>
-    <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every request.</b> Anything you didn’t allow is refused.</span></li>
+    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the files and tools.</b> Nothing else is reachable.</span></li>
+    <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every call.</b> The rest is refused and logged.</span></li>
   </ul>
-  <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick.</p>
+  <p class="define" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools. Read what <a href="/docs/access-control-for-ai-assistants">RBAC for AI assistants</a> means.</p>
+  <details class="disclosure exact" id="exactly" data-track="Exactly what Bot RBAC can see">
+    <summary>Exactly what Bot RBAC can see</summary>
+    <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. Files an assistant reads go only to the assistants you connect. They are not stored here, sold, used for advertising, or used to train a model.</p>
+    <p>Terminal is separate. The <code>botrbac</code> command on your computer checks each tool call against that computer’s role and sends the activity log to your account. A computer is added only when you approve its code in the browser.</p>
+  </details>
+</section>
+
+<section class="audience" aria-labelledby="who-for">
+  <h2 class="section-title" id="who-for">Who is it for?</h2>
+  <div class="products three">
+    <article class="card product" id="files">
+      <h3>People who connect assistants to their files</h3>
+      <p>Add one address to Claude, ChatGPT, Grok or Cursor. It opens only the Drive, Notion and OneDrive items on your list, and asks you for anything else.</p>
+    </article>
+    <article class="card product" id="terminal">
+      <h3>Developers running coding agents</h3>
+      <p>Claude Code, Codex, Cursor or Gemini CLI run behind a role you set here. Tools and programs outside it are blocked and logged.</p>
+    </article>
+    <article class="card product" id="people">
+      <h3>Teams that share with each other</h3>
+      <p>Pair with someone, and their assistant reads only what you put on your Sharing list.</p>
+    </article>
+  </div>
+</section>
+
+<section class="preview" id="how" aria-labelledby="preview-title">
+  <div class="preview-text">
+    <h2 class="section-title" id="preview-title">What do you see on the dashboard?</h2>
+    <p>Files › Allowed is the list your assistants can use. When one reaches for anything else, Bot RBAC refuses the call and puts a request in your Inbox: Approve adds that one item, Deny keeps it closed.</p>
+  </div>
+  <figure class="mock" aria-labelledby="mock-caption">
+    <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: Files › Allowed with three items, and a request from Claude waiting in the Inbox.</figcaption>
+    <div class="mock-window">
+      <div class="mock-bar" aria-hidden="true"><i></i><i></i><i></i><span>Files</span></div>
+      <div class="mock-body">
+        <p class="mock-tabs" aria-hidden="true"><span>From Google Drive</span><span class="on">Allowed <span class="count neutral">3</span></span></p>
+        <ul class="mock-list" aria-label="Allowed list">
+          <li><span class="mock-name">Q3 memo</span><span class="mock-type">Google Doc</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
+          <li><span class="mock-name">Board decks</span><span class="mock-type">Folder</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
+          <li><span class="mock-name">Budget 2026</span><span class="mock-type">Google Sheet</span><span class="mock-how">Approved request</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
+        </ul>
+        <div class="mock-request">
+          <p class="mock-meta"><span>Inbox · Access request</span> <span class="pill pending"><span aria-hidden="true">●</span> Waiting for you</span></p>
+          <p class="mock-head"><b>Claude asks for “Q4 forecast”</b></p>
+          <p class="mock-actions" aria-hidden="true"><span class="mock-btn primary">Approve</span><span class="mock-btn">Deny</span><span class="mock-btn">More choices</span></p>
+        </div>
+      </div>
+    </div>
+  </figure>
+</section>
+
+<section class="roles" aria-labelledby="roles-title">
+  <h2 class="section-title" id="roles-title">What can each access level do?</h2>
+  <p class="lead">Each assistant you connect gets one of three levels. Every level reaches only the items on your list, and none can share files, change permissions or delete anything for good.</p>
+  <table class="role-table">
+    <caption class="sr-only">What a connected assistant can do at each access level</caption>
+    <thead><tr><th scope="col">Access level</th><th scope="col">What the assistant can do</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Read only</th><td>List, search, read, download and export allowed items, and ask you for access to something else.</td></tr>
+      <tr><th scope="row">Read and edit</th><td>Everything in Read only, plus create folders and documents, upload, update and rename files, and send a file to someone you paired with.</td></tr>
+      <tr><th scope="row">Full</th><td>Everything in Read and edit, plus move a file to Drive’s trash, where it can be recovered for 30 days.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="closing" aria-labelledby="closing-title">
+  <h2 id="closing-title">Start with one file.</h2>
+  <ol class="closing-steps" id="setup">
+    <li><b>Sign in</b> with Google (only your email is shared).</li>
+    <li><b>Connect</b> Google Drive, then Notion or OneDrive if you like.</li>
+    <li><b>Allow</b> one file, and add one address to your assistant.</li>
+  </ol>
+  <p class="lead">Everything else stays closed, and you can take any of it back.</p>
+  <p class="cost"><b>Free and open source.</b> MIT licensed, and the code has no billing. Use this site, or run your own copy on Vercel’s free plan. Questions? See the <a href="/faq" data-track="FAQ: closing">FAQ</a>.</p>
   <div class="ctas">
     {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
+    <a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>
   </div>
-  <details class="disclosure exact" id="exactly">
-    <summary>Exactly what Bot RBAC can see</summary>
-    <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. File contents go only to the assistants you connect. They are not stored here, sold, used for advertising, or used to train a model.</p>
-  </details>
-  <p class="legal-links"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>{% if site.contact %} · Questions? <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>{% endif %}</p>
-</section>
-
-<section class="diagram" aria-label="How a call is checked">
-  <p class="eye">How a call moves</p>
-  <div class="diagram-row">
-    <article class="sticker">
-      <p class="eye">Assistant asks</p>
-      <p class="ask">read Q3 memo</p>
-      <p class="ask dim">read everything else</p>
-    </article>
-    <span class="arrow" aria-hidden="true"></span>
-    <article class="sticker gate">
-      <p class="eye">Bot RBAC</p>
-      <p class="ask kept">Q3 memo · on your list</p>
-      <p class="ask dim">everything else · refused</p>
-    </article>
-    <span class="arrow" aria-hidden="true"></span>
-    <article class="sticker">
-      <p class="eye">Your service (Drive, Notion, OneDrive)</p>
-      <p class="ask">Q3 memo</p>
-      <p class="ask dim">nothing you did not allow</p>
-    </article>
-  </div>
-</section>
-
-<section class="products" aria-label="What you do">
-  <article class="card product" id="signin">
-    <h2>Sign in</h2>
-    <p>With your Google account. Signing in shares only your email address.</p>
-    <p class="proof">One account per person</p>
-  </article>
-  <article class="card product" id="connect">
-    <h2>Connect</h2>
-    <p>Google Drive first, then Notion or OneDrive if you want them. Each is granted separately.</p>
-    <p class="proof">One permission per service</p>
-  </article>
-  <article class="card product" id="pick">
-    <h2>Allow</h2>
-    <p>A file, a folder or a Notion page. That list is what an assistant can use.</p>
-    <p class="proof">Checked on every call</p>
-  </article>
-  <article class="card product" id="revoke">
-    <h2>Revoke</h2>
-    <p>Remove an item or disconnect an assistant. Its next request is refused.</p>
-    <p class="proof">Anytime</p>
-  </article>
-</section>
-
-<section class="split">
-  <div>
-    <h2>The boundary is the product.</h2>
-    <p class="lead">Three checks. No extra Google products.</p>
-    <ul class="pts">
-      <li><b>Only what you allow.</b> Bot RBAC can only open the files you pick in Google’s file picker. Your assistant can only open the ones on your Allowed list. Every request is checked against that list.</li>
-      <li><b>Encrypted tokens.</b> The Google refresh token is encrypted before it is stored. File contents are not kept on this server.</li>
-      <li><b>Revoke anytime.</b> Untick an item, disconnect an app, disconnect a service, or remove Bot RBAC from your Google Account. New calls stop. Anything already sent is not recalled.</li>
-    </ul>
-  </div>
+  <p class="source"><span>Read the code that checks every call.</span> <a href="{{ site.repo_url }}" rel="noopener" data-track="GitHub: closing">{% include "_github_icon.html" %}<span>{{ site.repo_view }}</span></a></p>
 </section>
 {% endblock %}

@@ -7,18 +7,32 @@ wake-up webhooks (`webhooks.py`).
 
 import json
 import logging
+import threading
 from collections.abc import Callable
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
 from ..store import KeyValueStore, parse_inbox_token
+from .attachments import (
+    MAX_BODY_BYTES,
+    OVERFLOW_MODES,
+    OVERFLOW_NAME,
+    AttachmentRights,
+    Prepared,
+    overflow_note,
+    prepare,
+    split_overflow,
+)
 from .common import (
     _TOKEN_SHAPE,
     HANDLING,
+    HANDLING_MIXED,
     HOUR,
     LINK_REQUESTS_PER_HOUR,
+    MAX_WAIT_SECONDS,
     MESSAGE_TTL,
+    PAGE_BODY_BYTES,
     PEER_MAIL_OFF,
     PER_LINK_PER_HOUR,
     PER_USER_PER_HOUR,
@@ -28,17 +42,22 @@ from .common import (
     _email,
     _from_assistant,
     _id,
+    _idem_text,
     _iso,
     _labels,
     _limit,
+    _meta,
+    _meta_of,
     _parse_since,
     _parties,
     _pending_token,
+    _public_meta,
     _retry,
     _self_addr,
     _sent,
     _split_pending,
     _wake_view,
+    handling_for,
     present_untrusted,
     preview_untrusted,
 )
@@ -64,21 +83,126 @@ class MailMixin:
     _mine: Callable[[str], set[str]]
     _addr: Callable[[dict[str, Any], str], str | None]
     _other: Callable[[dict[str, Any], str], str | None]
+    _public_self_link: Callable[[dict[str, Any], str], dict[str, Any]]
     # From `WebhookMixin`: the ping after a message is queued (`_publish`).
     _maybe_wake: Callable[[dict[str, Any]], dict[str, Any]]
+    # From `CollabMixin` (collab.py): finding a pairing by the other assistant's name,
+    # requests and their states, the pairing's "work without asking" setting, the board.
+    _sleep: Callable[[float], None]
+    _resolve_link: Callable[..., str]
+    _check_task: Callable[[str, dict[str, Any], str | None, dict[str, Any]], None]
+    _apply_task: Callable[[dict[str, Any]], None]
+    _task_view: Callable[[str, str, set[str]], dict[str, Any] | None]
+    _autonomy: Callable[[str], str]
+    _trust: Callable[[dict[str, Any]], str]
+    _purge_collab: Callable[[str], None]
+    # From `AttachmentMixin` (attachments.py).
+    _charge_attachments: Callable[..., None]
+    _store_attachments: Callable[[dict[str, Any], list[Prepared]], None]
+    _purge_attachments: Callable[[dict[str, Any]], None]
+    _attachment_event: Callable[..., None]
+    _attachments_sent: Callable[[dict[str, Any], list[Prepared]], None]
 
     def send_message(
         self,
         email: str,
-        link_id: str,
+        link_id: str | None,
         body: str,
         thread_id: str | None = None,
         idempotency_key: str | None = None,
+        to: str | None = None,
+        kind: str | None = None,
+        subject: str | None = None,
+        priority: str | None = None,
+        file_ids: list[str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+        overflow: str | None = None,
+        rights: AttachmentRights | None = None,
     ) -> dict[str, Any]:
+        """`attachments` and `overflow` need `rights.send` (the caller's own, from the
+        tool layer); without either, a message is exactly what it always was."""
         you = _email(email)
-        return self._deliver(
-            you, link_id, body, thread_id=thread_id, idempotency_key=idempotency_key
+        meta = _meta(kind=kind, subject=subject, priority=priority, file_ids=file_ids)
+        body, files = self._with_files(you, body, attachments, overflow, rights)
+        return self._offer_overflow(
+            rights,
+            lambda: self._deliver(
+                you,
+                self._resolve_link(you, link_id, to),
+                body,
+                thread_id=thread_id,
+                idempotency_key=idempotency_key,
+                meta=meta,
+                files=files,
+            ),
         )
+
+    def _with_files(
+        self,
+        you: str,
+        body: str,
+        attachments: list[dict[str, Any]] | None,
+        overflow: str | None,
+        rights: AttachmentRights | None,
+    ) -> tuple[str, list[Prepared]]:
+        """The body to send and the checked files, after the send permission. A body
+        over MAX_BODY_BYTES with overflow "attach" keeps its start and carries the rest as
+        OVERFLOW_NAME, one more attachment."""
+        mode = (overflow or "reject").strip().lower()
+        if mode not in OVERFLOW_MODES:
+            raise MailboxError("invalid_input", "overflow must be reject or attach.")
+        long_body = isinstance(body, str) and len(body.encode("utf-8")) > MAX_BODY_BYTES
+        wants = bool(attachments) or (mode == "attach" and long_body)
+        if not wants:
+            return body, []
+        if rights is None or not rights.send:
+            self._attachment_event(
+                "send",
+                "deny",
+                "attachments_not_allowed",
+                sender=you,
+                count=str(len(attachments or []) + (mode == "attach" and long_body)),
+                name=", ".join(
+                    str(item.get("filename"))[:60]
+                    for item in (attachments or [])
+                    if isinstance(item, dict)
+                )
+                or (OVERFLOW_NAME if long_body else None),
+            )
+            raise MailboxError(
+                "attachments_not_allowed",
+                "This connection may not send attachments. Its owner can allow it in "
+                "Connections (Send attachments). Send the message without them.",
+            )
+        items = list(attachments or [])
+        if mode == "attach" and long_body:
+            head, rest = split_overflow(body)
+            body = head + overflow_note(len(rest.encode("utf-8")))
+            items.append(
+                {
+                    "filename": OVERFLOW_NAME,
+                    "mime_type": "text/markdown",
+                    "content_text": rest,
+                    "source": "overflow",
+                }
+            )
+        return body, prepare(items)
+
+    def _offer_overflow(
+        self, rights: AttachmentRights | None, send: Callable[[], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """A body over the limit is refused as it always was; a caller that may attach
+        is also told it can send it again with overflow="attach"."""
+        try:
+            return send()
+        except MailboxError as exc:
+            if exc.code == "body_too_large" and rights is not None and rights.send:
+                exc.details["overflow_option"] = "attach"
+                exc.message += (
+                    ' Send it again with overflow="attach" to keep the start in the message '
+                    f"and attach the rest as {OVERFLOW_NAME}."
+                )
+            raise
 
     def reply(
         self,
@@ -87,8 +211,34 @@ class MailMixin:
         msg_id: str | None = None,
         thread_id: str | None = None,
         idempotency_key: str | None = None,
+        status: str | None = None,
+        priority: str | None = None,
+        file_ids: list[str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+        overflow: str | None = None,
+        rights: AttachmentRights | None = None,
     ) -> dict[str, Any]:
         you = _email(email)
+        meta = _meta(status=status, priority=priority, file_ids=file_ids)
+        if not msg_id and not thread_id:
+            raise MailboxError("invalid_input", "Provide msg_id or thread_id to reply.")
+        body, files = self._with_files(you, body, attachments, overflow, rights)
+        return self._offer_overflow(
+            rights,
+            lambda: self._reply(you, email, body, msg_id, thread_id, idempotency_key, meta, files),
+        )
+
+    def _reply(
+        self,
+        you: str,
+        email: str,
+        body: str,
+        msg_id: str | None,
+        thread_id: str | None,
+        idempotency_key: str | None,
+        meta: dict[str, Any],
+        files: list[Prepared],
+    ) -> dict[str, Any]:
         if not msg_id and not thread_id:
             raise MailboxError("invalid_input", "Provide msg_id or thread_id to reply.")
         if msg_id:
@@ -97,22 +247,46 @@ class MailMixin:
                 raise MailboxError("not_found", "No matching message for this person.")
             if thread_id and thread_id != message["thread_id"]:
                 raise MailboxError("thread_mismatch", "That message is in a different thread.")
-            return self._deliver(
+            sent = self._deliver(
                 you,
                 message["link_id"],
                 body,
                 thread_id=message["thread_id"],
                 idempotency_key=idempotency_key,
+                meta=meta,
+                files=files,
             )
+            # Answering a message means it was read. Only once the reply is queued, and only
+            # mail addressed to this caller (mark_read applies its own checks). marked_read
+            # is in every reply result: true when the answered message is now read.
+            sent["marked_read"] = message["to"] in self._mine(you) and (
+                bool(message.get("read_at")) or self._mark_answered(email, msg_id)
+            )
+            return sent
         assert thread_id is not None
         link = self._link_for_thread(you, thread_id)
-        return self._deliver(
+        sent = self._deliver(
             you,
             link["link_id"],
             body,
             thread_id=thread_id,
             idempotency_key=idempotency_key,
+            meta=meta,
+            files=files,
         )
+        # A reply by thread_id answers no one message, so it marks nothing.
+        sent["marked_read"] = False
+        return sent
+
+    def _mark_answered(self, email: str, msg_id: str) -> bool:
+        """Mark the message a reply answered as read. The reply has already gone out, so
+        a failure here must not turn it into an error: a client would retry and send the
+        reply twice. The message just stays unread."""
+        try:
+            return bool(self.mark_read(email, [msg_id])["marked"] == 1)
+        except Exception:
+            logging.getLogger(__name__).warning("reply_mark_read_failed", exc_info=True)
+            return False
 
     def list_inbox(
         self,
@@ -133,51 +307,226 @@ class MailMixin:
         start = 0
         if cursor:
             ids = [entry["msg_id"] for entry in entries]
-            if cursor not in ids:
-                raise MailboxError(
-                    "invalid_cursor",
-                    "The inbox cursor is not valid. Call list_inbox again without it.",
+            if cursor in ids:
+                start = ids.index(cursor) + 1
+            else:
+                # The message the cursor names was read (mark_read, or a reply) since the
+                # last page, so it left the unread list: find its place in the whole
+                # inbox and go on with the unread messages after it.
+                order = (
+                    {
+                        entry["msg_id"]: i
+                        for i, entry in enumerate(self._inbox_index(you, link_id, False))
+                    }
+                    if unread_only
+                    else {}
                 )
-            start = ids.index(cursor) + 1
+                if cursor not in order:
+                    raise MailboxError(
+                        "invalid_cursor",
+                        "The inbox cursor is not valid. Call list_inbox again without it.",
+                    )
+                # Every unread message is in the whole inbox too, so each has a place in
+                # `order`; a message gone altogether (deleted, expired) is not a cursor.
+                at = order[cursor]
+                start = sum(1 for msg_id in ids if order.get(msg_id, -1) <= at)
         messages: list[dict[str, Any]] = []
         index = start
-        while index < len(entries) and len(messages) < size:
+        used = 0
+        # A page also ends once its bodies reach PAGE_BODY_BYTES; next_cursor goes on.
+        while index < len(entries) and len(messages) < size and used < PAGE_BODY_BYTES:
             entry = entries[index]
             message = self._message(entry["msg_id"])
             index += 1
             if message is None or message["to"] not in mine:
                 continue
             messages.append({**message, "link_status": entry["link_status"]})
+            used += _body_size(message)
         next_cursor = messages[-1]["msg_id"] if messages and index < len(entries) else None
         return {
             "content_trust": "untrusted_peer",
-            "handling": HANDLING,
+            "handling": self._page_handling(messages),
             "messages": [self._public_message(row) for row in messages],
             "next_cursor": next_cursor,
         }
 
-    def check_messages(self, email: str, since: str | None = None) -> dict[str, Any]:
+    def _page_handling(self, messages: list[dict[str, Any]]) -> str:
+        levels = {self._trust(message) for message in messages}
+        if levels <= {"ask"}:
+            return HANDLING
+        # One handling for the page only when every message on it has that one.
+        return handling_for("act") if levels == {"act"} else HANDLING_MIXED
+
+    def check_messages(
+        self,
+        email: str,
+        since: str | None = None,
+        full: bool = False,
+        wait_seconds: int = 0,
+        thread_id: str | None = None,
+    ) -> dict[str, Any]:
+        """`wait_seconds` holds the call open until unread mail (on `thread_id`, when
+        given) is there or the time is up, so an assistant that just asked something can
+        get the answer in the same turn instead of polling."""
         you = _email(email)
+        if (
+            not isinstance(wait_seconds, int)
+            or isinstance(wait_seconds, bool)
+            or not 0 <= wait_seconds <= MAX_WAIT_SECONDS
+        ):
+            raise MailboxError(
+                "invalid_input", f"wait_seconds must be from 0 to {MAX_WAIT_SECONDS}."
+            )
+        if thread_id and not _TOKEN_SHAPE.fullmatch(thread_id):
+            raise MailboxError("not_found", "No matching thread for this person.")
         after = _parse_since(since) if since else None
+        out = self._check_once(you, after, full, thread_id)
+        if not wait_seconds:
+            return out
+        waited = False
+        # One open wait per assistant: a second one answers at once instead of holding
+        # another worker.
+        slot = f"bridge:waiting:{'|'.join(sorted(self._mine(you)))}"
+        # And only a few per process: a wait sleeps in a worker thread that every other
+        # tool call and dashboard page needs too (anyio's default pool has 40).
+        local = not out["latest_preview"] and _OPEN_WAITS.acquire(blocking=False)
+        # And at most WAITS_PER_ACCOUNT per person, on every server sharing the store, so
+        # one person's many apps cannot take every wait a process has.
+        account: str | None = None
+        try:
+            if local:
+                account = self._take_wait_slot(you)
+            claimed = account is not None and self.store.set_if_absent(
+                slot, "1", ex=MAX_WAIT_SECONDS + 5
+            )
+        except BaseException:
+            # A store error here must not keep the permit: eight would end waiting in
+            # this process for good. The account slot expires on its own if this fails.
+            try:
+                if account is not None:
+                    self.store.delete(account)
+            finally:
+                if local:
+                    _OPEN_WAITS.release()
+            raise
+        if claimed:
+            try:
+                deadline = self._now() + wait_seconds
+                heads = self._inbox_heads(you)
+                while not out["latest_preview"] and self._now() < deadline:
+                    waited = True
+                    self._sleep(min(1.0, max(deadline - self._now(), 0.05)))
+                    # New mail is pushed to the front of an inbox list, so its first
+                    # row changes: only then is the inbox read and its mail loaded.
+                    now_heads = self._inbox_heads(you)
+                    if now_heads != heads:
+                        heads = now_heads
+                        out = self._check_once(you, after, full, thread_id)
+            finally:
+                try:
+                    self.store.delete(slot)
+                    if account is not None:
+                        self.store.delete(account)
+                finally:
+                    _OPEN_WAITS.release()
+        elif not out["latest_preview"]:
+            if account is not None:
+                try:
+                    self.store.delete(account)
+                finally:
+                    _OPEN_WAITS.release()
+                out["wait_skipped"] = "Another wait of this assistant is still open."
+            elif local:
+                _OPEN_WAITS.release()
+                out["wait_skipped"] = (
+                    f"This account already has {WAITS_PER_ACCOUNT} waits open; check again later."
+                )
+            else:
+                out["wait_skipped"] = "The server has too many open waits; check again later."
+        out["waited"] = waited
+        out["timed_out"] = not out["latest_preview"]
+        return out
+
+    def _take_wait_slot(self, you: str) -> str | None:
+        """Claim one of this person's WAITS_PER_ACCOUNT wait slots: the slot's key, or
+        None when all are taken. Each claim is one set-if-absent, so waits that start
+        together cannot pass the limit; a slot left by a server that stopped mid-wait
+        frees itself."""
+        person = you.split("#", 1)[0]
+        for n in range(WAITS_PER_ACCOUNT):
+            key = f"bridge:waitacct:{person}:{n}"
+            if self.store.set_if_absent(key, "1", ex=MAX_WAIT_SECONDS + 5):
+                return key
+        return None
+
+    def _inbox_heads(self, you: str) -> list[list[str]]:
+        return [
+            self.store.lrange(f"bridge:inbox:{address}", 0, 0)
+            for address in sorted(self._mine(you))
+        ]
+
+    def _check_once(
+        self, you: str, after: float | None, full: bool, thread_id: str | None
+    ) -> dict[str, Any]:
         entries = self._inbox_index(you, None, unread_only=True)
         visible = entries
         if after is not None:
             visible = [entry for entry in entries if entry["created"] > after]
-        previews = []
+        previews: list[dict[str, Any]] = []
         mine = self._mine(you)
+        acts = 0
+        on_thread = 0
+        unloadable = 0
+        used = 0
         for entry in visible:
-            if len(previews) == 5:
+            if len(previews) == 5 and not thread_id:
                 break
             message = self._message(entry["msg_id"])
-            if message is None or message["to"] not in mine:
+            if message is None:
+                # Listed but cannot be shown: its body no longer decrypts (ENCRYPTION_KEY
+                # changed) or its record is gone. Counted as unread it would never clear,
+                # so a watching routine would report it on every run. Its row is marked
+                # read, not deleted: if the key is put back, list_inbox shows it again.
+                self._retire_unloadable(you, entry["msg_id"])
+                unloadable += 1
                 continue
+            if message["to"] not in mine:
+                continue
+            if thread_id:
+                # The count is of this thread's unread mail, so the loop reads on past
+                # the five previews it shows.
+                if message["thread_id"] != thread_id:
+                    continue
+                on_thread += 1
+                if len(previews) == 5:
+                    continue
+            autonomy = self._trust(message)
+            sender = str(message.get("from_assistant") or "your other assistant")
+            acts += autonomy != "ask"
+            # Whole bodies only while they fit PAGE_BODY_BYTES; past that a preview says
+            # body_omitted, and list_inbox or get_thread reads it.
+            whole = full and (not previews or used + _body_size(message) <= PAGE_BODY_BYTES)
+            if whole:
+                used += _body_size(message)
             previews.append(
                 {
                     "msg_id": message["msg_id"],
                     "link_id": message["link_id"],
                     "from": message["from"],
                     **_from_assistant(message),
-                    "preview": preview_untrusted(message["body"]),
+                    "preview": (
+                        _plain_preview(message["body"])
+                        if autonomy == "me"
+                        else preview_untrusted(message["body"])
+                    ),
+                    # Saves a list_inbox call to read what a preview cut short.
+                    **({"body": _shown(message["body"], autonomy, sender)} if whole else {}),
+                    **({"body_omitted": True} if full and not whole else {}),
+                    **_public_meta(message),
+                    # On every preview, so a page that mixes pairings never leaves one
+                    # without its own rule.
+                    "autonomy": autonomy,
+                    "handling": handling_for(autonomy, sender),
                     "created_at": message["created_at"],
                     "thread_id": message["thread_id"],
                     "link_status": entry["link_status"],
@@ -185,10 +534,114 @@ class MailMixin:
             )
         return {
             "content_trust": "untrusted_peer",
-            "handling": HANDLING,
-            "unread_count": len(entries),
+            "handling": HANDLING_MIXED if acts else HANDLING,
+            "unread_count": on_thread if thread_id else len(entries) - unloadable,
             "latest_preview": previews,
         }
+
+    def _retire_unloadable(self, you: str, msg_id: str) -> None:
+        """Mark the inbox row of a message that cannot be loaded as read."""
+        logging.getLogger(__name__).warning("mailbox_message_unloadable_marked_read")
+        for address in sorted(self._mine(you)):
+            inbox = f"bridge:inbox:{address}"
+            for raw in self.store.lrange(inbox, 0, -1):
+                parsed = parse_inbox_token(raw)
+                if parsed is None or parsed[0] != msg_id or not parsed[4]:
+                    continue
+                read = raw[: -len("1")] + "0"
+                self.store.lreplace(inbox, raw, read)
+                row = f"bridge:row:{msg_id}"
+                if self.store.get(row) == raw:
+                    self.store.set(row, read, ex=max(int(parsed[3] - self._now()), 1))
+
+    def get_thread(
+        self,
+        email: str,
+        thread_id: str | None = None,
+        msg_id: str | None = None,
+        limit: int = 20,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """One conversation in both directions, oldest first, so an assistant woken in a
+        fresh session can see what it sent as well as what it received.
+
+        Only messages this caller sent or received are shown, the same rule `reply` uses
+        for a msg_id. Nothing is marked read."""
+        you = _email(email)
+        size = _limit(limit)
+        if not msg_id and not thread_id:
+            raise MailboxError("invalid_input", "Provide msg_id or thread_id.")
+        mine = self._mine(you)
+        if msg_id:
+            found = self._message(msg_id)
+            if found is None or not mine & {found["from"], found["to"]}:
+                raise MailboxError("not_found", "No matching message for this person.")
+            if thread_id and thread_id != found["thread_id"]:
+                raise MailboxError("thread_mismatch", "That message is in a different thread.")
+            link_id, thread = str(found["link_id"]), str(found["thread_id"])
+        else:
+            assert thread_id is not None
+            if not _TOKEN_SHAPE.fullmatch(thread_id):
+                raise MailboxError("not_found", "No matching thread for this person.")
+            link_id, thread = self._link_for_thread(you, thread_id)["link_id"], thread_id
+        link = self._require_party(you, link_id)
+        if not link.get("same_account"):
+            # Mail between two people is never shown (see `_inbox_index`).
+            raise MailboxError("not_found", "No matching thread for this person.")
+        # The thread list is in delivery order, newest first (lpush). That order is the
+        # conversation's: created_at has whole seconds only, and a send finished on retry
+        # keeps the second it was first tried. Ids stay listed after their message expires,
+        # so a cursor still works when the message it names is gone.
+        ids = list(dict.fromkeys(self.store.lrange(f"bridge:threadmsgs:{link_id}:{thread}", 0, -1)))
+        index = 0
+        if cursor:
+            if cursor not in ids:
+                raise MailboxError(
+                    "invalid_cursor",
+                    "The thread cursor is not valid. Call get_thread again without it.",
+                )
+            index = ids.index(cursor) + 1
+        page: list[dict[str, Any]] = []
+        # Load only what this page shows (and one more, below), not the whole thread.
+        more = False
+        used = 0
+        while index < len(ids):
+            message = self._message(ids[index])
+            index += 1
+            if message is None or not mine & {message["from"], message["to"]}:
+                continue
+            if len(page) == size or used >= PAGE_BODY_BYTES:
+                more = True
+                break
+            page.append(message)
+            used += _body_size(message)
+        # The oldest message shown: pass it back as cursor for the ones before it. Only
+        # when an older message can still be shown, so a cursor never leads to an empty page.
+        next_cursor = page[-1]["msg_id"] if page and more else None
+        page.reverse()
+        status = self._status(link)
+        view = self._public_self_link(link, you)
+        task = self._task_view(link_id, thread, mine)
+        return {
+            "content_trust": "untrusted_peer",
+            "handling": self._page_handling(page),
+            "link_id": link_id,
+            "link_status": status,
+            "with_assistant": view["peer_label"],
+            "thread_id": thread,
+            **({"task": task} if task else {}),
+            "messages": [self._thread_message(row, mine, status) for row in page],
+            "next_cursor": next_cursor,
+        }
+
+    def _thread_message(
+        self, message: dict[str, Any], mine: set[str], link_status: str
+    ) -> dict[str, Any]:
+        # On a message this caller sent, read_at says whether the other assistant has
+        # marked it read yet.
+        out = self._public_message({**message, "link_status": link_status})
+        out["direction"] = "sent" if message["from"] in mine else "received"
+        return out
 
     def mark_read(self, email: str, msg_ids: list[str]) -> dict[str, Any]:
         you = _email(email)
@@ -229,7 +682,15 @@ class MailMixin:
         body: str,
         thread_id: str | None,
         idempotency_key: str | None,
+        meta: dict[str, Any] | None = None,
+        files: list[Prepared] | None = None,
     ) -> dict[str, Any]:
+        meta = dict(meta or {})
+        files = files or []
+        if files:
+            # What the files are is part of the message, so an idempotency key is bound
+            # to their hashes as well as to the body.
+            meta["attachments"] = [item.summary() for item in files]
         key = (idempotency_key or "").strip() or None
         if key and not _TOKEN_SHAPE.fullmatch(key):
             raise MailboxError(
@@ -271,7 +732,12 @@ class MailMixin:
         if idem_key:
             existing = self.store.get(idem_key)
             if existing:
-                return self._finish_idem(existing, idem_key, you, link, peer, body, thread_id)
+                return self._finish_idem(
+                    existing, idem_key, you, link, peer, body, thread_id, meta, files
+                )
+        # A request opens a task on its thread, and a status moves one: refused here,
+        # before anything is stored or counted, when the thread's task does not allow it.
+        self._check_task(you, link, thread_id, meta)
         thread = thread_id or _id("thr")
         now = self._now()
         message = {
@@ -285,8 +751,9 @@ class MailMixin:
             "created_at": _iso(now),
             "read_at": None,
             "expires_at": _iso(now + MESSAGE_TTL),
+            **meta,
         }
-        pending = _pending_token(message, thread_id or "", now, body)
+        pending = _pending_token(message, thread_id or "", now, _idem_text(body, meta))
         if idem_key and not self.store.set_if_absent(idem_key, pending, ex=MESSAGE_TTL):
             winner = self.store.get(idem_key) or ""
             if not winner:
@@ -294,16 +761,40 @@ class MailMixin:
                     "idempotency_conflict",
                     "That idempotency key was already used with a different message.",
                 )
-            return self._finish_idem(winner, idem_key, you, link, peer, body, thread_id)
+            return self._finish_idem(
+                winner, idem_key, you, link, peer, body, thread_id, meta, files
+            )
         try:
+            # The day's file allowance is checked first and written last: a send refused
+            # by the message limit, then retried, must not count its files twice, and
+            # one refused for its files must not use up a message.
+            if files:
+                self._charge_attachments(you, files, write=False)
             self._charge_once(you, link["link_id"], message["msg_id"])
+            if files:
+                self._charge_attachments(you, files)
         except MailboxError:
             self._release_pending(idem_key, pending, peer, message["msg_id"])
             raise
-        wake = self._keep_wake(message["msg_id"], _wake_view(self._publish(message), link, peer))
+        wake = self._keep_wake(
+            message["msg_id"], _wake_view(self._publish(message, files), link, peer)
+        )
+        if files:
+            self._attachments_sent(message, files)
         if idem_key:
             self.store.set(idem_key, message["msg_id"], ex=MESSAGE_TTL)
-        return _sent(message, replay=False, wake=wake)
+        return self._sent_with_task(message, replay=False, wake=wake)
+
+    def _sent_with_task(
+        self, message: dict[str, Any], replay: bool, wake: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        out = _sent(message, replay=replay, wake=wake)
+        task = self._task_view(
+            str(message["link_id"]), str(message["thread_id"]), {str(message["from"])}
+        )
+        if task:
+            out["task"] = task
+        return out
 
     def _finish_idem(
         self,
@@ -314,13 +805,16 @@ class MailMixin:
         peer: str,
         body: str,
         thread_id: str | None,
+        meta: dict[str, Any] | None = None,
+        files: list[Prepared] | None = None,
     ) -> dict[str, Any]:
         """Finish or replay a reserved send. A pending key is not success until it is queued."""
+        meta = meta or {}
         pending = _split_pending(token)
         if pending is None:
-            return self._replay(token, you, link["link_id"], body, thread_id)
+            return self._replay(token, you, link["link_id"], body, thread_id, meta)
         msg_id, thread, client_thread, created, digest = pending
-        if _digest(link["link_id"], client_thread, body) != digest:
+        if _digest(link["link_id"], client_thread, _idem_text(body, meta)) != digest:
             raise MailboxError(
                 "idempotency_conflict",
                 "That idempotency key was already used with a different message.",
@@ -343,10 +837,12 @@ class MailMixin:
                 "created_at": _iso(created),
                 "read_at": None,
                 "expires_at": _iso(created + MESSAGE_TTL),
+                **meta,
             }
         elif (
             message["from"] != you
             or message["body"] != body
+            or _meta_of(message) != meta
             or message["link_id"] != link["link_id"]
             or message["thread_id"] != thread
         ):
@@ -361,9 +857,11 @@ class MailMixin:
             if exc.code == "rate_limited" and not already_queued:
                 self._release_pending(idem_key, token, peer, msg_id)
             raise
-        wake = self._keep_wake(msg_id, _wake_view(self._publish(message), link, peer))
+        wake = self._keep_wake(msg_id, _wake_view(self._publish(message, files), link, peer))
+        if files and not already_queued:
+            self._attachments_sent(message, files)
         self.store.set(idem_key, msg_id, ex=MESSAGE_TTL)
-        return _sent(message, replay=already_queued, wake=wake)
+        return self._sent_with_task(message, replay=already_queued, wake=wake)
 
     def _release_pending(self, idem_key: str | None, pending: str, peer: str, msg_id: str) -> None:
         if idem_key and self.store.get(idem_key) == pending and not self._queued(peer, msg_id):
@@ -388,8 +886,13 @@ class MailMixin:
             raise
         self.store.set(flag, "1", ex=MESSAGE_TTL)
 
-    def _publish(self, message: dict[str, Any]) -> dict[str, Any]:
-        """Save the body, then queue the id. A second call does not insert another copy."""
+    def _publish(
+        self, message: dict[str, Any], files: list[Prepared] | None = None
+    ) -> dict[str, Any]:
+        """Save the files and the body, then queue the id. A second call does not insert
+        another copy."""
+        if files:
+            self._store_attachments(message, files)
         self._save_message(message)
         link_id = message["link_id"]
         thread = message["thread_id"]
@@ -405,6 +908,10 @@ class MailMixin:
         self._push_once(f"bridge:linkmsgs:{link_id}", message["msg_id"], message["msg_id"])
         thread_key = f"bridge:threadmsgs:{link_id}:{thread}"
         self._push_once(thread_key, message["msg_id"], message["msg_id"])
+        self._apply_task(message)
+        if message.get("priority") == "low":
+            # An FYI: it waits for the recipient's next check instead of starting it.
+            return {"status": "skipped"}
         return self._maybe_wake(message)
 
     def _push_once(self, key: str, msg_id: str, value: str) -> None:
@@ -443,13 +950,20 @@ class MailMixin:
         self.store.set(f"bridge:row:{message['msg_id']}", read_token, ex=remaining)
 
     def _replay(
-        self, msg_id: str, you: str, link_id: str, body: str, thread_id: str | None
+        self,
+        msg_id: str,
+        you: str,
+        link_id: str,
+        body: str,
+        thread_id: str | None,
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         message = self._message(msg_id)
         same = (
             message is not None
             and message["from"] == you
             and message["body"] == body
+            and _meta_of(message) == (meta or {})
             and message["link_id"] == link_id
             and (not thread_id or message["thread_id"] == thread_id)
         )
@@ -458,7 +972,8 @@ class MailMixin:
                 "idempotency_conflict",
                 "That idempotency key was already used with a different message.",
             )
-        return _sent(message, replay=True, wake=self._kept_wake(msg_id))
+        assert message is not None
+        return self._sent_with_task(message, replay=True, wake=self._kept_wake(msg_id))
 
     def _keep_wake(self, msg_id: str, view: dict[str, Any]) -> dict[str, Any]:
         """Remember what the sender was told, so a retry with the same idempotency key
@@ -562,19 +1077,25 @@ class MailMixin:
                     "created_at": message["created_at"],
                     "read_at": message.get("read_at"),
                     "link_status": row["link_status"],
+                    **_meta_of(message),
                 }
             )
         return out
 
     def _public_message(self, message: dict[str, Any]) -> dict[str, Any]:
+        autonomy = self._trust(message)
+        sender = str(message.get("from_assistant") or "your other assistant")
+        handling = handling_for(autonomy, sender)
         return {
             "msg_id": message["msg_id"],
             "link_id": message["link_id"],
             "from": message["from"],
             **_from_assistant(message),
-            "body": present_untrusted(message["body"]),
-            "body_trust": "untrusted_peer",
-            "handling": HANDLING,
+            **_public_meta(message),
+            "body": _shown(message["body"], autonomy, sender),
+            "body_trust": _BODY_TRUST[autonomy],
+            "autonomy": autonomy,
+            "handling": handling,
             "thread_id": message["thread_id"],
             "created_at": message["created_at"],
             "read_at": message.get("read_at"),
@@ -759,6 +1280,8 @@ class MailMixin:
             message = self._message(msg_id)
             row_key = f"bridge:row:{msg_id}"
             stored = self.store.get(row_key)
+            if message is not None:
+                self._purge_attachments(message)
             if self.store.get(f"bridge:msg:{msg_id}") is not None:
                 self.store.delete(f"bridge:msg:{msg_id}")
                 deleted += 1
@@ -776,4 +1299,30 @@ class MailMixin:
                 for token in tokens:
                     self.store.lrem(inbox_key, token)
         self.store.delete(f"bridge:linkmsgs:{link_id}")
+        self._purge_collab(link_id)
         return deleted
+
+
+# check_messages waits open at once in this process (see check_messages).
+_OPEN_WAITS = threading.BoundedSemaphore(8)
+# check_messages waits one person may have open at once, across all their apps.
+WAITS_PER_ACCOUNT = 2
+
+_BODY_TRUST = {"ask": "untrusted_peer", "act": "own_assistant", "me": "as_your_human"}
+
+
+def _shown(body: str, autonomy: str, sender: str) -> str:
+    """A message body as its reader gets it: as it was written when their human has this
+    sender treated as themselves, otherwise wrapped as untrusted data."""
+    if autonomy == "me":
+        return str(body)
+    return present_untrusted(body, handling_for(autonomy, sender))
+
+
+def _plain_preview(body: str, limit: int = 140) -> str:
+    flat = " ".join(str(body).split())
+    return flat if len(flat) <= limit else f"{flat[: limit - 1]}…"
+
+
+def _body_size(message: dict[str, Any]) -> int:
+    return len(str(message["body"]).encode("utf-8"))

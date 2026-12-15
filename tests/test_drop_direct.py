@@ -674,6 +674,39 @@ def test_presigned_puts_count_against_the_budget_when_issued(setup, signer) -> N
     assert app.state.drops.ttl_days == 2
 
 
+def test_one_sender_cannot_use_up_everyones_blob_budget(setup, signer) -> None:
+    """Audit S8: direct sends are charged when their URLs are issued, abandoned or not. One
+    sender's abandoned sends stop at their own share; others can still send."""
+    app, owner, eve = setup
+    budget = app.state.drops.budget
+    budget.held_pieces = 20  # a share of 5 pieces each
+    assert "direct" in _start(eve, 20)[1].json()  # 3 pieces, never uploaded
+    refused = _start(eve, 20)[1].json()  # 6 would pass eve's share
+    assert refused["error"] == "storage_full"
+    assert budget.usage()["recent_pieces"] == 3
+    assert budget.usage(EVE)["recent_pieces"] == 3
+    # The owner's sends are not held up by what eve abandoned.
+    assert "direct" in _start(owner, 20, to=EVE)[1].json()
+    assert budget.usage(OWNER_EMAIL)["recent_pieces"] == 3
+
+
+def test_a_sender_with_nothing_counted_may_send_one_file_over_the_share() -> None:
+    from scoped_drive_mcp.store import MemoryStore
+
+    budget = drop_storage.BlobBudget(
+        MemoryStore(),
+        BlobParts(FakeBlob(), None),
+        monthly_uploads=1000,
+        held_bytes=8 * drop_storage.PIECE_BYTES,
+        hold_hours=24,
+    )
+    assert budget.reserve(3, "a@example.com")  # share is 2; nothing counted yet
+    assert not budget.reserve(1, "a@example.com")
+    assert budget.reserve(2, "b@example.com")
+    assert budget.reserve(3)  # not a held file: only the shared caps
+    assert not budget.reserve(1, "c@example.com")  # 8 of 8 held
+
+
 def test_a_refused_charge_releases_the_claims(setup, memstore, monkeypatch) -> None:
     """allows() passed at admit, but another send took the room before the charge. The
     claims live in the shared store, so that is where they must be released."""
@@ -684,7 +717,7 @@ def test_a_refused_charge_releases_the_claims(setup, memstore, monkeypatch) -> N
         return [k for k in memstore._values if k.endswith(":claim")]
 
     assert len(claims()) == 3
-    monkeypatch.setattr(app.state.drops.budget, "reserve", lambda _pieces: False)
+    monkeypatch.setattr(app.state.drops.budget, "reserve", lambda *_args: False)
     r = _start(eve, 20)[1]
     assert r.json()["error"] == "storage_full"
     assert len(claims()) == 3

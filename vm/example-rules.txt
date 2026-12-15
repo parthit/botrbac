@@ -1,0 +1,28 @@
+# Bot RBAC sandbox rules (prototype). Paths are relative to the shared folder.
+# Anything no rule matches is hidden. fs/deny wins over everything.
+
+# The project: read and change everything...
+fs/write:**
+
+# ...but these never reach the agent.
+fs/deny:**/.env
+fs/deny:**/.env.*
+fs/deny:**/*.pem
+fs/deny:**/id_rsa*
+fs/deny:**/id_ed25519*
+fs/deny:secrets/**
+
+# A read-only variant: change only src/ and tests/, read the rest.
+#   fs/write:src/**
+#   fs/write:tests/**
+#   fs/read:**
+# (Order does not matter: deny beats write, write beats read.)
+
+# Network: with any net/ rule, the agent reaches only the hosts allowed here, through a proxy
+# (see docs/sandbox-vm.md, "Network"). Without one, the network is open. For example:
+#   net/allow:api.anthropic.com
+#   net/allow:pypi.org
+#   net/allow:files.pythonhosted.org
+#   net/allow:registry.npmjs.org
+#   net/allow:*.githubusercontent.com:443
+#   net/deny:gist.githubusercontent.com

@@ -114,9 +114,7 @@ def sharing_pages(
             )
         except GrantError as exc:
             return action_done(request, "error", str(exc), next_url)
-        who = (
-            "everyone you are paired with" if entry.for_everyone else ", ".join(entry.audience)  # type: ignore[arg-type]
-        )
+        who = "everyone you are paired with" if entry.for_everyone else ", ".join(entry.audience)
         until = f" until {entry.expires_at[:10]}" if entry.expires_at else ""
         can = " Their assistants can add and edit inside it." if entry.access == ACCESS_EDIT else ""
         message = f"“{entry.name}” is now shared with {who}{until}.{can}"
@@ -166,6 +164,7 @@ def sharing_pages(
 
         def gather() -> dict[str, Any]:
             peers = ctx.mailbox.active_peers(email) if ctx.mailbox is not None else []
+            assert ctx.ext_allowlist is not None  # checked above
             entries = ctx.ext_allowlist.entries()
             connected = ctx.drive_connected()
             return {

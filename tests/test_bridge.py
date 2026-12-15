@@ -789,9 +789,9 @@ def test_cards_say_who_is_waiting_on_whom_and_both_approve(p2_app) -> None:
     eve_page = eve.get(PEOPLE).text
     assert "Needs your approval" in eve_page
     assert f"<b>{OWNER_EMAIL}</b> already approved" in eve_page
-    # The nav badge counts what waits on Eve.
-    assert 'aria-label="1 waiting for your approval"' in eve_page
-    assert "waiting for your approval" not in owner_page
+    # The nav badge (on Inbox) counts what waits on Eve.
+    assert 'aria-label="1 waiting"' in eve_page
+    assert 'aria-label="1 waiting"' not in owner_page
 
     done = eve.post(
         f"/bridge/{link_id}/approve", data={"csrf": csrf(eve, PEOPLE), "peer": OWNER_EMAIL}
@@ -822,7 +822,7 @@ def test_turning_off_a_pairing_with_a_person_stops_sharing(p2_app) -> None:
     owner_page = owner.get(PEOPLE).text
     assert f"Disconnected by {EVE} on " in owner_page
     assert "Neither of you can read what the other shares through it." in owner_page
-    assert "To pair again, ask your assistant for a new invite code" in owner_page
+    assert "or ask your assistant for a new invite code" in owner_page
     assert "Remove from list" in owner_page
     assert "Delete stored messages" not in owner_page
     assert f"/bridge/{link_id}/purge" not in owner_page
@@ -859,7 +859,7 @@ def test_overview_summarises_mailbox_and_shared_with_me(p2_app) -> None:
     owner = _signed_in(p2_app)
     created = box.request_link(EVE)
     box.request_link(OWNER_EMAIL, created["invite_code"])
-    page = owner.get("/").text
+    page = owner.get("/overview").text
     assert 'id="mailbox-summary"' in page
     assert "1 needs your approval" in page
     assert "View sharing" in page
@@ -891,7 +891,10 @@ def test_consent_names_the_account_mailbox_and_return_host(p2_app) -> None:
     # Switching account signs out and comes back to this same consent request.
     switched = c.post(
         "/logout",
-        data={"csrf": csrf(c, "/"), "next": "/oauth/authorize?" + page.request.url.query.decode()},
+        data={
+            "csrf": csrf(c, "/overview"),
+            "next": "/oauth/authorize?" + page.request.url.query.decode(),
+        },
     )
     assert switched.status_code == 303
     location = switched.headers["location"]
@@ -899,7 +902,7 @@ def test_consent_names_the_account_mailbox_and_return_host(p2_app) -> None:
     assert parse_qs(urlparse(location).query)["next"][0].startswith("/oauth/authorize?")
     # A foreign next is ignored.
     c2 = _signed_in(p2_app)
-    away = c2.post("/logout", data={"csrf": csrf(c2, "/"), "next": "//evil.example/"})
+    away = c2.post("/logout", data={"csrf": csrf(c2, "/overview"), "next": "//evil.example/"})
     assert away.headers["location"] == "/login?signed_out=1"
 
 

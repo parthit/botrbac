@@ -132,6 +132,7 @@ def _zip(files: dict[str, str]) -> bytes:
     return buf.getvalue()
 
 
+@pytest.mark.wall_clock
 def test_nested_paragraphs_are_refused_quickly() -> None:
     w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     n = 3000
@@ -147,6 +148,7 @@ def test_nested_paragraphs_are_refused_quickly() -> None:
     assert time.monotonic() - start < 2
 
 
+@pytest.mark.wall_clock
 def test_rows_that_claim_sixteen_thousand_columns_are_refused_quickly() -> None:
     main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     rel = "http://schemas.openxmlformats.org/package/2006/relationships"

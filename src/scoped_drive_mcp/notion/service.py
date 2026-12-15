@@ -28,7 +28,12 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .notion_client import (
+from ..paging import READ_TO_THE_END_NOTION, read_reach, read_window, window
+from ..policy import PayloadToolError
+from ..scope import InvalidInputError
+from ..store import NOTION_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
+from ..untrusted import register, wrap
+from .client import (
     BLOCK,
     DATABASE,
     PAGE,
@@ -47,9 +52,6 @@ from .notion_client import (
     property_text,
     title_of,
 )
-from .policy import PayloadToolError
-from .store import AllowEntry, Allowlist, TokenVault
-from .untrusted import register, wrap
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,9 @@ MAX_DEPTH = 25
 # Notion calls one read_page may make for nested blocks, and how deep it goes.
 READ_CALL_BUDGET = 40
 READ_DEPTH = 3
+# Distinct page or database mentions one read checks against the allowlist. Past this the
+# rest read as "[page mention]", the same as a mention of a page that is not allowed.
+MENTION_LOOKUPS = 20
 # Rows listed when the item read is a database.
 DATABASE_ROWS = 100
 # Notion search result pages, and parent lookups across all results, for one search.
@@ -67,6 +72,8 @@ SEARCH_PAGES = 3
 SEARCH_LOOKUPS = 60
 # Wall-clock limit for one search, so a busy workspace cannot hold a worker for long.
 SEARCH_SECONDS = 15.0
+# How far a search can be paged (tools: page_token); tools/notion.py stops its tokens here.
+MAX_SEARCH_OFFSET = 150
 # Pages one "From Notion" listing on the dashboard may page through.
 LIST_PAGES = 5
 
@@ -97,6 +104,19 @@ class NotionAccess:
         self.allowed = allowed
         self.budget = budget
         self._objects: dict[tuple[str, str], dict[str, Any] | None] = {}
+        self._mentions: dict[tuple[str, str], bool] = {}
+        self._mention_lookups = MENTION_LOOKUPS
+
+    def mention_allowed(self, kind: str, object_id: str) -> bool:
+        """Whether a page or database mentioned in allowed text may be named. Only when the
+        allowlist covers it; past MENTION_LOOKUPS distinct mentions, the rest are not."""
+        key = (kind, object_id)
+        if key not in self._mentions:
+            if self._mention_lookups <= 0:
+                return False
+            self._mention_lookups -= 1
+            self._mentions[key] = self.covering(kind, object_id) is not None
+        return self._mentions[key]
 
     def fetch(self, kind: str, object_id: str) -> dict[str, Any] | None:
         """The object, or None when Notion will not show it (or the budget is spent)."""
@@ -199,7 +219,7 @@ class NotionService:
     # ---- connection --------------------------------------------------------------
 
     def _settings_url(self) -> str:
-        return f"{self.base_url}/settings#services" if self.base_url else "Settings"
+        return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(
@@ -212,16 +232,31 @@ class NotionService:
             }
         )
 
-    def _run[T](self, fn: Callable[[NotionApi], T]) -> T:
+    def _run[T](self, fn: Callable[[NotionApi], T], record: dict[str, str] | None = None) -> T:
         """Call Notion with the stored token. A rejected token is refreshed once when
-        Notion gave a refresh token; otherwise the person has to reconnect."""
+        Notion gave a refresh token; otherwise the person has to reconnect. `record` is
+        the stored connection when the caller read it a moment ago in this same request."""
         vault = self._vault()
-        record = vault.notion()
+        if record is None:
+            record = vault.notion()
         if not record:
             raise self._not_connected()
         try:
             return self._call(fn, record["t"])
         except NotionUnauthorizedError:
+            # The epoch is read before the record: a disconnect (or a new connection) that
+            # lands from here on changes it, and the refreshed token is then not written.
+            epoch = vault.connection_epoch(NOTION_EPOCH_KEY)
+            current = vault.notion()
+            if not current:
+                raise self._not_connected() from None
+            if current.get("t") != record.get("t"):
+                # Another call refreshed (or the person reconnected) since this one read it.
+                try:
+                    return self._call(fn, current["t"])
+                except NotionUnauthorizedError:
+                    raise self._reconnect() from None
+            record = current
             refresh = record.get("r")
             if not refresh or self.oauth is None:
                 raise self._reconnect() from None
@@ -237,13 +272,20 @@ class NotionService:
                     except NotionUnauthorizedError:
                         pass
                 raise self._reconnect() from None
-            vault.set_notion(
+            if not vault.set_notion(
                 tokens.access_token,
                 tokens.refresh_token or refresh,
                 record.get("email", ""),
                 tokens.workspace_id or record.get("workspace_id", ""),
                 tokens.workspace_name or record.get("workspace_name", ""),
-            )
+                epoch=epoch,
+            ):
+                # Disconnected (or replaced) while Notion answered. Disconnect revoked the
+                # tokens it saw, not these new ones: end them too, so nothing usable is left.
+                for token in (tokens.access_token, tokens.refresh_token):
+                    if token and token != refresh:
+                        self.oauth.revoke(token)
+                raise self._not_connected() from None
             try:
                 return self._call(fn, tokens.access_token)
             except NotionUnauthorizedError:
@@ -307,12 +349,22 @@ class NotionService:
             ),
         }
 
-    def read_page(self, page_id: str) -> dict[str, Any]:
+    def read_page(
+        self, page_id: str, offset: int = 0, max_chars: int | None = None
+    ) -> dict[str, Any]:
+        """`offset` and `max_chars` choose which part of the text comes back. The page
+        is checked against the allowed list and read again on every call."""
         object_id = normalize_notion_id(page_id)
         if object_id is None:
             raise PayloadToolError(
                 {"error": "invalid_input", "message": "page_id must be a Notion page id or URL."}
             )
+        try:
+            start, limit = read_window(offset, max_chars, self.max_chars)
+        except InvalidInputError as exc:
+            raise PayloadToolError({"error": "invalid_input", "message": str(exc)}) from None
+        # Room for the part being read and one more, so "more follows" is known.
+        reach = start + limit + self.max_chars
         allowed = set(self.allowlist.entries())
         if not allowed:
             raise self._not_allowed(object_id)
@@ -327,24 +379,48 @@ class NotionService:
             if obj is None or access.covering(kind, object_id, obj) is None:
                 raise self._not_allowed(object_id)
             if kind == DATABASE:
-                text, truncated = self._database_text(api, obj)
+                text, cut = self._database_text(api, obj, access, reach)
             else:
-                text, truncated = self._page_text(api, obj, access)
-            return {
+                text, cut = self._page_text(api, obj, access, reach)
+            result: dict[str, Any] = {
                 "id": object_id,
                 "title": title_of(obj),
                 "type": kind,
                 "url": obj.get("url"),
                 "last_edited_time": obj.get("last_edited_time"),
-                "truncated": truncated,
-                "content": wrap(text, UNTRUSTED_START, UNTRUSTED_END),
+                "truncated": False,
             }
+            # `cut` with no text past this part means the rest cannot be reached (a
+            # block or row limit, not the character cap): truncated, no next_offset.
+            part = window(
+                text,
+                result,
+                start,
+                limit,
+                more=cut,
+                furthest=read_reach(self.max_chars),
+                rest=READ_TO_THE_END_NOTION,
+            )
+            result["content"] = wrap(part, UNTRUSTED_START, UNTRUSTED_END)
+            return result
 
         return self._run(read)
 
-    def search(self, query: str, max_results: int = 10) -> dict[str, Any]:
+    def search(self, query: str, max_results: int = 10, offset: int = 0) -> dict[str, Any]:
+        """`offset` skips matches a caller was already given (tools: page_token). The
+        whole search runs again, every hit through the same allowed-list check."""
         query = (query or "").strip()[:200]
-        limit = max(1, min(int(max_results or 10), 50))
+        asked = max(1, min(int(max_results or 10), 50))
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not 0 <= offset <= MAX_SEARCH_OFFSET
+        ):
+            raise PayloadToolError(
+                {"error": "invalid_input", "message": "page_token is past what can be searched."}
+            )
+        # One more than the page, to learn whether a further page exists.
+        limit = offset + asked + 1
         allowed = set(self.allowlist.entries())
         if not allowed:
             if not self._vault().notion():
@@ -389,7 +465,12 @@ class NotionService:
                 out["note"] = "Some matches could not be checked. Try a more specific query."
             return out
 
-        return self._run(run)
+        found = self._run(run)
+        hits = found.get("results") or []
+        found["results"] = hits[offset : offset + asked]
+        if len(hits) > offset + asked:
+            found["truncated"] = True
+        return found
 
     def create_page(self, parent_page_id: str, title: str, content: str = "") -> dict[str, Any]:
         """A new page under an allowed page (or a page inside one). Nothing existing is
@@ -499,20 +580,25 @@ class NotionService:
     # ---- text ----------------------------------------------------------------------
 
     def _page_text(
-        self, api: NotionApi, page: dict[str, Any], access: NotionAccess
+        self,
+        api: NotionApi,
+        page: dict[str, Any],
+        access: NotionAccess,
+        char_limit: int | None = None,
     ) -> tuple[str, bool]:
+        cap = char_limit or self.max_chars
         lines: list[str] = [f"# {title_of(page)}"]
         props = page.get("properties")
         if isinstance(props, dict):
             for name, prop in props.items():
                 if isinstance(prop, dict) and prop.get("type") != "title":
-                    value = property_text(prop)
+                    value = property_text(prop, access.mention_allowed)
                     if value:
                         lines.append(f"{name}: {value}")
         lines.append("")
         budget = [READ_CALL_BUDGET]
         size = [sum(len(x) + 1 for x in lines)]
-        truncated = self._blocks(api, str(page["id"]), 0, lines, budget, size, access)
+        truncated = self._blocks(api, str(page["id"]), 0, lines, budget, size, access, cap)
         return "\n".join(lines), truncated
 
     def _blocks(
@@ -524,6 +610,7 @@ class NotionService:
         budget: list[int],
         size: list[int],
         access: NotionAccess,
+        char_limit: int | None = None,
     ) -> bool:
         """Append the text of `block_id`'s children. True when something was left out."""
         cursor: str | None = None
@@ -536,10 +623,10 @@ class NotionService:
             for block in page.get("results") or []:
                 if not isinstance(block, dict):
                     continue
-                line = block_line(block)
+                line = block_line(block, access.mention_allowed)
                 if line is not None:
                     text = indent + line.replace("\n", "\n" + indent)
-                    if size[0] + len(text) > self.max_chars:
+                    if size[0] + len(text) > (char_limit or self.max_chars):
                         return True
                     out.append(text)
                     size[0] += len(text) + 1
@@ -557,7 +644,9 @@ class NotionService:
                 ):
                     if depth + 1 >= READ_DEPTH:
                         continue
-                    if self._blocks(api, block["id"], depth + 1, out, budget, size, access):
+                    if self._blocks(
+                        api, block["id"], depth + 1, out, budget, size, access, char_limit
+                    ):
                         return True
             if not page.get("has_more") or not page.get("next_cursor"):
                 return False
@@ -575,7 +664,14 @@ class NotionService:
         source_id = normalize_notion_id(source_id) or source_id
         return access.covering(BLOCK, source_id) is not None
 
-    def _database_text(self, api: NotionApi, db: dict[str, Any]) -> tuple[str, bool]:
+    def _database_text(
+        self,
+        api: NotionApi,
+        db: dict[str, Any],
+        access: NotionAccess,
+        char_limit: int | None = None,
+    ) -> tuple[str, bool]:
+        cap = char_limit or self.max_chars
         lines = [f"# {title_of(db)} (database)", ""]
         rows = 0
         cursor: str | None = None
@@ -591,7 +687,7 @@ class NotionService:
                 if isinstance(props, dict):
                     for name, prop in props.items():
                         if isinstance(prop, dict) and prop.get("type") != "title":
-                            value = property_text(prop)
+                            value = property_text(prop, access.mention_allowed)
                             if value:
                                 parts.append(f"{name}: {value}")
                 lines.append("; ".join(parts))
@@ -601,16 +697,25 @@ class NotionService:
         else:
             truncated = True
         text = "\n".join(lines)
-        if len(text) > self.max_chars:
-            return text[: self.max_chars], True
+        if len(text) > cap:
+            return text[:cap], True
         return text, truncated
 
     # ---- dashboard -------------------------------------------------------------------
 
-    def visible(self, query: str = "") -> list[dict[str, Any]]:
+    def visible(
+        self,
+        query: str = "",
+        *,
+        allowed_ids: Callable[[], set[str]] | None = None,
+        record: dict[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
         """Top-level-ish pages and databases Notion lets this connection see, for the
-        dashboard's From Notion list. Each has id, title, type and whether it is allowed."""
-        allowed = set(self.allowlist.entries())
+        dashboard's From Notion list. Each has id, title, type and whether it is allowed.
+
+        A page that has the person's allowlist and stored connection in hand passes them:
+        `allowed_ids` is asked only once Notion has answered, so the page can read the
+        list while Notion is searching. Display only: the tools check for real."""
 
         def run(api: NotionApi) -> list[dict[str, Any]]:
             found: list[dict[str, Any]] = []
@@ -630,7 +735,7 @@ class NotionService:
                             "id": obj["id"],
                             "title": title_of(obj),
                             "type": kind,
-                            "allowed": obj["id"] in allowed,
+                            "allowed": False,
                             "top": parent is None,
                             "url": obj.get("url"),
                             "last_edited_time": obj.get("last_edited_time"),
@@ -639,10 +744,14 @@ class NotionService:
                 if not page.get("has_more") or not page.get("next_cursor"):
                     break
                 cursor = str(page["next_cursor"])
-            mark_covered(found, allowed)
             return found
 
-        return self._run(run)
+        found = self._run(run, record)
+        allowed = allowed_ids() if allowed_ids is not None else set(self.allowlist.entries())
+        for row in found:
+            row["allowed"] = row["id"] in allowed
+        mark_covered(found, allowed)
+        return found
 
     def lookup(self, object_id: str) -> tuple[str, dict[str, Any]] | None:
         """(kind, object) for an id Notion shows this connection, else None."""

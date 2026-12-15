@@ -20,6 +20,7 @@ as a fresh request. The hold ends early when the owner changes that file's entry
 (Allow or Remove), and another assistant asking for the same file is still a new request.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -30,9 +31,9 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from .onedrive_client import normalize_item_id
-from .scope import InvalidInputError, validate_drive_id
-from .store import KeyValueStore, utc_now
+from .onedrive.client import normalize_item_id
+from .scope import ForbiddenError, InvalidInputError, TrashedError, validate_drive_id
+from .store import KeyValueStore, read_many, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,8 @@ INDEX_KEY = "requests:index"
 PENDING_INDEX = "requests:pending"
 PENDING_READY = "requests:pending_ready"
 INDEX_MAX = 300
+# Requests read from the store in one round trip (AccessRequests.get_many).
+READ_BATCH = 50
 # Requests one connected app may have waiting at once (MAX_PENDING_REQUESTS).
 MAX_PENDING_PER_APP = 50
 # Whole-server keys (not per person): request id -> the account it belongs to, and when
@@ -101,6 +104,9 @@ class AccessRequest:
     granted_id: str | None = None
     granted_name: str | None = None
     source: str = SOURCE_DRIVE
+    # The item's Drive type when the request was filed (a folder allows everything in it).
+    # None for requests filed before this was kept, or when Drive did not say.
+    mime_type: str | None = None
 
     @property
     def is_onedrive(self) -> bool:
@@ -187,6 +193,29 @@ class AccessRequests:
         except (ValueError, TypeError):
             return None
 
+    def get_many(self, request_ids: list[str]) -> dict[str, AccessRequest | None]:
+        """`get` for each id, READ_BATCH of them per store round trip instead of one each.
+        The lists these ids come from are read on every dashboard page (the nav count).
+
+        The result has one entry per distinct id, in the order the ids were given (a
+        repeated id keeps its first place). An id that is not a request id, is not
+        stored or cannot be read maps to None, as `get` returns for it."""
+        ids = list(dict.fromkeys(request_ids))
+        valid: list[str] = []
+        for rid in ids:
+            with contextlib.suppress(InvalidInputError):
+                validate_request_id(rid)
+                valid.append(rid)
+        found: dict[str, AccessRequest] = {}
+        for start in range(0, len(valid), READ_BATCH):
+            chunk = valid[start : start + READ_BATCH]
+            raws = read_many(self.store, [(f"req:{rid}", None) for rid in chunk])
+            for rid, raw in zip(chunk, raws, strict=True):
+                if raw:
+                    with contextlib.suppress(ValueError, TypeError):
+                        found[rid] = AccessRequest.from_json(raw)
+        return {rid: found.get(rid) for rid in ids}
+
     def save(self, req: AccessRequest) -> None:
         self.store.set(f"req:{req.id}", req.to_json(), ex=REQUEST_TTL)
 
@@ -210,13 +239,25 @@ class AccessRequests:
         description: str | None = None,
         max_pending: int | None = None,
         source: str = SOURCE_DRIVE,
+        mime_type: Callable[[], str | None] | None = None,
     ) -> tuple[AccessRequest, bool]:
         """Create a pending request, or return the existing pending one for `file_id`.
         Returns (request, created). Raises TooManyPending when `max_pending` requests
-        from this app are already waiting: nothing is saved then."""
+        from this app are already waiting: nothing is saved then. `mime_type` is asked
+        only when a new request is saved."""
         if file_id is not None:
             existing = self.pending_for(file_id, source)
             if existing is not None:
+                # An assistant that hit a refusal can say afterwards what the item is, so
+                # the approval page names it in words (Google does not tell us its name).
+                # Only the app that filed the request may label it, and only while it is
+                # still waiting: re-read it so a decision made meanwhile is not saved over.
+                if description and not existing.description and existing.token_name == token_name:
+                    fresh = self.get(existing.id)
+                    if fresh is not None and fresh.status == PENDING and not fresh.description:
+                        fresh.description = description
+                        self.save(fresh)
+                        existing = fresh
                 return existing, False
         if max_pending is not None and self.pending_from(token_name) >= max_pending:
             raise TooManyPending(max_pending)
@@ -229,6 +270,7 @@ class AccessRequests:
             token_name=token_name,
             reason=reason,
             source=source,
+            mime_type=mime_type() if mime_type is not None else None,
         )
         self.save(req)
         if file_id is not None:
@@ -275,14 +317,14 @@ class AccessRequests:
     def pending_from(self, token_name: str | None) -> int:
         """How many waiting requests this app filed. Read only when it files another."""
         count = 0
-        for rid in dict.fromkeys(self.store.lrange(PENDING_INDEX, 0, -1)):
-            req = self.get(rid)
+        for req in self.get_many(self.store.lrange(PENDING_INDEX, 0, -1)).values():
             if req is not None and req.status == PENDING and req.token_name == token_name:
                 count += 1
         return count
 
     def pending_count(self) -> int:
-        """How many requests are still waiting. One list read, then one read per waiting id.
+        """How many requests are still waiting. One list read, then one batched read of
+        the waiting ids (READ_BATCH per round trip).
 
         The whole history list (up to INDEX_MAX) is walked once per tenant, the first time
         this is asked, so a waiting request saved before that list existed is still counted.
@@ -299,12 +341,7 @@ class AccessRequests:
                     seen.add(rid)
             self.store.set(PENDING_READY, "1")
         count = 0
-        seen_ids: set[str] = set()
-        for rid in self.store.lrange(PENDING_INDEX, 0, -1):
-            if rid in seen_ids:
-                continue
-            seen_ids.add(rid)
-            req = self.get(rid)
+        for rid, req in self.get_many(self.store.lrange(PENDING_INDEX, 0, -1)).items():
             if req is None or req.status != PENDING:
                 self.store.lrem(PENDING_INDEX, rid)
                 continue
@@ -313,16 +350,14 @@ class AccessRequests:
 
     def recent(self, limit: int = 100) -> list[AccessRequest]:
         out: list[AccessRequest] = []
-        seen: set[str] = set()
-        for rid in self.store.lrange(INDEX_KEY, 0, INDEX_MAX - 1):
-            if rid in seen:
-                continue
-            seen.add(rid)
-            req = self.get(rid)
-            if req is not None:
-                out.append(req)
-            if len(out) >= limit:
-                break
+        ids = list(dict.fromkeys(self.store.lrange(INDEX_KEY, 0, INDEX_MAX - 1)))
+        # A batch at a time, so a long history is not read past `limit` live requests.
+        for start in range(0, len(ids), READ_BATCH):
+            for req in self.get_many(ids[start : start + READ_BATCH]).values():
+                if req is not None:
+                    out.append(req)
+                if len(out) >= limit:
+                    return out
         return out
 
 
@@ -349,7 +384,16 @@ class AccessService:
         limited_sign_in: Callable[[], bool] | None = None,
         max_pending: int | None = MAX_PENDING_PER_APP,
         onedrive_allowed: Callable[[str], bool] | None = None,
+        notify: Callable[[AccessRequest], Any] | None = None,
+        item_kind: Callable[[str], str | None] | None = None,
     ):
+        # Told each request this service files (never one that was already waiting), so
+        # the person can be emailed its link (notify.py).
+        self.notify = notify
+        # item_kind(file_id) -> the Drive item's mimeType, or None. Asked once when a new
+        # request for a named Drive item is saved, so the Inbox can tell a folder (which
+        # allows everything in it) from a single file.
+        self.item_kind = item_kind
         # OneDrive, when offered: whether an item is allowed or inside an allowed folder.
         # It asks OneDrive, so only request_access with an id calls it; a refused tool call
         # (onedrive_denial) files its request without any OneDrive call.
@@ -369,11 +413,31 @@ class AccessService:
         # app cannot see may still exist, and the approval page can pick it.
         self.limited_sign_in = limited_sign_in
 
+    def _file(self, **fields: Any) -> AccessRequest:
+        """File a request, or return the one already waiting for that item. Only a new
+        one is passed to `notify`, so asking twice does not email the person twice."""
+        file_id = fields.get("file_id")
+        kind = self.item_kind
+        if (
+            kind is not None
+            and file_id
+            and fields.get("file_name")
+            and fields.get("source", SOURCE_DRIVE) == SOURCE_DRIVE
+        ):
+            fields["mime_type"] = lambda: kind(file_id)
+        req, created = self.requests.create(max_pending=self.max_pending, **fields)
+        if created and self.notify is not None:
+            try:
+                self.notify(req)
+            except Exception:  # the request is saved and its link is in the answer
+                logger.warning("access request notification failed", exc_info=True)
+        return req
+
     def approval_url(self, request_id: str) -> str:
         return f"{self.app_base_url}/requests/{request_id}"
 
     def _payload(self, req: AccessRequest) -> dict[str, Any]:
-        out = {
+        out: dict[str, Any] = {
             "error": "access_required",
             "request_id": req.id,
             "approval_url": self.approval_url(req.id),
@@ -385,6 +449,13 @@ class AccessService:
                 "request_id)."
             ),
         }
+        if not req.description:
+            # Not decided by whether the name was found: that would tell a file this
+            # sign-in can open from a made-up id (audit 2026-12-11).
+            out["message"] += (
+                " If you know what it is, call request_access with this file_id and a short "
+                "description so the user knows what they are approving."
+            )
         if req.is_onedrive:
             out["service"] = SOURCE_ONEDRIVE
             out["message"] = (
@@ -415,8 +486,13 @@ class AccessService:
         state, name = self.probe(file_id)
         if state != "missing":
             return None, name
+        # Who shares the file is part of "Shared with me": an app the owner switched that
+        # off for (or a named role, or a call with no caller) is not told (audit 2026-12-11).
+        from .auth import current_principal
+        from .policy import may_call
+
         owner = None
-        if self.sharer_of is not None:
+        if self.sharer_of is not None and may_call(current_principal.get(), "read_shared_file"):
             try:
                 owner = self.sharer_of(file_id)
             except Exception:
@@ -459,13 +535,12 @@ class AccessService:
         if unreachable is not None:
             return unreachable
         try:
-            req, _created = self.requests.create(
+            req = self._file(
                 tool=tool,
                 token_name=token_name,
                 reason=f"{tool} was refused because the item is not shared with the assistant",
                 file_id=file_id,
                 file_name=name,
-                max_pending=self.max_pending,
             )
         except TooManyPending as exc:
             return self._too_many(exc.limit, file_id)
@@ -486,12 +561,11 @@ class AccessService:
         if denied is not None:
             return self._denied_payload(denied)
         try:
-            req, _created = self.requests.create(
+            req = self._file(
                 tool=tool,
                 token_name=token_name,
                 reason=f"{tool} was refused because the item is not shared with the assistant",
                 file_id=clean,
-                max_pending=self.max_pending,
                 source=SOURCE_ONEDRIVE,
             )
         except TooManyPending as exc:
@@ -528,7 +602,14 @@ class AccessService:
             raise InvalidInputError('service must be "google_drive" or "onedrive"')
         if file_id is not None and file_id != "":
             validate_drive_id(file_id)
-            if self.guard.is_in_scope(file_id):
+            try:
+                self.guard.assert_in_scope(file_id)
+            except TrashedError:
+                # In the trash inside the scope: approving a request would not help.
+                raise
+            except (ForbiddenError, InvalidInputError):
+                pass
+            else:
                 return {
                     "status": "already_allowed",
                     "file_id": file_id,
@@ -545,14 +626,13 @@ class AccessService:
             if unreachable is not None:
                 return {"status": unreachable.pop("error"), **unreachable}
         try:
-            req, _created = self.requests.create(
+            req = self._file(
                 tool="request_access",
                 token_name=token_name,
                 reason=reason_clean,
                 file_id=file_id,
                 file_name=name,
                 description=description_clean,
-                max_pending=self.max_pending,
             )
         except TooManyPending as exc:
             refused = self._too_many(exc.limit, file_id)
@@ -594,13 +674,12 @@ class AccessService:
             if denied is not None:
                 return self._denied_payload(denied)
         try:
-            req, _created = self.requests.create(
+            req = self._file(
                 tool="request_access",
                 token_name=token_name,
                 reason=reason,
                 file_id=clean,
                 description=description,
-                max_pending=self.max_pending,
                 source=SOURCE_ONEDRIVE,
             )
         except TooManyPending as exc:

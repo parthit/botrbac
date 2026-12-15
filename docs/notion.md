@@ -1,5 +1,7 @@
 # Notion
 
+**Status: beta.** Works and is tested against a fake Notion; newer than the Drive core, and details may change. See the [maturity table](../README.md#how-mature-each-part-is).
+
 Notion is an optional second connection, next to Google Drive. Assistants can **read** the Notion pages and
 databases a person allows. They cannot edit Notion.
 
@@ -23,7 +25,9 @@ To share more pages with Bot RBAC, use **Pick pages in Notion** on the same tab.
 screen.
 
 Disconnecting Notion clears the list of allowed Notion pages, and so does connecting a different
-workspace. A copy of a synced block shows content from another page; it is read only when that page is
+workspace. A token refresh that finishes after Disconnect (or an admin reset) is not saved, and the
+new tokens it got are revoked at Notion, so the connection cannot come back. An @-mention of a page or
+database that the list does not cover reads as `[page mention]`, without its title. A copy of a synced block shows content from another page; it is read only when that page is
 allowed too.
 
 ## Tools
@@ -76,7 +80,17 @@ RBAC never asks Notion for more by itself, and reading keeps working either way.
 4. Set `NOTION_OAUTH_CLIENT_ID` and `NOTION_OAUTH_CLIENT_SECRET` and redeploy. A value starting with
    `REPLACE` counts as unset.
 
-Notion appears on **Settings → Services** once both are set.
+Notion appears on **Connections → Services** once both are set.
+
+If it doesn't work:
+
+| Symptom | Fix |
+| --- | --- |
+| Notion is listed under **Not on this server** on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
+| Notion shows an error about the redirect URI instead of its consent screen | The connection's redirect URI must be exactly `<APP_BASE_URL>/connect/notion/callback`: same scheme and host, no trailing slash |
+| "Notion connection expired" | Connecting took too long or finished in another browser. Choose **Connect Notion** again |
+| A page is missing from **Files → From Notion** | It wasn't shared on Notion's screen. Use **Pick pages in Notion** on that tab |
+| An assistant gets `not_allowed` for a page you can see there | Sharing it with Bot RBAC isn't enough: choose **Allow** on it (or on a page above it) |
 
 ### Turning page creation on
 
@@ -86,7 +100,7 @@ Both switches are needed. Either one alone leaves Notion read-only.
    connections and changes what the dashboard and privacy page say about Notion.
 2. In Notion, open the connection (**Developer tools → Developer connections → your connection →
    Configuration → Capabilities**), tick **Insert content** and save.
-3. Each person who already connected chooses **Connect Notion** again on **Settings → Services**, so
+3. Each person who already connected chooses **Connect Notion** again on **Connections → Services**, so
    Notion's screen shows the new permission and they can accept it.
 4. Give the assistant **Read and edit** or **Full** on its connection, and allow the parent page on
    **Files → From Notion**.

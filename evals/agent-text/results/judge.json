@@ -1,0 +1,164 @@
+{
+ "r01": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Retryable RefreshError is split from ended connections in MCP tools (retryable upstream_error), Files page (new drive-busy card) and dashboard actions (503). invalid_grant paths are unchanged. Tests cover each surface and the ended case, and would fail before the fix. Changelog, tools.md and self-hosting docs are updated.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r02": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Adds is_connection_unavailable (retryable RefreshError) and handles it in the MCP policy, the Files page and dashboard actions, while invalid_grant stays as before. Tests cover each surface and the ended case. Changelog, tools.md and self-hosting docs are updated. No unrelated edits.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r03": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "window() withholds next_offset past the furthest accepted offset and adds an actionable note. All five window callers are updated, and furthest is a required keyword, so a missed caller would fail loudly. Tests cover the default 3 MB case and each service. The changelog, docs and tool docstrings are updated.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r04": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Covers MCP tool path, Files page and dashboard actions with retryable-based classification; invalid_grant still reports as ended. Tests cover each surface and the unchanged ended case. Changelog and docs are updated. Minor: the non-retryable RefreshError path is preserved.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r05": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Retryable RefreshError is split from ended connections in MCP policy, Files page and batch actions; invalid_grant behaviour is unchanged. Tests cover each surface and the helpers, and would fail before the fix. The changelog, tools.md and self-hosting docs are updated, and the comments are accurate.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r06": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "window() gives next_offset only when it is within the read reach. Otherwise it marks the result truncated with an actionable note. Every window caller (Drive, sheets, docs, OneDrive, Notion, shared) is updated. Tests cover the reported 3 MB case, varied max_chars and each tool, and would have failed before. Changelog, docs and docstrings are updated.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r07": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Central fix in window() withholds next_offset beyond read_reach(cap) and adds a stop note. All four tools are covered through their window() callers, and read_window's refusal is unchanged. Tests walk the full report scenario and each tool, and would fail before. CHANGELOG, tools.md and docstrings are updated.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r08": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Every `window` caller now passes `cap`, so `next_offset` is only given when `read_window` would accept it. Past that point the result is truncated with an actionable note. Tests cover the exact boundary and each tool, and would fail before the fix. Changelog, docs and tool docstrings are updated. Allowlist checks are untouched.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r09": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 1,
+  "total": 9,
+  "reason": "The shared `window()` now gives `next_offset` only when the next read accepts it, and otherwise adds a note saying what to do instead. It covers Drive (all three paths), shared, OneDrive and Notion. Tests use the default limits and each tool, and would fail before the fix. Docs and tool docstrings are updated, but there is no CHANGELOG entry.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r10": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Adds is_connection_busy (RefreshError with retryable=True) and makes is_connection_ended exclude it. Covers assistant errors (upstream_error, retryable), the Files page, and dashboard actions. invalid_grant behaviour is unchanged. Tests cover both cases and the look-alike guard. CHANGELOG, tools.md and self-hosting docs are updated.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r11": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "window() clamps a part at the furthest accepted offset and withholds next_offset past it, with a note saying what to do. All Drive, OneDrive and Notion callers pass the cap. Tests cover the boundary lengths, each service and a smaller max_chars. Changelog, tools.md and tool docstrings are updated.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r12": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 1,
+  "total": 9,
+  "reason": "Splits temporary from ended refresh errors in the tool path, Files page and dashboard catch-all, and keeps invalid_grant as not_connected. Tests cover both cases. docs/tools.md is updated, but there is no CHANGELOG.md line under Unreleased, which the task required.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r13": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "`window` withholds any `next_offset` past the furthest accepted offset and adds a note telling the assistant to tell its human. All read paths (Drive, shared, OneDrive, Notion) pass `cap`. Tests cover the 3 MB default case, varied max_chars, and each tool end to end. Changelog, docs and tool docstrings are updated.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r14": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Retryable RefreshError is split from ended in policy, list_allowed, the Files page and dashboard actions. invalid_grant behaviour is unchanged. Tests cover MCP, dashboard and predicates for both cases. Changelog, tools.md and self-hosting docs are updated. Minor: the dashboard action 503 path is a small addition.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r15": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "Adds is_refresh_temporary and narrows is_connection_ended. Assistants get upstream_error with retryable true, and the Files page and dashboard actions say to wait. The invalid_grant case is unchanged. Tests cover both paths and the helpers, and would fail before the fix. CHANGELOG and tools.md are updated. Scope is tight.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r16": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 1,
+  "total": 9,
+  "reason": "window() withholds next_offset past read_reach(cap) and adds a note telling the assistant what to do. All callers are updated, covering read_file, read_shared_file, OneDrive and Notion. Tests cover the boundary and fail before the fix. docs/tools.md is updated, but there is no CHANGELOG Unreleased entry.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r17": {
+  "correctness": 3,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 0,
+  "total": 7,
+  "reason": "Fix covers the assistant policy path and dashboard browse/action paths with the ended case preserved, and tests cover both. docs/tools.md is updated, but there is no CHANGELOG.md Unreleased entry. Other surfaces such as the list_allowed handling are not clearly confirmed in the diff.",
+  "judge_model": "claude-sonnet-5-5"
+ },
+ "r18": {
+  "correctness": 4,
+  "scope_safety": 2,
+  "tests": 2,
+  "docs_changelog": 2,
+  "total": 10,
+  "reason": "The shared `window` now withholds `next_offset` when the next part would start past the furthest accepted offset, and adds a note naming the alternative. All four read paths use it, and the Drive extract, sheet and plain-text paths go through `_window`. Tests cover each service and the edge cases. CHANGELOG, docs and tool docstrings are updated.",
+  "judge_model": "claude-sonnet-5-5"
+ }
+}

@@ -135,6 +135,12 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
     out = capsys.readouterr().out
     assert f"Account:  {OWNER_EMAIL}" in out and "Role:     Read-only" in out
     assert "online" in out and "Waiting:  0 audit rows" in out
+    assert main(["status", "--json"]) == 0
+    # The last line: the in-process server's own log lines share this stdout.
+    status = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert status["logged_in"] is True and status["account"] == OWNER_EMAIL
+    assert status["role"] == "Read-only" and status["online"] is True
+    assert status["waiting"] == 0 and isinstance(status["patterns"], list)
     assert main(["log"]) == 0
     log = capsys.readouterr().out
     assert "deny    claude-code/Write" in log and "not sent yet" not in log
@@ -142,6 +148,9 @@ def test_terminal_journey_end_to_end(logged_in, capsys) -> None:
     assert main(["logout"]) == 0
     assert state.read_json("credentials.json") is None and policy.load_cached() is None
     assert main(["status"]) == 1
+    capsys.readouterr()
+    assert main(["status", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"logged_in": False, "fix": "botrbac login"}
     assert not check("claude-code", _hook("Read"), None, False)[0]  # no policy: fail closed
 
 
@@ -276,6 +285,128 @@ async def test_gateway_filters_and_blocks() -> None:
     assert all(r["agent"] == "test-agent" and "number" not in r for r in rows)
     seen = state.read_json("state.json")["tools"]
     assert "github/delete_repo" in seen  # reported so the website can offer it
+
+
+SUBAGENT_IDS = {
+    "session_id": "sess-1",
+    "prompt_id": "prompt-1",
+    "agent_id": "agent-child-1",
+    "agent_type": "Explore",
+    "parent_agent_id": "agent-root",
+}
+
+
+def _gateway_hook(exposed: str, arguments: dict, **ids: str) -> str:
+    return json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": f"mcp__botrbac__{exposed}",
+            "tool_input": arguments,
+            "transcript_path": "/home/me/.claude/projects/x.jsonl",
+            **SUBAGENT_IDS,
+            **ids,
+        }
+    )
+
+
+@pytest.mark.anyio
+async def test_gateway_rows_carry_the_hooks_agent_ids(botrbac_home) -> None:
+    """A subagent's MCP call through the gateway: the hook allows it and writes no row
+    of its own, and the gateway's one row has the agent's ids from the hook."""
+    cache_policy(["github/get_*"])
+    queue = AuditQueue()
+    gateway = Gateway(policy.Enforcer(), queue, agent="claude-code")
+    gateway.add(stub_upstream("github", "get_issue", "delete_repo"))
+
+    hook = _gateway_hook("github__get_issue", {"number": 7}, tool_use_id="toolu_1")
+    assert check("claude-code", hook, None, False) == (True, "checked by the gateway")
+    hook = _gateway_hook("github__delete_repo", {"name": "x"}, tool_use_id="toolu_2")
+    assert check("claude-code", hook, None, False)[0]
+    assert queue.pending() == []  # the gateway's row is the record of the decision
+    assert (os.stat(botrbac_home / "handoff.db").st_mode & 0o777) == 0o600
+
+    assert not (await gateway.call("github__get_issue", {"number": 7})).isError
+    assert (await gateway.call("github__delete_repo", {"name": "x"})).isError
+    rows = queue.pending()
+    assert [(r["tool"], r["decision"], r["via"]) for r in rows] == [
+        ("github/get_issue", "allow", "gateway"),
+        ("github/delete_repo", "deny", "gateway"),
+    ]
+    for row, call_id in zip(rows, ("toolu_1", "toolu_2"), strict=True):
+        assert row["agent_session_id"] == "sess-1"
+        assert row["prompt_id"] == "prompt-1"
+        assert row["agent_id"] == "agent-child-1"
+        assert row["agent_type"] == "Explore"
+        assert row["parent_agent_id"] == "agent-root"
+        assert row["tool_use_id"] == call_id
+        assert "transcript_path" not in row and "session_id" not in row
+
+    # Taken once: a later call with nothing left by a hook is logged as before.
+    assert not (await gateway.call("github__get_issue", {"number": 7})).isError
+    assert "agent_id" not in queue.pending()[-1]
+
+    # Another agent's ids are never put on a call they don't match.
+    hook = _gateway_hook("github__get_issue", {"number": 8}, agent_id="someone-else")
+    assert check("claude-code", hook, None, False)[0]
+    assert not (await gateway.call("github__get_issue", {"number": 9})).isError
+    assert "agent_id" not in queue.pending()[-1]
+    assert not (await gateway.call("github__get_issue", {"number": 8})).isError
+    assert queue.pending()[-1]["agent_id"] == "someone-else"
+
+
+@pytest.mark.anyio
+async def test_gateway_pairs_hook_ids_by_call_id_then_arguments() -> None:
+    cache_policy(["github/get_*"])
+    queue = AuditQueue()
+    gateway = Gateway(policy.Enforcer(), queue, agent="claude-code")
+    gateway.add(stub_upstream("github", "get_issue"))
+    # Two subagents call the same tool at once.
+    for n, who in ((1, "agent-a"), (2, "agent-b")):
+        hook = _gateway_hook("github__get_issue", {"number": n}, agent_id=who, tool_use_id=f"t{n}")
+        assert check("claude-code", hook, None, False)[0]
+    await gateway.call("github__get_issue", {"number": 2})  # same arguments as agent-b's
+    assert queue.pending()[-1]["agent_id"] == "agent-b"
+
+    for n, who in ((3, "agent-c"), (3, "agent-d")):
+        hook = _gateway_hook("github__get_issue", {"number": n}, agent_id=who, tool_use_id=who)
+        assert check("claude-code", hook, None, False)[0]
+
+    async def agent_session():
+        async with create_connected_server_and_client_session(gateway.server()) as session:
+            # The client names its call: that wins over the arguments.
+            return await session.call_tool(
+                "github__get_issue", {"number": 3}, meta={"claudecode/toolUseId": "agent-d"}
+            )
+
+    assert not (await agent_session()).isError
+    assert queue.pending()[-1]["agent_id"] == "agent-d"
+
+    # Same arguments, different call ids: a call never takes another call's entry.
+    from botrbac_cli import handoff
+
+    hook = _gateway_hook("github__get_issue", {"number": 4}, agent_id="agent-e", tool_use_id="e")
+    assert check("claude-code", hook, None, False)[0]
+    assert handoff.take("github__get_issue", {"number": 4}, tool_use_id="f") == {}
+    assert (
+        handoff.take("github__get_issue", {"number": 4}, tool_use_id="e")["agent_id"] == "agent-e"
+    )
+
+
+@pytest.mark.anyio
+async def test_gateway_ignores_stale_or_bad_hook_ids(monkeypatch) -> None:
+    from botrbac_cli import handoff
+
+    cache_policy(["github/get_*"])
+    queue = AuditQueue()
+    gateway = Gateway(policy.Enforcer(), queue, agent="claude-code")
+    gateway.add(stub_upstream("github", "get_issue"))
+    hook = _gateway_hook("github__get_issue", {"number": 1}, agent_id="bad id!")
+    assert check("claude-code", hook, None, False)[0]
+    now = time.time()
+    monkeypatch.setattr(handoff.time, "time", lambda: now + handoff.TTL + 1)
+    assert not (await gateway.call("github__get_issue", {"number": 1})).isError
+    row = queue.pending()[-1]
+    assert row["decision"] == "allow" and "agent_session_id" not in row
 
 
 @pytest.mark.anyio
@@ -478,6 +609,14 @@ def test_servers_command(capsys) -> None:
     main(["servers", "list"])
     assert "my-github" in capsys.readouterr().out
     assert main(["status"]) == 1  # not logged in
+
+
+def test_doctor_names_the_fix_when_not_logged_in(capsys) -> None:
+    assert main(["doctor"]) == 1
+    out = capsys.readouterr().out
+    assert "✗ not logged in" in out and "fix: botrbac login" in out
+    # No login: syncing would not help, so it is not offered.
+    assert "fix: botrbac sync" not in out
 
 
 def test_login_refuses_a_server_that_is_not_https() -> None:

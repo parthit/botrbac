@@ -1,33 +1,34 @@
 {% extends "base.html" %}
+{% from "_request.html" import request_pill, reason_quote with context %}
 {% block title %}Access request{% endblock %}
 {% block content %}
 <h1>Access request</h1>
-<div class="card">
+<div class="card request-summary">
+  {#- The same layout as the Inbox's item panel (_request.html): kind and status, the headline,
+      the facts, then the assistant's own words set apart. -#}
+  <p class="inbox-meta"><span>Access request · {{ "OneDrive" if req.is_onedrive else "Google Drive" }}</span> {{ request_pill(req.status) }}</p>
   <h2>{{ request_headline(req, owner_meta, apps) }}</h2>
-  <p class="status">
-    {% if req.status == "pending" %}<span class="pill pending"><span aria-hidden="true">●</span> {{ status_label(req.status) }}</span>
-    {% elif req.status == "approved" %}<span class="pill ok"><span aria-hidden="true">✓</span> {{ status_label(req.status) }}</span>
-    {% else %}<span class="pill bad"><span aria-hidden="true">!</span> {{ status_label(req.status) }}</span>{% endif %}
-  </p>
+  <dl class="inbox-facts">
+    <dt>Assistant</dt><dd>{{ assistant_label(req.token_name, apps) }}</dd>
+    {% set source = "OneDrive" if req.is_onedrive else "Google Drive" %}
+    {% set item_name = (owner_meta.name if owner_meta and owner_meta.name else req.file_name) %}
+    {% if item_name %}<dt>Item</dt><dd>{{ item_name }} ({{ source }})</dd>{% endif %}
+    {% if req.mime_type and not req.is_onedrive %}<dt>Type</dt><dd>{{ describe_mime(req.mime_type) }}</dd>{% endif %}
+    {% if req.description %}<dt>The assistant says it is</dt><dd>{{ req.description }}{% if not item_name %} ({{ source }}){% endif %}</dd>{% endif %}
+    <dt>Asked to</dt><dd>{{ tool_label(req.tool) }}</dd>
+    <dt>Asked</dt><dd>{{ req.created_at | when }}</dd>
+    {% if req.decided_at %}<dt>Decided</dt><dd>{{ req.decided_at | when }}</dd>{% endif %}
+    {% if req.status == "approved" and (req.granted_name or req.granted_id) %}<dt>Allowed</dt><dd><b>{{ req.granted_name or "an item" }}</b></dd>{% endif %}
+  </dl>
   {% if req.tool == "request_access" %}
-    {% if req.description and (req.file_name or owner_meta) %}<p><b>Asked for:</b> {{ req.description }}</p>{% endif %}
-    {% if req.reason %}
-    <blockquote class="reason" id="request-reason">
-      <p class="muted">Why the assistant is asking</p>
-      <p>“{{ req.reason }}”</p>
-    </blockquote>
-    {% endif %}
+    {% if req.reason %}{{ reason_quote(req.reason, "request-reason") }}{% endif %}
   {% else %}
   <p id="request-reason">It tried to use this, but it isn’t on your list of allowed items yet.</p>
-  {% endif %}
-  <p class="muted">Asked {{ req.created_at | when }}{% if req.decided_at %} · decided {{ req.decided_at | when }}{% endif %}</p>
-  {% if req.status == "approved" and (req.granted_name or req.granted_id) %}
-  <p>Allowed: <b>{{ req.granted_name or "an item" }}</b></p>
   {% endif %}
   {% if owner_meta and owner_meta.webViewLink %}
   <p><a href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
   {% endif %}
-  <details>
+  <details class="disclosure-form">
     <summary>Technical details</summary>
     <dl>
       {% if req.is_onedrive %}<dt>Service</dt><dd>OneDrive</dd>{% endif %}
@@ -44,7 +45,7 @@
 <div class="card">
   {% if req.is_onedrive and not onedrive_connected %}
     <h2 id="onedrive-not-connected">OneDrive isn’t connected</h2>
-    <p>Connect OneDrive in <a href="/settings#services">Settings</a>, then come back to approve this request, or deny it.</p>
+    <p>Connect OneDrive in <a href="/connections#services">Connections</a>, then come back to approve this request, or deny it.</p>
   {% elif req.is_onedrive and not req.file_id %}
     <p>Find the item the assistant asked for in your OneDrive and allow it.</p>
     <p><a class="btn primary" href="/files?tab=onedrive&amp;request={{ req.id }}">Pick an item</a></p>
@@ -81,7 +82,7 @@
     <p>Google only lets Bot RBAC open files you pick. If this file is yours, choose it in Google’s file picker to approve the request. If it isn’t yours or doesn’t exist, deny the request so the assistant stops waiting.</p>
     {% if picker_ready %}
     <p><button type="button" class="primary" id="pick-drive" data-next="/requests/{{ req.id }}" data-request="{{ req.id }}">Choose the file to approve</button></p>
-    <p id="pick-error" class="flash error" hidden role="alert">Google’s file picker didn’t open. Allow pop-ups for this site and try again. If it still fails, reload the page or reconnect Google Drive in <a href="/settings#services">Settings</a>.</p>
+    <p id="pick-error" class="flash error" hidden role="alert">Google’s file picker didn’t open. Allow pop-ups for this site and try again. If it still fails, reload the page or reconnect Google Drive in <a href="/connections#services">Connections</a>.</p>
     {% include "_safari_note.html" %}
     {% else %}
     <p class="muted">Google’s file picker isn’t set up on this server, so the file can’t be chosen here. Ask whoever runs it to set <code>GOOGLE_PICKER_API_KEY</code> and <code>GOOGLE_CLOUD_PROJECT_NUMBER</code>.</p>

@@ -14,6 +14,7 @@ from scoped_drive_mcp.dashboard import SESSION_COOKIE, describe_mime
 from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveNotFoundError
 from scoped_drive_mcp.grants import GrantError, GrantService
 from scoped_drive_mcp.mcp_oauth import McpOAuth, done_redirect
+from scoped_drive_mcp.pages.common import MAX_BREADCRUMBS
 from scoped_drive_mcp.ratelimit import client_ip
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import (
@@ -44,7 +45,7 @@ OWNER_PAGES = [
     "/files?folder=proj",
     "/files?tab=allowed",
     "/sharing",
-    "/settings",
+    "/connections",
     "/requests",
     "/activity",
     "/requests/" + "A" * 32,
@@ -128,6 +129,45 @@ def test_logged_out_posts_are_refused(c, world, path: str) -> None:
     assert world.files["proj"].permissions == []
 
 
+def test_home_page_links_to_github(c) -> None:
+    r = c.get("/")
+    assert r.status_code == 200
+    repo = 'href="https://github.com/parthit/botrbac"'
+    # Sign in comes first in the hero; "See how it works" (the guide) and the code sit after
+    # it, so a visitor not ready to sign in has somewhere to go besides away.
+    hero = r.text.split('<section class="hero">', 1)[1].split("</section>", 1)[0]
+    assert hero.index("Sign in with Google") < hero.index(repo)
+    assert hero.index("Sign in with Google") < hero.index('href="/docs/how-it-works"')
+    assert 'id="how"' in r.text
+    assert f'class="nav-github" {repo}' in r.text
+    assert "Read the code that checks every call." in r.text
+
+
+def test_home_page_has_a_large_share_image(c) -> None:
+    r = c.get("/")
+    assert 'name="twitter:card" content="summary_large_image"' in r.text
+    assert "/icons/og-image.png" in r.text
+    image = c.get("/icons/og-image.png")
+    assert image.status_code == 200 and image.headers["content-type"] == "image/png"
+    # Link previews honour robots.txt: the share image must be allowed.
+    assert "\nAllow: /icons/\n" in c.get("/robots.txt").text
+
+
+def test_home_page_calls_to_action_are_tracked(c) -> None:
+    r = c.get("/")
+    for name in (
+        "Sign in: hero",
+        "See how it works",
+        "GitHub: hero",
+        "Sign in: header",
+        "Guides: header",
+        "FAQ: header",
+        "GitHub: closing",
+        "FAQ: closing",
+    ):
+        assert f'data-track="{name}"' in r.text, name
+
+
 def test_login_page_is_public(c) -> None:
     r = c.get("/login")
     assert r.status_code == 200 and "Sign in with Google" in r.text
@@ -146,7 +186,8 @@ def test_login_page_is_public(c) -> None:
         (
             "/",
             (
-                "without handing over the whole Drive",
+                "Give each AI agent a role",
+                "OneDrive files you allow",
                 "Google Drive",
                 ">Privacy policy</a>",
                 ">Terms of service</a>",
@@ -238,7 +279,7 @@ def test_owner_login(c, oauth, memstore, p2_app) -> None:
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
     # Step 1 had no hint; step 2 is pinned to the signed-in address.
     assert oauth.hints[-2:] == [None, OWNER_EMAIL]
-    assert c.get("/").status_code == 200
+    assert c.get("/overview").status_code == 200
     # the refresh token is stored encrypted
     raw = memstore.get(KEY_PREFIX + OWNER_TOKEN_KEY)
     assert raw and "rt-owner" not in raw
@@ -291,7 +332,7 @@ def test_sign_in_with_an_unusable_address_is_refused_cleanly(world, memstore, oa
     assert r.status_code == 403
     assert "not allowed to use this dashboard" in r.text
     assert "at:colon-code" in oauth.revoked
-    assert c.get("/settings").status_code == 303
+    assert c.get("/connections").status_code == 303
 
 
 def test_second_verified_account_can_sign_in(c, memstore, p2_app) -> None:
@@ -312,10 +353,36 @@ def test_allowed_emails_rejects_other_accounts(world, memstore, oauth) -> None:
     refused = login(c, "eve-code")
     assert refused.status_code == 403
     assert "not allowed" in refused.text
+    # It names the refused account and the way out.
+    assert "This account can’t sign in here" in refused.text
+    assert "Use a different account" in refused.text
+    assert "ask whoever runs this site" in refused.text
+    # A refused visitor is not told how the site is configured.
+    assert "ALLOWED_EMAILS" not in refused.text
     assert oauth.revoked
     assert c.get("/files").status_code == 303
     assert login(c).status_code == 303
     assert c.get("/files").status_code == 200
+
+
+@pytest.mark.parametrize("address", ["a&b<i>@example.com", '"><b>x</b>@evil.example'])
+def test_a_refused_address_is_escaped_on_the_page(world, memstore, oauth, address) -> None:
+    """The refused address comes from Google, not from us: it is shown as text, never
+    as markup (error.html prints the message with autoescape on, without `|safe`)."""
+    oauth.accounts["odd-code"] = (address, True)
+    c = client(_app_with(world, memstore, oauth, allowed_emails=OWNER_EMAIL))
+    refused = login(c, "odd-code")
+    assert refused.status_code == 403
+    assert "This account can’t sign in here" in refused.text
+    assert "<i>" not in refused.text and "<b>x</b>" not in refused.text
+    assert "a&b" not in refused.text
+
+
+def test_a_stale_sign_in_says_to_start_again(c) -> None:
+    r = c.get("/auth/callback", params={"code": "owner-code", "state": "not-a-state"})
+    assert r.status_code == 400
+    assert "That sign-in didn’t go through" in r.text and "Sign in again" in r.text
+    assert "Invalid sign-in state" not in r.text
 
 
 def test_state_is_checked(c) -> None:
@@ -484,7 +551,7 @@ def _browser_form_origin(policy: str) -> str:
 
 def test_logout_form_post_as_the_browser(owner_c) -> None:
     """Sign out via the dashboard form, with the Origin a browser would send."""
-    page = owner_c.get("/")
+    page = owner_c.get("/overview")
     assert page.status_code == 200
     match = _LOGOUT_FORM.search(page.text)
     assert match, "signed-in page has no logout form"
@@ -505,7 +572,7 @@ def test_logout_form_post_as_the_browser(owner_c) -> None:
     assert denied.status_code == 403
     assert "reload the page and try again" in denied.text
     assert "Back to home" in denied.text
-    assert owner_c.get("/").status_code == 200
+    assert owner_c.get("/overview").status_code == 200
 
 
 def test_a_copied_session_cookie_stops_working_when_its_session_ends(
@@ -519,7 +586,7 @@ def test_a_copied_session_cookie_stops_working_when_its_session_ends(
     def replayed(cookie: str):
         copy = client(app)
         copy.cookies.set(SESSION_COOKIE, cookie)
-        return copy.get("/settings")
+        return copy.get("/connections")
 
     assert login(c).status_code == 303
     first = c.cookies.get(SESSION_COOKIE)
@@ -528,7 +595,7 @@ def test_a_copied_session_cookie_stops_working_when_its_session_ends(
     assert sign_in(c).status_code == 303
     second = c.cookies.get(SESSION_COOKIE)
     assert second != first
-    assert c.get("/settings").status_code == 200
+    assert c.get("/connections").status_code == 200
     r = replayed(first)
     assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
@@ -575,7 +642,7 @@ def test_csrf_required_on_every_post(owner_c, world) -> None:
         assert owner_c.post(path, data={"file_id": "proj"}).status_code == 403
         assert owner_c.post(path, data={"file_id": "proj", "csrf": "wrong"}).status_code == 403
     assert world.files["proj"].permissions == []
-    assert owner_c.get("/").status_code == 200  # logout without csrf did nothing
+    assert owner_c.get("/overview").status_code == 200  # logout without csrf did nothing
 
 
 def test_cross_origin_post_refused(owner_c, world) -> None:
@@ -681,12 +748,21 @@ def test_routes_outside_the_dashboard_get_the_security_headers(p2_app) -> None:
     assert len(page.headers.get_list("x-frame-options")) == 1
 
 
+def test_every_answer_switches_off_device_features(p2_app) -> None:
+    for path in ("/", "/login", "/health", "/oauth/done"):
+        headers = client(p2_app).get(path).headers
+        policies = headers.get_list("permissions-policy")
+        assert len(policies) == 1, path
+        for feature in ("camera", "microphone", "geolocation", "payment", "usb"):
+            assert f"{feature}=()" in policies[0], path
+
+
 def test_ordinary_pages_get_the_strict_policy(world, memstore, oauth) -> None:
     c = client(_picker_app(world, memstore, oauth))
     for path in ("/", "/login", "/privacy"):
         _assert_strict(_policy(c.get(path)))
     assert login(c).status_code == 303
-    for path in ("/", "/settings", "/requests", "/health"):
+    for path in ("/", "/connections", "/requests", "/health"):
         _assert_strict(_policy(c.get(path)))
 
 
@@ -809,12 +885,66 @@ def test_browse_when_my_drive_root_is_hidden(owner_c, monkeypatch) -> None:
 
 
 def test_browse_does_not_invent_a_my_drive_parent(owner_c, world) -> None:
-    """A folder whose parent this app cannot see is not shown under My Drive."""
+    """A folder whose parent this app cannot see is not shown under My Drive, but the
+    breadcrumb still leads back to the top of Files (a folder opened from Allowed)."""
     world.add("specs", "Specs", FOLDER_MIME, ["shared-drive-root"], owner=OWNER_EMAIL)
     page = owner_c.get("/files?folder=specs")
     assert page.status_code == 200
     assert "Specs" in page.text
-    assert 'href="/files?folder=root"' not in page.text
+    assert '<a href="/files?folder=root">All files</a>' in page.text
+    assert '<a href="/files?folder=root">My Drive</a>' not in page.text
+    # The "…" says why folders are missing, to screen readers too.
+    assert 'title="Folders Bot RBAC can’t open"' in page.text
+    assert '<span class="sr-only">Folders Bot RBAC can’t open</span>' in page.text
+
+
+def test_browse_folder_without_a_parent_has_no_gap(owner_c, world) -> None:
+    """A folder with no parent (shared with this person) hides nothing above it."""
+    world.add("orphan", "From Sam", FOLDER_MIME, [], owner=OWNER_EMAIL)
+    page = owner_c.get("/files?folder=orphan").text
+    assert '<a href="/files?folder=root">All files</a>' in page
+    assert 'class="crumb-gap"' not in page
+
+
+def test_browse_deep_folder_says_more_folders_above(owner_c, world) -> None:
+    """A chain longer than the breadcrumb's limit is cut, and the "…" says so."""
+    parent = "shared-drive-root"
+    for i in range(MAX_BREADCRUMBS + 3):
+        world.add(f"deep{i}", f"Level {i}", FOLDER_MIME, [parent], owner=OWNER_EMAIL)
+        parent = f"deep{i}"
+    page = owner_c.get(f"/files?folder={parent}").text
+    assert '<a href="/files?folder=root">All files</a>' in page
+    assert 'title="More folders above"' in page
+    assert "Folders Bot RBAC can’t open" not in page
+
+
+def test_browse_says_reconnect_when_google_ended_the_connection(owner_c, monkeypatch) -> None:
+    """A refresh Google refuses (the weekly expiry of a Testing app, or the app removed
+    from the Google Account) needs a reconnect, not another pick."""
+    from google.auth.exceptions import RefreshError
+
+    def ended(self, *args, **kwargs):
+        raise RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr(FakeDrive, "list_files", ended)
+    page = owner_c.get("/files")
+    assert page.status_code == 200
+    assert "Reconnect Google Drive" in page.text and 'id="drive-ended"' in page.text
+    assert "Google Drive did not return files" not in page.text
+    assert "invalid_grant" not in page.text
+
+
+def test_browse_does_not_say_reconnect_when_google_is_only_busy(owner_c, monkeypatch) -> None:
+    from google.auth.exceptions import RefreshError
+
+    def busy(self, *args, **kwargs):
+        raise RefreshError("Internal Error", retryable=True)
+
+    monkeypatch.setattr(FakeDrive, "list_files", busy)
+    page = owner_c.get("/files")
+    assert page.status_code == 200
+    assert 'id="drive-ended"' not in page.text
+    assert "Google Drive did not return files" in page.text
 
 
 def test_browse_stays_up_when_drive_list_fails(owner_c, monkeypatch) -> None:
@@ -825,6 +955,7 @@ def test_browse_stays_up_when_drive_list_fails(owner_c, monkeypatch) -> None:
     page = owner_c.get("/files")
     assert page.status_code == 200
     assert "Google Drive did not return files" in page.text
+    assert 'id="drive-ended"' not in page.text
     assert "Something went wrong" not in page.text
     assert "Reload the page to try again" in page.text
     assert "picker is not set up" not in page.text and "Google Picker" not in page.text
@@ -852,11 +983,11 @@ def test_grant_shortcut_from_browse(owner_c, world) -> None:
     assert world.files["proj-shortcut"].permissions == []
 
 
-def test_requests_nav_counts_pending(owner_c) -> None:
+def test_inbox_nav_counts_pending(owner_c) -> None:
     mcp_call(owner_c, "read_file", file_id="priv-secret")
     page = owner_c.get("/files").text
-    start = page.index("Requests")
-    assert "1 waiting" in page[start : start + 220]
+    start = page.index('href="/inbox"')
+    assert "1 waiting" in page[start : start + 900]
 
 
 def test_describe_mime_gives_short_human_labels() -> None:
@@ -1030,7 +1161,7 @@ def test_activity_is_capped(p2_app) -> None:
 
 
 def test_overview_and_health_report_status(owner_c) -> None:
-    page = owner_c.get("/").text
+    page = owner_c.get("/overview").text
     assert f"{BASE_URL}/mcp" in page
     assert "never sign in to Google as you" in page
     assert "files and folders you allow" in page
@@ -1044,7 +1175,7 @@ def test_overview_and_health_report_status(owner_c) -> None:
 
 def test_non_admin_overview_hides_operator_notes(c) -> None:
     login(c, "eve-code")
-    page = c.get("/").text
+    page = c.get("/overview").text
     assert "never sign in to Google as you" in page
     assert "files and folders you allow" in page
     # One MCP address for every client.
@@ -1053,14 +1184,15 @@ def test_non_admin_overview_hides_operator_notes(c) -> None:
         assert f"<b>{name}</b>" in page
     for operator_note in ("make_token.py", "UPSTASH_REDIS_REST_URL", "Vercel", "BOT_EMAIL"):
         assert operator_note not in page
-    settings_page = c.get("/settings").text
+    settings_page = c.get("/connections").text
     assert "make_token.py" not in settings_page and 'id="server"' not in settings_page
 
 
 def test_mailbox_empty_state_is_plain_language(owner_c) -> None:
     page = owner_c.get("/sharing?tab=people").text
     assert "request_link" not in page
-    assert "Ask your assistant to start a pairing" in page
+    assert "ask your assistant to start a pairing" in page
+    assert "Invite someone" in page
 
 
 def test_login_page_forgets_an_account_whose_session_has_ended(owner_c, p2_app) -> None:
@@ -1068,8 +1200,36 @@ def test_login_page_forgets_an_account_whose_session_has_ended(owner_c, p2_app) 
     page must not show that address to whoever is at the browser now."""
     from tests.conftest import OWNER_EMAIL
 
-    assert OWNER_EMAIL in owner_c.get("/").text
+    assert OWNER_EMAIL in owner_c.get("/overview").text
     directory = p2_app.state.dashboard.directory
-    directory.session_alive = lambda sid, owner: False
+    directory.signed_in = lambda sid, owner: False
     page = owner_c.get("/login")
     assert page.status_code == 200 and OWNER_EMAIL not in page.text
+
+
+def test_signed_in_home_moves_to_overview(owner_c) -> None:
+    # "/" counts only the public page in Web Analytics; signed-in people get /overview.
+    r = owner_c.get("/?x=1", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/overview?x=1"
+    page = owner_c.get("/overview")
+    assert page.status_code == 200
+    assert 'href="/overview" class="on" aria-current="page"' in page.text
+
+
+def test_signed_out_overview_asks_to_sign_in(c) -> None:
+    r = c.get("/overview", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login?next=%2Foverview")
+
+
+def test_row_action_messages_carry_no_bidi_controls(owner_c, world) -> None:
+    """Audit 2026-12-11: answers to background row actions (ui.js shows them outside any
+    template) kept the bidi controls that every page takes out of file names."""
+    world.files["loose-doc"].name = "invoice\u202egpj.exe"
+    token = csrf(owner_c, "/files")
+    r = owner_c.post(
+        "/grant",
+        data={"csrf": token, "file_id": "loose-doc", "next": "/files"},
+        headers={"accept": "application/json"},
+    )
+    assert r.status_code == 200
+    assert r.json()["message"] == "Allowed \u201cinvoicegpj.exe\u201d for the assistant."

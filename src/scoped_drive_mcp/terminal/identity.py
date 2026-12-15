@@ -99,6 +99,8 @@ def chain_text(row: Mapping[str, Any]) -> str:
     agent = str(row.get("agent") or "")
     if agent:
         agent_id = str(row.get("agent_id") or "")
-        kind = str(row.get("agent_type") or "subagent")
+        # An agent id alone does not make a subagent (some agents id their main loop):
+        # say "subagent" only when the row names a parent or the agent said its type.
+        kind = str(row.get("agent_type") or ("subagent" if row.get("parent_agent_id") else "agent"))
         parts.append(f"{agent} ({kind} …{agent_id[-8:]})" if agent_id else agent)
     return " → ".join(parts)

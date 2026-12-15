@@ -36,6 +36,8 @@ READY_TTL = 5.0
 MIN_CRON_SECRET = 16
 
 SweepJob = Callable[[], int | None]
+# Told how each run went (metrics.Metrics.record_job), so the admin page can show it.
+SweepNote = Callable[..., None]
 
 
 def readiness_route(
@@ -86,14 +88,28 @@ def run_sweep(jobs: Mapping[str, SweepJob]) -> tuple[dict[str, int | None], list
     return done, failed
 
 
-def sweep_route(secret: str, jobs: Mapping[str, SweepJob]) -> Route:
+def sweep_route(
+    secret: str, jobs: Mapping[str, SweepJob], *, note: SweepNote | None = None
+) -> Route:
     expected = f"Bearer {secret}".encode()
 
     async def sweep(request: Request) -> JSONResponse:
         sent = (request.headers.get("authorization") or "").encode()
         if not hmac.compare_digest(sent, expected):
             return JSONResponse({"error": "unauthorized"}, status_code=401)
+        started = time.perf_counter()
         done, failed = await anyio.to_thread.run_sync(run_sweep, jobs)
+        if note is not None:
+            took = (time.perf_counter() - started) * 1000
+            # Whatever the note is, it cannot turn a run that worked into a failed one.
+            try:
+                await anyio.to_thread.run_sync(
+                    lambda: note(
+                        "sweep", ok=not failed, duration_ms=took, failed=failed, jobs=list(jobs)
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - see the comment above
+                logger.warning("could not note the sweep run (%s)", type(exc).__name__)
         logger.info("sweep finished: removed=%s failed=%s", done, failed)
         # A failed run shows as a failed cron invocation; the body still says nothing more.
         if failed:

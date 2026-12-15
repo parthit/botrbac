@@ -266,7 +266,13 @@ def test_actor_names_the_subagent() -> None:
         "act": {"sub": "agent:claude-code/sub-12345678"},
     }
     assert stored == [row]
-    assert chain_text(row) == "you → terminal vm → claude-code (subagent …12345678)"
+    # An agent id alone is not a subagent: some agents id their main loop too.
+    assert chain_text(row) == "you → terminal vm → claude-code (agent …12345678)"
+    child = {**row, "parent_agent_id": "root-1"}
+    assert chain_text(child) == "you → terminal vm → claude-code (subagent …12345678)"
+    typed = {**row, "agent_type": "Explore"}
+    assert chain_text(typed) == "you → terminal vm → claude-code (Explore …12345678)"
+    assert chain_text({**row, "agent_id": ""}) == "you → terminal vm → claude-code"
 
 
 def test_queue_rows_carry_the_policy_version() -> None:
@@ -551,3 +557,48 @@ def test_key_added_at_refresh_is_shown_and_logged(site, home) -> None:
     assert r.status_code == 200
     assert feature.terminals.get(tid).key_registered["via"] == "refresh"
     assert "key added at refresh" in browser.get("/terminal").text
+
+
+def _flash_after_saving(browser, url: str) -> str:
+    token = dash.csrf(browser, "/terminal/activity")
+    refused = browser.post("/terminal/activity/webhook", data={"csrf": token, "url": url})
+    assert refused.status_code == 303
+    return browser.get("/terminal/activity").text
+
+
+def test_webhook_form_does_not_say_whether_a_host_resolves(site) -> None:
+    """A name that does not resolve and one that resolves to a private address get the
+    same words, so the form does not map this server's network."""
+    from scoped_drive_mcp.terminal.feature import WEBHOOK_HOST_REFUSED
+
+    app, browser = site
+    feature = app.state.terminal
+    feature.webhook.lookup = _lookup
+    private = _flash_after_saving(browser, "https://inside.example.com/")
+    assert feature.webhook.get(OWNER_EMAIL) is None
+    unknown = _flash_after_saving(browser, "https://nowhere.example.com/")
+    assert feature.webhook.get(OWNER_EMAIL) is None
+    for page in (private, unknown):
+        assert WEBHOOK_HOST_REFUSED in page
+        assert "private network" not in page
+        assert "could not be found" not in page
+
+
+@pytest.mark.parametrize("now_resolves_to", [["10.0.0.5"], None])
+def test_a_failed_delivery_does_not_say_whether_the_host_resolves(now_resolves_to, caplog) -> None:
+    names = {"hooks.example.com": ["93.184.216.34"]}
+
+    def lookup(host: str) -> list[str]:
+        if names.get(host) is None:
+            raise OSError("unknown host")
+        return names[host]
+
+    hook = AuditWebhook(MemoryStore(), "secret", lookup=lookup, poster=lambda r: 204)
+    hook.save("me@example.com", "https://hooks.example.com/botrbac", False)
+    names["hooks.example.com"] = now_resolves_to
+    with caplog.at_level("WARNING"):
+        assert hook.deliver("me@example.com", [_row()]) is None
+    # What the page shows is the same either way; the server log keeps which it was.
+    assert hook.get("me@example.com")["last"]["error"] == "webhook_host_refused"
+    expected = "webhook_host_not_public" if now_resolves_to else "webhook_host_unknown"
+    assert expected in caplog.text

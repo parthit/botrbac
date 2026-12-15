@@ -638,3 +638,104 @@ def test_read_sheet_when_the_server_is_busy_says_so(drive, guard, monkeypatch) -
     result = service.read_file("sheet-tabs")
     assert "busy" in result["note"]
     assert "content" not in result or not result["content"]
+
+
+# ---- reading a later part of a long document (offset) ------------------------------------
+
+
+def _bomb_workbook() -> bytes:
+    """A 3 KB .xlsx whose one row would join to about 1 GB of text (tests/test_extract.py)."""
+    from tests.test_extract import SHEET, _xlsx
+
+    strings = f'<sst xmlns="{SHEET}"><si><t>{"A" * 32_000}</t></si></sst>'
+    row = '<row r="1">' + '<c t="s"><v>0</v></c>' * 30_000 + "</row>"
+    return _xlsx(row, strings=strings)
+
+
+def test_a_first_read_asks_the_extractor_for_no_more_than_before(drive, guard, monkeypatch) -> None:
+    """Without an offset the extractor's character limit is max_chars, exactly as it was
+    before offsets existed; with one it is where the part being read ends."""
+    from scoped_drive_mcp import service as service_module
+
+    asked: list[int] = []
+
+    def spy(data: bytes, kind: str, *, char_limit: int) -> Extracted:
+        asked.append(char_limit)
+        return Extracted("x" * (char_limit + 1), truncated=True)
+
+    monkeypatch.setattr(service_module, "extract", spy)
+    service = DriveService(
+        drive, guard, make_settings(max_bytes=100_000, max_chars=1000, extract_isolation=False)
+    )
+    drive.add("some-pdf", "some.pdf", PDF_MIME, [ROOT], minimal_pdf("x"))
+    service.read_file("some-pdf")
+    service.read_file("some-pdf", max_chars=10)
+    service.read_file("some-pdf", offset=3000)
+    service.read_file("some-pdf", offset=10_000)  # the furthest reachable
+    assert asked == [1000, 10, 4000, 11_000]
+    with pytest.raises(InvalidInputError):
+        service.read_file("some-pdf", offset=10_001)
+
+
+def test_the_read_end_is_put_back_when_the_extractor_raises(drive, guard, monkeypatch) -> None:
+    from scoped_drive_mcp import service as service_module
+
+    def boom(data: bytes, kind: str, *, char_limit: int) -> Extracted:
+        assert service_module._read_end.get() == 5000
+        raise RuntimeError("extractor crashed")
+
+    monkeypatch.setattr(service_module, "extract", boom)
+    service = DriveService(
+        drive, guard, make_settings(max_bytes=100_000, max_chars=1000, extract_isolation=False)
+    )
+    drive.add("bad-pdf", "bad.pdf", PDF_MIME, [ROOT], minimal_pdf("x"))
+    assert service_module._read_end.get() == 0
+    result = service.read_file("bad-pdf", offset=4000)
+    assert result["content"] is None and "could not be extracted" in result["note"]
+    assert service_module._read_end.get() == 0  # nothing left raised for the next read
+
+
+@pytest.mark.parametrize("isolation", [True, False], ids=["isolated", "in-process"])
+def test_a_deep_offset_into_a_hostile_workbook_stays_within_the_limits(
+    drive, guard, isolation
+) -> None:
+    """The furthest reachable offset raises the extractor's character limit to eleven
+    times max_chars. Its memory and work allowances still hold: the read ends quickly,
+    with a part no longer than max_chars or with the usual note, never the 1 GB row."""
+    import time
+    import tracemalloc
+
+    data = _bomb_workbook()
+    drive.add("bomb-xlsx", "bomb.xlsx", XLSX_MIME, [ROOT], data)
+    service = DriveService(
+        drive,
+        guard,
+        make_settings(max_bytes=100_000, max_chars=100_000, extract_isolation=isolation),
+    )
+    tracemalloc.start()
+    started = time.monotonic()
+    try:
+        result = service.read_file("bomb-xlsx", offset=1_000_000)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    seconds = time.monotonic() - started
+    assert result["truncated"] is True
+    if result["content"] is None:
+        assert result["note"]  # failed closed with the extractor's own message
+    else:
+        assert len(result["content"]) == 100_000 and result["offset"] == 1_000_000
+        assert set(result["content"]) <= {"A", "\t"}
+    # Generous bounds: they catch a runaway (the unbounded join is 1 GB and minutes),
+    # not a slow machine.
+    assert peak < 200 * 1024 * 1024
+    assert seconds < 60
+
+
+def test_a_listing_taken_too_far_says_which_limit_was_reached(service) -> None:
+    with pytest.raises(InvalidInputError, match="matches of a search .* as far as 450"):
+        service.search_files("plan", 10, 451)
+    with pytest.raises(InvalidInputError, match="items of a folder .* as far as 5000"):
+        service.list_folder("sub-a", 10, 5001)
+    with pytest.raises(InvalidInputError, match="whole number, 0 or more"):
+        service.list_folder("sub-a", 10, -1)

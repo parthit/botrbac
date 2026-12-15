@@ -47,8 +47,33 @@ def test_requests_last_column_has_a_header(owner_c) -> None:
     mcp_call(owner_c, "request_access", description="the Q3 memo", reason="summary")
     page = owner_c.get("/requests").text
     assert "<th></th>" not in page
-    assert "<th>Open</th>" in page
-    assert 'Approve or deny<span class="sr-only"> the Q3 memo</span>' in page
+    assert "<th>Decision</th>" in page
+    assert 'data-label="Decision"' in page
+    # The reason the assistant gave is in the list, so a request can be judged at a glance.
+    assert '<span class="sr-only">Why it is asking: </span>“summary”' in page
+    assert 'Review<span class="sr-only"> the Q3 memo: approve or deny</span>' in page
+
+
+def test_requests_list_cuts_a_long_reason_and_escapes_it(owner_c) -> None:
+    long_reason = "because " + "the quarterly figures need checking " * 6
+    assert len(long_reason) > 140
+    mcp_call(owner_c, "request_access", description="the long one", reason=long_reason)
+    mcp_call(
+        owner_c,
+        "request_access",
+        description="the markup one",
+        reason="<script>alert(1)</script> & more",
+    )
+    page = owner_c.get("/requests").text
+    shown = re.findall(r"Why it is asking: </span>“(.*?)”</span>", page)
+    cut = next(s for s in shown if s.startswith("because"))
+    # Cut near 140 characters, ending in one ellipsis character, not three dots.
+    assert cut.endswith("…") and not cut.endswith("...…") and "..." not in cut
+    assert len(cut) <= 141
+    assert long_reason.strip() not in page
+    # The assistant's words are text, never markup.
+    assert "<script>alert(1)</script>" not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; more" in page
 
 
 def test_not_found_page_says_so_and_other_errors_stay_generic(owner_c) -> None:
@@ -60,7 +85,7 @@ def test_not_found_page_says_so_and_other_errors_stay_generic(owner_c) -> None:
     # A sign-in callback with a forged state is a plain error, not a missing page.
     page = owner_c.get("/auth/callback", params={"code": "owner-code", "state": "forged"})
     assert page.status_code == 400
-    assert "<h1>Something went wrong</h1>" in page.text
+    assert "<h1>That sign-in didn’t go through</h1>" in page.text
     assert "Page not found" not in page.text
 
 
@@ -84,3 +109,35 @@ def test_ui_js_keeps_focus_and_closes_phone_menu() -> None:
     assert '"Escape"' in script and "focusout" in script
     # removeRow moves focus to a neighbouring row instead of leaving it on <body>.
     assert "rowTarget(next) || rowTarget(prev)" in script
+
+
+@pytest.mark.parametrize("path", ["/files", "/files?q=memo", "/files?tab=allowed&q=memo"])
+def test_search_boxes_search_as_you_type(owner_c, path) -> None:
+    """ui.js swaps [data-live-region] parts by id: every one needs an id, and the
+    search box itself must sit outside them so it keeps focus (and a phone its keyboard)."""
+    page = owner_c.get(path).text
+    form = re.search(r'<form[^>]*role="search"[^>]*>(.*?)</form>', page, re.S)
+    assert form and "data-live-search" in form.group(0)
+    box = re.search(r'<input[^>]*type="search"[^>]*>', form.group(1))
+    assert box
+    for attr in ('enterkeyhint="search"', 'autocapitalize="none"', 'spellcheck="false"'):
+        assert attr in box.group(0)
+    regions = re.findall(r"<[a-z0-9]+([^>]*)\sdata-live-region", page)
+    assert len(regions) >= 2
+    ids = [re.search(r'id="([^"]+)"', r) for r in regions]
+    assert all(ids) and len({m.group(1) for m in ids if m}) == len(ids)
+    # The Search button stays in the markup for pages without JavaScript.
+    assert '<button type="submit">Search</button>' in form.group(1)
+
+
+def test_live_search_script_keeps_a_plain_fallback() -> None:
+    script = (TEMPLATES / "ui.js").read_text()
+    assert "form[data-live-search]" in script and "[data-live-region]" in script
+    # A failed explicit search loads the page the plain way; stale answers are dropped.
+    assert "if (explicit || (error && error.moved)) location.assign(url);" in script
+    assert "mine !== seq" in script
+    # What ui.js sets up on load is set up again for rows drawn in by a search.
+    assert "window.__initBatch = initBatch;" in script and "window.__pickReady = true;" in script
+    pages = ("_shared_search.html", "browse.html", "access.html", "notion.html", "onedrive.html")
+    for name in pages:
+        assert "data-live-search" in (TEMPLATES / name).read_text(), name

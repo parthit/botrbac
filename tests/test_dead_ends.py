@@ -127,7 +127,7 @@ def test_request_link_opened_by_the_wrong_account(world, memstore, oauth) -> Non
     assert post(eve, f"/requests/{rid}/approve", target_id="priv-secret").status_code == 403
     assert app.state.dashboard.allowlist.entries() == {}
 
-    form_csrf = csrf(eve, "/")
+    form_csrf = csrf(eve, "/overview")
     out = eve.post("/logout", data={"csrf": form_csrf, "next": f"/requests/{rid}"})
     assert out.status_code == 303
     target = out.headers["location"]
@@ -204,7 +204,7 @@ def test_pick_mode_does_not_offer_already_allowed_items(owner_c) -> None:
 def test_cancelling_the_drive_connect_offers_try_again(p2_app) -> None:
     c = client(p2_app)
     sign_in(c)
-    token = csrf(c, "/settings")
+    token = csrf(c, "/connections")
     state = start_oauth(c, "/connect/google_drive", csrf=token, next="/browse")
     page = c.get("/auth/callback", params={"error": "access_denied", "state": state})
     assert page.status_code == 400
@@ -259,20 +259,20 @@ def test_connect_page_names_the_waiting_assistant(p2_app) -> None:
 
 def test_connect_page_heading_after_drive_is_connected(owner_c) -> None:
     r = owner_c.get("/connect")
-    assert r.status_code == 303 and r.headers["location"] == "/settings#services"
-    page = owner_c.get("/settings").text
+    assert r.status_code == 303 and r.headers["location"] == "/connections#services"
+    page = owner_c.get("/connections").text
     assert "Step 2 of 2" not in page and "One more step" not in page
-    assert "<h1>Settings</h1>" in page and 'id="services"' in page
+    assert "<h1>Connections</h1>" in page and 'id="services"' in page
 
 
 def test_overview_says_what_to_do_next(owner_c) -> None:
-    page = owner_c.get("/").text
+    page = owner_c.get("/overview").text
     assert "Pick the folders your assistant can read" in page
     assert 'href="/files">Pick files and folders</a>' in page
     assert "setup cards above" not in page
-    assert "Copy the MCP URL above" in owner_c.get("/settings").text
+    assert "Copy the MCP URL above" in owner_c.get("/connections").text
     post(owner_c, "/grant", file_id="loose-doc")
-    after = owner_c.get("/").text
+    after = owner_c.get("/overview").text
     # Step 2 is done; the checklist moves on to connecting an assistant.
     assert 'href="/files">Pick files and folders</a>' not in after
     assert 'href="#mcp-address">Show me how</a>' in after
@@ -400,8 +400,8 @@ def test_browse_and_mode_note_wording(owner_c) -> None:
     assert "<h1>Files</h1>" in browse
     assert "Files this app can see" not in browse and "Google Picker" not in browse
     assert "may still hide files" not in owner_c.get("/files?folder=proj").text
-    overview = owner_c.get("/").text
-    assert '<div class="card" id="mode-note">' in overview
+    overview = owner_c.get("/overview").text
+    assert '<p class="mode-note" id="mode-note">' in overview
 
 
 def test_activity_names_missing_files_and_requests(owner_c) -> None:
@@ -460,3 +460,19 @@ def test_repeated_refused_connections_fold_into_one_row(owner_c, p2_app) -> None
     assert "(12 times, newest shown)" in page
     # Nothing to act on, so they do not count as needing attention.
     assert "tried to connect" not in owner_c.get("/activity?view=attention").text
+
+
+def test_list_allowed_reads_as_a_check_not_a_file_used() -> None:
+    from scoped_drive_mcp.humanize import describe
+
+    row = describe(
+        {
+            "event": "tool_call",
+            "tool": "list_allowed",
+            "decision": "allow",
+            "reason": "ok",
+            "token_name": "oauth:Claude",
+        }
+    )
+    assert "checked what it can reach" in row.text and "file" not in row.text
+    assert row.badge.label == "Done"

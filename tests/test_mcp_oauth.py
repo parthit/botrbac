@@ -280,7 +280,12 @@ def test_metadata_is_public(c) -> None:
     assert document["token_endpoint"] == f"{BASE_URL}/oauth/token"
     assert document["registration_endpoint"] == f"{BASE_URL}/oauth/register"
     assert document["response_types_supported"] == ["code"]
-    assert document["grant_types_supported"] == ["authorization_code", "refresh_token"]
+    # The jwt-bearer grant is for agents with their own identity (tests/test_wag.py).
+    assert document["grant_types_supported"] == [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    ]
     assert document["code_challenge_methods_supported"] == ["S256"]
     assert document["token_endpoint_auth_methods_supported"] == ["none"]
     assert document["authorization_response_iss_parameter_supported"] is True
@@ -311,6 +316,7 @@ def test_preshared_api_token_is_not_an_oauth_lookup(world, p2_settings, oauth) -
     c = client(app)
     names = tool_names(c, TOKENS["viewer"])
     assert names == {
+        "list_allowed",
         "search_files",
         "list_folder",
         "get_metadata",
@@ -324,8 +330,22 @@ def test_preshared_api_token_is_not_an_oauth_lookup(world, p2_settings, oauth) -
         "send_message",
         "list_inbox",
         "check_messages",
+        "get_thread",
         "reply",
         "mark_read",
+        "list_assistants",
+        "set_status",
+        "list_tasks",
+        "search_messages",
+        "read_board",
+        "write_board",
+        "erase_board",
+        "start_plan",
+        "list_plans",
+        "get_plan",
+        "update_step",
+        "change_plan",
+        "list_checkouts",
         "get_webhook",
         "set_webhook",
         "clear_webhook",
@@ -623,7 +643,7 @@ def test_allow_only_approves_the_request_the_page_showed(owner_c) -> None:
     stale = post(owner_c, "/oauth/authorize", decision="allow", consent_id=shown_id)
     assert stale.status_code == 400
     assert "nothing was approved" in stale.text
-    assert "No assistants connected" in owner_c.get("/settings").text
+    assert "No assistants connected" in owner_c.get("/connections").text
     # The page that is still current keeps working after the stale one was refused.
     live = post(owner_c, "/oauth/authorize", decision="allow")
     assert parse_qs(urlparse(posted_redirect(owner_c, live)).query)["state"] == ["other"]
@@ -638,7 +658,7 @@ def test_consent_headlines_the_platform_not_the_self_reported_name(owner_c) -> N
     assert "Allow Claude?" not in page.text
     assert "Only allow this if you just started connecting from Grok yourself." in page.text
     # The name the app chose is still shown, but only as what it calls itself.
-    assert "The app calls itself “Claude”" in page.text
+    assert "The assistant calls itself “Claude”" in page.text
     assert "What may Grok do" in page.text
 
 
@@ -697,7 +717,7 @@ def test_pkce_and_redirect_mismatch_fail_and_code_is_single_use(owner_c, memstor
     assert hash_in(access) in stored
 
     names = tool_names(owner_c, access)
-    assert len(names) == 44
+    assert len(names) == 61
     assert "trash_file" in names
     # A real tool call: an allowed file reads; one the owner did not allow does not.
     assert post(owner_c, "/grant", file_id="proj-notes").status_code in (200, 303)
@@ -708,7 +728,7 @@ def test_pkce_and_redirect_mismatch_fail_and_code_is_single_use(owner_c, memstor
     assert refused["isError"] is True
     assert "TOP SECRET" not in json.dumps(refused)
 
-    dashboard = owner_c.get("/settings", headers={"Authorization": f"Bearer {access}"})
+    dashboard = owner_c.get("/connections", headers={"Authorization": f"Bearer {access}"})
     assert dashboard.status_code == 200
     assert "Local test" in dashboard.text
     logged_out = client(owner_c.app)
@@ -749,7 +769,7 @@ def test_expired_access_and_refresh_tokens_are_refused(owner_c, monkeypatch) -> 
     assert late.status_code == 400
     assert late.json()["error"] == "invalid_grant"
     # An expired connection is removed, not left listed.
-    assert "No assistants connected" in owner_c.get("/settings").text
+    assert "No assistants connected" in owner_c.get("/connections").text
 
 
 def test_replaying_a_code_ends_the_tokens_it_issued(owner_c) -> None:
@@ -764,9 +784,9 @@ def test_replaying_a_code_ends_the_tokens_it_issued(owner_c) -> None:
 def test_a_failed_exchange_leaves_no_connected_app(owner_c) -> None:
     client_id = register(owner_c, GROK, name="Half Done").json()["client_id"]
     code, _ = approved(owner_c, client_id)
-    assert "Half Done" not in owner_c.get("/settings").text  # approved, but no tokens yet
+    assert "Half Done" not in owner_c.get("/connections").text  # approved, but no tokens yet
     assert exchange(owner_c, client_id, code, secrets.token_urlsafe(32), GROK).status_code == 400
-    assert "Half Done" not in owner_c.get("/settings").text
+    assert "Half Done" not in owner_c.get("/connections").text
 
 
 def test_refresh_with_the_wrong_client_does_not_strand_the_grant(owner_c) -> None:
@@ -804,14 +824,15 @@ def test_access_check_does_not_clobber_rotated_grant(owner_c) -> None:
     assert json.loads(after)["access_hashes"] == json.loads(before)["access_hashes"]
     assert json.loads(after)["refresh_hash"] == json.loads(before)["refresh_hash"]
     store.set(f"oauth:seen:{grant_id}", "2099-01-01T00:00:00+00:00", ex=3600)
-    assert 'datetime="2099-01-01T00:00:00Z"' in owner_c.get("/settings").text
+    assert 'datetime="2099-01-01T00:00:00Z"' in owner_c.get("/connections").text
 
-    original = oauth._grant
+    # A token refresh lands between the access check reading the grant and finishing.
+    original = oauth._parse_grant
     issued: dict[str, str] = {}
     state = {"done": False}
 
-    def hooked(gid: str):
-        grant = original(gid)
+    def hooked(gid: str, raw: str | None):
+        grant = original(gid, raw)
         if grant is not None and not state["done"]:
             state["done"] = True
             fresh = OAuthGrant.from_json(grant.to_json())
@@ -820,13 +841,14 @@ def test_access_check_does_not_clobber_rotated_grant(owner_c) -> None:
             issued["hash"] = fresh.refresh_hash
         return grant
 
-    oauth._grant = hooked
+    oauth._parse_grant = hooked
     try:
         assert oauth.resolve_access(access) is not None
     finally:
-        oauth._grant = original
-    assert original(grant_id) is not None
-    assert original(grant_id).refresh_hash == issued["hash"]
+        del oauth._parse_grant
+    assert state["done"]
+    assert oauth._grant(grant_id) is not None
+    assert oauth._grant(grant_id).refresh_hash == issued["hash"]
     assert issued["hash"] != json.loads(before)["refresh_hash"]
 
 
@@ -837,7 +859,7 @@ def test_revoked_grant_cannot_call_mcp(owner_c) -> None:
     client_id, tokens = connect(owner_c)
     access = tokens["access_token"]
     assert "list_folder" in tool_names(owner_c, access)
-    page = owner_c.get("/settings")
+    page = owner_c.get("/connections")
     assert "Grok Bot" in page.text
     grant_id = _GRANT_ID.search(page.text)
     assert grant_id
@@ -856,7 +878,7 @@ def test_revoked_grant_cannot_call_mcp(owner_c) -> None:
     assert "list_folder" in tool_names(owner_c, access)
     revoked = post(owner_c, "/oauth/grants/revoke", grant_id=grant_id.group(1))
     assert revoked.status_code == 303
-    page = owner_c.get("/settings").text
+    page = owner_c.get("/connections").text
     assert "No assistants connected" in page
     assert grant_id.group(1) not in page
     denied = owner_c.post("/mcp", json=LIST, headers=bearer(access))
@@ -1038,3 +1060,27 @@ def test_another_site_cannot_spend_a_visitors_token_allowance(owner_c, monkeypat
     # A desktop app's own kind of origin is not a website.
     r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers={"origin": "null"})
     assert r.status_code == 400
+
+
+def test_a_sandboxed_frame_on_another_site_cannot_spend_the_allowance(owner_c, monkeypatch) -> None:
+    """Audit S4: a sandboxed frame sends `Origin: null`, as desktop apps do. The browser marks
+    it `Sec-Fetch-Site: cross-site`, so it is refused before it is counted."""
+    client_id, tokens = connect(owner_c)
+    monkeypatch.setattr(owner_c.app.state.dashboard.mcp_oauth, "rate_limit", (3, 600))
+    framed = {"origin": "null", "sec-fetch-site": "cross-site"}
+    for _ in range(10):
+        r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers=framed)
+        assert r.status_code == 403
+        r = owner_c.post("/oauth/register", json={"redirect_uris": [GROK]}, headers=framed)
+        assert r.status_code == 403
+    # With no Origin at all, the browser's marking is enough.
+    r = owner_c.post(
+        "/oauth/token", data={"grant_type": "x"}, headers={"sec-fetch-site": "cross-site"}
+    )
+    assert r.status_code == 403
+    # An app's own origin is let through even when its embedded browser marks it cross-site.
+    app = {"origin": "vscode-file://vscode-app", "sec-fetch-site": "cross-site"}
+    r = owner_c.post("/oauth/token", data={"grant_type": "x"}, headers=app)
+    assert r.status_code == 400
+    assert refresh(owner_c, client_id, tokens["refresh_token"]).status_code == 200
+    assert register(owner_c, GROK).status_code == 201

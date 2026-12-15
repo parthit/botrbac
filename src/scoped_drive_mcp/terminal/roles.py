@@ -68,6 +68,10 @@ BUILTIN: dict[str, Role] = {
             "claude-code/Grep",
             "claude-code/Glob",
             "claude-code/LS",
+            # Cursor's file read arrives as `Read` and Gemini CLI's file listing as `glob`:
+            # patterns match case as written, so `*/read*` alone leaves both out.
+            "cursor/Read",
+            "gemini/glob",
             # Loads the definitions of MCP tools Claude Code holds back until needed; it
             # runs nothing, and without it no MCP tool can be used.
             "claude-code/ToolSearch",
@@ -75,7 +79,8 @@ BUILTIN: dict[str, Role] = {
         builtin=True,
         description=(
             "Tools whose names start with read, get, list or search, and Claude Code's "
-            "Read, Grep, Glob, LS and ToolSearch (which only loads MCP tool definitions). "
+            "Read, Grep, Glob, LS and ToolSearch (which only loads MCP tool definitions), "
+            "Cursor's Read and Gemini CLI's glob. "
             "No shell, no edits. This goes by the name only: check what each server's "
             "tools really do."
         ),

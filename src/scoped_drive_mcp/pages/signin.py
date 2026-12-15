@@ -20,7 +20,13 @@ from ..auth import current_actor
 from ..connections import Connection, get_connection
 from ..oauth import SIGN_IN_SCOPES, OAuthError
 from ..ratelimit import allow, ip_identity
-from ..store import usable_email
+from ..store import (
+    ACCOUNT_BOUND,
+    ACCOUNT_NO_ID,
+    ACCOUNT_NO_SIGNING,
+    ACCOUNT_SAME,
+    usable_email,
+)
 from .common import _LOGIN_HINT, SESSION_MAX_AGE, STATE_MAX_AGE, OwnerNotConnectedError
 from .kit import FormHandler, Handler, Kit
 
@@ -153,20 +159,20 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
         try:
             data = serializer.loads(params.get("state", ""), max_age=STATE_MAX_AGE)
         except BadSignature:
-            return render(request, "error.html", 400, message="Invalid sign-in state. Try again.")
+            return sign_in_stale(request)
         nonce = request.session.pop("oauth_nonce", None)
         if (
             not isinstance(data, dict)
             or not nonce
             or not hmac.compare_digest(str(nonce), str(data.get("nonce", "")))
         ):
-            return render(request, "error.html", 400, message="Sign-in expired. Try again.")
+            return sign_in_stale(request)
         flow = data.get("flow")
         if flow not in ("signin", "connect", "pick"):
-            return render(request, "error.html", 400, message="Invalid sign-in state.")
+            return sign_in_stale(request)
         code = params.get("code")
         if not code:
-            return render(request, "error.html", 400, message="Google did not return a code.")
+            return sign_in_stale(request)
         if flow == "pick":
             return await finish_pick(request, data, code, params.get("picked_file_ids") or "")
 
@@ -174,7 +180,21 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             tokens = await blocking(oauth.exchange_code, code)
             info = await blocking(oauth.userinfo, tokens.access_token)
         except OAuthError as exc:
-            return render(request, "error.html", 502, message=f"Sign-in failed: {exc}.")
+            return render(
+                request,
+                "error.html",
+                502,
+                title="Sign-in didn’t finish",
+                message=(
+                    f"Sign-in failed: {exc}. You are not signed in and nothing changed. Try "
+                    "again. If it keeps happening on a copy you run yourself, check that "
+                    "GOOGLE_OAUTH_CLIENT_SECRET matches the OAuth client in Google Cloud."
+                ),
+                actions=[
+                    {"label": "Try again", "href": "/login", "primary": True},
+                    {"label": "Back to home", "href": "/"},
+                ],
+            )
 
         email = str(info.get("email", "")).strip().lower()
         verified = info.get("email_verified") in (True, "true")
@@ -183,15 +203,95 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
         if not verified or not usable_email(email) or not settings.sign_in_allowed(email):
             await blocking(oauth.revoke, tokens.refresh_token or tokens.access_token)
             audit_owner("login", "deny", reason="wrong_account")
-            return render(
-                request,
-                "error.html",
-                403,
-                message="This Google account is not allowed to use this dashboard.",
-            )
+            return account_refused(request, email, verified)
+        changed = await account_changed(request, tokens, email, info.get("sub"))
+        if changed is not None:
+            return changed
         if flow == "connect":
             return await finish_connect(request, data, tokens, email)
         return await finish_sign_in(request, email)
+
+    def sign_in_stale(request: Request) -> Response:
+        """The round trip to Google came back unusable: it took too long, was opened in
+        another browser, was a reused link, or Google returned no code. The wording
+        covers all of them without blaming the person. Starting again is the only fix."""
+        return render(
+            request,
+            "error.html",
+            400,
+            title="That sign-in didn’t go through",
+            message=(
+                "Google sent you back without a sign-in this site can use. That happens "
+                "when sign-in takes more than a few minutes, finishes in a different "
+                "browser from the one it started in, or Google doesn’t complete it. You "
+                "are not signed in and nothing changed. Start again."
+            ),
+            actions=[
+                {"label": "Sign in again", "href": "/login", "primary": True},
+                {"label": "Back to home", "href": "/"},
+            ],
+        )
+
+    def account_refused(request: Request, email: str, verified: bool) -> Response:
+        """Say which Google account was refused and what to do about it. The address is
+        the one Google just returned to this browser, so showing it reveals nothing."""
+        who = email if usable_email(email) else "This Google account"
+        if not verified or not usable_email(email):
+            why = "Google has not verified its email address, so it can’t be used here."
+        else:
+            why = (
+                "It isn’t on this site’s list of people who may sign in. Sign in with a "
+                "different Google account, or ask whoever runs this site to add this "
+                "address."
+            )
+        return render(
+            request,
+            "error.html",
+            403,
+            title="This account can’t sign in here",
+            message=f"{who} is not allowed to use this dashboard. {why}",
+            actions=[
+                {"label": "Use a different account", "href": "/login", "primary": True},
+                {"label": "Back to home", "href": "/"},
+            ],
+        )
+
+    async def account_changed(
+        request: Request, tokens: Any, email: str, sub: object
+    ) -> Response | None:
+        """An address belongs to the Google account that first signed in with it (its
+        `sub`, which never changes). None when this sign-in is that account, or the
+        first one; otherwise the refusal."""
+        if ctx.directory is None:
+            return None
+        outcome = await blocking(ctx.directory.bind_account_id, email, sub)
+        if outcome in (ACCOUNT_BOUND, ACCOUNT_SAME):
+            return None
+        # The token belongs to the account that was just refused, not to the one this
+        # address is bound to, so ending it touches nothing that is stored here.
+        revoked = await blocking(oauth.revoke, tokens.refresh_token or tokens.access_token)
+        if not revoked:
+            # Refused either way. Said here so whoever runs the site knows Google may
+            # still hold a grant for the account that was turned away.
+            kit.logger.warning(
+                "refused sign-in (account_%s): Google did not confirm the token was revoked",
+                outcome,
+            )
+        audit_owner("login", "deny", reason=f"account_{outcome}")
+        if outcome == ACCOUNT_NO_ID:
+            message = "Google did not say which account this is, so you were not signed in."
+        elif outcome == ACCOUNT_NO_SIGNING:
+            kit.logger.error("sign-in refused: the store cannot verify records (ENCRYPTION_KEY)")
+            message = (
+                "This site is not set up to check Google accounts, so you were not signed "
+                "in. Ask whoever runs this site."
+            )
+        else:
+            message = (
+                "This address is now a different Google account from the one that first "
+                "signed in here, so you were not signed in. Ask whoever runs this site."
+            )
+        return render(request, "error.html", 403, message=message)
 
     def oauth_cancelled(request: Request, params: Any) -> Response:
         """Google sent the person back without a code (they chose Cancel, or Google

@@ -3,7 +3,7 @@
 import contextlib
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
@@ -20,6 +20,30 @@ class NotLoggedIn(Exception):
     pass
 
 
+class KeyChanged(NotLoggedIn):
+    """The server signs roles with a key other than the one this computer pinned. Taking
+    it would let whoever runs that server set this computer's role, so only a person at
+    the keyboard can accept it (`botrbac login --new-key`)."""
+
+    def __init__(self, server: str):
+        super().__init__(
+            f"{server} signs roles with a different key than the one this computer trusts, "
+            "so its login was not saved. If you meant to switch servers or the website "
+            "changed its key, run botrbac login --new-key yourself, in a terminal "
+            "(not through an agent)."
+        )
+        self.server = server
+
+
+def pinned_keys() -> set[str]:
+    """Every policy key this computer keeps (policy.pinned_keys reads the same files)."""
+    found = []
+    for name in ("credentials.json", "state.json", identity.KEY_FILE):
+        data = state.read_json(name, {})
+        found.append(data.get("policy_key") if isinstance(data, dict) else None)
+    return {k for k in found if isinstance(k, str) and k}
+
+
 class ApiError(Exception):
     def __init__(self, status: int, code: str):
         super().__init__(f"{status} {code}")
@@ -31,8 +55,7 @@ class Api:
     """`client` is injectable so tests can talk to the app in-process."""
 
     def __init__(self, server: str | None = None, client: httpx.Client | None = None):
-        creds = state.read_json("credentials.json", {}) or {}
-        self.server = (server or creds.get("server") or "").rstrip("/")
+        self.server = (server or str(_creds().get("server") or "")).rstrip("/")
         self.client = client or httpx.Client(timeout=TIMEOUT)
 
     # ---- login -------------------------------------------------------------------
@@ -48,20 +71,40 @@ class Api:
             raise ApiError(r.status_code, _code(r))
         return r.json()
 
-    def poll_login(self, device_code: str) -> dict[str, Any] | str:
-        """Tokens, or the RFC 8628 error code to act on."""
+    def poll_login(
+        self, device_code: str, confirm_new_key: Callable[[str], bool] | None = None
+    ) -> dict[str, Any] | str:
+        """Tokens, or the RFC 8628 error code to act on. A server whose policy key differs
+        from the pinned one raises KeyChanged, and nothing is saved, unless
+        `confirm_new_key(key)` (a person asked at the keyboard) says yes."""
         data = {"grant_type": DEVICE_GRANT, "device_code": device_code}
         public = identity.pending_public()
         if public:
             data["public_key"] = public
         r = self.client.post(f"{self.server}/api/terminal/token", data=data)
         if r.status_code == 200:
+            issued = r.json()
+            allow = False
+            if self._key_changes(issued):
+                if confirm_new_key is None or not confirm_new_key(str(issued["policy_key"])):
+                    raise KeyChanged(self.server)
+                allow = True
             identity.promote_pending()
-            self._save(r.json())
-            return r.json()
+            self._save(issued, allow_new_key=allow)
+            return issued
         return _code(r)
 
-    def _save(self, issued: dict[str, Any]) -> None:
+    @staticmethod
+    def _key_changes(issued: dict[str, Any]) -> bool:
+        new = issued.get("policy_key")
+        pinned = pinned_keys()
+        return bool(new and pinned and pinned != {new})
+
+    def _save(self, issued: dict[str, Any], allow_new_key: bool = False) -> None:
+        # Never swap the pinned key silently: an agent could otherwise log in to a server
+        # it runs (or answer a refresh from one) and sign itself any role.
+        if self._key_changes(issued) and not allow_new_key:
+            raise KeyChanged(self.server)
         key = issued.get("policy_key") or _creds().get("policy_key")
         state.write_json(
             "credentials.json",
@@ -77,6 +120,7 @@ class Api:
             private=True,
         )
         identity.remember_policy_key(key)
+        _forget_disconnected()
 
     # ---- authenticated calls -----------------------------------------------------
 
@@ -105,11 +149,13 @@ class Api:
                     again = _creds()
                     if again.get("refresh_token") != latest.get("refresh_token"):
                         return str(again["access_token"])
-                    raise NotLoggedIn(
-                        "This terminal was disconnected on the website. Run: botrbac login"
-                    )
+                    _note_disconnected()
+                    raise NotLoggedIn(DISCONNECTED_TEXT)
                 raise ApiError(r.status_code, _code(r))
-            self._save(r.json())
+            # The server this computer logged in to may rotate its key (ENCRYPTION_KEY
+            # changed); any other server may not.
+            same = self.server == str(latest.get("server") or "").rstrip("/")
+            self._save(r.json(), allow_new_key=same)
             return str(r.json()["access_token"])
 
     def _call(
@@ -157,7 +203,43 @@ def _public_key() -> str | None:
 
 
 def _creds() -> dict[str, Any]:
-    return state.read_json("credentials.json", {}) or {}
+    creds = state.read_json("credentials.json", {})
+    return creds if isinstance(creds, dict) else {}
+
+
+DISCONNECTED = "disconnected"  # in state.json: the website refused this login's tokens
+DISCONNECTED_TEXT = "This terminal was disconnected on the website. Run: botrbac login"
+
+
+def _note_disconnected() -> None:
+    """Remember that the website ended this login, so `status` and `doctor` say so even
+    while the role saved here still applies offline. A new login clears it."""
+    if state.problem("state.json"):
+        return
+    data = state.read_json("state.json", {}) or {}
+    data[DISCONNECTED] = {"at": time.time(), "terminal_id": _creds().get("terminal_id")}
+    with contextlib.suppress(OSError):
+        state.write_json("state.json", data)
+
+
+def _forget_disconnected() -> None:
+    data = state.read_json("state.json", {})
+    if isinstance(data, dict) and DISCONNECTED in data:
+        data.pop(DISCONNECTED)
+        state.write_json("state.json", data)
+
+
+def disconnected() -> bool:
+    """Whether the website refused this login's tokens: the terminal was disconnected
+    there (or its login ended), and only `botrbac login` brings it back."""
+    data = state.read_json("state.json", {})
+    mark = data.get(DISCONNECTED) if isinstance(data, dict) else None
+    creds = _creds()
+    return (
+        isinstance(mark, dict)
+        and bool(creds)
+        and mark.get("terminal_id") == creds.get("terminal_id")
+    )
 
 
 @contextlib.contextmanager

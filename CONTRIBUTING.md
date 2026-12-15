@@ -1,7 +1,65 @@
 # Contributing
 
-Bot RBAC is an MCP server that sits between AI assistants and Google Drive. A person signs in, ticks the
-files and folders an assistant may use, and everything else stays out of reach.
+Bot RBAC is an MCP server and web dashboard that sits between AI assistants and Google Drive (and,
+optionally, Notion, OneDrive and X). A person signs in, ticks the files, folders and pages an assistant may
+use, and everything else stays out of reach. The `botrbac` CLI ("Terminal") does the same kind of job for
+coding agents on a person's own computer.
+
+Bug reports, documentation fixes and pull requests are all welcome. By taking part you agree to the
+[Code of conduct](CODE_OF_CONDUCT.md).
+
+## How the code is written
+
+Most commits are written with AI coding agents (Claude Code, and for a while Cursor's agent) under the
+maintainer's direction. `git shortlog -sn` shows it: the agents commit under their own names, and the
+maintainer's commits are mostly merges of their pull requests. The maintainer decides what gets built
+and merges it.
+
+What stands behind a change is the checks, not who typed it. CI runs the test suite, lint, a type check
+and a dependency audit on every pull request and every push to `main`, and an automated review comments
+on pull requests. The two security self-reviews in [docs/audits/](docs/audits/README.md) were done the
+same way, with agents, and are not independent audits.
+
+Contributions written by hand or with an agent are equally welcome. Either way, you are responsible
+for what you submit: read it, run `scripts/check`, and say in the pull request how you tested it.
+
+## Ways to help
+
+- **Report a bug or suggest a change.** Open an [issue](https://github.com/parthit/botrbac/issues/new/choose).
+  Leave out tokens, `.env` contents and the names or contents of private files.
+- **Fix the docs.** If a step in [docs/](docs/) was wrong or unclear when you followed it, a small pull
+  request is the best report.
+- **Pick up a starter task.** [docs/good-first-issues.md](docs/good-first-issues.md) lists small,
+  well-scoped ones, each with the files to look at and how to know it is done. The
+  [`good first issue`](https://github.com/parthit/botrbac/labels/good%20first%20issue) and
+  [`help wanted`](https://github.com/parthit/botrbac/labels/help%20wanted) labels are for issues filed
+  from that list; they may be empty. The "Known debt" section
+  of [docs/architecture.md](docs/architecture.md#known-debt) lists larger pieces of work.
+- **Before a large change** (a new service, a new tool, anything that changes what an assistant can
+  reach), open an issue first so the approach can be agreed before you write it.
+
+## Find your way around
+
+| Path | What is there |
+| --- | --- |
+| `src/scoped_drive_mcp/` | The server: MCP tools, the allowlist and role checks, the dashboard, the stores |
+| `src/scoped_drive_mcp/notion/`, `onedrive/`, `twitter/`, `gmail/`, `bridge/` | The optional features, a package each: Notion, OneDrive, X, Gmail, and pairing with the mailbox |
+| `src/botrbac_cli/` | The `botrbac` command (Terminal) |
+| `src/botrbac_cli/sandbox/` | The sandbox VM (`botrbac vm`), experimental |
+| `api/index.py` | The Vercel entry point for the Python app |
+| `api/blob-sign.mjs` | A small Node.js function that signs Vercel Blob URLs |
+| `tests/` | The test suite: a fake Drive (`tests/fake_drive.py`) and an in-memory store, no network |
+| `docs/` | User and developer documentation |
+
+The product, the CLI, the repository and the distribution are "Bot RBAC" / `botrbac`. The server's
+import package is still called `scoped_drive_mcp`, the project's first name, and so was the distribution
+before 0.2.0 (`scoped-drive-mcp`; installs made then are listed under that name, and the Terminal hook
+keeps refusing an agent's attempt to uninstall either). They are the same project; please do not rename
+the import package in a pull request.
+
+Start with [docs/architecture.md](docs/architecture.md) for how a tool call travels through the role and
+allowlist checks. Each module's docstring says what it is for.
+[docs/security.md](docs/security.md) explains what the checks promise.
 
 ## Set up locally
 
@@ -12,6 +70,9 @@ uv sync
 uv run pytest -q          # no network or Google account needed
 ```
 
+That is all most changes need: the suite covers the tools, the dashboard pages, the OAuth server and the
+CLI against fakes. Try the CLI with `uv run botrbac --help`.
+
 To run the server with the dashboard you also need a Google OAuth client. See
 [Run it on your computer](docs/self-hosting.md#run-it-on-your-computer).
 
@@ -20,31 +81,79 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 ## Checks
 
 ```bash
-uv run pytest
-uv run ruff check .
-uv run ruff format --check .
+scripts/check     # everything CI's lint-and-test job runs, in the same order
 ```
 
-`tests/test_store_backends.py` also checks the Postgres and Redis stores against real servers when
+It runs ruff, mypy (over all of `src` and `api`: the server and the `botrbac` CLI), the test suite in
+two parts, the `requirements.txt` drift check and, when npm is installed, the Node signer's checks. Tests marked `wall_clock` assert a time bound, so they run serially; under
+`-n` they are skipped with the command that runs them. If one fails on a busy machine, rerun it alone
+before you suspect your change.
+
+The parallel part also measures line and branch coverage of `src/` (`--cov`, with `branch = true`
+in `pyproject.toml`) and fails when the two together are below `fail_under` there. The serial `wall_clock` part is not measured, so code that only it reaches (all of
+`tests/test_extract.py`) needs a test outside it to count. The Postgres and Redis backends are tested
+only when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as CI does, so the local total is a little
+lower than CI's; the threshold leaves room for that. `--cov-report=term-missing` lists the lines, and
+the branches never taken as `from->to` line numbers.
+
+The README's screenshots and demo animation come from the real dashboard with made-up data. After a
+change to a page they show, regenerate them: `uv run python scripts/make_screenshots.py` (the top of the
+script says what it needs).
+
+Rules that used to be written here are tests now (`tests/test_repo_guards.py`): `requirements.txt`
+matches `uv.lock`, npm dependencies are pinned exactly, no secret files are tracked, and
+`docs/tools.md` matches the role map. A failing test says what to do.
+
+`tests/test_store_backends.py` also runs the Postgres and Redis stores against real servers when
 `TEST_DATABASE_URL` (e.g. `postgresql://postgres@127.0.0.1:5432/postgres`) and `TEST_REDIS_URL`
-(e.g. `redis://127.0.0.1:6379`) are set; without them those cases are skipped. CI sets both. Use
-throwaway servers: each test writes under its own random key prefix and nothing is cleaned up.
+(e.g. `redis://127.0.0.1:6379`) are set. Without them those cases are skipped; CI sets both. Use
+throwaway servers: each test writes under its own random key prefix, and nothing is cleaned up.
 
-CI runs these on every pull request and on `main` (`.github/workflows/ci.yml`). Run ruff through `uv run`,
-not a globally installed copy: CI uses the version locked in `uv.lock`.
-
-After you change dependencies, regenerate the Vercel requirements file and commit it with the change:
-
-```bash
-uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
-```
+CI also audits the pinned dependencies (`uvx pip-audit==2.10.1 -r requirements.txt --no-deps
+--disable-pip`, `npm audit --audit-level=high`).
 
 ## Pull requests
 
-Branch from `main`. Describe what changed and why. Add a test for behaviour changes.
+Fork the repository, branch from `main`, and open the pull request against `main`. The pull request
+template asks what changed, why, and how you tested it. Add a test for behaviour changes, and update the
+docs when behaviour, tools or environment variables change. Small, focused pull requests are reviewed
+fastest.
+
+CI (lint, format, tests, the `requirements.txt` check and the Node signer) runs on pull requests from
+forks too and needs no secrets. An automated review also comments on pull requests opened from branches
+of this repository; it does not run on forks.
 
 Keep the existing allowlist checks, roles and security behaviour intact unless the pull request is
 explicitly about that.
+
+## Releasing
+
+For maintainers. A release is a tag `vX.Y.Z` on `main`; pushing it runs the release workflow, which
+publishes `botrbac` to PyPI and creates the GitHub release. That workflow has not made a release yet, and
+nothing is on PyPI until it does: the one-time setup comes first.
+[docs/releasing.md](docs/releasing.md) is the full runbook: what the workflow does, what to do when a
+step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
+
+1. Choose the version (`X.Y.Z`, [Semantic Versioning](https://semver.org/)). Below 1.0, a breaking change
+   bumps the minor version.
+2. Set it in both places: `version` in `pyproject.toml` and `__version__` in `src/botrbac_cli/__init__.py`
+   (what `botrbac --version` prints). Run `uv lock` so `uv.lock` records it.
+3. In [CHANGELOG.md](CHANGELOG.md), rename **Unreleased** to `[X.Y.Z] - YYYY-MM-DD`, start a new empty
+   **Unreleased** section, and update the links at the bottom.
+4. Run `python3 scripts/release.py check vX.Y.Z` and `scripts/check`.
+5. Open a pull request with those changes and merge it once CI passes.
+6. Tag the merge commit on `main` and push the tag:
+   `git tag -a vX.Y.Z -m "Bot RBAC X.Y.Z" && git push origin vX.Y.Z`.
+7. The **Release** workflow does the rest: it checks the tag against the version, runs CI's checks,
+   builds and inspects the package, attaches build provenance, publishes to PyPI (Trusted Publishing, no
+   token) and creates the GitHub release with that version's changelog section as the notes. Approve the
+   `pypi` environment when it asks.
+
+A published version cannot be replaced. To withdraw one, yank it on PyPI and release the next version
+([how](docs/releasing.md#yank-a-release)); never delete or move a release tag.
+
+A pull request that changes `src/` or `api/` needs a line under **Unreleased** in the changelog; CI
+fails without one. If nobody will notice the change, put `Changelog: none` in a commit message.
 
 ## Security
 

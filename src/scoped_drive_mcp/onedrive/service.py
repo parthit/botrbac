@@ -28,11 +28,19 @@ import binascii
 import logging
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextvars import copy_context
 from typing import Any
 
-from .extract import Extracted, ExtractError, document_kind, extract
-from .extract_worker import ExtractBusy, extract_isolated
-from .onedrive_client import (
+from ..extract import Extracted, ExtractError, document_kind, extract
+from ..extract_worker import ExtractBusy, extract_isolated
+from ..paging import READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
+from ..policy import PayloadToolError
+from ..scope import InvalidInputError
+from ..service import DOWNLOAD_BYTE_CAP, is_text_like, strip_base64, text_or_note
+from ..store import ONEDRIVE_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
+from ..untrusted import register, wrap
+from .client import (
     FILE,
     FOLDER,
     PACKAGE,
@@ -57,12 +65,11 @@ from .onedrive_client import (
     scopes_can_write,
     validate_item_name,
 )
-from .policy import PayloadToolError
-from .service import DOWNLOAD_BYTE_CAP, is_text_like
-from .store import AllowEntry, Allowlist, TokenVault
-from .untrusted import register, wrap
 
 logger = logging.getLogger(__name__)
+
+# Lists a OneDrive folder while the same page looks the folder itself up (browse).
+_graph_pool = ThreadPoolExecutor(8, thread_name_prefix="graph-list")
 
 FOLDER_MIME = "onedrive/folder"
 # How far up the parent chain a check goes before it gives up (and refuses).
@@ -76,6 +83,8 @@ SEARCH_LOOKUPS = 80
 # Allowed items one assistant search looks inside (each allowed folder is one Graph search).
 SEARCH_ROOTS = 25
 SEARCH_SECONDS = 15.0
+# How far a search can be paged (tools: page_token); tools/onedrive.py stops its tokens here.
+MAX_SEARCH_OFFSET = 150
 
 # The search time limit's clock (a name tests can replace).
 _clock = time.monotonic
@@ -190,7 +199,7 @@ class OneDriveService:
     # ---- connection --------------------------------------------------------------
 
     def _settings_url(self) -> str:
-        return f"{self.base_url}/settings#services" if self.base_url else "Settings"
+        return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(
@@ -243,7 +252,7 @@ class OneDriveService:
             }
         )
 
-    def _store(self, vault: TokenVault, record: dict[str, str], tokens: Any) -> str:
+    def _store(self, vault: TokenVault, record: dict[str, str], tokens: Any, epoch: str) -> str:
         # A refresh answer with no scope list is taken as unchanged. A refresh never turns
         # writing on: only connecting with editing chosen and granted does. (Microsoft may
         # list Files.ReadWrite on a token for someone who approved it once and later chose
@@ -255,7 +264,7 @@ class OneDriveService:
             scopes = " ".join(sorted(granted))
         else:
             scopes = record.get("scp", "")
-        vault.set_onedrive(
+        if not vault.set_onedrive(
             tokens.access_token,
             tokens.refresh_token or record.get("r"),
             record.get("email", ""),
@@ -264,11 +273,25 @@ class OneDriveService:
             record.get("account", ""),
             record.get("drive_type", ""),
             scopes,
-        )
+            epoch=epoch,
+        ):
+            # Disconnected (or replaced) while Microsoft answered: not written back.
+            # Microsoft has no revoke call; the new tokens are dropped here.
+            raise self._not_connected()
         return tokens.access_token
 
     def _refreshed(self, vault: TokenVault, record: dict[str, str]) -> str:
         """A new access token from the stored refresh token, saved. Raises reconnect."""
+        # The epoch is read before the record: a disconnect (or a new connection) that
+        # lands from here on changes it, and the refreshed token is then not written.
+        epoch = vault.connection_epoch(ONEDRIVE_EPOCH_KEY)
+        current = vault.onedrive()
+        if not current:
+            raise self._not_connected()
+        if current.get("t") != record.get("t"):
+            # Another call refreshed (or the person reconnected) since this one read it.
+            return current["t"]
+        record = current
         refresh = record.get("r")
         if not refresh or self.oauth is None:
             raise self._reconnect()
@@ -291,16 +314,24 @@ class OneDriveService:
             # RBAC asks for. A refresh answer with no scope list is taken as unchanged. An
             # organization admin widened what the app may do: refuse the token. The
             # list goes with it, so it can't carry over to whichever account connects next.
+            # Unless the person connected again meanwhile: that connection is not this one.
+            if vault.connection_epoch(ONEDRIVE_EPOCH_KEY) != epoch:
+                latest = vault.onedrive()
+                if latest and latest.get("t"):
+                    return latest["t"]
+                raise self._not_connected()
             vault.clear_onedrive()
             self.clear()
             raise self._reconnect()
-        return self._store(vault, record, tokens)
+        return self._store(vault, record, tokens, epoch)
 
-    def _run[T](self, fn: Callable[[OneDriveApi], T]) -> T:
+    def _run[T](self, fn: Callable[[OneDriveApi], T], record: dict[str, str] | None = None) -> T:
         """Call Graph with the stored token, refreshing it when it has expired or Graph
-        rejects it. When a refresh fails the person has to reconnect."""
+        rejects it. When a refresh fails the person has to reconnect. `record` is the
+        stored connection when the caller read it a moment ago in this same request."""
         vault = self._vault()
-        record = vault.onedrive()
+        if record is None:
+            record = vault.onedrive()
         if not record:
             raise self._not_connected()
         token = record["t"]
@@ -352,9 +383,19 @@ class OneDriveService:
 
     # ---- tools -------------------------------------------------------------------
 
-    def list_folder(self, folder_id: str | None = None) -> dict[str, Any]:
+    def list_folder(
+        self, folder_id: str | None = None, max_results: int = LIST_LIMIT, offset: int = 0
+    ) -> dict[str, Any]:
         """No folder: what the person allowed (from the stored list; Graph is not called).
-        A folder: its contents, when it is allowed or inside an allowed folder."""
+        A folder: its contents, when it is allowed or inside an allowed folder.
+        `offset` skips children a caller was already given (tools: page_token): the
+        folder is checked and listed from its start on every call, and no Microsoft
+        page link ever comes from a caller."""
+        limit = max(1, min(int(max_results or LIST_LIMIT), LIST_LIMIT))
+        if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 5000:
+            raise PayloadToolError(
+                {"error": "invalid_input", "message": "page_token is past what can be listed."}
+            )
         if not folder_id:
             if not self._vault().onedrive():
                 raise self._not_connected()
@@ -386,12 +427,17 @@ class OneDriveService:
             items: list[dict[str, Any]] = []
             cursor: str | None = None
             truncated = False
-            for _ in range(LIST_PAGES):
+            skipped = 0
+            # A later page reads the pages before it again, so it may read that many more.
+            for _ in range(LIST_PAGES + offset // 200 + 1):
                 page = api.children(item_id, cursor)
                 for child in page.get("value") or []:
                     if not isinstance(child, dict) or "remoteItem" in child:
                         continue
-                    if len(items) >= LIST_LIMIT:
+                    if skipped < offset:
+                        skipped += 1
+                        continue
+                    if len(items) >= limit:
                         truncated = True
                         break
                     items.append(public_item(child))
@@ -403,14 +449,27 @@ class OneDriveService:
             out: dict[str, Any] = {"folder": public_item(folder), "items": items}
             if truncated:
                 out["truncated"] = True
-                out["note"] = f"Only the first {len(items)} items are listed."
+                out["note"] = (
+                    f"Only the first {len(items)} items are listed."
+                    if not offset
+                    else f"{len(items)} more items are listed; others follow."
+                )
             return out
 
         return self._run(run)
 
-    def read_file(self, file_id: str) -> dict[str, Any]:
+    def read_file(
+        self, file_id: str, offset: int = 0, max_chars: int | None = None
+    ) -> dict[str, Any]:
+        """`offset` and `max_chars` choose which part of the text comes back. The item
+        is checked against the allowed list and read again on every call."""
         item_id = self._id(file_id)
         self._require_allowed_list(item_id)
+        try:
+            start, limit = read_window(offset, max_chars, self.max_chars)
+        except InvalidInputError as exc:
+            raise PayloadToolError({"error": "invalid_input", "message": str(exc)}) from None
+        end = start + limit
 
         def run(api: OneDriveApi) -> dict[str, Any]:
             item = self._allowed_item(api, item_id)
@@ -444,35 +503,45 @@ class OneDriveService:
                 data = data[: self.max_bytes]
                 result["truncated"] = True
             if doc_kind is not None:
-                text = self._extracted(data, doc_kind, result)
+                text = self._extracted(data, doc_kind, result, end)
                 if text is None:
                     return result
             else:
-                if b"\x00" in data[:8192]:
-                    result["note"] = "file looks binary; content not returned"
+                decoded = text_or_note(data, result)
+                if decoded is None:
                     return result
-                text = data.decode("utf-8", errors="replace")
-            if len(text) > self.max_chars:
-                text = text[: self.max_chars]
-                result["truncated"] = True
+                text = decoded
+            text = window(
+                text,
+                result,
+                start,
+                limit,
+                furthest=read_reach(self.max_chars),
+                rest=READ_TO_THE_END_ONEDRIVE,
+            )
             result["content"] = wrap(text, UNTRUSTED_START, UNTRUSTED_END)
             return result
 
         return self._run(run)
 
-    def _extracted(self, data: bytes, kind: str, result: dict[str, Any]) -> str | None:
+    def _extracted(
+        self, data: bytes, kind: str, result: dict[str, Any], char_limit: int | None = None
+    ) -> str | None:
+        """`char_limit` is where the text may stop: the end of the part being read."""
+        cap = char_limit or self.max_chars
         try:
             if self.extract_isolation:
                 extracted: Extracted = extract_isolated(
-                    data, kind, char_limit=self.max_chars, memory_mb=self.extract_memory_mb
+                    data, kind, char_limit=cap, memory_mb=self.extract_memory_mb
                 )
             else:
-                extracted = extract(data, kind, char_limit=self.max_chars)
+                extracted = extract(data, kind, char_limit=cap)
         except ExtractBusy as exc:
             result["note"] = str(exc)
             return None
         except ExtractError as exc:
-            result["note"] = f"text could not be read ({exc}). Use onedrive_download_file."
+            reason = str(exc).removesuffix("; use download_file")
+            result["note"] = f"text could not be read ({reason}). Use onedrive_download_file."
             return None
         if extracted.truncated:
             result["truncated"] = True
@@ -506,13 +575,25 @@ class OneDriveService:
 
         return self._run(run)
 
-    def search(self, query: str, max_results: int = 10) -> dict[str, Any]:
+    def search(self, query: str, max_results: int = 10, offset: int = 0) -> dict[str, Any]:
+        """`offset` skips matches a caller was already given (tools: page_token). The
+        whole search runs again, every hit through the same allowed-list check."""
         query = (query or "").strip()[:200]
         if not query:
             raise PayloadToolError(
                 {"error": "invalid_input", "message": "query must not be empty."}
             )
-        limit = max(1, min(int(max_results or 10), 50))
+        asked = max(1, min(int(max_results or 10), 50))
+        if (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or not 0 <= offset <= MAX_SEARCH_OFFSET
+        ):
+            raise PayloadToolError(
+                {"error": "invalid_input", "message": "page_token is past what can be searched."}
+            )
+        # One more than the page, to learn whether a further page exists.
+        limit = offset + asked + 1
         allowed = set(self.allowlist.entries())
         if not allowed:
             if not self._vault().onedrive():
@@ -592,7 +673,12 @@ class OneDriveService:
                 out["note"] = "Some matches could not be checked. Try a more specific query."
             return out
 
-        return self._run(run)
+        found = self._run(run)
+        hits = found.get("results") or []
+        found["results"] = hits[offset : offset + asked]
+        if len(hits) > offset + asked:
+            found["truncated"] = True
+        return found
 
     # ---- write tools (editor and admin roles) ---------------------------------------
 
@@ -651,10 +737,11 @@ class OneDriveService:
                 raise PayloadToolError(
                     {"error": "invalid_input", "message": "content_base64 must be a string"}
                 )
-            if len(content_base64) > (self.max_bytes * 4) // 3 + 8:
+            encoded = strip_base64(content_base64, self.max_bytes)
+            if encoded is None:
                 raise too_big
             try:
-                data = base64.b64decode(content_base64, validate=True)
+                data = base64.b64decode(encoded, validate=True)
             except (binascii.Error, ValueError):
                 raise PayloadToolError(
                     {"error": "invalid_input", "message": "content_base64 is not valid base64"}
@@ -885,10 +972,21 @@ class OneDriveService:
 
     # ---- dashboard -------------------------------------------------------------------
 
-    def browse(self, folder_id: str | None = None, query: str = "") -> dict[str, Any]:
+    def browse(
+        self,
+        folder_id: str | None = None,
+        query: str = "",
+        *,
+        entries: dict[str, AllowEntry] | None = None,
+        record: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """For Files → From OneDrive: a folder's contents (the top of the drive when no
-        folder), or search results, each marked allowed or allowed through a folder."""
-        allowed_entries = self.allowlist.entries()
+        folder), or search results, each marked allowed or allowed through a folder.
+
+        `entries` and `record` are this person's allowlist and stored connection when the
+        caller has just read them, so they are not read twice for one page. Display only:
+        nothing here decides what an assistant may reach."""
+        allowed_entries = self.allowlist.entries() if entries is None else entries
         allowed = set(allowed_entries)
         folder_id = normalize_item_id(folder_id) if folder_id else None
         query = (query or "").strip()[:200]
@@ -922,28 +1020,65 @@ class OneDriveService:
                 return out
             covered_by: str | None = None
             listed: str | None = None  # None lists the top of the drive
-            folder = access.fetch(folder_id) if folder_id else None
-            if folder_id and folder and kind_of(folder) == FOLDER and "root" not in folder:
-                listed = folder_id
-                covered_by = name_of(access.covering(folder_id, folder))
-                out["folder"] = row(folder, covered_by)
-                ref = folder.get("parentReference") or {}
-                parent = parent_id_of(folder)
-                at_top = str(ref.get("path") or "").endswith("root:") or not parent
-                out["up"] = "" if at_top else parent
-            cursor: str | None = None
-            for _ in range(LIST_PAGES):
-                page = api.children(listed, cursor)
-                for item in page.get("value") or []:
-                    if isinstance(item, dict) and "remoteItem" not in item:
-                        out["items"].append(row(item, covered_by))
-                cursor = page.get("@odata.nextLink")
-                if not cursor:
-                    break
+
+            def list_children(container: str | None) -> list[dict[str, Any]]:
+                found: list[dict[str, Any]] = []
+                cursor: str | None = None
+                for _ in range(LIST_PAGES):
+                    page = api.children(container, cursor)
+                    found.extend(
+                        item
+                        for item in page.get("value") or []
+                        if isinstance(item, dict) and "remoteItem" not in item
+                    )
+                    cursor = page.get("@odata.nextLink")
+                    if not cursor:
+                        break
+                return found
+
+            children: list[dict[str, Any]] | None = None
+            if folder_id:
+                # The folder's own details (its name, the way up, an allowed folder above
+                # it) and its contents are separate Graph calls that need nothing from
+                # each other, so they go out together. This is the person's own drive on
+                # their own dashboard; nothing listed here reaches an assistant.
+                # Not for the drive's own top, which is never the folder listed here.
+                listing = (
+                    None
+                    if folder_id == "root"
+                    else _graph_pool.submit(copy_context().run, list_children, folder_id)
+                )
+                try:
+                    folder = access.fetch(folder_id)
+                    if folder and kind_of(folder) == FOLDER and "root" not in folder:
+                        listed = folder_id
+                        covered_by = name_of(access.covering(folder_id, folder))
+                        out["folder"] = row(folder, covered_by)
+                        ref = folder.get("parentReference") or {}
+                        parent = parent_id_of(folder)
+                        at_top = str(ref.get("path") or "").endswith("root:") or not parent
+                        out["up"] = "" if at_top else parent
+                finally:
+                    # Never leave a Graph call running past this one.
+                    if listing is not None:
+                        wait([listing])
+                if listed is not None and listing is not None:
+                    children = listing.result()
+                elif listing is not None and listing.exception() is not None:
+                    # Not a folder: the top is listed instead, as before, and the early
+                    # listing is dropped. Only a stale or hand-edited address gets here
+                    # (the page's own folder links only name folders), so say so in the log.
+                    logger.info(
+                        "onedrive: dropped early listing for a non-folder id: %s",
+                        type(listing.exception()).__name__,
+                    )
+            if children is None:
+                children = list_children(listed)
+            out["items"].extend(row(item, covered_by) for item in children)
             out["items"].sort(key=lambda r: (r["type"] != FOLDER, str(r["name"] or "").lower()))
             return out
 
-        return self._run(run)
+        return self._run(run, record)
 
     def allow(self, item_id: str) -> AllowEntry | None:
         """Add a file or folder from this person's drive. None if it cannot be allowed."""

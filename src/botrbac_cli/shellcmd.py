@@ -6,6 +6,15 @@ line starts, conservatively: anything it cannot follow (command substitution, `e
 `bash -c '…'`, heredocs, $'…' quoting, unbalanced quotes) raises CommandError, and the
 caller blocks the call. A `#` that starts a word is a comment to the end of its line.
 
+Two kinds of text are inert and pass even though they hold `$(` or backticks: text in
+single quotes (bash never expands it), and a commit message written the way Claude Code
+writes it, `git commit -m "$(cat <<'EOF' … EOF\n)"` (a quoted heredoc is never expanded;
+`cat` only prints it, and must itself be allowed). Inert text is refused as before when
+it is assigned, or when the command starts a shell builtin other than `echo`, `true`,
+`false` and `pwd` (bash evaluates some builtins' arguments: `test -v 'a[$(…)]'`). For the
+same reason a variable is refused in a command that starts any other builtin but `cd`:
+its value can hold such text, built so that it never appears in the command.
+
 It reads names, not binaries: `/tmp/gh` counts as `gh`. And a program that starts other
 programs itself (`make`, `npm run`, `find -exec`, a script) runs whatever it runs. This
 limits what an agent asks the shell to do; it is not a sandbox.
@@ -112,7 +121,65 @@ _UNCHECKABLE = (
     ("`", "command substitution with backticks"),
     ("<(", "process substitution <(…)"),
     (">(", "process substitution >(…)"),
+    ("$[", "arithmetic expansion $[…]"),
 )
+# `$x[…]`: zsh subscripts an unbraced name, and a subscript is arithmetic, which runs any
+# `$(…)` hidden in a variable's value.
+_SUBSCRIPT = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])\[")
+# What `${…}` may hold: a name (or `#name`, its length), optionally one operator that
+# only substitutes or trims text. Refused: `${x:1}` and `${a[i]}` (arithmetic, which
+# evaluates a variable's value as an expression and so runs a `$(…)` stored in it),
+# `${x@P}` (prompt expansion, which runs it too), `${!x}` (indirection, whose name can
+# carry a subscript) and zsh's `${(e)x}` flags.
+_SAFE_PARAMETER = re.compile(
+    r"#?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])"
+    r"(?:(?::?[-=+?]|\#\#?|%%?|//?|\^\^?|,,?)[^\[\]()@!]*)?"
+)
+
+
+# The shells' own builtins (bash's `compgen -b`, and zsh's). The shell reads their
+# arguments itself, and many evaluate one: `let`, `test -v 'a[…]'`, `printf -v`, `read`,
+# `trap`, `getopts`… An external program only receives the text. So inert `$(` text is
+# allowed only when every program the command starts is external or one of
+# _VETTED_BUILTINS, an allowlist: a builtin missing from it is refused, never trusted.
+_BUILTINS = frozenset(
+    {".", ":", "[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command",
+     "compgen", "complete", "compopt", "continue", "declare", "dirs", "disown", "echo",
+     "enable", "eval", "exec", "exit", "export", "false", "fc", "fg", "getopts", "hash",
+     "help", "history", "jobs", "kill", "let", "local", "logout", "mapfile", "popd",
+     "printf", "pushd", "pwd", "read", "readarray", "readonly", "return", "set", "shift",
+     "shopt", "source", "suspend", "test", "times", "trap", "true", "type", "typeset",
+     "ulimit", "umask", "unalias", "unset", "wait",
+     # zsh's, beyond bash's
+     "-", "autoload", "bindkey", "bye", "cap", "chdir", "clone", "compadd", "compcall",
+     "compctl", "compdef", "compdescribe", "compfiles", "compgroups", "compquote",
+     "comptags", "comptry", "compvalues", "disable", "echotc", "echoti", "emulate",
+     "float", "functions", "getcap", "getln", "integer", "limit", "log", "nocorrect",
+     "noglob", "print", "private", "pushln", "r", "rehash", "sched", "setcap", "setopt",
+     "stat", "strftime", "ttyctl", "unfunction", "unhash", "unlimit", "unsetopt", "vared",
+     "whence", "where", "which", "zcompile", "zformat", "zle", "zmodload", "zparseopts",
+     "zprof", "zpty", "zregexparse", "zsocket", "zstyle", "ztcp"}
+)  # fmt: skip
+# Builtins that only print or do nothing, whatever their arguments: checked in bash.
+_VETTED_BUILTINS = frozenset({"echo", "true", "false", "pwd"})
+# Builtins that read a variable's value only as text. Others may evaluate it: with
+# v='a[$(…)]', `test -v "$v"`, `[ -v "$v" ]`, `let "$v"`, `read "$v"`, `printf -v "$v"`,
+# `declare "$v=1"` and `trap "$v" EXIT` all run the command, and the value can be built
+# without a literal `$(` (`p=\$; v=a[${p}\(…\)]`). Checked in bash 5.2.
+_VARIABLE_SAFE_BUILTINS = _VETTED_BUILTINS | {"cd"}
+# A parameter expansion bash performs: an unescaped `$` before a name, `{`, a digit or a
+# special parameter. Run on `masked`, where single-quoted text is already blanked. The
+# lookbehind cannot see where a run of backslashes starts, so an escaped `$` after an odd
+# run can still match: that only refuses more, never less. `$'…'`, `$"…"`, backticks and
+# `$(` are refused before this is reached.
+_EXPANSION = re.compile(r"(?<!\\)(?:\\\\)*\$[A-Za-z_{0-9@*#?$!-]")
+# NAME= or NAME[…]= or NAME+=, as bash reads an assignment (or `env` and `export` take it).
+_ASSIGNMENT_SHAPED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
+# Claude Code's commit message: `"$(cat <<'EOF'` and a newline, just inside a double
+# quote. The marker must be quoted, so bash expands nothing in the text.
+_COMMIT_HEREDOC = re.compile(r"\$\(cat <<[ \t]?(['\"])([A-Za-z_][A-Za-z0-9_]{0,31})\1\n")
+# Stands in for that text in the word: it can never read as a program name.
+HEREDOC_TEXT = "<heredoc text>"
 
 
 class CommandError(ValueError):
@@ -165,6 +232,74 @@ class _Token(NamedTuple):
     # A word: whether any of it was quoted or escaped. An operator: whether it follows
     # a word with nothing between them (`2>f`), which is what makes `2` a file descriptor.
     quoted_or_glued: bool
+    # A word: its text without the parts in single quotes and without a commit heredoc,
+    # the parts bash may still expand. Equal to `text` for an operator.
+    exposed: str = ""
+    # A word: whether it holds a commit heredoc (`"$(cat <<'EOF' … )"`), which runs cat.
+    heredoc: bool = False
+
+
+class _Scan(NamedTuple):
+    tokens: list[_Token]
+    # The command with single-quoted text and commit heredocs blanked out: what bash may
+    # expand. The checks for `$(`, backticks and the rest read this.
+    masked: str
+
+
+def _reads_the_same_in_old_bash(text: str) -> bool:
+    """Whether a commit heredoc's text ends the `$(…)` where bash 5 ends it in every
+    bash. Before bash 4, the closing `)` of `$(…)` is found by scanning the heredoc's
+    text as shell text: a stray quote or `)` there makes old bash end it elsewhere and
+    run what botrbac read as text. So: no `$`, backticks or backslashes, and quotes and
+    parentheses balanced, whether or not that scan treats `#` as a comment."""
+    if any(c in text for c in "$`\\"):
+        return False
+    for comments in (False, True):
+        depth, quote, in_comment, previous = 0, "", False, "\n"
+        for c in text:
+            if in_comment:
+                in_comment = c != "\n"
+            elif quote:
+                quote = "" if c == quote else quote
+            elif c in "'\"":
+                quote = c
+            elif comments and c == "#" and previous in " \t\n;&|()":
+                in_comment = True
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth < 0:
+                    return False
+            previous = c
+        if quote or depth:
+            return False
+    return True
+
+
+def _commit_heredoc(command: str, i: int) -> int | None:
+    """At command[i], just inside a double quote: `$(cat <<'EOF'`, a newline, the text,
+    a line holding only the marker, then `)"`. The index just past that closing quote,
+    or None when the command does not have exactly that shape, or its text could read
+    differently in an older bash (_reads_the_same_in_old_bash)."""
+    match = _COMMIT_HEREDOC.match(command, i)
+    if not match:
+        return None
+    marker, line = match.group(2), match.end()
+    while True:  # bash ends the text at the first line that is exactly the marker
+        newline = command.find("\n", line)
+        if newline < 0:
+            return None
+        if command[line:newline] == marker:
+            if not command.startswith(')"', newline + 1):
+                return None
+            text = command[match.end() : line]
+            return newline + 3 if _reads_the_same_in_old_bash(text) else None
+        if command.startswith(marker, line):
+            # Inside $(…), bash 5 also ends the text at a line that only starts with
+            # the marker (`EOF)"; rm …`) and reads the rest of that line as shell.
+            return None
+        line = newline + 1
 
 
 def _parameter(command: str, i: int) -> int:
@@ -177,26 +312,39 @@ def _parameter(command: str, i: int) -> int:
     inner = command[i + 2 : close]
     if any(c in inner for c in "'\"\\$`{\n"):
         raise CommandError("botrbac does not read quotes or nesting inside ${…}")
+    if not _SAFE_PARAMETER.fullmatch(inner):
+        raise CommandError(
+            "botrbac reads only ${NAME} and its plain forms (${NAME:-text}, ${#NAME}): "
+            "not offsets, subscripts, ${!…} or @ operators"
+        )
     return close + 1
 
 
-def _tokens(command: str) -> list[_Token]:
+def _tokens(command: str) -> _Scan:
     """The command's words and operator runs, read the way bash reads them: quotes and
     backslashes, and a `#` that starts a word begins a comment running to the end of the
     line (the newline after it still separates commands). Quoting botrbac cannot follow
     exactly ($'…', $"…") raises CommandError."""
     out: list[_Token] = []
     word: list[str] = []
+    exposed: list[str] = []  # the word without its single-quoted parts
     in_word = False  # a word has started (it may still be empty: `''`)
     quoted = False
+    heredoc = False
+    blank: list[tuple[int, int]] = []  # inert spans of the command, for `masked`
     i, n = 0, len(command)
 
+    def add(text: str) -> None:
+        word.append(text)
+        exposed.append(text)
+
     def finish() -> None:
-        nonlocal in_word, quoted
+        nonlocal in_word, quoted, heredoc
         if in_word:
-            out.append(_Token("".join(word), False, quoted))
+            out.append(_Token("".join(word), False, quoted, "".join(exposed), heredoc))
         word.clear()
-        in_word, quoted = False, False
+        exposed.clear()
+        in_word, quoted, heredoc = False, False, False
 
     while i < n:
         c = command[i]
@@ -209,7 +357,7 @@ def _tokens(command: str) -> list[_Token]:
             j = i
             while j < n and command[j] in _OPERATOR_CHARS:
                 j += 1
-            out.append(_Token(command[i:j], True, glued))
+            out.append(_Token(command[i:j], True, glued, command[i:j]))
             i = j
         elif c == "#" and not in_word:
             newline = command.find("\n", i)
@@ -218,16 +366,22 @@ def _tokens(command: str) -> list[_Token]:
             if i + 1 >= n:
                 raise CommandError("botrbac could not read this command (trailing backslash)")
             if command[i + 1] != "\n":  # backslash-newline: the line continues
-                word.append(command[i + 1])
+                add(command[i + 1])
                 in_word, quoted = True, True
             i += 2
         elif c == "'":
             close = command.find("'", i + 1)
             if close < 0:
                 raise CommandError("botrbac could not read this command (unbalanced quotes)")
-            word.append(command[i + 1 : close])
+            word.append(command[i + 1 : close])  # inert: not in `exposed`
+            blank.append((i + 1, close))
             in_word, quoted = True, True
             i = close + 1
+        elif c == '"' and (end := _commit_heredoc(command, i + 1)) is not None:
+            word.append(HEREDOC_TEXT)  # inert: not in `exposed`
+            blank.append((i + 1, end - 1))
+            in_word, quoted, heredoc = True, True, True
+            i = end
         elif c == '"':
             i += 1
             while True:
@@ -239,29 +393,32 @@ def _tokens(command: str) -> list[_Token]:
                     break
                 if d == "\\" and i + 1 < n and command[i + 1] in '$`"\\\n':
                     if command[i + 1] != "\n":
-                        word.append(command[i + 1])
+                        add(command[i + 1])
                     i += 2
                 elif d == "$" and command.startswith("${", i):
                     end = _parameter(command, i)
-                    word.append(command[i:end])
+                    add(command[i:end])
                     i = end
                 else:
-                    word.append(d)
+                    add(d)
                     i += 1
             in_word, quoted = True, True
         elif c == "$" and i + 1 < n and command[i + 1] in "'\"":
             raise CommandError("botrbac does not read $'…' or $\"…\" quoting: use plain quotes")
         elif c == "$" and command.startswith("${", i):
             end = _parameter(command, i)
-            word.append(command[i:end])
+            add(command[i:end])
             in_word = True
             i = end
         else:
-            word.append(c)
+            add(c)
             in_word = True
             i += 1
     finish()
-    return out
+    masked = list(command)
+    for start, end in blank:
+        masked[start:end] = "_" * (end - start)
+    return _Scan(out, "".join(masked))
 
 
 def _operators(run: str) -> list[str]:
@@ -271,21 +428,68 @@ def _operators(run: str) -> list[str]:
     return ops
 
 
+def _inert(tokens: list[_Token], found: list[str]) -> None:
+    """Refuses inert `$(` text (see the module docstring) that is kept or evaluated
+    rather than passed: in an assignment, or in a command that starts a builtin that
+    can run it (`found`, the programs the command starts)."""
+    holders = [
+        t for t in tokens
+        if not t.is_op and (t.heredoc or any(n in t.text for n, _ in _UNCHECKABLE))
+    ]  # fmt: skip
+    if not holders:
+        return
+    if any(_ASSIGNMENT_SHAPED.match(t.text) for t in holders):
+        raise CommandError(
+            "botrbac does not store $(…) or backticks in a variable, even in single quotes"
+        )
+    risky = [n for n in found if (n in _BUILTINS or n in SHELLS) and n not in _VETTED_BUILTINS]
+    if risky:
+        raise CommandError(
+            "botrbac passes $(…) or backticks in single quotes only to programs, not to "
+            f"shell builtins or shells, which can run them ({risky[0]})"
+        )
+
+
+def _evaluated_variables(masked: str, found: list[str]) -> None:
+    """Refuses a variable in a command that starts a builtin which may evaluate its
+    value (see _VARIABLE_SAFE_BUILTINS): its value is only known when the shell runs."""
+    risky = [n for n in found if n in _BUILTINS and n not in _VARIABLE_SAFE_BUILTINS]
+    if risky and _EXPANSION.search(masked):
+        raise CommandError(
+            f"botrbac does not pass variables ($name) to shell builtins such as {risky[0]}, "
+            "which can run a command held in the value: write the value out"
+        )
+
+
 def programs(command: str) -> list[str]:
     """Every program the command line starts, in order, without repeats."""
     if len(command) > MAX_COMMAND:
         raise CommandError("the command is too long to check")
+    scan = _tokens(command)
     for needle, what in _UNCHECKABLE:
-        if needle in command:
+        if needle in scan.masked:
             raise CommandError(f"botrbac does not run commands that use {what}")
+    if _SUBSCRIPT.search(scan.masked):
+        raise CommandError("botrbac does not run commands that subscript a variable ($x[…])")
     found: list[str] = []
     expect_program = True
     skip_next = False  # the word after a redirect is a file name
     in_wrapper: str | None = None  # the wrapper whose options come next
     wrapper_skip = 0  # option values still to skip
     shell_running: str | None = None
-    tokens = _tokens(command)
-    for index, (word, is_op, quoted_or_glued) in enumerate(tokens):
+    tokens = scan.tokens
+    # Escaping hides `$(` from the check above (`x=\$\(rm …\)`), and the value can be
+    # run later. Look at every word as the shell leaves it, too: only single quotes and
+    # a commit heredoc make such text inert.
+    for token in tokens:
+        if token.is_op:
+            continue
+        for needle, what in _UNCHECKABLE:
+            if needle in token.exposed:
+                raise CommandError(f"botrbac does not run commands that use {what}")
+    for index, (word, is_op, quoted_or_glued, _exposed, heredoc) in enumerate(tokens):
+        if heredoc and "cat" not in found:
+            found.append("cat")  # it prints the commit message: cmd/cat must allow it
         # An option's value (`xargs -n 1 >f rm`) is consumed below, never read as an fd.
         if not is_op and not quoted_or_glued and not wrapper_skip and word.isdigit():
             after = tokens[index + 1] if index + 1 < len(tokens) else None
@@ -355,4 +559,6 @@ def programs(command: str) -> list[str]:
         shell_running = name if name in SHELLS else None
     if not found:
         raise CommandError("botrbac found no program in this command")
+    _inert(tokens, found)
+    _evaluated_variables(scan.masked, found)
     return found

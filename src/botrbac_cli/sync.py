@@ -4,7 +4,7 @@ import sys
 from typing import Any
 
 from . import chain, policy, state
-from .api import ApiError
+from .api import ApiError, NotLoggedIn
 from .hooks import hook_report
 from .queue import SEND_BATCH, AuditQueue
 
@@ -112,7 +112,9 @@ def sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
 
 def _sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
     sent = rejected = 0
-    extra = state.read_json("state.json", {}) or {}
+    extra = state.read_json("state.json", {})
+    if not isinstance(extra, dict):
+        extra = {}
     first = True
     while True:
         rows = queue.pending(SEND_BATCH)
@@ -130,6 +132,15 @@ def _sync(api: Any, queue: AuditQueue) -> dict[str, Any]:
         clean = [{k: v for k, v in r.items() if k not in ("sent", "status")} for r in rows]
         try:
             ok, refused = _send(api, clean, meta)
+        except NotLoggedIn as exc:
+            # Not offline: nobody is logged in here, or the website ended this login.
+            return {
+                "sent": sent,
+                "waiting": queue.waiting(),
+                "error": str(exc),
+                "logged_out": True,
+                "policy": False,
+            }
         except Exception as exc:  # noqa: BLE001 - offline or server trouble: keep the rows
             # Still fetch the policy: a role change or a revoked session must reach
             # this computer even when the audit upload is failing.

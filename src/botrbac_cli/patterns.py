@@ -21,6 +21,7 @@ _SERVER = r"[a-z0-9][a-z0-9_.-]{0,63}"
 _TOOL = r"[A-Za-z0-9_.:-]{1,128}"
 _PATTERN = re.compile(rf"^(\*|{_SERVER})/(\*|{_TOOL}\*?)$")
 _TOOL_ID = re.compile(rf"^{_SERVER}/{_TOOL}$")
+_UNSAFE_TOOL = re.compile(r"[^A-Za-z0-9_.:-]")
 _BARE_WORD = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 MAX_PATTERNS = 200
 # `cmd/<program>` patterns name programs a shell tool may run, not MCP tools.
@@ -35,6 +36,11 @@ def normalize_server(name: str) -> str:
     """A server name as it appears in tool ids: lower case, other characters as '-'."""
     cleaned = re.sub(r"[^a-z0-9_.-]+", "-", name.strip().lower()).strip("-._")
     return (cleaned or "server")[:64]
+
+
+def safe_tool(name: str) -> str:
+    """A tool name as it appears in tool ids: other characters as '_', at most 128."""
+    return (_UNSAFE_TOOL.sub("_", name) or "tool")[:128]
 
 
 def tool_id(server: str, tool: str) -> str:

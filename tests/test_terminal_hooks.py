@@ -2,6 +2,7 @@
 
 import io
 import json
+import subprocess
 import sys
 
 import pytest
@@ -126,8 +127,10 @@ def test_hooks_command(home, monkeypatch, capsys) -> None:
     assert main(["hooks", "install", "codex"]) == 0
     codex = json.loads((home / ".codex" / "hooks.json").read_text())["hooks"]["PreToolUse"][0]
     assert "check --agent codex --block-unguarded" in codex["hooks"][0]["command"]
-    assert main(["hooks", "install", "aider"]) == 0
-    assert "botrbac check --agent aider" in capsys.readouterr().out
+    capsys.readouterr()
+    assert main(["hooks", "install", "aider"]) == 2  # nothing installed: not a success
+    err = capsys.readouterr().err
+    assert "no hook was installed" in err and "botrbac check --agent aider" in err
     assert "--home" in codex["hooks"][0]["command"]
 
 
@@ -208,3 +211,17 @@ def test_hooks_remove_cleans_up_an_emptied_section(home) -> None:
     install_claude_code(settings)
     remove_claude_code(settings)
     assert json.loads(settings.read_text()) == {}
+
+
+def test_the_hook_does_not_load_the_mcp_sdk():
+    # Agents run `botrbac check` before every tool call. Loading the MCP SDK (through
+    # `gateway`) cost about half a second each time; the check needs none of it.
+    probe = (
+        "import sys, botrbac_cli.main, botrbac_cli.check\n"
+        "heavy = ('mcp', 'botrbac_cli.gateway', 'pydantic', 'anyio')\n"
+        "print(','.join(m for m in heavy if m in sys.modules))"
+    )
+    out = subprocess.run(  # noqa: S603 - our own interpreter and a fixed script
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == ""

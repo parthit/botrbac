@@ -13,7 +13,7 @@ import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
 from http.client import HTTPSConnection
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -75,6 +75,57 @@ def open_secret(ciphertext: str, nonce: str, kek: bytes, slot: str | None = None
         .decrypt(base64.b64decode(nonce), base64.b64decode(ciphertext), _slot_tag(slot))
         .decode()
     )
+
+
+# `bound` on a saved mailbox wake-up: what its key's sealing names. Absent: nothing (saved
+# before keys were bound). True: the slot. TARGET_BOUND: the slot, the scheme and the
+# URL's host and path, so a record whose URL or scheme was changed in the store does not
+# open (and the key is never sent there).
+TARGET_BOUND = 2
+
+
+def _target_tag(slot: str, scheme: str, url: str) -> bytes:
+    """Associated data for a key sealed for one slot, one scheme and one endpoint. The
+    host and path are taken the way `inspect_url` reads them, so a URL written slightly
+    differently (case, a trailing space) but naming the same endpoint still opens."""
+    parts = urlsplit(url.strip())
+    host = parts.hostname.lower().rstrip(".") if parts.hostname else ""
+    target = json.dumps([slot, scheme, host, parts.path or "/"], separators=(",", ":"))
+    return f"bridge:hook:v2:{target}".encode()
+
+
+def seal_for_target(secret: str, kek: bytes, slot: str, scheme: str, url: str) -> dict[str, Any]:
+    """Seal a sender key for one slot and one endpoint. Returns the record fields to save
+    (`ciphertext`, `nonce`, `bound`)."""
+    if not slot:
+        raise ValueError("webhook_slot_unknown")
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(kek).encrypt(nonce, secret.encode(), _target_tag(slot, scheme, url))
+    return {
+        "ciphertext": base64.b64encode(ciphertext).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "bound": TARGET_BOUND,
+    }
+
+
+def target_bound(record: dict[str, Any]) -> bool:
+    """Whether a saved wake-up's key is sealed for its URL and scheme as well as its slot."""
+    return record.get("bound") == TARGET_BOUND
+
+
+def open_record(record: dict[str, Any], kek: bytes, slot: str | None) -> str:
+    """The sender key of a saved wake-up, opened for what the record says it was sealed
+    for. A key sealed for its endpoint opens only for the URL and scheme the record names
+    now, so changing either in the store leaves it shut. Raises on any mismatch."""
+    ciphertext, nonce = str(record["ciphertext"]), str(record["nonce"])
+    if target_bound(record):
+        if not slot:
+            raise ValueError("webhook_slot_unknown")
+        tag = _target_tag(slot, str(record.get("scheme") or "bearer"), str(record["url"]))
+        return (
+            AESGCM(kek).decrypt(base64.b64decode(nonce), base64.b64decode(ciphertext), tag).decode()
+        )
+    return open_secret(ciphertext, nonce, kek, record_slot(record, slot))
 
 
 def record_slot(record: dict[str, Any], slot: str | None) -> str | None:
@@ -184,9 +235,7 @@ def deliver(
     scheme = str(record.get("scheme") or "bearer")
     host, path, address = approve_url(str(record["url"]), settings.allowlist, settings.lookup)
     check_scheme_target(scheme, host, path)
-    secret = open_secret(
-        str(record["ciphertext"]), str(record["nonce"]), settings.kek, record_slot(record, slot)
-    )
+    secret = open_record(record, settings.kek, slot)
     request = {
         "hostname": host,
         "path": path,
@@ -208,7 +257,12 @@ def _post(request: dict[str, str], timeout: float = 4.0) -> int:
     class Pinned(HTTPSConnection):
         def connect(self) -> None:
             raw = socket.create_connection((request["address"], 443), self.timeout)
-            context = self._context or ssl.create_default_context()
+            # typeshed does not list HTTPSConnection's private context.
+            context = self._context  # type: ignore[attr-defined]
+            if context is None:
+                context = ssl.create_default_context()
+            # Python's default already refuses anything older; said here so it cannot drift.
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             self.sock = context.wrap_socket(raw, server_hostname=self.host)
 
     conn = Pinned(request["hostname"], timeout=timeout)
@@ -243,14 +297,44 @@ def _is_ip(host: str) -> bool:
     return True
 
 
+# Ranges that are refused whatever `ipaddress` says about them. Each is also covered by
+# one of the flags in `_public` today, but those flags follow the IANA registries as
+# Python ships them and have changed between patch releases; these do not.
+_NEVER_PUBLIC = tuple(
+    ipaddress.ip_network(net)
+    for net in (
+        "100.64.0.0/10",  # carrier-grade NAT
+        "192.0.2.0/24",  # documentation
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+        "198.18.0.0/15",  # benchmarking
+        "192.88.99.0/24",  # 6to4 relay anycast (deprecated)
+        "fec0::/10",  # site-local (deprecated, still routed inside some networks)
+        "2001:db8::/32",  # documentation
+        # Addresses that carry an IPv4 address inside them. A gateway on the path would
+        # deliver to that IPv4 address, which may be a private one, so the whole range is
+        # refused instead of trusting an unwrapped address: no webhook receiver needs one.
+        "64:ff9b::/96",  # NAT64
+        "64:ff9b:1::/48",  # NAT64, local use
+        "2002::/16",  # 6to4
+        "2001::/32",  # Teredo
+    )
+)
+
+
 def _public(address: str) -> bool:
     try:
         parsed = ipaddress.ip_address(address)
     except ValueError:
         return False
     if parsed.version == 6 and getattr(parsed, "ipv4_mapped", None) is not None:
-        parsed = parsed.ipv4_mapped
-    if any(
+        parsed = cast(ipaddress.IPv4Address, parsed.ipv4_mapped)  # not None: checked above
+    if any(parsed.version == net.version and parsed in net for net in _NEVER_PUBLIC):
+        return False
+    # The explicit flags say what is meant and are the backstop; `not is_global` below
+    # covers most of them as well, but what it covers depends on the Python release, so
+    # neither is left to stand in for the other.
+    return not any(
         (
             parsed.is_private,
             parsed.is_loopback,
@@ -258,8 +342,8 @@ def _public(address: str) -> bool:
             parsed.is_multicast,
             parsed.is_reserved,
             parsed.is_unspecified,
+            getattr(parsed, "is_site_local", False),
+            # Anything else the address registries do not list as globally reachable.
+            not parsed.is_global,
         )
-    ):
-        return False
-    carrier = ipaddress.ip_network("100.64.0.0/10")
-    return not (isinstance(parsed, ipaddress.IPv4Address) and parsed in carrier)
+    )

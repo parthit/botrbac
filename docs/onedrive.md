@@ -1,5 +1,7 @@
 # OneDrive
 
+**Status: beta.** Works and is tested against a fake Microsoft Graph; newer than the Drive core. Microsoft's permission covers the whole OneDrive, so Bot RBAC's list is the only check ([below](#how-access-works)). See the [maturity table](../README.md#how-mature-each-part-is).
+
 OneDrive is an optional connection, next to Google Drive. Assistants can **read** the OneDrive files and
 folders a person allows. Assistants whose role may edit (editor and admin) can also **add and change** files
 inside them. No assistant can delete, move or share OneDrive items.
@@ -77,7 +79,7 @@ approve, and the assistant retries. A request without an id is answered on **Fil
 then shows **Allow** buttons that approve that request, and **Approve with this** on items already allowed
 (or inside an allowed folder), which approves it without changing the list. `request_access` for an item
 that is allowed or inside an allowed folder answers `already_allowed` and files nothing; that check asks
-OneDrive. Requests are listed on **Requests** with the Drive ones, and a denial holds for 24 hours for that
+OneDrive. Requests are listed in the **Inbox** with the Drive ones, and a denial holds for 24 hours for that
 item and assistant, until the person allows or removes it.
 
 No OneDrive call is made when a refused tool call files a request, and a missing item files a request too,
@@ -102,7 +104,17 @@ only Deny when it can't be found. A named assistant role gets no request (as for
 4. Set `ONEDRIVE_OAUTH_CLIENT_ID` and `ONEDRIVE_OAUTH_CLIENT_SECRET` and redeploy. A value starting with
    `REPLACE` counts as unset.
 
-OneDrive appears on **Settings → Services** once both are set.
+OneDrive appears on **Connections → Services** once both are set.
+
+If it doesn't work:
+
+| Symptom | Fix |
+| --- | --- |
+| OneDrive is listed under **Not on this server** on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
+| Microsoft says the redirect URI doesn't match (`AADSTS50011`) | The app registration's **Web** redirect URI must be exactly `<APP_BASE_URL>/connect/onedrive/callback` |
+| Connecting worked for months, then fails for everyone, and connected people lose OneDrive | The client secret from step 3 expired. Create a new one in **Certificates & secrets**, set `ONEDRIVE_OAUTH_CLIENT_SECRET` and redeploy. People may need to connect again |
+| "Your organization has to approve Bot RBAC" | See [School and work accounts](#school-and-work-accounts), or try **Connect for reading only** |
+| "OneDrive connection expired" | Connecting took too long or finished in another browser. Start again from **Connections → Services** |
 
 ### School and work accounts
 

@@ -37,7 +37,7 @@ def test_next_refuses_paths_a_browser_would_rewrite_offsite(value: str, expected
 def test_connect_page_does_not_link_offsite(owner_c) -> None:
     page = owner_c.get("/connect", params={"next": "/\t/evil.example"})
     # Already connected, and the unsafe next is dropped: straight to Settings.
-    assert page.status_code == 303 and page.headers["location"] == "/settings#services"
+    assert page.status_code == 303 and page.headers["location"] == "/connections#services"
     assert "evil.example" not in page.text
 
 
@@ -111,7 +111,7 @@ def test_a_stale_page_link_falls_back_to_the_first_page(owner_c) -> None:
 
 def test_final_decisions_ask_first() -> None:
     bridge = (TEMPLATES_DIR / "bridge.html").read_text()
-    wakeups = (TEMPLATES_DIR / "settings.html").read_text()
+    wakeups = (TEMPLATES_DIR / "connections.html").read_text()
     request = (TEMPLATES_DIR / "request.html").read_text()
     for template, action in ((bridge, "/deny"), (wakeups, "/bridge/webhook"), (request, "/deny")):
         forms = [f for f in template.split("<form")[1:] if action in f.split(">")[0]]
