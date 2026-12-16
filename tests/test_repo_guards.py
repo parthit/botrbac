@@ -211,3 +211,71 @@ def test_review_bot_comments_only_on_its_pull_request_with_inline_text() -> None
     )
     assert not any("body-file" in t or re.search(r"\bgh (?!pr (diff|view):\*)", t)
                    for t in tools if t not in comment), tools  # fmt: skip
+
+
+# --- relative links in the docs point at files and headings that exist ---------------------------
+
+_DOC_ROOTS = ("README.md", "CONTRIBUTING.md", "SECURITY.md", "llms.txt")
+_LINK = re.compile(r"(?<!\!)\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_FENCE = re.compile(r"^(```|~~~)")
+
+
+def _prose(text: str) -> str:
+    """The Markdown without fenced code blocks and inline code, where `[x](y)` is not a link."""
+    out, fenced = [], False
+    for line in text.splitlines():
+        if _FENCE.match(line.strip()):
+            fenced = not fenced
+            continue
+        if not fenced:
+            out.append(re.sub(r"`[^`\n]*`", "", line))
+    return "\n".join(out)
+
+
+def _anchors(path: Path) -> set[str]:
+    """The `#fragment` of each heading, as GitHub makes it (a repeat gets -1, -2, ...)."""
+    found: set[str] = set()
+    counts: dict[str, int] = {}
+    fenced = False
+    text = path.read_text()
+    for line in text.splitlines():
+        if _FENCE.match(line.strip()):
+            fenced = not fenced
+            continue
+        m = None if fenced else re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not m:
+            continue
+        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m[1])  # a link's text only
+        title = re.sub(r"[`*]", "", title).strip().lower()
+        slug = re.sub(r"[^\w\- ]", "", title).replace(" ", "-")
+        n = counts.get(slug, 0)
+        counts[slug] = n + 1
+        found.add(slug if n == 0 else f"{slug}-{n}")
+    found.update(re.findall(r"<a\s+(?:id|name)=\"([^\"]+)\"", text))
+    return found
+
+
+def _doc_files() -> list[Path]:
+    docs = sorted((REPO / "docs").rglob("*.md"))
+    return [REPO / name for name in _DOC_ROOTS if (REPO / name).exists()] + docs
+
+
+def test_relative_links_in_the_docs_resolve() -> None:
+    """A file that moves, or a heading that is renamed, breaks the links to it. Fix the link
+    this names (or the heading), in the same change."""
+    broken: list[str] = []
+    for doc in _doc_files():
+        here = doc.relative_to(REPO)
+        for target in _LINK.findall(_prose(doc.read_text())):
+            if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("//"):
+                continue  # https:, mailto: and the like
+            name, _, fragment = target.partition("#")
+            name = name.split("?", 1)[0]
+            if name.startswith("/"):
+                continue  # a path on the site, not in the repository
+            dest = doc if not name else (doc.parent / name).resolve()
+            if not dest.exists():
+                broken.append(f"{here}: ({target}) names a file that does not exist")
+            elif fragment and dest.suffix == ".md" and fragment.lower() not in _anchors(dest):
+                broken.append(f"{here}: ({target}) names a heading {dest.name} does not have")
+    assert not broken, "broken relative links:\n" + "\n".join(broken)

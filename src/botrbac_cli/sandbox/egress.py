@@ -19,7 +19,9 @@ For each connection (HTTP CONNECT, a plain-HTTP request in absolute form, or SOC
 3. Every decision is an audit row (op `net`), rate limited like the file rows.
 
 Secrets (`vm run --secret NAME=host,…`): the agent gets `NAME=botrbac-placeholder-…`; the real
-value is in a root-only file the proxy reads. For a host a secret is bound to, the proxy ends the
+value is in a root-only file the proxy reads. A host may carry a path (`host/prefix`) and
+`--secret-methods NAME=GET,…` names methods: the secret is then for those requests only, and any
+other request to that host is refused. For a host a secret is bound to, the proxy ends the
 agent's TLS itself with a certificate from a per-run CA (whose key never leaves this process,
 which can sign only for the bound names, and which expires after a week), puts the value in place
 of the placeholder in request headers, and opens TLS to the real host, checking its certificate
@@ -50,6 +52,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.parse
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -75,6 +78,23 @@ HEAD_TIMEOUT = 60.0
 SELF_CHECK_TARGET = ("1.1.1.1", 443)
 _SECRET_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+_METHOD = re.compile(r"[A-Z]+")
+# What a path limit may be written with: no `%`, `;`, `\`, `?`, `#`, `*`, comma or space, so a
+# limit reads one way only (and nobody takes `*` for a wildcard: there are none).
+_PREFIX = re.compile(r"(?:/[A-Za-z0-9._~!$&'()+=:@-]+)+")
+_BAD_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+# Headers some servers and frameworks take the method or the path from, over the request line. A
+# request with one could be read by the host as another request than the one the limit was
+# checked against, so a limited secret is not for it.
+OVERRIDE_HEADERS = frozenset(
+    {
+        "x-http-method-override",
+        "x-http-method",
+        "x-method-override",
+        "x-original-url",
+        "x-rewrite-url",
+    }
+)
 # Variables the agent must not inherit from the sandbox's root processes.
 _PRIVATE_ENV = ("BOTRBAC_UPSTREAM_PROXY", "BOTRBAC_UPSTREAM_CA", "BOTRBAC_SECRETS")
 _PROXY_ENV = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
@@ -143,9 +163,27 @@ class Secret:
     value: str = dataclasses.field(repr=False)
     hosts: tuple[str, ...]
     placeholder: str
+    # Limits (`--secret NAME=host/prefix`, `--secret-methods NAME=GET,…`). `paths` holds
+    # (host, prefix) pairs: a host with none takes any path. No `methods`: any method.
+    paths: tuple[tuple[str, str], ...] = ()
+    methods: tuple[str, ...] = ()
 
     def __str__(self) -> str:  # never the value
         return f"secret {self.name}"
+
+    def limited(self, host: str) -> bool:
+        return bool(self.methods) or any(h == host for h, _ in self.paths)
+
+    def allows(self, host: str, method: str, path: str | None) -> bool:
+        """Whether the secret is for this request to `host`. `path` is from `request_path`:
+        None (a path that could be read two ways) fits no path limit."""
+        if self.methods and method not in self.methods:
+            return False
+        prefixes = [p for h, p in self.paths if h == host]
+        if not prefixes:
+            return True
+        # On a segment boundary: `/repos/x` takes `/repos/x` and `/repos/x/…`, not `/repos/xy`.
+        return path is not None and any(path == p or path.startswith(p + "/") for p in prefixes)
 
 
 def new_placeholder() -> str:
@@ -161,7 +199,7 @@ def check_secret_value(name: str, value: str) -> None:
         raise ValueError(f"the secret {name} holds characters a header cannot carry")
 
 
-def parse_secret_hosts(name: str, text: str) -> tuple[str, ...]:
+def parse_bound_hosts(name: str, text: str) -> tuple[str, ...]:
     """'api.example.com,uploads.example.com' -> exact, normalized names (no wildcards)."""
     if not _SECRET_NAME.match(name):
         raise ValueError(f"{name!r} is not a variable name")
@@ -177,6 +215,90 @@ def parse_secret_hosts(name: str, text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(hosts))
 
 
+def check_path_prefix(name: str, text: str) -> str:
+    """A path limit as it is compared: `/repos/x` (no trailing slash; '' for `/`, any path)."""
+    if text == "/":
+        return ""
+    prefix = text.removesuffix("/")
+    if not _PREFIX.fullmatch(prefix) or any(seg in (".", "..") for seg in prefix.split("/")):
+        raise ValueError(
+            f"--secret {name}: {text!r} is not a path to limit to (write it plain, as "
+            "/repos/me/project: no %, ;, ?, #, *, \\, comma, space, empty or dot segments)"
+        )
+    return prefix
+
+
+def parse_binding(name: str, text: str) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+    """'api.example.com/v1,uploads.example.com' -> the hosts, and (host, path prefix) pairs for
+    the hosts given with a path. A host is given with paths or without, not both."""
+    hosts: list[str] = []
+    paths: list[tuple[str, str]] = []
+    open_hosts: set[str] = set()
+    for part in text.split(","):
+        host_text, slash, rest = part.strip().partition("/")
+        (host,) = parse_bound_hosts(name, host_text)
+        prefix = check_path_prefix(name, "/" + rest) if slash else ""
+        if prefix:
+            paths.append((host, prefix))
+        else:
+            open_hosts.add(host)
+        hosts.append(host)
+    both = sorted(open_hosts & {h for h, _ in paths})
+    if both:
+        raise ValueError(
+            f"--secret {name}: {both[0]} is given both with a path and without; without one "
+            "the secret is for every path there"
+        )
+    return tuple(dict.fromkeys(hosts)), tuple(dict.fromkeys(paths))
+
+
+def parse_bound_methods(name: str, text: str) -> tuple[str, ...]:
+    """'GET,head' -> ('GET', 'HEAD'). Requests are matched exactly, in upper case."""
+    if not _SECRET_NAME.match(name):
+        raise ValueError(f"{name!r} is not a variable name")
+    methods = []
+    for part in text.split(","):
+        method = part.strip().upper()
+        if not _METHOD.fullmatch(method) or method == "CONNECT":
+            raise ValueError(f"--secret-methods {name}: {part.strip()!r} is not a method")
+        methods.append(method)
+    return tuple(dict.fromkeys(methods))
+
+
+def request_path(target: str) -> str | None:
+    """The path of a request target (`/v1/x?y` -> `/v1/x`), decoded, to check against a path
+    limit; None when the host could read the path another way than this proxy does.
+
+    Nothing is tidied up: the request goes out as it came, so a path is either one every server
+    reads alike, or it fits no limit. That leaves out a path with `.` or `..` segments (also
+    percent-encoded, or with `;parameters`, which some servers drop first), an empty segment
+    (`//`), a backslash, an encoded `/` or `%` (`%2f`, `%25`: decoded once more they change the
+    path), a control character, bytes that are not UTF-8 (overlong forms) and text that Unicode
+    normalization would change (full-width dots and slashes). Case is kept: `/Repos` is not
+    `/repos`."""
+    raw = target.partition("?")[0]
+    if not raw.startswith("/") or "#" in raw or not raw.isascii() or _BAD_ESCAPE.search(raw):
+        return None
+    lowered = raw.lower()
+    if "%2f" in lowered or "%25" in lowered:
+        return None
+    try:
+        path = urllib.parse.unquote_to_bytes(raw).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if "\\" in path or any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+        return None
+    if unicodedata.normalize("NFKC", path) != path:
+        return None
+    segments = path.split("/")[1:]
+    for i, segment in enumerate(segments):
+        if segment.partition(";")[0] in ("", ".", "..") and not (
+            segment == "" and i == len(segments) - 1  # a trailing slash
+        ):
+            return None
+    return path
+
+
 def load_secrets(path: str | Path) -> tuple[Secret, ...]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     out = []
@@ -185,9 +307,15 @@ def load_secrets(path: str | Path) -> tuple[Secret, ...]:
         check_secret_value(name, value)
         if not placeholder.startswith(PLACEHOLDER_PREFIX) or placeholder in value:
             raise ValueError(f"bad placeholder for the secret {name}")
-        out.append(
-            Secret(name, value, parse_secret_hosts(name, ",".join(item["hosts"])), placeholder)
-        )
+        hosts = parse_bound_hosts(name, ",".join(item["hosts"]))
+        paths = []
+        for host, prefix in item.get("paths") or []:
+            if host not in hosts or not prefix or check_path_prefix(name, prefix) != prefix:
+                raise ValueError(f"bad path limit for the secret {name}")
+            paths.append((host, prefix))
+        listed = item.get("methods") or []
+        methods = parse_bound_methods(name, ",".join(listed)) if listed else ()
+        out.append(Secret(name, value, hosts, placeholder, tuple(paths), methods))
     return tuple(out)
 
 
@@ -989,16 +1117,39 @@ class EgressProxy:
                     self.log(where, False, f"Host header is not {name}; nothing sent")
                     await _send_error(writer, 403, "botrbac: the Host header must name the host")
                     return
-                start = f"{method} {origin_form(parts[1], name)} {parts[2]}"
+                target = origin_form(parts[1], name)
+                start = f"{method} {target} {parts[2]}"
+                # A secret limited to methods or paths is for those requests only. A request
+                # that fits no secret bound here is refused, with or without a placeholder:
+                # this TLS session is open only to put a key in.
+                override = any(k.strip().lower() in OVERRIDE_HEADERS for k, _ in headers)
+                path = request_path(target)
+                usable = [
+                    s
+                    for s in bound
+                    if not s.limited(name) or (not override and s.allows(name, method, path))
+                ]
+                if not usable:
+                    shown = _shown(target)
+                    self.log(where, False, f"{method} {shown}: outside what {_names(bound)} "
+                             "is limited to; nothing sent")  # fmt: skip
+                    await _send_error(writer, 403, "botrbac: the secret is not for this request")
+                    return
                 rest = head.decode("latin-1")
-                for secret in bound:
+                for secret in usable:
                     rest = rest.replace(secret.placeholder, "")
+                outside = [s for s in bound if s not in usable and s.placeholder in rest]
+                if outside:
+                    self.log(where, False, f"{method} {_shown(target)}: outside what "
+                             f"{_names(outside)} is limited to; nothing sent")  # fmt: skip
+                    await _send_error(writer, 403, "botrbac: the secret is not for this request")
+                    return
                 stray = placeholders_in(rest, others)
                 if stray:
                     self.log(where, False, f"{_names(stray)} sent to a host it is not bound to")
                     await _send_error(writer, 403, "botrbac: that placeholder is not for this host")
                     return
-                out, used = inject(headers, bound)
+                out, used = inject(headers, usable)
                 framing = body_framing(out, request=True)
             except (BadRequest, RuleError) as exc:
                 self.log(where, False, f"bad request: {exc}")
@@ -1126,6 +1277,12 @@ def mask(headers: Headers, secrets: Sequence[Secret]) -> Headers:
 
 def _names(secrets: Sequence[Secret]) -> str:
     return ", ".join(f"secret {s.name}" for s in secrets)
+
+
+def _shown(target: str) -> str:
+    """A request target for an audit row: the path only (a query may hold a token), cut short."""
+    path = "".join(c if 0x20 < ord(c) < 0x7F else "?" for c in target.partition("?")[0])
+    return path if len(path) <= 120 else path[:120] + "…"
 
 
 async def _send_error(writer: asyncio.StreamWriter, status: int, text: str) -> None:

@@ -254,8 +254,9 @@ Sized for a personal or small-team deployment on free tiers. Where it stops scal
 3. **Activity is one list per person**, capped at 500. It is a recent-history view, not an audit
    archive. For retention, drain the JSON audit lines from the function's logs.
 4. **Fixed-window rate limits** allow up to twice the limit across a window boundary.
-5. **Mailbox index lists** (`bridge:linkmsgs:*`) are trimmed only when a pairing is purged; a very
-   long-lived, very chatty pairing grows them. The messages themselves expire.
+5. **Mailbox index lists** (`bridge:linkmsgs:*`) drop the ids of expired messages from their old end
+   as new messages are sent (up to 20 with each send), so a list holds about 14 days of ids. A pairing
+   that goes quiet keeps its last ids until its next message or until it is purged.
 
 ## Known debt
 
@@ -278,10 +279,11 @@ Written down so it is a decision, not a surprise.
   the parsers are in `extract_pdf.py`, `extract_ooxml.py` and `extract_legacy.py` over the shared
   budget in `extract_budget.py`, and each work allowance is defined only in the module that reads
   it. The store has a module per backend.
-- **Atomic operations are not all in the store interface.** `swap`, `getdel` and `replace_list` exist
-  on every backend but are reached with `getattr`, and `replace` exists only on `SignedStore`.
-  Without `ENCRYPTION_KEY` (static-token deployments only) two pairing updates fall back to
-  last-writer-wins.
+- **`replace` is not in the store interface.** `swap`, `getdel` and `replace_list` are part of
+  `KeyValueStore`, and every backend and wrapper has them. `replace` (a compare-and-set that checks and
+  signs) exists only on `SignedStore` and is still reached with `getattr`; without `ENCRYPTION_KEY`
+  (static-token deployments only) callers use the plain `swap`, so pairing updates are a
+  compare-and-set there too.
 - **Refresh rotation is not transactional.** If the store fails between retiring the old refresh
   token and saving the new one, the app's next refresh is treated as reuse and the app is
   disconnected. It fails closed; the person reconnects the app.

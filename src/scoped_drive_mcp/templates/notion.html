@@ -15,7 +15,7 @@
   </form>
 </div>
 {% else %}
-<p class="muted lead">Your assistants can read the Notion pages and databases you <b>Allow</b> here, and everything inside them. {% if notion_create %}Assistants you let edit can also add new pages under them. None can change or delete existing pages.{% else %}They can’t edit Notion.{% endif %}{% if workspace %} Workspace: <b>{{ workspace }}</b>.{% endif %} Everything you’ve allowed is listed on the <a href="/files?tab=allowed">Allowed</a> tab.</p>
+<p class="muted lead">Your assistants can read the Notion pages and databases you <b>Allow</b> here, and everything inside them. {% if notion_create %}Assistants you let edit can also add new pages under them, and new rows to those databases. None can change or delete existing pages.{% else %}They can’t edit Notion.{% endif %}{% if workspace %} Workspace: <b>{{ workspace }}</b>.{% endif %} Everything you’ve allowed is listed on the <a href="/files?tab=allowed">Allowed</a> tab.</p>
 
 
 <h2>What Notion shows Bot RBAC</h2>

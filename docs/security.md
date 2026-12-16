@@ -547,8 +547,8 @@ pass the same check. A copy of a synced block inside an allowed page shows conte
 is read only when its original block is itself under an allowed item. A trashed allowed page does not keep
 its children readable. Page text is wrapped in untrusted-content markers.
 
-Notion is read-only by default. The only write is `notion_create_page`, which adds a new page and never
-edits, appends to, moves or deletes an existing one. Four things must all hold:
+Notion is read-only by default. The only write is `notion_create_page`, which adds a new page (under a
+page, or as a row of a database) and never edits, appends to, moves or deletes an existing one. Four things must all hold:
 
 - **Server setting.** `NOTION_ALLOW_CREATE` is off by default. Off, the tool is not registered: no role
   lists it, a call gets the unknown-tool answer, and upgrading the server gives no existing connection a
@@ -556,9 +556,9 @@ edits, appends to, moves or deletes an existing one. Four things must all hold:
 - **Role.** With the setting on it is for `editor` and `admin` only, like `create_doc`. A read-only
   connection is not offered it and is refused with `Permission denied`.
 - **Parent.** The parent is fetched fresh and must pass the same parent-chain check as a read
-  (`NotionAccess.covering`): an allowed page or a page under one, not trashed. Otherwise the answer is
-  the same `not_allowed` a read gets, and Notion is not asked to create anything. Databases are refused
-  as parents.
+  (`NotionAccess.covering`): an allowed page or database, or one under an allowed page, not trashed.
+  Otherwise the answer is the same `not_allowed` a read gets, whatever else the call carried, and Notion
+  is not asked to create anything.
 - **Notion's capability.** Notion creates pages only for a connection with **Insert content**. Bot RBAC
   does not request or change capabilities; a connection without it gets Notion's 403, reported as
   `notion_cannot_create` with what the person has to change. An operator who sets the server setting
@@ -568,8 +568,15 @@ edits, appends to, moves or deletes an existing one. Four things must all hold:
 The body is built by the server from plain text into a fixed set of simple blocks holding plain text
 only (no links, mentions, embeds or child pages); callers cannot pass block JSON. Title (200
 characters), content (20,000 characters) and block count (100) are capped, and one call is one request
-to Notion with no retry. The audit row records the parent asked for and the new page's id, never the
-title or text. A prompt-injected assistant with an editing role could still create unwanted pages under
+to Notion with no retry. A database row's properties are built the same way: the server reads the
+database's property types from Notion and converts simple values for a fixed set of them (text, number,
+checkbox, select, multi-select, status, date, URL, email, phone); callers cannot pass property JSON, so a
+row cannot carry a mention, a relation, a person or a file. A property the database does not have, or of
+any other type, is refused by name and nothing is created. Select, multi-select and status values must be
+options the database already has, because Notion would otherwise add the option to the database. At most
+20 properties are set in one call. A refusal lists the database's property names and options, wrapped in
+the untrusted-content markers. The audit row records the parent asked for and the new page's id, never the
+title, text or property values. A prompt-injected assistant with an editing role could still create unwanted pages under
 allowed pages; it cannot overwrite or remove anything, and each page shows on Activity.
 The Notion token is encrypted with `ENCRYPTION_KEY` and names the account it belongs to. The connect
 flow uses a signed, expiring `state` bound to the browser session and the signed-in account.

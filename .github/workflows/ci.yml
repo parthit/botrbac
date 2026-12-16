@@ -134,6 +134,28 @@ jobs:
       - name: Node dependencies (npm audit)
         run: npm audit --audit-level=high
 
+  # The botrbac CLI runs mostly on Macs, and the job above only proves it on Linux. These are
+  # the CLI's own tests (the hook, the gateway, login, sync, the installer); no services, no
+  # coverage (the Linux run measures it).
+  cli-macos:
+    name: CLI tests (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Test the CLI
+        run: uv run pytest -q -n auto -m "not wall_clock" tests/test_terminal_*.py
+
   # The same tests on the other Pythons the package says it runs on (the classifiers in
   # pyproject.toml; tests/test_packaging_split.py keeps the two lists the same). "Lint and
   # test" above is 3.12, the version the hosted site runs (.python-version).

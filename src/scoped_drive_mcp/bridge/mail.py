@@ -29,6 +29,7 @@ from .common import (
     HANDLING,
     HANDLING_MIXED,
     HOUR,
+    LINK_INDEX_TRIM,
     LINK_REQUESTS_PER_HOUR,
     MAX_WAIT_SECONDS,
     MESSAGE_TTL,
@@ -906,6 +907,7 @@ class MailMixin:
         self.store.ldrop_expired(inbox_key, int(self._now()))
         self._push_once(inbox_key, message["msg_id"], token)
         self._push_once(f"bridge:linkmsgs:{link_id}", message["msg_id"], message["msg_id"])
+        self._trim_link_index(link_id)
         thread_key = f"bridge:threadmsgs:{link_id}:{thread}"
         self._push_once(thread_key, message["msg_id"], message["msg_id"])
         self._apply_task(message)
@@ -922,6 +924,20 @@ class MailMixin:
         if not self._list_has(key, msg_id):
             self.store.lpush(key, value)
         self.store.set(mark, "1", ex=MESSAGE_TTL)
+
+    def _trim_link_index(self, link_id: str) -> None:
+        """Drop ids of messages that have expired from the old end of a pairing's index,
+        a few with each send, so a long-lived pairing's list stays about as long as the
+        messages it still holds. Stops at the first message that is still there; one
+        that expired early among later ones goes when it reaches the end."""
+        key = f"bridge:linkmsgs:{link_id}"
+        # The whole list, as `_push_once` has just read it: the stores count from the new
+        # end only, so there is no cheaper way to its old end.
+        oldest = self.store.lrange(key, 0, -1)[-LINK_INDEX_TRIM:]
+        for msg_id in reversed(oldest):
+            if self.store.get(f"bridge:msg:{msg_id}") is not None:
+                return
+            self.store.lrem(key, msg_id)
 
     def _list_has(self, key: str, msg_id: str) -> bool:
         prefix = f"{msg_id}|"
