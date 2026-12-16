@@ -1,6 +1,6 @@
 # Gmail
 
-**Status: experimental.** Added after 0.2.0. Gmail's permission covers the whole mailbox, so Bot RBAC's label
+**Status: experimental.** Added in 0.3.0. Gmail's permission covers the whole mailbox, so Bot RBAC's label
 list is the only check. It may change or be removed. See the [maturity table](../README.md#how-mature-each-part-is).
 
 Gmail is an optional connection, next to Google Drive. Assistants can **read** the mail a person puts under

@@ -2587,3 +2587,12 @@ main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size
   .inbox-kind, .inbox-kind time, .activity time, table.cards td.when { font-size: 14px; }
 }
 .batch-hit { display: inline-grid; place-items: center; }
+/* Role page: "Test against past activity" and its result. */
+.term-test-ask { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.term-test-ask select { width: auto; min-width: 0; }
+.term-test-sum { font-size: 17px; }
+.term-test-head { margin: 20px 0 0; font-size: 16px; }
+.term-test-head .muted { font-weight: 400; margin-left: 6px; }
+.term-test-table { overflow-x: auto; }
+.term-test-table table.cards { margin-bottom: 8px; }
+.term-test-table td code { overflow-wrap: anywhere; }

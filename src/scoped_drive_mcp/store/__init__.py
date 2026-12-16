@@ -233,18 +233,11 @@ def _copy_hash(source: KeyValueStore, dest: KeyValueStore, key: str) -> None:
 
 
 def _copy_list(source: KeyValueStore, dest: KeyValueStore, key: str) -> None:
-    """Replace `key` with the source list in one step when the destination can.
+    """Replace `key` with the source list in one step.
 
     Pushing one item at a time lets two copies interleave and duplicate the list.
     """
-    items = source.lrange(key, 0, -1)
-    replace = getattr(dest, "replace_list", None)
-    if replace is None:
-        dest.delete(key)
-        for item in reversed(items):
-            dest.lpush(key, item)
-        return
-    replace(key, items)
+    dest.replace_list(key, source.lrange(key, 0, -1))
 
 
 class StoreImportError(RuntimeError):

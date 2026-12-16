@@ -353,3 +353,22 @@ def test_a_hand_off_treated_as_me_carries_only_the_sender_s_own_text() -> None:
         assert "Ready for you: step 2." in handed[0]["body"]
         # get_plan still shows the titles, as data.
         assert box.get_plan(ME, plan["plan_id"])["steps"][1]["title"] == injected
+
+
+def test_a_pairing_s_message_index_drops_expired_ids_as_new_mail_is_sent() -> None:
+    from scoped_drive_mcp.bridge.common import LINK_INDEX_TRIM, MESSAGE_TTL
+
+    box = _box()
+    link_id = self_pair(box)
+    key = f"bridge:linkmsgs:{link_id}"
+    with as_assistant(GROK):
+        old = [box.send_message(ME, link_id, f"old {n}")["msg_id"] for n in range(3)]
+        assert box.store.lrange(key, 0, -1) == old[::-1]
+        box.store._clock.now += MESSAGE_TTL + 60
+        new = box.send_message(ME, link_id, "new")["msg_id"]
+        # The three expired ids are gone; the list is as long as the mail it holds.
+        assert box.store.lrange(key, 0, -1) == [new]
+        # A live message at the old end stops the trim: nothing live is dropped.
+        more = [box.send_message(ME, link_id, f"more {n}")["msg_id"] for n in range(3)]
+        assert box.store.lrange(key, 0, -1) == [*more[::-1], new]
+    assert LINK_INDEX_TRIM >= 3

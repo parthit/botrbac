@@ -76,7 +76,8 @@ def test_tools_md_error_codes_exist_in_code() -> None:
 
 
 def test_requirements_txt_matches_uv_lock() -> None:
-    """Vercel installs requirements.txt, not uv.lock."""
+    """requirements.txt is the deployed set as a flat list: the dependency audit reads it, and
+    a host without uv installs from it (Vercel itself uses uv.lock; docs/releasing.md)."""
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv not installed")
@@ -148,10 +149,11 @@ def test_nothing_imports_the_composition_root() -> None:
     offenders = sorted(
         str(p.relative_to(REPO))
         for p in SRC.rglob("*.py")
-        if p.name != "server.py" and "scoped_drive_mcp.server" in _imports(p)
+        if p.name not in ("server.py", "serve.py") and "scoped_drive_mcp.server" in _imports(p)
     )
     assert not offenders, (
-        f"only api/index.py and tests may import scoped_drive_mcp.server: {offenders}"
+        "only the two ways in (api/index.py for Vercel, serve.py for `botrbac serve`) and "
+        f"tests may import scoped_drive_mcp.server: {offenders}"
     )
 
 
@@ -164,6 +166,15 @@ def test_botrbac_cli_does_not_import_the_server() -> None:
         if any(n.startswith("scoped_drive_mcp") for n in _imports(p))
     )
     assert not offenders, f"botrbac_cli must not import scoped_drive_mcp: {offenders}"
+    # The one door: `botrbac serve` loads scoped_drive_mcp.serve by name when it runs, so an
+    # install without the `server` extra never touches the server package.
+    named = {
+        str(p.relative_to(cli)): p.read_text().count('"scoped_drive_mcp.')
+        for p in cli.rglob("*.py")
+        if '"scoped_drive_mcp.' in p.read_text()
+    }
+    assert named == {"main.py": 1}, f"only `serve` may load the server, by name: {named}"
+    assert '_SERVE_MODULE = "scoped_drive_mcp.serve"' in (cli / "main.py").read_text()
 
 
 # --- scripts/check runs what CI runs ---------------------------------------------------------
@@ -200,3 +211,71 @@ def test_review_bot_comments_only_on_its_pull_request_with_inline_text() -> None
     )
     assert not any("body-file" in t or re.search(r"\bgh (?!pr (diff|view):\*)", t)
                    for t in tools if t not in comment), tools  # fmt: skip
+
+
+# --- relative links in the docs point at files and headings that exist ---------------------------
+
+_DOC_ROOTS = ("README.md", "CONTRIBUTING.md", "SECURITY.md", "llms.txt")
+_LINK = re.compile(r"(?<!\!)\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_FENCE = re.compile(r"^(```|~~~)")
+
+
+def _prose(text: str) -> str:
+    """The Markdown without fenced code blocks and inline code, where `[x](y)` is not a link."""
+    out, fenced = [], False
+    for line in text.splitlines():
+        if _FENCE.match(line.strip()):
+            fenced = not fenced
+            continue
+        if not fenced:
+            out.append(re.sub(r"`[^`\n]*`", "", line))
+    return "\n".join(out)
+
+
+def _anchors(path: Path) -> set[str]:
+    """The `#fragment` of each heading, as GitHub makes it (a repeat gets -1, -2, ...)."""
+    found: set[str] = set()
+    counts: dict[str, int] = {}
+    fenced = False
+    text = path.read_text()
+    for line in text.splitlines():
+        if _FENCE.match(line.strip()):
+            fenced = not fenced
+            continue
+        m = None if fenced else re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not m:
+            continue
+        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m[1])  # a link's text only
+        title = re.sub(r"[`*]", "", title).strip().lower()
+        slug = re.sub(r"[^\w\- ]", "", title).replace(" ", "-")
+        n = counts.get(slug, 0)
+        counts[slug] = n + 1
+        found.add(slug if n == 0 else f"{slug}-{n}")
+    found.update(re.findall(r"<a\s+(?:id|name)=\"([^\"]+)\"", text))
+    return found
+
+
+def _doc_files() -> list[Path]:
+    docs = sorted((REPO / "docs").rglob("*.md"))
+    return [REPO / name for name in _DOC_ROOTS if (REPO / name).exists()] + docs
+
+
+def test_relative_links_in_the_docs_resolve() -> None:
+    """A file that moves, or a heading that is renamed, breaks the links to it. Fix the link
+    this names (or the heading), in the same change."""
+    broken: list[str] = []
+    for doc in _doc_files():
+        here = doc.relative_to(REPO)
+        for target in _LINK.findall(_prose(doc.read_text())):
+            if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("//"):
+                continue  # https:, mailto: and the like
+            name, _, fragment = target.partition("#")
+            name = name.split("?", 1)[0]
+            if name.startswith("/"):
+                continue  # a path on the site, not in the repository
+            dest = doc if not name else (doc.parent / name).resolve()
+            if not dest.exists():
+                broken.append(f"{here}: ({target}) names a file that does not exist")
+            elif fragment and dest.suffix == ".md" and fragment.lower() not in _anchors(dest):
+                broken.append(f"{here}: ({target}) names a heading {dest.name} does not have")
+    assert not broken, "broken relative links:\n" + "\n".join(broken)

@@ -1654,13 +1654,7 @@ class McpOAuth:
         self.store.hset(GRANTS_KEY, grant.id, grant.to_json())
 
     def _consume(self, key: str) -> str | None:
-        consume = getattr(self.store, "getdel", None)
-        if consume is None:
-            value = self.store.get(key)
-            if value is not None:
-                self.store.delete(key)
-            return value
-        return consume(key)
+        return self.store.getdel(key)
 
 
 def clean_agents(values: list[str]) -> list[str]:

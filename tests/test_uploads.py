@@ -346,7 +346,7 @@ def test_accepted_pieces_stay_out_of_the_activity_list() -> None:
 
 
 def _mcp_for(drive, clock, access=None, max_bytes: int = 4096):
-    settings = make_settings(bot_email=None, max_bytes=max_bytes)
+    settings = make_settings(max_bytes=max_bytes)
     service = DriveService(drive, ScopeGuard(drive, ROOT, ttl=60, clock=clock), settings)
     sessions = UploadSessions(MemoryStore(clock), max_bytes, clock=clock)
     return create_mcp(service, access, uploads=sessions), sessions

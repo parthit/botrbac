@@ -7,6 +7,27 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Highlights
+
+A summary of this release; each item is described in full below. 0.2.0 was prepared but never tagged, so
+this is the first release since 0.1.0, and the first one meant for PyPI.
+
+- **A smaller install.** `botrbac` alone is the Terminal command and about 30 packages; the website and
+  MCP server are the `server` extra. See **Changed**.
+- **`botrbac serve`** runs your own copy of the website and MCP server from an install, with `--init`
+  and `--check` to set it up.
+- **Python 3.13 and 3.14**, next to 3.12, on Linux and macOS.
+- **Security:** two ways a Terminal role that lists only a few shell programs could run any program are
+  closed; stored sign-ins are bound to their service; fixes in the sandbox VM's proxy and file rules,
+  the mailbox, upload links and the review bot.
+- **Gmail** (experimental): read mail under the labels you allow, and save drafts that never send.
+- **Agent identity** (experimental): agents connect with their own signed, short-lived grants.
+- **Bot Bridge:** files on messages between your own assistants.
+- **Terminal:** test a role against past activity before saving it.
+- **Dashboard:** clearer names, Requests folded into Inbox, Activity by day, a Files filter.
+
 ### Security
 
 - Terminal: the commit-message heredoc form (`git commit -m "$(cat <<'EOF' … EOF\n)"`) is refused
@@ -79,6 +100,25 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- `botrbac serve` runs your own copy of the website and MCP server on your computer, with no checkout:
+  install the package with its `server` extra, `botrbac serve --init` writes a private settings file with
+  `SESSION_SECRET` and `ENCRYPTION_KEY` in it (values already there are kept, no secret is printed;
+  `--cron` and `--push` add `CRON_SECRET` and a VAPID pair), `botrbac serve --check` names what is still
+  missing, and `botrbac serve` starts it on `127.0.0.1:8000` (`--host`, `--port`, `--env-file`). It says
+  so when other computers can reach it, and does not start on a setting it cannot use. When it reads a
+  `.env` nobody named, it prints that file's full path.
+  `python -m scoped_drive_mcp` is the same command
+  ([self-hosting.md](docs/self-hosting.md#run-it-from-the-package)).
+- Python 3.13 and 3.14 are supported next to 3.12. CI runs the tests on all three and installs and runs
+  the built package on Linux and macOS with each.
+- `botrbac roles --json`, `botrbac log --json` (one object a line) and `botrbac servers list --json`,
+  next to `status --json` and `doctor --json`.
+- The package's page on PyPI gets its own text, built from the README: an Install section first, and
+  every link and picture pointed at that release on GitHub so none of them is dead there. Both Python
+  packages carry a `py.typed` marker.
+- Every pull request now builds the package, runs the release workflow's checks on it and installs it
+  both ways (`botrbac` and `botrbac[server]`), so a release does not find a packaging problem first.
+
 - Bot Bridge: files on messages. `send_message` and `reply` take `attachments` (up to 5 files, 10 MB each,
   20 MB a message: text, Markdown, CSV, JSON, YAML, patches, PDF, PNG, JPEG, GIF, WebP, HTML, SVG), inline
   or by the `upload_id` of `start_upload(for_message=true)`. `list_attachments(thread_id | msg_id)` and
@@ -139,6 +179,25 @@ version may include breaking changes; they are called out under **Changed** or *
   server") and keywords for the software entry.
 - `server.json`, the entry for the official MCP Registry, and `glama.json` for Glama. How to publish
   them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
+- For contributors: a test fails when a relative link in the README or `docs/` names a file or heading
+  that does not exist; `swap`, `getdel` and `replace_list` are part of the `KeyValueStore` interface, so
+  the type checker proves every backend has them; CI runs the CLI's tests on macOS as well.
+- Sandbox VM: a secret can be limited to paths and methods. `vm run --secret NAME=host/path` puts the
+  key in only for requests at or below that path, and `--secret-methods NAME=GET,HEAD` only for those
+  methods; any other request to that host is refused. See
+  [Secrets the agent never holds](docs/sandbox-vm.md#secrets-the-agent-never-holds).
+- Notion: with `NOTION_ALLOW_CREATE=1`, `notion_create_page` can now add a row to an allowed database.
+  Give the database as `parent_page_id` and, optionally, `properties` (property name to a simple value:
+  text, number, checkbox, select, multi-select, status, date, URL, email, phone). Unknown properties,
+  other property types and select options the database does not already have are refused, never
+  dropped. `notion_parent_unsupported` is no longer returned. It has been tested against a stand-in for
+  Notion, not yet against a real workspace. See
+  [docs/notion.md](docs/notion.md#adding-a-row-to-a-database).
+- Terminal: **Test against past activity** on the tool role page, next to **Save**. It replays the calls
+  kept in Activity from the last 7, 30 or 90 days against the role as it is on the page, saved or not,
+  and says how many allowed calls would be blocked, how many blocked calls would be allowed, and which
+  it can't tell from what was recorded. Nothing is saved
+  ([terminal.md](docs/terminal.md#test-a-role-before-saving-it)).
 
 ### Changed
 
@@ -150,6 +209,20 @@ version may include breaking changes; they are called out under **Changed** or *
   line, now say what the caller called itself (its user agent) and, on Vercel, its country, so "who was
   this?" can be answered after the host's own logs have expired. The caller's address is not recorded,
   and the privacy page lists the two new fields.
+- **Installing `botrbac` no longer installs the server's packages.** The package now requires only what
+  the `botrbac` command uses (`mcp`, `httpx`, `cryptography`): about 30 packages and 40 MB where it was 70
+  and 180 MB, with no Google client, Postgres driver or document readers on a computer that only runs
+  Terminal. The website and MCP server need the new `server` extra: `botrbac[server]`. Nothing changes for
+  a checkout (`uv sync` installs both, as before) or a deployment on Vercel, and the site's installer
+  needs no change. If you installed the package from the repository to run the server from it (not from a
+  checkout), add the extra: `uv tool install --force "botrbac[server] @ git+https://github.com/parthit/botrbac@<version>"`.
+  `botrbac serve` says the same when the extra is missing. Nothing has been published yet, and nothing
+  installs from PyPI until it has.
+- The package no longer says it runs on any operating system: it names Linux and macOS, the two it is
+  tested on (on Windows, use WSL). `requires-python` is `>=3.12` (it was `>=3.12,<3.13`).
+- Running the server locally from a checkout is `uv run botrbac serve` (the README and
+  [self-hosting.md](docs/self-hosting.md#run-it-on-your-computer)); `uvicorn api.index:app` still works.
+  `scripts/make_secrets.py` is unchanged for people who use it.
 
 - Files: a Google Drive folder that shows nothing now says why. Picking a folder in Google's window
   opens the folder but not the files already inside it, and the page used to call such a folder
@@ -298,6 +371,19 @@ version may include breaking changes; they are called out under **Changed** or *
   `onedrive/` and `twitter/` (`service.py` and `client.py` in each). Gmail follows the same layout in
   `gmail/`. Import paths changed and
   nothing else did; each package's `__init__.py` gives its tier and docs page.
+
+### Fixed
+
+- Mailbox: a pairing's list of message ids no longer grows for as long as the pairing lives. Ids of
+  expired messages are dropped from its old end as new mail is sent.
+- Mailbox: on a deployment without `ENCRYPTION_KEY`, renaming an assistant or turning a pairing off at
+  the same moment as another change to that pairing no longer overwrites the other change.
+
+### Removed
+
+- The `BOT_EMAIL` setting, which nothing read. A deployment that still sets it starts as before; the
+  variable is ignored. `AUTH_MODE` is now in the
+  [environment-variable reference](docs/self-hosting.md#reference-all-environment-variables).
 
 ## [0.2.0] - 2026-12-08
 
@@ -818,6 +904,7 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.2.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.3.0...main
+[0.3.0]: https://github.com/parthit/botrbac/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0

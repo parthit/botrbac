@@ -81,19 +81,18 @@ jobs:
       - name: Metadata renders on PyPI (twine check)
         run: uvx twine==7.0.0 check --strict dist/*
 
-      # Templates and licence in, tests and secret-looking files out, `botrbac` entry point.
-      - name: Wheel contents
+      # Templates and licence in, tests and secret-looking files out, the `botrbac` entry
+      # point; a plain install pulls in only the CLI's packages; the description PyPI shows
+      # has an Install section and no link that only works in the repository.
+      - name: Wheel contents and metadata
         run: python3 scripts/release.py wheel "dist/botrbac-$VERSION-py3-none-any.whl"
 
-      # Outside the checkout, so the installed package is what runs, not the source tree.
+      # In a clean environment outside the checkout, so the installed package is what runs:
+      # `botrbac --version` and the rest of the command alone, then `botrbac[server]` and
+      # `botrbac serve`. The "Install" jobs of ci.yml (under Checks) run the same script on
+      # every supported Python, on Linux and macOS.
       - name: Install the wheel in a clean environment and run it
-        working-directory: ${{ runner.temp }}
-        run: |
-          uv venv --python 3.12 smoke
-          uv pip install --python smoke/bin/python "$GITHUB_WORKSPACE/dist/botrbac-$VERSION-py3-none-any.whl"
-          test "$(smoke/bin/botrbac --version)" = "botrbac $VERSION"
-          smoke/bin/botrbac --help > /dev/null
-          smoke/bin/python -c "import scoped_drive_mcp.server, scoped_drive_mcp.terminal.feature as f; assert f.INSTALL_SH.is_file() and f.SETUP_MD.is_file()"
+        run: scripts/smoke-install "dist/botrbac-$VERSION-py3-none-any.whl" 3.12
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

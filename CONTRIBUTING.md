@@ -63,7 +63,8 @@ allowlist checks. Each module's docstring says what it is for.
 
 ## Set up locally
 
-You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you.
+You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 for you (`.python-version`, the
+version the hosted site runs; the package also supports 3.13 and 3.14, which CI tests).
 
 ```bash
 uv sync
@@ -73,7 +74,7 @@ uv run pytest -q          # no network or Google account needed
 That is all most changes need: the suite covers the tools, the dashboard pages, the OAuth server and the
 CLI against fakes. Try the CLI with `uv run botrbac --help`.
 
-To run the server with the dashboard you also need a Google OAuth client. See
+To run the server with the dashboard (`uv run botrbac serve`) you also need a Google OAuth client. See
 [Run it on your computer](docs/self-hosting.md#run-it-on-your-computer).
 
 Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, tokens, client JSON, or `.env`.
@@ -103,6 +104,18 @@ script says what it needs).
 Rules that used to be written here are tests now (`tests/test_repo_guards.py`): `requirements.txt`
 matches `uv.lock`, npm dependencies are pinned exactly, no secret files are tracked, and
 `docs/tools.md` matches the role map. A failing test says what to do.
+
+**Adding a dependency.** The package has two lists in `pyproject.toml`, and which one a package goes in
+decides who has to install it. `dependencies` is what every install of `botrbac` gets: only what
+`src/botrbac_cli` imports. Everything `src/scoped_drive_mcp` needs goes in the `server` extra
+(`uv add --optional server <package>`). `tests/test_packaging_split.py` fails when an import is on the
+wrong side. `uv sync` installs both, through the `site` dependency group, which is also how the hosted
+site gets the server's packages; leave that group as it is.
+
+CI runs three more jobs that `scripts/check` does not: the tests on Python 3.13 and 3.14, a build of the
+wheel with the release workflow's own checks, and `scripts/smoke-install`, which installs that wheel as
+`botrbac` and as `botrbac[server]` on Linux and macOS and runs it. To run the last two here:
+`uv build && python3 scripts/release.py wheel dist/*.whl && scripts/smoke-install dist/*.whl`.
 
 `tests/test_store_backends.py` also runs the Postgres and Redis stores against real servers when
 `TEST_DATABASE_URL` (e.g. `postgresql://postgres@127.0.0.1:5432/postgres`) and `TEST_REDIS_URL`

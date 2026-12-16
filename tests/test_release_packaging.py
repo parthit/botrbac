@@ -118,9 +118,35 @@ def test_release_notes_are_one_version_s_section() -> None:
     assert release.main(["notes", "7.7.7"]) == 1
 
 
+_METADATA = """\
+Metadata-Version: 2.4
+Name: botrbac
+Version: 0.2.0
+Requires-Python: >=3.12
+Requires-Dist: cryptography>=50.0.2
+Requires-Dist: httpx>=0.27
+Requires-Dist: mcp<2,>=1.30
+Provides-Extra: server
+Requires-Dist: psycopg[binary]<4,>=3.2; extra == 'server'
+Requires-Dist: uvicorn>=0.32; extra == 'server'
+Provides-Extra: vm
+Requires-Dist: mfusepy<4,>=3.2; extra == 'vm'
+Description-Content-Type: text/markdown
+
+# Bot RBAC
+
+[Terminal](https://github.com/parthit/botrbac/blob/v0.2.0/docs/terminal.md), [below](#install)
+
+## Install
+
+    pip install "botrbac[server]"
+"""
+
+
 def _wheel(path: Path, extra: dict[str, str] | None = None, skip: str = "") -> Path:
     info = "botrbac-0.2.0.dist-info"
     files = dict.fromkeys(release.WHEEL_NEEDS, "")
+    files[f"{info}/METADATA"] = _METADATA
     files[f"{info}/licenses/LICENSE"] = "MIT"
     files[f"{info}/entry_points.txt"] = "[console_scripts]\nbotrbac = botrbac_cli.main:main\n"
     files.update(extra or {})
@@ -155,6 +181,33 @@ def test_the_wheel_check_refuses_what_should_not_ship(tmp_path) -> None:
     assert "entry point" in release.wheel_problems(no_command, "0.2.0")[0]
     old_name = _wheel(tmp_path / "scoped_drive_mcp-0.2.0-py3-none-any.whl")
     assert "not botrbac-0.2.0-py3-none-any.whl" in release.wheel_problems(old_name, "0.2.0")[0]
+
+
+def test_the_wheel_check_reads_what_an_install_pulls_in_and_what_pypi_shows(tmp_path) -> None:
+    name, info = "botrbac-0.2.0-py3-none-any.whl", "botrbac-0.2.0.dist-info/METADATA"
+
+    def problems(old: str, new: str) -> list[str]:
+        assert old in _METADATA
+        return release.wheel_problems(
+            _wheel(tmp_path / name, {info: _METADATA.replace(old, new)}), "0.2.0"
+        )
+
+    # A server package among the plain requirements: every `pip install botrbac` gets it.
+    (found,) = problems("Requires-Dist: uvicorn>=0.32; extra == 'server'", "Requires-Dist: pypdf")
+    assert "would install ['cryptography', 'httpx', 'mcp', 'pypdf']" in found
+    (found,) = problems("Provides-Extra: vm\n", "")
+    assert found == "the extras are ['server'], not ['server', 'vm']"
+    assert problems(">=3.12\n", ">=3.12,<3.13\n") == ["Requires-Python is not >=3.12"]
+    assert problems("## Install", "## Setup") == [
+        "the description has no Install section (hatch_build.py)"
+    ]
+    (found,) = problems("[below](#install)", "[docs](docs/terminal.md) [below](#install)")
+    assert found.endswith("only works in the repository: ](docs/terminal.md)")
+    (found,) = problems("# Bot RBAC\n", '# Bot RBAC\n<img src="docs/images/files.png">\n')
+    assert 'only works in the repository: src="' in found
+    assert release.wheel_problems(_wheel(tmp_path / name, skip=info), "0.2.0") == [
+        f"missing: {info}"
+    ]
 
 
 # ---- PyPI is strictly opt-in -----------------------------------------------------------
@@ -242,10 +295,17 @@ def test_the_site_serves_pypi_only_when_its_setting_says_so(world, memstore, oau
 
 
 # A line that tells someone to install the unpinned name from PyPI.
-_BARE_PYPI = re.compile(r"(?:uv tool|pipx|pip3?|uvx)\s+install\s+(?:-\S+\s+)*botrbac(?![\w=./@-])")
+# The name may carry an extra and quotes (`"botrbac[server]"`); followed by `@ git+…` it is
+# an install from the repository, which is what the docs give until the name is ours.
+_BARE_PYPI = re.compile(
+    r"(?:uv tool|pipx|pip3?|uvx)\s+install\s+(?:-\S+\s+)*[\"']?botrbac(?:\[[\w,-]+\])?"
+    r"(?![\w=./@\[-]|\s*@)"
+)
 
 
-_PINNED_PYPI = re.compile(r"(?:uv tool|pipx|pip3?)\s+install\s+(?:-\S+\s+)*botrbac==")
+_PINNED_PYPI = re.compile(
+    r"(?:uv tool|pipx|pip3?)\s+install\s+(?:-\S+\s+)*[\"']?botrbac(?:\[[\w,-]+\])?=="
+)
 
 
 def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_to_off() -> None:
@@ -255,6 +315,11 @@ def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_t
     assert _BARE_PYPI.search("pipx install --force botrbac")
     assert not _BARE_PYPI.search("uv tool install botrbac==0.2.0")
     assert not _BARE_PYPI.search(f"uv tool install git+{DEFAULT_SOURCE_REPO}")
+    assert _BARE_PYPI.search('pip install "botrbac[server]"')
+    assert _BARE_PYPI.search("uv tool install botrbac[server]")
+    assert _PINNED_PYPI.search('pipx install "botrbac[server]==0.3.0"')
+    from_git = f'uv tool install --force "botrbac[server] @ git+{DEFAULT_SOURCE_REPO}@v0.3.0"'
+    assert not _BARE_PYPI.search(from_git) and not _PINNED_PYPI.search(from_git)
     files = [REPO / "README.md", REPO / "llms.txt", REPO / "SECURITY.md", REPO / "CONTRIBUTING.md"]
     files += sorted((REPO / "docs").rglob("*.md"))
     files += sorted(
@@ -683,7 +748,7 @@ def test_the_release_workflow_publishes_only_a_checked_tag_without_a_token() -> 
     assert 'scripts/release.py check "$GITHUB_REF_NAME"' in jobs["verify"]
     assert "uses: ./.github/workflows/ci.yml" in jobs["checks"]
     assert "workflow_call:" in (WORKFLOWS / "ci.yml").read_text()
-    for step in ("uv build", "twine==", "scripts/release.py wheel", "botrbac --version"):
+    for step in ("uv build", "twine==", "scripts/release.py wheel", "run: scripts/smoke-install"):
         assert step in jobs["build"], step
     # Nothing is published unless the checks and the build both passed.
     assert "needs: [checks, build]" in jobs["provenance"]

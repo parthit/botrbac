@@ -23,10 +23,18 @@ WHEEL_PACKAGES = {"botrbac_cli", "scoped_drive_mcp"}
 WHEEL_NEEDS = (
     "botrbac_cli/main.py",
     "scoped_drive_mcp/server.py",
+    "scoped_drive_mcp/serve.py",
+    "scoped_drive_mcp/__main__.py",
     "scoped_drive_mcp/templates/base.html",
     "scoped_drive_mcp/templates/terminal_install.sh",
     "scoped_drive_mcp/templates/terminal_setup.md",
 )
+# What `pip install botrbac` pulls in besides the package: the CLI's needs and no more. The
+# server's packages are the `server` extra (pyproject.toml).
+BASE_REQUIRES = {"cryptography", "httpx", "mcp"}
+WHEEL_EXTRAS = {"server", "vm"}
+_REQUIRES = re.compile(r"^Requires-Dist: ([A-Za-z0-9._-]+)[^;]*(?:;(.*))?$")
+_RELATIVE_LINK = re.compile(r"\]\((?![a-z][a-z0-9+.-]*:|#)[^)\s]+\)|\b(?:src|href)=\"(?!https?:|#)")
 _SECRET_NAME = re.compile(r"(^|/)(\.env(\..*)?|credentials\.json|token\.json|.*\.(pem|key|p12))$")
 
 
@@ -102,6 +110,36 @@ def problems(tag: str, root: Path = ROOT) -> list[str]:
     return out
 
 
+def metadata_problems(metadata: str) -> list[str]:
+    """What is wrong with a wheel's METADATA: what an install pulls in, which Pythons may
+    install it, and the description PyPI will show."""
+    out = []
+    head, _, description = metadata.partition("\n\n")
+    base, extras = set(), set()
+    for line in head.splitlines():
+        found = _REQUIRES.match(line)
+        if found and "extra ==" in (found.group(2) or ""):
+            continue
+        if found:
+            base.add(found.group(1).lower())
+        if line.startswith("Provides-Extra: "):
+            extras.add(line.split(": ", 1)[1])
+    if base != BASE_REQUIRES:
+        out.append(
+            f"`pip install botrbac` would install {sorted(base)}, not {sorted(BASE_REQUIRES)}: "
+            "a server package belongs in the `server` extra"
+        )
+    if extras != WHEEL_EXTRAS:
+        out.append(f"the extras are {sorted(extras)}, not {sorted(WHEEL_EXTRAS)}")
+    if "Requires-Python: >=3.12\n" not in head + "\n":
+        out.append("Requires-Python is not >=3.12")
+    if "\n## Install\n" not in description or 'pip install "botrbac[server]"' not in description:
+        out.append("the description has no Install section (hatch_build.py)")
+    for link in sorted(set(_RELATIVE_LINK.findall(description)))[:5]:
+        out.append(f"the description has a link that only works in the repository: {link}")
+    return out
+
+
 def wheel_problems(path: Path, version: str | None = None) -> list[str]:
     """What is wrong with a built wheel: a missing file, or one that should not ship."""
     version = version or project_version()
@@ -124,6 +162,10 @@ def wheel_problems(path: Path, version: str | None = None) -> list[str]:
         scripts = wheel.read(entry).decode() if entry in names else ""
         if "botrbac = botrbac_cli.main:main" not in scripts:
             out.append("the `botrbac` command (botrbac_cli.main:main) is not an entry point")
+        if f"{info}/METADATA" in names:
+            out.extend(metadata_problems(wheel.read(f"{info}/METADATA").decode()))
+        else:
+            out.append(f"missing: {info}/METADATA")
     return out
 
 

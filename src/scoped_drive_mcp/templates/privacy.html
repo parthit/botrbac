@@ -48,7 +48,8 @@
      pages and what is inside them, and {% if notion_create %}never changes or deletes them{% else %}never edits Notion{% endif %}. An assistant can read only
      the Notion pages you allow on Files, and what is inside them.{% if notion_create %} This
      deployment also lets an assistant you allow to edit add a new page under one of those
-     pages; it never changes or deletes a page that already exists.{% endif %} The Notion access
+     pages, or a new row to one of those databases; it
+     never changes or deletes a page that already exists.{% endif %} The Notion access
      token is stored encrypted, like the Google refresh token. Page text is read only to
      answer an assistant’s request and is not stored. Disconnect Notion in Connections to
      delete the token and ask Notion to revoke it, or remove Bot RBAC in Notion under

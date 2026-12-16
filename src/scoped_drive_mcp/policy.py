@@ -45,7 +45,8 @@ GUEST_TOOLS: frozenset[str] = frozenset(
 
 # Reading the person's own Notion, limited to what they allowed (notion/service.py). Read-only.
 NOTION_TOOLS: frozenset[str] = frozenset({"notion_list_pages", "notion_read_page", "notion_search"})
-# Creating a new page under an allowed Notion page (notion/service.py). Never edits or deletes one.
+# Creating a new page under an allowed Notion page, or a row in an allowed database
+# (notion/service.py). Never edits or deletes one.
 # Off unless the deployment sets NOTION_ALLOW_CREATE: see OPT_IN_TOOLS below.
 NOTION_WRITE_TOOLS: frozenset[str] = frozenset({"notion_create_page"})
 

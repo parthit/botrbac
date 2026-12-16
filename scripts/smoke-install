@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Install a built wheel the two ways people install it and run what they would run first.
+# CI's "Install" job and the release workflow both run this, outside the checkout, so the
+# installed package is what runs and not the source tree.
+#
+#   scripts/smoke-install dist/botrbac-0.3.0-py3-none-any.whl 3.13
+#
+# 1. `botrbac` alone: the command works, and none of the server's packages came with it.
+# 2. `botrbac[server]`: `botrbac serve` can write its settings file, check it and import the app.
+set -euo pipefail
+wheel="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+python="${2:-3.12}"
+version="$(basename "$wheel" | sed -E 's/^botrbac-([0-9.]+)-py3-none-any\.whl$/\1/')"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+export BOTRBAC_HOME="$work/home"
+
+echo "== botrbac $version on Python $python: the command alone"
+uv venv --quiet --python "$python" lean
+uv pip install --quiet --python lean/bin/python "$wheel"
+test "$(lean/bin/botrbac --version)" = "botrbac $version"
+lean/bin/botrbac --help > /dev/null
+lean/bin/python -m botrbac_cli --version > /dev/null
+# Not logged in: doctor says so, as JSON, and exits 1.
+lean/bin/botrbac doctor --json > doctor.json || test $? -eq 1
+lean/bin/python - <<'PY'
+import importlib.util
+import json
+
+assert json.load(open("doctor.json"))["ok"] is False
+came_along = [
+    name
+    for name in ("googleapiclient", "psycopg", "pypdf", "openpyxl", "jinja2", "upstash_redis")
+    if importlib.util.find_spec(name)
+]
+assert not came_along, f"server packages in a plain install: {came_along}"
+PY
+# Without the extra, serve says how to get it instead of a traceback.
+if lean/bin/botrbac serve 2> serve.err; then
+  echo "botrbac serve ran without the server extra" >&2
+  exit 1
+fi
+grep -q 'botrbac\[server\]' serve.err
+
+echo "== botrbac[server] $version on Python $python: botrbac serve"
+uv venv --quiet --python "$python" full
+uv pip install --quiet --python full/bin/python "botrbac[server] @ file://$wheel"
+full/bin/botrbac serve --init --env-file site.env > /dev/null
+test "$(stat -c %a site.env 2>/dev/null || stat -f %Lp site.env)" = "600"
+# The Google settings are still empty, so the check names them and exits 1.
+full/bin/botrbac serve --check --env-file site.env > check.out || test $? -eq 1
+grep -q 'GOOGLE_OAUTH_CLIENT_ID is not set' check.out
+if grep -q 'SESSION_SECRET is not set' check.out; then
+  echo "serve --init wrote no SESSION_SECRET" >&2
+  exit 1
+fi
+full/bin/python - <<'PY'
+import scoped_drive_mcp.server
+import scoped_drive_mcp.terminal.feature as feature
+
+assert feature.INSTALL_SH.is_file() and feature.SETUP_MD.is_file()
+PY
+echo "smoke-install: ok"
