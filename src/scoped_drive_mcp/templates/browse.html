@@ -54,6 +54,7 @@
     {% if shared_by %}<span class="pill ok"><span aria-hidden="true">✓</span> Shared with paired people through {{ shared_by }}</span>{% endif %}
   {% endif %}
 </p>
+{% if current and not is_root and rows %}<p class="muted" id="folder-partial-note">Only files you picked, or that Bot RBAC created, are listed. Google keeps the folder’s other files closed until you pick them.{% if picker_ready and not picking and not peer_picking %} <button type="button" data-pick data-parent="{{ current.id }}" data-next="{{ here }}">Pick files in this folder</button>{% endif %}</p>{% endif %}
 {% if covered_by %}
 <div class="actions covered">
   <p class="muted">Everything in this folder is available to the assistant because “{{ covered_by }}” is allowed.</p>
@@ -236,9 +237,15 @@
   <p><a class="btn" href="/files?folder=root{{ keep('') }}">Clear search</a></p>
 </div>
 {% else %}
-<div class="card empty">{{ empty_icon("files") }}
+<div class="card empty" id="folder-empty">{{ empty_icon("files") }}
+  {% if current and not is_root %}
+  <h2>No files from this folder are open to Bot RBAC yet</h2>
+  <p>Picking a folder in Google’s window opens the folder, but not the files that were already inside it. Google opens each of those only once you pick it too. Files an assistant creates here show up on their own.</p>
+  {% if picker_ready and not picking and not peer_picking %}<p><button type="button" class="primary" data-pick data-parent="{{ current.id }}" data-next="{{ here }}">Pick files in this folder</button></p>{% endif %}
+  {% else %}
   <h2>Nothing here yet</h2>
-  <p>This folder is empty. Files an assistant creates inside a folder you have allowed show up here.</p>
+  <p>Choose <b>Add from Google Drive</b> to pick the files and folders your assistants may use.</p>
+  {% endif %}
 </div>
 {% endif %}
 

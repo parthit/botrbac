@@ -21,6 +21,8 @@ from ..untrusted import defang_markers, register
 HOUR = 3600
 DAY = 24 * HOUR
 MESSAGE_TTL = 14 * DAY
+# Ids of expired messages dropped from a pairing's index with each send, at most.
+LINK_INDEX_TRIM = 20
 INVITE_TTL = 7 * DAY
 PEER_TTL = 10 * 365 * DAY
 # Room for a real handoff (a brief with its per-item notes), not a document dump: a

@@ -269,12 +269,12 @@ def test_secret_values_and_hosts_are_checked():
     with pytest.raises(ValueError):
         egress.check_secret_value("K", "")
     with pytest.raises(ValueError):
-        egress.parse_secret_hosts("K", "*.example.com")
+        egress.parse_bound_hosts("K", "*.example.com")
     with pytest.raises(ValueError):
-        egress.parse_secret_hosts("K", "10.0.0.1")
+        egress.parse_bound_hosts("K", "10.0.0.1")
     with pytest.raises(ValueError):
-        egress.parse_secret_hosts("bad-name", "a.test")
-    assert egress.parse_secret_hosts("K", "A.test, b.test.") == ("a.test", "b.test")
+        egress.parse_bound_hosts("bad-name", "a.test")
+    assert egress.parse_bound_hosts("K", "A.test, b.test.") == ("a.test", "b.test")
 
 
 def test_scanner_finds_a_placeholder_split_over_reads():
@@ -786,6 +786,347 @@ def test_host_header_must_name_the_bound_host(tmp_path):
     assert resp.startswith(b"HTTP/1.1 403") and seen == b""
 
 
+# -- secrets limited to paths and methods ----------------------------------------------------
+
+
+def test_secret_binding_syntax():
+    parse = egress.parse_binding
+    # no path: as before
+    assert parse("K", "A.test, b.test.") == (("a.test", "b.test"), ())
+    assert parse("K", "a.test/") == (("a.test",), ())
+    assert parse("K", "a.test/repos/me/proj/,a.test/user,b.test") == (
+        ("a.test", "b.test"),
+        (("a.test", "/repos/me/proj"), ("a.test", "/user")),
+    )
+    for bad in (
+        "a.test/x,a.test",  # with and without a path
+        "a.test/a/../b",
+        "a.test/a/./b",
+        "a.test//a",
+        "a.test/a//b",
+        "a.test/a%2fb",
+        "a.test/a;b",
+        "a.test/a?b",
+        "a.test/a#b",
+        "a.test/a\\b",
+        "a.test/a b",
+        "a.test/repos/*",  # no wildcards
+        "a.test/a\nb",
+        "*.test/a",
+        "10.0.0.1/a",
+    ):
+        with pytest.raises(ValueError):
+            parse("K", bad)
+    assert egress.parse_bound_methods("K", "get, HEAD,GET") == ("GET", "HEAD")
+    for bad in ("", "GET,", "G ET", "GET/1", "CONNECT", "GET\nX"):
+        with pytest.raises(ValueError):
+            egress.parse_bound_methods("K", bad)
+    with pytest.raises(ValueError):
+        egress.parse_bound_methods("bad-name", "GET")
+
+
+@pytest.mark.parametrize(
+    ("target", "path"),
+    [
+        ("/", "/"),
+        ("/repos/x", "/repos/x"),
+        ("/repos/x/", "/repos/x/"),
+        ("/repos/x?a=/../b&c=%2f", "/repos/x"),
+        ("/%72epos/x", "/repos/x"),  # an encoded letter is that letter to every server
+        ("/repos/x/a%20b", "/repos/x/a b"),
+        ("/repos/x/file.tar.gz", "/repos/x/file.tar.gz"),
+        ("/repos/x/..hidden", "/repos/x/..hidden"),
+        ("/repos/x/a;v=1/b", "/repos/x/a;v=1/b"),
+        ("/repos/x/caf%C3%A9", "/repos/x/café"),
+    ],
+)
+def test_request_path_reads_plain_paths(target, path):
+    assert egress.request_path(target) == path
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/repos/x/../y",
+        "/repos/x/..",
+        "/repos/x/./y",
+        "/repos/x/.",
+        "/repos/x/%2e%2e/y",
+        "/repos/x/%2E%2e/y",
+        "/repos/x/.%2e/y",
+        "/repos/x/%2e/y",
+        "/repos/x%2f..%2fy",
+        "/repos/x%2F..%2Fy",
+        "/repos/x/%252e%252e/y",  # decoded twice by some hosts
+        "/repos/x/..%5cy",
+        "/repos/x/..\\y",
+        "/repos/x\\..\\y",
+        "/repos/x//y",
+        "//repos/x",
+        "/repos/x/..;/y",  # servers that drop ;parameters read `..`
+        "/repos/x/..;a=b/y",
+        "/repos/x/.;/y",
+        "/repos/x/;a/y",
+        "/repos/x/%00",
+        "/repos/x/%0a",
+        "/repos/x/%09y",
+        "/repos/x/%7f",
+        "/repos/x/%zz",
+        "/repos/x/%2",
+        "/repos/x/%",
+        "/repos/x/%c0%ae%c0%ae/y",  # overlong UTF-8 for `..`
+        "/repos/x/%c0%af",
+        "/repos/x/%ff",
+        "/repos/x/%EF%BC%8E%EF%BC%8E/y",  # full-width dots
+        "/repos/x/%EF%BC%8F..",  # full-width slash
+        "/repos/x/\xe9",  # raw bytes that are not ASCII
+        "/repos/x#/../y",
+        "*",
+        "",
+        "repos/x",
+    ],
+)
+def test_request_path_refuses_what_could_be_read_two_ways(target):
+    assert egress.request_path(target) is None
+
+
+def test_a_limit_matches_on_segments_methods_exactly_and_per_host():
+    s = Secret("K", "v", ("a.test", "b.test"), PH, (("a.test", "/repos/x"), ("a.test", "/user")))
+    assert s.limited("a.test") and not s.limited("b.test")
+    for path in ("/repos/x", "/repos/x/", "/repos/x/y/z", "/user"):
+        assert s.allows("a.test", "GET", path), path
+    for path in ("/repos/xy", "/repos/x.git", "/repos/x;a", "/repos", "/", "/Repos/x", "/REPOS/X",
+                 "/users", "/other/repos/x", None):  # fmt: skip
+        assert not s.allows("a.test", "GET", path), path
+    # the other host has no path limit
+    assert s.allows("b.test", "DELETE", "/anything") and s.allows("b.test", "GET", None)
+    m = Secret("K", "v", ("a.test",), PH, (), ("GET", "HEAD"))
+    assert m.limited("a.test")
+    assert m.allows("a.test", "GET", "/x") and m.allows("a.test", "HEAD", None)
+    for method in ("POST", "get", "Get", "GETX", "GE", "DELETE"):
+        assert not m.allows("a.test", method, "/x"), method
+    both = Secret("K", "v", ("a.test",), PH, (("a.test", "/v1"),), ("POST",))
+    assert both.allows("a.test", "POST", "/v1/messages")
+    assert not both.allows("a.test", "GET", "/v1/messages")
+    assert not both.allows("a.test", "POST", "/v2")
+    # no limit: as before
+    assert not SECRET.limited("api.test") and SECRET.allows("api.test", "ANY", None)
+
+
+def test_secrets_file_carries_the_limits(tmp_path):
+    item = {"name": "K", "value": "v", "hosts": ["a.test"], "placeholder": PH}
+    path = tmp_path / "s.json"
+    path.write_text(json.dumps([item]))  # a file with no limits loads as before
+    (plain,) = egress.load_secrets(path)
+    assert plain.paths == () and plain.methods == ()
+    path.write_text(json.dumps([{**item, "paths": [["a.test", "/v1"]], "methods": ["GET"]}]))
+    (limited,) = egress.load_secrets(path)
+    assert limited.paths == (("a.test", "/v1"),) and limited.methods == ("GET",)
+    for bad in (
+        {"paths": [["b.test", "/v1"]]},  # not one of its hosts
+        {"paths": [["a.test", "/v1/../x"]]},
+        {"paths": [["a.test", "/v1/"]]},
+        {"paths": [["a.test", ""]]},
+        {"methods": ["G ET"]},
+    ):
+        path.write_text(json.dumps([{**item, **bad}]))
+        with pytest.raises(ValueError):
+            egress.load_secrets(path)
+
+
+def limited_setup(tmp_path, paths=(("api.test", "/repos/x"),), methods=("GET", "POST"), more=()):
+    origin_ca = CertAuthority([], state_dir=tmp_path / "origin")
+    verify = ssl.create_default_context(cadata=origin_ca.cert_pem.decode())
+    secret = Secret("API_KEY", "sk-live-SECRET-0123456789", ("api.test",),
+                    PLACEHOLDER_PREFIX + "a" * 32, tuple(paths), tuple(methods))  # fmt: skip
+    dns = FakeDNS({"api.test": [["127.0.0.1"]]})
+    ca = CertAuthority(["api.test"], state_dir=tmp_path / "run")
+    proxy = make_proxy(tmp_path, "net/allow:api.test\nnet/allow:127.0.0.1", dns,
+                       secrets=[secret, *more], verify=verify, ca=ca)  # fmt: skip
+    return origin_ca, proxy, secret
+
+
+async def one_request(port, proxy, origin, request: bytes) -> bytes:
+    """One request on a fresh TLS session to api.test; everything the proxy answers."""
+    reader, writer = await tls_through(port, proxy, "api.test", origin.port)
+    writer.write(request)
+    await writer.drain()
+    data = await asyncio.wait_for(reader.read(), 5)
+    writer.close()
+    return data
+
+
+def req(line: str, auth: str | None, extra: str = "") -> bytes:
+    key = f"Authorization: Bearer {auth}\r\n" if auth else ""
+    return f"{line} HTTP/1.1\r\nHost: api.test\r\n{key}{extra}Connection: close\r\n\r\n".encode()
+
+
+def test_a_limited_secret_goes_only_to_matching_requests(tmp_path):
+    origin_ca, proxy, secret = limited_setup(tmp_path)
+    ph = secret.placeholder
+    allowed = [
+        "GET /repos/x",
+        "GET /repos/x/",
+        "POST /repos/x/issues?state=open&next=/../../user",
+        "GET /repos/x/%69ssues",
+        "GET https://api.test/repos/x/pulls",  # rewritten to its path, then checked
+    ]
+    refused = [
+        "GET /repos/xy",
+        "GET /repos/x.git",
+        "GET /repos",
+        "GET /",
+        "GET /user",
+        "GET /REPOS/x",
+        "GET /Repos/X/issues",
+        "GET /repos/x/../y",
+        "GET /repos/x/../../user",
+        "GET /repos/x/%2e%2e/y",
+        "GET /repos/x/.%2E/y",
+        "GET /repos/x%2f..%2fy",
+        "GET /repos/x/..%2fy",
+        "GET /repos/x/%252e%252e/y",
+        "GET /repos/x/..%5cy",
+        "GET /repos/x//y",
+        "GET //repos/x",
+        "GET /repos/x/..;/y",
+        "GET /repos/x/%c0%ae%c0%ae/y",
+        "GET /repos/x/%00",
+        "GET /other?path=/repos/x",
+        "GET /other?/repos/x",
+        "GET /other#/repos/x",
+        "GET https://api.test/user",
+        "GET https://api.test/repos/x/../y",
+        "DELETE /repos/x",
+        "PUT /repos/x",
+        "get /repos/x",
+        "Get /repos/x",
+        "GETT /repos/x",
+        "OPTIONS *",
+    ]
+    overrides = [
+        "X-HTTP-Method-Override: DELETE\r\n",
+        "x-http-method: DELETE\r\n",
+        "X-Method-Override: DELETE\r\n",
+        "X-Original-URL: /user\r\n",
+        "X-Rewrite-Url: /user\r\n",
+    ]
+
+    async def go():
+        origin = await Origin(origin_ca.server_context("api.test")).start()
+        server, port = await start_proxy(proxy)
+        ok = [await one_request(port, proxy, origin, req(line, ph)) for line in allowed]
+        sent = len(origin.received)
+        no = [await one_request(port, proxy, origin, req(line, ph)) for line in refused]
+        # the same requests with no placeholder at all: still refused, nothing is sent
+        bare = [await one_request(port, proxy, origin, req(line, None)) for line in refused]
+        # a header a host may take the method or path from, on a request that otherwise fits
+        over = [await one_request(port, proxy, origin, req("GET /repos/x", ph, h))
+                for h in overrides]  # fmt: skip
+        server.close()
+        origin.close()
+        return ok, sent, no, bare, over, origin.received
+
+    ok, sent, no, bare, over, received = run(go())
+    for line, resp in zip(allowed, ok, strict=True):
+        assert resp.startswith(b"HTTP/1.1 200"), line
+        assert b"auth=Bearer sk-live-SECRET-0123456789" in resp, line
+    assert sent == len(allowed)
+    for line, resp in zip(refused * 2 + overrides, no + bare + over, strict=True):
+        assert resp.startswith((b"HTTP/1.1 403", b"HTTP/1.1 400")), (line, resp[:40])
+        assert b"SECRET" not in resp
+    # nothing but the matching requests reached the host, with or without the key
+    assert len(received) == len(allowed)
+    assert b"GET /repos/x/pulls HTTP/1.1" in received[4]
+    log = (tmp_path / "net-audit.jsonl").read_text()
+    assert "GET /user: outside what secret API_KEY is limited to; nothing sent" in log
+    assert "sk-live" not in log and PLACEHOLDER_PREFIX not in log
+
+
+def test_a_refused_request_ends_the_connection_and_a_query_is_not_logged(tmp_path):
+    origin_ca, proxy, secret = limited_setup(tmp_path)
+
+    async def go():
+        origin = await Origin(origin_ca.server_context("api.test")).start()
+        server, port = await start_proxy(proxy)
+        reader, writer = await tls_through(port, proxy, "api.test", origin.port)
+        first = await exchange(reader, writer, (
+            "GET /repos/x HTTP/1.1\r\nHost: api.test\r\n"
+            f"Authorization: Bearer {secret.placeholder}\r\n\r\n"
+        ).encode())  # fmt: skip
+        # keep-alive: the second request is outside the limit, a third is pipelined behind it
+        writer.write((
+            "GET /user?token=query-TOKEN HTTP/1.1\r\nHost: api.test\r\n"
+            f"Authorization: Bearer {secret.placeholder}\r\n\r\n"
+            "GET /repos/x HTTP/1.1\r\nHost: api.test\r\n"
+            f"Authorization: Bearer {secret.placeholder}\r\n\r\n"
+        ).encode())  # fmt: skip
+        rest = await asyncio.wait_for(reader.read(), 5)
+        writer.close()
+        server.close()
+        origin.close()
+        return first, rest, origin.received
+
+    first, rest, received = run(go())
+    assert first.startswith(b"HTTP/1.1 200")
+    assert rest.startswith(b"HTTP/1.1 403") and rest.count(b"HTTP/1.1 ") == 1
+    assert len(received) == 1
+    assert "query-TOKEN" not in (tmp_path / "net-audit.jsonl").read_text()
+
+
+def test_limits_are_per_secret_when_two_share_a_host(tmp_path):
+    wide = Secret("WIDE", "wide-SECRET-value", ("api.test",), PLACEHOLDER_PREFIX + "c" * 32)
+    origin_ca, proxy, narrow = limited_setup(tmp_path, methods=(), more=[wide])
+
+    async def go():
+        origin = await Origin(origin_ca.server_context("api.test")).start()
+        server, port = await start_proxy(proxy)
+        # outside NARROW's limit, the unlimited secret still works
+        a = await one_request(port, proxy, origin, req("GET /user", wide.placeholder))
+        # but NARROW's placeholder there is refused, in any header
+        b = await one_request(port, proxy, origin, req("GET /user", narrow.placeholder))
+        c = await one_request(port, proxy, origin, req(
+            "GET /user", wide.placeholder, f"X-Other: {narrow.placeholder}\r\n"))  # fmt: skip
+        # inside the limit both go in
+        d = await one_request(port, proxy, origin, req(
+            "GET /repos/x", wide.placeholder, f"X-Api-Key: {narrow.placeholder}\r\n"))  # fmt: skip
+        server.close()
+        origin.close()
+        return a, b, c, d, origin.seen()
+
+    a, b, c, d, seen = run(go())
+    assert a.startswith(b"HTTP/1.1 200") and b"auth=Bearer wide-SECRET-value" in a
+    assert b.startswith(b"HTTP/1.1 403") and c.startswith(b"HTTP/1.1 403")
+    assert d.startswith(b"HTTP/1.1 200")
+    assert seen.count(b"sk-live-SECRET-0123456789") == 1
+    assert b"X-Api-Key: sk-live-SECRET-0123456789" in seen
+    assert PLACEHOLDER_PREFIX.encode() not in seen
+    log = (tmp_path / "net-audit.jsonl").read_text()
+    assert "GET /user: outside what secret API_KEY is limited to; nothing sent" in log
+
+
+def test_a_method_limit_alone_and_a_path_limit_alone(tmp_path):
+    origin_ca, proxy, secret = limited_setup(tmp_path, paths=(), methods=("GET",))
+    ph = secret.placeholder
+
+    async def go():
+        origin = await Origin(origin_ca.server_context("api.test")).start()
+        server, port = await start_proxy(proxy)
+        out = [
+            await one_request(port, proxy, origin, req("GET /any/../path", ph)),  # no path limit
+            await one_request(port, proxy, origin, req("POST /x", ph, "Content-Length: 0\r\n")),
+            await one_request(port, proxy, origin, req("HEAD /x", None)),
+        ]
+        server.close()
+        origin.close()
+        return out, origin.received
+
+    (get, post, head), received = run(go())
+    assert get.startswith(b"HTTP/1.1 200")
+    assert post.startswith(b"HTTP/1.1 403") and head.startswith(b"HTTP/1.1 403")
+    assert len(received) == 1
+
+
 def test_a_bound_host_with_an_untrusted_certificate_gets_nothing(tmp_path):
     _, proxy, secret, _ = secret_setup(tmp_path)
     impostor = CertAuthority([], state_dir=tmp_path / "impostor")
@@ -873,6 +1214,31 @@ def test_vm_run_secret_value_never_reaches_the_command_line(tmp_path, capsys, mo
     assert code == 2
 
 
+def test_vm_run_secret_limits(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("API_KEY", "sk-very-secret-value")
+    rules = "fs/read:**\nnet/allow:api.test\n"
+    code, line, err = _run_dry(
+        tmp_path, capsys, rules, "--secret", "API_KEY=api.test/repos/me/proj,api.test/user",
+        "--secret-methods", "API_KEY=get,HEAD",
+    )  # fmt: skip
+    assert code == 0
+    assert "in for api.test/repos/me/proj, api.test/user (GET, HEAD only)" in err
+    assert "sk-very-secret-value" not in " ".join(line) + err
+    for bad in (
+        ["--secret", "API_KEY=api.test/a/../b"],
+        ["--secret", "API_KEY=api.test/a,api.test"],
+        ["--secret", "API_KEY=api.test/a%2fb"],
+        ["--secret", "API_KEY=api.test", "--secret-methods", "API_KEY=GET,"],
+        ["--secret", "API_KEY=api.test", "--secret-methods", "API_KEY"],
+        ["--secret", "API_KEY=api.test", "--secret-methods", "OTHER=GET"],
+        ["--secret", "API_KEY=api.test", "--secret-methods", "API_KEY=GET",
+         "--secret-methods", "API_KEY=POST"],
+        ["--secret-methods", "API_KEY=GET", "--network", "rules"],
+    ):  # fmt: skip
+        code, _, err = _run_dry(tmp_path, capsys, rules, *bad)
+        assert code == 2 and "Cannot start" in err, bad
+
+
 def test_vm_run_writes_the_secret_only_to_a_private_file_and_removes_it(tmp_path, monkeypatch):
     monkeypatch.setenv("API_KEY", "sk-very-secret-value")
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "home"))
@@ -900,6 +1266,7 @@ def test_vm_run_writes_the_secret_only_to_a_private_file_and_removes_it(tmp_path
     assert code == 0
     assert seen["mode"] == 0o600
     assert seen["data"][0]["value"] == "sk-very-secret-value"
+    assert seen["data"][0]["paths"] == [] and seen["data"][0]["methods"] == []
     assert "sk-very-secret-value" not in " ".join(seen["line"])
     assert not seen["src"].exists()
 

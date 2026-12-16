@@ -313,24 +313,12 @@ class SignedStore:
 
     def getdel(self, key: str) -> str | None:
         if not signs(key):
-            consume = getattr(self.inner, "getdel", None)
-            if consume is not None:
-                return consume(key)
-            raw = self.inner.get(key)
-            if raw is not None:
-                self.inner.delete(key)
-            return raw
+            return self.inner.getdel(key)
         # Checked before it is taken, so a record that is refused is left where it is.
         raw = self.inner.get(key)
         if raw is None or self._open(key, None, raw) is None:
             return None
-        consume = getattr(self.inner, "getdel", None)
-        if consume is not None:
-            taken = consume(key)
-        else:
-            taken = self.inner.get(key)
-            if taken is not None:
-                self.inner.delete(key)
+        taken = self.inner.getdel(key)
         if taken is None:
             return None  # someone else took it first
         return self._open(key, None, taken)
@@ -394,28 +382,22 @@ class SignedStore:
     def replace_raw(self, key: str, raw: str, new: str) -> bool:
         """Replace the stored record only if it is still exactly `raw`, as stored and
         whether or not it verifies, with `new` signed. For a record signed under an
-        earlier key, which `replace` cannot match. False when it changed meanwhile or
-        the store below cannot swap."""
-        swap = getattr(self.inner, "swap", None)
-        if swap is None:
-            return False
-        return bool(swap(key, raw, self._seal(key, None, new) if signs(key) else new))
+        earlier key, which `replace` cannot match. False when it changed meanwhile."""
+        return self.inner.swap(key, raw, self._seal(key, None, new) if signs(key) else new)
 
     def replace(self, key: str, old: str, new: str) -> bool:
         """Change a string from `old` to `new` only if it still says `old`. Keeps its expiry.
-        False both when it changed meanwhile and when the store below cannot swap; a
-        caller that retries ends with a plain write either way."""
+        False when it changed meanwhile; a caller that retries ends with a plain write."""
         raw = self.inner.get(key)
-        swap = getattr(self.inner, "swap", None)
-        if raw is None or swap is None:
+        if raw is None:
             return False
         if not signs(key):
             # Read as `get` reads it: a record of a kind that is never signed is not
             # refused for having no signature.
-            return bool(swap(key, old, new))
+            return self.inner.swap(key, old, new)
         if self._open(key, None, raw) != old:
             return False
-        return bool(swap(key, raw, self._seal(key, None, new)))
+        return self.inner.swap(key, raw, self._seal(key, None, new))
 
     def hreplace(self, key: str, field: str, old: str, new: str) -> bool:
         """Change one hash field from `old` to `new` only if it still says `old`."""
@@ -437,8 +419,7 @@ class SignedStore:
         sealed = self._seal(key, field, raw)
         try:
             if field is None:
-                swap = getattr(self.inner, "swap", None)
-                done = swap is not None and swap(key, raw, sealed)
+                done = self.inner.swap(key, raw, sealed)
             else:
                 swap = getattr(self.inner, "hswap", None)
                 done = swap is not None and swap(key, field, raw, sealed)
@@ -539,14 +520,16 @@ class ActorStore:
         return self.inner.get(self._key(key))
 
     def getdel(self, key: str) -> str | None:
-        full = self._key(key)
-        consume = getattr(self.inner, "getdel", None)
-        if consume is None:
-            value = self.inner.get(full)
-            if value is not None:
-                self.inner.delete(full)
-            return value
-        return consume(full)
+        return self.inner.getdel(self._key(key))
+
+    def swap(self, key: str, old: str, new: str) -> bool:
+        """Change a string from `old` to `new` only if it still says `old`."""
+        # `replace` first: on a signing store it checks and signs, `swap` would not.
+        replace = getattr(self.inner, "replace", None) or self.inner.swap
+        return bool(replace(self._key(key), old, new))
+
+    def replace_list(self, key: str, items: list[str]) -> None:
+        self.inner.replace_list(self._key(key), items)
 
     def set(self, key: str, value: str, ex: int | None = None) -> None:
         self.inner.set(self._key(key), value, ex=ex)

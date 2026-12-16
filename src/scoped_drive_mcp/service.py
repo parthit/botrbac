@@ -229,6 +229,15 @@ TOP_LEVEL_NOTE = (
     "to see inside it."
 )
 
+# Google's drive.file permission opens a picked folder but not the files already in it,
+# so a folder that looks empty here may not be empty in Drive.
+EMPTY_FOLDER_NOTE = (
+    "No files in this folder are open to Bot RBAC. It may still hold files in Google "
+    "Drive: Google opens a picked folder but not the files already inside it. Its "
+    "owner can open this folder on their Files page and choose 'Pick files in this folder'. "
+    "Files created here through these tools are listed."
+)
+
 # MCP returns the payload twice (text content and structured content), and base64 grows by
 # 4/3. 1 MiB of raw bytes stays under the 4.5 MB response limit on the current host.
 DOWNLOAD_BYTE_CAP = 1024 * 1024
@@ -619,11 +628,14 @@ class DriveService:
             if not page_token:
                 break
         truncated = len(items) > wanted or bool(page_token)
-        return {
+        result: dict[str, Any] = {
             "folder": self._public(meta, memo),
             "files": items[offset:wanted],
             "truncated": truncated,
         }
+        if not items:
+            result["note"] = EMPTY_FOLDER_NOTE
+        return result
 
     def get_metadata(self, file_id: str) -> dict[str, Any]:
         return self._public(self._get_in_scope(file_id))

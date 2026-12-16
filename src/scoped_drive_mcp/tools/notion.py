@@ -62,17 +62,26 @@ def register(mcp: FastMCP, notion: NotionService | None, notion_create: bool) ->
         @require("notion_create_page")
         async def notion_create_page(
             parent_page_id: Annotated[
-                str, Field(description="The allowed page to create under: its id or URL.")
+                str,
+                Field(description="The allowed page or database to create in: its id or URL."),
             ],
             title: Annotated[str, Field(description="The new page's title (up to 200 chars).")],
             content: Annotated[
                 str, Field(description="The page body as plain text (up to 20,000 chars).")
             ] = "",
+            properties: Annotated[
+                dict[str, Any] | None,
+                Field(description="Database rows only: property name to a simple value."),
+            ] = None,
         ) -> dict[str, Any]:
-            """Create a new Notion page under an allowed page (or a page inside one).
-            parent_page_id may be a Notion id or URL. content is plain text: blank lines
-            split paragraphs, and lines starting with #, -, 1., - [ ], > or a ``` fence
-            become headings, list items, to-dos, quotes and code. At most 200 characters
-            of title, 20,000 of content and 100 blocks. Existing pages are never changed. On
-            notion_cannot_create, pass its message to the human."""
-            return await _run(notion_writer.create_page, parent_page_id, title, content)
+            """Create a new Notion page under an allowed page (or a page inside one), or a
+            new row in an allowed database. parent_page_id may be a Notion id or URL.
+            content is plain text: blank lines split paragraphs, and lines starting with
+            #, -, 1., - [ ], > or a ``` fence become headings, list items, to-dos, quotes
+            and code. For a database, title names the row and properties sets its other
+            properties by exact name: text, a number, true or false, an existing option
+            name (a list of them for multi-select), a date (2026-09-15), a URL, an email
+            or a phone number. Any other property type is refused. At most 200 characters
+            of title, 20,000 of content, 100 blocks and 20 properties. Existing pages are
+            never changed. On notion_cannot_create, pass its message to the human."""
+            return await _run(notion_writer.create_page, parent_page_id, title, content, properties)

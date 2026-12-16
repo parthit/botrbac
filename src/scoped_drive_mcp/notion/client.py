@@ -6,16 +6,19 @@ pages are the outer limit. Bot RBAC's own Notion allowlist (chosen on Files) is 
 limit that assistants are held to.
 
 The reads are: search, retrieve a page, database or block, list a block's children and
-query a database. The one write is creating a new page under a page (`create_page`),
-with a body this module builds from plain text (`blocks_from_text`). Nothing here edits,
-moves or deletes what is already in Notion.
+query a database. The one write is creating a new page: under a page (`create_page`) or
+as a row of a database (`create_row`), with a body this module builds from plain text
+(`blocks_from_text`) and, for a row, property values it builds from simple values
+(`property_value`). Nothing here edits, moves or deletes what is already in Notion.
 """
 
 import base64
 import contextlib
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
@@ -205,6 +208,9 @@ class NotionApi(Protocol):
     def create_page(
         self, parent_page_id: str, title: str, children: list[dict[str, Any]]
     ) -> dict[str, Any]: ...
+    def create_row(
+        self, database_id: str, properties: dict[str, Any], children: list[dict[str, Any]]
+    ) -> dict[str, Any]: ...
 
 
 # Connections to api.notion.com, shared by every HttpNotionApi (httppool.py).
@@ -293,6 +299,20 @@ class HttpNotionApi:
         body: dict[str, Any] = {
             "parent": {"type": "page_id", "page_id": parent_page_id},
             "properties": {"title": {"title": rich_text(title)}},
+        }
+        if children:
+            body["children"] = children
+        return self._call("POST", "/pages", json=body)
+
+    def create_row(
+        self, database_id: str, properties: dict[str, Any], children: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """A new page in a database (a row). `properties` is keyed by the database's own
+        property names, each value built by `property_value`. Same capability as
+        `create_page`."""
+        body: dict[str, Any] = {
+            "parent": {"type": "database_id", "database_id": database_id},
+            "properties": properties,
         }
         if children:
             body["children"] = children
@@ -525,3 +545,142 @@ def blocks_from_text(text: str, max_blocks: int = MAX_BLOCKS) -> list[dict[str, 
         add(_block("code", "\n".join(code), language="plain text"))
     flush()
     return blocks
+
+
+# ---- writing: simple values to a database row's properties ---------------------------
+
+# The property types a new row may set, and what a caller sends for each. Everything else
+# (people, relation, files, formula, rollup and the rest) is refused, never dropped.
+WRITABLE_PROPERTY_TYPES = (
+    "title",
+    "rich_text",
+    "number",
+    "checkbox",
+    "select",
+    "multi_select",
+    "status",
+    "date",
+    "url",
+    "email",
+    "phone_number",
+)
+# Characters in one text or URL value, and in an email address or phone number.
+PROPERTY_TEXT_CHARS = 2000
+PROPERTY_SHORT_CHARS = 200
+# Options one multi-select value may name.
+PROPERTY_OPTIONS = 20
+
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DATE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_TYPE_NAME = re.compile(r"[a-z_]{1,40}")
+
+
+class PropertyValueError(ValueError):
+    """A value does not fit its property. The message says what the property takes and
+    holds nothing read from Notion."""
+
+
+def option_names(schema: dict[str, Any]) -> list[str]:
+    """The option names of a select, multi-select or status property, from its schema."""
+    kind = schema.get("type")
+    body = schema.get(kind) if isinstance(kind, str) else None
+    options = body.get("options") if isinstance(body, dict) else None
+    if not isinstance(options, list):
+        return []
+    return [o["name"] for o in options if isinstance(o, dict) and isinstance(o.get("name"), str)]
+
+
+def _one_line(value: object, what: str, limit: int) -> str:
+    if not isinstance(value, str):
+        raise PropertyValueError(f"takes {what} as text")
+    text = value.strip()
+    if not text:
+        raise PropertyValueError("must not be empty; leave the property out instead")
+    if len(text) > limit:
+        raise PropertyValueError(f"is too long (at most {limit} characters)")
+    if _CONTROL.search(text):
+        raise PropertyValueError(f"takes {what} on one line")
+    return text
+
+
+def _option(value: object, known: list[str]) -> dict[str, str]:
+    # Notion adds an option it has not seen to the database (select, multi-select). That
+    # would change something that already exists, so only an existing name is sent.
+    if not isinstance(value, str) or value not in known:
+        raise PropertyValueError("takes the exact name of one of its existing options")
+    return {"name": value}
+
+
+def property_value(schema: dict[str, Any], value: object) -> dict[str, Any]:
+    """One simple value as the Notion property value for a property with this schema.
+
+    Built here from a fixed set of shapes: a caller's value is never passed to Notion as
+    JSON of its own. Raises PropertyValueError for a type outside WRITABLE_PROPERTY_TYPES
+    (and for the title, which is not set this way) or a value that does not fit."""
+    kind = schema.get("type")
+    if kind == "rich_text":
+        if not isinstance(value, str):
+            raise PropertyValueError("takes text")
+        if not value.strip():
+            raise PropertyValueError("must not be empty; leave the property out instead")
+        if len(value) > PROPERTY_TEXT_CHARS:
+            raise PropertyValueError(f"is too long (at most {PROPERTY_TEXT_CHARS} characters)")
+        return {"rich_text": rich_text(value)}
+    if kind == "number":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise PropertyValueError("takes a number")
+        if not math.isfinite(value) or abs(value) > 1e15:
+            raise PropertyValueError("takes a number Notion can hold")
+        return {"number": value}
+    if kind == "checkbox":
+        if not isinstance(value, bool):
+            raise PropertyValueError("takes true or false")
+        return {"checkbox": value}
+    if kind in ("select", "status"):
+        return {kind: _option(value, option_names(schema))}
+    if kind == "multi_select":
+        if not isinstance(value, list):
+            raise PropertyValueError("takes a list of its existing option names")
+        if len(value) > PROPERTY_OPTIONS:
+            raise PropertyValueError(f"takes at most {PROPERTY_OPTIONS} options")
+        known = option_names(schema)
+        chosen = [_option(v, known) for v in value]
+        if len({c["name"] for c in chosen}) != len(chosen):
+            raise PropertyValueError("names the same option twice")
+        return {"multi_select": chosen}
+    if kind == "date":
+        wanted = "a date (2026-09-15) or a date and time with an offset (2026-09-15T14:30:00Z)"
+        if not isinstance(value, str):
+            raise PropertyValueError(f"takes {wanted}")
+        text = value.strip()
+        try:
+            if _DATE.fullmatch(text):
+                date.fromisoformat(text)
+            elif _DATE_TIME.fullmatch(text):
+                datetime.fromisoformat(text.replace("Z", "+00:00"))
+            else:
+                raise ValueError
+        except ValueError:
+            raise PropertyValueError(f"takes {wanted}") from None
+        return {"date": {"start": text}}
+    if kind == "url":
+        text = _one_line(value, "a web address", PROPERTY_TEXT_CHARS)
+        if not text.lower().startswith(("https://", "http://")) or " " in text:
+            raise PropertyValueError("takes a web address starting with https:// or http://")
+        return {"url": text}
+    if kind == "email":
+        text = _one_line(value, "an email address", PROPERTY_SHORT_CHARS)
+        if "@" not in text or " " in text:
+            raise PropertyValueError("takes an email address")
+        return {"email": text}
+    if kind == "phone_number":
+        return {"phone_number": _one_line(value, "a phone number", PROPERTY_SHORT_CHARS)}
+    if kind == "title":
+        raise PropertyValueError("is the row's title; set it with title, not in properties")
+    # Notion's own type name (people, relation, formula, ...), kept only if it looks like one.
+    named = f"is a {kind} property" if isinstance(kind, str) and _TYPE_NAME.fullmatch(kind) else ""
+    raise PropertyValueError(
+        f"{named or 'has a type'}, which cannot be set here. The types that can: "
+        + ", ".join(t for t in WRITABLE_PROPERTY_TYPES if t != "title")
+    )
