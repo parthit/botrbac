@@ -63,6 +63,9 @@ def write_env(path: Path, values: dict[str, str]) -> dict[str, str]:
     Returns {name: "written" | "kept"}. A line `NAME=` or `export NAME=` that is empty
     (or holds only a comment) is filled in place; a missing name is added at the end.
     Nothing else in the file changes. The file is only ever written with mode 0600."""
+    # A link is followed: the file it points at is the one written and tightened, and the
+    # link stays a link (os.replace on the link itself would swap it for a plain file).
+    path = path.resolve()
     lines = path.read_text().splitlines() if path.exists() else []
     done: dict[str, str] = {}
     for name, value in values.items():

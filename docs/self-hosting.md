@@ -308,7 +308,7 @@ as above. [releasing.md](releasing.md#after-the-first-release) says why.)
 | --- | --- |
 | `--init` | Writes a starter settings file with `SESSION_SECRET` and `ENCRYPTION_KEY` in it and stops. The file is readable only by you, values already in it are kept, and no secret is printed. `--cron` adds `CRON_SECRET`, `--push` a VAPID key pair ([push notifications](#push-notifications)). |
 | `--check` | Says which settings are missing or unusable, by name, and stops. Exit code 0 when the site can run. |
-| `--env-file FILE` | The settings file to read or write. Default: `.env` in the current folder, when there is one. A variable set in the environment wins over the file. |
+| `--env-file FILE` | The settings file to read or write. Default: `.env` in the current folder, when there is one; the command then prints that file's full path, because it decides who the admin is (`OWNER_EMAIL`). A variable set in the environment wins over the file. |
 | `--host`, `--port` | Where to listen. Default `127.0.0.1:8000`: this computer only. |
 
 `python -m scoped_drive_mcp` is the same command.

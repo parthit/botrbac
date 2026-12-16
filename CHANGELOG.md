@@ -105,7 +105,8 @@ this is the first release since 0.1.0, and the first one meant for PyPI.
   `SESSION_SECRET` and `ENCRYPTION_KEY` in it (values already there are kept, no secret is printed;
   `--cron` and `--push` add `CRON_SECRET` and a VAPID pair), `botrbac serve --check` names what is still
   missing, and `botrbac serve` starts it on `127.0.0.1:8000` (`--host`, `--port`, `--env-file`). It says
-  so when other computers can reach it, and does not start on a setting it cannot use.
+  so when other computers can reach it, and does not start on a setting it cannot use. When it reads a
+  `.env` nobody named, it prints that file's full path.
   `python -m scoped_drive_mcp` is the same command
   ([self-hosting.md](docs/self-hosting.md#run-it-from-the-package)).
 - Python 3.13 and 3.14 are supported next to 3.12. CI runs the tests on all three and installs and runs

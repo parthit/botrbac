@@ -140,6 +140,36 @@ def test_push_and_cron_need_init(capsys) -> None:
     assert "go with --init" in capsys.readouterr().err
 
 
+def test_init_and_check_together_are_refused(clean, capsys) -> None:
+    assert cli.main(["serve", "--init", "--check"]) == 2
+    assert "separate steps" in capsys.readouterr().err
+    assert not (clean / ".env").exists()
+
+
+def test_init_writes_through_a_link_and_leaves_it_a_link(clean) -> None:
+    real = clean / "kept" / "site.env"
+    real.parent.mkdir()
+    real.write_text("OWNER_EMAIL=me@example.com\n")
+    (clean / ".env").symlink_to(real)
+    assert cli.main(["serve", "--init"]) == 0
+    assert (clean / ".env").is_symlink()
+    values = _env(real)
+    assert values["OWNER_EMAIL"] == "me@example.com" and values["SESSION_SECRET"]
+    assert real.stat().st_mode & 0o077 == 0
+
+
+def test_a_file_nobody_named_is_named_in_full(clean, capsys) -> None:
+    """`.env` in the current folder is read without being asked for, and it can set
+    OWNER_EMAIL, so the run says exactly which file that was."""
+    (clean / ".env").write_text("OWNER_EMAIL=me@example.com\n")
+    cli.main(["serve", "--check"])
+    out = capsys.readouterr().out
+    assert f"That is {(clean / '.env').resolve()}, found in this folder." in out
+    assert "give --env-file" in out
+    cli.main(["serve", "--check", "--env-file", ".env"])
+    assert "found in this folder" not in capsys.readouterr().out
+
+
 # ---- --check ---------------------------------------------------------------------------
 
 
@@ -271,7 +301,7 @@ def test_without_the_server_extra_serve_says_how_to_get_it(monkeypatch, capsys) 
     assert f'pipx install --force "botrbac[server] @ {source}"' in err
 
 
-def test_a_server_package_found_missing_later_gets_the_same_answer(monkeypatch, capsys) -> None:
+def test_a_server_package_missing_at_import_gets_the_same_answer(monkeypatch, capsys) -> None:
     def missing(name: str):
         assert name == "scoped_drive_mcp.serve"
         raise ModuleNotFoundError("No module named 'pypdf'", name="pypdf")
@@ -279,6 +309,15 @@ def test_a_server_package_found_missing_later_gets_the_same_answer(monkeypatch, 
     monkeypatch.setattr(cli.importlib, "import_module", missing)
     assert cli.main(["serve"]) == 1
     assert "missing: pypdf" in capsys.readouterr().err
+
+
+def test_a_module_missing_once_running_is_not_blamed_on_the_extra(monkeypatch) -> None:
+    def broken(**_: object) -> int:
+        raise ModuleNotFoundError("No module named 'elsewhere'", name="elsewhere")
+
+    monkeypatch.setattr(serve, "main", broken)
+    with pytest.raises(ModuleNotFoundError, match="elsewhere"):
+        cli.main(["serve"])
 
 
 def test_python_m_scoped_drive_mcp_is_botrbac_serve(capsys) -> None:

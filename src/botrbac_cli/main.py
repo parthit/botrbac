@@ -780,26 +780,31 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if (args.push or args.cron) and not args.init:
         print("--push and --cron go with --init.", file=sys.stderr)
         return 2
+    if args.init and args.check:
+        print("--init and --check are separate steps: run --init, then --check.", file=sys.stderr)
+        return 2
     absent = [name for name in _SERVER_ONLY if importlib.util.find_spec(name) is None]
     if absent:
         print(_server_extra_hint(", ".join(absent)), file=sys.stderr)
         return 1
+    # Only the import: a module found missing once the server is running is some other
+    # fault, and "install the server extra" would be the wrong advice for it.
     try:
         serve = importlib.import_module(_SERVE_MODULE)
-        return int(
-            serve.main(
-                host=args.host,
-                port=args.port,
-                env_file=args.env_file,
-                do_init=args.init,
-                do_check=args.check,
-                push=args.push,
-                cron=args.cron,
-            )
-        )
     except ModuleNotFoundError as exc:
         print(_server_extra_hint(exc.name or "a server package"), file=sys.stderr)
         return 1
+    return int(
+        serve.main(
+            host=args.host,
+            port=args.port,
+            env_file=args.env_file,
+            do_init=args.init,
+            do_check=args.check,
+            push=args.push,
+            cron=args.cron,
+        )
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

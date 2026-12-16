@@ -213,4 +213,12 @@ def main(
     if path.is_file():
         names = load_env(path)
         print(f"Settings: {len(names)} read from {path}.", flush=True)
+        if not env_file:
+            # Nobody named this file: it is whatever `.env` the current folder holds, and it
+            # can set OWNER_EMAIL (who the admin is). Say exactly which file that was.
+            print(
+                f"  That is {path.resolve()}, found in this folder. To use another file, "
+                "or none from here, give --env-file.",
+                flush=True,
+            )
     return check(host, port) if do_check else run(host, port)
