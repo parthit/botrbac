@@ -207,7 +207,7 @@ again with the same arguments plus `page_token` set to it. This works for `list_
 too, folders first and then by name), `search_files`, `list_shared_folder`, `search_shared_files` (when
 `owner` is given), `list_drops`, `onedrive_list_folder`, `onedrive_search` and `notion_search`. A search
 looks inside at most 5,000 shared folders; past that, `search_files` says `folder_limit_reached` and matches
-in the other folders are missing (browse them with `list_folder`). `truncated` without a token means the listing cannot be continued further. The X tools
+in the other folders are missing (browse them with `list_folder`). `truncated` without a token means the listing cannot be continued further. A Drive folder with nothing to list carries a `note`: Google opens a picked folder but not the files already inside it, so the folder may not be empty in Drive, and its owner picks those files on the Files page. The X tools
 have no further pages: `twitter_read_timeline` and `twitter_search` return up to 100 posts in one call.
 
 A page token is not a cursor from Google, Microsoft or Notion, and it is not a pass:
