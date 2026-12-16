@@ -1,0 +1,355 @@
+"""`botrbac serve`: the starter settings file, the settings check, the run, and the door from
+the CLI to the server package; plus the `--json` forms of roles, log and servers."""
+
+import json
+import os
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import botrbac_cli
+from botrbac_cli import main as cli
+from botrbac_cli import policy
+from botrbac_cli.queue import AuditQueue
+from scoped_drive_mcp import serve
+from scoped_drive_mcp.config import Settings
+from tests.terminal_helpers import cache_policy
+
+REPO = Path(__file__).resolve().parent.parent
+# Names a server reads that this test's own environment must not supply.
+_SERVER_NAMES = (
+    "GOOGLE_OAUTH_CLIENT_ID",
+    "GOOGLE_OAUTH_CLIENT_SECRET",
+    "OWNER_EMAIL",
+    "APP_BASE_URL",
+    "SESSION_SECRET",
+    "ENCRYPTION_KEY",
+    "GOOGLE_PICKER_API_KEY",
+    "GOOGLE_CLOUD_PROJECT_NUMBER",
+    "CRON_SECRET",
+    "VAPID_PUBLIC_KEY",
+    "VAPID_PRIVATE_KEY",
+    "DATABASE_URL",
+    "UPSTASH_REDIS_REST_URL",
+    "UPSTASH_REDIS_REST_TOKEN",
+    "KV_REST_API_URL",
+    "KV_REST_API_TOKEN",
+    "API_TOKENS",
+    "VERCEL",
+)
+
+
+@pytest.fixture(autouse=True)
+def clean(tmp_path, monkeypatch):
+    """An empty folder to run in, no server settings, and a botrbac home of its own."""
+    for name in _SERVER_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv(policy.SESSION_ENV, raising=False)
+    monkeypatch.chdir(tmp_path)
+    # `serve` puts its env file into os.environ, as it must; that ends with the test.
+    before = dict(os.environ)
+    yield tmp_path
+    for name in set(os.environ) - set(before):
+        del os.environ[name]
+    os.environ.update(before)
+
+
+def _env(path: Path) -> dict[str, str]:
+    lines = [ln for ln in path.read_text().splitlines() if "=" in ln and not ln.startswith("#")]
+    return dict(line.split("=", 1) for line in lines)
+
+
+def _fill(path: Path, **values: str) -> None:
+    text = path.read_text()
+    for name, value in values.items():
+        assert f"\n{name}=\n" in text, name
+        text = text.replace(f"\n{name}=\n", f"\n{name}={value}\n")
+    path.write_text(text)
+
+
+GOOGLE = {
+    "GOOGLE_OAUTH_CLIENT_ID": "1-x.apps.googleusercontent.com",
+    "GOOGLE_OAUTH_CLIENT_SECRET": "client-secret-value",
+    "OWNER_EMAIL": "me@example.com",
+}
+
+# ---- --init ----------------------------------------------------------------------------
+
+
+def test_every_name_in_the_starter_file_is_a_setting_the_server_reads() -> None:
+    names = {
+        line.lstrip("# ").split("=", 1)[0]
+        for line in serve.STARTER.splitlines()
+        if "=" in line and line.lstrip("# ").split("=", 1)[0].isupper()
+    }
+    assert {"GOOGLE_OAUTH_CLIENT_ID", "OWNER_EMAIL", "APP_BASE_URL", "DATABASE_URL"} <= names
+    usable = {
+        "DATABASE_URL": "postgresql://u@h/d",
+        "UPSTASH_REDIS_REST_URL": "https://r.example",
+        "OWNER_EMAIL": "me@example.com",
+        "APP_BASE_URL": "http://localhost:8000",
+    }
+    for name in names:
+        os.environ[name] = usable.get(name, "1234567890")
+    settings = Settings()
+    # Every required name the starter file offers is one `missing_settings` asks for.
+    assert settings.dashboard_missing() == ["SESSION_SECRET", "ENCRYPTION_KEY"]
+    assert settings.postgres_configured and settings.picker_configured
+
+
+def test_init_writes_a_private_file_and_never_shows_a_secret(clean, capsys) -> None:
+    assert cli.main(["serve", "--init", "--cron"]) == 0
+    out = capsys.readouterr().out
+    env = clean / ".env"
+    values = _env(env)
+    assert env.stat().st_mode & 0o077 == 0
+    assert len(values["SESSION_SECRET"]) >= 32 and len(values["ENCRYPTION_KEY"]) == 44
+    assert len(values["CRON_SECRET"]) == 64
+    assert values["APP_BASE_URL"] == "http://localhost:8000"
+    for secret in ("SESSION_SECRET", "ENCRYPTION_KEY", "CRON_SECRET"):
+        assert f"{secret}: written" in out and values[secret] not in out
+    assert "Created .env" in out and "botrbac serve --env-file .env --check" in out
+
+
+def test_init_again_keeps_what_is_there(clean, capsys) -> None:
+    cli.main(["serve", "--init", "--push"])
+    env = clean / ".env"
+    _fill(env, OWNER_EMAIL="me@example.com")
+    first = _env(env)
+    assert first["VAPID_PUBLIC_KEY"] and first["VAPID_PRIVATE_KEY"]
+    capsys.readouterr()
+    assert cli.main(["serve", "--init", "--push"]) == 0
+    out = capsys.readouterr().out
+    assert _env(env) == first
+    assert "Updated .env" in out and out.count("kept (already set)") == 4
+
+
+def test_init_names_the_address_the_server_will_have(clean) -> None:
+    cli.main(["serve", "--init", "--port", "9100", "--env-file", "my.env"])
+    text = (clean / "my.env").read_text()
+    assert "APP_BASE_URL=http://localhost:9100\n" in text
+    assert "http://localhost:9100/auth/callback" in text
+
+
+def test_push_and_cron_need_init(capsys) -> None:
+    assert cli.main(["serve", "--push"]) == 2
+    assert "go with --init" in capsys.readouterr().err
+
+
+# ---- --check ---------------------------------------------------------------------------
+
+
+def test_check_lists_what_is_missing_by_name(capsys) -> None:
+    assert cli.main(["serve", "--check"]) == 1
+    out = capsys.readouterr().out
+    for name in (*GOOGLE, "APP_BASE_URL", "SESSION_SECRET", "ENCRYPTION_KEY"):
+        assert f"✗ {name} is not set" in out
+    assert "! GOOGLE_PICKER_API_KEY is not set" in out
+    assert "storage: in memory" in out and "Not ready" in out
+
+
+def test_check_passes_once_the_file_is_filled_in(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    capsys.readouterr()
+    assert cli.main(["serve", "--check"]) == 0
+    out = capsys.readouterr().out
+    assert "✓ ready: botrbac serve" in out and "✗" not in out
+    # Only names that have a value are counted, and no value is shown.
+    assert "Settings: 6 read from .env." in out
+    assert GOOGLE["GOOGLE_OAUTH_CLIENT_SECRET"] not in out
+
+
+def test_check_names_a_value_the_server_cannot_use_without_showing_it(clean, capsys) -> None:
+    (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
+    assert cli.main(["serve", "--check"]) == 1
+    out = capsys.readouterr().out
+    assert "✗ ENCRYPTION_KEY:" in out and "not-a-fernet-key-at-all" not in out
+
+
+def test_the_environment_wins_over_the_file(clean, monkeypatch) -> None:
+    (clean / ".env").write_text("OWNER_EMAIL=file@example.com\nAPP_BASE_URL=\nEXTRA_NAME=x\n")
+    monkeypatch.setenv("OWNER_EMAIL", "env@example.com")
+    monkeypatch.delenv("EXTRA_NAME", raising=False)
+    try:
+        assert serve.load_env(clean / ".env") == ["EXTRA_NAME"]
+        assert os.environ["OWNER_EMAIL"] == "env@example.com"
+        assert "APP_BASE_URL" not in os.environ
+    finally:
+        os.environ.pop("EXTRA_NAME", None)
+
+
+def test_a_named_file_that_is_not_there_is_an_error(capsys) -> None:
+    assert cli.main(["serve", "--env-file", "nope.env"]) == 1
+    assert "nope.env does not exist" in capsys.readouterr().out
+
+
+# ---- the run ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def uvicorn_calls(monkeypatch):
+    import uvicorn
+
+    calls: list[dict] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: calls.append({"app": app, **kwargs}))
+    return calls
+
+
+def test_serve_listens_on_this_computer_only_by_default(clean, capsys, uvicorn_calls) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    assert cli.main(["serve"]) == 0
+    (call,) = uvicorn_calls
+    assert (call["host"], call["port"]) == ("127.0.0.1", 8000)
+    out = capsys.readouterr().out
+    assert "Bot RBAC is starting at http://localhost:8000" in out
+    assert "other computers can reach" not in out and "Setup is incomplete" not in out
+    # The app is the real one: its health route answers.
+    from starlette.testclient import TestClient
+
+    assert TestClient(call["app"]).get("/healthz").json() == {"status": "ok"}
+
+
+def test_serve_says_so_when_other_computers_can_reach_it(capsys, uvicorn_calls) -> None:
+    assert cli.main(["serve", "--host", "0.0.0.0", "--port", "9000"]) == 0  # noqa: S104
+    (call,) = uvicorn_calls
+    assert (call["host"], call["port"]) == ("0.0.0.0", 9000)  # noqa: S104
+    out = capsys.readouterr().out
+    assert "other computers can reach this server" in out and "https proxy" in out
+    # Nothing is set here, so it also says the site will show the setup page.
+    assert "Setup is incomplete (GOOGLE_OAUTH_CLIENT_ID" in out
+
+
+def test_serve_does_not_start_on_a_setting_it_cannot_use(clean, capsys, uvicorn_calls) -> None:
+    (clean / ".env").write_text("SESSION_SECRET=short\n")
+    assert cli.main(["serve"]) == 1
+    assert uvicorn_calls == []
+    err = capsys.readouterr().err
+    assert "cannot start" in err and "SESSION_SECRET" in err and "short" not in err.split(":")[-1]
+
+
+@pytest.mark.parametrize(
+    ("host", "port", "address"),
+    [
+        ("127.0.0.1", 8000, "http://localhost:8000"),
+        ("::1", 8000, "http://localhost:8000"),
+        ("0.0.0.0", 80, "http://localhost:80"),  # noqa: S104
+        ("192.168.1.20", 8080, "http://192.168.1.20:8080"),
+        ("fd00::5", 8080, "http://[fd00::5]:8080"),
+        ("box.lan", 8000, "http://box.lan:8000"),
+    ],
+)
+def test_the_address_printed_is_one_a_browser_opens(host, port, address) -> None:
+    assert serve.base_url(host, port) == address
+
+
+# ---- the door from the CLI -------------------------------------------------------------
+
+
+def test_without_the_server_extra_serve_says_how_to_get_it(monkeypatch, capsys) -> None:
+    """A CLI-only install has some of the server's packages (they come with `mcp`), so the
+    server would get part of the way before failing. It is refused before anything runs."""
+    real = cli.importlib.util.find_spec
+    gone = {"jinja2", "psycopg"}
+    monkeypatch.setattr(
+        cli.importlib.util, "find_spec", lambda name: None if name in gone else real(name)
+    )
+    monkeypatch.setattr(cli.importlib, "import_module", lambda name: pytest.fail("imported"))
+    for argv in (["serve"], ["serve", "--init"], ["serve", "--check"]):
+        assert cli.main(argv) == 1
+        err = capsys.readouterr().err
+        assert "needs the server's packages" in err and "missing: jinja2, psycopg" in err
+        assert "Traceback" not in err
+    assert not Path(".env").exists()
+    source = f"git+https://github.com/parthit/botrbac@v{botrbac_cli.__version__}"
+    assert f'uv tool install --force "botrbac[server] @ {source}"' in err
+    assert f'pipx install --force "botrbac[server] @ {source}"' in err
+
+
+def test_a_server_package_found_missing_later_gets_the_same_answer(monkeypatch, capsys) -> None:
+    def missing(name: str):
+        assert name == "scoped_drive_mcp.serve"
+        raise ModuleNotFoundError("No module named 'pypdf'", name="pypdf")
+
+    monkeypatch.setattr(cli.importlib, "import_module", missing)
+    assert cli.main(["serve"]) == 1
+    assert "missing: pypdf" in capsys.readouterr().err
+
+
+def test_python_m_scoped_drive_mcp_is_botrbac_serve(capsys) -> None:
+    argv = sys.argv
+    sys.argv = ["scoped_drive_mcp", "--check"]
+    try:
+        with pytest.raises(SystemExit) as stopped:
+            runpy.run_module("scoped_drive_mcp", run_name="__main__")
+    finally:
+        sys.argv = argv
+    assert stopped.value.code == 1 and "Not ready" in capsys.readouterr().out
+
+
+def test_serve_help_says_what_it_needs() -> None:
+    result = subprocess.run(  # noqa: S603 - this repository's own command
+        [sys.executable, "-m", "botrbac_cli", "serve", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    for word in ("--init", "--check", "--env-file", "--host", "`server` extra", "127.0.0.1"):
+        assert word in result.stdout, word
+
+
+# ---- --json ----------------------------------------------------------------------------
+
+ROLES = [
+    {"id": "r", "name": "Dev", "patterns": ["github/get_*", "cmd/git"]},
+    {"id": "r2", "name": "Reviewer", "patterns": ["github/get_*"]},
+]
+
+
+def test_roles_json_lists_every_role_with_all_its_patterns(monkeypatch, capsys) -> None:
+    cache_policy(["github/get_*", "cmd/git"], name="Dev", roles=ROLES)
+    monkeypatch.setattr(policy, "refresh", lambda api: None)  # offline: the cached list
+    assert cli.main(["roles", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["role"] == "Dev" and out["narrowed_to"] == []
+    assert out["roles"] == [
+        {"id": "r", "name": "Dev", "patterns": ["github/get_*", "cmd/git"], "this_computer": True},
+        {"id": "r2", "name": "Reviewer", "patterns": ["github/get_*"], "this_computer": False},
+    ]
+    assert cli.main(["roles", "reviewer", "--json"]) == 0
+    assert [r["id"] for r in json.loads(capsys.readouterr().out)["roles"]] == ["r2"]
+    assert cli.main(["roles", "nobody", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"error": "no_such_role", "name": "nobody"}
+
+
+def test_log_json_is_one_object_a_line_newest_first(capsys) -> None:
+    queue = AuditQueue()
+    queue.add(decision="allow", tool="github/get_issue")
+    queue.add(decision="block", tool="github/create_issue", reason="not in role")
+    assert cli.main(["log", "--json", "-n", "5"]) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(r["decision"], r["tool"]) for r in rows] == [
+        ("block", "github/create_issue"),
+        ("allow", "github/get_issue"),
+    ]
+    assert rows[0]["reason"] == "not in role" and rows[0]["status"] == "waiting"
+
+
+def test_servers_list_json(capsys) -> None:
+    assert cli.main(["servers", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"servers": []}
+    cli.main(["servers", "add", "notes", "--url", "https://notes.example/mcp"])
+    cli.main(["servers", "add", "github", "--", "npx", "-y", "server-github"])
+    capsys.readouterr()
+    assert cli.main(["servers", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "servers": [
+            {"name": "github", "command": "npx", "args": ["-y", "server-github"]},
+            {"name": "notes", "url": "https://notes.example/mcp"},
+        ]
+    }

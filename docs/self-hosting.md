@@ -17,6 +17,7 @@ or Postgres for storage. Allow about 30 minutes the first time.
 - [6. Connect an assistant](#6-connect-an-assistant)
 - [7. Test it](#7-test-it)
 - [Run it on your computer](#run-it-on-your-computer)
+- [Run it from the package](#run-it-from-the-package)
 - [What a fork must change](#what-a-fork-must-change)
 - [Troubleshooting](#troubleshooting)
 - [Reference: all environment variables](#reference-all-environment-variables)
@@ -248,20 +249,24 @@ with `http://localhost:8000/auth/callback` as a redirect URI.
 
 ```bash
 uv sync
-cp .env.example .env
-uv run python scripts/make_secrets.py           # prints SESSION_SECRET and ENCRYPTION_KEY
+uv run botrbac serve --init        # writes .env with SESSION_SECRET and ENCRYPTION_KEY in it
 ```
 
-Edit `.env`: paste the two secrets, and set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`,
-`GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER`, `OWNER_EMAIL` and
-`APP_BASE_URL=http://localhost:8000`. The picker key's website restriction must include
-`http://localhost:8000/*` and `https://docs.google.com/*`. Leave the Redis variables empty: locally the
-server uses an in-memory store, which is wiped on every restart.
+Edit `.env`: set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_PICKER_API_KEY`,
+`GOOGLE_CLOUD_PROJECT_NUMBER` and `OWNER_EMAIL` (`APP_BASE_URL=http://localhost:8000` is there already).
+The picker key's website restriction must include `http://localhost:8000/*` and
+`https://docs.google.com/*`. Leave the storage lines as they are: locally the server uses an in-memory
+store, which is wiped on every restart. `.env.example` lists every other setting.
 
 ```bash
-uv run --env-file .env uvicorn api.index:app --reload --port 8000
+uv run botrbac serve --check       # names anything still missing
+uv run botrbac serve               # http://localhost:8000
 open http://localhost:8000/        # sign in, connect Drive, allow a folder
 ```
+
+`botrbac serve` reads `.env` from the folder it runs in (or `--env-file FILE`); a variable already set in
+the environment wins over the file. While changing the code, this restarts on every save instead:
+`uv run --env-file .env uvicorn api.index:app --reload --port 8000`.
 
 **Talking to it from an assistant.** Hosted assistants (Claude.ai, ChatGPT, Grok) can't reach `localhost`.
 Two options:
@@ -280,6 +285,42 @@ Tests need no Google account or network:
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
+
+## Run it from the package
+
+The same server without a checkout: the `botrbac` package with its `server` extra. `botrbac` on its own
+is only the [Terminal](terminal.md) command; the extra adds the website, the MCP server and their
+packages. You need the Google OAuth client and picker key from [step 1](#1-google-cloud-oauth-client-and-file-picker).
+
+```bash
+uv tool install "botrbac[server] @ git+https://github.com/parthit/botrbac@<tag or commit>"
+mkdir ~/botrbac-site && cd ~/botrbac-site
+botrbac serve --init               # a private .env with new secrets; fill in the Google settings
+botrbac serve --check              # names anything still missing
+botrbac serve                      # http://localhost:8000
+```
+
+(`pipx install "botrbac[server] @ git+…"` works the same way. Releases are meant to be on PyPI as
+`botrbac` from the first published release on; until that release is there, install from the repository
+as above. [releasing.md](releasing.md#after-the-first-release) says why.)
+
+| Option | What it does |
+| --- | --- |
+| `--init` | Writes a starter settings file with `SESSION_SECRET` and `ENCRYPTION_KEY` in it and stops. The file is readable only by you, values already in it are kept, and no secret is printed. `--cron` adds `CRON_SECRET`, `--push` a VAPID key pair ([push notifications](#push-notifications)). |
+| `--check` | Says which settings are missing or unusable, by name, and stops. Exit code 0 when the site can run. |
+| `--env-file FILE` | The settings file to read or write. Default: `.env` in the current folder, when there is one. A variable set in the environment wins over the file. |
+| `--host`, `--port` | Where to listen. Default `127.0.0.1:8000`: this computer only. |
+
+`python -m scoped_drive_mcp` is the same command.
+
+**Beyond your own computer.** `botrbac serve` speaks plain http and keeps data in memory unless you set
+`DATABASE_URL` (Postgres) or the Upstash Redis pair. To let anyone else reach it, put an https proxy in
+front (Caddy, nginx, a tunnel), set `APP_BASE_URL` to the https address, add `<that address>/auth/callback`
+to the Google client, and set `TRUSTED_PROXY_HOPS=1` so rate limits see the visitor's address and not the
+proxy's ([reference](#reference-all-environment-variables)). The browser-to-storage uploads and
+assistant upload links of [step 2](#2-vercel-project-and-storage) need Vercel Blob and its signing
+function, which this command does not run. A deployment on Vercel remains the way this project is run
+and tested most.
 
 ## What a fork must change
 

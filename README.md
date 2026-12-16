@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/parthit/botrbac/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/parthit/botrbac/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![Python 3.12, 3.13 and 3.14](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue.svg)
 
 **Give an AI assistant the Google Drive files you pick, and nothing else.**
 
@@ -118,14 +118,17 @@ connect Upstash, set eight environment variables. Step by step: [docs/self-hosti
 ```bash
 git clone https://github.com/parthit/botrbac && cd botrbac
 uv sync
-cp .env.example .env                       # fill in the Google client, OWNER_EMAIL and
-uv run python scripts/make_secrets.py      # these two secrets
-uv run --env-file .env uvicorn api.index:app --reload --port 8000
+uv run botrbac serve --init     # writes .env with new secrets; fill in the Google client and OWNER_EMAIL
+uv run botrbac serve --check    # names anything still missing
+uv run botrbac serve
 ```
 
 Open <http://localhost:8000>. Locally the data is kept in memory. See
 [Run it on your computer](docs/self-hosting.md#run-it-on-your-computer) for connecting MCP Inspector or a
 tunnel. The test suite needs no Google account: `uv run pytest`.
+
+**Without a checkout.** The same server is in the `botrbac` package behind its `server` extra, and
+`botrbac serve` runs it: [Run it from the package](docs/self-hosting.md#run-it-from-the-package).
 
 ## Also included
 
@@ -144,6 +147,20 @@ tunnel. The test suite needs no Google account: `uv run pytest`.
   short-lived grants instead of a shared token. [docs/agent-identity.md](docs/agent-identity.md)
 - **Sandbox VM** (experimental, a prototype): an agent in a Linux sandbox that sees files only through
   rules. [docs/sandbox-vm.md](docs/sandbox-vm.md)
+
+## The `botrbac` package
+
+One Python package, two sizes. It runs on Python 3.12, 3.13 and 3.14, on Linux and macOS (on Windows,
+inside WSL).
+
+| Install | What you get |
+| --- | --- |
+| `botrbac` | The `botrbac` command for [Terminal](docs/terminal.md): the gateway, hooks, `doctor` and the sandbox. Three direct dependencies (`mcp`, `httpx`, `cryptography`); none of the server's packages. |
+| `botrbac[server]` | That, plus the website and MCP server and everything they need: `botrbac serve`. |
+| `botrbac[vm]` | That, plus the sandbox's rules-checked filesystem (a prototype; needs libfuse). |
+
+The Terminal page of a site gives the install command for its exact version
+([which version gets installed](docs/terminal.md#which-version-gets-installed)).
 
 ## Documentation
 

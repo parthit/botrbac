@@ -86,7 +86,8 @@ jobs:
       - name: Test (wall-clock bounds, serial)
         run: uv run pytest -q -m wall_clock
 
-      # Vercel installs from requirements.txt, not uv.lock. Fail if they drifted.
+      # requirements.txt is uv.lock's deployed set (no dev tools) as a flat list: what the
+      # dependency audit below reads, and what a host without uv installs. Fail if they drifted.
       - name: requirements.txt matches uv.lock
         run: |
           uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
@@ -132,3 +133,92 @@ jobs:
       # Reads package-lock.json; nothing is installed. Fails on high or critical.
       - name: Node dependencies (npm audit)
         run: npm audit --audit-level=high
+
+  # The same tests on the other Pythons the package says it runs on (the classifiers in
+  # pyproject.toml; tests/test_packaging_split.py keeps the two lists the same). "Lint and
+  # test" above is 3.12, the version the hosted site runs (.python-version).
+  compat:
+    name: Test (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      # No coverage and no wall-clock tests: "Lint and test" measures both, once.
+      - name: Test
+        run: uv run pytest -q -n auto -m "not wall_clock"
+
+  # What a release would publish, on every pull request: the same build and the same checks
+  # release.yml runs before it uploads anything, so a release never finds a packaging
+  # problem first.
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # The source distribution, then the wheel from it, so the sdist is known to build.
+      - name: Build
+        run: uv build
+
+      - name: Metadata renders on PyPI (twine check)
+        run: uvx twine==7.0.0 check --strict dist/*
+
+      # Files, what an install pulls in, and the description PyPI would show.
+      - name: Wheel contents and metadata
+        run: python3 scripts/release.py wheel dist/*.whl
+
+      # Not named `dist`: release.yml calls this workflow and uploads its own under that name.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-check
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  # That wheel, installed the two ways people install it (`botrbac` and `botrbac[server]`)
+  # on each system and Python it claims, and run: scripts/smoke-install.
+  install:
+    name: Install (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-check
+          path: dist/
+
+      - name: Install and run
+        run: scripts/smoke-install dist/*.whl "${{ matrix.python }}"

@@ -531,7 +531,7 @@ class Settings(BaseSettings):
             Fernet(value.get_secret_value().strip().encode())
         except (ValueError, TypeError):
             raise ValueError(
-                "ENCRYPTION_KEY must be a Fernet key (run scripts/make_secrets.py)"
+                "ENCRYPTION_KEY must be a Fernet key (botrbac serve --init makes one)"
             ) from None
         return value
 

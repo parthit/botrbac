@@ -114,6 +114,13 @@ install command for the rest. Without `--force` uv stops with `Executable alread
 `uv tool uninstall scoped-drive-mcp` on its own deletes the `botrbac` command, new package or not, and
 leaves agents unguarded until it is installed again.
 
+**What is installed.** The `botrbac` command and three packages it needs (`mcp`, `httpx`, `cryptography`)
+with what they depend on: about 30 packages. The website's and MCP server's own packages (Google's
+client, the Postgres driver, the document readers) are not installed; they are the package's `server`
+extra, for people who run their own copy ([self-hosting.md](self-hosting.md#run-it-from-the-package)).
+It runs on Python 3.12, 3.13 and 3.14, on Linux and macOS; on Windows use WSL. uv and pipx pick a
+Python that fits by themselves.
+
 The version has to be something the computer can fetch: the repository must be readable without signing
 in, and the commit must still be in it. If the site runs a commit that was since removed from the
 repository (a force-push), the install fails and leaves the botrbac already there untouched.
@@ -728,8 +735,8 @@ missing program.
 | `botrbac login [--server URL] [--new-key]` | Connect this computer (device code approved on the website; default `https://botrbac.com`). A server whose role-signing key differs from the one this computer trusts is refused; `--new-key` accepts it after you confirm at the keyboard, and refuses to run through an agent |
 | `botrbac add-gateway --agent A` | Add the gateway to Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
 | `botrbac status` | Account, role, policy age, rows waiting, current session. `--json` prints one JSON object; exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
-| `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns |
-| `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of |
+| `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns. `--json` prints `{"role", "narrowed_to", "roles": [{"id", "name", "patterns", "this_computer"}]}` with every pattern of every role |
+| `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of. `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
@@ -744,6 +751,10 @@ missing program.
 | `botrbac vm run --rules F [--folder D] [--no-network] -- cmd …` / `vm explain` | Prototype: run an agent in a sandbox that sees files only through rules ([sandbox-vm.md](sandbox-vm.md)) |
 | `botrbac --home PATH …` | Use this folder instead of `BOTRBAC_HOME` (installed hooks and the gateway carry it) |
 | `botrbac logout` | Forget this computer's login and key (disconnect it on the website too) |
+| `botrbac serve [--init] [--check] [--env-file F] [--host H] [--port N]` | Not part of Terminal: runs your own copy of the website and MCP server on this computer. Needs the package's `server` extra ([self-hosting.md](self-hosting.md#run-it-from-the-package)); without it the command says how to install it |
+
+`botrbac log --json` prints one JSON object a line, newest first, with the fields the row was recorded
+with (`ts`, `decision`, `tool`, `reason`, …) and `status` (`waiting`, `sent` or `rejected`).
 
 Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json` (mode 0600),
 `terminal_key.json` (the terminal's signing key, mode 0600), `policy.json`, `config.json`, `audit.db`,

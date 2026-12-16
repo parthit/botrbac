@@ -3,6 +3,8 @@
 import argparse
 import asyncio
 import contextlib
+import importlib
+import importlib.util
 import json
 import os
 import platform
@@ -226,6 +228,29 @@ def _role_line(patterns: list[str], limit: int = 6) -> str:
     return shown
 
 
+def _roles_json(name: str | None, mine: dict[str, Any], roles: list[dict[str, Any]]) -> int:
+    """`botrbac roles --json`: every role with all its patterns, or the one named."""
+    session = policy.load_session(os.environ.get(policy.SESSION_ENV))
+    out = [
+        {
+            "id": role.get("id"),
+            "name": role.get("name"),
+            "patterns": list(role.get("patterns") or []),
+            "this_computer": role.get("id") == mine.get("id"),
+        }
+        for role in roles
+    ]
+    if name:
+        wanted = name.strip().lower()
+        out = [r for r in out if wanted in (str(r["name"] or "").lower(), str(r["id"]))]
+        if not out:
+            print(json.dumps({"error": "no_such_role", "name": name}))
+            return 1
+    narrowed = [n for n in (session or {}).get("role_names") or [] if n]
+    print(json.dumps({"role": mine.get("name"), "narrowed_to": narrowed, "roles": out}))
+    return 0
+
+
 def cmd_roles(args: argparse.Namespace) -> int:
     """The roles this computer knows: its own, and the ones `--role` can narrow a run to."""
     if not state.read_json("credentials.json", {}):
@@ -240,6 +265,8 @@ def cmd_roles(args: argparse.Namespace) -> int:
     if not mine and not roles:
         print("No roles here yet. Run: botrbac sync")
         return 1
+    if getattr(args, "json", False):
+        return _roles_json(args.name, mine, roles)
     if args.name:
         wanted = args.name.strip().lower()
         found = next(
@@ -296,6 +323,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
 
 def cmd_log(args: argparse.Namespace) -> int:
+    if getattr(args, "json", False):
+        # One JSON object a line (JSON Lines), newest first like the text form.
+        for row in AuditQueue().recent(args.limit):
+            print(json.dumps(row, default=str, sort_keys=True))
+        return 0
     for row in AuditQueue().recent(args.limit):
         when = datetime.fromtimestamp(row["ts"]).strftime("%Y-%m-%d %H:%M:%S")
         decision = row["decision"]
@@ -686,6 +718,13 @@ def save_servers(servers: dict[str, Any]) -> None:
 def cmd_servers(args: argparse.Namespace) -> int:
     servers = load_servers()
     if args.action == "list":
+        if getattr(args, "json", False):
+            listed = [
+                {"name": name, **{k: spec[k] for k in ("url", "command", "args") if k in spec}}
+                for name, spec in sorted(servers.items())
+            ]
+            print(json.dumps({"servers": listed}))
+            return 0
         for name, spec in sorted(servers.items()):
             target = spec.get("url") or " ".join([spec.get("command", ""), *spec.get("args", [])])
             print(f"{name:<16} {target}")
@@ -712,6 +751,55 @@ def cmd_servers(args: argparse.Namespace) -> int:
     save_servers(servers)
     print(f"Added {name}. Its tools appear as {name}__<tool> in botrbac gateway.")
     return 0
+
+
+# The one door from the CLI to the server package, opened by name when `serve` runs: a
+# CLI-only install has no server packages, and nothing else here may import them
+# (tests/test_repo_guards.py).
+_SERVE_MODULE = "scoped_drive_mcp.serve"
+# Packages only the `server` extra installs (the CLI's own requirements bring some of the
+# server's others along). Checked before anything runs, so a CLI-only install is told what
+# to install, not shown a traceback from half-way through starting.
+_SERVER_ONLY = ("itsdangerous", "jinja2", "googleapiclient", "psycopg", "upstash_redis")
+
+
+def _server_extra_hint(missing: str) -> str:
+    source = f"git+https://github.com/parthit/botrbac@v{__version__}"
+    return (
+        f"botrbac serve needs the server's packages, which this install does not have "
+        f"(missing: {missing}).\n"
+        "Install botrbac again with the `server` extra, from where you installed it. "
+        "From the repository:\n"
+        f'  uv tool install --force "botrbac[server] @ {source}"\n'
+        f'  pipx install --force "botrbac[server] @ {source}"'
+    )
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Run the website and MCP server here. The work is in scoped_drive_mcp.serve."""
+    if (args.push or args.cron) and not args.init:
+        print("--push and --cron go with --init.", file=sys.stderr)
+        return 2
+    absent = [name for name in _SERVER_ONLY if importlib.util.find_spec(name) is None]
+    if absent:
+        print(_server_extra_hint(", ".join(absent)), file=sys.stderr)
+        return 1
+    try:
+        serve = importlib.import_module(_SERVE_MODULE)
+        return int(
+            serve.main(
+                host=args.host,
+                port=args.port,
+                env_file=args.env_file,
+                do_init=args.init,
+                do_check=args.check,
+                push=args.push,
+                cron=args.cron,
+            )
+        )
+    except ModuleNotFoundError as exc:
+        print(_server_extra_hint(exc.name or "a server package"), file=sys.stderr)
+        return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -744,6 +832,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("roles", help="this computer's role and the roles --role can use")
     p.add_argument("name", nargs="?", help="show every pattern of one role")
+    p.add_argument("--json", action="store_true", help="print one JSON object instead of text")
     p.set_defaults(fn=cmd_roles)
     p = sub.add_parser("sync", help="send waiting audit rows and fetch the policy")
     p.add_argument(
@@ -752,6 +841,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_sync)
     p = sub.add_parser("log", help="recent tool calls on this computer")
     p.add_argument("-n", "--limit", type=int, default=20)
+    p.add_argument("--json", action="store_true", help="print one JSON object a line")
     p.set_defaults(fn=cmd_log)
     p = sub.add_parser(
         "verify", help="check this computer's audit record against the website's checkpoint"
@@ -839,7 +929,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", choices=["list", "add", "remove"])
     p.add_argument("name", nargs="?")
     p.add_argument("--url", help="a streamable HTTP MCP server")
+    p.add_argument("--json", action="store_true", help="list: print one JSON object")
     p.set_defaults(fn=cmd_servers)
+    p = sub.add_parser(
+        "serve",
+        help="run the Bot RBAC website and MCP server on this computer (the server extra)",
+        description="Run your own copy of the Bot RBAC website and MCP server on this "
+        "computer. Needs the server's packages: install botrbac with the `server` extra.",
+        epilog="First time: botrbac serve --init, fill in the file it names, then botrbac serve.",
+    )
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
+    p.add_argument("--port", type=int, default=8000, help="port to listen on (default: 8000)")
+    p.add_argument(
+        "--env-file",
+        metavar="FILE",
+        help="read settings from this file (default: .env in this folder, when there is one); "
+        "a variable already set in the environment wins",
+    )
+    p.add_argument(
+        "--init",
+        action="store_true",
+        help="write a starter settings file with new secrets (existing values are kept) and stop",
+    )
+    p.add_argument("--check", action="store_true", help="say which settings are missing and stop")
+    p.add_argument(
+        "--push", action="store_true", help="with --init: also make keys for push notifications"
+    )
+    p.add_argument(
+        "--cron", action="store_true", help="with --init: also make CRON_SECRET (Vercel's cron)"
+    )
+    p.set_defaults(fn=cmd_serve)
     vm.add_parser(sub)
     return parser
 
