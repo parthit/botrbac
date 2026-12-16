@@ -794,9 +794,11 @@ def _no_key_row(record: Mapping[str, Any]) -> ActivityRow:
         text=text,
         badge=badge,
         group="security",
-        # Refused already and nothing for the person to do, so it does not count
-        # toward "Blocked" (these come in bursts and drowned out real items).
-        attention=False,
+        # Only a key that was presented and refused counts toward "Blocked": it may be
+        # one of the person's own apps needing to sign in again, or someone guessing. The
+        # log keeps one such row an hour, so a burst cannot drown out the other items.
+        # Asking with no key is routine, and older rows do not say which they were.
+        attention=reason == "invalid_token",
         polling=False,
         detail=reason,
     )

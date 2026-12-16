@@ -14,6 +14,7 @@ from scoped_drive_mcp.humanize import (
     assistant_label,
     describe,
     group_repeats,
+    matches,
     when,
 )
 from scoped_drive_mcp.store import ACTIVITY_KEY
@@ -480,8 +481,9 @@ def test_asking_without_a_key_reads_as_routine_and_a_wrong_key_as_refused() -> N
     wrong = describe({"event": "auth", "reason": "invalid_token"})
     assert wrong.text == "An app tried to connect with a wrong or expired key. It was refused."
     assert wrong.badge.tone == "bad" and wrong.badge.label == "Blocked"
-    # Neither is something to act on, and the two never fold into one row.
-    assert not none.attention and not wrong.attention
+    # Only the refused key counts toward "Blocked", and the two never fold into one row.
+    assert not none.attention and wrong.attention
+    assert matches(wrong, "attention", False) and not matches(none, "attention", False)
     assert len(group_repeats([none, wrong, wrong])) == 2
 
 

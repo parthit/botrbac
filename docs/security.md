@@ -312,7 +312,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   address is not written. Both are the caller's claim, shown on Activity in quotes and never used to
   decide anything. Activity words the two cases apart: no key at all (`missing_token`) is what every
   app, crawler and directory sends first to learn where to sign in, and reads as routine ("Not signed
-  in"); a key that was presented and refused (`invalid_token`) reads as "Blocked".
+  in"); a key that was presented and refused (`invalid_token`) reads as "Blocked" and is the only one of the
+  two that the **Blocked** filter counts.
 - **Activity cannot be flushed by repeating a call.** The Activity page keeps the newest 500 rows. A paired
   person's repeated call, and a rejected bearer token, are kept once an hour each (one row for requests
   with no key and one for refused keys, each showing the first caller of that hour), so the page shows a paired
