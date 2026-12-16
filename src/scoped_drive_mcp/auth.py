@@ -14,6 +14,7 @@ The dashboard session cookie is not read here.
 import hashlib
 import hmac
 import json
+import os
 import re
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
@@ -151,11 +152,7 @@ class BearerAuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        header: str | None = None
-        for key, value in scope.get("headers", []):
-            if key.lower() == b"authorization":
-                header = value.decode("latin-1")
-                break
+        header = _header(scope, b"authorization")
 
         token = extract_token(header)
         principal = verify_token(token, self.tokens) if token else None
@@ -167,8 +164,15 @@ class BearerAuthMiddleware:
             # The refusal's Activity row is a store round trip too: off the loop, so a
             # run of bad tokens cannot hold up the requests of people who are signed in.
             # Shielded, so the row is kept when the caller has already gone away.
+            # Who the caller says it is goes with it, so "who was this?" has an answer.
+            agent = _header(scope, b"user-agent")
+            country = _header(scope, b"x-vercel-ip-country") if os.environ.get("VERCEL") else None
             with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(audit_auth_failure, reason, scope.get("path", ""))
+                await anyio.to_thread.run_sync(
+                    lambda: audit_auth_failure(
+                        reason, scope.get("path", ""), agent=agent, country=country
+                    )
+                )
             await _unauthorized(send, reason, self._metadata_for(scope))
             return
         # Pre-shared API tokens are the admin's legacy bearer. OAuth already set email.
@@ -184,6 +188,14 @@ class BearerAuthMiddleware:
         finally:
             current_actor.reset(reset_actor)
             current_principal.reset(reset)
+
+
+def _header(scope: Scope, name: bytes) -> str | None:
+    """The first header called `name` (lower case), or None when the caller sent none."""
+    for key, value in scope.get("headers", []):
+        if key.lower() == name:
+            return bytes(value).decode("latin-1")
+    return None
 
 
 def role_metadata_url(resource_metadata: str, slug: str | None) -> str:

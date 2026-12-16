@@ -142,6 +142,14 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- Activity tells a request with no key apart from one with a wrong or expired key. Every app, crawler
+  and directory asks once without a key to learn where to sign in; that row now reads "An app asked to
+  connect without a key … Nothing was shared." with a neutral **Not signed in** mark. A key that was
+  presented and refused keeps the red **Blocked** mark. Both rows, and the server log's `"event":"auth"`
+  line, now say what the caller called itself (its user agent) and, on Vercel, its country, so "who was
+  this?" can be answered after the host's own logs have expired. The caller's address is not recorded,
+  and the privacy page lists the two new fields.
+
 - Files: a Google Drive folder that shows nothing now says why. Picking a folder in Google's window
   opens the folder but not the files already inside it, and the page used to call such a folder
   empty. It now explains this and offers **Pick files in this folder**, which opens Google's window

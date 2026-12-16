@@ -115,17 +115,42 @@ def _changes_something(tool: str) -> bool:
     return changes_something(tool)
 
 
-def audit_auth_failure(reason: str, path: str) -> None:
+# What an unknown caller may put in a log line about itself: printable ASCII, cut short.
+_MAX_AGENT = 120
+_NOT_PRINTABLE = re.compile(r"[^\x20-\x7e]+")
+_COUNTRY = re.compile(r"[A-Z]{2}")
+
+
+def caller_agent(value: str | None) -> str | None:
+    """A User-Agent header as it may be logged and shown: the caller wrote it, so it is
+    cut to printable ASCII and a fixed length, and is only ever what the app calls itself."""
+    text = " ".join(_NOT_PRINTABLE.sub(" ", value or "").split())
+    return text[:_MAX_AGENT] or None
+
+
+def caller_country(value: str | None) -> str | None:
+    """A two-letter country code, or nothing."""
+    code = (value or "").strip().upper()
+    return code if _COUNTRY.fullmatch(code) else None
+
+
+def audit_auth_failure(
+    reason: str, path: str, *, agent: str | None = None, country: str | None = None
+) -> None:
+    """A request refused before anyone was identified. `agent` is the caller's own
+    User-Agent and `country` where the host says it came from: enough to tell a crawler
+    from a person's app afterwards, without keeping an address."""
     # The path is whatever the caller asked for; cap it like a tool argument.
-    _emit(
-        {
-            "ts": _now(),
-            "event": "auth",
-            "path": str(path)[:_MAX_ID],
-            "decision": "deny",
-            "reason": str(reason)[:_MAX_REASON],
-        }
-    )
+    record: dict[str, Any] = {
+        "ts": _now(),
+        "event": "auth",
+        "path": str(path)[:_MAX_ID],
+    }
+    seen = {"agent": caller_agent(agent), "country": caller_country(country)}
+    record.update({k: v for k, v in seen.items() if v})
+    record["decision"] = "deny"
+    record["reason"] = str(reason)[:_MAX_REASON]
+    _emit(record)
 
 
 def audit_owner(action: str, decision: Decision = "allow", **fields: str | None) -> None:

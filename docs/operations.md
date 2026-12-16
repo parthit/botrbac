@@ -119,7 +119,8 @@ Open the project's **Logs** tab and search for text. Each of these is a plain su
 | Requests that raised | `"outcome":"exception"` |
 | 5xx answers | `"event":"http_request"` and `"outcome":"error"` |
 | Failures at Google, Notion, Microsoft or X | `"outcome":"upstream_error"` |
-| Refused bearers (wrong or expired tokens) | `"event":"auth"` |
+| Refused bearers (wrong or expired tokens) | `"event":"auth"` and `"reason":"invalid_token"` |
+| Who asked without a key (crawlers, directories, an app before it signs in) | `"event":"auth"` and `"reason":"missing_token"`; `agent` is what the caller called itself, `country` where Vercel says it came from |
 | Rate limiting | `"outcome":"rate_limited"` |
 | A failed clean-up job | `"where":"sweep:` |
 | A start-up problem | `misconfigured` |
@@ -170,7 +171,7 @@ tool calls counts its first one. The log has every one.
 | `"outcome":"exception"` or 5xx on pages | A page raised. The person saw "Something went wrong" with a reference | Same: search for the reference they quote |
 | **Failed at Google, Notion, Microsoft or X** rising (`upstream_error`) | That service is failing or throttling | Check its status page. Nothing to fix here; calls are marked retryable. If only one person is affected, they reconnect that service on Connections |
 | `not_connected` for everyone at once | The OAuth client was changed, disabled or its secret rotated at the provider | Check the client in Google Cloud (or Notion, Microsoft, X) and the matching variables |
-| **Rate limited** rising | One assistant is looping, or someone is sending bad tokens | `"event":"auth"` lines mean bad tokens (already limited per address). Otherwise find the app on Activity ("made so many calls this hour") and disconnect it if it is not yours to explain |
+| **Rate limited** rising | One assistant is looping, or someone is sending bad tokens | `"event":"auth"` lines with `"reason":"invalid_token"` mean bad tokens (already limited per address; `agent` and `country` say who claims to be sending them). `missing_token` lines are apps, crawlers and directories asking where to sign in, and are never limited. Otherwise find the app on Activity ("made so many calls this hour") and disconnect it if it is not yours to explain |
 | Refusals jump (`refused_role`, `refused_allowlist`) | An assistant is asking for things it may not have. Some is normal: it is how access requests start | If it is sudden and from one app, treat it as [an assistant misbehaving](incident-response.md#1-stop-access-minutes) |
 | Daily clean-up **Failed**, or last run more than a day ago | A clean-up job raised, or the cron is not reaching `/internal/sweep` | Failed: search for `"where":"sweep:`. Not running: `CRON_SECRET` is unset or shorter than 16 characters (the log says so at start-up), or the cron is paused in Vercel → Settings → Cron Jobs. Clean-up also happens during ordinary requests, so nothing breaks at once |
 | Time per call drifting up | Usually Drive: a cold scope check walks the folder chain | Compare `upstream_ms` with `duration_ms`. If the time is upstream, see [Limits](architecture.md#limits) |

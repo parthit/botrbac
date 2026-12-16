@@ -306,9 +306,16 @@ them. An assistant should get the items its person allowed, at the level they ch
   (Settings) ends every app and terminal at once. See [incident-response.md](incident-response.md). The store is different: it keeps the names of the
   items on your Access and Sharing lists, and the addresses of the people you are paired with, unencrypted,
   so the dashboard can show them. Drive sign-ins and mailbox text are encrypted. Every logged field is
-  capped in length, including the path of a rejected request.
+  capped in length, including the path of a rejected request. A request to `/mcp` refused before anyone
+  was identified (`"event":"auth"`) also records `agent`, the caller's own `User-Agent` cut to 120
+  printable ASCII characters, and on Vercel `country`, the two-letter code Vercel reports; the caller's
+  address is not written. Both are the caller's claim, shown on Activity in quotes and never used to
+  decide anything. Activity words the two cases apart: no key at all (`missing_token`) is what every
+  app, crawler and directory sends first to learn where to sign in, and reads as routine ("Not signed
+  in"); a key that was presented and refused (`invalid_token`) reads as "Blocked".
 - **Activity cannot be flushed by repeating a call.** The Activity page keeps the newest 500 rows. A paired
-  person's repeated call, and a rejected bearer token, are kept once an hour each, so the page shows a paired
+  person's repeated call, and a rejected bearer token, are kept once an hour each (one row for requests
+  with no key and one for refused keys, each showing the first caller of that hour), so the page shows a paired
   person's read of the same file once an hour. Changes are kept apart from reads: every write, send, wake-up
   change and dashboard action an app, a paired person or you make goes on a list of its own (500 rows) that
   no amount of reading or refused calls can push out. Reads and refusals by one app or one paired person

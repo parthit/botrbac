@@ -12,6 +12,7 @@ from typing import Any
 
 from markupsafe import Markup
 
+from .audit import caller_agent, caller_country
 from .mcp_oauth import principal_name
 
 # ---- time ------------------------------------------------------------------------
@@ -235,6 +236,8 @@ _BLOCKED = Badge("bad", "Blocked", "!")
 _FAILED = Badge("bad", "Failed", "!")
 _DONE = Badge("", "Done", "✓")
 _SENT = Badge("ok", "Sent", "✓")
+# Asked without a key and got the sign-in address: routine, so no warning colour.
+_NO_KEY = Badge("", "Not signed in", "–")
 # Calls that never pass the Allowed list get a word for what happened instead of
 # "Allowed": mailbox and pairing calls, and list_allowed, which only reports it.
 _MAIL_BADGES: dict[str, Badge] = {
@@ -752,6 +755,51 @@ def _owner_row(
     )
 
 
+def _caller(record: Mapping[str, Any]) -> str:
+    """What a refused caller said about itself (audit.audit_auth_failure), as a clause.
+    Its own words, so they are quoted, cut short and never more than a name."""
+    agent = caller_agent(str(record.get("agent") or ""))
+    country = caller_country(str(record.get("country") or ""))
+    parts = []
+    if agent:
+        parts.append(f"it called itself {_quoted(agent[:80])}")
+    if country:
+        parts.append(f"country {country}")
+    return f" ({', '.join(parts)})" if parts else ""
+
+
+def _no_key_row(record: Mapping[str, Any]) -> ActivityRow:
+    """A request to the assistants' address that no key opened. With no key at all it is
+    what every app (and every crawler and directory) sends first, to learn where to sign
+    in: worth a line, not an alarm. A key that was presented and refused is the alarm."""
+    reason = str(record.get("reason") or "")
+    caller = _caller(record)
+    if reason == "missing_token":
+        text = (
+            f"An app asked to connect without a key{caller}. Every app does this before "
+            "it signs in. Nothing was shared."
+        )
+        badge = _NO_KEY
+    elif reason == "invalid_token":
+        text = f"An app tried to connect with a wrong or expired key{caller}. It was refused."
+        badge = _BLOCKED
+    else:  # rows written before the two were told apart
+        text = "An app tried to connect with a missing, wrong or expired key."
+        badge = _BLOCKED
+    return ActivityRow(
+        ts=str(record.get("ts") or ""),
+        who="Unknown app",
+        text=text,
+        badge=badge,
+        group="security",
+        # Refused already and nothing for the person to do, so it does not count
+        # toward "Blocked" (these come in bursts and drowned out real items).
+        attention=False,
+        polling=False,
+        detail=reason,
+    )
+
+
 def describe(
     record: Mapping[str, Any],
     names: Mapping[str, str] | None = None,
@@ -773,10 +821,12 @@ def describe(
             "role_mismatch": "An assistant used its connection at an address it was not "
             "approved for. The call was refused.",
         }.get(str(record.get("reason") or ""))
+        if role_text is None:
+            return _no_key_row(record)
         return ActivityRow(
             ts=str(record.get("ts") or ""),
-            who="An assistant" if role_text else "Unknown app",
-            text=role_text or "An app tried to connect with a missing, wrong or expired key.",
+            who="An assistant",
+            text=role_text,
             badge=_BLOCKED,
             group="security",
             # Refused already and nothing for the person to do, so it does not count
