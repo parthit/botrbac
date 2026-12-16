@@ -931,6 +931,8 @@ class MailMixin:
         messages it still holds. Stops at the first message that is still there; one
         that expired early among later ones goes when it reaches the end."""
         key = f"bridge:linkmsgs:{link_id}"
+        # The whole list, as `_push_once` has just read it: the stores count from the new
+        # end only, so there is no cheaper way to its old end.
         oldest = self.store.lrange(key, 0, -1)[-LINK_INDEX_TRIM:]
         for msg_id in reversed(oldest):
             if self.store.get(f"bridge:msg:{msg_id}") is not None:

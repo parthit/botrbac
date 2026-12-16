@@ -192,6 +192,28 @@ def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
     return out
 
 
+def _bindings(args: argparse.Namespace) -> list[tuple[str, list[str], str]]:
+    """(name, hosts, what the start-up line says) for each --secret, read from the flags alone.
+    Nothing here has touched a value, so it is what gets printed. Call after `_secrets`, which
+    has checked the flags."""
+    from .egress import parse_secret_binding, parse_secret_methods
+
+    methods = {}
+    for item in args.secret_methods or []:
+        name, _, listed = item.partition("=")
+        methods[name] = parse_secret_methods(name, listed)
+    out = []
+    for item in args.secret or []:
+        name, _, text = item.partition("=")
+        hosts, paths = parse_secret_binding(name, text)
+        limited = {h for h, _ in paths}
+        shown = ", ".join([h for h in hosts if h not in limited] + [h + p for h, p in paths])
+        if name in methods:
+            shown += f" ({', '.join(methods[name])} only)"
+        out.append((name, list(hosts), shown))
+    return out
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     folder = Path(args.folder).expanduser().resolve()
     rules = Path(args.rules).expanduser().resolve()
@@ -229,14 +251,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 2
     print(f"{_count(loaded)} from {rules}", file=sys.stderr)
     print(_network_line(mode, net), file=sys.stderr)
-    for secret in secrets:
-        limited = {h for h, _ in secret["paths"]}
-        hosts = ", ".join([h for h in secret["hosts"] if h not in limited]
-                          + [h + p for h, p in secret["paths"]])  # fmt: skip
-        only = f" ({', '.join(secret['methods'])} only)" if secret["methods"] else ""
-        print(f"Secret {secret['name']}: the agent sees a placeholder; the proxy puts the value "
-              f"in for {hosts}{only}", file=sys.stderr)  # fmt: skip
-        for host in secret["hosts"]:
+    for name, hosts, shown in _bindings(args):
+        print(f"Secret {name}: the agent sees a placeholder; the proxy puts the value "
+              f"in for {shown}", file=sys.stderr)  # fmt: skip
+        for host in hosts:
             if mode == "rules" and not net.decide(host, 443).allowed:
                 print(f"  note: no net/allow rule lets the agent reach {host}", file=sys.stderr)
     layers = _layers_for_run(args, folder, rules, audit_dir)

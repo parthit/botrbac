@@ -506,7 +506,7 @@ class PairingMixin:
                 if not sides:
                     break
                 updated = json.dumps({**link, **{f"label_{side}": label for side in sides}})
-                if not replace(key, raw or "", updated):
+                if raw is None or not replace(key, raw, updated):
                     continue
                 changed += 1
                 break
