@@ -145,8 +145,8 @@ def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
     from .egress import (
         check_secret_value,
         new_placeholder,
-        parse_secret_binding,
-        parse_secret_methods,
+        parse_binding,
+        parse_bound_methods,
     )
 
     methods: dict[str, tuple[str, ...]] = {}
@@ -156,7 +156,7 @@ def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
             raise ValueError(f"--secret-methods {item!r}: use NAME=METHOD[,METHOD…]")
         if name in methods:
             raise ValueError(f"--secret-methods {name} is given twice")
-        methods[name] = parse_secret_methods(name, listed)
+        methods[name] = parse_bound_methods(name, listed)
 
     files: dict[str, str] = {}
     for item in args.bind_file or []:
@@ -169,7 +169,7 @@ def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
         name, sep, hosts = item.partition("=")
         if not sep or not hosts:
             raise ValueError(f"--secret {item!r}: use NAME=host[/path][,host[/path]…]")
-        bound, paths = parse_secret_binding(name, hosts)
+        bound, paths = parse_binding(name, hosts)
         if name in files:
             value = Path(files.pop(name)).expanduser().read_text(encoding="utf-8").rstrip("\r\n")
         elif name in os.environ:
@@ -196,17 +196,16 @@ def _bindings(args: argparse.Namespace) -> list[tuple[str, list[str], str]]:
     """(name, hosts, what the start-up line says) for each --secret, read from the flags alone.
     Nothing here has touched a value, so it is what gets printed. Call after `_secrets`, which
     has checked the flags."""
-    from .egress import parse_secret_binding as binding
-    from .egress import parse_secret_methods as methods_of
+    from .egress import parse_binding, parse_bound_methods
 
     methods = {}
     for item in args.bind_methods or []:
         name, _, listed = item.partition("=")
-        methods[name] = methods_of(name, listed)
+        methods[name] = parse_bound_methods(name, listed)
     out = []
     for item in args.bind or []:
         name, _, text = item.partition("=")
-        hosts, paths = binding(name, text)
+        hosts, paths = parse_binding(name, text)
         limited = {h for h, _ in paths}
         shown = ", ".join([h for h in hosts if h not in limited] + [h + p for h, p in paths])
         if name in methods:

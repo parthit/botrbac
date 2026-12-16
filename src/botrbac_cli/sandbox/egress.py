@@ -199,7 +199,7 @@ def check_secret_value(name: str, value: str) -> None:
         raise ValueError(f"the secret {name} holds characters a header cannot carry")
 
 
-def parse_secret_hosts(name: str, text: str) -> tuple[str, ...]:
+def parse_bound_hosts(name: str, text: str) -> tuple[str, ...]:
     """'api.example.com,uploads.example.com' -> exact, normalized names (no wildcards)."""
     if not _SECRET_NAME.match(name):
         raise ValueError(f"{name!r} is not a variable name")
@@ -228,9 +228,7 @@ def check_path_prefix(name: str, text: str) -> str:
     return prefix
 
 
-def parse_secret_binding(
-    name: str, text: str
-) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+def parse_binding(name: str, text: str) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
     """'api.example.com/v1,uploads.example.com' -> the hosts, and (host, path prefix) pairs for
     the hosts given with a path. A host is given with paths or without, not both."""
     hosts: list[str] = []
@@ -238,7 +236,7 @@ def parse_secret_binding(
     open_hosts: set[str] = set()
     for part in text.split(","):
         host_text, slash, rest = part.strip().partition("/")
-        (host,) = parse_secret_hosts(name, host_text)
+        (host,) = parse_bound_hosts(name, host_text)
         prefix = check_path_prefix(name, "/" + rest) if slash else ""
         if prefix:
             paths.append((host, prefix))
@@ -254,7 +252,7 @@ def parse_secret_binding(
     return tuple(dict.fromkeys(hosts)), tuple(dict.fromkeys(paths))
 
 
-def parse_secret_methods(name: str, text: str) -> tuple[str, ...]:
+def parse_bound_methods(name: str, text: str) -> tuple[str, ...]:
     """'GET,head' -> ('GET', 'HEAD'). Requests are matched exactly, in upper case."""
     if not _SECRET_NAME.match(name):
         raise ValueError(f"{name!r} is not a variable name")
@@ -309,14 +307,14 @@ def load_secrets(path: str | Path) -> tuple[Secret, ...]:
         check_secret_value(name, value)
         if not placeholder.startswith(PLACEHOLDER_PREFIX) or placeholder in value:
             raise ValueError(f"bad placeholder for the secret {name}")
-        hosts = parse_secret_hosts(name, ",".join(item["hosts"]))
+        hosts = parse_bound_hosts(name, ",".join(item["hosts"]))
         paths = []
         for host, prefix in item.get("paths") or []:
             if host not in hosts or not prefix or check_path_prefix(name, prefix) != prefix:
                 raise ValueError(f"bad path limit for the secret {name}")
             paths.append((host, prefix))
         listed = item.get("methods") or []
-        methods = parse_secret_methods(name, ",".join(listed)) if listed else ()
+        methods = parse_bound_methods(name, ",".join(listed)) if listed else ()
         out.append(Secret(name, value, hosts, placeholder, tuple(paths), methods))
     return tuple(out)
 

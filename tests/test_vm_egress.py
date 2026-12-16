@@ -269,12 +269,12 @@ def test_secret_values_and_hosts_are_checked():
     with pytest.raises(ValueError):
         egress.check_secret_value("K", "")
     with pytest.raises(ValueError):
-        egress.parse_secret_hosts("K", "*.example.com")
+        egress.parse_bound_hosts("K", "*.example.com")
     with pytest.raises(ValueError):
-        egress.parse_secret_hosts("K", "10.0.0.1")
+        egress.parse_bound_hosts("K", "10.0.0.1")
     with pytest.raises(ValueError):
-        egress.parse_secret_hosts("bad-name", "a.test")
-    assert egress.parse_secret_hosts("K", "A.test, b.test.") == ("a.test", "b.test")
+        egress.parse_bound_hosts("bad-name", "a.test")
+    assert egress.parse_bound_hosts("K", "A.test, b.test.") == ("a.test", "b.test")
 
 
 def test_scanner_finds_a_placeholder_split_over_reads():
@@ -790,7 +790,7 @@ def test_host_header_must_name_the_bound_host(tmp_path):
 
 
 def test_secret_binding_syntax():
-    parse = egress.parse_secret_binding
+    parse = egress.parse_binding
     # no path: as before
     assert parse("K", "A.test, b.test.") == (("a.test", "b.test"), ())
     assert parse("K", "a.test/") == (("a.test",), ())
@@ -817,12 +817,12 @@ def test_secret_binding_syntax():
     ):
         with pytest.raises(ValueError):
             parse("K", bad)
-    assert egress.parse_secret_methods("K", "get, HEAD,GET") == ("GET", "HEAD")
+    assert egress.parse_bound_methods("K", "get, HEAD,GET") == ("GET", "HEAD")
     for bad in ("", "GET,", "G ET", "GET/1", "CONNECT", "GET\nX"):
         with pytest.raises(ValueError):
-            egress.parse_secret_methods("K", bad)
+            egress.parse_bound_methods("K", bad)
     with pytest.raises(ValueError):
-        egress.parse_secret_methods("bad-name", "GET")
+        egress.parse_bound_methods("bad-name", "GET")
 
 
 @pytest.mark.parametrize(
