@@ -136,7 +136,7 @@ def _network_mode(args: argparse.Namespace, net: netrules.NetRules) -> str:
         return "none"
     if args.network:
         return str(args.network)
-    return "rules" if net.rules or args.secret else "open"
+    return "rules" if net.rules or args.bind else "open"
 
 
 def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
@@ -150,7 +150,7 @@ def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
     )
 
     methods: dict[str, tuple[str, ...]] = {}
-    for item in args.secret_methods or []:
+    for item in args.bind_methods or []:
         name, sep, listed = item.partition("=")
         if not sep or not listed:
             raise ValueError(f"--secret-methods {item!r}: use NAME=METHOD[,METHOD…]")
@@ -159,13 +159,13 @@ def _secrets(args: argparse.Namespace) -> list[dict[str, Any]]:
         methods[name] = parse_secret_methods(name, listed)
 
     files: dict[str, str] = {}
-    for item in args.secret_file or []:
+    for item in args.bind_file or []:
         name, sep, path = item.partition("=")
         if not sep or not path:
             raise ValueError(f"--secret-file {item!r}: use NAME=PATH")
         files[name] = path
     out: list[dict[str, Any]] = []
-    for item in args.secret or []:
+    for item in args.bind or []:
         name, sep, hosts = item.partition("=")
         if not sep or not hosts:
             raise ValueError(f"--secret {item!r}: use NAME=host[/path][,host[/path]…]")
@@ -196,16 +196,17 @@ def _bindings(args: argparse.Namespace) -> list[tuple[str, list[str], str]]:
     """(name, hosts, what the start-up line says) for each --secret, read from the flags alone.
     Nothing here has touched a value, so it is what gets printed. Call after `_secrets`, which
     has checked the flags."""
-    from .egress import parse_secret_binding, parse_secret_methods
+    from .egress import parse_secret_binding as binding
+    from .egress import parse_secret_methods as methods_of
 
     methods = {}
-    for item in args.secret_methods or []:
+    for item in args.bind_methods or []:
         name, _, listed = item.partition("=")
-        methods[name] = parse_secret_methods(name, listed)
+        methods[name] = methods_of(name, listed)
     out = []
-    for item in args.secret or []:
+    for item in args.bind or []:
         name, _, text = item.partition("=")
-        hosts, paths = parse_secret_binding(name, text)
+        hosts, paths = binding(name, text)
         limited = {h for h, _ in paths}
         shown = ", ".join([h for h in hosts if h not in limited] + [h + p for h, p in paths])
         if name in methods:
@@ -654,6 +655,7 @@ def add_parser(sub: Any) -> None:
     )
     run.add_argument(
         "--secret",
+        dest="bind",
         action="append",
         metavar="NAME=HOST[/PATH][,HOST[/PATH]…]",
         help="keep $NAME out of the sandbox: the agent gets a placeholder, the proxy puts the "
@@ -662,13 +664,18 @@ def add_parser(sub: Any) -> None:
     )
     run.add_argument(
         "--secret-methods",
+        dest="bind_methods",
         action="append",
         metavar="NAME=METHOD[,METHOD…]",
         help="limit --secret NAME to these HTTP methods (GET,HEAD); other requests to its hosts "
         "are refused",
     )
     run.add_argument(
-        "--secret-file", action="append", metavar="NAME=PATH", help="read --secret NAME from a file"
+        "--secret-file",
+        dest="bind_file",
+        action="append",
+        metavar="NAME=PATH",
+        help="read --secret NAME from a file",
     )
     run.add_argument("--upstream-proxy", metavar="URL", help="the proxy's own way out (http://)")
     run.add_argument("--upstream-ca", metavar="FILE", help="trust this CA for the upstream proxy")
