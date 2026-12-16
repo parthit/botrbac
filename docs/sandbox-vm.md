@@ -45,7 +45,8 @@ The command after `--` runs as user `agent` in `/work` (default `bash`). Build w
 - `--network rules|open|none|learn`: only the hosts `net/` rules allow, through a proxy (the
   default when the rules file has `net/` rules; see [Network](#network)); any host (the default
   otherwise); none (`--no-network` does the same); or every public host, recorded.
-- `--secret NAME=host[,host…]` keeps a credential out of the sandbox ([Secrets](#secrets-the-agent-never-holds)).
+- `--secret NAME=host[/path][,host[/path]…]` keeps a credential out of the sandbox, and
+  `--secret-methods NAME=GET,…` limits it to some methods ([Secrets](#secrets-the-agent-never-holds)).
 - `--dry-run` prints the `docker run` line without running it.
 - `--clone` lets the agent work on a copy and gives you a patch to review; see
   [Clone mode](#clone-mode).
@@ -303,6 +304,34 @@ agent trusts it through `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`,
   proxy's CA, if given). A host it cannot verify gets nothing;
 - replaces the value with the placeholder if it shows up in a response header.
 
+**Limit a secret to paths and methods.** Give a host with a path, and the methods the key is for:
+
+```
+botrbac vm run --rules rules.txt \
+  --secret GH_TOKEN=api.github.com/repos/me/project,api.github.com/user \
+  --secret-methods GH_TOKEN=GET,HEAD -- claude
+```
+
+- `host/path` limits the secret, on that host, to requests whose path is that path or below it,
+  by whole segments: `/repos/me/project` takes `/repos/me/project` and
+  `/repos/me/project/issues`, not `/repos/me/project2`. Name a host several times for several
+  paths. A host with no path takes any path (as before); one host cannot be given both ways.
+  Write the path plain: no `%`, `;`, `?`, `#`, `*`, `\`, comma or space, and no wildcards.
+- `--secret-methods NAME=METHOD[,METHOD…]` limits the secret to those methods on all its hosts.
+  The method must match exactly, in upper case (`get` is not `GET`).
+- A request to that host that is outside the limit is refused with 403 and the connection is
+  closed, whether it carries the placeholder or not: nothing is sent to the host, and an audit
+  row names the method, the path (without the query) and the secret. So a limit also narrows
+  what the agent can ask that host for at all. When two secrets are bound to one host, a request
+  goes through if it fits at least one of them and carries no placeholder of one it does not fit.
+- Only the path counts, never the query, and upper and lower case differ. The request is sent
+  as the agent wrote it, so a path that a host could read another way than the proxy fits no
+  path limit: `.` and `..` segments (also as `%2e`, or with `;parameters`), `//`, `\`, an
+  encoded slash or percent sign (`%2f`, `%25`), control characters, bytes that are not UTF-8 and
+  text that Unicode normalization would change. So do requests with a header some servers take
+  the method or path from instead (`X-HTTP-Method-Override`, `X-HTTP-Method`,
+  `X-Method-Override`, `X-Original-URL`, `X-Rewrite-URL`).
+
 The secret is used only over HTTPS. A placeholder sent anywhere else closes the connection, with
 an audit row naming the secret: in a plain-HTTP request (to any host, the bound one too), in
 clear text inside any tunnel, or another secret's placeholder inside a bound host's TLS session.
@@ -328,7 +357,10 @@ Known gaps:
   upgrade (WebSocket), the rest of the connection is passed through unchecked and unmasked.
 - Through an upstream proxy, the name is looked up again by that proxy, so a name that changes to
   a private address between the two lookups is not caught there.
-- Secrets cannot yet be limited to a path or method.
+- A path or method limit is checked against the request line. A host that routes on something
+  else (a GraphQL endpoint, an operation named in the body or the query, an override header not
+  listed above) is not held to it; and after a protocol upgrade on a request that fits the
+  limit, what follows is not checked (no key is put in there).
 
 ## What the agent sees
 

@@ -398,6 +398,7 @@ _REFUSALS = {
     "notion_reconnect": "Notion needs to be connected again",
     "notion_error": "Notion returned an error",
     "notion_cannot_create": "the Notion connection isn’t allowed to add pages",
+    # No longer returned (rows can be added to a database); kept for older Activity rows.
     "notion_parent_unsupported": "pages can’t be added to a Notion database",
     "notion_create_refused": "Notion refused the new page",
     "notion_unavailable": "Notion didn’t answer; the page may or may not exist",

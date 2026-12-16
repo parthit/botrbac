@@ -88,7 +88,6 @@ def make_settings(**overrides) -> Settings:
         "max_bytes": 4096,
         "max_chars": 2000,
         "owner_email": OWNER_EMAIL,
-        "bot_email": BOT_EMAIL,
         "app_base_url": BASE_URL,
         "session_secret": SESSION_SECRET,
         "encryption_key": ENCRYPTION_KEY,
@@ -120,7 +119,7 @@ def drive(mode: str) -> FakeDrive:
 
 @pytest.fixture
 def settings(mode: str) -> Settings:
-    return make_settings(bot_email=None if mode == "same_account" else BOT_EMAIL)
+    return make_settings()
 
 
 @pytest.fixture

@@ -139,6 +139,20 @@ version may include breaking changes; they are called out under **Changed** or *
   server") and keywords for the software entry.
 - `server.json`, the entry for the official MCP Registry, and `glama.json` for Glama. How to publish
   them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
+- For contributors: a test fails when a relative link in the README or `docs/` names a file or heading
+  that does not exist; `swap`, `getdel` and `replace_list` are part of the `KeyValueStore` interface, so
+  the type checker proves every backend has them; CI runs the CLI's tests on macOS as well.
+- Sandbox VM: a secret can be limited to paths and methods. `vm run --secret NAME=host/path` puts the
+  key in only for requests at or below that path, and `--secret-methods NAME=GET,HEAD` only for those
+  methods; any other request to that host is refused. See
+  [Secrets the agent never holds](docs/sandbox-vm.md#secrets-the-agent-never-holds).
+- Notion: with `NOTION_ALLOW_CREATE=1`, `notion_create_page` can now add a row to an allowed database.
+  Give the database as `parent_page_id` and, optionally, `properties` (property name to a simple value:
+  text, number, checkbox, select, multi-select, status, date, URL, email, phone). Unknown properties,
+  other property types and select options the database does not already have are refused, never
+  dropped. `notion_parent_unsupported` is no longer returned. It has been tested against a stand-in for
+  Notion, not yet against a real workspace. See
+  [docs/notion.md](docs/notion.md#adding-a-row-to-a-database).
 - Terminal: **Test against past activity** on the tool role page, next to **Save**. It replays the calls
   kept in Activity from the last 7, 30 or 90 days against the role as it is on the page, saved or not,
   and says how many allowed calls would be blocked, how many blocked calls would be allowed, and which
@@ -294,6 +308,19 @@ version may include breaking changes; they are called out under **Changed** or *
   `onedrive/` and `twitter/` (`service.py` and `client.py` in each). Gmail follows the same layout in
   `gmail/`. Import paths changed and
   nothing else did; each package's `__init__.py` gives its tier and docs page.
+
+### Fixed
+
+- Mailbox: a pairing's list of message ids no longer grows for as long as the pairing lives. Ids of
+  expired messages are dropped from its old end as new mail is sent.
+- Mailbox: on a deployment without `ENCRYPTION_KEY`, renaming an assistant or turning a pairing off at
+  the same moment as another change to that pairing no longer overwrites the other change.
+
+### Removed
+
+- The `BOT_EMAIL` setting, which nothing read. A deployment that still sets it starts as before; the
+  variable is ignored. `AUTH_MODE` is now in the
+  [environment-variable reference](docs/self-hosting.md#reference-all-environment-variables).
 
 ## [0.2.0] - 2026-12-08
 
