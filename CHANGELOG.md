@@ -311,6 +311,15 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Fixed
 
+- Mailbox plans: two step updates on one plan at the same moment no longer lose one of them. On a
+  serverless deployment the two can land on different servers, where the process lock did not reach;
+  each save is now a compare-and-set in the store that reads the plan again when it changed meanwhile.
+  A hand-off the hourly limit refuses still leaves the plan as it was. A plan is now kept for 30 days
+  from when it was started, not from its last change.
+- Mailbox plans: a step's `owner` of `me` or `them` always means the caller or the other assistant, even
+  for an assistant whose name is "Them" or "Me" (before, such a name could flip who owned the step). A
+  name both assistants share is refused with a hint to use `me` or `them`, and `Me` and `Them` in
+  capitals are accepted.
 - Mailbox: a pairing's list of message ids no longer grows for as long as the pairing lives. Ids of
   expired messages are dropped from its old end as new mail is sent.
 - Mailbox: on a deployment without `ENCRYPTION_KEY`, renaming an assistant or turning a pairing off at
