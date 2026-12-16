@@ -76,7 +76,8 @@ def test_tools_md_error_codes_exist_in_code() -> None:
 
 
 def test_requirements_txt_matches_uv_lock() -> None:
-    """Vercel installs requirements.txt, not uv.lock."""
+    """requirements.txt is the deployed set as a flat list: the dependency audit reads it, and
+    a host without uv installs from it (Vercel itself uses uv.lock; docs/releasing.md)."""
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv not installed")
@@ -148,10 +149,11 @@ def test_nothing_imports_the_composition_root() -> None:
     offenders = sorted(
         str(p.relative_to(REPO))
         for p in SRC.rglob("*.py")
-        if p.name != "server.py" and "scoped_drive_mcp.server" in _imports(p)
+        if p.name not in ("server.py", "serve.py") and "scoped_drive_mcp.server" in _imports(p)
     )
     assert not offenders, (
-        f"only api/index.py and tests may import scoped_drive_mcp.server: {offenders}"
+        "only the two ways in (api/index.py for Vercel, serve.py for `botrbac serve`) and "
+        f"tests may import scoped_drive_mcp.server: {offenders}"
     )
 
 
@@ -164,6 +166,15 @@ def test_botrbac_cli_does_not_import_the_server() -> None:
         if any(n.startswith("scoped_drive_mcp") for n in _imports(p))
     )
     assert not offenders, f"botrbac_cli must not import scoped_drive_mcp: {offenders}"
+    # The one door: `botrbac serve` loads scoped_drive_mcp.serve by name when it runs, so an
+    # install without the `server` extra never touches the server package.
+    named = {
+        str(p.relative_to(cli)): p.read_text().count('"scoped_drive_mcp.')
+        for p in cli.rglob("*.py")
+        if '"scoped_drive_mcp.' in p.read_text()
+    }
+    assert named == {"main.py": 1}, f"only `serve` may load the server, by name: {named}"
+    assert '_SERVE_MODULE = "scoped_drive_mcp.serve"' in (cli / "main.py").read_text()
 
 
 # --- scripts/check runs what CI runs ---------------------------------------------------------

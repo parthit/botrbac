@@ -7,6 +7,27 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Highlights
+
+A summary of this release; each item is described in full below. 0.2.0 was prepared but never tagged, so
+this is the first release since 0.1.0, and the first one meant for PyPI.
+
+- **A smaller install.** `botrbac` alone is the Terminal command and about 30 packages; the website and
+  MCP server are the `server` extra. See **Changed**.
+- **`botrbac serve`** runs your own copy of the website and MCP server from an install, with `--init`
+  and `--check` to set it up.
+- **Python 3.13 and 3.14**, next to 3.12, on Linux and macOS.
+- **Security:** two ways a Terminal role that lists only a few shell programs could run any program are
+  closed; stored sign-ins are bound to their service; fixes in the sandbox VM's proxy and file rules,
+  the mailbox, upload links and the review bot.
+- **Gmail** (experimental): read mail under the labels you allow, and save drafts that never send.
+- **Agent identity** (experimental): agents connect with their own signed, short-lived grants.
+- **Bot Bridge:** files on messages between your own assistants.
+- **Terminal:** test a role against past activity before saving it.
+- **Dashboard:** clearer names, Requests folded into Inbox, Activity by day, a Files filter.
+
 ### Security
 
 - Terminal: the commit-message heredoc form (`git commit -m "$(cat <<'EOF' … EOF\n)"`) is refused
@@ -78,6 +99,25 @@ version may include breaking changes; they are called out under **Changed** or *
   stall every other user's tool calls and dashboard pages.
 
 ### Added
+
+- `botrbac serve` runs your own copy of the website and MCP server on your computer, with no checkout:
+  install the package with its `server` extra, `botrbac serve --init` writes a private settings file with
+  `SESSION_SECRET` and `ENCRYPTION_KEY` in it (values already there are kept, no secret is printed;
+  `--cron` and `--push` add `CRON_SECRET` and a VAPID pair), `botrbac serve --check` names what is still
+  missing, and `botrbac serve` starts it on `127.0.0.1:8000` (`--host`, `--port`, `--env-file`). It says
+  so when other computers can reach it, and does not start on a setting it cannot use. When it reads a
+  `.env` nobody named, it prints that file's full path.
+  `python -m scoped_drive_mcp` is the same command
+  ([self-hosting.md](docs/self-hosting.md#run-it-from-the-package)).
+- Python 3.13 and 3.14 are supported next to 3.12. CI runs the tests on all three and installs and runs
+  the built package on Linux and macOS with each.
+- `botrbac roles --json`, `botrbac log --json` (one object a line) and `botrbac servers list --json`,
+  next to `status --json` and `doctor --json`.
+- The package's page on PyPI gets its own text, built from the README: an Install section first, and
+  every link and picture pointed at that release on GitHub so none of them is dead there. Both Python
+  packages carry a `py.typed` marker.
+- Every pull request now builds the package, runs the release workflow's checks on it and installs it
+  both ways (`botrbac` and `botrbac[server]`), so a release does not find a packaging problem first.
 
 - Bot Bridge: files on messages. `send_message` and `reply` take `attachments` (up to 5 files, 10 MB each,
   20 MB a message: text, Markdown, CSV, JSON, YAML, patches, PDF, PNG, JPEG, GIF, WebP, HTML, SVG), inline
@@ -160,6 +200,21 @@ version may include breaking changes; they are called out under **Changed** or *
   ([terminal.md](docs/terminal.md#test-a-role-before-saving-it)).
 
 ### Changed
+
+- **Installing `botrbac` no longer installs the server's packages.** The package now requires only what
+  the `botrbac` command uses (`mcp`, `httpx`, `cryptography`): about 30 packages and 40 MB where it was 70
+  and 180 MB, with no Google client, Postgres driver or document readers on a computer that only runs
+  Terminal. The website and MCP server need the new `server` extra: `botrbac[server]`. Nothing changes for
+  a checkout (`uv sync` installs both, as before) or a deployment on Vercel, and the site's installer
+  needs no change. If you installed the package from the repository to run the server from it (not from a
+  checkout), add the extra: `uv tool install --force "botrbac[server] @ git+https://github.com/parthit/botrbac@<version>"`.
+  `botrbac serve` says the same when the extra is missing. Nothing has been published yet, and nothing
+  installs from PyPI until it has.
+- The package no longer says it runs on any operating system: it names Linux and macOS, the two it is
+  tested on (on Windows, use WSL). `requires-python` is `>=3.12` (it was `>=3.12,<3.13`).
+- Running the server locally from a checkout is `uv run botrbac serve` (the README and
+  [self-hosting.md](docs/self-hosting.md#run-it-on-your-computer)); `uvicorn api.index:app` still works.
+  `scripts/make_secrets.py` is unchanged for people who use it.
 
 - Files: a Google Drive folder that shows nothing now says why. Picking a folder in Google's window
   opens the folder but not the files already inside it, and the page used to call such a folder
@@ -841,6 +896,7 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.2.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.3.0...main
+[0.3.0]: https://github.com/parthit/botrbac/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0
