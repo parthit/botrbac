@@ -427,6 +427,15 @@ def test_list_root_folder(service: DriveService) -> None:
     assert result["folder"]["id"] == ROOT
 
 
+def test_empty_folder_says_drive_may_hold_unpicked_files(drive, service: DriveService) -> None:
+    """drive.file opens a picked folder, not the files already in it: an empty listing
+    must not read as an empty folder."""
+    drive.add("picked-empty", "Picked", "application/vnd.google-apps.folder", [ROOT])
+    result = service.list_folder("picked-empty")
+    assert result["files"] == [] and "Pick files in this folder" in result["note"]
+    assert "note" not in service.list_folder(ROOT)
+
+
 def test_list_folder_pagination_and_limit(drive, service: DriveService) -> None:
     for i in range(15):
         drive.add(f"many-{i:03d}", f"m{i}", "text/plain", ["sub-a-deep"])

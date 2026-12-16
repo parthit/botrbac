@@ -153,6 +153,11 @@ known debt, read [architecture](docs/architecture.md). When something goes wrong
 [incident response](docs/incident-response.md). Running a copy day to day:
 [operations](docs/operations.md).
 
+## Listed on Glama
+
+Bot RBAC is in the [Glama MCP server directory](https://glama.ai/mcp/servers/parthit/botrbac), where you
+can browse its tools before you install it.
+
 ## Project status
 
 Version 0.2.0. Releases are tags on `main` ([how a release is made](docs/releasing.md)). The hosted site

@@ -468,7 +468,9 @@ them. An assistant should get the items its person allowed, at the level they ch
   fails with an error that points to `download_file`. XML is parsed with `defusedxml`, and RTF with a
   linear scanner instead of regexes that backtrack on crafted input.
 - **Folders.** Picking a folder in Google's file picker may not open every file already inside it to the
-  app. Those files are refused (Google answers "not found") until they are picked too. Files the
+  app. Those files are refused (Google answers "not found") and are not listed until they are picked
+  too. On **Files**, such a folder says so and offers **Pick files in this folder**, which opens Google's
+  window inside it; `list_folder` adds a `note` when a folder has nothing it can list. Files the
   assistant creates inside an allowed folder are the app's own, so they stay reachable.
 - **Forget does not give the file back to Google.** Google offers no way for an app to drop
   one picked file. **Forget** (the action bar on Files) takes the item off the allowlist and the Sharing list,
