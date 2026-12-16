@@ -139,6 +139,11 @@ version may include breaking changes; they are called out under **Changed** or *
   server") and keywords for the software entry.
 - `server.json`, the entry for the official MCP Registry, and `glama.json` for Glama. How to publish
   them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
+- Terminal: **Test against past activity** on the tool role page, next to **Save**. It replays the calls
+  kept in Activity from the last 7, 30 or 90 days against the role as it is on the page, saved or not,
+  and says how many allowed calls would be blocked, how many blocked calls would be allowed, and which
+  it can't tell from what was recorded. Nothing is saved
+  ([terminal.md](docs/terminal.md#test-a-role-before-saving-it)).
 
 ### Changed
 
