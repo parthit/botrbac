@@ -80,7 +80,7 @@ exact version into `/terminal/install.sh`, `/terminal/setup.md` and the install 
 page: `git+<repository>@<version>`. The script prints it (`Version: …`) before it installs anything.
 
 Everything is installed from the repository, with git. **PyPI is off unless a site turns it on.** Releases
-are meant to be published to PyPI under the name `botrbac` from 0.2.0 on, but whoever holds that name there
+are meant to be published to PyPI under the name `botrbac` from 0.3.0 on, but whoever holds that name there
 decides what an install from it runs, so nothing here uses it until the project's own release is there.
 Once it is, a site that names a release tag of `https://github.com/parthit/botrbac`
 (`TERMINAL_INSTALL_REF=v0.2.0`) can set `TERMINAL_INSTALL_FROM_PYPI=true`: its script then tries that exact

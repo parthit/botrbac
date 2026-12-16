@@ -1,6 +1,6 @@
 [project]
 name = "botrbac"
-version = "0.2.0"
+version = "0.3.0"
 description = "Access control for AI agents: roles for coding agents on your computer, and an MCP server that opens only the Google Drive, Notion and OneDrive items you allow"
 # The description PyPI shows is made from README.md by hatch_build.py.
 dynamic = ["readme"]

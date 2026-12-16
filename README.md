@@ -26,7 +26,7 @@ Assistant ──▶ Bot RBAC /mcp ──▶ role check ──▶ allowlist check
 
 ## What to know before you trust it
 
-- **It is new.** The repository is a few weeks old, at version 0.2.0, and one person maintains it and
+- **It is new.** The repository is a few weeks old, at version 0.3.0, and one person maintains it and
   runs the hosted site. No external security audit has been done. The reports in
   [docs/audits/](docs/audits/README.md) are self-reviews, not independent audits.
 - **Google keeps the rest of your Drive closed.** Bot RBAC asks Google only for the files you pick in
@@ -177,7 +177,7 @@ can browse its tools before you install it.
 
 ## Project status
 
-Version 0.2.0. Releases are tags on `main` ([how a release is made](docs/releasing.md)). The hosted site
+Version 0.3.0. Releases are tags on `main` ([how a release is made](docs/releasing.md)). The hosted site
 runs the `main` branch of this repository, which can be ahead of the newest tag. Behaviour, tools and environment variables can still change
 between commits, so if you run your own copy, note the commit you deployed and read
 [CHANGELOG.md](CHANGELOG.md) before you update.

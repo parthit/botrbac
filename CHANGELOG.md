@@ -7,6 +7,27 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Highlights
+
+A summary of this release; each item is described in full below. 0.2.0 was prepared but never tagged, so
+this is the first release since 0.1.0, and the first one meant for PyPI.
+
+- **A smaller install.** `botrbac` alone is the Terminal command and about 30 packages; the website and
+  MCP server are the `server` extra. See **Changed**.
+- **`botrbac serve`** runs your own copy of the website and MCP server from an install, with `--init`
+  and `--check` to set it up.
+- **Python 3.13 and 3.14**, next to 3.12, on Linux and macOS.
+- **Security:** two ways a Terminal role that lists only a few shell programs could run any program are
+  closed; stored sign-ins are bound to their service; fixes in the sandbox VM's proxy and file rules,
+  the mailbox, upload links and the review bot.
+- **Gmail** (experimental): read mail under the labels you allow, and save drafts that never send.
+- **Agent identity** (experimental): agents connect with their own signed, short-lived grants.
+- **Bot Bridge:** files on messages between your own assistants.
+- **Terminal:** test a role against past activity before saving it.
+- **Dashboard:** clearer names, Requests folded into Inbox, Activity by day, a Files filter.
+
 ### Security
 
 - Terminal: the commit-message heredoc form (`git commit -m "$(cat <<'EOF' … EOF\n)"`) is refused
@@ -847,6 +868,7 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.2.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.3.0...main
+[0.3.0]: https://github.com/parthit/botrbac/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0
