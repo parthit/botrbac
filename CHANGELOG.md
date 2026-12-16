@@ -153,6 +153,11 @@ version may include breaking changes; they are called out under **Changed** or *
   dropped. `notion_parent_unsupported` is no longer returned. It has been tested against a stand-in for
   Notion, not yet against a real workspace. See
   [docs/notion.md](docs/notion.md#adding-a-row-to-a-database).
+- Terminal: **Test against past activity** on the tool role page, next to **Save**. It replays the calls
+  kept in Activity from the last 7, 30 or 90 days against the role as it is on the page, saved or not,
+  and says how many allowed calls would be blocked, how many blocked calls would be allowed, and which
+  it can't tell from what was recorded. Nothing is saved
+  ([terminal.md](docs/terminal.md#test-a-role-before-saving-it)).
 
 ### Changed
 
