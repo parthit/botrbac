@@ -19,6 +19,7 @@ import re
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import partial
 
 import anyio
 import anyio.to_thread
@@ -169,8 +170,12 @@ class BearerAuthMiddleware:
             country = _header(scope, b"x-vercel-ip-country") if os.environ.get("VERCEL") else None
             with anyio.CancelScope(shield=True):
                 await anyio.to_thread.run_sync(
-                    lambda: audit_auth_failure(
-                        reason, scope.get("path", ""), agent=agent, country=country
+                    partial(
+                        audit_auth_failure,
+                        reason,
+                        scope.get("path", ""),
+                        agent=agent,
+                        country=country,
                     )
                 )
             await _unauthorized(send, reason, self._metadata_for(scope))

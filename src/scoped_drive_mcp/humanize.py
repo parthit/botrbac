@@ -761,6 +761,8 @@ def _caller(record: Mapping[str, Any]) -> str:
     agent = caller_agent(str(record.get("agent") or ""))
     country = caller_country(str(record.get("country") or ""))
     parts = []
+    # The log keeps 120 characters; a row on the page shows the first 80, so one long
+    # name cannot fill it.
     if agent:
         parts.append(f"it called itself {_quoted(agent[:80])}")
     if country:
