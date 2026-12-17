@@ -273,7 +273,8 @@ the conversation.
   (only with [Record commands](#record-commands) on).
 - **PostToolUse** and **PostToolUseFailure** write a `result` row: the tool, the call's `tool_use_id`,
   `outcome` (`ok` or `error`), and the exit code, duration and result size in bytes when the agent sends
-  them. Never the result itself.
+  them. Never the result itself. From the second failure in a row of the same call, also `repeat`
+  ([A call that keeps failing](#a-call-that-keeps-failing)).
 
 Every hook row also keeps the agent's own ids, so the Activity page can tie a prompt to the calls it led
 to and each call to its result (a row's prompt and agent-session links show only those rows, and exports
@@ -778,6 +779,35 @@ Turning it off stops new commands at once on the site (a computer stops sealing 
 check-in). Commands already recorded stay, and keep showing to you, until their rows age out of the log
 (see [retention](#record-integrity-and-retention)).
 
+### A call that keeps failing
+
+An agent can get stuck: it runs a command, the command fails, and it runs the very same command again,
+paying for a model turn each time. AgentSight (Zheng et al., [*AgentSight: System-Level Observability for
+AI Agents Using eBPF*](https://arxiv.org/abs/2508.02736), 2025) found such loops by handing a trace of the
+agent to a second model. The hook can count them itself, since it sees every call's input and how each one
+ended.
+
+When a call fails, the hook counts how many times in a row that same call (same tool, same input) has now
+failed, for that agent session and helper agent. Any other call that finishes, or the same call
+succeeding, starts the count again. From the second failure the `result` row carries `repeat`, and
+**Terminal → Activity** says "The same call failed 4 times in a row."
+
+That only shows it. To stop it, turn on **Stop repeats** under **Terminal → Activity** (Recording,
+exports and webhook). The signed policy then carries `repeat_limit` (5), and the check before a call
+blocks one that has already failed 5 times in a row. The agent is told to read the error and change the
+call or do something else; once any other call has finished, the same call may run again. The block is a
+`deny` row with the reason "this same call has failed 5 times in a row". It is off until you turn it on,
+and applies to all your terminals from their next check-in.
+
+- It needs result hooks, so today it works with **Claude Code**. Codex, Gemini CLI and Cursor send no
+  result to the hook, so nothing is counted for them.
+- "The same call" is exact. An agent that adds a space or a comment to the command starts a new count.
+  This catches an agent that is stuck, not one that is trying to get around the check.
+- The count is kept in `repeats.json` in botrbac's folder as a digest of the call. The command's text is
+  not kept there, and only the count leaves the computer.
+- Calls an agent makes inside `botrbac vm run` are counted by the sandbox instead
+  ([sandbox-vm.md](sandbox-vm.md#which-call-did-what)), and never stopped.
+
 ### Who did it: signing and delegation
 
 `botrbac login` makes an Ed25519 key pair for this terminal. The private half stays in
@@ -926,6 +956,7 @@ missing program.
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |
 | `botrbac trailer install [--repo P] [--site URL]` / `remove` | Opt-in git hook: `Botrbac-Session:` trailer on commits made in a session |
 | `botrbac vm run --rules F [--folder D] [--no-network] -- cmd …` / `vm explain` | Prototype: run an agent in a sandbox that sees files only through rules ([sandbox-vm.md](sandbox-vm.md)) |
+| `botrbac vm marks [--folder D]` / `vm marks clear [PATH… \| --all]` | Prototype: the files a sandbox run marked in a folder, and forgetting them ([marked files](sandbox-vm.md#marked-files)) |
 | `botrbac --home PATH …` | Use this folder instead of `BOTRBAC_HOME` (installed hooks and the gateway carry it) |
 | `botrbac logout` | Forget this computer's login and key (disconnect it on the website too) |
 | `botrbac serve [--init] [--check] [--env-file F] [--host H] [--port N]` | Not part of Terminal: runs your own copy of the website and MCP server on this computer. Needs the package's `server` extra ([self-hosting.md](self-hosting.md#run-it-from-the-package)); without it the command says how to install it |
@@ -935,8 +966,9 @@ with (`ts`, `decision`, `tool`, `reason`, …) and `status` (`waiting`, `sent` o
 
 Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json` (mode 0600),
 `terminal_key.json` (the terminal's signing key, mode 0600), `policy.json`, `config.json`, `audit.db`,
-`handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`
-and `git-cache.json`.
+`handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`,
+`git-cache.json` and `repeats.json` (a digest of each agent session's last call and how often it failed
+in a row, mode 0600).
 
 ## Server side
 

@@ -9,6 +9,25 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Terminal: a call that keeps failing is counted, and can be stopped.** When an agent runs the same
+  failing call again and again, Terminal › Activity now says so ("The same call failed 4 times in a
+  row"). Turn on **Stop repeats** there and a call that has failed 5 times in a row is blocked until
+  the agent changes it or does something else. Off until you turn it on. Works with Claude Code, whose
+  hooks report results. See
+  [docs/terminal.md](docs/terminal.md#a-call-that-keeps-failing).
+- **Sandbox VM (prototype): marked files.** `fs/mark:<glob>` names files that must not leave through
+  an allowed host. The agent can still read them, but from the first such read the sandbox reaches only
+  `net/allow-marked` hosts, and connections open to other hosts are closed first. Files the agent
+  writes after that are marked too, also for later runs; `botrbac vm marks` lists them and
+  `botrbac vm marks clear` forgets them. `vm run` refuses to start with `fs/mark` rules and an open
+  network. See [docs/sandbox-vm.md](docs/sandbox-vm.md#marked-files) for how wide the mark spreads and
+  what it does not prove.
+- **Sandbox VM (prototype): which tool call did what.** With Claude Code in the sandbox image, the
+  audit gets one row per tool call: how many files it changed, which hosts it reached, what the sandbox
+  refused, and how much of that the call's own input never named. When the run ends, a logged-in
+  computer sends those rows to Terminal › Activity ("In the sandbox: changed 3 files (2 not named in the
+  call)"). Counts always; file and host names only with Record commands on, sealed. Needs a rebuilt
+  image. See [docs/sandbox-vm.md](docs/sandbox-vm.md#which-call-did-what).
 - **Tab Guard (experimental): limits for an assistant in your own browser.** A role can now say where an
   assistant's browser extension, such as Claude in Chrome, is never allowed (`site-off/<host>`), where it
   may only look (`site-read/<host>`, or every site), or the only sites it may use (`site/<host>`). The

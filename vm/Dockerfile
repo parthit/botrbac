@@ -39,6 +39,19 @@ RUN printf '%s\n' 'echo "botrbac sandbox: a file missing or read-only? \`botrbac
     done \
  && chown -R agent:agent /home/agent
 
+# Claude Code's hooks in the sandbox tell the filesystem when a tool call begins and ends
+# (`botrbac vm note`, src/botrbac_cli/sandbox/calls.py), so the audit can say which call
+# changed or reached what. They never block a call. The settings file is the agent's own: an
+# agent that removes the hooks gets effects no call claims.
+RUN printf '%s\n' \
+      '{"hooks": {' \
+      '  "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "botrbac vm note --agent claude-code"}]}],' \
+      '  "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "botrbac vm note --agent claude-code"}]}],' \
+      '  "PostToolUseFailure": [{"matcher": "*", "hooks": [{"type": "command", "command": "botrbac vm note --agent claude-code"}]}]' \
+      '}}' > /home/agent/.claude/settings.json \
+ && python -c "import json; json.load(open('/home/agent/.claude/settings.json'))" \
+ && chown agent:agent /home/agent/.claude/settings.json
+
 COPY vm/entrypoint.sh /usr/local/bin/botrbac-vm-entrypoint
 RUN chmod 755 /usr/local/bin/botrbac-vm-entrypoint
 WORKDIR /work

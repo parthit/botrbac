@@ -30,9 +30,25 @@ if [ "${BOTRBAC_CLONE:-}" = "1" ]; then
 fi
 # --- end clone mode ---------------------------------------------------------------------------
 
+# Marked files (marks.py): what a read of one does depends on the network this run has. With
+# the proxy, the filesystem tells it first and waits; with no network there is nothing to
+# narrow; with an open one the read is refused.
+network="${BOTRBAC_NETWORK:-open}"
+case "$network" in
+  rules|learn) marks_network="proxy" ;;
+  none) marks_network="none" ;;
+  *) marks_network="open" ;;
+esac
+# Where the agent's hook says a tool call began or ended (calls.py); only the agent's user
+# may write to it.
+calls=/run/botrbac/calls.sock
+
 botrbac vm fs --root "$fs_root" --mountpoint /work --rules "$BOTRBAC_RULES" \
   --audit /srv/audit/fs-audit.jsonl --owner "$host_uid:$host_gid" \
-  --present-as "$agent_uid:$agent_gid" --denials "$denials" 2>>/srv/audit/fs.log &
+  --present-as "$agent_uid:$agent_gid" --denials "$denials" \
+  ${BOTRBAC_MARKS:+--marks "$BOTRBAC_MARKS/marks.jsonl"} \
+  --marks-network "$marks_network" --marks-socket /srv/egress/marks.sock \
+  --calls "$calls" --net-audit /srv/audit/net-audit.jsonl 2>>/srv/audit/fs.log &
 fs_pid=$!
 
 # Wait for the mount (up to 10 s).
@@ -51,13 +67,14 @@ done
 # listening socket to the proxy, checks there is no direct route out, then starts the agent.
 isolate=""
 net_pid=""
-case "${BOTRBAC_NETWORK:-open}" in
+case "$network" in
   rules|learn)
     mkdir -p /srv/egress && chmod 700 /srv/egress
     learn=""
     [ "$BOTRBAC_NETWORK" = learn ] && learn="--learn"
     botrbac vm egress --rules "$BOTRBAC_RULES" --control /srv/egress/control.sock \
       --audit /srv/audit/net-audit.jsonl --trust-dir /etc/botrbac --state-dir /srv/egress/tls \
+      --marks /srv/egress/marks.sock \
       ${BOTRBAC_SECRETS:+--secrets "$BOTRBAC_SECRETS"} $learn 2>>/srv/audit/net.log &
     net_pid=$!
     i=0
@@ -79,6 +96,7 @@ status=0
 # back, and no setuid escalation. Started in /work, but this shell stays out of it so the
 # unmount below is not "busy".
 (cd /work && exec env HOME=/home/agent USER=agent LOGNAME=agent BOTRBAC_DENIALS="$denials" \
+  BOTRBAC_CALLS="$calls" \
   $isolate botrbac vm confine -- setpriv --reuid="$agent_uid" --regid="$agent_gid" --init-groups \
   --inh-caps=-all --bounding-set=-all --no-new-privs -- "$@") || status=$?
 

@@ -182,4 +182,6 @@ node tests/browser/tab_guard/pages.mjs    # the website too: role page, botrbac 
 node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on this page
 ```
 
-`tests/test_terminal_tab_guard.py` covers the command, the link and the pages without a browser.
+`tests/test_terminal_tab_guard.py` covers the command, the link and the pages without a browser. The cases in
+`tests/tab_guard_vectors.json` are run against both the Python side and the extension's `rules.js`
+(`npm test`), so the two decide a site the same way.
