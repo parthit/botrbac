@@ -1,12 +1,10 @@
 # Tab Guard in pictures
 
-Tab Guard is a small Chrome extension. It does nothing until an AI assistant (such as Claude in Chrome)
-starts controlling one of your tabs. Then it limits what the assistant can see and do on that tab.
+Tab Guard is a small Chrome extension. It does nothing until an AI assistant (such as Claude in Chrome) starts controlling one of your tabs. Then it limits what the assistant can see and do on that tab.
 
 This page follows one example: your email is open and you ask the assistant to **"summarise my inbox"**.
 
-**Status:** a prototype. Pictures 1 to 4 are real screenshots, taken with a test assistant and a made-up
-email page. It has not been tried with the real Claude in Chrome yet. Picture 5 is only a drawing.
+**Status:** a prototype. Pictures 1 to 4 are real screenshots, taken with a test assistant and a made-up email page. It has not been tried with the real Claude in Chrome yet. Picture 5 is only a drawing.
 
 ---
 
@@ -16,8 +14,7 @@ email page. It has not been tried with the real Claude in Chrome yet. Picture 5 
 
 **When you see this:** all day, whenever no assistant is working.
 
-Nothing from Tab Guard shows. Your payroll email and your account details (top right) are visible, and
-**Send reply** works.
+Nothing from Tab Guard shows. Your payroll email and your account details (top right) are visible, and **Send reply** works.
 
 ---
 
@@ -61,8 +58,7 @@ From top to bottom:
 
 **When you see this:** the assistant grabs a tab on a website you did not list, for example your bank.
 
-Tab Guard replaces the page with this message so the assistant cannot read it. Once the assistant has
-stopped, **Go back to the page** returns you to where you were.
+Tab Guard replaces the page with this message so the assistant cannot read it. Once the assistant has stopped, **Go back to the page** returns you to where you were.
 
 ---
 
@@ -72,18 +68,14 @@ stopped, **Go back to the page** returns you to where you were.
 
 **When you would see this:** never, today. It is a drawing.
 
-The idea: set the same things once on botrbac.com, per role, so you don't have to set them in each
-browser. The **Activity** list at the bottom would show what assistants did in your browser, next to
-everything else Bot RBAC records.
+The idea: set the same things once on botrbac.com, per role, so you don't have to set them in each browser. The **Activity** list at the bottom would show what assistants did in your browser, next to everything else Bot RBAC records.
 
 ---
 
 ## What to know before trusting it
 
 - **Read only and Sites** are enforced by Chrome itself. They held up in every test.
-- **Hidden parts is not reliable yet.** In testing, an assistant could still get the hidden text two
-  ways: by reading in the first half second, or by loading the page a second time in the background.
-- **Not tried with a real assistant.** The first thing to check is whether it notices Claude in Chrome
-  taking a tab. Everything else depends on that.
+- **Hidden parts is not reliable yet.** In testing, an assistant could still get the hidden text two ways: by reading in the first half second, or by loading the page a second time in the background.
+- **Not tried with a real assistant.** The first thing to check is whether it notices Claude in Chrome taking a tab. Everything else depends on that.
 
-The technical details and the full list of limits are in [README.md](README.md).
+The technical details and the full list of limits are in [README.md](README.md). 
