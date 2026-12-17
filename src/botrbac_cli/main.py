@@ -627,6 +627,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for line in chrome_lines:
         say(line)
     problems += chrome_problems
+    from . import tabguard
+
+    for line in tabguard.doctor_lines():
+        say(line)
     found = unguarded()
     for config, name in found:
         say(f"✗ {config.agent}: {name} in {config.path} is not behind botrbac")
@@ -647,6 +651,12 @@ def cmd_chrome_policy(args: argparse.Namespace) -> int:
     from . import chrome
 
     return chrome.run(args.browser, args.format, args.extension or [], args.out)
+
+
+def cmd_tab_guard(args: argparse.Namespace) -> int:
+    from . import tabguard
+
+    return tabguard.run(args)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -743,8 +753,8 @@ def cmd_servers(args: argparse.Namespace) -> int:
         return 0
     name = normalize_server(args.name or "")
     if args.action == "add" and name in RESERVED_SERVERS:
-        kind = "cmd/<program>" if name == "cmd" else "site/<host>"
-        print(f"{name!r} is reserved for {kind} patterns. Pick another name.", file=sys.stderr)
+        kind = "cmd/<program> patterns" if name == "cmd" else "websites and Tab Guard"
+        print(f"{name!r} is reserved for {kind}. Pick another name.", file=sys.stderr)
         return 2
     if args.action == "remove":
         servers.pop(name, None)
@@ -915,6 +925,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--out", metavar="FILE", help="write the policy to FILE instead of printing it")
     p.set_defaults(fn=cmd_chrome_policy)
+    p = sub.add_parser(
+        "tab-guard",
+        help="link the Tab Guard browser extension to this computer's role",
+    )
+    p.add_argument("action", choices=["install", "remove", "path", "host"])
+    p.add_argument("--browser", choices=["chrome", "chromium", "edge", "brave"], default="chrome")
+    p.add_argument(
+        "--extension-id",
+        action="append",
+        metavar="ID",
+        help="the extension's id, if it is not the one this package ships (repeat for more)",
+    )
+    p.add_argument(
+        "--dir",
+        metavar="PROFILE",
+        help="a browser profile folder, for a browser started with --user-data-dir",
+    )
+    # Chrome starts the host with the extension's address, and on some systems a window id.
+    p.add_argument("origin", nargs="*", help=argparse.SUPPRESS)
+    p.set_defaults(fn=cmd_tab_guard)
     p = sub.add_parser("check", help="for an agent's pre-tool hook: allow or block one call")
     p.add_argument("--agent", required=True, help="the agent's name, e.g. claude-code")
     p.add_argument("--tool", help="the tool's name (default: read the hook's JSON on stdin)")

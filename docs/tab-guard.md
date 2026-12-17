@@ -1,0 +1,131 @@
+# Tab Guard: limits for an assistant in your own browser
+
+**Experimental.** Tab Guard is a Chrome extension that ships with `botrbac`. It is for the case where you
+have Chrome open, signed in to everything, and you tell an assistant's extension (Claude in Chrome and the
+like) to do something in it. Nothing that assistant does passes the gateway or a hook, so a role's tool
+patterns do not reach it. Tab Guard holds the tabs it works in to the website rules on this computer's
+role.
+
+**Nothing is limited until you add a rule.** A role with no website rules leaves the assistant as it is.
+You add the sites it must stay off, or may only look at, when you want them.
+
+| You add to the role | What happens in a tab an assistant is using |
+| --- | --- |
+| **Never on these sites** (`site-off/<host>`) | The tab is taken away from it there, and no request from that tab reaches the site |
+| **Look only on these sites** (`site-read/<host>`, or every site) | It can read the page; what it sends, saves or deletes there is blocked |
+| **Only these sites** (`site/<host>`) | It cannot leave the list; anywhere else the tab is taken away |
+
+Your own tabs are not touched. The rules apply only while an assistant holds the tab, and stop when it
+lets go.
+
+## Set it up
+
+1. **Add the sites.** On the website, open Terminal › Tool roles, open the computer's role, and fill in
+   **Assistants in the browser**. A site is a host name such as `chase.com`; it covers subdomains. Pasting
+   a whole address works, the host is kept.
+
+   ![The role page: Never on these sites, Look only on these sites](images/tab-guard-role.png)
+
+2. **Link the extension to this computer**, once:
+
+   ```
+   botrbac tab-guard install
+   ```
+
+   It prints the folder the extension is in. Open `chrome://extensions`, turn on Developer mode, choose
+   **Load unpacked** and pick that folder. Pin Tab Guard so you can see it.
+
+   `--browser chromium`, `edge` or `brave` links another browser. `botrbac tab-guard remove` takes the
+   link away; `botrbac tab-guard path` prints the folder again.
+
+That is all. The extension asks `botrbac` for the role's rules when the browser starts and every 30 seconds
+after. A change on the website reaches the browser within a minute or two; `botrbac sync` and a click on
+the extension's icon make it immediate.
+
+## What you see
+
+While an assistant is using a tab on a look-only site, the page carries a bar saying so. Here it pressed
+Send; nothing went out.
+
+![A mail page with the Look only bar; the reply was not sent](images/tab-guard-look-only.png)
+
+A tab it takes on a site it is kept off is moved to this page, which also ends its hold on the tab:
+
+![Assistants are kept off this site](images/tab-guard-blocked.png)
+
+The extension's icon shows the rules, the role they come from, and a log that stays in the browser:
+
+![The popup: status, the role's rules, and the local log](images/tab-guard-popup.png)
+
+Terminal › Activity on the website gets a row for each thing that was blocked, with the rule that blocked
+it:
+
+![Activity: An assistant tried to use a website; An assistant tried to send or change something](images/tab-guard-activity.png)
+
+## What is recorded
+
+- **Activity gets blocks only, and names the rule, not the page.** A row says "look only on mail.google.com"
+  because that is the line in your role. The address of the page, what was on it and what the assistant
+  tried to send are never sent to the website. Repeats of the same block in a tab are sent once a minute
+  at most.
+- **What an assistant did where nothing was blocked is not recorded.** Tab Guard does not see what it
+  clicked or read.
+- **The popup's log stays in the browser.** It has the host names and the moments a tab was taken and
+  released. Nothing reads it but the popup.
+
+## How it works
+
+Chrome tells every extension which tabs have a debugger attached. Attaching one is how an assistant's
+extension clicks, types and reads a page, so that is how Tab Guard knows a tab is in an assistant's hands.
+It looks about three times a second. For a tab that is taken it adds Chrome request rules that apply to
+that tab only, and removes them when the debugger goes. Chrome enforces those rules, not the page and not
+the assistant.
+
+The rules come from `botrbac` on the same computer, over Chrome's native messaging: Chrome starts
+`botrbac tab-guard host`, which answers with the saved role's website rules and takes the blocks for
+Activity. The extension has no login of its own and talks to nothing on the network. `botrbac` writes a row
+only for a rule the role really has, so nothing else on the computer can use the link to put made-up rows
+in Activity.
+
+## What it does not do
+
+Read this before relying on it.
+
+- **It has only been tried with a stand-in assistant.** The tests drive a tab through Chrome's debugger
+  from a second extension, the way assistants' extensions are documented to. It has not been tried with
+  Claude in Chrome itself, and an assistant that works without a debugger (content scripts only) is not
+  noticed at all.
+- **There is a gap of up to a third of a second** between an assistant taking a tab and the rules
+  applying. On a site it is kept off, it can read what is already on the screen in that moment.
+- **Look only goes by the kind of request.** POST, PUT, PATCH and DELETE are blocked. A site that changes
+  something with a plain link (GET), or over a WebSocket, is not stopped. Most sites
+  send and save with POST; some "unsubscribe" or "delete" links do not.
+- **It does not hide parts of a page.** On a site the assistant may use, it reads everything you can.
+- **Look only applies to the tab, not the hand.** While an assistant holds a look-only tab, your own Send
+  in that tab is blocked as well. It works again when the assistant lets go.
+- **Chrome's own DevTools count as an assistant.** A tab with DevTools open is held to the rules.
+- **It is an extension you loaded, not a lock.** Anyone at the keyboard can turn it off in
+  `chrome://extensions`. An assistant's extension cannot open that page, but this is not the same as an
+  administrator's policy. For sites that must never be reached, also install
+  [`botrbac chrome-policy`](terminal.md#browser-extensions-sitehost): Chrome refuses the named extension
+  on `site-off/` sites before it can attach, with no gap, and only an administrator can change it. Tab
+  Guard then adds what the policy cannot do: look only, the bar, and the Activity rows.
+- **Unlinked means unlimited.** Until `botrbac tab-guard install` has run and the computer is logged in,
+  the extension has no rules and limits nothing. If the link breaks later, it keeps the last rules it
+  was given.
+- **Linux and macOS.** On Windows Chrome reads the link from the registry, which `botrbac` does not write
+  yet. The macOS folders are the documented ones but were not tried; the tests ran in Chromium on Linux.
+- **At most 100 sites** in each of the three lists.
+
+## Testing it
+
+Two tests run a real Chromium (Playwright's, or `CHROMIUM=/path/to/chrome`). They are not part of
+`scripts/check`, which needs no browser.
+
+```
+node tests/browser/tab_guard/run.mjs      # the extension, the link to botrbac, a stand-in assistant
+node tests/browser/tab_guard/pages.mjs    # the website too: role page, botrbac login, Activity
+node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on this page
+```
+
+`tests/test_terminal_tab_guard.py` covers the command, the link and the pages without a browser.

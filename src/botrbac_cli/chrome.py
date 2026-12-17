@@ -6,10 +6,12 @@ takes, per extension, the hosts it may not touch (`runtime_blocked_hosts`) and t
 exceptions (`runtime_allowed_hosts`). On a blocked site Chrome refuses the extension's
 scripts, its debugger and its screenshots.
 
-The role's `site/<host>` patterns are the list: every site is blocked, then each named
-host and its subdomains is allowed. `site/*` leaves every site open. This module only
-prints the policy; a person installs it, since Chrome reads mandatory policy from places
-that need an administrator. It limits where the extension works, not what it does there.
+The role's website patterns are the list. With `site/<host>` patterns every site is
+blocked and each named host (and its subdomains) is allowed. Without them, only the
+`site-off/<host>` sites are blocked. This module only prints the policy; a person
+installs it, since Chrome reads mandatory policy from places that need an
+administrator. It limits where the extension works, not what it does there: that is
+Tab Guard (tabguard.py), which also applies `site-read/`.
 """
 
 import json
@@ -19,7 +21,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .patterns import MAX_SITES, site_hosts
+from .patterns import MAX_SITES, browser_rules, host_in
 from .policy import Enforcer
 
 # Claude in Chrome, from its Chrome Web Store address.
@@ -68,39 +70,65 @@ def is_extension_id(value: str) -> bool:
     return len(value) == 32 and all("a" <= c <= "p" for c in value)
 
 
-def role_sites() -> tuple[str, list[str], bool]:
-    """(the computer's role, the hosts its `site/` patterns name, whether `site/*` is
-    there). The computer's own role only: a `botrbac run --role` session is one agent's
-    run, and the browser is not part of it. Raises when the saved role cannot be used
-    (the same checks every tool call gets) or names no site."""
+def role_rules() -> tuple[str, dict[str, Any]]:
+    """(the computer's role, what it says about websites: patterns.browser_rules). The
+    computer's own role only: a `botrbac run --role` session is one agent's run, and the
+    browser is not part of it. Raises when the saved role cannot be used (the same
+    checks every tool call gets)."""
     layers, name, why = Enforcer(session_id=None).layers()
     if why or not layers:
         raise ChromePolicyError(why or "no role")
-    hosts, every = site_hosts(layers[0][1])
-    if not hosts and not every:
+    return name, browser_rules(layers[0][1])
+
+
+def role_sites() -> tuple[str, dict[str, Any]]:
+    """As role_rules, but raises when the role gives Chrome nothing to block."""
+    name, rules = role_rules()
+    if rules["only"] is None and not rules["off"] and not rules["off_all"]:
         raise ChromePolicyError(
-            f"role {name!r} has no site/ patterns, so there is nothing to limit the "
-            "extension to. Add the sites it may use to the role on the website, one per "
-            "line (site/github.com), then run botrbac sync."
+            f"role {name!r} names no site to keep the extension to (site/) or away from "
+            "(site-off/), so there is nothing for Chrome to block. Add them to the role "
+            "on the website, then run botrbac sync."
         )
-    if len(hosts) > MAX_SITES:
+    if max(len(rules["only"] or []), len(rules["off"])) > MAX_SITES:
         raise ChromePolicyError(f"Chrome keeps at most {MAX_SITES} sites; the role has more")
-    return name, hosts, every
+    return name, rules
 
 
-def host_rules(hosts: list[str], every: bool) -> dict[str, list[str]]:
-    """One extension's entry. With `site/*` it has no host lists: nothing is blocked."""
-    if every:
-        return {}
-    return {
-        "runtime_blocked_hosts": [EVERY_SITE],
-        "runtime_allowed_hosts": [f"*://*.{host}" for host in hosts],
-    }
+def unblockable(rules: dict[str, Any]) -> list[str]:
+    """`site-off/` hosts Chrome's policy cannot block: ones under a `site/` host. Chrome
+    lets an allowed host win over a blocked one, so only Tab Guard keeps these off."""
+    if rules["only"] is None:
+        return []
+    return [h for h in rules["off"] if host_in(h, rules["only"]) and h not in rules["only"]]
 
 
-def settings(hosts: list[str], every: bool, extensions: list[str]) -> dict[str, Any]:
-    rules = host_rules(hosts, every)
-    return {"ExtensionSettings": {ext: dict(rules) for ext in extensions}}
+def host_rules(rules: dict[str, Any]) -> dict[str, list[str]]:
+    """One extension's entry."""
+    if rules["off_all"]:
+        return {"runtime_blocked_hosts": [EVERY_SITE]}
+    if rules["only"] is not None:
+        # A site that is both listed and off stays off: leave it out of the exceptions.
+        allowed = [h for h in rules["only"] if not host_in(h, rules["off"])]
+        return {
+            "runtime_blocked_hosts": [EVERY_SITE],
+            "runtime_allowed_hosts": [f"*://*.{host}" for host in allowed],
+        }
+    return {"runtime_blocked_hosts": [f"*://*.{host}" for host in rules["off"]]}
+
+
+def settings(rules: dict[str, Any], extensions: list[str]) -> dict[str, Any]:
+    entry = host_rules(rules)
+    return {"ExtensionSettings": {ext: dict(entry) for ext in extensions}}
+
+
+def summary(rules: dict[str, Any]) -> str:
+    if rules["off_all"]:
+        return "blocked on every site"
+    if rules["only"] is not None:
+        kept = [h for h in rules["only"] if not host_in(h, rules["off"])]
+        return "limited to " + (", ".join(kept) or "no site")
+    return "blocked on " + ", ".join(rules["off"])
 
 
 def render(policy: dict[str, Any], fmt: str, browser: str) -> str:
@@ -176,25 +204,24 @@ def installed(browser: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else {}
 
 
-def drift(found: dict[str, Any], hosts: list[str], every: bool) -> bool:
+def drift(found: dict[str, Any], rules: dict[str, Any]) -> bool:
     """Whether an installed file no longer says what the role says, for any extension in it."""
     entries = found.get("ExtensionSettings")
     if not isinstance(entries, dict) or not entries:
         return True
-    return any(entry != host_rules(hosts, every) for entry in entries.values())
+    return any(entry != host_rules(rules) for entry in entries.values())
 
 
 def doctor_lines() -> tuple[list[str], int]:
     """Lines for `botrbac doctor`, and how many of them are failures. Linux only: there
     the policy is a file this command can read back. Says nothing when the role names no
-    site and no file is installed."""
+    site for Chrome and no file is installed."""
     if not sys.platform.startswith("linux"):
         return [], 0
     try:
-        _name, hosts, every = role_sites()
-        wanted = True
+        _name, rules = role_sites()
     except ChromePolicyError:
-        hosts, every, wanted = [], False, False
+        rules = None
     lines: list[str] = []
     problems = 0
     found_any = False
@@ -204,11 +231,11 @@ def doctor_lines() -> tuple[list[str], int]:
             continue
         found_any = True
         args = "" if browser == "chrome" else f" --browser {browser}"
-        if not wanted:
+        if rules is None:
             lines.append(
-                f"! {folder}/{FILE_NAME} limits extensions, but the role has no site/ patterns"
+                f"! {folder}/{FILE_NAME} limits extensions, but the role names no site for it"
             )
-        elif drift(found, hosts, every):
+        elif drift(found, rules):
             problems += 1
             lines.append(f"✗ {browser} extension sites differ from the role ({folder}/{FILE_NAME})")
             lines.append(
@@ -216,7 +243,7 @@ def doctor_lines() -> tuple[list[str], int]:
             )
         else:
             lines.append(f"✓ {browser} extension sites match the role")
-    if wanted and not found_any:
+    if rules is not None and not found_any:
         lines.append("! the role names sites for browser extensions, but no policy is installed")
         lines.append("    fix: botrbac chrome-policy (it prints the policy and how to install it)")
     return lines, problems
@@ -234,18 +261,24 @@ def run(browser: str, fmt: str | None, extensions: list[str], out: str | None) -
         )
         return 2
     try:
-        name, hosts, every = role_sites()
+        name, rules = role_sites()
     except ChromePolicyError as exc:
         print(f"botrbac: {exc}", file=sys.stderr)
         return 1
-    text = render(settings(hosts, every, extensions), fmt, browser)
+    text = render(settings(rules, extensions), fmt, browser)
     if out:
         # newline="" keeps the .reg file's CRLF line ends as written.
         with open(out, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
     else:
         sys.stdout.write(text)
-    allowed = "every site" if every else ", ".join(hosts)
-    print(f"Role {name!r}: {len(extensions)} extension(s) limited to {allowed}.", file=sys.stderr)
+    print(f"Role {name!r}: {len(extensions)} extension(s) {summary(rules)}.", file=sys.stderr)
+    inside = unblockable(rules)
+    if inside:
+        print(
+            f"Chrome cannot block {', '.join(inside)} while a site above it is allowed: "
+            "only Tab Guard keeps an assistant off it (botrbac tab-guard install).",
+            file=sys.stderr,
+        )
     print(how_to_install(fmt, browser), file=sys.stderr)
     return 0

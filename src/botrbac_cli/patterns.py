@@ -9,8 +9,12 @@ A pattern is one of:
 - `server/prefix*`    tools whose name starts with `prefix`
 - `cmd/program`       a program an agent's shell tool may run (`cmd/gh`, `cmd/git*`,
                       `cmd/*`); see `command_allowed`
-- `site/host`         a website a browser extension may use (`site/github.com` covers
-                      its subdomains too; `site/*` is every site); see `site_hosts`
+- `site/host`         the only websites an assistant's browser extension may use
+                      (`site/github.com` covers its subdomains too; `site/*` is every
+                      site)
+- `site-off/host`     a website it may not use
+- `site-read/host`    a website where it may look but not send or change anything
+                      (`site-read/*` is every site); see `browser_rules`
 
 A role is a list of patterns. A session narrows a role by adding more lists; a tool is
 allowed only when every list in the chain allows it. Pure Python, no imports from the
@@ -18,6 +22,7 @@ server, so the CLI can use it on its own.
 """
 
 import re
+from typing import Any
 
 _SERVER = r"[a-z0-9][a-z0-9_.-]{0,63}"
 _TOOL = r"[A-Za-z0-9_.:-]{1,128}"
@@ -28,10 +33,16 @@ _BARE_WORD = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 MAX_PATTERNS = 200
 # `cmd/<program>` patterns name programs a shell tool may run, not MCP tools.
 COMMAND_SERVER = "cmd"
-# `site/<host>` patterns name websites for `botrbac chrome-policy`, not MCP tools.
+# `site/<host>`, `site-off/<host>` and `site-read/<host>` patterns name websites for an
+# assistant's browser extension (`botrbac chrome-policy`, Tab Guard), not MCP tools.
 SITE_SERVER = "site"
+SITE_OFF_SERVER = "site-off"
+SITE_READ_SERVER = "site-read"
+SITE_SERVERS = (SITE_SERVER, SITE_OFF_SERVER, SITE_READ_SERVER)
+# The name Tab Guard's rows carry in Activity (`tab-guard/write`).
+TAB_GUARD_SERVER = "tab-guard"
 # Names an MCP server may not take, since their patterns mean something else.
-RESERVED_SERVERS = (COMMAND_SERVER, SITE_SERVER)
+RESERVED_SERVERS = (COMMAND_SERVER, *SITE_SERVERS, TAB_GUARD_SERVER)
 _HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _HOST = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*$")
 # Chrome keeps at most 100 hosts in one list and drops the rest without saying so.
@@ -65,8 +76,9 @@ def validate(pattern: str) -> str:
     value = pattern.strip()
     if value == "*":
         return value
-    if value.lower().startswith(SITE_SERVER + "/"):
-        return _validate_site(value)
+    family = value.partition("/")[0].lower()
+    if family in SITE_SERVERS and "/" in value:
+        return _validate_site(family, value)
     if not _PATTERN.fullmatch(value):
         if _BARE_WORD.fullmatch(value):
             raise PatternError(
@@ -80,17 +92,17 @@ def validate(pattern: str) -> str:
     return value
 
 
-def _validate_site(value: str) -> str:
-    host = value[len(SITE_SERVER) + 1 :].lower().rstrip(".")
+def _validate_site(family: str, value: str) -> str:
+    host = value[len(family) + 1 :].lower().rstrip(".")
     if host == "*":
-        return f"{SITE_SERVER}/*"
+        return f"{family}/*"
     if len(host) > 253 or not _HOST.fullmatch(host):
         raise PatternError(
             f"{value[:80]!r} is not a website. Use the host name only, such as "
-            "site/github.com (it covers subdomains too), or site/* for every site: "
-            "no https://, path, port or * inside the name."
+            f"{family}/github.com (it covers subdomains too), or {family}/* for every "
+            "site: no https://, path, port or * inside the name."
         )
-    return f"{SITE_SERVER}/{host}"
+    return f"{family}/{host}"
 
 
 def validate_all(patterns: list[str]) -> list[str]:
@@ -111,8 +123,9 @@ def validate_all(patterns: list[str]) -> list[str]:
             out.append(value)
     if wrong:
         raise PatternError(" ".join(wrong))
-    if sum(1 for p in out if is_site_pattern(p)) > MAX_SITES:
-        raise PatternError(f"A role can have at most {MAX_SITES} site/ patterns.")
+    for family in SITE_SERVERS:
+        if sum(1 for p in out if p.startswith(family + "/")) > MAX_SITES:
+            raise PatternError(f"A role can have at most {MAX_SITES} {family}/ patterns.")
     if len(out) > MAX_PATTERNS:
         raise PatternError(f"A role can have at most {MAX_PATTERNS} patterns.")
     return out
@@ -173,21 +186,64 @@ def chain_allows_command(chain: list[list[str]], program: str) -> bool:
 
 
 def is_site_pattern(pattern: str) -> bool:
-    return pattern.startswith(SITE_SERVER + "/")
+    """Any of the three website families."""
+    return pattern.partition("/")[0] in SITE_SERVERS and "/" in pattern
 
 
-def site_hosts(patterns: list[str]) -> tuple[list[str], bool]:
-    """(the hosts a role's `site/` patterns name, whether `site/*` allows every site).
-    Only `site/` patterns count: `*` says nothing about websites. A host that is not a
-    plain host name (a role saved before `site/` was checked) is left out, never widened."""
+def _hosts(patterns: list[str], family: str) -> tuple[list[str], bool]:
+    """(the hosts one family's patterns name, whether its `*` is there). A host that is
+    not a plain host name (a role saved before these were checked) is left out, never
+    widened."""
     hosts: list[str] = []
     every = False
     for pattern in patterns:
-        if not is_site_pattern(pattern):
+        server, sep, host = pattern.partition("/")
+        if server != family or not sep:
             continue
-        host = pattern[len(SITE_SERVER) + 1 :]
         if host == "*":
             every = True
         elif _HOST.fullmatch(host) and host not in hosts:
             hosts.append(host)
     return hosts, every
+
+
+def site_hosts(patterns: list[str]) -> tuple[list[str], bool]:
+    """(the hosts a role's `site/` patterns name, whether `site/*` allows every site).
+    Only `site/` patterns count: `*` says nothing about websites."""
+    return _hosts(patterns, SITE_SERVER)
+
+
+def browser_rules(patterns: list[str]) -> dict[str, Any]:
+    """What a role says about websites, for an assistant's browser extension. Everything
+    is allowed until a pattern says otherwise:
+
+    - `only`: the sites it is held to (`site/`), or None when the role has no `site/`
+      pattern or has `site/*`
+    - `off`, `off_all`: sites it may not use (`site-off/`), and `site-off/*`
+    - `read`, `read_all`: sites where it may only look (`site-read/`), and `site-read/*`
+    """
+    only, every = _hosts(patterns, SITE_SERVER)
+    off, off_all = _hosts(patterns, SITE_OFF_SERVER)
+    read, read_all = _hosts(patterns, SITE_READ_SERVER)
+    return {
+        "only": None if every or not only else only,
+        "off": off,
+        "off_all": off_all,
+        "read": read,
+        "read_all": read_all,
+    }
+
+
+def host_in(host: str, hosts: list[str]) -> bool:
+    """Whether `host` is one of `hosts` or under one of them."""
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def limits_browser(rules: dict[str, Any]) -> bool:
+    return bool(
+        rules["only"] is not None
+        or rules["off"]
+        or rules["off_all"]
+        or rules["read"]
+        or rules["read_all"]
+    )

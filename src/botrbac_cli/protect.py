@@ -74,6 +74,9 @@ def markers() -> tuple[set[str], set[str]]:
         *OTHER_AGENT_FILES,
         # botrbac's own folder, under its default name and wherever BOTRBAC_HOME puts it.
         ".config/botrbac",
+        # What lets Chrome start `botrbac tab-guard host` for the Tab Guard extension: an
+        # agent that rewrote it could point the extension at a program with no rules.
+        "nativemessaginghosts/com.botrbac.tab_guard.json",
     }
     protected |= _variants(home / ".claude" / "settings.json")
     for name in OTHER_AGENT_FILES:

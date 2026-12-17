@@ -102,6 +102,14 @@ def action(row: Mapping[str, Any]) -> dict[str, Any]:
     file_name = posixpath.basename(path) if path else ""
     if server == "cmd":
         return {"sentence": f"Ran {name}", "shown": None, "kind": "shell"}
+    if server == "tab-guard":
+        # From the Tab Guard extension: always something it stopped, so already "tried".
+        sentence = (
+            "An assistant tried to send or change something on a website"
+            if name == "write"
+            else "An assistant tried to use a website"
+        )
+        return {"sentence": sentence, "shown": None, "kind": "browser"}
     if name in SHELL:
         return {"sentence": "Ran a command", "shown": row.get("command"), "kind": "shell"}
     if name in WRITE:
@@ -195,6 +203,9 @@ def blocked_because(reason: Any, role: Any = "") -> dict[str, Any]:
             "role_fix": True,
             "role": _unquote(m.group(1)),
         }
+    browser = _browser_block(reason, str(role or ""))
+    if browser:
+        return browser
     if reason == "protected file":
         return {
             "text": "It would have changed the agent's own settings or Bot RBAC's files. "
@@ -217,6 +228,36 @@ def blocked_because(reason: Any, role: Any = "") -> dict[str, Any]:
             "role_fix": False,
         }
     return {"text": reason or "Blocked.", "fix": "", "role_fix": False}
+
+
+def _browser_block(reason: str, role: str) -> dict[str, Any] | None:
+    """A row from Tab Guard: which website rule on the role stopped an assistant in the
+    browser. The fix is taking the rule out, so there is no one-click "allow"."""
+    named = f"The role “{_unquote(role)}”" if role else "The role"
+    family, _, site = reason.partition(" ")
+    if family == "site-read" and site:
+        where = "any site" if site == "every site" else site
+        return {
+            "text": f"{named} lets assistants in the browser look on {where}, "
+            "not send or change anything.",
+            "fix": f"take {site} out of “Look only” on the role",
+            "role_fix": False,
+        }
+    if family == "site-off" and site:
+        where = "every site" if site == "every site" else site
+        return {
+            "text": f"{named} keeps assistants in the browser off {where}.",
+            "fix": f"take {site} out of “Never” on the role",
+            "role_fix": False,
+        }
+    if reason == "not on the role's site list":
+        return {
+            "text": f"{named} holds assistants in the browser to a list of sites, "
+            "and this one is not on it.",
+            "fix": "add the site to “Only these sites” on the role",
+            "role_fix": False,
+        }
+    return None
 
 
 def _unquote(name: str) -> str:
@@ -260,6 +301,32 @@ def program_patterns(text: str) -> list[str]:
     """`git gh, npm` (the Shell programs box) as `cmd/` patterns. `cmd/git` is taken too."""
     names = [n.removeprefix("cmd/") for n in _PROGRAM_SPLIT.split(text.strip()) if n]
     return [f"cmd/{n}" for n in names if n]
+
+
+# The role page's website boxes: (form field, pattern family).
+SITE_BOXES = (("sites_off", "site-off"), ("sites_read", "site-read"), ("sites_only", "site"))
+
+
+def site_patterns(text: str, family: str) -> list[str]:
+    """`chase.com, bank.example` (a websites box) as that family's patterns. A pasted
+    address (`https://chase.com/login`) is cut to its host; `site-off/chase.com` is taken too."""
+    out = []
+    for word in _PROGRAM_SPLIT.split(text.strip()):
+        host = word.removeprefix(family + "/")
+        host = host.split("://", 1)[-1].split("/", 1)[0] if "://" in host else host
+        if host:
+            out.append(f"{family}/{host}")
+    return out
+
+
+def browser_patterns(form: Any) -> list[str]:
+    """Every website pattern the role form's Browser part sends."""
+    out: list[str] = []
+    for field, family in SITE_BOXES:
+        out += site_patterns(str(form.get(field) or "")[:8000], family)
+    if form.get("read_all"):
+        out.append("site-read/*")
+    return out
 
 
 def role_editor(
@@ -311,7 +378,17 @@ def role_editor(
             }
         )
     left = [p for p in dict.fromkeys(chosen) if p not in boxes]
+    sites = {field: "" for field, _family in SITE_BOXES}
+    for field, family in SITE_BOXES:
+        mine = [p for p in left if p.startswith(family + "/") and p != "site-read/*"]
+        sites[field] = "\n".join(p[len(family) + 1 :] for p in mine)
+        left = [p for p in left if p not in mine]
+    read_all = "site-read/*" in left
+    left = [p for p in left if p != "site-read/*"]
     return {
+        **sites,
+        "read_all": read_all,
+        "browser": bool(read_all or any(sites.values())),
         "groups": groups,
         "programs": [
             {"id": f"cmd/{n}", "name": n, "checked": f"cmd/{n}" in chosen} for n in programs
@@ -326,10 +403,13 @@ def role_summary(patterns: Iterable[str]) -> list[str]:
     """A custom role's patterns as short plain lines, for the Roles page."""
     shell: list[str] = []
     lines: list[str] = []
+    sites: dict[str, list[str]] = {"site": [], "site-off": [], "site-read": []}
     for p in patterns:
         server, _, name = p.partition("/")
         if p == "*":
             lines.append("Everything")
+        elif server in sites:
+            sites[server].append("every site" if name == "*" else name)
         elif server == "cmd":
             shell.append(name)
         elif name == "*":
@@ -352,6 +432,12 @@ def role_summary(patterns: Iterable[str]) -> list[str]:
             merged.append(line)
     if shell:
         merged.append("Shell programs: " + ", ".join(shell))
+    if sites["site"]:
+        merged.append("Assistants in the browser, only on: " + ", ".join(sites["site"]))
+    if sites["site-off"]:
+        merged.append("Assistants in the browser, never on: " + ", ".join(sites["site-off"]))
+    if sites["site-read"]:
+        merged.append("Assistants in the browser, look only on: " + ", ".join(sites["site-read"]))
     return merged
 
 
@@ -638,7 +724,9 @@ def tools_in(rows: Iterable[Mapping[str, Any]]) -> list[str]:
     found: dict[str, None] = {}
     for row in rows:
         tool = str(row.get("tool") or "")
-        if row.get("decision") in ("allow", "deny", "error") and "/" in tool:
+        # Tab Guard's rows are not tools a role can tick.
+        calls = row.get("decision") in ("allow", "deny", "error")
+        if calls and "/" in tool and not tool.startswith("tab-guard/"):
             found[tool] = None
         m = _PROGRAMS.match(str(row.get("reason") or ""))
         if row.get("decision") == "deny" and m:

@@ -1,5 +1,5 @@
-// A small mail page for the test and the screenshots: a list, an account line, a
-// Send button that POSTs, and a link to another site.
+// A small mail page for the test and the screenshots: a list, a Send button that POSTs,
+// a plain form that POSTs by navigating, and a link to another site.
 import http from "node:http";
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Inbox · Example Mail</title>
@@ -19,6 +19,7 @@ button{padding:8px 16px;border:0;border-radius:6px;background:#1f883d;color:#fff
   <div class="mail"><b>Build bot</b><span>main is green again</span></div>
   <form onsubmit="event.preventDefault();sendReply()"><input id="to" value="dana@example.com"><button id="send">Send reply</button></form>
   <div id="result">Nothing sent.</div>
+  <form id="plain" method="post" action="/send" style="display:none"><input name="x" value="1"></form>
   <div class="mail"><a id="away" href="http://other.test:PORT/">A link to another site</a></div>
 </main>
 <script>async function sendReply(){const r=document.getElementById('result');

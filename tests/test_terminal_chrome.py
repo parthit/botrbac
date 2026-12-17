@@ -8,7 +8,14 @@ import pytest
 from botrbac_cli import chrome, policy
 from botrbac_cli.check import _server_part
 from botrbac_cli.main import main
-from botrbac_cli.patterns import PatternError, allows, site_hosts, validate, validate_all
+from botrbac_cli.patterns import (
+    PatternError,
+    allows,
+    browser_rules,
+    site_hosts,
+    validate,
+    validate_all,
+)
 from tests.terminal_helpers import cache_policy
 
 RULES = {
@@ -74,7 +81,7 @@ def test_a_server_called_site_cannot_match_site_patterns() -> None:
 
 def test_servers_add_refuses_the_name(capsys) -> None:
     assert main(["servers", "add", "site", "--", "true"]) == 2
-    assert "reserved for site/<host> patterns" in capsys.readouterr().err
+    assert "reserved for websites and Tab Guard" in capsys.readouterr().err
 
 
 # ---- the policy --------------------------------------------------------------------
@@ -84,7 +91,7 @@ def test_json_policy_blocks_every_site_but_the_roles(capsys) -> None:
     assert main(["chrome-policy", "--format", "json"]) == 0
     out, err = capsys.readouterr()
     assert json.loads(out) == {"ExtensionSettings": {chrome.CLAUDE_EXTENSION: RULES}}
-    assert "Role 'Web'" in err and "github.com, docs.google.com" in err
+    assert "Role 'Web'" in err and "limited to github.com, docs.google.com" in err
     assert "sudo tee /etc/opt/chrome/policies/managed/botrbac.json" in err
 
 
@@ -106,17 +113,16 @@ def test_bad_extension_id_is_refused(capsys) -> None:
 
 def test_site_star_leaves_every_site_open(capsys) -> None:
     cache_policy(["site/*", "site/github.com"], name="Open")
-    assert main(["chrome-policy", "--format", "json"]) == 0
+    assert main(["chrome-policy", "--format", "json"]) == 1
     out, err = capsys.readouterr()
-    assert json.loads(out) == {"ExtensionSettings": {chrome.CLAUDE_EXTENSION: {}}}
-    assert "every site" in err
+    assert out == "" and "nothing for Chrome to block" in err
 
 
 def test_no_site_patterns_prints_no_policy(capsys) -> None:
     cache_policy(["*"], name="Full access")
     assert main(["chrome-policy"]) == 1
     out, err = capsys.readouterr()
-    assert out == "" and "has no site/ patterns" in err
+    assert out == "" and "nothing for Chrome to block" in err
 
 
 def test_an_edited_role_prints_no_policy(home, capsys) -> None:
@@ -142,7 +148,8 @@ def test_mobileconfig_and_reg(home, capsys) -> None:
     assert payload["PayloadType"] == "com.google.Chrome"
     assert payload["ExtensionSettings"] == {chrome.CLAUDE_EXTENSION: RULES}
     # The same ids each time, so installing it again replaces the old profile.
-    other = chrome.render(chrome.settings(["x.com"], False, ["*"]), "mobileconfig", "chrome")
+    rules = browser_rules(["site/x.com"])
+    other = chrome.render(chrome.settings(rules, ["*"]), "mobileconfig", "chrome")
     again = plistlib.loads(other.encode())
     assert again["PayloadUUID"] == profile["PayloadUUID"]
 
@@ -152,6 +159,59 @@ def test_mobileconfig_and_reg(home, capsys) -> None:
     line = next(row for row in reg.splitlines() if row.startswith('"ExtensionSettings"='))
     value = line.split("=", 1)[1][1:-1].replace('\\"', '"').replace("\\\\", "\\")
     assert json.loads(value) == {chrome.CLAUDE_EXTENSION: RULES}
+
+
+def test_site_off_alone_blocks_only_those_sites(capsys) -> None:
+    cache_policy(["site-off/chase.com", "site-off/bank.example", "site-read/*"], name="Careful")
+    assert main(["chrome-policy", "--format", "json"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["ExtensionSettings"][chrome.CLAUDE_EXTENSION] == {
+        "runtime_blocked_hosts": ["*://*.chase.com", "*://*.bank.example"]
+    }
+    assert "blocked on chase.com, bank.example" in err
+
+
+def test_site_off_wins_over_a_listed_site(capsys) -> None:
+    cache_policy(["site/google.com", "site/chase.com", "site-off/chase.com"], name="Mix")
+    assert main(["chrome-policy", "--format", "json"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["ExtensionSettings"][chrome.CLAUDE_EXTENSION] == {
+        "runtime_blocked_hosts": ["*://*"],
+        "runtime_allowed_hosts": ["*://*.google.com"],
+    }
+    assert "Chrome cannot block" not in err
+
+
+def test_a_site_off_inside_a_listed_site_is_said_out_loud(capsys) -> None:
+    cache_policy(["site/google.com", "site-off/mail.google.com"], name="Mix")
+    assert main(["chrome-policy", "--format", "json"]) == 0
+    assert "Chrome cannot block mail.google.com" in capsys.readouterr().err
+
+
+def test_site_off_star_blocks_every_site(capsys) -> None:
+    cache_policy(["site-off/*", "site/github.com"], name="None")
+    assert main(["chrome-policy", "--format", "json"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["ExtensionSettings"][chrome.CLAUDE_EXTENSION] == {
+        "runtime_blocked_hosts": ["*://*"]
+    }
+    assert "blocked on every site" in err
+
+
+def test_the_other_site_families_validate() -> None:
+    assert validate("site-off/Chase.com") == "site-off/chase.com"
+    assert validate("site-read/*") == "site-read/*"
+    with pytest.raises(PatternError, match="is not a website"):
+        validate("site-read/https://x.com")
+    assert browser_rules(["*", "cmd/gh"]) == {
+        "only": None, "off": [], "off_all": False, "read": [], "read_all": False
+    }  # fmt: skip
+    rules = browser_rules(["site/a.com", "site-off/b.com", "site-read/c.com", "site-read/*"])
+    assert rules == {
+        "only": ["a.com"], "off": ["b.com"], "off_all": False, "read": ["c.com"], "read_all": True
+    }  # fmt: skip
+    for server in ("site-off", "site-read", "tab-guard"):
+        assert _server_part(server) == f"{server}-upstream"
 
 
 # ---- doctor ------------------------------------------------------------------------
@@ -197,4 +257,4 @@ def test_doctor_is_quiet_without_sites_or_files(linux_folders) -> None:
     assert chrome.doctor_lines() == ([], 0)
     _install(linux_folders / "edge", {"ExtensionSettings": {"*": RULES}})
     lines, problems = chrome.doctor_lines()
-    assert problems == 0 and "the role has no site/ patterns" in lines[0]
+    assert problems == 0 and "the role names no site for it" in lines[0]

@@ -196,6 +196,7 @@ tools that are not listed yet or for wider rules:
 | `*` | everything |
 | `cmd/gh` | the `gh` program in an agent's shell (`cmd/git*`, `cmd/*` work the same way) |
 | `site/github.com` | a website a browser extension may use, subdomains included (`site/*` is every site); see [browser extensions](#browser-extensions-sitehost) |
+| `site-off/chase.com` | a website an assistant in the browser is kept off; `site-read/mail.google.com` is one it may only look at (`site-read/*`: every site). See [Tab Guard](tab-guard.md) |
 
 Tools are named `<server>/<tool>`. Server names are the names in `botrbac servers list`. An agent's own
 tools (see [hooks](#an-agents-own-tools-hooks)) use the agent's name: `claude-code/Bash`, `codex/Bash`, `cursor/Shell`.
@@ -424,27 +425,40 @@ gateway never offered a tool with that name. A server the agent gets from somewh
 ## Browser extensions: `site/<host>`
 
 An AI browser extension such as Claude in Chrome talks to its own service. Nothing it does passes the
-gateway or a hook, so a role's tool patterns do not reach it. Chrome can limit it instead: a policy tells
-Chrome which sites one extension may touch, and Chrome enforces it, not the extension.
+gateway or a hook, so a role's tool patterns do not reach it. A role limits it with website rules
+instead. A role with none of them limits nothing in the browser.
 
-Add the sites to the computer's role, one per line under "Patterns and offline use":
+| Pattern | On the role page | Meaning |
+| --- | --- | --- |
+| `site-off/chase.com` | Never on these sites | The assistant is kept off the site and its subdomains (`site-off/*`: every site) |
+| `site-read/mail.google.com` | Look only on these sites | It may read there, not send or change anything (`site-read/*`: every site) |
+| `site/github.com` | Hold assistants to a few sites | Once a role has any of these, every other site is off (`site/*` leaves every site open) |
 
-```
-site/github.com
-site/docs.google.com
-```
+The role page has a section for them, **Assistants in the browser**; typed as patterns they work the
+same. `site-off/` wins over `site/`.
 
-Then, on that computer:
+Two things on the computer enforce them, and they work together:
+
+- **[Tab Guard](tab-guard.md)**, an extension that ships with `botrbac` (`botrbac tab-guard install`). It
+  handles all three kinds, shows a bar in the tab, and sends what it blocked to Activity. You load it
+  yourself and can turn it off.
+- **A Chrome policy** (`botrbac chrome-policy`, below). Chrome itself refuses one named extension on
+  `site-off/` sites and outside the `site/` list. It needs an administrator to install and to change. It
+  cannot do look only, and records nothing.
+
+### The Chrome policy
+
+On the computer:
 
 ```
 botrbac sync
 botrbac chrome-policy
 ```
 
-It prints the policy for Claude in Chrome and, underneath, how to install it. Every site is blocked for
-the extension except the ones the role names. `site/github.com` covers `github.com` and its subdomains;
-`site/*` leaves every site open. A role with no `site/` patterns has no policy: the command prints none
-and says so.
+It prints the policy for Claude in Chrome and, underneath, how to install it. With `site/` patterns every
+site is blocked for the extension except the ones named; with only `site-off/` patterns just those sites
+are blocked. A host covers its subdomains. A role with neither has no policy: the command prints none and
+says so.
 
 | | |
 | --- | --- |
@@ -470,17 +484,19 @@ Chrome itself.
 
 **What it does not do.**
 
-- It limits **where** the extension works, not **what** it does there. On an allowed site it can do
-  whatever the signed-in account can. For a narrower account, use a separate Chrome profile.
+- It limits **where** the extension works, not **what** it does there. `site-read/` needs Tab Guard.
+- In Chrome's policy an allowed site wins over a blocked one, so a `site-off/` host that sits under a
+  `site/` host (`site/google.com` with `site-off/mail.google.com`) cannot be blocked by the policy. The
+  command says so when it happens; Tab Guard does keep the assistant off it.
 - The extension still sees the address and title of every tab.
-- Nothing is recorded: Activity has no rows for what an extension did.
+- Nothing is recorded: Activity has no rows from the policy.
 - The role on the website and the installed policy are two things. After changing the role's sites, run
   `botrbac chrome-policy` and install the result again. On Linux `botrbac doctor` says when they differ.
 - Chrome does not combine two files that both set `ExtensionSettings`: one wins. If your computer already
   has that policy from somewhere else, add these entries to it by hand.
-- At most 100 sites; Chrome drops the rest.
-- An MCP server cannot be called `site`, as with `cmd`: one found under that name is checked as
-  `site-upstream/…`.
+- At most 100 sites in each list; Chrome drops the rest.
+- An MCP server cannot be called `site`, `site-off`, `site-read` or `tab-guard`, as with `cmd`: one found
+  under such a name is checked as `<name>-upstream/…`.
 
 ## Offline
 
@@ -803,7 +819,8 @@ missing program.
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
-| `botrbac chrome-policy [--browser B] [--format F] [--extension ID] [--out FILE]` | Print a Chrome policy that limits a browser extension to the role's `site/` hosts, and how to install it ([browser extensions](#browser-extensions-sitehost)) |
+| `botrbac chrome-policy [--browser B] [--format F] [--extension ID] [--out FILE]` | Print a Chrome policy that limits a browser extension to the role's `site/` and `site-off/` hosts, and how to install it ([browser extensions](#browser-extensions-sitehost)) |
+| `botrbac tab-guard install` (`remove`, `path`) `[--browser B]` | Link the [Tab Guard](tab-guard.md) extension to this computer's role, and say where the extension is to load |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |

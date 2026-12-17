@@ -1,0 +1,356 @@
+"""Tab Guard: the website rules on a role, botrbac's side of the extension's link, and
+how the role page and Activity show them. The extension itself is tested in a real
+browser by tests/browser/tab_guard/run.mjs."""
+
+import io
+import json
+import struct
+
+import pytest
+
+from botrbac_cli import policy, state, tabguard
+from botrbac_cli.main import main
+from botrbac_cli.queue import AuditQueue
+from scoped_drive_mcp.terminal import present
+from tests import dash
+from tests.terminal_helpers import cache_policy, terminal_app
+
+CHECK_IN = tabguard._check_in  # the real one; the fixture below switches it off
+
+ROLE = ["*", "site-off/chase.com", "site-read/mail.google.com", "site/google.com", "site/chase.com"]
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "botrbac"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv(policy.SESSION_ENV, raising=False)
+    monkeypatch.setattr(tabguard, "_check_in", lambda: None)
+    cache_policy(ROLE, name="Careful")
+    return tmp_path
+
+
+def _ask(message) -> dict:
+    """One message through the host, framed as Chrome frames it."""
+    body = json.dumps(message).encode()
+    out = io.BytesIO()
+    assert tabguard.serve(io.BytesIO(struct.pack("=I", len(body)) + body), out) == 0
+    raw = out.getvalue()
+    (size,) = struct.unpack("=I", raw[:4])
+    assert size == len(raw) - 4
+    return json.loads(raw[4:])
+
+
+# ---- the host ----------------------------------------------------------------------
+
+
+def test_rules_come_from_the_computers_role() -> None:
+    reply = _ask({"type": "rules"})
+    assert reply == {
+        "ok": True,
+        "role": "Careful",
+        "limits": True,
+        "site": "https://rbac.self-hosted.test",
+        "rules": {
+            "only": ["google.com", "chase.com"],
+            "off": ["chase.com"],
+            "off_all": False,
+            "read": ["mail.google.com"],
+            "read_all": False,
+        },
+    }
+
+
+def test_a_role_without_website_rules_limits_nothing() -> None:
+    cache_policy(["*"], name="Full access")
+    reply = _ask({"type": "rules"})
+    assert reply["ok"] and reply["limits"] is False
+    assert reply["rules"] == {
+        "only": None, "off": [], "off_all": False, "read": [], "read_all": False
+    }  # fmt: skip
+    assert tabguard.describe(reply["rules"]) == [
+        "Nothing is limited: the role has no website rules yet."
+    ]
+
+
+def test_a_run_role_is_not_the_browsers(monkeypatch) -> None:
+    monkeypatch.setenv(policy.SESSION_ENV, "no-such-session")
+    assert _ask({"type": "rules"})["ok"]
+
+
+def test_an_unusable_role_gives_no_rules_and_says_why(home) -> None:
+    (home / "botrbac" / "policy.json").write_text("{not json")
+    reply = _ask({"type": "rules"})
+    assert reply["ok"] is False and reply["error"]
+    assert "rules" not in reply
+
+
+@pytest.mark.parametrize(
+    ("message", "tool", "reason"),
+    [
+        (
+            {"kind": "write", "family": "site-read", "host": "mail.google.com"},
+            "tab-guard/write",
+            "site-read mail.google.com",
+        ),
+        (
+            {"kind": "open", "family": "site-off", "host": "chase.com"},
+            "tab-guard/open",
+            "site-off chase.com",
+        ),
+        (
+            {"kind": "open", "family": "site", "host": ""},
+            "tab-guard/open",
+            "not on the role's site list",
+        ),
+    ],
+)
+def test_a_block_becomes_a_row_naming_the_rule(message, tool, reason) -> None:
+    assert _ask({"type": "event", **message}) == {"ok": True}
+    row = AuditQueue().pending()[-1]
+    assert (row["tool"], row["decision"], row["reason"]) == (tool, "deny", reason)
+    assert (row["role"], row["agent"], row["via"]) == ("Careful", "browser", "tab-guard")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # A rule the role does not have: no row can be made up for it.
+        {"kind": "write", "family": "site-read", "host": "evil.example"},
+        {"kind": "write", "family": "site-read", "host": "*"},
+        {"kind": "open", "family": "site-off", "host": "https://chase.com/accounts?id=1"},
+        {"kind": "take", "family": "", "host": ""},
+        {"kind": "write", "family": "site-off", "host": "chase.com"},
+    ],
+)
+def test_no_row_for_a_rule_the_role_does_not_have(message) -> None:
+    assert _ask({"type": "event", **message})["ok"] is False
+    assert AuditQueue().pending() == []
+
+
+def test_every_site_rules_have_their_own_words() -> None:
+    cache_policy(["site-read/*", "site-off/*"], name="Locked")
+    assert _ask({"type": "event", "kind": "write", "family": "site-read", "host": "*"})["ok"]
+    assert _ask({"type": "event", "kind": "open", "family": "site-off", "host": "*"})["ok"]
+    reasons = [row["reason"] for row in AuditQueue().pending()]
+    assert reasons == ["site-read every site", "site-off every site"]
+
+
+def test_the_host_always_answers() -> None:
+    assert _ask({"type": "nope"})["ok"] is False
+    assert _ask(["not", "a", "message"])["ok"] is False
+    out = io.BytesIO()
+    assert tabguard.serve(io.BytesIO(struct.pack("=I", 5) + b"{oops"), out) == 0
+    assert json.loads(out.getvalue()[4:])["ok"] is False
+    # Nothing on stdin (the browser closed), and a message too big to be the extension's.
+    assert tabguard.serve(io.BytesIO(b""), io.BytesIO()) == 0
+    assert tabguard.serve(io.BytesIO(struct.pack("=I", 10**7)), io.BytesIO()) == 2
+
+
+def test_site_blocked_decides_as_the_extension_does() -> None:
+    rules = _ask({"type": "rules"})["rules"]
+    assert tabguard.site_blocked(rules, "chase.com")  # off wins over the list
+    assert tabguard.site_blocked(rules, "www.chase.com")
+    assert tabguard.site_blocked(rules, "example.com")  # not on the list
+    assert not tabguard.site_blocked(rules, "docs.google.com")
+    cache_policy(["site-off/*"], name="None")
+    assert tabguard.site_blocked(_ask({"type": "rules"})["rules"], "docs.google.com")
+
+
+def test_check_in_is_at_most_once_a_minute(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr("botrbac_cli.sync.sync", lambda api, queue: calls.append(1))
+    CHECK_IN()
+    CHECK_IN()
+    assert calls == [1]
+    state.write_json("tab_guard.json", {"checked_in": 0})
+    monkeypatch.setattr("botrbac_cli.sync.sync", lambda api, queue: 1 / 0)
+    CHECK_IN()  # offline or logged out: never raises
+    assert calls == [1]
+
+
+# ---- install -------------------------------------------------------------------------
+
+
+def test_install_links_the_shipped_extension(home, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(tabguard.sys, "platform", "linux")
+    assert main(["tab-guard", "install"]) == 0
+    out = capsys.readouterr().out
+    target = home / ".config/google-chrome/NativeMessagingHosts/com.botrbac.tab_guard.json"
+    manifest = json.loads(target.read_text())
+    assert manifest["name"] == "com.botrbac.tab_guard" and manifest["type"] == "stdio"
+    assert manifest["allowed_origins"] == [f"chrome-extension://{tabguard.EXTENSION_ID}/"]
+    wrapper = home / "botrbac" / "tab-guard-host"
+    assert manifest["path"] == str(wrapper)
+    script = wrapper.read_text()
+    assert script.startswith("#!/bin/sh\nexec ") and script.endswith(' tab-guard host "$@"\n')
+    assert f"--home {home / 'botrbac'}" in script  # an inherited BOTRBAC_HOME cannot move it
+    assert wrapper.stat().st_mode & 0o777 == 0o700
+    assert "Load unpacked" in out and str(tabguard.extension_dir()) in out
+    assert "Never these sites: chase.com" in out
+    assert tabguard.installed_in() == ["chrome"]
+    assert tabguard.doctor_lines() == ["✓ Tab Guard is linked in chrome"]
+
+    assert main(["tab-guard", "remove"]) == 0
+    assert not target.exists() and tabguard.installed_in() == []
+    assert main(["tab-guard", "remove"]) == 0
+    assert "It was not installed." in capsys.readouterr().out
+
+
+def test_the_shipped_extension_has_the_id_botrbac_links(capsys) -> None:
+    import base64
+    import hashlib
+
+    assert main(["tab-guard", "path"]) == 0
+    folder = tabguard.extension_dir()
+    assert capsys.readouterr().out.strip() == str(folder)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    digest = hashlib.sha256(base64.b64decode(manifest["key"])).hexdigest()[:32]
+    assert "".join(chr(ord("a") + int(c, 16)) for c in digest) == tabguard.EXTENSION_ID
+    # No remote code, and the worker's files are all there.
+    for name in ("sw.js", "rules.js", "guard.js", "popup.html", "popup.js", "blocked.html"):
+        assert (folder / name).is_file()
+    assert "http" not in (folder / "popup.html").read_text()
+
+
+def test_install_for_another_browser_profile_and_id(home, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(tabguard.sys, "platform", "darwin")
+    other = "a" * 32
+    assert main(["tab-guard", "install", "--browser", "edge", "--extension-id", other]) == 0
+    target = (
+        home / "Library/Application Support/Microsoft Edge/NativeMessagingHosts"
+        / "com.botrbac.tab_guard.json"
+    )  # fmt: skip
+    assert json.loads(target.read_text())["allowed_origins"] == [f"chrome-extension://{other}/"]
+    profile = home / "profile"
+    assert main(["tab-guard", "install", "--dir", str(profile)]) == 0
+    assert (profile / "NativeMessagingHosts" / "com.botrbac.tab_guard.json").is_file()
+    capsys.readouterr()
+    assert main(["tab-guard", "install", "--extension-id", "claude"]) == 2
+    assert "is not an extension id" in capsys.readouterr().err
+
+
+def test_windows_is_said_plainly(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(tabguard.sys, "platform", "win32")
+    assert main(["tab-guard", "install"]) == 2
+    assert "not set up on Windows yet" in capsys.readouterr().err
+    assert tabguard.installed_in() == []
+
+
+def test_doctor_points_at_tab_guard_only_when_the_role_needs_it(monkeypatch) -> None:
+    monkeypatch.setattr(tabguard.sys, "platform", "linux")
+    assert tabguard.doctor_lines()[0].startswith("! the role says where assistants may only look")
+    cache_policy(["*", "site-off/chase.com"], name="Chrome can do this")
+    assert tabguard.doctor_lines() == []
+    cache_policy(["*"], name="Full access")
+    assert tabguard.doctor_lines() == []
+
+
+def test_install_before_login_still_links(home, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(tabguard.sys, "platform", "linux")
+    (home / "botrbac" / "policy.json").unlink()
+    assert main(["tab-guard", "install"]) == 0
+    assert "role cannot be read yet" in capsys.readouterr().out
+
+
+# ---- the website ---------------------------------------------------------------------
+
+
+def test_the_role_page_keeps_website_rules_in_their_own_boxes(world, memstore, oauth) -> None:
+    c = dash.client(terminal_app(world, memstore, oauth))
+    dash.login(c)
+    new = c.get("/terminal/roles/new").text
+    assert "Assistants in the browser" in new and "Nothing is limited until you add a site" in new
+    token = dash.csrf(c, "/terminal/roles/new")
+    saved = c.post(
+        "/terminal/roles/save",
+        data={
+            "csrf": token,
+            "name": "Careful",
+            "patterns": "github/get_*",
+            "sites_off": "chase.com\nhttps://Bank.example/login",
+            "sites_read": "mail.google.com",
+            "read_all": "",
+            "offline_days": "7",
+        },
+    )
+    assert saved.status_code == 303, saved.text
+    listing = c.get("/terminal/roles").text
+    assert "Assistants in the browser, never on: chase.com, bank.example" in listing
+    assert "Assistants in the browser, look only on: mail.google.com" in listing
+    role_id = listing.split('id="role-r_', 1)[1].split('"', 1)[0]
+    page = c.get(f"/terminal/roles/r_{role_id}").text
+    box = lambda name: page.split(f'name="{name}"', 1)[1].split("</textarea>", 1)[0]  # noqa: E731
+    assert "chase.com" in box("sites_off") and "bank.example" in box("sites_off")
+    assert "mail.google.com" in box("sites_read")
+    # They are not left in the patterns box as well, or saving again would double them.
+    assert "site-" not in box("patterns") and "github/get_*" in box("patterns")
+
+    every = c.post(
+        "/terminal/roles/save",
+        data={
+            "csrf": token,
+            "role_id": f"r_{role_id}",
+            "name": "Careful",
+            "read_all": "1",
+            "sites_only": "github.com",
+            "offline_days": "7",
+        },
+    )
+    assert every.status_code == 303, every.text
+    page = c.get(f"/terminal/roles/r_{role_id}").text
+    assert 'name="read_all" value="1" checked' in page
+    assert "github.com" in page.split('name="sites_only"', 1)[1].split("</textarea>", 1)[0]
+    listing = c.get("/terminal/roles").text
+    assert "look only on: every site" in listing and "only on: github.com" in listing
+
+
+def test_a_bad_site_is_shown_next_to_the_boxes(world, memstore, oauth) -> None:
+    c = dash.client(terminal_app(world, memstore, oauth))
+    dash.login(c)
+    token = dash.csrf(c, "/terminal/roles/new")
+    bad = c.post(
+        "/terminal/roles/save",
+        data={"csrf": token, "name": "Bad", "sites_off": "chase.com:8443", "offline_days": "7"},
+    )
+    assert bad.status_code == 400
+    assert 'id="browser-error"' in bad.text and "is not a website" in bad.text
+    assert "Check the sites" in bad.text
+    assert "chase.com:8443" in bad.text.split('name="sites_off"', 1)[1].split("</textarea>", 1)[0]
+
+
+def test_site_boxes_take_what_people_paste() -> None:
+    assert present.site_patterns("chase.com, www.bank.example\nsite-off/x.org", "site-off") == [
+        "site-off/chase.com",
+        "site-off/www.bank.example",
+        "site-off/x.org",
+    ]
+    assert present.site_patterns("https://Mail.Google.com/mail/u/0/#inbox", "site-read") == [
+        "site-read/Mail.Google.com"
+    ]
+
+
+def test_activity_says_what_tab_guard_stopped_in_words() -> None:
+    write = present.action({"tool": "tab-guard/write"})
+    assert write["sentence"] == "An assistant tried to send or change something on a website"
+    assert present.tried(write["sentence"]) == write["sentence"]  # already says "tried"
+    assert present.action({"tool": "tab-guard/open"})["sentence"] == (
+        "An assistant tried to use a website"
+    )
+    why = present.blocked_because("site-read mail.google.com", "Careful")
+    assert why["text"] == (
+        "The role “Careful” lets assistants in the browser look on mail.google.com, "
+        "not send or change anything."
+    )
+    assert not why["role_fix"] and "Look only" in why["fix"]
+    assert "look on any site" in present.blocked_because("site-read every site", "R")["text"]
+    off = present.blocked_because("site-off chase.com", "Careful")
+    assert off["text"] == "The role “Careful” keeps assistants in the browser off chase.com."
+    listed = present.blocked_because("not on the role's site list", "")
+    assert listed["text"].startswith("The role holds assistants in the browser to a list")
+    # Tab Guard's rows are not tools to tick on a role.
+    rows = [
+        {"tool": "tab-guard/write", "decision": "deny"},
+        {"tool": "fs/read", "decision": "allow"},
+    ]
+    assert present.tools_in(rows) == ["fs/read"]

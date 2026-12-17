@@ -84,6 +84,8 @@ args = ["gateway", "--agent", "codex"]</pre>
       <dd>When an agent already has several MCP servers. <code>botrbac wrap claude-code</code> (or <code>cursor</code>, <code>gemini</code>, <code>codex</code>) moves them all and keeps a backup; add <code>--dry-run</code> to see the changes first.</dd>
       <dt>Check the agent's own tools</dt>
       <dd>The one-line setup already does this for Claude Code, so shell commands and file edits follow the role (including <code>cmd/gh</code>-style patterns). To turn it off: <code>botrbac hooks remove claude-code --user</code>.</dd>
+      <dt>Limit an assistant in your browser</dt>
+      <dd>For Claude in Chrome and extensions like it. Add sites under <b>Assistants in the browser</b> on the computer's role, then run <code>botrbac tab-guard install</code> and load the extension it names. <a href="{{ site.repo_url }}/blob/main/docs/tab-guard.md">Tab Guard</a></dd>
       <dt>A narrower role for one run</dt>
       <dd>When one session should do less than the computer's role. Add <code>eval "$(botrbac shell-init)"</code> to your shell's startup file, then <code>claude --botrbac --role reviewer</code>.</dd>
       <dt>Check the setup</dt>
