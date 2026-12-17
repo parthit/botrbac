@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const WORDS = {
   taken: ["ok", "an assistant took the tab"],
   released: ["ok", "the assistant left the tab"],
+  opened: ["ok", "a page in the assistant's tab opened this one: held the same way"],
   outside: ["block", "tab taken away: assistants are kept off this site"],
   "blocked-write": ["block", "sending or changing blocked"],
   "blocked-site": ["block", "a site assistants are kept off was blocked"],
@@ -31,7 +32,8 @@ async function show() {
   } else if (entry) {
     const look = readOnly(rules, hostOf(tab?.url || ""));
     $("status").className = "status on";
-    $("status-title").textContent = "An assistant is using this tab";
+    $("status-title").textContent =
+      entry.opener == null ? "An assistant is using this tab" : "Opened from a tab an assistant is using";
     $("status-text").textContent = look
       ? "Look only: nothing is sent or changed here."
       : "It can act here. Your role does not limit this site.";

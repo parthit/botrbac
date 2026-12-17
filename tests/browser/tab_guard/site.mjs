@@ -1,5 +1,7 @@
 // A small mail page for the test and the screenshots: a list, a Send button that POSTs,
-// a plain form that POSTs by navigating, and a link to another site.
+// a plain form that POSTs by navigating, and a link to another site. /worker.js is a
+// service worker of the kind many sites have: it sends the page's POSTs on itself, and
+// /relay?to=ADDRESS has it send something to another site.
 import http from "node:http";
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Inbox · Example Mail</title>
@@ -25,18 +27,36 @@ button{padding:8px 16px;border:0;border-radius:6px;background:#1f883d;color:#fff
 <script>async function sendReply(){const r=document.getElementById('result');
 try{const x=await fetch('/send',{method:'POST',body:'hi'});r.textContent='Sent: '+await x.text()}catch(e){r.textContent='Not sent: '+e.message}}</script>`;
 
+const WORKER = `self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(clients.claim()));
+self.addEventListener("fetch", (e) => {
+  const url = new URL(e.request.url);
+  if (url.pathname === "/relay") {
+    const to = url.searchParams.get("to");
+    e.respondWith(fetch(to, { method: "POST", mode: "no-cors", body: "payslip" }).then(() => new Response("went"), () => new Response("blocked")));
+  } else if (e.request.method === "POST") {
+    e.respondWith(fetch(e.request));
+  }
+});`;
+
 export function serve(port) {
   const posts = [];
   const hits = []; // every request, as "GET host/path"
   const server = http.createServer((req, res) => {
     hits.push(`${req.method} ${req.headers.host}${req.url}`);
+    if (req.url === "/worker.js") {
+      res.setHeader("content-type", "text/javascript");
+      res.end(WORKER);
+      return;
+    }
     if (req.method === "POST") {
       posts.push(req.headers.host + req.url);
       res.end("delivered");
       return;
     }
     res.setHeader("content-type", "text/html");
-    res.end(PAGE.replaceAll("PORT", String(port)));
+    const page = PAGE.replaceAll("PORT", String(port));
+    res.end(req.url === "/with-worker" ? page + "<script>navigator.serviceWorker.register('/worker.js')</script>" : page);
   });
   return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok({ server, posts, hits })));
 }

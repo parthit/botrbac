@@ -4,7 +4,9 @@ browser by tests/browser/tab_guard/run.mjs."""
 
 import io
 import json
+import shutil
 import struct
+import subprocess
 
 import pytest
 
@@ -176,6 +178,73 @@ def test_site_blocked_decides_as_the_extension_does() -> None:
     assert not tabguard.site_blocked(rules, "docs.google.com")
     cache_policy(["site-off/*"], name="None")
     assert tabguard.site_blocked(_ask({"type": "rules"})["rules"], "docs.google.com")
+
+
+def _chrome_rules(rules: dict, hosts: list[str]) -> dict:
+    """The Chrome rules the extension's rules.js makes, run in Node."""
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    script = """
+        const vm = require("vm");
+        const ctx = {};
+        vm.createContext(ctx);
+        vm.runInContext(require("fs").readFileSync(process.argv[1], "utf8"), ctx);
+        const R = ctx.TabGuardRules;
+        const rules = { ...R.NO_RULES, ...JSON.parse(process.argv[2]) };
+        const tabs = R.tabRules(rules, { excludedTabIds: [-1, 7] }, 1);
+        const workers = R.workerRules(rules, JSON.parse(process.argv[3]), 100);
+        const plain = (made) => made.map((m) => m.rule);
+        console.log(JSON.stringify({ tabs: plain(tabs), workers: plain(workers) }));
+    """
+    rules_js = tabguard.extension_dir() / "rules.js"
+    node = shutil.which("node") or "node"
+    out = subprocess.run(  # noqa: S603 (our own files and values)
+        [node, "-e", script, str(rules_js), json.dumps(rules), json.dumps(hosts)],
+        capture_output=True, text=True, check=True, timeout=30,
+    )  # fmt: skip
+    return json.loads(out.stdout)
+
+
+def test_new_tabs_are_held_before_anyone_has_seen_them() -> None:
+    # A tab a page opens has an id nobody knows yet: the rules name the tabs they leave
+    # alone (the person's, and requests of no tab) rather than the ones they hold.
+    made = _chrome_rules({"read": ["mail.test"]}, [])
+    assert made["tabs"] and made["workers"] == []
+    for rule in made["tabs"]:
+        assert rule["condition"]["excludedTabIds"] == [-1, 7]
+        assert "tabIds" not in rule["condition"]
+    # The worker watches which tab opened a new one, and does not take the opener's word
+    # from the tab strip (Chrome sets that to whichever tab was in front).
+    worker = (tabguard.extension_dir() / "sw.js").read_text()
+    assert "onCreatedNavigationTarget" in worker and "openerTabId" not in worker
+    manifest = json.loads((tabguard.extension_dir() / "manifest.json").read_text())
+    assert "webNavigation" in manifest["permissions"]
+
+
+def test_a_sites_service_worker_is_held_by_that_sites_rules() -> None:
+    made = _chrome_rules({"read": ["mail.test"]}, ["mail.test", "other.test"])
+    workers = made["workers"]
+    assert all(r["condition"]["tabIds"] == [-1] for r in workers)
+    assert all(
+        r["condition"]["requestMethods"] == ["post", "put", "patch", "delete"] for r in workers
+    )
+    # Any held site's worker writing to the look-only site, and the look-only site's own
+    # worker writing anywhere; other.test's worker may still write elsewhere.
+    conds = [r["condition"] for r in workers]
+    assert {
+        "initiatorDomains": ["mail.test", "other.test"],
+        "requestDomains": ["mail.test"],
+    }.items() <= conds[0].items()
+    assert conds[1]["initiatorDomains"] == ["mail.test"] and "requestDomains" not in conds[1]
+
+    only = _chrome_rules({"only": ["mail.test"], "off": ["bank.test"]}, ["mail.test"])["workers"]
+    assert [r["condition"].get("excludedRequestDomains") for r in only] == [["mail.test"], None]
+    assert only[1]["condition"]["requestDomains"] == ["bank.test"]
+    assert all("requestMethods" not in r["condition"] for r in only)
+    # Nothing open in a held tab: no worker is held.
+    assert _chrome_rules({"read_all": True}, [])["workers"] == []
+    every = _chrome_rules({"read_all": True}, ["a.test"])["workers"]
+    assert len(every) == 1 and every[0]["condition"]["initiatorDomains"] == ["a.test"]
 
 
 def test_check_in_starts_a_sync_at_most_once_a_minute_and_does_not_wait(monkeypatch) -> None:
