@@ -615,6 +615,15 @@ def test_list_allowed_reads_the_stored_list_only(allowed, x) -> None:
     assert x.calls == []
 
 
+def test_list_allowed_says_a_lists_owner_decides_its_members(allowed) -> None:
+    out = call(allowed, "twitter_list_allowed")["structuredContent"]
+    assert "whoever its owner has put on it" in out["note"]
+    token = csrf(allowed, "/files?tab=twitter")
+    allowed.post("/twitter/remove", data={"csrf": token, "source": f"list:{FRIENDS}"})
+    out = call(allowed, "twitter_list_allowed")["structuredContent"]
+    assert "owner" not in out["note"]
+
+
 def test_list_allowed_includes_x_without_calling_it(allowed, x) -> None:
     x.calls.clear()
     part = call(allowed, "list_allowed")["structuredContent"]["services"]["x"]

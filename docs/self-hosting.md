@@ -504,7 +504,7 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `BLOB_SIGNER_URL` | unset | where `api/blob-sign.mjs` answers. Unset: on Vercel, production calls `APP_BASE_URL` and other deployments their own `VERCEL_URL`; elsewhere there is no signer. `off` sends every file through the app |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | unset | set by Vercel when **Protection Bypass for Automation** is on. Sent to the signer on protected deployment URLs |
 | `DROP_BLOB_STORAGE_MB` | 800 | MB that held files may take in Blob (the free tier includes 1 GB). Sends are refused past either cap until it frees up |
-| `EXTRACT_ISOLATION` | on | reads PDF and Office files in a separate process with hard memory and CPU limits. `0` reads them in the server process, only for hosts that cannot start a process |
+| `EXTRACT_ISOLATION` | on | reads PDF and Office files in a separate process with hard memory and CPU limits. `0` reads them in the server process, only for hosts that cannot start a process; those reads share the same limit on reads at once (two a server, one a person) |
 | `EXTRACT_MEMORY_MB` | 768 | address-space limit of that process, in MB (256 to 8192). Up to two run at once (at most one per caller), so keep two of them plus the server under the function's memory |
 | `SCOPE_CACHE_TTL` | 60 | seconds folder ancestry is cached, and how long the Files pages remember a folder's name and parent |
 | `ALLOWLIST_CACHE_TTL` | 2 | seconds the allowlist is cached; bounds how fast a revoke takes effect |

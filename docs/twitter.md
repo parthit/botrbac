@@ -63,6 +63,11 @@ On **Files → From X**, the person allows:
   someone else takes over later is not allowed by accident.
 - **Lists**, from **Your lists** (the lists the connected account owns) or by a list link
   (`x.com/i/lists/<id>`). A private list stays readable only while the connected account can see it.
+  A list's timeline shows whoever is on it when it is read, and only the list's owner decides that. A list
+  someone else owns, allowed by its link, can gain members later without the person knowing, and those
+  accounts' posts then show in `twitter_read_timeline` for it (they still can't be read alone, searched,
+  replied to, liked or reposted unless the account is allowed too). Allow a list you don't own only if you
+  trust its owner.
 - **Everyone you follow**, or **your followers**, at once, with **Allow everyone you follow** and
   **Allow your followers**. Each account is added as its own entry (by id, as above), from X's list at that
   moment: it is a copy, not a live link. Someone followed later isn't added until the button is pressed

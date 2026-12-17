@@ -317,7 +317,10 @@ class HttpGmailApi:
         return self._get(f"/messages/{message_id}", params={"format": "full"})
 
     def thread(self, thread_id: str) -> dict[str, Any]:
-        return self._get(f"/threads/{thread_id}", params={"format": "full"})
+        """The thread's message ids and labels only (format=minimal): no headers or
+        bodies, so nothing of a message under a label that is not allowed is fetched,
+        and the bodies come one message at a time through message()."""
+        return self._get(f"/threads/{thread_id}", params={"format": "minimal"})
 
     def create_draft(self, raw: str, thread_id: str | None = None) -> dict[str, Any]:
         """users.drafts.create: one new draft, left in Drafts. The one write Bot RBAC makes

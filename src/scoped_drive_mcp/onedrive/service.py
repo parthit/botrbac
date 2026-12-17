@@ -33,7 +33,7 @@ from contextvars import copy_context
 from typing import Any
 
 from ..extract import Extracted, ExtractError, document_kind, extract
-from ..extract_worker import ExtractBusy, extract_isolated
+from ..extract_worker import ExtractBusy, extract_isolated, in_process_slot
 from ..paging import READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
 from ..policy import PayloadToolError
 from ..scope import InvalidInputError
@@ -535,7 +535,8 @@ class OneDriveService:
                     data, kind, char_limit=cap, memory_mb=self.extract_memory_mb
                 )
             else:
-                extracted = extract(data, kind, char_limit=cap)
+                with in_process_slot():
+                    extracted = extract(data, kind, char_limit=cap)
         except ExtractBusy as exc:
             result["note"] = str(exc)
             return None

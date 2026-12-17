@@ -137,6 +137,20 @@ def _header_addresses(value: str) -> list[str]:
     return found
 
 
+def _domain(address: str) -> str:
+    return address.rpartition("@")[2].lower()
+
+
+def _reply_to_elsewhere(headers: dict[str, str]) -> bool:
+    """Whether a message's Reply-To names an address at a domain its From does not:
+    a reply then goes somewhere other than the sender shown."""
+    reply_to = _header_addresses(headers.get("Reply-To") or "")
+    if not reply_to:
+        return False
+    senders = {_domain(a) for a in _header_addresses(headers.get("From") or "")}
+    return any(_domain(a) not in senders for a in reply_to)
+
+
 def _subject(raw: object) -> str:
     text = " ".join(str(raw or "").split())
     if len(text) > SUBJECT_CHARS:
@@ -564,31 +578,52 @@ class GmailService:
         allowed = self._start(thread_id)
 
         def run(api: GmailApi) -> dict[str, Any]:
+            # Ids and labels first; then only the allowed messages, one at a time, so a
+            # long thread of large messages under other labels is never fetched whole.
             try:
                 page = api.thread(thread_id)
             except GmailNotFoundError:
                 raise self._not_allowed(thread_id) from None
             raw = page.get("messages") if isinstance(page, dict) else None
             readable = [
-                m
+                str(m["id"])
                 for m in (raw if isinstance(raw, list) else [])
                 if isinstance(m, dict) and valid_id(m.get("id")) and self._readable(m, allowed)
             ]
-            if not readable:
+            entries: list[tuple[dict[str, Any], str]] = []
+            size = 0
+            left_out = len(readable) > MAX_THREAD_MESSAGES
+            for message_id in readable[:MAX_THREAD_MESSAGES]:
+                if size > self.max_chars:
+                    left_out = True  # the answer is full: the rest would not be shown
+                    break
+                try:
+                    message = api.message(message_id)
+                except GmailNotFoundError:
+                    continue  # deleted since the thread was listed
+                # Checked again on the message's own fresh labels.
+                if not isinstance(message, dict) or not self._readable(message, allowed):
+                    continue
+                if message.get("threadId") not in (None, thread_id):
+                    continue
+                entry = self._entry(message, allowed)
+                entries.append(entry)
+                size += len(entry[1])
+            if not entries:
                 raise self._not_allowed(thread_id)
-            entries = [self._entry(m, allowed) for m in readable[:MAX_THREAD_MESSAGES]]
             messages, content, truncated = self._blocks(entries)
+            truncated = truncated or left_out
             out: dict[str, Any] = {
                 "thread_id": thread_id,
                 "messages": messages,
-                "truncated": truncated or len(readable) > MAX_THREAD_MESSAGES,
+                "truncated": truncated,
                 "content": content,
                 "note": (
                     "Only the messages of this thread under an allowed label are shown."
                     + (
                         " Not every message fitted: read the rest one by one with "
                         "gmail_read_message."
-                        if truncated or len(readable) > MAX_THREAD_MESSAGES
+                        if truncated
                         else ""
                     )
                 ),
@@ -691,7 +726,9 @@ class GmailService:
             original = self._fetch(api, message_id, allowed)
             headers = raw_headers(original, REPLY_HEADERS)
             to = _header_addresses(headers.get("Reply-To") or headers.get("From") or "")
+            elsewhere = _reply_to_elsewhere(headers)
             if not to or all(a.lower() == own for a in to):
+                elsewhere = False
                 # Replying to one's own message answers its recipients, as Gmail does.
                 to = _header_addresses(headers.get("To") or "")
             to = [a for a in to if a.lower() != own]
@@ -732,6 +769,17 @@ class GmailService:
             if cc:
                 shown += f"Cc: {', '.join(cc)}\n"
             shown += f"Subject: {title}\n"
+            note = (
+                "Saved in the person's Gmail Drafts, in the conversation. Nothing was "
+                "sent: tell them who it is addressed to; they check it and send it "
+                "themselves from Gmail."
+            )
+            if elsewhere:
+                note += (
+                    " The original's Reply-To names an address at another domain than its "
+                    "From, and the draft is addressed per that Reply-To, not to the sender "
+                    "shown: tell the person so."
+                )
             return {
                 "draft_id": draft_id,
                 "message_id": new_id,
@@ -740,12 +788,9 @@ class GmailService:
                 "recipients": len(to) + len(cc),
                 "url": draft_url(new_id),
                 "sent": False,
+                "reply_to_differs": elsewhere,
                 "content": wrap(shown, UNTRUSTED_START, UNTRUSTED_END),
-                "note": (
-                    "Saved in the person's Gmail Drafts, in the conversation. Nothing was "
-                    "sent: tell them who it is addressed to; they check it and send it "
-                    "themselves from Gmail."
-                ),
+                "note": note,
             }
 
         return self._run(run)

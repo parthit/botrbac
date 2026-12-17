@@ -28,7 +28,9 @@ another allowed label covers it, and inbox mail in spam or trash stays closed. G
 Checked on every call, with the message's labels read from Gmail at that moment:
 
 - A message is readable when it carries an allowed label and is **not in spam or trash**.
-- A thread shows only its messages that pass that check.
+- A thread shows only its messages that pass that check. Bot RBAC first asks Gmail for the thread's message
+  ids and labels only, then fetches the allowed messages one at a time, so a message under another label is
+  never downloaded, and it stops once the answer is full.
 - Search asks Gmail once per allowed label, passing the label as Gmail's own `labelIds` filter, apart from
   the query, so no query (`in:anywhere`, `OR`, braces…) can widen it. Every result is checked again before
   it is returned.
@@ -70,7 +72,9 @@ the person's Drafts until they send it from Gmail themselves.
   address is never a recipient. The subject is `Re: <subject>`, and `In-Reply-To`, `References` and the
   thread id keep it in the conversation. Because these come from the sender's headers, the result shows the
   recipients inside the untrusted-data markers, and the assistant should tell the person who it is
-  addressed to.
+  addressed to. When the `Reply-To` names an address at another domain than the `From`, the answer says
+  `"reply_to_differs": true` and its note says the draft is addressed per the `Reply-To`, not to the sender
+  shown.
 - **Plain addresses only.** Recipients must be bare addresses (`name@example.com`): no names, brackets,
   spaces or line breaks, at most 20 per draft. A subject's line breaks are folded into spaces, so no text can
   add a header such as `Bcc`. The body is plain text, at most 50,000 characters.

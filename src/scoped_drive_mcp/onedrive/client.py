@@ -21,6 +21,7 @@ deletes, moves, shares or copies.
 import contextlib
 import re
 import time
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -69,6 +70,13 @@ MAX_DOWNLOAD_REDIRECTS = 3
 # refused too so a name put into a Graph path can never be read as anything but a name.
 MAX_NAME_LEN = 255
 _BAD_NAME_CHARS = re.compile(r'[\x00-\x1f\x7f-\x9f"*:<>?/\\|%#]')
+# Characters that make a name read as something else on the dashboard or in OneDrive:
+# Unicode format characters (category Cf: right-to-left overrides and isolates, zero-width
+# spaces, soft hyphens; "invoice\u202efdp.exe" shows as "invoiceexe.pdf") and look-alikes
+# of "/" and "\". The zero-width joiner and non-joiner are kept: emoji sequences and
+# Persian, Arabic and Indic text need them, and they change no order.
+_FORMAT_KEPT = frozenset("\u200c\u200d")
+_SLASH_LOOKALIKES = frozenset("\u2044\u2215\u2216\u29f8\u29f9\ufe68\uff0f\uff3c")
 _RESERVED_NAMES = frozenset(
     {"con", "prn", "aux", "nul", ".lock", "desktop.ini"}
     | {f"com{i}" for i in range(10)}
@@ -127,6 +135,14 @@ def validate_item_name(raw: object, what: str = "name") -> str:
     if _BAD_NAME_CHARS.search(value):
         raise ValueError(
             f'{what} must not contain control characters or any of " * : < > ? / \\ | % #'
+        )
+    if any(
+        ch in _SLASH_LOOKALIKES or (unicodedata.category(ch) == "Cf" and ch not in _FORMAT_KEPT)
+        for ch in value
+    ):
+        raise ValueError(
+            f"{what} must not contain invisible formatting characters (such as right-to-left "
+            "marks) or characters that look like / or \\"
         )
     stem = value.split(".", 1)[0].lower()
     if (

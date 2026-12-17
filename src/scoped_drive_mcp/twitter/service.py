@@ -704,15 +704,21 @@ class TwitterService:
             and (principal is None or may_call(principal, ACTION_TOOLS[a["key"]]))
             for a in self.action_states()
         }
+        note = (
+            "Use twitter_read_timeline with an id here for recent posts, "
+            "twitter_read_post for one post by an allowed account, or twitter_search. "
+            "'actions' says what the person lets you do on X; do only those."
+        )
+        if any(item["type"] == LIST for item in items):
+            note += (
+                " A list's timeline shows whoever its owner has put on it, which can change "
+                "after the person allowed it."
+            )
         return {
             "items": items,
             # What the person lets assistants do on X. A false one is refused.
             "actions": actions,
-            "note": (
-                "Use twitter_read_timeline with an id here for recent posts, "
-                "twitter_read_post for one post by an allowed account, or twitter_search. "
-                "'actions' says what the person lets you do on X; do only those."
-            ),
+            "note": note,
         }
 
     def read_timeline(self, source: str, max_results: int = 20) -> dict[str, Any]:
