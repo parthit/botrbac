@@ -7,8 +7,32 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Added
+
+- **Tab Guard (experimental): limits for an assistant in your own browser.** A role can now say where an
+  assistant's browser extension, such as Claude in Chrome, is never allowed (`site-off/<host>`), where it
+  may only look (`site-read/<host>`, or every site), or the only sites it may use (`site/<host>`). The
+  role page has a section for it, **Assistants in the browser**. Nothing is limited until you add a
+  site. `botrbac tab-guard install` links the extension that ships with `botrbac` to the computer's
+  role; it applies the rules to a tab only while an assistant is driving it, and Terminal › Activity shows
+  what it blocked and the rule that blocked it, never the page's address. It limits what an assistant
+  does through the tabs it drives, not its extension's own background requests; for sites that must
+  never be reached, install the Chrome policy below as well. Tried in Chromium on Linux
+  with a stand-in assistant, not with Claude in Chrome itself; no Windows link yet. See
+  [docs/tab-guard.md](docs/tab-guard.md) for what it does not do.
+- **Terminal: a Chrome policy from the role's sites.** `botrbac chrome-policy` prints a Chrome policy
+  that blocks Claude in Chrome, or any extension named with `--extension`, on the role's `site-off/`
+  sites and outside its `site/` list. You install it; Chrome enforces it. On Linux `botrbac doctor` says
+  when the installed policy and the role differ. Checked in Chromium on Linux; the macOS and Windows
+  outputs are untested there. See [docs/terminal.md](docs/terminal.md#browser-extensions-sitehost).
+
 ### Changed
 
+- **Terminal: `site`, `site-off`, `site-read` and `tab-guard` are reserved server names**, as `cmd` is.
+  `botrbac servers add site` is refused, and an MCP server already called one of them is checked as
+  `<name>-upstream/…`, so a role that named its tools as `site/…` needs `site-upstream/…` instead.
+- **Terminal: the browser's link to `botrbac` is a protected file.** An agent's write to
+  `NativeMessagingHosts/com.botrbac.tab_guard.json` is refused, like its writes to `botrbac`'s own files.
 - Activity tells a request with no key apart from one with a wrong or expired key. Every app, crawler
   and directory asks once without a key to learn where to sign in; that row now reads "An app asked to
   connect without a key … Nothing was shared." with a neutral **Not signed in** mark. A key that was

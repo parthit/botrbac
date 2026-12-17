@@ -15,7 +15,7 @@
 {% else %}
 {% set f = typed or {} %}
 {% if adding %}<div class="flash ok" role="status" id="role-adding">Adding {% for a in adding %}<code>{{ a }}</code>{{ ", " if not loop.last }}{% endfor %} to {% if role %}“{{ role.name }}”{% else %}a new role{% endif %}. Check the list below, then press <b>Save</b>{% if role %}; every computer with this role can use it from its next check-in{% endif %}.</div>{% endif %}
-{% if error %}<div class="flash error" role="alert" id="role-error">{% if f.field == 'patterns' %}Not saved. <a href="#patterns">Check the patterns</a>: {{ error }}{% elif f.field == 'programs' %}Not saved. <a href="#programs">Check the shell programs</a>: {{ error }}{% else %}Not saved: {{ error }}{% endif %}</div>{% endif %}
+{% if error %}<div class="flash error" role="alert" id="role-error">{% if f.field == 'patterns' %}Not saved. <a href="#patterns">Check the patterns</a>: {{ error }}{% elif f.field == 'programs' %}Not saved. <a href="#programs">Check the shell programs</a>: {{ error }}{% elif f.field == 'browser' %}Not saved. <a href="#browser">Check the sites</a>: {{ error }}{% else %}Not saved: {{ error }}{% endif %}</div>{% endif %}
 {% if tested %}{% set t = tested %}{% set c = t.counts %}
 <section class="card term-test" id="role-test" aria-labelledby="role-test-title" tabindex="-1">
   <h2 id="role-test-title">Tested against the last {{ t.days }} days</h2>
@@ -108,6 +108,24 @@
     <p class="muted small" id="programs-help">For example <code>git gh npm</code>. End a name with <code>*</code> to match its start.</p>
     <p class="warn small" id="shell-open"{% if editor.more_programs or editor.programs | selectattr('checked') | list %} hidden{% endif %}><b>No programs listed.</b> If this role allows a shell tool, the shell can run any program.</p>
     <p class="muted small">Programs are checked only on computers with the agent’s hook installed (<code>botrbac doctor</code> says whether it is).</p>
+  </fieldset>
+  <fieldset id="browser">
+    <legend>Assistants in the browser</legend>
+    <p class="muted small">For an assistant’s browser extension, such as Claude in Chrome, on computers with this role. Nothing is limited until you add a site here. <a href="{{ site.repo_url }}/blob/main/docs/tab-guard.md">How it works, and what it needs on the computer</a></p>
+    {% if f.field == 'browser' %}<p class="term-field-error" id="browser-error">{{ error }}</p>{% endif %}
+    <label for="sites_off">Never on these sites</label>
+    <textarea id="sites_off" name="sites_off" rows="{{ [2, editor.sites_off.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="{{ 'browser-error ' if f.field == 'browser' }}sites-off-help"{% if f.field == 'browser' %} aria-invalid="true"{% endif %}>{{ editor.sites_off }}</textarea>
+    <p class="muted small" id="sites-off-help">One a line, such as <code>chase.com</code>; subdomains are included. A tab an assistant takes there is taken away from it.</p>
+    <label for="sites_read">Look only on these sites</label>
+    <textarea id="sites_read" name="sites_read" rows="{{ [2, editor.sites_read.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-read-help">{{ editor.sites_read }}</textarea>
+    <label class="term-later"><input type="checkbox" name="read_all" value="1"{% if editor.read_all %} checked{% endif %}> <span>Look only on every site</span></label>
+    <p class="muted small" id="sites-read-help">An assistant can read these sites, but what it sends, saves or deletes there is blocked. It goes by the kind of request: a plain link that changes something (some “unsubscribe” or “log out” links) is not stopped. This part needs the Tab Guard extension.</p>
+    <details class="term-more"{% if editor.sites_only %} open{% endif %}>
+      <summary>Hold assistants to a few sites</summary>
+      <label for="sites_only">Only on these sites</label>
+      <textarea id="sites_only" name="sites_only" rows="{{ [2, editor.sites_only.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-only-help">{{ editor.sites_only }}</textarea>
+      <p class="muted small" id="sites-only-help">With a site here, every other site is off for assistants, and a page they are on can load nothing from any other site. Add the other hosts a site needs for its own pictures and scripts; Tab Guard’s popup lists what it blocked.</p>
+    </details>
   </fieldset>
   {% if terminals %}
   <fieldset id="use-on">

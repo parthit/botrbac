@@ -890,6 +890,7 @@ class TerminalFeature:
             typed = str(form.get("patterns") or "")[:20_000].splitlines()
             ticked = [str(v) for v in form.getlist("tool")][:1000]
             programs = present.program_patterns(str(form.get("programs") or "")[:4000])
+            browser = present.browser_patterns(form)
             try:
                 days = int(str(form.get("offline_days") or DEFAULT_OFFLINE_DAYS))
             except ValueError:
@@ -897,8 +898,9 @@ class TerminalFeature:
             return {
                 "role_id": role_id,
                 "name": str(form.get("name") or ""),
-                "patterns": ticked + programs + typed,
+                "patterns": ticked + programs + browser + typed,
                 "programs": programs,
+                "browser": browser,
                 "terminals": [str(v) for v in form.getlist("terminal")][:50],
                 "offline_days": days,
                 "offline_days_typed": str(form.get("offline_days") or "")[:4],
@@ -932,6 +934,10 @@ class TerminalFeature:
                     validate_patterns(fields["programs"])
                 except ValueError as exc:
                     raise RoleError(str(exc), "programs") from None
+                try:
+                    validate_patterns(fields["browser"])
+                except ValueError as exc:
+                    raise RoleError(str(exc), "browser") from None
                 try:
                     checked = validate_patterns(fields["patterns"])
                 except ValueError as exc:
@@ -967,6 +973,10 @@ class TerminalFeature:
                     validate_patterns(programs)
                 except ValueError as exc:
                     raise RoleError(str(exc), "programs") from None
+                try:
+                    validate_patterns(fields["browser"])
+                except ValueError as exc:
+                    raise RoleError(str(exc), "browser") from None
                 role = await _run(
                     self.roles.save,
                     email,

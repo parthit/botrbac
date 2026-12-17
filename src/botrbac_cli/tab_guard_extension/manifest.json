@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Bot RBAC Tab Guard",
+  "version": "0.1.0",
+  "description": "Limits a tab while an AI assistant's extension is driving it, by the rules on your Bot RBAC role.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwxnyz1Akj59h/kQsrmajWYU+rUa2ueTAHtng7RJHA1ou0PmT0UkWFmFDlvTc8LUC4TYBzjXL8jTKVzmdEtS386FKqOMBHK107mD7ZMByOFe2wZTKcM+VTTy5jNNzNHrTHIqCSaimTuJkUpcTxhhnWi4wad8dnqKQKeWY7raRhsz6ZVIdl2IEyZaQsbduMwYzIBOd3OLnWTHNH4l3fDj/S81Tx+XYbd4JKI4MJVSdB9nBweiGy48TiBGZwTwo1VvoUqGhMhLKF4Lj5YWNCY/pS+KSnT4UrvMeWBmvnaAWlFwGtwiQ386XdX+pdiSapLf9ZE/ibH341cFmH2+uaA4aPwIDAQAB",
+  "minimum_chrome_version": "121",
+  "permissions": [
+    "debugger",
+    "tabs",
+    "scripting",
+    "storage",
+    "alarms",
+    "nativeMessaging",
+    "declarativeNetRequest",
+    "declarativeNetRequestFeedback"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Bot RBAC Tab Guard" }
+}

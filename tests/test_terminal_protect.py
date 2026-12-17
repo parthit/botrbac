@@ -58,6 +58,19 @@ def _call(tool: str, **tool_input) -> str:
         ("Bash", {"command": "cat ~/.config/botrbac/credentials.json"}),
         ("Read", {"file_path": "~/.config/botrbac/credentials.json"}),
         ("mcp__fs__write_file", {"path": "~/.claude/settings.json", "content": "{}"}),
+        # Tab Guard's link from the browser to botrbac.
+        (
+            "Write",
+            {
+                "file_path": "~/.config/google-chrome/NativeMessagingHosts/"
+                "com.botrbac.tab_guard.json",
+                "content": "{}",
+            },
+        ),
+        (
+            "Bash",
+            {"command": "rm ~/.config/chromium/NativeMessagingHosts/com.botrbac.tab_guard.json"},
+        ),
         # Switching the hook off another way.
         ("Bash", {"command": "botrbac hooks remove claude-code --user"}),
         ("Bash", {"command": "echo '{\"disableAllHooks\": true}' > x.json"}),
