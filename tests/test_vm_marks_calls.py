@@ -416,8 +416,8 @@ def test_the_hook_message_and_the_socket(tmp_path, monkeypatch):
 
     b, rows = book(tmp_path)
     sock = str(tmp_path / "calls.sock")
-    b.serve(sock)
-    assert os.stat(sock).st_mode & 0o777 == 0o666
+    b.serve(sock, owner=(os.getuid(), os.getgid()))
+    assert os.stat(sock).st_mode & 0o777 == 0o600  # the agent's user only
     monkeypatch.setenv(calls.ENV, sock)
     assert calls.send(msg)
     b.effect("read", "notes.txt", "allow")  # may race the note: it is only a count

@@ -359,14 +359,16 @@ class CallBook:
 
     # -- the socket ------------------------------------------------------------------------
 
-    def serve(self, path: str | Path) -> None:
-        """Listen for the hook's datagrams on a socket any user in the sandbox may write to."""
+    def serve(self, path: str | Path, owner: tuple[int, int] | None = None) -> None:
+        """Listen for the hook's datagrams. `owner` (UID, GID) is the agent's user, the only
+        one that may write to the socket; without it, only this process's own user may."""
         with contextlib.suppress(FileNotFoundError):
             os.unlink(path)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         sock.bind(str(path))
-        # The agent's hook, an ordinary user, writes here.
-        os.chmod(path, 0o666)  # noqa: S103
+        os.chmod(path, 0o600)
+        if owner is not None:
+            os.chown(path, *owner)  # the agent's hook runs as this user
         self._sock = sock
 
         def loop() -> None:

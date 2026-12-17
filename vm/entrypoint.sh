@@ -39,7 +39,8 @@ case "$network" in
   none) marks_network="none" ;;
   *) marks_network="open" ;;
 esac
-# Where the agent's hook says a tool call began or ended (calls.py); any user may write to it.
+# Where the agent's hook says a tool call began or ended (calls.py); only the agent's user
+# may write to it.
 calls=/run/botrbac/calls.sock
 
 botrbac vm fs --root "$fs_root" --mountpoint /work --rules "$BOTRBAC_RULES" \

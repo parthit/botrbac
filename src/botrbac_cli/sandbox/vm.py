@@ -657,7 +657,7 @@ def cmd_fs(args: argparse.Namespace) -> int:
 
         book = CallBook(emit, args.net_audit)
         audit.watch = book.effect
-        book.serve(args.calls)
+        book.serve(args.calls, owner=pair(args.present_as))
     ops = PolicyOps(
         args.root,
         source,
@@ -960,7 +960,10 @@ def add_parser(sub: Any) -> None:
         "none has no network to narrow, open (default) refuses the read",
     )
     fs.add_argument("--marks-socket", help="the proxy's socket (vm egress --marks)")
-    fs.add_argument("--calls", help="Unix socket for `vm note`: effects are counted per call")
+    fs.add_argument(
+        "--calls",
+        help="Unix socket for `vm note`: effects are counted per call (it belongs to --present-as)",
+    )
     fs.add_argument("--net-audit", help="the proxy's audit file, for the hosts a call reached")
     fs.add_argument("--run", help="an id for this run's call rows (default: $BOTRBAC_RUN)")
     fs.set_defaults(fn=cmd_fs)
