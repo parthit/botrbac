@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mock: Browser on a role</title>
+<style>
+:root{--paper:#f6f2ea;--card:#fffcf6;--ink:#1e1915;--muted:#6f6457;--line:#d8ccb9;--wash:#f0eadf;--accent:#b8411b;--accent-wash:#fcf2eb;--ok:#246b45;--bad:#8a3418;--bad-wash:#f8e6df}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.mock{background:var(--ink);color:#fffaf0;font-size:12px;padding:4px 24px;letter-spacing:.03em}
+nav{display:flex;gap:22px;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--card)}
+nav b{margin-right:14px}nav span{color:var(--muted)}nav .here{color:var(--ink);border-bottom:2px solid var(--accent);padding-bottom:12px;margin-bottom:-15px}
+main{max-width:860px;margin:26px auto;padding:0 24px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:0 0 4px}
+.muted{color:var(--muted)}.small{font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-top:18px}
+.new{font-size:11px;background:var(--accent-wash);color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:0 8px;margin-left:8px;vertical-align:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px}
+label.t{display:block;font-weight:600;margin-bottom:4px}
+.box{border:1px solid var(--line);border-radius:8px;background:#fff;padding:9px 11px;font:13px/1.6 ui-monospace,Menlo,monospace;min-height:84px;white-space:pre}
+.choices{display:flex;gap:10px;margin-top:6px}
+.choice{flex:1;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff}
+.choice.on{border-color:var(--accent);background:var(--accent-wash)}
+.choice b{display:block}.choice span{color:var(--muted);font-size:13px}
+.steps{margin:10px 0 0;padding-left:20px}.steps code,.small code{background:var(--wash);border-radius:4px;padding:1px 5px;font-size:13px}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+th{text-align:left;color:var(--muted);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.tag{font-size:12px;border-radius:999px;padding:1px 9px;border:1px solid var(--ok);color:var(--ok)}
+.tag.bad{border-color:var(--bad);color:var(--bad);background:var(--bad-wash)}
+.btn{display:inline-block;background:var(--accent);color:#fffaf0;border-radius:8px;padding:8px 16px;margin-top:16px}
+</style>
+<div class="mock">MOCK · not built · how Tab Guard could look on the website</div>
+<nav><b>Bot RBAC</b><span>Files</span><span>Connections</span><span class="here">Terminal</span><span>Activity</span><span>Inbox</span></nav>
+<main>
+  <div class="muted small">Terminal › Tool roles › Research</div>
+  <h1>Research</h1>
+  <div class="muted">Used by 1 computer: laptop</div>
+
+  <div class="card">
+    <h2>Browser <span class="new">prototype</span></h2>
+    <div class="muted small">What an assistant's browser extension may do in Chrome on computers with this role. Chrome and the Tab Guard extension enforce it, not the assistant.</div>
+    <div class="grid">
+      <div>
+        <label class="t">Sites</label>
+        <div class="box">github.com
+docs.google.com
+mail.google.com</div>
+        <div class="muted small">One host a line, subdomains included. Saved as <code>site/</code> patterns.</div>
+      </div>
+      <div>
+        <label class="t">Hidden parts</label>
+        <div class="box">mail.google.com  [data-legacy-thread-id] .payroll
+github.com       .js-billing-section</div>
+        <div class="muted small">A host, then a CSS selector. The assistant gets a placeholder.</div>
+      </div>
+    </div>
+    <label class="t" style="margin-top:16px">While an assistant has a tab</label>
+    <div class="choices">
+      <div class="choice on"><b>◉ Read only</b><span>It can look. Sending, saving and deleting are blocked.</span></div>
+      <div class="choice"><b>○ Can act</b><span>It can also submit forms and change things.</span></div>
+      <div class="choice"><b>○ Ask me</b><span>Each write waits for your yes in the Inbox.</span></div>
+    </div>
+    <span class="btn">Save role</span>
+  </div>
+
+  <div class="card">
+    <h2>On laptop</h2>
+    <table>
+      <tr><td style="width:190px">Chrome site policy</td><td><span class="tag">installed</span></td><td class="muted small">Matches this role. From <code>botrbac chrome-policy</code>.</td></tr>
+      <tr><td>Tab Guard extension</td><td><span class="tag bad">not installed</span></td><td class="muted small">Without it, sites are limited but Read only and Hidden parts do nothing.</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Activity <span class="muted small" style="font-weight:400">· browser, today</span></h2>
+    <table>
+      <tr><th>When</th><th>What</th><th>Where</th><th></th></tr>
+      <tr><td>14:02</td><td>Assistant took a tab</td><td>mail.google.com</td><td><span class="tag">read only</span></td></tr>
+      <tr><td>14:03</td><td>Write blocked <span class="muted">POST</span></td><td>mail.google.com</td><td><span class="tag bad">blocked</span></td></tr>
+      <tr><td>14:03</td><td>Move to another site blocked</td><td>pastebin.com</td><td><span class="tag bad">blocked</span></td></tr>
+      <tr><td>14:06</td><td>Assistant left the tab</td><td>mail.google.com</td><td><span class="tag">ok</span></td></tr>
+      <tr><td>14:11</td><td>Tab taken away: site not on the list</td><td>chase.com</td><td><span class="tag bad">blocked</span></td></tr>
+    </table>
+  </div>
+</main>
