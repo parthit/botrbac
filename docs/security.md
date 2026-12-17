@@ -263,8 +263,10 @@ them. An assistant should get the items its person allowed, at the level they ch
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
   `read_file` also does not say which paired person shares that file. Messaging starts unticked (least
-  access by default; tick it here or later in Connections), and two assistants exchange nothing until
-  both have it and you approve their pairing; Shared with me starts ticked only when someone already
+  access by default; tick it here or later in Connections), and two assistants exchange no messages until
+  both have it and you approve their pairing (a checkout's note and holder's name still reach your other
+  apps on plain `/mcp`, as [sharing.md](sharing.md) describes; never a named role without its mailbox, and
+  never one that cannot see the held item); Shared with me starts ticked only when someone already
   shares with you. Where X is set up there are two more: **X (Twitter)**
   (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
   replying, liking and reposting; always starts unticked). All can be changed per app in Connections, where

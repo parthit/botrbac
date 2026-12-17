@@ -190,7 +190,8 @@ def register(
                 chunk_size=chunk_size,
                 target="attachment",
                 direct=direct,
-                max_bytes=MAX_ATTACHMENT_BYTES,
+                # Never above the operator's MAX_BYTES either (red team 2026-12-17).
+                max_bytes=min(MAX_ATTACHMENT_BYTES, sessions.max_bytes),
             )
         )
         return {

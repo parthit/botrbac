@@ -254,7 +254,8 @@ def check_content(mime: str, data: bytes) -> None:
     if mime == "application/json":
         try:
             json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # RecursionError: nested deeper than the parser goes (red team 2026-12-17).
             raise mismatch("it is not valid JSON") from None
 
 
@@ -381,7 +382,13 @@ def _prepare_one(item: dict[str, Any]) -> Prepared:
             raise _too_large(filename, len(value))
         if len(value) * 4 > MAX_ATTACHMENT_BYTES and _utf8_length(value) > MAX_ATTACHMENT_BYTES:
             raise _too_large(filename, _utf8_length(value))
-        data = value.encode("utf-8")
+        try:
+            data = value.encode("utf-8")
+        except UnicodeEncodeError:
+            # A lone surrogate cannot be stored as text (red team 2026-12-17).
+            raise MailboxError(
+                "invalid_input", "content_text holds characters that are not valid Unicode."
+            ) from None
     else:
         if not isinstance(value, str):
             raise MailboxError("invalid_input", "content_base64 must be a string.")

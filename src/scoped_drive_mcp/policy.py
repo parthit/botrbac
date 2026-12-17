@@ -330,9 +330,11 @@ def has_permission(principal: Principal | None, permission: str) -> bool:
         return False
     if permission not in ATTACHMENT_PERMISSIONS:
         return False
+    # Files go only on mailbox messages: with the mailbox off, neither switch gives
+    # anything (red team 2026-12-17: an upload for a message still opened).
     if principal.agent_role is not None:
-        return permission in principal.role_attachments
-    return permission not in principal.tools_off
+        return principal.role_mailbox and permission in principal.role_attachments
+    return "send_message" not in principal.tools_off and permission not in principal.tools_off
 
 
 # What the two attachment switches of an app turn off (FEATURE_TOOLS). Through a named

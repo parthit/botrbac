@@ -24,11 +24,24 @@ P_HOLD_NOTE = Field(
 )
 
 
+def _sees(in_scope: Callable[[str], bool], file_id: str) -> bool:
+    """Whether the caller may see the held item; a check that fails says no."""
+    if not file_id:
+        return False
+    try:
+        return bool(in_scope(file_id))
+    except Exception:  # noqa: BLE001 - a lookup that fails names nothing
+        return False
+
+
 def write_gate(
     box: Mailbox,
+    in_scope: Callable[[str], bool] | None = None,
 ) -> Callable[[Callable[[], tuple[list[str], bool]], str | None], None]:
     """What the Drive service calls before a write: refuse it when another of this
-    person's assistants holds the target or a folder above it."""
+    person's assistants holds the target or a folder above it. `in_scope` says whether
+    the caller may see the held item: one it may not (a folder above a role's items, or
+    one since removed from Allowed) is not named, and nothing said about it is passed on."""
 
     def gate(ids: Callable[[], tuple[list[str], bool]], inside: str | None) -> None:
         principal = current_principal.get()
@@ -40,7 +53,14 @@ def write_gate(
         hold = box.blocking(email, grant_id, chain, inside)
         if hold is not None:
             assert principal is not None  # `email` came from it
-            if principal.agent_role is not None and not principal.role_mailbox:
+            visible = in_scope is None or _sees(in_scope, str(hold.get("file_id") or ""))
+            if not visible:
+                # Red team 2026-12-17: the id and name of a folder the caller cannot see,
+                # a name another assistant may have written, never reach it.
+                hold = {"expires_at": hold["expires_at"]}
+                holder = "Another of your human's assistants"
+                ask = "Wait for the hold to run out"
+            elif principal.agent_role is not None and not principal.role_mailbox:
                 # A named role without the mailbox gets no text from the other assistants,
                 # and the note and holder's name would be a way in (audit 2026-12-11).
                 hold = {k: v for k, v in hold.items() if k not in ("note", "held_by")}

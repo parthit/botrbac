@@ -352,7 +352,7 @@ def create_mcp(
     access_tools.register(mcp, access)
     mailbox_tools.register(mcp, guarded, box, sessions)
     checkout_tools.register(mcp, guarded, service, box)
-    service.write_gate = checkout_tools.write_gate(box)
+    service.write_gate = checkout_tools.write_gate(box, service.guard.is_in_scope)
     shared_tools.register(mcp, run_shared)
     upload_tools.register(mcp, guarded, service, sessions, run_shared, onedrive)
     drop_tools.register(mcp, drops)
