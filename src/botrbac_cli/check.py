@@ -35,7 +35,7 @@ from typing import Any
 
 from . import agents, handoff, policy, provenance, state
 from .coverage import GATEWAY_NAME, is_gateway, known_configs, servers_in
-from .patterns import COMMAND_SERVER, normalize_server, safe_tool
+from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
 from .sealing import describe
@@ -66,9 +66,9 @@ def _server_part(name: str) -> str:
     """A server or agent name as the first half of a tool id. `cmd` is reserved for
     `cmd/<program>` patterns, so an MCP server (or agent) called `cmd` is checked as
     `cmd-upstream/…`, the name the gateway gives it too (coverage._free_name): its tools
-    can never match a `cmd/` pattern."""
+    can never match a `cmd/` pattern. `site` (`site/<host>`) is reserved the same way."""
     server = normalize_server(name)
-    return f"{server}-upstream" if server == COMMAND_SERVER else server
+    return f"{server}-upstream" if server in RESERVED_SERVERS else server
 
 
 def _as_agents_name_it(server: str) -> str:

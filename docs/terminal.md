@@ -195,6 +195,7 @@ tools that are not listed yet or for wider rules:
 | `*/read*` | tools on any server whose names start with `read` |
 | `*` | everything |
 | `cmd/gh` | the `gh` program in an agent's shell (`cmd/git*`, `cmd/*` work the same way) |
+| `site/github.com` | a website a browser extension may use, subdomains included (`site/*` is every site); see [browser extensions](#browser-extensions-sitehost) |
 
 Tools are named `<server>/<tool>`. Server names are the names in `botrbac servers list`. An agent's own
 tools (see [hooks](#an-agents-own-tools-hooks)) use the agent's name: `claude-code/Bash`, `codex/Bash`, `cursor/Shell`.
@@ -419,6 +420,67 @@ around the gateway, and checked as `botrbac-upstream/…`, when a server called 
 other than `botrbac gateway`, when the name belongs to another server such as `botrbac__x`, or when the
 gateway never offered a tool with that name. A server the agent gets from somewhere those files do not show
 (a plugin, a command-line flag) is not seen by the first two checks.
+
+## Browser extensions: `site/<host>`
+
+An AI browser extension such as Claude in Chrome talks to its own service. Nothing it does passes the
+gateway or a hook, so a role's tool patterns do not reach it. Chrome can limit it instead: a policy tells
+Chrome which sites one extension may touch, and Chrome enforces it, not the extension.
+
+Add the sites to the computer's role, one per line under "Patterns and offline use":
+
+```
+site/github.com
+site/docs.google.com
+```
+
+Then, on that computer:
+
+```
+botrbac sync
+botrbac chrome-policy
+```
+
+It prints the policy for Claude in Chrome and, underneath, how to install it. Every site is blocked for
+the extension except the ones the role names. `site/github.com` covers `github.com` and its subdomains;
+`site/*` leaves every site open. A role with no `site/` patterns has no policy: the command prints none
+and says so.
+
+| | |
+| --- | --- |
+| **Linux** | `botrbac chrome-policy \| sudo tee /etc/opt/chrome/policies/managed/botrbac.json >/dev/null` |
+| **macOS** | `botrbac chrome-policy --out botrbac.mobileconfig`, open the file, approve it in System Settings under Device Management |
+| **Windows** | `botrbac chrome-policy --out botrbac.reg`, open the file as an administrator |
+
+Restart the browser and look at `chrome://policy`: `ExtensionSettings` should be listed. You install it,
+not an agent: each of these places needs an administrator, which is what keeps an agent, or the extension,
+from changing it.
+
+- `--extension ID` limits another extension (repeat it for several; `*` is every extension). The id is the
+  32 letters in the extension's Chrome Web Store address.
+- `--browser chromium`, `edge` or `brave` writes for that browser.
+- `--format json`, `mobileconfig` or `reg` picks the file kind; the default is this computer's.
+
+**What a blocked site means.** Chrome refuses the extension's scripts, its debugger (how these extensions
+click, type and read a page) and its screenshots there, and refuses to let its debugger open a blocked
+site. If a page on an allowed site moves to a blocked one, the extension loses the tab at that point. This
+was checked in Chromium on Linux with a test extension; the macOS profile and the Windows file are made
+from the same policy but have not been tried on those systems, and it has not been tried with Claude in
+Chrome itself.
+
+**What it does not do.**
+
+- It limits **where** the extension works, not **what** it does there. On an allowed site it can do
+  whatever the signed-in account can. For a narrower account, use a separate Chrome profile.
+- The extension still sees the address and title of every tab.
+- Nothing is recorded: Activity has no rows for what an extension did.
+- The role on the website and the installed policy are two things. After changing the role's sites, run
+  `botrbac chrome-policy` and install the result again. On Linux `botrbac doctor` says when they differ.
+- Chrome does not combine two files that both set `ExtensionSettings`: one wins. If your computer already
+  has that policy from somewhere else, add these entries to it by hand.
+- At most 100 sites; Chrome drops the rest.
+- An MCP server cannot be called `site`, as with `cmd`: one found under that name is checked as
+  `site-upstream/…`.
 
 ## Offline
 
@@ -741,6 +803,7 @@ missing program.
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
+| `botrbac chrome-policy [--browser B] [--format F] [--extension ID] [--out FILE]` | Print a Chrome policy that limits a browser extension to the role's `site/` hosts, and how to install it ([browser extensions](#browser-extensions-sitehost)) |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |

@@ -21,7 +21,7 @@ import httpx
 
 from . import __version__, policy, state
 from .api import DEFAULT_SERVER, Api, ApiError, KeyChanged, NotLoggedIn, disconnected
-from .patterns import COMMAND_SERVER, normalize_server
+from .patterns import RESERVED_SERVERS, normalize_server
 from .queue import KEEP_SENT, AuditQueue
 from .sandbox import vm
 
@@ -621,6 +621,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     from .agents import doctor_report
 
     doctor_report(say)
+    from . import chrome
+
+    chrome_lines, chrome_problems = chrome.doctor_lines()
+    for line in chrome_lines:
+        say(line)
+    problems += chrome_problems
     found = unguarded()
     for config, name in found:
         say(f"✗ {config.agent}: {name} in {config.path} is not behind botrbac")
@@ -635,6 +641,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         }
         print(json.dumps(report, ensure_ascii=False))
     return 1 if failed else 0
+
+
+def cmd_chrome_policy(args: argparse.Namespace) -> int:
+    from . import chrome
+
+    return chrome.run(args.browser, args.format, args.extension or [], args.out)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -730,10 +742,9 @@ def cmd_servers(args: argparse.Namespace) -> int:
             print(f"{name:<16} {target}")
         return 0
     name = normalize_server(args.name or "")
-    if args.action == "add" and name == COMMAND_SERVER:
-        print(
-            f"{name!r} is reserved for cmd/<program> patterns. Pick another name.", file=sys.stderr
-        )
+    if args.action == "add" and name in RESERVED_SERVERS:
+        kind = "cmd/<program>" if name == "cmd" else "site/<host>"
+        print(f"{name!r} is reserved for {kind} patterns. Pick another name.", file=sys.stderr)
         return 2
     if args.action == "remove":
         servers.pop(name, None)
@@ -885,6 +896,25 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("doctor", help="check login, policy and unguarded servers")
     p.add_argument("--json", action="store_true", help="print one JSON object instead of text")
     p.set_defaults(fn=cmd_doctor)
+    p = sub.add_parser(
+        "chrome-policy",
+        help="print a Chrome policy limiting a browser extension to the role's site/ hosts",
+    )
+    p.add_argument("--browser", choices=["chrome", "chromium", "edge", "brave"], default="chrome")
+    p.add_argument(
+        "--format",
+        choices=["json", "mobileconfig", "reg"],
+        help="json (Linux), mobileconfig (macOS) or reg (Windows); default: this computer's",
+    )
+    p.add_argument(
+        "--extension",
+        action="append",
+        metavar="ID",
+        help="an extension id to limit (repeat for more; * is every extension). "
+        "Default: Claude in Chrome",
+    )
+    p.add_argument("--out", metavar="FILE", help="write the policy to FILE instead of printing it")
+    p.set_defaults(fn=cmd_chrome_policy)
     p = sub.add_parser("check", help="for an agent's pre-tool hook: allow or block one call")
     p.add_argument("--agent", required=True, help="the agent's name, e.g. claude-code")
     p.add_argument("--tool", help="the tool's name (default: read the hook's JSON on stdin)")

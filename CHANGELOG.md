@@ -7,6 +7,21 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Added
+
+- **Terminal: limit a browser extension to chosen sites.** A role can list websites as `site/<host>`
+  patterns (`site/github.com` covers its subdomains), and `botrbac chrome-policy` prints a Chrome policy
+  that blocks Claude in Chrome, or any extension named with `--extension`, on every other site. You
+  install it; Chrome enforces it. On Linux `botrbac doctor` says when the installed policy and the role
+  differ. Checked in Chromium on Linux; the macOS and Windows outputs are untested there. See
+  [docs/terminal.md](docs/terminal.md#browser-extensions-sitehost).
+
+### Changed
+
+- **Terminal: `site` is a reserved server name**, as `cmd` is. `botrbac servers add site` is refused, and
+  an MCP server already called `site` is checked as `site-upstream/…`, so a role that named its tools
+  as `site/…` needs `site-upstream/…` instead.
+
 ## [0.3.0] - 2026-12-16
 
 ### Highlights

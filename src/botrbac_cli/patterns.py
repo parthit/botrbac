@@ -9,6 +9,8 @@ A pattern is one of:
 - `server/prefix*`    tools whose name starts with `prefix`
 - `cmd/program`       a program an agent's shell tool may run (`cmd/gh`, `cmd/git*`,
                       `cmd/*`); see `command_allowed`
+- `site/host`         a website a browser extension may use (`site/github.com` covers
+                      its subdomains too; `site/*` is every site); see `site_hosts`
 
 A role is a list of patterns. A session narrows a role by adding more lists; a tool is
 allowed only when every list in the chain allows it. Pure Python, no imports from the
@@ -26,6 +28,14 @@ _BARE_WORD = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 MAX_PATTERNS = 200
 # `cmd/<program>` patterns name programs a shell tool may run, not MCP tools.
 COMMAND_SERVER = "cmd"
+# `site/<host>` patterns name websites for `botrbac chrome-policy`, not MCP tools.
+SITE_SERVER = "site"
+# Names an MCP server may not take, since their patterns mean something else.
+RESERVED_SERVERS = (COMMAND_SERVER, SITE_SERVER)
+_HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_HOST = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*$")
+# Chrome keeps at most 100 hosts in one list and drops the rest without saying so.
+MAX_SITES = 100
 
 
 class PatternError(ValueError):
@@ -55,6 +65,8 @@ def validate(pattern: str) -> str:
     value = pattern.strip()
     if value == "*":
         return value
+    if value.lower().startswith(SITE_SERVER + "/"):
+        return _validate_site(value)
     if not _PATTERN.fullmatch(value):
         if _BARE_WORD.fullmatch(value):
             raise PatternError(
@@ -66,6 +78,19 @@ def validate(pattern: str) -> str:
             "server/prefix*, cmd/program or *."
         )
     return value
+
+
+def _validate_site(value: str) -> str:
+    host = value[len(SITE_SERVER) + 1 :].lower().rstrip(".")
+    if host == "*":
+        return f"{SITE_SERVER}/*"
+    if len(host) > 253 or not _HOST.fullmatch(host):
+        raise PatternError(
+            f"{value[:80]!r} is not a website. Use the host name only, such as "
+            "site/github.com (it covers subdomains too), or site/* for every site: "
+            "no https://, path, port or * inside the name."
+        )
+    return f"{SITE_SERVER}/{host}"
 
 
 def validate_all(patterns: list[str]) -> list[str]:
@@ -86,6 +111,8 @@ def validate_all(patterns: list[str]) -> list[str]:
             out.append(value)
     if wrong:
         raise PatternError(" ".join(wrong))
+    if sum(1 for p in out if is_site_pattern(p)) > MAX_SITES:
+        raise PatternError(f"A role can have at most {MAX_SITES} site/ patterns.")
     if len(out) > MAX_PATTERNS:
         raise PatternError(f"A role can have at most {MAX_PATTERNS} patterns.")
     return out
@@ -140,3 +167,27 @@ def chain_allows_command(chain: list[list[str]], program: str) -> bool:
     return bool(chain) and all(
         command_allowed(patterns, program) for patterns in chain if has_command_rules(patterns)
     )
+
+
+# ---- websites a browser extension may use ----------------------------------------------
+
+
+def is_site_pattern(pattern: str) -> bool:
+    return pattern.startswith(SITE_SERVER + "/")
+
+
+def site_hosts(patterns: list[str]) -> tuple[list[str], bool]:
+    """(the hosts a role's `site/` patterns name, whether `site/*` allows every site).
+    Only `site/` patterns count: `*` says nothing about websites. A host that is not a
+    plain host name (a role saved before `site/` was checked) is left out, never widened."""
+    hosts: list[str] = []
+    every = False
+    for pattern in patterns:
+        if not is_site_pattern(pattern):
+            continue
+        host = pattern[len(SITE_SERVER) + 1 :]
+        if host == "*":
+            every = True
+        elif _HOST.fullmatch(host) and host not in hosts:
+            hosts.append(host)
+    return hosts, every
