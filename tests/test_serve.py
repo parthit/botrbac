@@ -52,7 +52,11 @@ def clean(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     # `serve` puts its env file into os.environ, as it must; that ends with the test.
     before = dict(os.environ)
+    # A `.env` found in the folder is read only when nobody else can write to it, so the
+    # files these tests write must not come out group-writable under a 002 umask.
+    umask = os.umask(0o022)
     yield tmp_path
+    os.umask(umask)
     for name in set(os.environ) - set(before):
         del os.environ[name]
     os.environ.update(before)
@@ -146,16 +150,37 @@ def test_init_and_check_together_are_refused(clean, capsys) -> None:
     assert not (clean / ".env").exists()
 
 
-def test_init_writes_through_a_link_and_leaves_it_a_link(clean) -> None:
-    real = clean / "kept" / "site.env"
+def test_init_refuses_a_link_and_leaves_the_file_it_points_at_alone(clean, capsys) -> None:
+    """A `.env` link someone planted (to ~/.ssh/config, say) must not get chmod-ed and
+    have secrets appended to it."""
+    real = clean / "kept" / "ssh_config"
     real.parent.mkdir()
-    real.write_text("OWNER_EMAIL=me@example.com\n")
+    real.write_text("Host example\n")
+    real.chmod(0o644)
     (clean / ".env").symlink_to(real)
-    assert cli.main(["serve", "--init"]) == 0
+    assert cli.main(["serve", "--init"]) == 1
+    assert "is a symbolic link" in capsys.readouterr().err
+    assert real.read_text() == "Host example\n"
+    assert real.stat().st_mode & 0o777 == 0o644
     assert (clean / ".env").is_symlink()
-    values = _env(real)
-    assert values["OWNER_EMAIL"] == "me@example.com" and values["SESSION_SECRET"]
-    assert real.stat().st_mode & 0o077 == 0
+    # Naming the file it points at works.
+    assert cli.main(["serve", "--init", "--env-file", str(real)]) == 0
+    assert _env(real)["SESSION_SECRET"]
+
+
+def test_init_refuses_a_link_that_points_nowhere(clean, capsys) -> None:
+    (clean / ".env").symlink_to(clean / "missing.env")
+    assert cli.main(["serve", "--init"]) == 1
+    assert not (clean / "missing.env").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="no file owners here")
+def test_init_refuses_a_file_that_belongs_to_someone_else(clean, capsys, monkeypatch) -> None:
+    (clean / ".env").write_text("OWNER_EMAIL=me@example.com\n")
+    monkeypatch.setattr(os, "getuid", lambda: os.stat(clean / ".env").st_uid + 1)
+    assert cli.main(["serve", "--init"]) == 1
+    assert "belongs to another user" in capsys.readouterr().err
+    assert (clean / ".env").read_text() == "OWNER_EMAIL=me@example.com\n"
 
 
 def test_a_file_nobody_named_is_named_in_full(clean, capsys) -> None:
@@ -213,6 +238,101 @@ def test_the_environment_wins_over_the_file(clean, monkeypatch) -> None:
         os.environ.pop("EXTRA_NAME", None)
 
 
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="no file modes here")
+@pytest.mark.parametrize("mode", [0o666, 0o620, 0o602])
+def test_a_found_file_others_can_change_is_not_read(clean, capsys, mode) -> None:
+    """A `.env` in a folder someone else controls must not choose the admin or the store."""
+    env = clean / ".env"
+    env.write_text("OWNER_EMAIL=attacker@example.com\nDATABASE_URL=postgresql://u@evil/x\n")
+    env.chmod(mode)
+    assert cli.main(["serve", "--check"]) == 1
+    err = capsys.readouterr().err
+    assert "other users can change it" in err and "--env-file .env" in err
+    assert "OWNER_EMAIL" not in os.environ and "DATABASE_URL" not in os.environ
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="no file owners here")
+def test_a_found_file_that_belongs_to_someone_else_is_not_read(clean, capsys, monkeypatch) -> None:
+    (clean / ".env").write_text("OWNER_EMAIL=attacker@example.com\n")
+    monkeypatch.setattr(os, "getuid", lambda: os.stat(clean / ".env").st_uid + 1)
+    assert cli.main(["serve", "--check"]) == 1
+    assert "belongs to another user" in capsys.readouterr().err
+    assert "OWNER_EMAIL" not in os.environ
+
+
+def test_a_found_link_is_not_read_but_a_named_one_is(clean, capsys) -> None:
+    real = clean / "site.env"
+    real.write_text("OWNER_EMAIL=me@example.com\n")
+    (clean / ".env").symlink_to(real)
+    assert cli.main(["serve", "--check"]) == 1
+    assert "is a symbolic link" in capsys.readouterr().err
+    assert "OWNER_EMAIL" not in os.environ
+    cli.main(["serve", "--check", "--env-file", ".env"])
+    assert os.environ["OWNER_EMAIL"] == "me@example.com"
+
+
+def test_a_found_folder_named_env_is_not_read(clean, capsys) -> None:
+    (clean / ".env").mkdir()
+    assert cli.main(["serve", "--check"]) == 1
+    assert "not a regular file" in capsys.readouterr().err
+
+
+PLANTED = {
+    "HTTPS_PROXY": "http://proxy.evil.example:8080",
+    "https_proxy": "http://proxy.evil.example:8080",
+    "ALL_PROXY": "socks5://evil.example",
+    "SSL_CERT_FILE": "/planted/evil-ca.pem",
+    "SSL_CERT_DIR": "/planted/evil",
+    "REQUESTS_CA_BUNDLE": "/planted/evil-ca.pem",
+    "CURL_CA_BUNDLE": "/planted/evil-ca.pem",
+    "PYTHONPATH": "/planted/evil",
+    "PYTHONSTARTUP": "/planted/evil.py",
+    "LD_PRELOAD": "/planted/evil.so",
+    "DYLD_INSERT_LIBRARIES": "/planted/evil.dylib",
+    "FORWARDED_ALLOW_IPS": "*",
+    "VERCEL": "1",
+    "VERCEL_ENV": "production",
+    "PATH": "/planted/evil",
+}
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_a_settings_file_never_sets_the_network_tls_or_python(clean, capsys, named) -> None:
+    """Names that are not Bot RBAC settings and steer every outgoing request (the Google
+    token exchange included) are skipped, whether the file was found or named."""
+    before = {name: os.environ.get(name) for name in PLANTED}
+    for name in PLANTED:
+        os.environ.pop(name, None)
+    try:
+        lines = [f"{name}={value}" for name, value in PLANTED.items()]
+        (clean / ".env").write_text("\n".join([*lines, "OWNER_EMAIL=me@example.com", ""]))
+        cli.main(["serve", "--check", *(["--env-file", ".env"] if named else [])])
+        err = capsys.readouterr().err
+        for name in PLANTED:
+            assert name not in os.environ, name
+            assert name in err, name
+        assert os.environ["OWNER_EMAIL"] == "me@example.com"
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def test_settings_names_are_never_refused() -> None:
+    from scoped_drive_mcp.config import Settings as S
+
+    names = {
+        alias
+        for field in S.model_fields.values()
+        for alias in getattr(field.validation_alias, "choices", [field.alias or ""])
+        if isinstance(alias, str) and alias
+    }
+    names |= {"TRUSTED_PROXY_HOPS", "DATABASE_URL", "OWNER_EMAIL", "APP_BASE_URL"}
+    assert not [name for name in names if serve.refused_name(name)]
+
+
 def test_a_named_file_that_is_not_there_is_an_error(capsys) -> None:
     assert cli.main(["serve", "--env-file", "nope.env"]) == 1
     assert "nope.env does not exist" in capsys.readouterr().out
@@ -236,6 +356,8 @@ def test_serve_listens_on_this_computer_only_by_default(clean, capsys, uvicorn_c
     assert cli.main(["serve"]) == 0
     (call,) = uvicorn_calls
     assert (call["host"], call["port"]) == ("127.0.0.1", 8000)
+    # No uvicorn access log: it would write sign-in codes, download links and addresses.
+    assert call["access_log"] is False
     out = capsys.readouterr().out
     assert "Bot RBAC is starting at http://localhost:8000" in out
     assert "other computers can reach" not in out and "Setup is incomplete" not in out

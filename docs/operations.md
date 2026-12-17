@@ -133,7 +133,11 @@ keep them, add a **log drain**: Vercel → Team Settings → **Drains** → add 
 source "runtime logs" (drains are a paid-plan feature). Send it to any log store that accepts JSON
 lines. Every query above then works over as long as that store keeps data, and the numeric fields
 (`duration_ms`, `store_ops`, `upstream_ms`) can be graphed. Off Vercel, the lines are the server
-process's stdout: `uvicorn api.index:app > events.jsonl` or your container platform's log collector.
+process's stdout: `uvicorn api.index:app --no-access-log > events.jsonl` or your container platform's log
+collector. `botrbac serve` turns uvicorn's own access log off; when you run uvicorn yourself, pass
+`--no-access-log`, because that log writes each request's full path and query string (sign-in codes,
+attachment download links) and the caller's address. The server's `http_request` line already records
+each request, with the route's template instead of the path.
 
 ### The Operations numbers
 
@@ -197,6 +201,11 @@ people sent each other, which are held for a day or so and expire.
   plan), or copy the `sdm:*` keys with any Redis client.
 - **Moving from Redis to Postgres** is built in: with both configured, the Redis data is copied to
   Postgres once and Postgres is used from then on ([self-hosting.md](self-hosting.md#reference-all-environment-variables)).
+  The copy runs only into a Postgres that holds none of the admin's records yet, and once it is done it
+  marks Redis as moved, so it never runs again, even if someone deletes the flag in Postgres. **Remove the
+  Redis variables (`KV_REST_API_*` / `UPSTASH_REDIS_REST_*`) once the move is done**, and disconnect the
+  Upstash integration on Vercel so it does not set them again: until then every cold start logs a warning
+  and reads Redis once.
 
 Three things to know before you rely on a backup:
 

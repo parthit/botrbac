@@ -1,0 +1,15 @@
+# Never upload secrets with `vercel deploy`. Vercel's own default list skips `.env.local`
+# but not `.env`, which `botrbac serve --init` and docs/agent-setup.md write into the
+# checkout. Same secret names as .gitignore. tests/test_repo_guards.py checks this file.
+.env
+.env.*
+credentials*.json
+service-account*.json
+client_secret*.json
+token*.json
+*-sa-key.json
+
+# Local virtual environments: the build installs from requirements.txt.
+/.venv/
+/venv/
+/env/

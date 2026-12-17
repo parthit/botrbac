@@ -361,7 +361,9 @@ them. An assistant should get the items its person allowed, at the level they ch
     While it is `0`, an unsigned record written straight into the store is still accepted. Setting it to
     `1` explicitly is refused without `ENCRYPTION_KEY`.
   - **Deleting a record adds nothing.** With the variable on, a missing record is never read as
-    permission. A pairing approval names the person who had joined, so replacing who joined does not carry
+    permission. That includes the one-off copy from Redis to Postgres: it runs only into a Postgres with
+    none of the admin's records, and marks Redis once done, so deleting its flag in Postgres does not
+    bring back the Redis allowlist or Drive sign-in from before the move. A pairing approval names the person who had joined, so replacing who joined does not carry
     the approval over, and the Approve button approves only the account its page showed. An approval also
     says which kind of pairing it was for, your own two assistants or another person, and counts only for
     that kind. An approval from before approvals named anyone has none of this and is accepted as it is

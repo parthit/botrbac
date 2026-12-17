@@ -19,7 +19,7 @@
       {#- Same rule as the Inbox (AccessRequest.one_click): a file found in this person's own
           Drive, not a folder or a shortcut, so the row names exactly what Approve allows. Both
           forms post to the routes the request's page uses; Review leads to the wider choices. -#}
-      {{ quick_decide(r, assistant_label(r.token_name, apps), "/requests", r.one_click_confirm) }}
+      {{ quick_decide(r, assistant_label(r.token_name, apps), "/requests", "" if r.mime_type else r.one_click_confirm) }}
       {% elif r.status == 'pending' %}
       <a class="btn primary" href="/requests/{{ r.id }}">Review<span class="sr-only"> {{ r.file_name or r.description or "a file" }}: approve or deny</span></a>
       {% else %}

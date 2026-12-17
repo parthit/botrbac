@@ -8,6 +8,7 @@ Three jobs, one per function: `init` writes a starter env file with fresh secret
 says which settings are still missing, `run` starts uvicorn. Secret values are never printed.
 """
 
+import io
 import ipaddress
 import os
 import sys
@@ -17,7 +18,15 @@ from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from .config import Settings, setting_name
-from .envfile import is_set, new_cron, new_secrets, new_vapid, write_env
+from .envfile import (
+    check_env_target,
+    is_set,
+    new_cron,
+    new_secrets,
+    new_vapid,
+    read_own_file,
+    write_env,
+)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -71,21 +80,75 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
-def load_env(path: Path) -> list[str]:
+# Names a settings file never sets. They are not Bot RBAC settings: they choose the proxy
+# and the certificates every outgoing request trusts (the Google, Notion and Microsoft token
+# exchanges included), how Python and the dynamic loader start, which addresses uvicorn takes
+# client IPs from, or make this look like Vercel. Set one in the environment if you mean it.
+_REFUSED_NAMES = frozenset({"REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "FORWARDED_ALLOW_IPS", "PATH"})
+_REFUSED_PREFIXES = ("SSL_", "PYTHON", "LD_", "DYLD_", "VERCEL")
+
+
+def refused_name(name: str) -> bool:
+    """Whether a settings file is never allowed to set `name`."""
+    upper = name.upper()
+    return (
+        upper.endswith("_PROXY") or upper in _REFUSED_NAMES or upper.startswith(_REFUSED_PREFIXES)
+    )
+
+
+def load_env(path: Path, *, text: str | None = None) -> list[str]:
     """Put the env file's values into this process, as `uv run --env-file` does, and return
-    the names it set. A variable that is already set in the environment wins."""
+    the names it set. A variable that is already set in the environment wins. Names that
+    are not Bot RBAC settings and steer the network, TLS or Python (`refused_name`) are
+    skipped and named on stderr. `text` is the file's content when the caller already
+    read it (the automatic `.env`, read through a handle that was checked)."""
+    values = dotenv_values(stream=io.StringIO(text)) if text is not None else dotenv_values(path)
     loaded = []
-    for name, value in dotenv_values(path).items():
+    skipped = []
+    for name, value in values.items():
+        if refused_name(name):
+            skipped.append(name)
+            continue
         if not value or name in os.environ:
             continue
         os.environ[name] = value
         loaded.append(name)
+    if skipped:
+        print(
+            f"Not set from {path}: {', '.join(skipped)}. These steer the network, TLS or "
+            "Python, not Bot RBAC; set them in the environment if you mean to.",
+            file=sys.stderr,
+            flush=True,
+        )
     return loaded
+
+
+def read_found_env(path: Path) -> str:
+    """The text of a `.env` nobody named, or ValueError saying why it is not read.
+
+    It is read only when it is a regular file (not a link), and, where the system has
+    owners, owned by whoever runs this and not writable by anyone else: a folder someone
+    else made (a cloned repository, a shared folder) must not decide who the admin is or
+    where the store is. `--init` writes a file that passes."""
+    text = read_own_file(path, private=True)
+    if text is None:
+        raise ValueError("it is gone")
+    return text
 
 
 def init(path: Path, host: str, port: int, *, push: bool = False, cron: bool = False) -> int:
     """Write the starter file (when there is none) and fill in secrets that have no value."""
-    created = not path.exists()
+    try:
+        # A link or someone else's file is refused before anything is written.
+        check_env_target(path)
+    except ValueError as why:
+        print(
+            f"Not writing secrets: {why}. Name a file of your own with --env-file "
+            "(for a link, the file it points at).",
+            file=sys.stderr,
+        )
+        return 1
+    created = not os.path.lexists(path)
     if created:
         text = STARTER.format(docs=DOCS, base=base_url(host, port))
         # 0600 from the first byte: the secrets go into this file next.
@@ -189,7 +252,10 @@ def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> int:
             "http, so put an https proxy in front of it before anyone signs in from elsewhere.",
             flush=True,
         )
-    uvicorn.run(build_app(), host=host, port=port, log_level="info")
+    # No uvicorn access log: it writes each request's full path and query string (sign-in
+    # codes, attachment download links) and the caller's address. The app logs its own
+    # request line with the route template instead (observability.py).
+    uvicorn.run(build_app(), host=host, port=port, log_level="info", access_log=False)
     return 0
 
 
@@ -207,18 +273,30 @@ def main(
     path = Path(env_file or DEFAULT_ENV_FILE)
     if do_init:
         return init(path, host, port, push=push, cron=cron)
-    if env_file and not path.is_file():
-        print(f"{path} does not exist. Make it with: botrbac serve --init --env-file {path}")
-        return 1
-    if path.is_file():
+    if env_file:
+        if not path.is_file():
+            print(f"{path} does not exist. Make it with: botrbac serve --init --env-file {path}")
+            return 1
         names = load_env(path)
         print(f"Settings: {len(names)} read from {path}.", flush=True)
-        if not env_file:
-            # Nobody named this file: it is whatever `.env` the current folder holds, and it
-            # can set OWNER_EMAIL (who the admin is). Say exactly which file that was.
+    elif os.path.lexists(path):
+        # Nobody named this file: it is whatever `.env` the current folder holds, and it
+        # can set OWNER_EMAIL (who the admin is) and DATABASE_URL (where the store is).
+        try:
+            text = read_found_env(path)
+        except ValueError as why:
             print(
-                f"  That is {path.resolve()}, found in this folder. To use another file, "
-                "or none from here, give --env-file.",
-                flush=True,
+                f"Not reading {path.absolute()}: {why}. If it is your settings file, make it "
+                f"yours and private (chmod 600 {path}), or name it with --env-file {path}.",
+                file=sys.stderr,
             )
+            return 1
+        names = load_env(path, text=text)
+        print(f"Settings: {len(names)} read from {path}.", flush=True)
+        # Say exactly which file that was.
+        print(
+            f"  That is {path.resolve()}, found in this folder. To use another file, "
+            "or none from here, give --env-file.",
+            flush=True,
+        )
     return check(host, port) if do_check else run(host, port)

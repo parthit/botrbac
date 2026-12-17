@@ -279,3 +279,43 @@ def test_relative_links_in_the_docs_resolve() -> None:
             elif fragment and dest.suffix == ".md" and fragment.lower() not in _anchors(dest):
                 broken.append(f"{here}: ({target}) names a heading {dest.name} does not have")
     assert not broken, "broken relative links:\n" + "\n".join(broken)
+
+
+# --- Deploys: `vercel deploy` never uploads a secrets file ----------------------------------
+
+
+def _vercelignore_patterns() -> list[str]:
+    lines = (REPO / ".vercelignore").read_text().splitlines()
+    return [ln.strip() for ln in lines if ln.strip() and not ln.startswith(("#", "!"))]
+
+
+def _ignored(path: str, patterns: list[str]) -> bool:
+    import fnmatch
+
+    parts = path.split("/")
+    for pattern in patterns:
+        anchored = pattern.startswith("/")
+        body = pattern.strip("/")
+        if anchored:
+            if fnmatch.fnmatch(parts[0], body) and (pattern.endswith("/") <= (len(parts) > 1)):
+                return True
+        elif any(fnmatch.fnmatch(part, body) for part in parts):
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [".env", ".env.production", "client_secret_123.json", "token.json", "credentials.json"],
+)
+def test_vercelignore_keeps_secret_files_out_of_a_deploy(secret: str) -> None:
+    assert _ignored(secret, _vercelignore_patterns()), secret
+    assert _SECRET_FILES.search(secret)
+
+
+def test_vercelignore_keeps_every_file_the_deploy_needs() -> None:
+    patterns = _vercelignore_patterns()
+    dropped = [f for f in _git_files() if _ignored(f, patterns) and f != ".env.example"]
+    assert not dropped, f".vercelignore would leave files out of the deploy: {dropped}"
+    for needed in ("vercel.json", "requirements.txt", "api/index.py", "pyproject.toml"):
+        assert not _ignored(needed, patterns), needed

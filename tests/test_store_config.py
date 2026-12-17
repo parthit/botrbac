@@ -24,11 +24,14 @@ from scoped_drive_mcp.drive_client import BotNotConnectedError, LazyBotDriveClie
 from scoped_drive_mcp.store import (
     REDIS_IMPORT_FLAG,
     REDIS_IMPORT_LOCK,
+    REDIS_IMPORT_STARTED,
+    REDIS_MOVED_MARKER,
     ActivityLog,
     ActorStore,
     AllowEntry,
     Allowlist,
     MemoryStore,
+    PostgresStore,
     PrefixedStore,
     RedisStore,
     StoreImportError,
@@ -102,6 +105,16 @@ DELIMITER_EMAILS = ["a:b@x.com", "a\x00b@x.com", "a\x7f@x.com", "a@x.com:"]
         {"allowed_emails": "not-an-email"},
         {"app_base_url": "http://scoped.example.com"},
         {"app_base_url": "ftp://x"},
+        # Red-team S6: the host a browser goes to is after the @, not localhost.
+        {"app_base_url": "http://localhost:80@evil.example"},
+        {"app_base_url": "http://localhost@evil.example"},
+        {"app_base_url": "https://user:pw@good.example"},
+        {"app_base_url": "http://localhost\\evil.example"},
+        {"app_base_url": "http://localhost?@evil.example"},
+        {"app_base_url": "http://localhost#@evil.example"},
+        {"app_base_url": "http://local host"},
+        {"app_base_url": "https://good.example:notaport"},
+        {"app_base_url": "http://127.0.0.1.evil.example"},
         {"redis_rest_url": "http://insecure.example.com"},
         {"allowlist_cache_ttl": 60},
         *({"owner_email": e} for e in DELIMITER_EMAILS),
@@ -129,6 +142,10 @@ def test_allowed_emails_blank_is_open(monkeypatch) -> None:
 def test_localhost_base_url_allowed_and_cookies() -> None:
     s = make_settings(app_base_url="http://localhost:8000")
     assert s.app_base_url == "http://localhost:8000" and s.secure_cookies is False
+    assert make_settings(app_base_url="http://127.0.0.1:9/").app_base_url == "http://127.0.0.1:9"
+    assert make_settings(app_base_url="HTTPS://Good.Example:443/p/").app_base_url == (
+        "https://good.example/p"
+    )
     assert make_settings().secure_cookies is True
 
 
@@ -218,8 +235,6 @@ def test_postgres_incr_does_not_slide_the_window() -> None:
     """Checks the statement incr sends (the backend contract test runs it for real): a hit
     on a live counter keeps its expiry, like Redis and MemoryStore, and only a new, expired
     or non-numeric row gets a fresh one."""
-    from scoped_drive_mcp.store import PostgresStore
-
     sent: list[str] = []
 
     class Conn:
@@ -473,6 +488,182 @@ def test_build_store_does_not_serve_postgres_when_import_fails(monkeypatch) -> N
     assert "secret-token" not in str(caught.value)
     assert "postgresql" not in str(caught.value)
     assert REDIS_IMPORT_FLAG not in created["store"]._values
+
+
+def _signed(raw: MemoryStore):
+    from scoped_drive_mcp.store import SignedStore, signing_key
+
+    return SignedStore(PrefixedStore(raw), signing_key(ENCRYPTION_KEY), require=True)
+
+
+def test_deleting_the_import_flag_does_not_bring_old_redis_records_back() -> None:
+    """Red-team S1: a Postgres writer without ENCRYPTION_KEY deletes the unsigned flag; the
+    next cold start must not merge the Redis allowlist (or sign-in) back in."""
+    redis, pg = MemoryStore(), MemoryStore()
+    Allowlist(_signed(redis)).add(AllowEntry("OLDFOLDER", "HR", "folder", None))
+    redis.set("sdm:vault:owner_refresh_token", "enc-old")
+    import_admin_keys(redis, pg)
+    assert redis.get(REDIS_MOVED_MARKER)
+    live = Allowlist(_signed(pg))
+    live.remove("OLDFOLDER")
+    pg.delete("sdm:vault:owner_refresh_token")
+    pg.delete(REDIS_IMPORT_FLAG)
+    import_admin_keys(redis, pg)
+    assert "OLDFOLDER" not in Allowlist(_signed(pg)).entries()
+    assert pg.get("sdm:vault:owner_refresh_token") is None
+    # The flag is put back, so later starts stop at the first check.
+    assert pg.get(REDIS_IMPORT_FLAG)
+
+
+def test_a_postgres_that_already_has_admin_records_is_never_copied_into() -> None:
+    """Without the Redis mark (a copy made before it existed, or a Redis that refused the
+    write), Postgres holding any admin record still stops the copy."""
+    for key, write in [
+        ("sdm:allowlist", lambda s: s.hset("sdm:allowlist", "f", "{}")),
+        ("sdm:ext_allowlist", lambda s: s.hset("sdm:ext_allowlist", "f", "{}")),
+        ("sdm:users:index", lambda s: s.hset("sdm:users:index", "a@example.com", "{}")),
+        ("sdm:vault:owner_refresh_token", lambda s: s.set("sdm:vault:owner_refresh_token", "x")),
+        ("sdm:vault:bot_refresh_token", lambda s: s.set("sdm:vault:bot_refresh_token", "x")),
+        ("sdm:activity", lambda s: s.lpush("sdm:activity", "row")),
+        ("sdm:requests:index", lambda s: s.lpush("sdm:requests:index", "rid")),
+    ]:
+        redis = _admin_source()
+        redis.hset("sdm:allowlist", "OLDFOLDER", "{}")
+        pg = MemoryStore()
+        write(pg)
+        import_admin_keys(redis, pg)
+        assert pg.hget("sdm:allowlist", "OLDFOLDER") is None, key
+        assert pg.get(REDIS_IMPORT_FLAG), key
+        assert redis.get(REDIS_MOVED_MARKER), key
+
+
+def test_an_already_imported_store_marks_redis_on_its_next_start() -> None:
+    redis, pg = _admin_source(), MemoryStore()
+    pg.set(REDIS_IMPORT_FLAG, "2026-01-01T00:00:00Z")
+    import_admin_keys(redis, pg)
+    assert redis.get(REDIS_MOVED_MARKER)
+    assert pg.lrange("sdm:activity", 0, -1) == []
+
+
+def test_a_redis_that_refuses_the_mark_does_not_stop_the_server(caplog) -> None:
+    class ReadOnly(MemoryStore):
+        def set(self, key: str, value: str, ex: int | None = None) -> None:
+            raise RuntimeError(PG_URL)
+
+    redis, pg = ReadOnly(), MemoryStore()
+    MemoryStore.set(redis, "sdm:vault:owner_refresh_token", "enc")
+    import_admin_keys(redis, pg)
+    assert pg.get("sdm:vault:owner_refresh_token") == "enc" and pg.get(REDIS_IMPORT_FLAG)
+    assert "secret-token" not in caplog.text and "RuntimeError" in caplog.text
+
+
+def test_a_copy_that_failed_part_way_is_finished_next_time(monkeypatch) -> None:
+    import scoped_drive_mcp.store as store_mod
+
+    redis = _admin_source("rid")
+    redis.hset("sdm:allowlist", "file-1", "{}")
+    pg = MemoryStore()
+    real = store_mod._copy_list
+
+    def once(src, dst, key):
+        monkeypatch.setattr(store_mod, "_copy_list", real)
+        raise RuntimeError("lost")
+
+    monkeypatch.setattr(store_mod, "_copy_list", once)
+    with pytest.raises(RuntimeError):
+        import_admin_keys(redis, pg)
+    # The allowlist is in, the activity is not, and the copy is marked as under way.
+    assert pg.hget("sdm:allowlist", "file-1") == "{}" and pg.get(REDIS_IMPORT_STARTED)
+    assert redis.get(REDIS_MOVED_MARKER) is None
+    import_admin_keys(redis, pg)
+    assert pg.lrange("sdm:activity", 0, -1) == ["newer", "older"]
+    assert pg.get(REDIS_IMPORT_STARTED) is None and redis.get(REDIS_MOVED_MARKER)
+
+
+def test_build_store_warns_while_both_stores_are_configured(monkeypatch, caplog) -> None:
+    import scoped_drive_mcp.store as store_mod
+
+    class FakePg(MemoryStore):
+        kind = "postgres"
+
+        def __init__(self, url: str):
+            super().__init__()
+
+    monkeypatch.setattr(store_mod, "PostgresStore", FakePg)
+    monkeypatch.setattr(store_mod, "RedisStore", lambda url, token: MemoryStore())
+    settings = make_settings(
+        database_url=PG_URL, redis_rest_url="https://x.upstash.io", redis_rest_token="tok"
+    )
+    with caplog.at_level("WARNING", logger="scoped_drive_mcp.store"):
+        build_store(settings)
+    assert "remove the Redis variables" in caplog.text
+    assert "secret-token" not in caplog.text
+
+
+def test_the_upstash_client_never_retries_a_command(monkeypatch) -> None:
+    """Red-team S7: a retried SET NX, GETDEL or EVAL can report the wrong outcome."""
+    import upstash_redis
+
+    seen: dict[str, object] = {}
+
+    def fake(**kwargs):
+        seen.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(upstash_redis, "Redis", fake)
+    RedisStore("https://x.upstash.io", "tok")
+    assert seen["rest_retries"] == 0
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("postgresql://u:p@db.example.com/x", {"sslmode": "require"}),
+        ("postgres://u:p@10.0.0.5:5432/x", {"sslmode": "require"}),
+        ("postgresql://u@h1.example,localhost/x", {"sslmode": "require"}),
+        ("postgresql://u@db.example.com/x?sslmode=disable", {}),
+        ("postgresql://u@ep-x.neon.tech/db?sslmode=require&channel_binding=require", {}),
+        ("postgresql://u:p@localhost/x", {}),
+        ("postgresql://u:p@127.0.0.1:5432/x", {}),
+        ("postgresql://u@[::1]/x", {}),
+        ("postgresql:///x", {}),
+        ("postgresql://u@%2Fvar%2Frun%2Fpostgresql/x", {}),
+    ],
+)
+def test_postgres_to_another_computer_requires_tls(monkeypatch, url, expected) -> None:
+    """Red-team S8: libpq's default `prefer` falls back to plain text."""
+    from scoped_drive_mcp.store.backends import _default_sslmode
+
+    for name in ("PGSSLMODE", "PGHOST", "PGHOSTADDR"):
+        monkeypatch.delenv(name, raising=False)
+    assert _default_sslmode(url) == expected
+    assert PostgresStore(url)._ssl == expected
+
+
+def test_postgres_tls_follows_the_libpq_environment(monkeypatch) -> None:
+    from scoped_drive_mcp.store.backends import _default_sslmode
+
+    monkeypatch.delenv("PGSSLMODE", raising=False)
+    monkeypatch.setenv("PGHOST", "db.example.com")
+    assert _default_sslmode("postgresql:///x") == {"sslmode": "require"}
+    monkeypatch.setenv("PGSSLMODE", "disable")
+    assert _default_sslmode("postgresql://u@db.example.com/x") == {}
+
+
+def test_postgres_tls_default_reaches_the_driver(monkeypatch) -> None:
+    import psycopg
+
+    seen: dict[str, object] = {}
+
+    def refuse(url, **kwargs):
+        seen.update(kwargs)
+        raise psycopg.OperationalError("no")
+
+    monkeypatch.delenv("PGSSLMODE", raising=False)
+    monkeypatch.setattr(psycopg, "connect", refuse)
+    with pytest.raises(psycopg.OperationalError):
+        PostgresStore("postgresql://u:p@db.example.com/x")._connect()
+    assert seen["sslmode"] == "require"
 
 
 # ---- Google scopes are an allowlist: drive.file plus sign-in scopes (audit fix) ----

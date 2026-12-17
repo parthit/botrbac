@@ -9,6 +9,7 @@ import contextlib
 import os
 import re
 import secrets
+import stat
 import tempfile
 from pathlib import Path
 
@@ -58,15 +59,65 @@ def has_value(raw: str) -> bool:
     return bool(value.strip("'\""))
 
 
+def read_own_file(path: Path, *, private: bool = False, tighten: bool = False) -> str | None:
+    """The text of the env file at `path`, or None when there is none.
+
+    ValueError (saying why) when it is a link, not a regular file, or, where the system has
+    owners, not owned by whoever runs this; with `private`, also when someone else can
+    write to it. A `.env` link someone planted in a folder must not make `--init` chmod and
+    append secrets to the file it points at (a shell or ssh config), and a `.env` someone
+    else controls must not choose the admin. The checks (and, with `tighten`, the chmod to
+    0600) are made on one handle opened without following links, so the file cannot be
+    swapped between the check and the use."""
+    if os.path.islink(path):
+        raise ValueError("it is a symbolic link")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ValueError(f"it cannot be opened ({exc.strerror or type(exc).__name__})") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("it is not a regular file")
+        getuid = getattr(os, "getuid", None)
+        if getuid is not None:
+            if info.st_uid != getuid():
+                raise ValueError("it belongs to another user")
+            if private and info.st_mode & 0o022:
+                raise ValueError("other users can change it")
+        if tighten and hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        chunks = []
+        while chunk := os.read(fd, 65536):
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    return b"".join(chunks).decode("utf-8")
+
+
+def check_env_target(path: Path) -> None:
+    """ValueError when `write_env` would refuse `path` (see `read_own_file`)."""
+    try:
+        read_own_file(path)
+    except ValueError as why:
+        raise ValueError(f"{path}: {why}") from None
+
+
 def write_env(path: Path, values: dict[str, str]) -> dict[str, str]:
     """Set each name in the env file at `path` unless it already has a value there.
     Returns {name: "written" | "kept"}. A line `NAME=` or `export NAME=` that is empty
     (or holds only a comment) is filled in place; a missing name is added at the end.
-    Nothing else in the file changes. The file is only ever written with mode 0600."""
-    # A link is followed: the file it points at is the one written and tightened, and the
-    # link stays a link (os.replace on the link itself would swap it for a plain file).
-    path = path.resolve()
-    lines = path.read_text().splitlines() if path.exists() else []
+    Nothing else in the file changes. The file is only ever written with mode 0600.
+    A link, or a file that is not this user's, is refused with ValueError."""
+    try:
+        # Tighten an existing file before any secret goes into it.
+        text = read_own_file(path, tighten=True)
+    except ValueError as why:
+        raise ValueError(f"{path}: {why}") from None
+    lines = text.splitlines() if text is not None else []
     done: dict[str, str] = {}
     for name, value in values.items():
         pattern = re.compile(rf"^(\s*(?:export\s+)?){re.escape(name)}\s*=(.*)$")
@@ -83,12 +134,10 @@ def write_env(path: Path, values: dict[str, str]) -> dict[str, str]:
         else:
             lines.append(f"{name}={value}")
             done[name] = "written"
-    if path.exists():
-        # Tighten an existing file before any secret goes into it.
-        path.chmod(0o600)
     # Written beside the target and moved over it in one step, so a crash part-way leaves
     # the old file whole instead of an empty one. mkstemp creates the file 0600, so the
-    # secrets never sit in a file with looser permissions.
+    # secrets never sit in a file with looser permissions. os.replace swaps the name
+    # itself, so a link made after the check above is replaced, never followed.
     fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as out:
