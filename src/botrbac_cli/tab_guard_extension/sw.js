@@ -55,17 +55,29 @@ async function refresh() {
     status = { ...status, linked: false, error: String(error?.message || error), at: Date.now() };
   }
   await chrome.storage.local.set({ rules, status });
+  // Not linked means no rules can arrive: say so on the icon, on every tab.
+  chrome.action.setBadgeText({ text: status.linked ? "" : "!" }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color: "#b8411b" }).catch(() => {});
   if (JSON.stringify(rules) !== before) await reapply();
 }
 
-async function setRules(tabId, entry) {
-  const made = tabRules(rules, tabId, nextRule);
-  nextRule += made.length;
-  await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [...entry.notes.keys()],
-    addRules: made.map((m) => m.rule),
+// One change to Chrome's rules at a time. Two at once for the same tab (a tab being
+// taken just as the role changes) would both add rules, and only one set would be
+// remembered and removed later.
+let ruleWork = Promise.resolve();
+function setRules(tabId, entry) {
+  const run = ruleWork.then(async () => {
+    const live = guarded.get(tabId) === entry;
+    const made = live ? tabRules(rules, tabId, nextRule) : [];
+    nextRule += made.length;
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [...entry.notes.keys()],
+      addRules: made.map((m) => m.rule),
+    });
+    entry.notes = new Map(made.map((m) => [m.rule.id, m.note]));
   });
-  entry.notes = new Map(made.map((m) => [m.rule.id, m.note]));
+  ruleWork = run.catch(() => {});
+  return run;
 }
 
 async function show(tabId) {
@@ -107,7 +119,7 @@ async function release(tabId) {
   const entry = guarded.get(tabId);
   if (!entry) return;
   guarded.delete(tabId);
-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [...entry.notes.keys()] });
+  await setRules(tabId, entry); // no longer in `guarded`: this only removes its rules
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!entry.blocked) await log("released", { tabId, host: hostOf(tab?.url || "") });
   if (tab) await show(tabId);

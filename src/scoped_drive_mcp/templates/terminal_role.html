@@ -119,7 +119,7 @@
     <label for="sites_read">Look only on these sites</label>
     <textarea id="sites_read" name="sites_read" rows="{{ [2, editor.sites_read.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-read-help">{{ editor.sites_read }}</textarea>
     <label class="term-later"><input type="checkbox" name="read_all" value="1"{% if editor.read_all %} checked{% endif %}> <span>Look only on every site</span></label>
-    <p class="muted small" id="sites-read-help">An assistant can read these sites, but what it sends, saves or deletes there is blocked. This part needs the Tab Guard extension.</p>
+    <p class="muted small" id="sites-read-help">An assistant can read these sites, but what it sends, saves or deletes there is blocked. It goes by the kind of request: a plain link that changes something (some “unsubscribe” or “log out” links) is not stopped. This part needs the Tab Guard extension.</p>
     <details class="term-more"{% if editor.sites_only %} open{% endif %}>
       <summary>Hold assistants to a few sites</summary>
       <label for="sites_only">Only on these sites</label>

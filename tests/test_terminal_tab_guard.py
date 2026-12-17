@@ -178,16 +178,23 @@ def test_site_blocked_decides_as_the_extension_does() -> None:
     assert tabguard.site_blocked(_ask({"type": "rules"})["rules"], "docs.google.com")
 
 
-def test_check_in_is_at_most_once_a_minute(monkeypatch) -> None:
+def test_check_in_starts_a_sync_at_most_once_a_minute_and_does_not_wait(monkeypatch) -> None:
     calls = []
-    monkeypatch.setattr("botrbac_cli.sync.sync", lambda api, queue: calls.append(1))
+    monkeypatch.setattr(tabguard.subprocess, "Popen", lambda cmd, **kw: calls.append((cmd, kw)))
     CHECK_IN()
     CHECK_IN()
-    assert calls == [1]
-    state.write_json("tab_guard.json", {"checked_in": 0})
-    monkeypatch.setattr("botrbac_cli.sync.sync", lambda api, queue: 1 / 0)
-    CHECK_IN()  # offline or logged out: never raises
-    assert calls == [1]
+    assert len(calls) == 1
+    cmd, kw = calls[0]
+    assert cmd[-1] == "sync" and "--home" in cmd  # this botrbac folder, whatever the env says
+    assert kw["start_new_session"] and kw["stdout"] == tabguard.subprocess.DEVNULL
+    state.write_json("tab_guard.json", {"checked_in": 0, "rows": {"x": 1}})
+
+    def gone(cmd, **kw):
+        raise FileNotFoundError(cmd[0])
+
+    monkeypatch.setattr(tabguard.subprocess, "Popen", gone)
+    CHECK_IN()  # botrbac moved or removed: never raises
+    assert state.read_json("tab_guard.json")["rows"] == {"x": 1}  # the row times are kept
 
 
 # ---- install -------------------------------------------------------------------------
@@ -262,7 +269,7 @@ def test_doctor_points_at_tab_guard_only_when_the_role_needs_it(monkeypatch) -> 
     monkeypatch.setattr(tabguard.sys, "platform", "linux")
     assert tabguard.doctor_lines()[0].startswith("! the role says where assistants may only look")
     cache_policy(["*", "site-off/chase.com"], name="Chrome can do this")
-    assert tabguard.doctor_lines() == []
+    assert tabguard.doctor_lines()[0].startswith("! the role has website rules for assistants")
     cache_policy(["*"], name="Full access")
     assert tabguard.doctor_lines() == []
 

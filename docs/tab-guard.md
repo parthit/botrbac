@@ -133,7 +133,8 @@ Read this before relying on it.
   on `site-off/` sites before it can attach, with no gap, and only an administrator can change it. Tab
   Guard then adds what the policy cannot do: look only, the bar, and the Activity rows.
 - **Unlinked means unlimited.** Until `botrbac tab-guard install` has run and the computer is logged in,
-  the extension has no rules and limits nothing. If the link breaks later, it keeps the last rules it
+  the extension has no rules and limits nothing. Its icon shows **!** while it is not linked, and
+  `botrbac doctor` says when the role has website rules and no link. If the link breaks later, it keeps the last rules it
   was given.
 - **Linux and macOS.** On Windows Chrome reads the link from the registry, which `botrbac` does not write
   yet. The macOS folders are the documented ones but were not tried; the tests ran in Chromium on Linux.

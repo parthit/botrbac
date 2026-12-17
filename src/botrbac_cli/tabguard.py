@@ -19,6 +19,7 @@ the person's own profile folder; nothing here needs an administrator.
 import json
 import shlex
 import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -144,9 +145,10 @@ def _site() -> str:
 
 
 def _check_in() -> None:
-    """Fetch the role and send waiting rows, at most once a minute. The browser being
-    open is what keeps a computer without a gateway in step with the website. Never
-    raises: the answer comes from the saved role either way."""
+    """Start `botrbac sync` (fetch the role, send waiting rows), at most once a minute, and
+    do not wait for it. The browser being open is what keeps a computer without a gateway
+    in step with the website; the answer to the extension comes from the saved role and
+    must not wait on the network. Never raises."""
     seen = state.read_json("tab_guard.json")
     last = float(seen.get("checked_in") or 0) if isinstance(seen, dict) else 0.0
     if 0 <= time.time() - last < SYNC_EVERY:
@@ -154,12 +156,14 @@ def _check_in() -> None:
     kept = seen if isinstance(seen, dict) else {}
     state.write_json("tab_guard.json", {**kept, "checked_in": time.time()})
     try:
-        from .api import Api
-        from .queue import AuditQueue
-        from .sync import sync
-
-        sync(Api(), AuditQueue())
-    except Exception:  # noqa: BLE001 - offline or logged out: the saved role still answers
+        subprocess.Popen(  # noqa: S603 - botrbac itself, fixed arguments
+            [*installed_command(), "sync"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,  # the browser ends this program as soon as it answers
+        )
+    except OSError:
         return
 
 
@@ -305,6 +309,12 @@ def doctor_lines() -> list[str]:
         return [
             "! the role says where assistants may only look, but Tab Guard is not set up",
             "    fix: botrbac tab-guard install",
+        ]
+    if limits_browser(rules):
+        # The Chrome policy can hold these lists by itself, so this is a note, not a fault.
+        return [
+            "! the role has website rules for assistants, and Tab Guard is not set up here",
+            "    fix: botrbac tab-guard install (or rely on botrbac chrome-policy alone)",
         ]
     return []
 
