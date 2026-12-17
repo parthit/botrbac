@@ -11,6 +11,8 @@ the hooks, roles and the gateway never import it. The modules:
 - `fsrules.py`   the file rules (pure Python); `fslayers.py` combines several rule files
 - `policyfs.py`  the FUSE filesystem that applies them; `denials.py` what it refused lately
 - `netrules.py`  the `net/` rules (pure Python); `egress.py` the proxy that applies them
+- `marks.py`     marked files: reading one narrows the network; `calls.py` which tool call
+  changed, reached and was refused what
 - `confine.py`   the seccomp filter the agent runs under
 - `vmclone.py`   clone mode; `vmsafe.py` safe defaults; `vmlog.py` `vm policy log`
 - `vmlima.py`    the Lima (microVM) backend

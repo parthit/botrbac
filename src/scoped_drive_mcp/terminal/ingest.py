@@ -54,8 +54,9 @@ TRIM_KEY = "term:trimmed:{email}"
 TRIM_EVERY = 3600
 BATCH_MAX = 500
 SEEN_TTL = 30 * 24 * 3600
-# `prompt` (UserPromptSubmit, no tool) and `result` (a finished call) come from hooks.
-DECISIONS = frozenset({"allow", "deny", "error", "session", "prompt", "result"})
+# `prompt` (UserPromptSubmit, no tool) and `result` (a finished call) come from hooks;
+# `effects` (what a call changed and reached) from a sandbox run, when it ends.
+DECISIONS = frozenset({"allow", "deny", "error", "session", "prompt", "result", "effects"})
 NO_TOOL = frozenset({"session", "prompt"})
 CALLS = frozenset({"allow", "deny", "error"})
 # Always used with fullmatch: `$` would also accept a trailing newline.
@@ -456,6 +457,14 @@ class TerminalActivity:
 
     def set_records_commands(self, email: str, on: bool) -> None:
         self.store.hset(SETTINGS_KEY.format(email=email), "record_commands", "1" if on else "0")
+
+    # ---- stopping a call that keeps failing ---------------------------------------
+
+    def stops_repeats(self, email: str) -> bool:
+        return self.store.hget(SETTINGS_KEY.format(email=email), "stop_repeats") == "1"
+
+    def set_stops_repeats(self, email: str, on: bool) -> None:
+        self.store.hset(SETTINGS_KEY.format(email=email), "stop_repeats", "1" if on else "0")
 
     # ---- sessions -----------------------------------------------------------------
 

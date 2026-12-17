@@ -41,6 +41,7 @@ from typing import IO, Any
 
 from .denials import Denials
 from .fsrules import Access, FileRules, RuleError, split
+from .marks import Marks
 
 # A folder rename is checked file by file; past this many entries `mv` is told to copy instead.
 RENAME_WALK_LIMIT = 10_000
@@ -123,10 +124,14 @@ class Audit:
         self._full = False
         self._broken = False
         self.suppressed = 0
+        self.watch: Callable[[str, str, str], None] | None = None
 
     def write(
         self, op: str, path: str, decision: str, reason: str = "", once: bool = False
     ) -> None:
+        if self.watch is not None:
+            # The call tracker (calls.py) counts every decision, also ones the file leaves out.
+            self.watch(op, path, decision)
         if self.path is None:
             return
         with self._lock:
@@ -153,6 +158,15 @@ class Audit:
             if reason:
                 row["reason"] = reason
             self._emit(row)
+
+    def row(self, row: dict[str, Any]) -> None:
+        """A row with fields of its own (a finished call, calls.py). Not rate limited: the
+        agent's hook makes one per tool call, not one per file operation."""
+        if self.path is None:
+            return
+        with self._lock:
+            if not (self._full or self._broken):
+                self._emit(dict(row))
 
     def _emit(self, row: dict[str, Any]) -> None:
         row["ts"] = round(time.time(), 3)
@@ -203,6 +217,7 @@ class PolicyOps:
         owner: tuple[int, int] | None = None,
         present_as: tuple[int, int] | None = None,
         denials: Denials | None = None,
+        marks: Marks | None = None,
     ) -> None:
         self.root = os.path.realpath(root)
         self._root_fd = os.open(self.root, _DIR & ~os.O_NOFOLLOW)
@@ -214,6 +229,11 @@ class PolicyOps:
         # Open files: handle -> (path, what it was opened for), to check again on each use.
         self._open: dict[int, tuple[str, Access]] = {}
         self._open_lock = threading.Lock()
+        # Marked files (marks.py): reading one narrows the network for the rest of the run.
+        self.marks = marks or Marks()
+        self._mark_rules: FileRules | None = None
+        self._mark_rules_on = False
+        self._mark_written: set[int] = set()  # handles whose file is already marked
 
     # -- checks ---------------------------------------------------------------------------
 
@@ -281,6 +301,44 @@ class PolicyOps:
 
     def _changed(self, op: str, rel: str) -> None:
         self.audit.write(op, rel, "allow")
+
+    # -- marked files (marks.py) -----------------------------------------------------------
+
+    def _marks_in_rules(self) -> bool:
+        """Do the rules in force mark anything? Asked on every read, so remembered per rules
+        object (a changed rules file makes a new one)."""
+        rules = self._rules()
+        if rules is not self._mark_rules:
+            self._mark_rules, self._mark_rules_on = rules, rules.has_marks
+        return self._mark_rules_on
+
+    def _reads_marked(self, rel: str, op: str) -> None:
+        """Before any byte of `rel` is handed out: if it is marked, the run is from now on,
+        and the network is narrowed first. Raises when it could not be."""
+        marks = self.marks
+        if marks.run_marked:
+            return
+        rule = self._rules().marked(split(rel)) if self._marks_in_rules() else None
+        if rule is None and not (marks.store and marks.store.has(rel)):
+            return
+        why = f"marked by {rule.text}" if rule else "marked: written after a marked file was read"
+        if not marks.begin(rel):
+            raise self._deny(
+                op, rel, f"{why}, and the network could not be narrowed first", errno.EACCES
+            )
+        self.audit.write(
+            "marked", rel, "-", f"{why}; only net/allow-marked hosts are reachable from now on"
+        )
+
+    def _wrote_marked(self, fh: int) -> None:
+        """A write succeeded while the run is marked: the file carries the mark from now on."""
+        if fh in self._mark_written:
+            return
+        self._mark_written.add(fh)
+        with self._open_lock:
+            known = self._open.get(fh)
+        if known is not None and self.marks.store.add(known[0]):
+            self.audit.write("mark-file", known[0], "-", "written after a marked file was read")
 
     def _own(self, name: str, dir_fd: int) -> None:
         if self.owner is not None:
@@ -383,6 +441,8 @@ class PolicyOps:
         writes = (flags & os.O_ACCMODE) != os.O_RDONLY or flags & (os.O_TRUNC | os.O_APPEND)
         level = Access.WRITE if writes else Access.READ
         rel = self._need(path, level, "open")
+        if (flags & os.O_ACCMODE) != os.O_WRONLY:
+            self._reads_marked(rel, "open")
         # Only regular files are served: a FIFO, socket or device already in the share would be
         # opened as root, and opening a device can have effects of its own. So the type is
         # checked on an O_PATH handle, which opens nothing, and that same file is then reopened
@@ -413,11 +473,24 @@ class PolicyOps:
 
     def read(self, path: str, size: int, offset: int, fh: int) -> bytes:
         self._still(fh, Access.READ, "read")
+        if not self.marks.run_marked and self._marks_in_rules():
+            # A file opened before a rule marked it: checked on each read until the run is
+            # marked. (Marks from earlier runs are checked when the file is opened: no new
+            # one appears while the run is unmarked.)
+            with self._open_lock:
+                known = self._open.get(fh)
+            if known is not None:
+                self._reads_marked(known[0], "read")
         return os.pread(fh, size, offset)
 
     def write(self, path: str, data: bytes, offset: int, fh: int) -> int:
         self._still(fh, Access.WRITE, "write")
-        return os.pwrite(fh, data, offset)
+        done = os.pwrite(fh, data, offset)
+        # Only after the write succeeded, as Agent-Warden's return-side hooks do: a refused
+        # or failed write marks nothing.
+        if self.marks.run_marked and done:
+            self._wrote_marked(fh)
+        return done
 
     def truncate(self, path: str, length: int, fh: int | None = None) -> int:
         rel = self._need(path, Access.WRITE, "truncate")
@@ -447,6 +520,7 @@ class PolicyOps:
     def release(self, path: str, fh: int) -> int:
         with self._open_lock:
             self._open.pop(fh, None)
+        self._mark_written.discard(fh)
         os.close(fh)
         return 0
 
@@ -456,6 +530,7 @@ class PolicyOps:
         rel = self._need(path, Access.WRITE, "unlink")
         with self._at(rel, "unlink") as (dir_fd, name):
             os.unlink(name, dir_fd=dir_fd)
+        self.marks.store.remove(rel)
         self._changed("unlink", rel)
         return 0
 
@@ -543,6 +618,7 @@ class PolicyOps:
             for fh, (rel, level) in list(self._open.items()):
                 if rel == old_rel or rel.startswith(old_rel + "/"):
                     self._open[fh] = (new_rel + rel[len(old_rel) :], level)
+        self.marks.store.rename(old_rel, new_rel)  # the mark stays with the file
         self._changed("rename", f"{old_rel} -> {new_rel}")
         return 0
 

@@ -36,6 +36,7 @@ resolves to a non-public address here, but cannot pin the address the upstream u
 import asyncio
 import base64
 import contextlib
+import contextvars
 import dataclasses
 import datetime
 import fcntl
@@ -60,6 +61,7 @@ from pathlib import Path
 from typing import Any
 
 from .netrules import (
+    MARKED_ONLY,
     IPAddress,
     NetRules,
     RuleError,
@@ -102,6 +104,13 @@ _CA_ENV = (
     "SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "PIP_CERT",
     "AWS_CA_BUNDLE", "CARGO_HTTP_CAINFO",
 )  # fmt: skip
+
+
+# The agent's connection being served by the current task, so `open_target` can note where it
+# goes (EgressProxy.mark closes the ones to hosts a marked run may no longer reach).
+_CLIENT: contextvars.ContextVar[asyncio.StreamWriter | None] = contextvars.ContextVar(
+    "botrbac_egress_client", default=None
+)
 
 
 class Refused(Exception):
@@ -797,6 +806,32 @@ class EgressProxy:
                 verify.load_verify_locations(cafile=upstream_ca)
         verify.set_alpn_protocols(["http/1.1"])
         self.verify = verify
+        # Set once the agent has read a marked file (marks.py): the path that did it.
+        self.marked: str | None = None
+        # The agent's open connections -> (host, port) once known.
+        self._conns: dict[asyncio.StreamWriter, tuple[str, int] | None] = {}
+
+    # -- marked files --
+
+    def mark(self, path: str) -> None:
+        """The agent is about to read a marked file. From here on only `net/allow-marked`
+        hosts are allowed, and connections open to any other host are closed now, so nothing
+        read after this can leave through one. The filesystem waits for this to return."""
+        if self.marked is None:
+            self.marked = path or "?"
+            self.audit.write(
+                "net-marked", "-", "-", f"a marked file was read ({_shown(path)}); "
+                "only net/allow-marked hosts from now on",
+            )  # fmt: skip
+        rules = self.rules()
+        for writer, target in list(self._conns.items()):
+            if target is not None and rules.decide(*target, marked=True).allowed:
+                continue
+            if target is not None:
+                self.log(_authority(*target), False, f"{MARKED_ONLY}; connection closed")
+            transport = writer.transport
+            if transport is not None:
+                transport.abort()
 
     # -- decisions --
 
@@ -811,8 +846,11 @@ class EgressProxy:
             name = normalize_host(host)
         except RuleError as exc:
             raise Refused("not a host name") from exc
+        client = _CLIENT.get()
+        if client is not None and client in self._conns:
+            self._conns[client] = (name, port)
         rules = self.rules()
-        decision = rules.decide(name, port)
+        decision = rules.decide(name, port, marked=self.marked is not None)
         if not decision.allowed:
             raise Refused(decision.reason)
         literal = parse_ip(name)
@@ -835,15 +873,24 @@ class EgressProxy:
         if self.upstream is not None:
             target = str(literal) if literal is not None else name
             reader, writer = await self._via_upstream(target, port)
+            self._still_allowed(name, port, writer)
             return reader, writer, decision.reason + " (via the upstream proxy)"
         last: Exception | None = None
         for addr in addrs:
             try:
                 reader, writer = await self.connect_direct(str(addr), port)
-                return reader, writer, f"{decision.reason}, {addr}"
             except (OSError, TimeoutError) as exc:
                 last = exc
+                continue
+            self._still_allowed(name, port, writer)
+            return reader, writer, f"{decision.reason}, {addr}"
         raise OSError(f"cannot connect to {name}:{port}: {last}")
+
+    def _still_allowed(self, name: str, port: int, writer: asyncio.StreamWriter) -> None:
+        """A marked file may have been read while this connection was being made."""
+        if self.marked is not None and not self.rules().decide(name, port, marked=True).allowed:
+            writer.close()
+            raise Refused(MARKED_ONLY)
 
     async def connect_direct(
         self, addr: str, port: int
@@ -888,6 +935,8 @@ class EgressProxy:
     # -- connections --
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self._conns[writer] = None
+        _CLIENT.set(writer)
         try:
             first = await asyncio.wait_for(reader.readexactly(1), HEAD_TIMEOUT)
             if first == b"\x05":
@@ -911,6 +960,7 @@ class EgressProxy:
         except (OSError, asyncio.IncompleteReadError, TimeoutError, ssl.SSLError):
             pass
         finally:
+            self._conns.pop(writer, None)
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
@@ -1357,6 +1407,39 @@ async def _accept_handoffs(
                 conn.sendall(b"K")
 
 
+async def _serve_marks(proxy: EgressProxy, path: str) -> asyncio.Server:
+    """The filesystem (root, `marks.proxy_notifier`) says here that a marked file is about
+    to be read, and waits for the `K`: by then the proxy has narrowed."""
+
+    async def told(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            sock = writer.get_extra_info("socket")
+            creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+            if struct.unpack("3i", creds)[1] != 0:
+                return
+            line = await asyncio.wait_for(reader.readline(), 5)
+            try:
+                said = json.loads(line)
+            except ValueError:
+                said = {}
+            path = said.get("marked") if isinstance(said, dict) else None
+            proxy.mark(path if isinstance(path, str) else "")
+            writer.write(b"K")
+            await writer.drain()
+        except (OSError, TimeoutError, struct.error):
+            pass
+        finally:
+            writer.close()
+
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path)
+    old = os.umask(0o077)
+    try:
+        return await asyncio.start_unix_server(told, path, limit=8192)
+    finally:
+        os.umask(old)
+
+
 def run_proxy(args: Any) -> int:
     """`botrbac vm egress`: serve until killed."""
     audit = Audit(args.audit)
@@ -1398,6 +1481,10 @@ def run_proxy(args: Any) -> int:
                     proxy.handle, host, port or PROXY_PORT, limit=MAX_HEAD + 1
                 )
             )
+        if getattr(args, "marks", None):
+            # Before the control socket, which the entrypoint waits for: once the agent can
+            # start, the filesystem can already reach this.
+            servers.append(await _serve_marks(proxy, args.marks))
         if args.control:
             control = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             with contextlib.suppress(FileNotFoundError):

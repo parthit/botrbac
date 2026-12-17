@@ -25,6 +25,9 @@ UserPromptSubmit writes a `prompt` row (the prompt sealed, with Record commands 
 PostToolUse and PostToolUseFailure a `result` row (outcome, exit code, sizes; never the
 result). Those always exit 0 and print nothing. Any other event is a PreToolUse check.
 Rows also carry the agent's own ids, the cwd and its git checkout (provenance.py).
+
+A result also counts how many times in a row the same call has now failed (repeats.py);
+with "Stop repeats" on, a call that has already failed that often is blocked here.
 """
 
 import json
@@ -33,7 +36,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import agents, handoff, policy, provenance, state
+from . import agents, handoff, policy, provenance, repeats, state
 from .coverage import GATEWAY_NAME, is_gateway, known_configs, servers_in
 from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
@@ -187,6 +190,15 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     by_command = decision.allowed and runs_command and enforcer.limits_commands()
     if by_command:
         decision = _decide_command(enforcer, payload, decision.role)
+    if decision.allowed:
+        stuck = _stuck(tool_id, row)
+        if stuck:
+            _record(decision="deny", reason=stuck, role=decision.role, **row)
+            return False, (
+                f"Blocked by Bot RBAC: {stuck}, so it is not run again unchanged. Read the "
+                "error it gave, then change the call or do something else first. If it "
+                "cannot work, tell the person."
+            )
     _record(
         decision="allow" if decision.allowed else "deny",
         reason=decision.reason,
@@ -196,6 +208,19 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     if decision.allowed:
         return True, "ok"
     return False, policy.blocked_text(tool_id, decision, _wanted(decision))
+
+
+def _stuck(tool_id: str, row: dict[str, Any]) -> str:
+    """Why this call is a repeat that "Stop repeats" refuses, or "". Never raises: a
+    count that cannot be read stops nothing."""
+    try:
+        limit = policy.repeat_limit()
+        if not limit:
+            return ""
+        failed = repeats.failures(repeats.key(row), repeats.digest(tool_id, row.get("command")))
+    except Exception:  # noqa: BLE001
+        return ""
+    return f"this same call has failed {failed} times in a row" if failed >= limit else ""
 
 
 def _wanted(decision: policy.Decision) -> str | None:
@@ -233,7 +258,25 @@ def observe(agent: str, payload: Any, event: str) -> None:
     if not tool_id:
         return  # the gateway records its own tools' results
     row = provenance.result_row(name, tool_id, payload, RESULT_EVENTS[event])
+    try:
+        count = repeats.finished(
+            repeats.key(row), _call_digest(agent, payload), row.get("outcome") == "error"
+        )
+    except Exception:  # noqa: BLE001 - the result row matters more than the count
+        count = 0
+    if count >= repeats.SHOWN_FROM:
+        row["repeat"] = count
     _record(**row, **extra)
+
+
+def _call_digest(agent: str, payload: Any) -> str:
+    """The digest the check before this call took, worked out again from its result: the
+    same tool id and the same text of its input."""
+    normal = agents.normalize(agent, payload)
+    tool = tool_name(normal)
+    tool_id, _bypass = classify(agent, tool)
+    tool_input = normal.get("tool_input") if isinstance(normal, dict) else None
+    return repeats.digest(tool_id, _what_ran(agent, tool, normal, tool_input))
 
 
 def _decide_command(enforcer: policy.Enforcer, payload: Any, role: str) -> policy.Decision:

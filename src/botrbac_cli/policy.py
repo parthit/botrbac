@@ -413,6 +413,17 @@ def command_key() -> str | None:
     return key if isinstance(key, str) and key else None
 
 
+def repeat_limit() -> int:
+    """With "Stop repeats" on: how many times in a row the same call may fail before the
+    next identical one is blocked (repeats.py). 0 when it is off. Only from a policy
+    whose signature checks out, like the command key."""
+    pol, _why = Enforcer()._state()
+    limit = (pol or {}).get("repeat_limit")
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        return 0
+    return limit if 2 <= limit <= 100 else 0
+
+
 def session_fields() -> dict[str, Any]:
     """Session ids for an audit row, when running inside `botrbac run`."""
     session = load_session(os.environ.get(SESSION_ENV))

@@ -457,20 +457,113 @@ def outcome(result: Mapping[str, Any] | None) -> str:
     return f"Finished in {took}" if took else "Finished"
 
 
+def _count(n: Any, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+_EFFECT_LISTS = (
+    ("wrote", "Changed"),
+    ("reached", "Reached"),
+    ("refused_paths", "Refused files"),
+    ("refused_hosts", "Refused hosts"),
+    ("not_named", "Not named in the call"),
+)
+
+
+def effects(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """What a call did in the sandbox, from its `effects` row: a sentence, whether
+    anything in it deserves a second look, and (with Record commands on) the names.
+
+    "Not named" means the call's own input did not mention that file or host. That is
+    normal for a build or a test run, and worth a look when the thing not named was
+    refused."""
+    if not row:
+        return None
+
+    def n(name: str) -> int:
+        value = row.get(name)
+        return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+    parts = []
+    if n("writes"):
+        text = "changed " + _count(n("writes"), "file")
+        if n("writes_unnamed"):
+            text += f" ({n('writes_unnamed')} not named in the call)"
+        parts.append(text)
+    if n("reads"):
+        parts.append("read " + _count(n("reads"), "file"))
+    if n("hosts"):
+        text = "reached " + _count(n("hosts"), "host")
+        if n("hosts_unnamed"):
+            text += f" ({n('hosts_unnamed')} not named)"
+        parts.append(text)
+    if n("refused"):
+        text = "the sandbox refused " + _count(n("refused"), "thing")
+        if n("refused_unnamed"):
+            text += f" ({n('refused_unnamed')} not named in the call)"
+        parts.append(text)
+    notes = []
+    if row.get("marked") is True:
+        notes.append("It read a marked file, so its network was narrowed.")
+    if row.get("overlap") is True:
+        notes.append("Other calls ran at the same time, so some of this may be theirs.")
+    names: list[dict[str, Any]] = []
+    try:
+        listed = json.loads(str(row.get("effects") or "{}"))
+    except ValueError:
+        listed = {}
+    if isinstance(listed, dict):
+        for key, label in _EFFECT_LISTS:
+            found = listed.get(key)
+            if isinstance(found, list):
+                items = [str(x)[:300] for x in found[:20] if isinstance(x, str)]
+                if items:
+                    names.append({"label": label, "items": items})
+    text = "; ".join(parts)
+    return {
+        "text": "In the sandbox: " + (text or "no file or network effects") + ".",
+        "flag": bool(n("refused_unnamed")),
+        "notes": notes,
+        "names": names,
+        "unreadable": bool(row.get("effects_unreadable")),
+    }
+
+
+def repeated(count: Any) -> str:
+    """ "The same call failed 4 times in a row." for a count worth saying."""
+    if isinstance(count, bool) or not isinstance(count, int) or count < 2:
+        return ""
+    return f"The same call failed {count} times in a row."
+
+
 def is_helper(row: Mapping[str, Any]) -> bool:
     """A subagent's row: it has its own agent id and names a parent or a kind. An agent
     id alone is not enough, as some agents id their main loop too."""
     return bool(row.get("agent_id")) and bool(row.get("parent_agent_id") or row.get("agent_type"))
 
 
-def _step(row: Mapping[str, Any], results: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+def _step(
+    row: Mapping[str, Any],
+    results: Mapping[str, Mapping[str, Any]],
+    sandbox: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     item = dict(row)
     item["action"] = action(row)
-    result = results.get(str(row.get("tool_use_id") or ""))
+    call_id = str(row.get("tool_use_id") or "")
+    result = results.get(call_id)
+    did = (sandbox or {}).get(call_id)
+    if row.get("decision") == "effects":
+        # A call made inside the sandbox, where no hook of ours checked it: the row is
+        # both the step and how it ended.
+        result, did = row, row
+        item["in_sandbox"] = True
     if result is not None:
         item["outcome"] = outcome(result)
         item["failed"] = result.get("outcome") == "error"
         item["ended"] = result.get("ts")
+        item["repeated"] = repeated(result.get("repeat"))
+    if did is not None:
+        item["did"] = effects(did)
     decision = row.get("decision")
     if decision in ("deny", "error"):
         item["action"] = {**item["action"], "sentence": tried(item["action"]["sentence"])}
@@ -608,13 +701,22 @@ def stories(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     results = {
         r["tool_use_id"]: r for r in rows if r.get("decision") == "result" and r.get("tool_use_id")
     }
+    # What a call did in the sandbox goes on the call's own step when the call is here
+    # too; otherwise the effects row is the step.
+    called = {r.get("tool_use_id") for r in rows if r.get("decision") in ("allow", "deny", "error")}
+    sandbox = {
+        r["tool_use_id"]: r
+        for r in rows
+        if r.get("decision") == "effects" and r.get("tool_use_id") in called
+    }
     steps: list[tuple[Mapping[str, Any], dict[str, Any] | None]] = []
     helpers: dict[str, dict[str, Any]] = {}
     for row in rows:
-        if row.get("decision") in ("result", "session", "prompt"):
+        folded = row.get("decision") == "effects" and row.get("tool_use_id") in sandbox
+        if folded or row.get("decision") in ("result", "session", "prompt"):
             steps.append((row, None))
             continue
-        made = _step(row, results)
+        made = _step(row, results, sandbox)
         steps.append((row, made))
         if is_helper(row):
             aid = str(row["agent_id"])
