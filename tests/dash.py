@@ -56,7 +56,7 @@ def csrf(c: TestClient, page: str = "/overview") -> str:
 
 def pending_consent_id(c: TestClient) -> str:
     """The id of the consent page this browser last opened (it lives in the session cookie)."""
-    cookie = c.cookies.get("sdm_session") or ""
+    cookie = c.cookies.get("__Host-sdm_session") or c.cookies.get("sdm_session") or ""
     try:
         session = json.loads(base64.b64decode(cookie.split(".")[0]))
     except ValueError:

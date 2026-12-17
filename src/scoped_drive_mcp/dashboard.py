@@ -64,6 +64,7 @@ from .pages.common import (  # noqa: F401
     icon_kind,
     is_connection_ended,
     normalize_page_token,
+    session_cookie_name,
     shared_href,
     warm,
 )
@@ -774,7 +775,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             Middleware(
                 SessionMiddleware,
                 secret_key=settings.session_secret.get_secret_value(),
-                session_cookie=SESSION_COOKIE,
+                session_cookie=session_cookie_name(settings.secure_cookies),
                 max_age=SESSION_MAX_AGE,
                 same_site="lax",
                 https_only=settings.secure_cookies,

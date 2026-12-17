@@ -70,7 +70,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   that permission is deleted in Drive.
 - **Dashboard sign-in** is Google OAuth for any verified Google account, or only the addresses in
   `ALLOWED_EMAILS` when that is set (`OWNER_EMAIL` is always allowed). `OWNER_EMAIL` is the admin and the only
-  account that can open `/admin`. The session is a signed, httponly, Secure, SameSite=Lax cookie that carries a
+  account that can open `/admin`. The session is a signed, httponly, Secure, SameSite=Lax cookie named with the `__Host-` prefix
+  over HTTPS (so a sibling subdomain cannot plant one for this host) that carries a
   random id the server also keeps: Sign out deletes the id, and it expires 8 hours after sign-in however
   recently the cookie was used. Signing in again, as the same or another account, ends the browser's
   previous session on the server, so an old copy of the cookie stops working. Every form has a CSRF token
