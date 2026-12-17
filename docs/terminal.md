@@ -441,10 +441,12 @@ Two things on the computer enforce them, and they work together:
 
 - **[Tab Guard](tab-guard.md)**, an extension that ships with `botrbac` (`botrbac tab-guard install`). It
   handles all three kinds, shows a bar in the tab, and sends what it blocked to Activity. You load it
-  yourself and can turn it off.
+  yourself and can turn it off. It limits what an assistant does through the tabs it drives, not what its
+  extension does in the background.
 - **A Chrome policy** (`botrbac chrome-policy`, below). Chrome itself refuses one named extension on
   `site-off/` sites and outside the `site/` list. It needs an administrator to install and to change. It
-  cannot do look only, and records nothing.
+  cannot do look only, and records nothing. It is the one that holds against the extension itself:
+  its background requests and its scripts in other tabs are refused on those sites too.
 
 ### The Chrome policy
 

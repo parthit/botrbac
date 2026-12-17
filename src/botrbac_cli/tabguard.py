@@ -36,6 +36,7 @@ EXTENSION_ID = "nlpchjpaacoffmkghnocpogpljjbhecd"
 WRAPPER = "tab-guard-host"
 MAX_MESSAGE = 64 * 1024
 SYNC_EVERY = 60  # seconds between check-ins with the website, at most
+ROW_EVERY = 60  # seconds between Activity rows for the same rule, at least
 
 # browser: the folder Chrome reads native messaging hosts from, under the home folder.
 _LINUX = {
@@ -150,7 +151,8 @@ def _check_in() -> None:
     last = float(seen.get("checked_in") or 0) if isinstance(seen, dict) else 0.0
     if 0 <= time.time() - last < SYNC_EVERY:
         return
-    state.write_json("tab_guard.json", {"checked_in": time.time()})
+    kept = seen if isinstance(seen, dict) else {}
+    state.write_json("tab_guard.json", {**kept, "checked_in": time.time()})
     try:
         from .api import Api
         from .queue import AuditQueue
@@ -201,6 +203,22 @@ def _event(message: dict[str, Any]) -> dict[str, Any]:
     reason = _reason(rules, str(kind), str(message.get("family")), str(message.get("host")))
     if reason is None:
         return {"ok": False, "error": "no such rule in the role"}
+    # One row a minute for the same rule, whoever is asking: the extension keeps to that
+    # itself, but anything on this computer can start this program and repeat a message.
+    seen = state.read_json("tab_guard.json")
+    seen = seen if isinstance(seen, dict) else {}
+    rows = seen.get("rows")
+    rows = rows if isinstance(rows, dict) else {}
+    now = time.time()
+    key = f"{kind} {reason}"
+    last = rows.get(key)
+    if isinstance(last, int | float) and 0 <= now - last < ROW_EVERY:
+        return {"ok": True, "repeat": True}
+    rows = {
+        k: v for k, v in rows.items() if isinstance(v, int | float) and 0 <= now - v < ROW_EVERY
+    }
+    rows[key] = now
+    state.write_json("tab_guard.json", {**seen, "rows": rows})
     from .queue import AuditQueue
 
     AuditQueue().add(

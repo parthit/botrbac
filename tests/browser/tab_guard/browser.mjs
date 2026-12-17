@@ -57,8 +57,9 @@ class Worker {
     this.waiting = new Map();
     ws.addEventListener("message", (event) => {
       const message = JSON.parse(event.data);
-      this.waiting.get(message.id)?.(message);
+      const answer = this.waiting.get(message.id);
       this.waiting.delete(message.id);
+      if (typeof answer === "function") answer(message);
     });
   }
   // Runs `fn(...args)` in the service worker and returns what it resolves to.

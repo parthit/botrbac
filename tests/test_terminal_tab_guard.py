@@ -128,6 +128,27 @@ def test_no_row_for_a_rule_the_role_does_not_have(message) -> None:
     assert AuditQueue().pending() == []
 
 
+def test_the_same_block_is_one_row_a_minute_whoever_repeats_it() -> None:
+    message = {"type": "event", "kind": "open", "family": "site-off", "host": "chase.com"}
+    assert _ask(message) == {"ok": True}
+    for _ in range(5):
+        assert _ask(message) == {"ok": True, "repeat": True}
+    # Another rule is its own row; a minute later the first may be told again.
+    assert _ask({**message, "kind": "write", "family": "site-read", "host": "mail.google.com"}) == {
+        "ok": True
+    }
+    assert [row["reason"] for row in AuditQueue().pending()] == [
+        "site-off chase.com",
+        "site-read mail.google.com",
+    ]
+    seen = state.read_json("tab_guard.json")
+    state.write_json("tab_guard.json", {"rows": {k: v - 61 for k, v in seen["rows"].items()}})
+    assert _ask(message) == {"ok": True}
+    assert len(AuditQueue().pending()) == 3
+    state.write_json("tab_guard.json", {"rows": "nonsense"})  # a damaged file is not fatal
+    assert _ask({**message, "host": "*"})["ok"] is False
+
+
 def test_every_site_rules_have_their_own_words() -> None:
     cache_policy(["site-read/*", "site-off/*"], name="Locked")
     assert _ask({"type": "event", "kind": "write", "family": "site-read", "host": "*"})["ok"]

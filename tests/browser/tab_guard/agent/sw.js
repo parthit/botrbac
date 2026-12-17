@@ -12,10 +12,16 @@ self.agent = {
   run: (tabId, expression) => evaluate(tabId, expression),
   goto: async (tabId, url) => (await send(tabId, "Page.navigate", { url })).errorText || "ok",
   click: async (tabId, selector) => {
-    const box = await evaluate(
-      tabId,
-      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
-    );
+    // The selector goes in as an argument, never into the code that runs in the page.
+    const { result: page } = await send(tabId, "Runtime.evaluate", { expression: "document" });
+    const { result } = await send(tabId, "Runtime.callFunctionOn", {
+      objectId: page.objectId,
+      functionDeclaration:
+        "function (selector) { const r = this.querySelector(selector).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }",
+      arguments: [{ value: selector }],
+      returnByValue: true,
+    });
+    const box = result.value;
     await send(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...box });
     await send(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", ...box, button: "left", buttons: 1, clickCount: 1 });
     await send(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", ...box, button: "left", buttons: 0, clickCount: 1 });

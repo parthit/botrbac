@@ -27,7 +27,9 @@ try{const x=await fetch('/send',{method:'POST',body:'hi'});r.textContent='Sent: 
 
 export function serve(port) {
   const posts = [];
+  const hits = []; // every request, as "GET host/path"
   const server = http.createServer((req, res) => {
+    hits.push(`${req.method} ${req.headers.host}${req.url}`);
     if (req.method === "POST") {
       posts.push(req.headers.host + req.url);
       res.end("delivered");
@@ -36,5 +38,5 @@ export function serve(port) {
     res.setHeader("content-type", "text/html");
     res.end(PAGE.replaceAll("PORT", String(port)));
   });
-  return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok({ server, posts })));
+  return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok({ server, posts, hits })));
 }

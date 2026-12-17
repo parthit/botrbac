@@ -15,7 +15,9 @@ version may include breaking changes; they are called out under **Changed** or *
   role page has a section for it, **Assistants in the browser**. Nothing is limited until you add a
   site. `botrbac tab-guard install` links the extension that ships with `botrbac` to the computer's
   role; it applies the rules to a tab only while an assistant is driving it, and Terminal › Activity shows
-  what it blocked and the rule that blocked it, never the page's address. Tried in Chromium on Linux
+  what it blocked and the rule that blocked it, never the page's address. It limits what an assistant
+  does through the tabs it drives, not its extension's own background requests; for sites that must
+  never be reached, install the Chrome policy below as well. Tried in Chromium on Linux
   with a stand-in assistant, not with Claude in Chrome itself; no Windows link yet. See
   [docs/tab-guard.md](docs/tab-guard.md) for what it does not do.
 - **Terminal: a Chrome policy from the role's sites.** `botrbac chrome-policy` prints a Chrome policy

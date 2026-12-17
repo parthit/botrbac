@@ -124,7 +124,7 @@
       <summary>Hold assistants to a few sites</summary>
       <label for="sites_only">Only on these sites</label>
       <textarea id="sites_only" name="sites_only" rows="{{ [2, editor.sites_only.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-only-help">{{ editor.sites_only }}</textarea>
-      <p class="muted small" id="sites-only-help">With a site here, every other site is off for assistants.</p>
+      <p class="muted small" id="sites-only-help">With a site here, every other site is off for assistants, and a page they are on can load nothing from any other site. Add the other hosts a site needs for its own pictures and scripts; Tab Guard’s popup lists what it blocked.</p>
     </details>
   </fieldset>
   {% if terminals %}

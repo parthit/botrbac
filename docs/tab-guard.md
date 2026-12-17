@@ -13,7 +13,13 @@ You add the sites it must stay off, or may only look at, when you want them.
 | --- | --- |
 | **Never on these sites** (`site-off/<host>`) | The tab is taken away from it there, and no request from that tab reaches the site |
 | **Look only on these sites** (`site-read/<host>`, or every site) | It can read the page; what it sends, saves or deletes there is blocked |
-| **Only these sites** (`site/<host>`) | It cannot leave the list; anywhere else the tab is taken away |
+| **Only these sites** (`site/<host>`) | It cannot leave the list, and a page on the list can load or send nothing anywhere else |
+
+**What it is for.** Tab Guard limits what an assistant does *through the tabs it drives*: the clicks,
+typing, page scripts and navigation it performs with the debugger. That is the case of an assistant that
+is misled by a page it reads. It is not a wall around the assistant's extension itself; see
+[What it does not do](#what-it-does-not-do), and use the Chrome policy for sites that must never be
+reached.
 
 Your own tabs are not touched. The rules apply only while an assistant holds the tab, and stop when it
 lets go.
@@ -84,8 +90,9 @@ the assistant.
 The rules come from `botrbac` on the same computer, over Chrome's native messaging: Chrome starts
 `botrbac tab-guard host`, which answers with the saved role's website rules and takes the blocks for
 Activity. The extension has no login of its own and talks to nothing on the network. `botrbac` writes a row
-only for a rule the role really has, so nothing else on the computer can use the link to put made-up rows
-in Activity.
+only for a rule the role really has, and at most one a minute for the same rule. Another program on the
+computer that starts `botrbac tab-guard host` itself can therefore add a row saying a rule of yours
+fired when it did not, once a minute; it cannot invent rules, sites or addresses.
 
 ## What it does not do
 
@@ -95,8 +102,23 @@ Read this before relying on it.
   from a second extension, the way assistants' extensions are documented to. It has not been tried with
   Claude in Chrome itself, and an assistant that works without a debugger (content scripts only) is not
   noticed at all.
+- **It does not limit the assistant's extension outside the tabs it drives.** An extension can also make
+  requests from its own background, and run scripts in tabs it has no debugger on. Chrome does not let
+  one extension limit another's own requests (tried: no rule of Tab Guard's reaches them), so an
+  extension that does this is not held by look only, by the never list or by the only list, and
+  nothing is recorded. For never-sites the Chrome policy closes this: with
+  [`botrbac chrome-policy`](terminal.md#browser-extensions-sitehost) installed, the extension's
+  background read and write, its scripts in other tabs and its debugger were all refused on the site
+  when tried in Chromium. Look only has no such second layer.
 - **There is a gap of up to a third of a second** between an assistant taking a tab and the rules
-  applying. On a site it is kept off, it can read what is already on the screen in that moment.
+  applying. In that moment it can read the whole page it took, on a never-site too, and one request it
+  sends on a look-only site can go out. The Chrome policy has no gap, for never-sites.
+- **Only these sites is strict.** A page on the list can load nothing from a site that is not: no
+  pictures, fonts or scripts from elsewhere, because any of those could carry what the page shows out
+  in an address. Many sites keep those on other hosts, and look broken until you add them. The popup's
+  log names what was blocked.
+- **A site is a name.** The same server reached by its number (an IP address) is not covered by a rule
+  that names the host.
 - **Look only goes by the kind of request.** POST, PUT, PATCH and DELETE are blocked. A site that changes
   something with a plain link (GET), or over a WebSocket, is not stopped. Most sites
   send and save with POST; some "unsubscribe" or "delete" links do not.

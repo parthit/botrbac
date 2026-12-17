@@ -56,9 +56,11 @@
       add(3, "block", { resourceTypes: EVERY_TYPE }, { kind: "open", family: "site-off", host: "*" });
     } else {
       if (rules.only) {
-        const frames = ["main_frame", "sub_frame"];
-        add(1, "block", { resourceTypes: frames }, { kind: "open", family: "site", host: "" });
-        add(2, "allow", { resourceTypes: frames, requestDomains: rules.only }, null);
+        // Every kind of request, not only opening a page: a page on the list that could
+        // still fetch from, or load an image from, any other site could carry what it
+        // shows out in the address.
+        add(1, "block", { resourceTypes: EVERY_TYPE }, { kind: "open", family: "site", host: "" });
+        add(2, "allow", { resourceTypes: EVERY_TYPE, requestDomains: rules.only }, null);
       }
       if (rules.off.length) {
         add(3, "block", { resourceTypes: EVERY_TYPE, requestDomains: rules.off }, { kind: "open", family: "site-off" });
