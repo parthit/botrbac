@@ -201,8 +201,11 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool install --upgrade git+https://github.com/parthit/botrbac` (or `pipx install --force git+https://github.com/parthit/botrbac`).
-   This installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
+1. Update it if they ask, by asking **them** to run the update in their own terminal:
+   `uv tool install --upgrade git+https://github.com/parthit/botrbac` (or `pipx install --force git+https://github.com/parthit/botrbac`), or the site's
+   one-line installer again. Once botrbac's hook is installed it refuses these from an agent, as it
+   refuses any change to botrbac's own files (an agent that could reinstall it could replace it). This
+   installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
    pinned install. The package and the command are both named `botrbac`; installs from before 0.2.0
    are listed as `scoped-drive-mcp` (`uv tool list`); section 1 says how to move one over.
 2. `botrbac status`: which account and site, the role, and how many rows are waiting to be sent.

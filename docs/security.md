@@ -3,7 +3,7 @@
 ## Assurance
 
 No external security audit or penetration test of Bot RBAC has been done yet. What exists: the test
-suite (it runs in CI with lint, a type check and a dependency audit), and two self-reviews the
+suite (it runs in CI with lint, a type check and a dependency audit), and self-reviews the
 maintainer ran with AI coding agents, in [audits/](audits/README.md). Those are not independent
 audits; that page says what they exercised and what they did not. If you review the code or the
 hosted site yourself, findings are welcome: [SECURITY.md](../SECURITY.md) says how to report them.
@@ -839,7 +839,11 @@ until its own grace runs out. A cached policy with a signature but no pinned key
 removing both the pinned key and the signature makes it look unsigned, which only the protected-files
 check below and `botrbac doctor` stand against. Changing `ENCRYPTION_KEY` changes the key: terminals block until their next
 token refresh (at most an hour, when online) brings the new one. Whatever the role, the CLI refuses tool calls that would change Claude Code's settings files,
-`~/.claude.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall botrbac or remove its program,
+`~/.claude.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall or reinstall botrbac,
+change or remove its program, its code, the virtual environment and Python it runs from, or a `.pth` or
+`sitecustomize.py` on its import path, or change shell startup files (`~/.bashrc`, `~/.zshrc`,
+`~/.profile` …) and git config (`~/.gitconfig`, `.git/config`, `.git/hooks`), or make a link to any of
+these or a folder above them,
 and reads or searches of a folder that holds the login file and signing key
 (`src/botrbac_cli/protect.py`; text and resolved paths, so a path built at run time gets past it). A missing
 or disabled hook is reported by `botrbac doctor` and shown on the Terminal page.
@@ -857,7 +861,12 @@ which tools run, not which files a tool such as Claude Code's Read can open.
 `cmd/<program>` patterns limit which programs an agent's shell tool runs (`src/botrbac_cli/shellcmd.py`). When a
 role in force has any, the hook reads the command and blocks it unless every program in it is allowed; a
 command it cannot follow (command or process substitution, backticks, `eval`, `sh -c`/`bash -c`, subshells,
-shell control flow such as `if`/`for`/`while`, a variable as the program, unbalanced quotes) is blocked, and
+shell control flow such as `if`/`for`/`while`, a variable as the program, unbalanced quotes) is blocked, as
+is anything the shell evaluates as arithmetic or expands later (an assignment to `OPTIND`, `RANDOM` or
+another integer variable other than a plain number, `declare -i`/`-n`, `let`, a subscript or a prompt
+variable such as `PS4` handed to a builtin), a wrapper option the shell could split into more words
+(`env -u{X,} …`, `xargs -E $v …`), and a redirect to `/dev/tcp` or `/dev/udp` (or to a variable or `~`
+that could become one), which bash opens as a network connection; and
 only program names go in the row's reason (the command itself only sealed, with Record commands on). Wrappers such as `sudo`, `env`, `xargs`, `nice` and `stdbuf` must be allowed themselves as well
 as the program they run. This too
 protects against the agent, not the machine's owner, and it goes by name: a file called `gh` anywhere counts

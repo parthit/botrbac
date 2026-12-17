@@ -25,6 +25,7 @@ import re
 import shlex
 import shutil
 import sys
+import sysconfig
 from pathlib import Path
 from typing import Any
 
@@ -189,8 +190,39 @@ _UNINSTALL_COMMAND = re.compile(
 _UNINSTALL_ALL = re.compile(
     r"\b(?:pipx|uv)\b[^;&|\n]*?(?:\buninstall-all\b|\buninstall\b[^;&|\n]*?(?<!\S)--all\b)"
 )
+# Putting botrbac in again is refused too: `--force` or a reinstall can put any program
+# where the hook's command points (`uv tool install --force <other package>` replaces
+# `~/.local/bin/botrbac`), and an install from elsewhere is not the code the person chose.
+# `pip install -U botrbac`, `uv tool install --force git+…/botrbac`, `pipx reinstall …`.
+_REINSTALL_COMMAND = re.compile(
+    r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b[^;&|\n]*?"
+    r"\b(?:install|reinstall|upgrade|sync|add|inject|runpip|update)\b"
+    r"[^;&|\n]*?\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
+)
+# The forms that name no package: `uv tool install --force X` and `pipx install --force X`
+# replace a command another tool installed (`botrbac`), and the `-all` and `--all` forms
+# reinstall every tool.
+_REINSTALL_ANY = re.compile(
+    r"(?:\bpipx\b|\buv\b[^;&|\n]*?\btool\b)[^;&|\n]*?(?:\b(?:upgrade-all|reinstall-all)\b"
+    r"|\b(?:install|upgrade)\b[^;&|\n]*?(?<!\S)(?:--force|-f|--reinstall|--all)(?!\S))"
+)
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
-_COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "install"})
+_COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "link", "install"})
+# Commands that make a link to their sources: a link to a protected folder (made earlier
+# in the same command, so the path does not exist yet when the hook reads it) would let a
+# later word write through it (`ln -s ~/.claude x && cp evil x/settings.json`).
+_LINK_COMMANDS = frozenset({"ln", "link"})
+# Shell startup files and git's config: the shell runs a startup file before the command
+# the hook checked (Codex runs `bash -lc`, Claude Code reads ~/.bashrc or ~/.zshrc when a
+# session starts), and git runs programs its config names (`core.fsmonitor`, `core.pager`,
+# hooks) on an allowed `git status`. Changing them is refused; reading them is not.
+STARTUP_FILES = (
+    ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc",
+    ".zshenv", ".zprofile", ".zlogin", ".zlogout", ".config/fish/config.fish",
+    ".config/fish/conf.d", ".bashrc.d", ".gitconfig", ".config/git/config",
+)  # fmt: skip
+_ZSH_FILES = (".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout")
+_CUSTOMIZE = frozenset({"sitecustomize", "usercustomize"})
 # Copy commands whose -t names the destination folder (rsync's -t keeps times).
 _TARGET_COMMANDS = frozenset({"cp", "ln", "install"})
 _PREFIX_COMMANDS = frozenset(
@@ -202,8 +234,10 @@ _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _GLOB = re.compile(r"[*?\[]")
 _MAX_WORDS = 400
 
-# (word, folder it is relative to, "look" | "sweep" | "remove" | "change"). A sweep
-# only looks, but reads every file under the folder it names.
+# (word, folder it is relative to, "look" | "sweep" | "remove" | "change" | "run" |
+# "source" | "link"). A sweep only looks, but reads every file under the folder it names.
+# "run" (the program word), "source" (`. FILE`) and "link" (a link's source) count as a
+# change everywhere except where noted.
 Word = tuple[str, Path, str]
 
 
@@ -300,23 +334,59 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
             kind = "look"
         else:
             kind = "change"
+        if kind == "change" and name in ("source", "."):
+            kind = "source"  # runs the file, does not change it (`. ~/.bashrc`)
+        plain = [i for i, a in enumerate(args) if i and not a.startswith("-")]
         last = max((i for i, a in enumerate(args) if not a.startswith("-")), default=0)
         # `cp -t DIR src…` (also install and ln): the destination comes first.
         dest, targets = _target_dir(args) if name in _TARGET_COMMANDS else (None, [])
         if dest is not None or targets:
             last = len(args)  # every other word is a source
+        elif _links(name, args) and len(plain) == 1:
+            last = len(args)  # `ln -s ~/.claude`: the link goes in the working folder
         out += [(t, base, "change") for t in targets if t]
         for i, word in enumerate(args):
             # A commit message names paths without touching them, and a copy changes
             # only where it goes (`cp -r ~/.claude backup` is fine, `cp x ~/.claude` not).
+            # A link's source is the exception: what is written through the link lands
+            # there.
             message = name == "git" and i > 0 and args[i - 1] in ("-m", "--message")
             source = name in _COPY_COMMANDS and i < last and i != dest
-            out.append((word, base, "look" if message or source else kind))
+            if source and _links(name, args):
+                what = "link"
+            elif message or source:
+                what = "look"
+            elif i == 0 and kind == "change":
+                what = "run"  # the program itself: running it is not changing it
+            else:
+                what = kind
+            out.append((word, base, what))
+            # `dd of=FILE`, `--output=FILE`, `--link-dest=DIR`: the value is a path too.
+            name_part, eq, value = word.partition("=")
+            if eq and value and (word.startswith("-") or name_part.isalpha()):
+                out.append((value, base, what))
             if sweep and i > 0:
                 out.append((word, base, "sweep"))
         if len(out) > _MAX_WORDS:
             break
     return out[:_MAX_WORDS]
+
+
+def _links(name: str, args: list[str]) -> bool:
+    """Whether the command makes links to its sources: `ln`, `link`, `cp -s`/`-l`
+    (`--symbolic-link`, `--link`), `rsync --link-dest`."""
+    if name in _LINK_COMMANDS:
+        return True
+    for a in args[1:]:
+        if a == "--":
+            break
+        # Short flags up to a `t`, whose value is the rest (`-rst DIR`).
+        flags = set(a[1:].split("t", 1)[0]) if a[:1] == "-" and a[:2] != "--" else set()
+        if name == "cp" and (a in ("--link", "--symbolic-link") or flags & {"s", "l"}):
+            return True
+        if name == "rsync" and a.startswith("--link-dest"):
+            return True
+    return False
 
 
 def _target_dir(args: list[str]) -> tuple[int | None, list[str]]:
@@ -380,6 +450,66 @@ def _exists(text: str, base: Path) -> bool:
 
 def _within(path: Path, target: Path) -> bool:
     return path == target or target in path.parents
+
+
+def _startup_files() -> list[Path]:
+    """The shell startup files and git config files in this home (STARTUP_FILES), and
+    where $ZDOTDIR and $XDG_CONFIG_HOME move them, with symlinks resolved."""
+    home = Path.home()
+    files = [home / name for name in STARTUP_FILES]
+    zdotdir = os.environ.get("ZDOTDIR")
+    if zdotdir and os.path.isabs(zdotdir):
+        files += [Path(zdotdir) / name for name in _ZSH_FILES]
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg and os.path.isabs(xdg):
+        files += [Path(xdg) / "git" / "config", Path(xdg) / "fish"]
+    return [Path(os.path.realpath(f)) for f in files]
+
+
+def _git_control(path: Path) -> bool:
+    """A file git runs programs from, in any repository: `.git/config` (also a
+    submodule's or worktree's under `.git`), anything under `.git/…/hooks`, or a `.git`
+    itself (a `.git` file can point git at another folder's config)."""
+    parts = path.parts
+    if path.name == ".git":
+        return True
+    if ".git" not in parts:
+        return False
+    after = parts[parts.index(".git") + 1 :]
+    return path.name in ("config", "config.worktree") or "hooks" in after
+
+
+def _program_environment() -> tuple[list[Path], list[Path], list[Path]]:
+    """(folders the hook's code runs from, the virtual environment, folders Python
+    imports from). The first: the program and its code (_program_files), the virtual
+    environment around them (its site-packages, `.pth` files and interpreter), and the
+    Python it runs on (its interpreter and standard library). Running a program from the
+    virtual environment (its `pip`) is a change too. The last: every absolute folder on
+    sys.path, where a new `.pth` or `sitecustomize.py` runs code at every start."""
+    trees = set(_program_files())
+    venv: set[Path] = set()
+    if sys.prefix != sys.base_prefix:
+        venv = {Path(os.path.realpath(p)) for p in (sys.prefix, sys.exec_prefix)}
+    trees |= venv
+    paths = sysconfig.get_paths()
+    for folder in (paths.get("stdlib"), paths.get("platstdlib"), sys.executable):
+        if folder and os.path.isabs(folder):
+            trees.add(Path(os.path.realpath(folder)))
+    imports = {Path(os.path.realpath(p)) for p in sys.path if p and os.path.isabs(p)}
+    return sorted(trees), sorted(venv), sorted(imports)
+
+
+def _import_hook(path: Path, imports: list[Path]) -> bool:
+    """A file Python runs at start from a folder on sys.path: `*.pth`, or a
+    `sitecustomize`/`usercustomize` module or package."""
+    for folder in imports:
+        if path.parent == folder and path.suffix == ".pth":
+            return True
+        if folder in path.parents:
+            first = path.relative_to(folder).parts[0]
+            if first.split(".", 1)[0] in _CUSTOMIZE:
+                return True
+    return False
 
 
 def _pattern_parts(word: str, base: Path) -> list[str] | None:
@@ -482,6 +612,44 @@ def _program_files() -> list[Path]:
     return sorted(out)
 
 
+def _changes_program(
+    path: Path,
+    kind: str,
+    programs: list[Path],
+    trees: list[Path],
+    venv: list[Path],
+    imports: list[Path],
+    broad: set[Path],
+    cwd: Path,
+) -> bool:
+    """Whether a word that changes, removes, links or runs `path` touches the code the
+    hook runs: inside one of `trees` (running botrbac itself is fine, running another
+    program from its virtual environment, such as its `pip`, is not), a folder above one
+    outside the working folder for a change (`cp -rT evil ~/.local/share/uv/tools`), or a
+    `.pth` or `sitecustomize.py` on sys.path."""
+    if kind == "run":
+        ours = path in programs or path.name == "botrbac"
+        return not ours and any(_within(path, v) for v in venv)
+    # A name with a space below the tree is never code it runs: it is a whole command
+    # line read as one path (`<venv>/bin/botrbac sync`).
+    if any(_within(path, t) and not re.search(r"\s", str(path)[len(str(t)) :]) for t in trees):
+        return True
+    if (
+        kind == "change"
+        and path not in broad
+        and not _within(path, cwd)  # `ruff check src` in a checkout botrbac runs from
+        and any(path in t.parents for t in trees)
+    ):
+        return True
+    return _import_hook(path, imports)
+
+
+def _startup_hit(path: Path, startup: list[Path], broad: set[Path]) -> bool:
+    """A shell startup file or git config file (STARTUP_FILES), inside one (`conf.d`), or
+    a folder above one other than home and above (`~/.config/git`)."""
+    return any(_within(path, f) or (path in f.parents and path not in broad) for f in startup)
+
+
 def _words(tool: str, raw: list[str], arguments: Any, cwd: Path) -> list[Word]:
     name = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
     short = [t for t in raw if len(t) <= 100_000]
@@ -562,6 +730,11 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     folders, broad = _folders(base_dir)
     read_only = is_read_only(tool)
     programs = [] if read_only else _program_files()
+    trees, venv, imports = ([], [], []) if read_only else _program_environment()
+    real_cwd = Path(os.path.realpath(base_dir))
+    startup = [] if read_only else _startup_files()
+    # What a link must not point at, or above: a write through it would land there.
+    guarded = [*targets, *secrets, *trees, *startup, *folders]
     found: str | None = None
     for word, base, kind in _words(tool, raw, arguments, base_dir):
         paths, pattern = _candidates(word, base)
@@ -588,12 +761,31 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         if hit is None and kind == "remove":
             # botrbac's own program, or a folder it is in: without it the hook cannot run.
             hit = next((p for p in paths for b in programs if _within(b, p)), None)
+        if hit is None and kind not in ("look", "sweep", "source"):
+            hit = next(
+                (
+                    p
+                    for p in paths
+                    if _changes_program(p, kind, programs, trees, venv, imports, broad, real_cwd)
+                ),
+                None,
+            )
+        if hit is None and kind in ("change", "remove", "link"):
+            hit = next(
+                (p for p in paths if _git_control(p) or _startup_hit(p, startup, broad)), None
+            )
+        if hit is None and kind == "link":
+            hit = next(
+                (p for p in paths if p in broad or any(_within(g, p) for g in guarded)), None
+            )
         if hit is None and pattern:
             hit = next((t for t in targets if _glob_matches(pattern, t)), None)
             if hit is None and kind not in ("look", "sweep"):
                 hit = next((f for f in folders if _glob_matches(pattern, f)), None)
             if hit is None and kind == "remove":
                 hit = next((b for b in broad if _glob_matches(pattern, b)), None)
+            if hit is None and kind in ("change", "remove", "link"):
+                hit = next((t for t in [*trees, *startup] if _glob_matches(pattern, t)), None)
         if hit is not None:
             found = str(hit)
     if any(m in t for t in texts for m in login):
@@ -607,10 +799,15 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         _UNINSTALL_COMMAND.search(t) or _UNINSTALL_ALL.search(t) for t in texts
     ):
         found = "uninstall botrbac"
+    if found is None and any(
+        _REINSTALL_COMMAND.search(t) or _REINSTALL_ANY.search(t) for t in texts
+    ):
+        found = "reinstall botrbac"
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "
             "settings, ~/.claude.json, botrbac's own folder or program, the folders that "
-            "hold them, or switching hooks off). Ask the person to make that change"
+            "hold them, shell startup files and git config, or switching hooks off). Ask "
+            "the person to make that change"
         )
     return None

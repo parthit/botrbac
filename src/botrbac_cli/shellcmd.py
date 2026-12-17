@@ -182,6 +182,51 @@ _COMMIT_HEREDOC = re.compile(r"\$\(cat <<[ \t]?(['\"])([A-Za-z_][A-Za-z0-9_]{0,3
 HEREDOC_TEXT = "<heredoc text>"
 
 
+# Variables the shell evaluates as arithmetic when one is assigned (bash: OPTIND, RANDOM,
+# SRANDOM and HISTCMD are integers from the start; zsh has many more). Arithmetic reads a
+# name in the value as another variable and runs a `$(…)` in its subscript, so
+# `p=$; x=a[${p}\(touch f\)]; OPTIND=x` runs `touch` with no `$(` in the text. An
+# assignment to one of these is refused unless the value is a plain number. Checked in
+# bash 5.2; zsh's from zshparam(1), plus the bash ones that hold numbers.
+_ARITHMETIC_NAMES = frozenset(
+    {"OPTIND", "RANDOM", "SRANDOM", "HISTCMD", "SECONDS", "LINENO", "BASHPID", "EPOCHSECONDS",
+     "EPOCHREALTIME", "HISTSIZE", "HISTFILESIZE", "COLUMNS", "LINES", "TMOUT", "MAILCHECK",
+     "OPTERR", "SHLVL", "PPID", "UID", "EUID", "GID", "EGID", "BASH_SUBSHELL", "COMP_CWORD",
+     "COMP_POINT", "COMP_TYPE", "COMP_KEY", "READLINE_POINT", "READLINE_MARK", "FUNCNEST",
+     "BASH_XTRACEFD", "IGNOREEOF", "PROMPT_DIRTRIM", "BASH_COMPAT", "ARGC", "ERRNO",
+     "TTYIDLE", "BAUD", "DIRSTACKSIZE", "KEYTIMEOUT", "LISTMAX", "LOGCHECK", "PERIOD",
+     "REPORTMEMORY", "REPORTTIME", "SAVEHIST", "ZLE_RPROMPT_INDENT", "TRY_BLOCK_ERROR",
+     "TRY_BLOCK_INTERRUPT", "ZSH_SUBSHELL"}
+)  # fmt: skip
+_PLAIN_NUMBER = re.compile(r"[+-]?[0-9]{1,18}")
+# Builtins that declare variables. An attribute that makes a later assignment evaluate
+# (`-i`, zsh's float `-E`/`-F`, a name reference `-n` that can point at OPTIND) is refused:
+# only these letters pass. zsh's `integer` and `float` are refused outright.
+_DECLARATIONS = frozenset({"declare", "typeset", "local", "export", "readonly", "builtin"})
+_SAFE_DECLARATION_FLAGS = frozenset("aAfglprtux")
+# `let` evaluates its arguments as arithmetic, and a bare name there is read as another
+# variable whose value is evaluated too (`read x < f; let x` runs a `$(…)` stored in f).
+_ARITHMETIC_DECLARATIONS = frozenset({"integer", "float", "let"})
+# A subscript in a builtin's argument is arithmetic (`read 'a[x]'`, `declare a[x]=1`,
+# `test -v 'a[x]'`, `unset 'a[x]'`), and so is a name the builtin assigns to that is an
+# integer variable (`read OPTIND < f`, `printf -v RANDOM …`).
+# Also refused as a builtin's argument: variables the shell itself expands or runs
+# later (`read -r PS4 < f; set -x` runs a `$(…)` stored in f at the next command).
+_EVALUATED_NAMES = _ARITHMETIC_NAMES | {
+    "PS0", "PS1", "PS2", "PS3", "PS4", "PROMPT_COMMAND", "BASH_ENV", "ENV", "HOME", "PATH",
+    "PROMPT", "PROMPT2", "PROMPT3", "PROMPT4", "RPROMPT", "RPROMPT2", "RPS1", "RPS2",
+    "SPROMPT", "BASH_XTRACEFD", "SHELLOPTS", "BASHOPTS", "CDPATH", "GLOBIGNORE",
+}  # fmt: skip
+_NAME_SUBSCRIPT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\[")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# A wrapper's option or its value that the shell could split into more words (brace
+# expansion, a variable, a glob, `~`) moves which word is the program: `env -u{X,} ls rm`
+# is `env -uX -u ls rm`. `{}` alone is literal (`xargs -I {}`).
+_SPLITTABLE = re.compile(r"[$*?\[\]{}]")
+# Bash opens these itself for a redirect: `cat f > /dev/tcp/host/80` is a network call.
+_SOCKETS = ("/dev/tcp/", "/dev/udp/")
+
+
 class CommandError(ValueError):
     """A command botrbac cannot check; the message says why (never the command)."""
 
@@ -461,6 +506,77 @@ def _evaluated_variables(masked: str, found: list[str]) -> None:
         )
 
 
+def _assignment(word: str) -> None:
+    """Refuses `NAME=value` that the shell would evaluate as arithmetic (_ARITHMETIC_NAMES)."""
+    name, _, value = word.partition("=")
+    # `OPTIND[0]=x` and `OPTIND+=x` assign OPTIND too.
+    if re.split(r"[\[+]", name, maxsplit=1)[0] in _ARITHMETIC_NAMES and not (
+        _PLAIN_NUMBER.fullmatch(value)
+    ):
+        raise CommandError(
+            f"botrbac does not set {name} to anything but a number: the shell evaluates "
+            "what it is given as arithmetic, which can run a command"
+        )
+
+
+def _declaration_word(word: str) -> None:
+    """A word after `declare`, `typeset`, `local`, `export` or `readonly`: no attribute
+    that makes a later assignment evaluate (`-i`, `-n`, zsh's `-E`/`-F`)."""
+    if word[:1] in "-+" and word != "--":
+        if set(word[1:]) - _SAFE_DECLARATION_FLAGS:
+            raise CommandError(
+                f"botrbac does not run declarations with the option {word!r}: an integer "
+                "or reference variable evaluates what is assigned to it"
+            )
+    elif _ASSIGNMENT_SHAPED.match(word):
+        _assignment(word)
+
+
+def _wrapper_word(exposed: str) -> None:
+    """A wrapper's option, or the value it takes: refused when the shell could turn it
+    into more words (or none), which moves the program word (see _SPLITTABLE)."""
+    if _SPLITTABLE.search(exposed.replace("{}", "")) or exposed.startswith("~"):
+        raise CommandError(
+            "botrbac does not read a wrapper option that uses $, a glob, braces or ~: write it out"
+        )
+
+
+def _redirect_target(word: str, op: str) -> None:
+    """Refuses a redirect to bash's network paths (/dev/tcp/…, /dev/udp/…), also when
+    the shell could build one: a target that starts with an expansion or with `~` (a
+    `HOME` set in the same command), or whose text before its first `$` could still
+    become one."""
+    if op == "<<<":
+        return  # a here-string is text, not a file
+    head = word.split("$", 1)[0]
+    if (
+        word.startswith(_SOCKETS)
+        or word.startswith("~")
+        or ("$" in word and any(s.startswith(head) for s in _SOCKETS))
+    ):
+        raise CommandError(
+            "botrbac does not run redirects to /dev/tcp or /dev/udp (or to a variable or ~ "
+            "that could be one): bash opens a network connection for them"
+        )
+
+
+def _builtin_argument(builtin: str, word: str) -> None:
+    """Refuses a subscript, or the name of a variable the shell evaluates
+    (_EVALUATED_NAMES), as an argument of a builtin that may evaluate or set it: the
+    value can come from a file, so nothing in the command shows the `$(…)` it runs."""
+    # The name alone, or glued to its option (`printf -vRANDOM`).
+    special = word in _EVALUATED_NAMES or (
+        re.fullmatch(r"-[A-Za-z0-9_]+", word) is not None
+        and any(word.endswith(name) for name in _EVALUATED_NAMES)
+    )
+    if special or _NAME_SUBSCRIPT.search(word):
+        raise CommandError(
+            f"botrbac does not pass a subscript (a[…]) or a variable the shell evaluates "
+            f"(OPTIND, PS4 …) to the shell builtin {builtin}: a value read into it can run "
+            "a command"
+        )
+
+
 def programs(command: str) -> list[str]:
     """Every program the command line starts, in order, without repeats."""
     if len(command) > MAX_COMMAND:
@@ -473,7 +589,9 @@ def programs(command: str) -> list[str]:
         raise CommandError("botrbac does not run commands that subscript a variable ($x[…])")
     found: list[str] = []
     expect_program = True
-    skip_next = False  # the word after a redirect is a file name
+    skip_next = ""  # the redirect operator whose file name comes next
+    declaring = False  # the words after declare/typeset/local/export/readonly
+    builtin = ""  # the builtin whose arguments come next, if it may evaluate them
     in_wrapper: str | None = None  # the wrapper whose options come next
     wrapper_skip = 0  # option values still to skip
     shell_running: str | None = None
@@ -487,7 +605,7 @@ def programs(command: str) -> list[str]:
         for needle, what in _UNCHECKABLE:
             if needle in token.exposed:
                 raise CommandError(f"botrbac does not run commands that use {what}")
-    for index, (word, is_op, quoted_or_glued, _exposed, heredoc) in enumerate(tokens):
+    for index, (word, is_op, quoted_or_glued, exposed, heredoc) in enumerate(tokens):
         if heredoc and "cat" not in found:
             found.append("cat")  # it prints the commit message: cmd/cat must allow it
         # An option's value (`xargs -n 1 >f rm`) is consumed below, never read as an fd.
@@ -510,12 +628,13 @@ def programs(command: str) -> list[str]:
                 if op in _SEPARATORS:
                     expect_program, in_wrapper, shell_running = True, None, None
                     wrapper_skip = 0
-                    skip_next = False
+                    skip_next, declaring, builtin = "", False, ""
                 else:
-                    skip_next = True  # a redirect: the next word is a file name
+                    skip_next = op  # a redirect: the next word is a file name
             continue
         if skip_next:
-            skip_next = False
+            _redirect_target(word, skip_next)
+            skip_next = ""
             continue
         if word == "eval":
             raise CommandError("botrbac does not run commands that use eval")
@@ -523,11 +642,16 @@ def programs(command: str) -> list[str]:
             raise CommandError(
                 f"botrbac does not run {shell_running} -c: the script inside is not checked"
             )
+        if declaring and not expect_program:
+            _declaration_word(word)
+        if builtin and not expect_program:
+            _builtin_argument(builtin, word)
         if not expect_program:
             continue
         # An option's value first, whatever it looks like: `sudo -u A=b rm` must not
         # read A=b as an assignment and then take `rm` for the value.
         if wrapper_skip:
+            _wrapper_word(exposed)
             wrapper_skip -= 1  # sudo -u USER, xargs -I {}
             continue
         # Only where a program would be: `echo done` and `git commit -m fi` are fine.
@@ -537,11 +661,16 @@ def programs(command: str) -> list[str]:
                 "run the commands one by one"
             )
         if _ASSIGNMENT.match(word):
+            if in_wrapper not in (None, "env", "sudo", "time"):
+                # `xargs X=1 ls` runs a program called `X=1`, not `ls`.
+                raise CommandError(f"botrbac cannot tell which program {in_wrapper} runs")
+            _assignment(word)
             continue  # FOO=1 gh …
         if in_wrapper and word == "--":
             in_wrapper = None  # end of the wrapper's options: the program is next
             continue
         if in_wrapper and word.startswith("-"):
+            _wrapper_word(exposed)
             wrapper_skip = _wrapper_option(in_wrapper, word)
             continue
         name = _base(word)
@@ -553,10 +682,17 @@ def programs(command: str) -> list[str]:
                 found.append(name)
             in_wrapper = name
             continue
+        if name in _ARITHMETIC_DECLARATIONS:
+            raise CommandError(
+                f"botrbac does not run {name}: it evaluates arithmetic, which can run a "
+                "command held in a variable"
+            )
         if name not in found:
             found.append(name)
         expect_program, in_wrapper = False, None
         shell_running = name if name in SHELLS else None
+        declaring = name in _DECLARATIONS
+        builtin = name if name in _BUILTINS and name not in _VARIABLE_SAFE_BUILTINS else ""
     if not found:
         raise CommandError("botrbac found no program in this command")
     _inert(tokens, found)

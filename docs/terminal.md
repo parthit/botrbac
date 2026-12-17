@@ -394,6 +394,22 @@ Inert text is still blocked when it could be kept or run: in an assignment (`X='
 text. For the same reason a variable (`$name`, `${name}`) is blocked in a command that starts a shell
 builtin other than those four and `cd`: its value is only known when the command runs, and can hold
 such text built so it never appears in the command (`test -v "$v"`, `printf -v "$v"`). Write the value out.
+The shell also evaluates some values as arithmetic, and arithmetic runs a `$(…)` found in a subscript,
+even one built at run time so that it never appears in the command. So these are blocked too: assigning
+anything but a plain number to one of the shell's integer variables (`OPTIND`, `RANDOM`, `SRANDOM`,
+`HISTCMD`, `SECONDS`, `COLUMNS` and the rest of bash's and zsh's; `COLUMNS=120 gh …` is fine), `declare`,
+`typeset`, `local`, `export` or `readonly` with an attribute other than `-a -A -f -g -l -p -r -t -u -x`
+(so not `-i` or `-n`), `let`, zsh's `integer` and `float`, and handing a builtin other than `echo`,
+`true`, `false`, `pwd` and `cd` a subscript (`read 'a[x]'`, `unset 'a[x]'`, `test -v 'a[x]'`) or a
+variable the shell evaluates or runs later (`read OPTIND < f`, `read PS4 < f; set -x`, `PATH`, `HOME`,
+the prompt variables): the value can come from a file, so nothing in the command shows it. A wrapper's
+options must be plain words: an option or option value with `$`, a glob, braces or a leading `~` is
+blocked, since the shell could turn it into more words and move which one is the program
+(`env -u{X,} ls touch f` runs `touch`). `xargs -I {}` is fine. Only `env`, `sudo` and `time` take
+`NAME=value` before the program (`xargs X=1 ls` runs a program called `X=1`). A redirect to
+`/dev/tcp/…` or `/dev/udp/…` is blocked, because bash opens a network connection for it itself; so is
+a redirect whose target starts with a variable or `~` (`> "$out"`, `> ~/x`), since `HOME` or the
+variable could point there. A target such as `out/$name.log` or `/tmp/$x` is fine, and so is `<<<`.
 A `#` at the start of a word starts a comment to the end of the line,
 as in bash, and the lines after it are still checked. A number is a file descriptor only when it touches
 the redirect (`2>f`); in `2 >f`, `2` is the program. An MCP server named `cmd` is checked as
@@ -414,7 +430,7 @@ the reason on stderr; any error inside the check also exits 2. `--format json` p
 
 The hook command uses botrbac's full path. If that file is removed, the agent cannot run the hook, and most
 agents (Claude Code included) then let the call go ahead: run `botrbac doctor` after moving or reinstalling
-botrbac. The hook refuses an agent's own attempt to uninstall or remove it (see Protected files below). MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
+botrbac. The hook refuses an agent's own attempt to uninstall, reinstall, change or remove it (see Protected files below). MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
 alone is not enough: the hook reads the agent's MCP config files (the ones `botrbac doctor` reads, plus
 `.mcp.json` in the working folder) and the list of tools the gateway last offered. A call is treated as going
 around the gateway, and checked as `botrbac-upstream/…`, when a server called `botrbac` there runs something
@@ -554,13 +570,39 @@ cover that, from strongest to weakest:
   that starts from one (Gemini CLI's `read_many_files`); tools that give only names back (Glob, LS,
   `list_directory`) may still look. An argument called `pattern`, `query`, `regex`, `content`, `text` or
   `prompt` is read as what the tool looks for, not as a folder.
-  Taking botrbac itself out is refused as well, since the hook cannot run without it: `pip uninstall`,
-  `uv pip uninstall`, `uv tool uninstall` or `pipx uninstall` of `botrbac` or `scoped-drive-mcp`,
-  `pipx uninstall-all` and `uv tool uninstall --all`, and `rm` or `mv` of the `botrbac` program, the folders
-  of its code, or a folder they are in. This closes the plain ways only: `chmod`, a redirect over the
-  program or a script still get past it, so keep `botrbac doctor` in your routine.
+  Taking botrbac itself out or replacing it is refused as well, since the hook runs that code: `pip
+  uninstall`, `uv pip uninstall`, `uv tool uninstall` or `pipx uninstall` of `botrbac` or
+  `scoped-drive-mcp`, `pipx uninstall-all` and `uv tool uninstall --all`, and also installing or upgrading
+  either name again (with `pip`, `uv` or `pipx`, from any source, `--upgrade` or not, and `pipx
+  reinstall botrbac`), `uv tool install --force` or `pipx install --force` of any package (it can replace the
+  `botrbac` command), and `pipx upgrade-all`, `pipx reinstall-all` and `uv tool upgrade --all`. Update
+  botrbac yourself (see [Which version gets installed](#which-version-gets-installed)). Any change to the
+  `botrbac` program (the one the hook's command names and the file it links to), the folders of its code
+  (including the Tab Guard extension inside them), the virtual environment it runs from (its
+  site-packages, `.pth` files, interpreter and other programs such as its `pip`) and the Python standard
+  library it runs on is refused, not only removing them: a Write or Edit, `cp` or `>` over them, `chmod`,
+  `truncate`, `sed -i`, `dd of=…`, a link, and `rm` or `mv` of them or of a folder they are in. So is a new
+  `.pth` or `sitecustomize.py` in a folder on botrbac's import path. Running `botrbac`, and reading
+  any of it, stays allowed. If botrbac runs from a project's own checkout (an editable install), its source
+  is protected the same way, so an agent cannot edit botrbac's own code under that hook.
   Like the rest of this check it reads the command's text: a script, or a path built at run time, still
-  gets past it.
+  gets past it, so keep `botrbac doctor` in your routine.
+  Changing the shell's startup files and git's config is refused too: `~/.bashrc`, `~/.bash_profile`,
+  `~/.bash_login`, `~/.bash_logout`, `~/.profile`, `~/.bashrc.d`, `~/.zshrc`, `~/.zshenv`, `~/.zprofile`,
+  `~/.zlogin`, `~/.zlogout` (also under `$ZDOTDIR`), `~/.config/fish/config.fish` and `conf.d`,
+  `~/.gitconfig`, `~/.config/git/config` (also under `$XDG_CONFIG_HOME`), and in any repository
+  `.git/config`, anything under `.git/hooks`, and a `.git` file or folder itself. A shell runs its startup
+  file before the command the hook checked (Codex runs `bash -lc`; Claude Code reads your `~/.bashrc` or
+  `~/.zshrc` when a session starts), and git runs what its config names (`core.fsmonitor`, `core.pager`,
+  hooks) on an allowed `git status`, so with these open a `cmd/` role would limit nothing. This applies
+  to every role, since the file also runs in your own terminal. Reading them (`cat ~/.bashrc`,
+  `source ~/.bashrc`, the Read tool) and `git config user.name …` stay allowed; ask the person to make
+  such a change.
+  A link is followed when the hook reads the call, so making one in the same command as a write through
+  it would not be: `ln -s ~/.claude x && cp evil x/settings.json`. Making a link (`ln`, `ln -s`, `link`,
+  `cp -s`, `cp -l`, `rsync --link-dest`) to any of these files or folders, to a folder above them, or to
+  your home, project or `/` is refused. Links elsewhere (`ln -s ../shared/node_modules node_modules`)
+  stay allowed.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, split quotes, `cd DIR && …` and `sh -c` are followed; looking (`ls`, `find`,

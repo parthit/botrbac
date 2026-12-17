@@ -47,7 +47,9 @@ def _ours(entry: Any) -> bool:
         except ValueError:
             continue
         runs_botrbac = bool(parts) and (
-            Path(parts[0]).name == "botrbac" or parts[1:3] == ["-m", "botrbac_cli"]
+            Path(parts[0]).name == "botrbac"
+            or parts[1:3] == ["-m", "botrbac_cli"]
+            or parts[1:4] == ["-P", "-m", "botrbac_cli"]
         )
         if runs_botrbac and "check" in parts and "--agent" in parts:
             return True
