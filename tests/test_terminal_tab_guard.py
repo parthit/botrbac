@@ -281,6 +281,11 @@ def test_install_before_login_still_links(home, capsys, monkeypatch) -> None:
     assert "role cannot be read yet" in capsys.readouterr().out
 
 
+def _lines(textarea: str) -> list[str]:
+    """What a textarea holds, from the page from its name= on: the text after the tag."""
+    return textarea.split(">", 1)[1].split()
+
+
 # ---- the website ---------------------------------------------------------------------
 
 
@@ -309,8 +314,8 @@ def test_the_role_page_keeps_website_rules_in_their_own_boxes(world, memstore, o
     role_id = listing.split('id="role-r_', 1)[1].split('"', 1)[0]
     page = c.get(f"/terminal/roles/r_{role_id}").text
     box = lambda name: page.split(f'name="{name}"', 1)[1].split("</textarea>", 1)[0]  # noqa: E731
-    assert "chase.com" in box("sites_off") and "bank.example" in box("sites_off")
-    assert "mail.google.com" in box("sites_read")
+    assert _lines(box("sites_off")) == ["chase.com", "bank.example"]
+    assert _lines(box("sites_read")) == ["mail.google.com"]
     # They are not left in the patterns box as well, or saving again would double them.
     assert "site-" not in box("patterns") and "github/get_*" in box("patterns")
 
@@ -328,7 +333,8 @@ def test_the_role_page_keeps_website_rules_in_their_own_boxes(world, memstore, o
     assert every.status_code == 303, every.text
     page = c.get(f"/terminal/roles/r_{role_id}").text
     assert 'name="read_all" value="1" checked' in page
-    assert "github.com" in page.split('name="sites_only"', 1)[1].split("</textarea>", 1)[0]
+    only = page.split('name="sites_only"', 1)[1].split("</textarea>", 1)[0]
+    assert _lines(only) == ["github.com"]
     listing = c.get("/terminal/roles").text
     assert "look only on: every site" in listing and "only on: github.com" in listing
 
@@ -344,7 +350,8 @@ def test_a_bad_site_is_shown_next_to_the_boxes(world, memstore, oauth) -> None:
     assert bad.status_code == 400
     assert 'id="browser-error"' in bad.text and "is not a website" in bad.text
     assert "Check the sites" in bad.text
-    assert "chase.com:8443" in bad.text.split('name="sites_off"', 1)[1].split("</textarea>", 1)[0]
+    typed = bad.text.split('name="sites_off"', 1)[1].split("</textarea>", 1)[0]
+    assert _lines(typed) == ["chase.com:8443"]  # what was typed is still in the box
 
 
 def test_site_boxes_take_what_people_paste() -> None:
