@@ -38,12 +38,13 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from ..store import KeyValueStore
+from ..store import KeyValueStore, read_many
 from .common import (
     _TOKEN_SHAPE,
     DAY,
     MAX_BODY_BYTES,
     MAX_FILENAME_CHARS,
+    MESSAGE_TTL,
     Assistant,
     MailboxError,
     _email,
@@ -58,9 +59,16 @@ MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 MAX_MESSAGE_ATTACHMENT_BYTES = 20 * 1024 * 1024
 # What one account may attach in a day, across all its assistants. The hourly message caps
-# bound how often; this bounds how much the shared store can grow. A soft cap: two sends
-# at the same moment may both pass it.
+# bound how often; these bound how much the shared store can grow. Files are kept as long
+# as their message (14 days), so what is held is capped as well: per account, and for every
+# account together. Each is counted by adding first and checking the new total, with a
+# compare-and-swap, so sends at the same moment cannot all pass on the same reading.
 ATTACHMENT_BYTES_PER_DAY = 100 * 1024 * 1024
+ATTACHMENT_BYTES_HELD_PER_ACCOUNT = 200 * 1024 * 1024
+ATTACHMENT_BYTES_HELD = 1024 * 1024 * 1024
+# The daily counters summed for what is held: every day a file sent then may still be kept.
+_HELD_DAYS = MESSAGE_TTL // DAY + 1
+_ALL_ACCOUNTS = "bridge:attbytes-all:"
 # The store's parts (an Upstash request is capped, as for held files).
 PART_BYTES = 512 * 1024
 # get_attachment returns at most this many bytes a call; byte_offset reads on.
@@ -446,6 +454,19 @@ def parse_attachment_id(value: Any) -> tuple[str, int] | None:
     return f"msg_{match.group(1)}", int(match.group(2))
 
 
+def _count(raw: str | None) -> int:
+    try:
+        return int(raw or 0)
+    except ValueError:
+        return 0
+
+
+def _download_key(token: str) -> str:
+    """Where a download link's record is kept: under a hash of its token, so someone who
+    can only read the store cannot take a live link from the key names."""
+    return "bridge:attdl:" + hashlib.sha256(token.encode()).hexdigest()
+
+
 class AttachmentMixin:
     """Storing, listing and reading attachments. Part of `Mailbox` (mailbox.py)."""
 
@@ -499,26 +520,88 @@ class AttachmentMixin:
     # ---- writing ----------------------------------------------------------------
 
     def _charge_attachments(self, you: str, files: list[Prepared], write: bool = True) -> None:
-        """Refuse when this account's attachments today would pass the daily cap; with
-        `write`, count them."""
+        """Refuse when this account's attachments today, what it holds, or what every
+        account holds would pass its cap; with `write`, count them. Counted by adding
+        first and checking the new totals, so sends at the same moment cannot all pass
+        on one reading; one refused gives its bytes back."""
         total = sum(p.size for p in files)
         if not total:
             return
         person = you.split("#", 1)[0]
-        key = f"bridge:attbytes:{person}:{int(self._now()) // DAY}"
+        today = int(self._now()) // DAY
+        mine = f"bridge:attbytes:{person}:"
+        if not write:
+            self._attachment_caps(mine, today, total, 0, 0)
+            return
+        added_mine = self._add_bytes(f"{mine}{today}", total)
         try:
-            used = int(self.store.get(key) or 0)
-        except ValueError:
-            used = 0
-        if used + total > ATTACHMENT_BYTES_PER_DAY:
+            added_all = self._add_bytes(f"{_ALL_ACCOUNTS}{today}", total)
+        except MailboxError:
+            self._add_bytes(f"{mine}{today}", -total)
+            raise
+        try:
+            self._attachment_caps(mine, today, 0, added_mine, added_all)
+        except MailboxError:
+            self._add_bytes(f"{mine}{today}", -total)
+            self._add_bytes(f"{_ALL_ACCOUNTS}{today}", -total)
+            raise
+
+    def _attachment_caps(
+        self, mine: str, today: int, extra: int, mine_today: int, all_today: int
+    ) -> None:
+        """Raise when a cap would be passed. `extra` is not yet counted; `mine_today` and
+        `all_today`, when not 0, are today's totals just written (read again otherwise)."""
+        days = range(today - _HELD_DAYS + 1, today + 1)
+        reads: list[tuple[str, str | None]] = [(f"{mine}{d}", None) for d in days]
+        reads += [(f"{_ALL_ACCOUNTS}{d}", None) for d in days]
+        values = [_count(v) for v in read_many(self.store, reads)]
+        held_mine, held_all = values[: len(days)], values[len(days) :]
+        if mine_today:
+            held_mine[-1] = mine_today
+        if all_today:
+            held_all[-1] = all_today
+        retry = DAY - int(self._now()) % DAY
+        if held_mine[-1] + extra > ATTACHMENT_BYTES_PER_DAY:
             raise MailboxError(
                 "rate_limited",
-                f"This account has attached {used} bytes today. The daily limit is "
-                f"{ATTACHMENT_BYTES_PER_DAY}.",
-                retry_after_seconds=DAY - int(self._now()) % DAY,
+                "These files would pass the bytes this account may attach in a day "
+                f"({ATTACHMENT_BYTES_PER_DAY}).",
+                retry_after_seconds=retry,
             )
-        if write:
-            self.store.set(key, str(used + total), ex=DAY)
+        if sum(held_mine) + extra > ATTACHMENT_BYTES_HELD_PER_ACCOUNT:
+            raise MailboxError(
+                "rate_limited",
+                "This account's files on messages would pass the "
+                f"{ATTACHMENT_BYTES_HELD_PER_ACCOUNT} bytes it may keep at once. Files go "
+                "with their message after 14 days.",
+                retry_after_seconds=retry,
+            )
+        if sum(held_all) + extra > ATTACHMENT_BYTES_HELD:
+            raise MailboxError(
+                "rate_limited",
+                "This server is holding as many files on messages as it can. Try again "
+                "tomorrow, or send the file another way.",
+                retry_after_seconds=retry,
+            )
+
+    def _add_bytes(self, key: str, delta: int) -> int:
+        """Add `delta` to a byte counter in one step (compare-and-swap), and return the new
+        total. A counter kept busy by other sends refuses instead of guessing."""
+        ex = _HELD_DAYS * DAY
+        for _ in range(16):
+            raw = self.store.get(key)
+            if raw is None:
+                if self.store.set_if_absent(key, str(max(delta, 0)), ex=ex):
+                    return max(delta, 0)
+                continue
+            new = max(_count(raw) + delta, 0)
+            if self.store.swap(key, raw, str(new)):
+                return new
+        raise MailboxError(
+            "rate_limited",
+            "Too many files are being sent at once. Try again.",
+            retry_after_seconds=1,
+        )
 
     def _store_attachments(self, message: dict[str, Any], files: list[Prepared]) -> None:
         """Save each file's parts, then its record. Saving the same files again (a retry
@@ -749,7 +832,7 @@ class AttachmentMixin:
             "g": sorted(rights.groups),
             "m": rights.max_bytes,
         }
-        self.store.set(f"bridge:attdl:{token}", json.dumps(record), ex=DOWNLOAD_URL_TTL)
+        self.store.set(_download_key(token), json.dumps(record), ex=DOWNLOAD_URL_TTL)
         return f"{self.base_url}{DOWNLOAD_PATH}{token}"
 
     def _download_refusal(
@@ -777,7 +860,7 @@ class AttachmentMixin:
         or narrowing a role also stops a link handed out before."""
         if not _DOWNLOAD_TOKEN.fullmatch(token or ""):
             raise MailboxError("not_found", "Not found.")
-        raw = self.store.get(f"bridge:attdl:{token}")
+        raw = self.store.get(_download_key(token))
         try:
             data = json.loads(raw) if raw else None
             att, reader, exp = str(data["a"]), str(data["r"]), int(data["e"])  # type: ignore[index]

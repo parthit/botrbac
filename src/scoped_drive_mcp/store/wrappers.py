@@ -173,6 +173,13 @@ _SIGNED_PREFIXES = (
     "term:webhook:",
     # A request from a paired person (peer_requests.py): it names who would get access.
     "peerreq:",
+    # Files on messages (bridge/attachments.py): the record of each file, its encrypted
+    # pieces and its download links. Signed with the key name, so a piece or a record
+    # copied over another attachment's, or a link written by hand, reads as missing.
+    # Never read unsigned: none were signed before, and those are refused.
+    "bridge:att:",
+    "bridge:attpart:",
+    "bridge:attdl:",
     # Which Google account an address belongs to (tenancy.py): it decides who may sign in.
     "acct:sub:",
 )

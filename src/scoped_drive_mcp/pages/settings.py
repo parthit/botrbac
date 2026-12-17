@@ -940,11 +940,11 @@ def settings_pages(
         if ctx.mcp_oauth is not None:
             email = str(request.session.get("owner") or "")
             try:
-                for grant in await blocking(ctx.mcp_oauth.list_grants, email):
-                    if grant.agent_role == slug and await blocking(
-                        ctx.mcp_oauth.revoke, grant.id, email
-                    ):
-                        ended += 1
+                # revoke_all, not list_grants: an approval whose app has not exchanged its
+                # code yet is not listed, and must end too.
+                ended, failed = await blocking(ctx.mcp_oauth.revoke_all, email, agent_role=slug)
+                if failed:
+                    raise RuntimeError("a connection could not be ended")
             except Exception:
                 logger.warning("could not end a role's connections", exc_info=True)
                 return action_done(

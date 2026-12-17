@@ -81,7 +81,7 @@ from .oauth_records import (  # noqa: F401
     RegistrationError,
     TokenError,
 )
-from .policy import tools_off
+from .policy import FEATURES, tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
 from .wag import ACCESS_TTL as WAG_ACCESS_TTL
@@ -1000,7 +1000,12 @@ class McpOAuth:
         # As in `approve`: the role and switches before the grant, so it is never usable
         # without them. The tenant's index last but one: it names a grant checked on use.
         self.store.set(_role_key(grant.id), role)
-        self.store.set(_features_key(grant.id), _features_json(features or {}))
+        # Agents that connect unattended start with the least access: every extra off
+        # (the mailbox, Shared with me, X, Gmail, files on messages), as the consent page
+        # starts them, until the owner switches one on in Connections.
+        chosen = {name: False for name in FEATURES}
+        chosen.update(features or {})
+        self.store.set(_features_key(grant.id), _features_json(chosen))
         assert grant.wag_tenant is not None
         self.store.set(_wag_tenant_key(grant.wag_tenant), grant.id)
         self._save_grant(grant)
@@ -1371,10 +1376,12 @@ class McpOAuth:
         views.sort(key=lambda item: item.created_at, reverse=True)
         return views
 
-    def revoke_all(self, email: str) -> tuple[int, int]:
+    def revoke_all(self, email: str, *, agent_role: str | None = None) -> tuple[int, int]:
         """End every connection of `email`, including approvals whose code has not been
         exchanged yet (list_grants does not show those). Returns (ended, failed): one
-        failure does not stop the rest.
+        failure does not stop the rest. With `agent_role`, only the connections bound to
+        that named role: deleting a role must also end an approval its app has not yet
+        exchanged, or a later role with the same name would hand it its files.
 
         A full scan of the grants hash, like `_make_room` and `prune`: grants are not
         indexed by account. It runs only when a person presses Disconnect all. A second
@@ -1385,9 +1392,12 @@ class McpOAuth:
             found = 0
             for grant_id, raw in self.store.hgetall(GRANTS_KEY).items():
                 try:
-                    if OAuthGrant.from_json(raw).email != email:
-                        continue
+                    grant = OAuthGrant.from_json(raw)
                 except (ValueError, KeyError, TypeError):
+                    continue
+                if grant.email != email:
+                    continue
+                if agent_role is not None and grant.agent_role != agent_role:
                     continue
                 found += 1
                 try:

@@ -44,7 +44,7 @@ server = [
     "pydantic-settings>=2.6",
     # `botrbac serve` reads its env file with it. Already installed through pydantic-settings.
     "python-dotenv>=1.0",
-    "starlette>=0.40",
+    "starlette>=0.49.1",
     "uvicorn>=0.32",
     "upstash-redis>=1.9.0",
     "jinja2>=3.1.6",

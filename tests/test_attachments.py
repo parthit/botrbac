@@ -19,6 +19,7 @@ from scoped_drive_mcp.bridge.attachments import (
     MAX_ATTACHMENTS,
     OVERFLOW_NAME,
     AttachmentRights,
+    _download_key,
     clean_filename,
 )
 from scoped_drive_mcp.config import Role
@@ -738,7 +739,7 @@ def test_a_download_link_stops_once_the_app_may_no_longer_read(owner_c, p2_app) 
     path = opened["download_url"].split("://", 1)[1].split("/", 1)[1]
     assert owner_c.get("/" + path).content == PNG
     token = path.rsplit("/", 1)[1]
-    reader = json.loads(p2_app.state.mailbox.store.get(f"bridge:attdl:{token}"))["r"]
+    reader = json.loads(p2_app.state.mailbox.store.get(_download_key(token)))["r"]
     grant_id = reader.split("#", 1)[1]
 
     off = {k: v for k, v in on.items() if k != "feature_attachments_read"}
