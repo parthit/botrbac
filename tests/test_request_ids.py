@@ -214,6 +214,34 @@ def test_an_auth_failure_line_carries_the_id(c, capsys) -> None:
     assert line["request_id"] == r.headers["x-request-id"]
 
 
+def test_a_refused_request_says_what_the_caller_called_itself(c, capsys, monkeypatch) -> None:
+    """ "Who was this?" needs an answer afterwards: the caller's own name for itself, cut to
+    plain text, and the country only when the host (not the caller) reports it."""
+    monkeypatch.delenv("VERCEL", raising=False)
+    capsys.readouterr()
+    hostile = "SofyaBot/1.0 (+https://sofya.co/bot)\x1b[31m\u00e9 " + "x" * 500
+    sent = {"User-Agent": hostile.encode("latin-1"), "X-Vercel-IP-Country": "DE"}
+    assert c.get("/mcp", headers=sent).status_code == 401
+    (line,) = lines(capsys, "auth")
+    assert line["reason"] == "missing_token"
+    assert line["agent"].startswith("SofyaBot/1.0 (+https://sofya.co/bot) [31m x")
+    assert len(line["agent"]) == 120 and line["agent"].isascii() and line["agent"].isprintable()
+    # Off Vercel the country header is whatever the caller typed, so it is not recorded.
+    assert "country" not in line
+
+    monkeypatch.setenv("VERCEL", "1")
+    for country, kept in (("de", "DE"), ("Germany<b>", None)):
+        capsys.readouterr()
+        r = c.post(
+            "/mcp",
+            json={},
+            headers={"Authorization": "Bearer nope", "X-Vercel-IP-Country": country},
+        )
+        assert r.status_code == 401
+        (line,) = lines(capsys, "auth")
+        assert line["reason"] == "invalid_token" and line.get("country") == kept
+
+
 def test_a_tool_call_outside_a_request_writes_its_audit_line_only(app, capsys) -> None:
     import anyio
 
