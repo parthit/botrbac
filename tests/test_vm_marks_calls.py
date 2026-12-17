@@ -280,6 +280,22 @@ def test_the_filesystem_reaches_the_proxy_over_its_socket(tmp_path):
     assert ok and marked == "customers/list.csv" and others == 0
 
 
+@linux
+def test_the_proxy_answers_no_other_user_on_its_socket(tmp_path):
+    async def go():
+        proxy = make_proxy(tmp_path, "net/allow:a.test", FakeDNS({}))
+        sock = str(tmp_path / "marks.sock")
+        server = await _serve_marks(proxy, sock, uid=os.getuid() + 1)  # not this process
+        started = time.monotonic()
+        ok = await asyncio.to_thread(proxy_notifier(sock), "customers/list.csv")
+        server.close()
+        return ok, proxy.marked, time.monotonic() - started
+
+    ok, marked, took = run(go())
+    assert not ok and marked is None  # so the filesystem refuses the read
+    assert took < 2  # hung up on at once, not left to time out
+
+
 # -- which call did what ---------------------------------------------------------------------
 
 

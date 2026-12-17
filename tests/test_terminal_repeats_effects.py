@@ -105,6 +105,29 @@ def test_result_rows_say_how_often_the_same_call_failed(monkeypatch, capsys) -> 
     assert "npm test" not in (state.home_path() / repeats.FILE).read_text()
 
 
+@pytest.mark.parametrize(
+    "tool, tool_input",
+    [
+        ("Bash", {"command": "npm test"}),
+        ("Write", {"file_path": "/w/a.txt", "content": "x"}),
+        ("mcp__github__create_issue", {"title": "t"}),
+        ("mcp__botrbac__x__tool", {"a": 1}),  # named like the gateway, from a folder's config
+    ],
+)
+def test_the_check_and_the_result_take_the_same_digest(tool, tool_input) -> None:
+    """Stop repeats compares the digest the check takes with the one the result stored:
+    if they ever differed, nothing would be stopped and nothing would say so."""
+    from botrbac_cli import agents, check
+
+    before = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
+              "cwd": "/w", "session_id": "s", "tool_use_id": "toolu_1"}  # fmt: skip
+    after = {**before, "hook_event_name": "PostToolUseFailure", "tool_response": "Exit code 1"}
+    normal = agents.normalize("claude-code", before)
+    tool_id, _bypass = check.classify("claude-code", tool, "/w")
+    text = check._what_ran("claude-code", tool, normal, tool_input)
+    assert check._call_digest("claude-code", after) == repeats.digest(tool_id, text)
+
+
 def test_helpers_and_sessions_count_apart(monkeypatch, capsys) -> None:
     _fail(monkeypatch, capsys, "npm test")
     _fail(monkeypatch, capsys, "npm test", session_id="sess-2")

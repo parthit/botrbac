@@ -426,6 +426,9 @@ What to know before relying on it:
   marked by an earlier run or by a role's or the org's rules is not readable in that run.
 - **If the proxy cannot be told, the read is refused.** The filesystem waits for the proxy's
   answer before it hands out the first byte.
+- **Idle connections are closed too.** A connection the agent has opened to the proxy but not
+  yet sent a request on has no known host, so it is closed at the marked read like one to
+  another host. A client that keeps such connections ready sees one reset and reconnects.
 - **Marks are kept by path.** A file you rename or copy outside the sandbox loses its mark. If
   the list cannot be read, or passes 200,000 paths, every file counts as marked until you run
   `vm marks clear --all`.
@@ -628,6 +631,8 @@ the sandbox: there is no login inside it, so there is no key to seal to.
 
 What it is not:
 
+- **It is information, not a security signal.** Nothing should be allowed, refused or trusted
+  because of a `call` row or its "not named" counts. The reasons follow.
 - **The start, the end and the text of a call come from the agent's own hook**, inside the
   sandbox, in a settings file the agent can edit. An agent that removes the hook gets effects no
   call claims (they are still in the per-operation audit). One that runs `botrbac vm note` itself

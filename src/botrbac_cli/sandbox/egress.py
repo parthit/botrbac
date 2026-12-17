@@ -1407,15 +1407,16 @@ async def _accept_handoffs(
                 conn.sendall(b"K")
 
 
-async def _serve_marks(proxy: EgressProxy, path: str) -> asyncio.Server:
+async def _serve_marks(proxy: EgressProxy, path: str, uid: int = 0) -> asyncio.Server:
     """The filesystem (root, `marks.proxy_notifier`) says here that a marked file is about
-    to be read, and waits for the `K`: by then the proxy has narrowed."""
+    to be read, and waits for the `K`: by then the proxy has narrowed. Any peer but `uid`
+    (root) is hung up on without an answer, which the filesystem reads as "refuse"."""
 
     async def told(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             sock = writer.get_extra_info("socket")
             creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-            if struct.unpack("3i", creds)[1] != 0:
+            if struct.unpack("3i", creds)[1] != uid:
                 return
             line = await asyncio.wait_for(reader.readline(), 5)
             try:

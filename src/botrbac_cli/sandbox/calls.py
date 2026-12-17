@@ -365,7 +365,11 @@ class CallBook:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(path)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        sock.bind(str(path))
+        old = os.umask(0o077)  # never wider than its owner, not even before the chmod
+        try:
+            sock.bind(str(path))
+        finally:
+            os.umask(old)
         os.chmod(path, 0o600)
         if owner is not None:
             os.chown(path, *owner)  # the agent's hook runs as this user

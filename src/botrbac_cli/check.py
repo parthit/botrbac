@@ -274,7 +274,8 @@ def _call_digest(agent: str, payload: Any) -> str:
     same tool id and the same text of its input."""
     normal = agents.normalize(agent, payload)
     tool = tool_name(normal)
-    tool_id, _bypass = classify(agent, tool)
+    cwd = normal.get("cwd") if isinstance(normal, dict) else None
+    tool_id, _bypass = classify(agent, tool, cwd if isinstance(cwd, str) else None)
     tool_input = normal.get("tool_input") if isinstance(normal, dict) else None
     return repeats.digest(tool_id, _what_ran(agent, tool, normal, tool_input))
 
