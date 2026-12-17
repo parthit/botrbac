@@ -5,10 +5,11 @@ browser by tests/browser/tab_guard/run.mjs."""
 import io
 import json
 import struct
+from pathlib import Path
 
 import pytest
 
-from botrbac_cli import policy, state, tabguard
+from botrbac_cli import patterns, policy, state, tabguard
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
 from scoped_drive_mcp.terminal import present
@@ -176,6 +177,18 @@ def test_site_blocked_decides_as_the_extension_does() -> None:
     assert not tabguard.site_blocked(rules, "docs.google.com")
     cache_policy(["site-off/*"], name="None")
     assert tabguard.site_blocked(_ask({"type": "rules"})["rules"], "docs.google.com")
+
+
+VECTORS = json.loads((Path(__file__).parent / "tab_guard_vectors.json").read_text())["cases"]
+
+
+@pytest.mark.parametrize("case", VECTORS, ids=[c["name"] for c in VECTORS])
+def test_the_same_cases_the_extension_is_held_to(case) -> None:
+    """tests/node/tab-guard-rules.test.mjs runs these against the extension's rules.js."""
+    rules, host = case["rules"], case["host"]
+    assert tabguard.site_blocked(rules, host) is case["blocked"]
+    look = rules["read_all"] or patterns.host_in(host, rules["read"])
+    assert look is case["look_only"]
 
 
 def test_check_in_starts_a_sync_at_most_once_a_minute_and_does_not_wait(monkeypatch) -> None:
