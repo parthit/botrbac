@@ -125,7 +125,10 @@
         the tool name, the connection name, your decision, and the file name only when your
         sign-in can already see that file.</li>
     <li>An activity log of the last 500 events: time, tool name, allow or deny, and ids.
-        The same lines go to the host’s logs. They do not include file contents.</li>
+        The same lines go to the host’s logs. They do not include file contents. For a
+        connection that was refused before anyone signed in, the line also has the name
+        the app gave for itself (its user agent) and, on Vercel, the two-letter country
+        Vercel reports. The caller’s IP address is not written to it.</li>
     <li>A signed session cookie in your browser for about 8 hours. Signing out deletes
         that cookie. It does not contain your files, and signing out does not delete the
         stored refresh token or the list you ticked.</li>
@@ -191,6 +194,6 @@
   <p>Bot RBAC is not directed at children under 13 and does not knowingly collect
      their information.</p>
   <p>See also the <a href="/terms">terms of service</a>.</p>
-  <p class="muted">Last updated November 25, 2026.</p>
+  <p class="muted">Last updated December 16, 2026.</p>
 </div>
 {% endblock %}

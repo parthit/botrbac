@@ -7,6 +7,17 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Changed
+
+- Activity tells a request with no key apart from one with a wrong or expired key. Every app, crawler
+  and directory asks once without a key to learn where to sign in; that row now reads "An app asked to
+  connect without a key … Nothing was shared." with a neutral **Not signed in** mark. A key that was
+  presented and refused keeps the red **Blocked** mark and now counts in the **Blocked** filter (at most
+  one row an hour, as before). Both rows, and the server log's `"event":"auth"`
+  line, now say what the caller called itself (its user agent) and, on Vercel, its country, so "who was
+  this?" can be answered after the host's own logs have expired. The caller's address is not recorded,
+  and the privacy page lists the two new fields.
+
 ## [0.3.0] - 2026-12-16
 
 ### Highlights
