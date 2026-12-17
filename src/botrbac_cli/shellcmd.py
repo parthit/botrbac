@@ -720,11 +720,14 @@ def git_command(words: list[str]) -> int | None:
 
 
 # `git config` forms that only read or take settings out.
+# Options that make `git config` read or remove, wherever they stand.
 _GIT_CONFIG_READS = frozenset(
     {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color",
-     "--get-colorbool", "-l", "--list", "--unset", "--unset-all", "--remove-section",
-     "get", "list", "unset", "remove-section"}
+     "--get-colorbool", "-l", "--list", "--unset", "--unset-all", "--remove-section"}
 )  # fmt: skip
+# The same as subcommands (git 2.46+): only as the first word that is not an option. Later,
+# git reads such a word as a value pattern and writes anyway (`git config alias.x '!cmd' get`).
+_GIT_CONFIG_READ_COMMANDS = frozenset({"get", "list", "unset", "remove-section"})
 _GIT_CONFIG_VALUES = frozenset(
     {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "-t"}
 )
@@ -733,19 +736,25 @@ _GIT_CONFIG_VALUES = frozenset(
 def git_config_writes(words: list[str]) -> list[str]:
     """The settings `git config …` would write that name a program (git_key_runs_program),
     given the words after `config`. `-e` (an editor over the whole file) counts as one."""
-    if any(w in ("-e", "--edit", "edit") for w in words):
-        return ["git config --edit"]
-    if any(w in _GIT_CONFIG_READS or w.startswith("--get") for w in words):
-        return []
-    plain, skip = [], False
+    plain, options, skip = [], [], False
     for word in words:
         if skip:
             skip = False
         elif word in _GIT_CONFIG_VALUES:
             skip = True
-        elif not word.startswith("-"):
+        elif word.startswith("-"):
+            options.append(word)
+        else:
             plain.append(word)
-    if "--rename-section" in words:
+    if plain[:1] == ["edit"] or any(w in ("-e", "--edit") for w in options):
+        return ["git config --edit"]
+    if any(w in _GIT_CONFIG_READS or w.startswith("--get") for w in options):
+        return []
+    if plain[:1] and plain[0] in _GIT_CONFIG_READ_COMMANDS:
+        return []
+    if plain[:1] == ["rename-section"]:
+        return [f"git config {w}" for w in plain[2:3] if git_key_runs_program(w)]
+    if "--rename-section" in options:
         return [f"git config {w}" for w in plain[1:2] if git_key_runs_program(w)]
     if plain[:1] != ["set"] and len(plain) < 2 and not {"--add", "--replace-all"} & set(words):
         return []  # `git config core.pager`: a key alone is read, not written

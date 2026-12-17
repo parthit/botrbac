@@ -258,6 +258,12 @@ def test_the_git_pocs_really_run_a_program(command, tmp_path) -> None:
         "git config --edit --global",
         "git config --rename-section evil alias",
         "cd src && git config core.editor evil",
+        # A read word after the key is a value pattern to git, which still writes (PR review).
+        "git config alias.x '!touch PWNED' get",
+        "git config alias.x '!touch PWNED' list",
+        "git config core.fsmonitor 'touch PWNED' unset",
+        "git config core.fsmonitor 'touch PWNED' remove-section",
+        "git config rename-section evil alias",
     ],
 )
 def test_git_config_writing_a_program_setting_is_refused(command) -> None:
@@ -277,6 +283,10 @@ def test_git_config_writing_a_program_setting_is_refused(command) -> None:
         "git config list",
         "git config --unset alias.st",
         "git config pull.rebase true",
+        "git config get alias.st",
+        "git config unset alias.st",
+        "git config --unset alias.st '!old'",
+        "git config user.name edit",
     ],
 )
 def test_other_git_config_still_passes(command) -> None:
