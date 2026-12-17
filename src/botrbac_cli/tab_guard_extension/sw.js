@@ -65,6 +65,7 @@ async function refresh() {
 // taken just as the role changes) would both add rules, and only one set would be
 // remembered and removed later.
 let ruleWork = Promise.resolve();
+const leftover = new Map(); // entry of a released tab whose rules Chrome would not remove -> tabId
 function setRules(tabId, entry) {
   const run = ruleWork.then(async () => {
     const live = guarded.get(tabId) === entry;
@@ -81,6 +82,8 @@ function setRules(tabId, entry) {
       // Chrome refused the change (its rule limit, say). Chrome applies a change whole
       // or not at all, so the old rules stand; the next poll tries again.
       entry.retry = live;
+      // A tab the assistant has left keeps its rules until they are removed: remember it.
+      if (!live && entry.notes.size) leftover.set(entry, tabId);
       console.warn("Tab Guard: rules not applied to tab", tabId, error);
     }
   });
@@ -155,6 +158,10 @@ async function tick() {
     if (!taken.has(tabId)) await release(tabId);
     else if (entry.retry) await setRules(tabId, entry);
   }
+  for (const [entry, tabId] of [...leftover]) {
+    leftover.delete(entry);
+    await setRules(tabId, entry); // puts itself back if Chrome refuses again
+  }
 }
 
 function start() {
@@ -198,7 +205,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
     await chrome.tabs.update(tabId, { url: page }).catch(() => {});
     return;
   }
-  if (!block) entry.blocked = null;
+  entry.blocked = null;
   await show(tabId);
 });
 chrome.tabs.onRemoved.addListener((tabId) => release(tabId));
