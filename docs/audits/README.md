@@ -14,6 +14,7 @@ them as assurance from a third party.
 | [AUDIT-2026-12-11.md](AUDIT-2026-12-11.md) | `55864b8` | End-to-end security: server, every connection (Gmail new), sharing and mailbox, Terminal CLI, sandbox VM, CI and dependencies |
 | [AUDIT-2026-12-12.md](AUDIT-2026-12-12.md) | `d5dff45` | UI/UX only: dashboard and public site, scored per dimension |
 | [AUDIT-2026-12-14.md](AUDIT-2026-12-14.md) | `b0493bb` | Speed, load and functionality: round trips, many requests at once, cold start, the tool list |
+| [AUDIT-2026-12-17.md](AUDIT-2026-12-17.md) | `8bad483` | Red team after the first PyPI release: every feature, files on messages, agent identity (WAG), `botrbac serve`, Terminal and Tab Guard, the published package |
 
 ## How they were done
 

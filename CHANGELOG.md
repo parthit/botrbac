@@ -42,6 +42,101 @@ version may include breaking changes; they are called out under **Changed** or *
   this?" can be answered after the host's own logs have expired. The caller's address is not recorded,
   and the privacy page lists the two new fields.
 
+### Security
+
+From a red-team self-review of every feature after the first PyPI release
+([docs/audits/AUDIT-2026-12-17.md](docs/audits/AUDIT-2026-12-17.md)).
+
+- Requests page: one-click **Approve** is no longer offered for a folder or a shortcut. It said "This
+  allows only this one item, not the folder it is in", but approving a folder allowed everything in it,
+  now and later. The Inbox was fixed for this on 2026-12-11; both pages now follow one rule.
+- Deleting a named role also ends an approval whose app has not yet collected its token. Before, such an
+  app could collect it afterwards and reach a later role that took the same name, without anyone
+  approving that.
+- A trusted agent platform (Workload Authorization Grants) starts with every extra off: the Mailbox,
+  Shared with me, X and Gmail. Its agents connect unattended, and they started with the Mailbox, Shared
+  with me and X on. Switch each on in Connections.
+- Files on messages: their records, their encrypted pieces and their download links are signed records,
+  and a link is kept under a hash of its token. Someone able to write to the store, without
+  `ENCRYPTION_KEY`, could copy another person's pieces over their own attachment and read them, swap a
+  file for their own, or write a download link by hand. Files attached before this upgrade can no longer
+  be opened.
+- Files on messages: the daily allowance (100 MB an account) is counted atomically, so sends at the same
+  moment cannot all pass it, and what is kept is capped too: 200 MB an account and 1 GB for the whole
+  server, as a file lives with its message for 14 days. One account could otherwise fill a small store
+  for everyone.
+- Files on messages need the Mailbox switch as well as their own: with the Mailbox off, an upload for a
+  message still opened. Their uploads are also capped at `MAX_BYTES`. A deeply nested JSON file, or text
+  with an unpaired surrogate, is refused instead of failing with an internal error.
+- Checkouts: a write refused because another assistant holds a folder above it no longer names that
+  folder when the caller cannot see it (a folder above a role's items, or one since removed from
+  Allowed). A named role could learn its id and a name another app had written.
+- Dashboard: the session cookie is named with the `__Host-` prefix over HTTPS, so a sibling subdomain
+  cannot plant a session for the dashboard's host. Everyone is signed out once.
+- Activity: what an app that asked without a key called itself is marked "unchecked". Anyone can send
+  any name, such as a fake notice.
+- The server extra needs Starlette 0.49.1 or later (CVE-2025-54121: a large multipart upload could block
+  the server).
+- Self-hosting: the one-off copy from Redis to Postgres can no longer run twice. Deleting its flag in
+  Postgres brought back an old allowlist and Drive sign-in. It now copies only into a Postgres with none
+  of the admin's records, and marks Redis once done. Remove the Redis variables after the move; until
+  then each start logs a warning.
+- `botrbac serve` reads a `.env` it finds in the current folder only if it is a regular file that is
+  yours and that nobody else can change; otherwise it stops and says to use `--env-file`. A settings file
+  can no longer set proxy, TLS, Python, loader, `PATH`, `FORWARDED_ALLOW_IPS` or `VERCEL*` variables.
+- `botrbac serve` no longer writes uvicorn's access log, which recorded sign-in codes, download links and
+  addresses. The app's own request line, with the route template, is still logged.
+- `botrbac serve --init` and `scripts/make_secrets.py --write-env` refuse a settings file that is a
+  symbolic link or belongs to another user, instead of writing secrets into what it points to. Name the
+  real file with `--env-file`.
+- `APP_BASE_URL` with a user name, query or fragment (`http://localhost:80@evil.example`) is refused.
+- Upstash Redis commands are no longer retried, so a retried write cannot report the wrong result.
+- A `DATABASE_URL` to another computer with no `sslmode` uses `sslmode=require` instead of allowing
+  plain text.
+- A `.vercelignore` keeps `.env` and other secret files out of `vercel deploy` uploads.
+- Notion: a formula column is shown only when it uses nothing but the row's own properties. One that
+  reads through a relation or rollup, and so could show text from pages you did not allow, reads as
+  "[formula hidden: it may use pages that are not allowed]".
+- Spreadsheets: cell formats, number formats and rich-text runs count more toward the extraction limits,
+  so a small `.xlsx` can no longer cost seconds of CPU and hundreds of MB. With `EXTRACT_ISOLATION=0`,
+  reads in the server's own process share the isolated worker's limit on reads at once.
+- Gmail: `gmail_read_thread` fetches only the messages under an allowed label, one at a time, and stops
+  once the answer is full; mail under other labels is no longer downloaded.
+- Gmail: when a message's Reply-To is at another domain than its From, `gmail_draft_reply` says so
+  (`reply_to_differs`): the draft does not go to the sender shown. Nothing is sent, as before.
+- Notion: a number too large to store is refused with a clear error, not an internal one.
+- OneDrive: names with invisible formatting characters (such as a right-to-left override) or look-alike
+  slashes are refused.
+- X: `twitter_list_allowed` and the docs say that a list's owner decides its members, so a list someone
+  else owns can bring in new accounts later.
+- Terminal (`cmd/` roles): commands the shell would evaluate as arithmetic are refused: an assignment
+  other than a plain number to `OPTIND`, `RANDOM` or another integer variable, `declare -i` or `-n`, `let`,
+  and a subscript or prompt variable (`PS4`) handed to a builtin. Each could run a command that never
+  appeared in the command line, under a role allowing only `ls`.
+- Terminal (`cmd/` roles): a wrapper's options must be plain words. `env -u{X,} ls touch f` could make
+  bash run a different program from the one botrbac read. Redirects to `/dev/tcp/…` or `/dev/udp/…`, or to
+  a variable or `~` that could become one, are refused: bash opens a network connection for them itself.
+- Terminal: the hook refuses any change to botrbac itself, not only removing it: its program, its code and
+  the Tab Guard extension, its virtual environment and Python, and a new `.pth` or `sitecustomize.py`. It
+  also refuses reinstalling or upgrading botrbac from an agent, and `uv tool install --force` or
+  `pipx install --force`. An agent could replace the program with one that allows everything. Update
+  botrbac yourself.
+- Terminal: a link made in the same command can no longer reach protected files
+  (`ln -s ~/.claude x && cp evil x/settings.json`), nor can any link to a protected file, a folder above
+  one, your home, the project or `/`.
+- Terminal: agents can no longer change shell startup files (`~/.bashrc`, `~/.zshrc`, `~/.profile` and the
+  rest) or git config and hooks (`~/.gitconfig`, `.git/config`, `.git/hooks`). The shell or git would
+  run commands from them that the hook never saw. Reading them is still allowed.
+- Terminal: without `botrbac` on PATH, the hook runs `python -P -m botrbac_cli`, so a file in the
+  agent's folder (such as `json.py`) cannot run inside the hook.
+- Tab Guard: a page in a tab an assistant is using can no longer get round the role's sites by opening
+  another tab or window (`window.open`, `target=_blank`, a popup). Tabs it opens are held to the same
+  rules until the assistant lets go. Your own new tabs may be held for a moment (at most 1.5 s) and are
+  reloaded if their first page was refused.
+- Tab Guard: look-only, never-these-sites and only-these-sites also hold a site's own service worker
+  while an assistant is using that site, so a page cannot send through it.
+
+
 ## [0.3.0] - 2026-12-16
 
 ### Highlights
