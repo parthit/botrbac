@@ -544,14 +544,23 @@ class AttachmentMixin:
         try:
             added_all = self._add_bytes(f"{_ALL_ACCOUNTS}{today}", total)
         except MailboxError:
-            self._add_bytes(f"{mine}{today}", -total)
+            self._give_back(total, f"{mine}{today}")
             raise
         try:
             self._attachment_caps(mine, today, 0, added_mine, added_all)
         except MailboxError:
-            self._add_bytes(f"{mine}{today}", -total)
-            self._add_bytes(f"{_ALL_ACCOUNTS}{today}", -total)
+            self._give_back(total, f"{mine}{today}", f"{_ALL_ACCOUNTS}{today}")
             raise
+
+    def _give_back(self, total: int, *keys: str) -> None:
+        """Take back bytes counted for a send that was refused. Best effort: when the
+        store fails here the caller's refusal still goes out (not this failure), and the
+        bytes stay counted, which only makes the caps stricter until the day ends."""
+        for key in keys:
+            try:
+                self._add_bytes(key, -total)
+            except Exception:
+                logging.getLogger(__name__).warning("attachment_refund_failed", exc_info=True)
 
     def _attachment_caps(
         self, mine: str, today: int, extra: int, mine_today: int, all_today: int

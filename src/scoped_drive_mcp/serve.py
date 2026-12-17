@@ -287,7 +287,8 @@ def main(
         except ValueError as why:
             print(
                 f"Not reading {path.absolute()}: {why}. If it is your settings file, make it "
-                f"yours and private (chmod 600 {path}), or name it with --env-file {path}.",
+                f"yours and private (chmod 600 {path}), or name it with "
+                f"--env-file {path.resolve()}.",
                 file=sys.stderr,
             )
             return 1

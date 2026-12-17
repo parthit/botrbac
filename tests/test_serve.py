@@ -247,7 +247,7 @@ def test_a_found_file_others_can_change_is_not_read(clean, capsys, mode) -> None
     env.chmod(mode)
     assert cli.main(["serve", "--check"]) == 1
     err = capsys.readouterr().err
-    assert "other users can change it" in err and "--env-file .env" in err
+    assert "other users can change it" in err and f"--env-file {env.resolve()}" in err
     assert "OWNER_EMAIL" not in os.environ and "DATABASE_URL" not in os.environ
 
 
@@ -265,7 +265,9 @@ def test_a_found_link_is_not_read_but_a_named_one_is(clean, capsys) -> None:
     real.write_text("OWNER_EMAIL=me@example.com\n")
     (clean / ".env").symlink_to(real)
     assert cli.main(["serve", "--check"]) == 1
-    assert "is a symbolic link" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    # The way out names the file the link points at, not the link again.
+    assert "is a symbolic link" in err and f"--env-file {real.resolve()}." in err
     assert "OWNER_EMAIL" not in os.environ
     cli.main(["serve", "--check", "--env-file", ".env"])
     assert os.environ["OWNER_EMAIL"] == "me@example.com"

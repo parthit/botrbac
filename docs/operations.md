@@ -205,7 +205,9 @@ people sent each other, which are held for a day or so and expire.
   marks Redis as moved, so it never runs again, even if someone deletes the flag in Postgres. **Remove the
   Redis variables (`KV_REST_API_*` / `UPSTASH_REDIS_REST_*`) once the move is done**, and disconnect the
   Upstash integration on Vercel so it does not set them again: until then every cold start logs a warning
-  and reads Redis once.
+  and reads Redis once. Because of that mark, pointing the same Redis at a new, empty Postgres later
+  copies nothing: to move into a second database on purpose, delete the key
+  `sdm:meta:moved_to_postgres` (and `sdm:meta:redis_admin_import_started`, if present) from Redis first.
 
 Three things to know before you rely on a backup:
 

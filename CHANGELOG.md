@@ -135,6 +135,8 @@ From a red-team self-review of every feature after the first PyPI release
   reloaded if their first page was refused.
 - Tab Guard: look-only, never-these-sites and only-these-sites also hold a site's own service worker
   while an assistant is using that site, so a page cannot send through it.
+- Tab Guard: a tab is no longer pulled off an allowed page it has just moved to because, a moment
+  earlier, it was on a site that is off.
 
 
 ## [0.3.0] - 2026-12-16

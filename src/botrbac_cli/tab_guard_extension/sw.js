@@ -139,11 +139,16 @@ async function check(tabId, url) {
   const block = siteBlock(rules, hostOf(url));
   if (block) {
     // Also when it was already taken away once and has been sent to another such site.
+    // Only while it is still there: a tab that has since gone on to an allowed page is not
+    // pulled back off it, nor one already on its way to another page (that page gets its
+    // own check, and the rules keep requests off this site meanwhile).
+    const now = await chrome.tabs.get(tabId).catch(() => null);
+    if (now?.url !== url || (now.pendingUrl && now.pendingUrl !== url)) return;
     entry.blocked = block;
-    await log("outside", { tabId, host: hostOf(url) });
-    report(tabId, { kind: "open", ...block });
     const page = chrome.runtime.getURL("blocked.html") + "?from=" + encodeURIComponent(url);
     await chrome.tabs.update(tabId, { url: page }).catch(() => {});
+    await log("outside", { tabId, host: hostOf(url) });
+    report(tabId, { kind: "open", ...block });
     return;
   }
   entry.blocked = null;

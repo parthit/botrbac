@@ -68,7 +68,8 @@ def read_own_file(path: Path, *, private: bool = False, tighten: bool = False) -
     append secrets to the file it points at (a shell or ssh config), and a `.env` someone
     else controls must not choose the admin. The checks (and, with `tighten`, the chmod to
     0600) are made on one handle opened without following links, so the file cannot be
-    swapped between the check and the use."""
+    swapped between the check and the use. Where the system has no owners or Unix modes
+    (Windows), only the link and regular-file checks are made."""
     if os.path.islink(path):
         raise ValueError("it is a symbolic link")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)

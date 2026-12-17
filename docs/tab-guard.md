@@ -11,7 +11,7 @@ You add the sites it must stay off, or may only look at, when you want them.
 
 | You add to the role | What happens in a tab an assistant is using |
 | --- | --- |
-| **Never on these sites** (`site-off/<host>`) | The tab is taken away from it there, and no request from that tab reaches the site |
+| **Never on these sites** (`site-off/<host>`) | The tab is taken away from it there (unless it is already on its way to another page), and no request from that tab reaches the site |
 | **Look only on these sites** (`site-read/<host>`, or every site) | It can read the page; what it sends, saves or deletes there is blocked |
 | **Only these sites** (`site/<host>`) | It cannot leave the list, and a page on the list can load or send nothing anywhere else |
 
