@@ -112,7 +112,8 @@ Read this before relying on it.
   when tried in Chromium. Look only has no such second layer.
 - **There is a gap of up to a third of a second** between an assistant taking a tab and the rules
   applying. In that moment it can read the whole page it took, on a never-site too, and one request it
-  sends on a look-only site can go out. The Chrome policy has no gap, for never-sites.
+  sends on a look-only site can go out. The same moment follows a restart of the extension (Chrome
+  stops and starts it) while an assistant holds a tab. The Chrome policy has no gap, for never-sites.
 - **Only these sites is strict.** A page on the list can load nothing from a site that is not: no
   pictures, fonts or scripts from elsewhere, because any of those could carry what the page shows out
   in an address. Many sites keep those on other hosts, and look broken until you add them. The popup's

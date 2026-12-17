@@ -70,13 +70,21 @@ function setRules(tabId, entry) {
     const live = guarded.get(tabId) === entry;
     const made = live ? tabRules(rules, tabId, nextRule) : [];
     nextRule += made.length;
-    await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [...entry.notes.keys()],
-      addRules: made.map((m) => m.rule),
-    });
-    entry.notes = new Map(made.map((m) => [m.rule.id, m.note]));
+    try {
+      await chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [...entry.notes.keys()],
+        addRules: made.map((m) => m.rule),
+      });
+      entry.notes = new Map(made.map((m) => [m.rule.id, m.note]));
+      entry.retry = false;
+    } catch (error) {
+      // Chrome refused the change (its rule limit, say). Chrome applies a change whole
+      // or not at all, so the old rules stand; the next poll tries again.
+      entry.retry = live;
+      console.warn("Tab Guard: rules not applied to tab", tabId, error);
+    }
   });
-  ruleWork = run.catch(() => {});
+  ruleWork = run;
   return run;
 }
 
@@ -143,8 +151,9 @@ async function tick() {
   for (const [tabId, url] of taken) {
     if (!guarded.has(tabId) && !url.startsWith(own)) await take(tabId, url);
   }
-  for (const tabId of [...guarded.keys()]) {
+  for (const [tabId, entry] of [...guarded]) {
     if (!taken.has(tabId)) await release(tabId);
+    else if (entry.retry) await setRules(tabId, entry);
   }
 }
 
@@ -180,7 +189,8 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
   const url = tab.url || "";
   if (url.startsWith(chrome.runtime.getURL(""))) return;
   const block = siteBlock(rules, hostOf(url));
-  if (block && !entry.blocked) {
+  if (block) {
+    // Also when it was already taken away once and has been sent to another such site.
     entry.blocked = block;
     await log("outside", { tabId, host: hostOf(url) });
     report(tabId, { kind: "open", ...block });
