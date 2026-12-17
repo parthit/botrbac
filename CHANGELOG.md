@@ -129,6 +129,37 @@ From a red-team self-review of every feature after the first PyPI release
   run commands from them that the hook never saw. Reading them is still allowed.
 - Terminal: without `botrbac` on PATH, the hook runs `python -P -m botrbac_cli`, so a file in the
   agent's folder (such as `json.py`) cannot run inside the hook.
+- Terminal (`cmd/` roles): git can no longer be told to run another program. Refused: `git -c` and
+  `--config-env` with a setting that names a program or another config (`core.fsmonitor`,
+  `core.sshCommand`, `core.pager`, `alias.*`, `include.*`, filters, diff drivers, credential helpers and
+  the rest), `git clone -c` with one, `--git-dir`, `--work-tree` and `--bare` (another repository brings
+  its own config and hooks), `rebase --exec`, `bisect run`, `submodule foreach`, `filter-branch`,
+  `--upload-pack` and similar, setting `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_*`, `GIT_EXEC_PATH` or
+  `GIT_TEMPLATE_DIR`, and `xargs` handing git its options. `GIT_SSH_COMMAND`, `GIT_EDITOR`, `GIT_PAGER`,
+  `EDITOR`, `PAGER` and the like are checked as commands: `GIT_EDITOR=true` needs `cmd/true`. Harmless
+  settings (`git -c user.name=…`, `-c color.ui=false`) and `git -C DIR` still pass.
+- Terminal: `git config` can no longer write a setting that makes git run a program (`git config
+  core.fsmonitor …`, `git config --global alias.x '!…'`, `git config -e`), for any role. `git config
+  user.name …` still works.
+- Terminal: `.git/commondir` is protected like `.git/config`: it tells git to take its config and hooks
+  from another folder.
+- Terminal: when botrbac's saved role is too old, the message says to run `botrbac sync`, not only to
+  connect to the internet (a computer can be online and still hold an old role).
+- Terminal: a copy or an archive that spills its contents into your home, the project or a folder above a
+  protected file is refused when it would overwrite one (`cp -rT dir ~`, `cp -a src/. .`, `rsync -a dir/
+  ./`, `tar -x`, `unzip -d ~`, `cp x/.bashrc ~`), and when botrbac cannot list what it holds (an archive
+  from a pipe, `rsync --delete`, a folder another command in the line writes to first). `cp -r dir .`,
+  `cp file .`, and archives whose names botrbac can read and that touch none of these, still pass.
+  `gunzip ~/.bashrc.gz` counts as writing `~/.bashrc`.
+- Terminal: `.mcp.json` (in the project and in home) is protected like Claude Code's settings, and
+  agents can no longer change `.claude/skills`, `.claude/agents`, `.claude/commands`, `.claude/hooks`,
+  `.claude/plugins`, `.codex/skills` or `.gemini/commands`: a new MCP server, skill or plugin runs
+  unchecked commands the next time the agent starts. Reading them is still allowed.
+- Terminal: agents can no longer put programs into `~/.local/bin`, `~/bin` or any folder on PATH under
+  your home or the project (a program there runs in place of an allowed one with the same name).
+- Terminal: `botrbac doctor` checks that the program the hooks run still answers as this botrbac.
+- Terminal (`cmd/` roles): zsh's line-editor integer variables (`CURSOR`, `MARK` and the rest) join the
+  list of variables only a number may be assigned to.
 - Tab Guard: a page in a tab an assistant is using can no longer get round the role's sites by opening
   another tab or window (`window.open`, `target=_blank`, a popup). Tabs it opens are held to the same
   rules until the assistant lets go. Your own new tabs may be held for a moment (at most 1.5 s) and are
@@ -137,6 +168,22 @@ From a red-team self-review of every feature after the first PyPI release
   while an assistant is using that site, so a page cannot send through it.
 - Tab Guard: a tab is no longer pulled off an allowed page it has just moved to because, a moment
   earlier, it was on a site that is off.
+- Sandbox: `.git/commondir` (also under `.git/modules` and `.git/worktrees`) is read-only. It names the
+  folder git takes config and hooks from, so the agent could point git at a folder it wrote, and your
+  next `git status` would run its `core.fsmonitor`.
+- Sandbox: a symlink the agent makes may no longer go through, or end at, another symlink
+  (`up -> ..`, then `key -> up/secret/key.txt` reached a folder an `fs/deny` rule hides, on your disk),
+  nor point at a path no rule allows. A folder on the way of a link made earlier in the session cannot
+  be turned into a symlink either. Links to plain files and folders still work.
+- Sandbox: `truncate` on a FIFO, socket or device in the shared folder is refused, as opening one already
+  was. On a FIFO it used to hang every file operation in the sandbox.
+- Sandbox network: an IPv4 address written another way (`16843009`, `0x1010101`, `1.1.257`,
+  `01.1.1.1`) is refused. `net/allow:*` and learn mode took it as a name, and the system turned it into
+  the address, so it passed both "`*` matches names, not addresses" and `net/deny:<name>`.
+- Sandbox network: a request or response head with a bare CR or LF (or a NUL) inside a line is refused.
+  A host that reads a bare LF as a line end would have seen a header the proxy never checked.
+- Sandbox network: a plain-HTTP connection carries one request. Bytes after it (a second request,
+  perhaps with another `Host`) used to go to the host unchecked; now they end the connection.
 
 
 ## [0.3.0] - 2026-12-16

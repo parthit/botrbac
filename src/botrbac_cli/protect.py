@@ -26,10 +26,13 @@ import shlex
 import shutil
 import sys
 import sysconfig
+import tarfile
+import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import state
+from .shellcmd import git_command, git_config_writes
 
 # Codex's, Gemini CLI's and Cursor's files that hold botrbac's hook or gateway.
 OTHER_AGENT_FILES = (
@@ -39,6 +42,18 @@ OTHER_AGENT_FILES = (
     ".cursor/hooks.json",
     ".cursor/mcp.json",
 )
+
+# Claude Code's project MCP servers: a server added there starts, unchecked, the next time
+# the agent starts. Protected like settings.json, in the project and in home.
+MCP_FILE = ".mcp.json"
+# Folders whose files steer an agent: a skill can carry shell lines that run when it
+# loads, an agent definition sets its own tools, a plugin brings hooks and MCP servers.
+# Changing them is refused; reading them is not.
+EXTENSION_FOLDERS = (
+    (".claude", "skills"), (".claude", "agents"), (".claude", "commands"),
+    (".claude", "hooks"), (".claude", "plugins"), (".codex", "skills"),
+    (".gemini", "commands"),
+)  # fmt: skip
 
 # Tools that only read. They may look at protected files, but not at the login.
 READ_TOOLS = frozenset(
@@ -70,6 +85,7 @@ def markers() -> tuple[set[str], set[str]]:
         ".claude/settings.json",
         ".claude/settings.local.json",
         ".claude.json",
+        MCP_FILE,
         # The other agents' hook files (agents.HOOK_FILES), and the ones that list the
         # gateway or can switch hooks off.
         *OTHER_AGENT_FILES,
@@ -80,6 +96,7 @@ def markers() -> tuple[set[str], set[str]]:
         "nativemessaginghosts/com.botrbac.tab_guard.json",
     }
     protected |= _variants(home / ".claude" / "settings.json")
+    protected |= _variants(home / MCP_FILE)
     for name in OTHER_AGENT_FILES:
         protected |= _variants(home / name)
     protected |= _variants(state.home())
@@ -110,6 +127,8 @@ def _targets(cwd: Path) -> tuple[list[Path], list[Path]]:
         home / ".claude" / "settings.json",
         home / ".claude" / "settings.local.json",
         home / ".claude.json",
+        home / MCP_FILE,
+        cwd / MCP_FILE,
         cwd / ".claude" / "settings.json",
         cwd / ".claude" / "settings.local.json",
         *(base / name for base in (home, cwd) for name in OTHER_AGENT_FILES),
@@ -293,9 +312,33 @@ def _recursive(name: str, args: list[str]) -> bool:
     return False
 
 
-def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
+def _command_args(seg: list[str]) -> list[str]:
+    """A command's words without the assignments and wrappers before its program."""
+    args = list(seg)
+    while args and (_ASSIGNMENT.match(args[0]) or args[0] in _PREFIX_COMMANDS):
+        args.pop(0)
+    return args
+
+
+def _changes_anything(args: list[str]) -> bool:
+    """Whether a command may write files: anything but the look commands (_LOOK_COMMANDS,
+    `mkdir` and `touch` not counted), or a `>` redirect."""
+    name = os.path.basename(args[0]) if args else ""
+    looks = name in _LOOK_COMMANDS and name not in ("mkdir", "touch")
+    return bool(args) and (not looks or any(t in (">", ">>") for t in args))
+
+
+def _shell_words(
+    command: str,
+    base: Path,
+    depth: int = 0,
+    copies: list["Copy"] | None = None,
+    alone: bool = True,
+) -> list[Word]:
     """The words of a command line, each with the folder it resolves against (following
-    `cd DIR` through the line) and what its command does."""
+    `cd DIR` through the line) and what its command does. Copies that spill a folder's
+    or an archive's contents somewhere go in `copies` (_copy). `alone`: no other command
+    in the line could change what they copy before they run."""
     segments: list[list[str]] = [[]]
     for tok in _tokens(command)[: _MAX_WORDS * 4]:
         if tok and set(tok) <= set(";&|()"):
@@ -303,12 +346,15 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
         else:
             segments[-1].append(tok)
     out: list[Word] = []
-    for seg in segments:
-        args = list(seg)
-        while args and (_ASSIGNMENT.match(args[0]) or args[0] in _PREFIX_COMMANDS):
-            args.pop(0)
+    changes = [_changes_anything(_command_args(seg)) for seg in segments]
+    # Commands after a copy run after it, unless a pipe or `&` runs them alongside it.
+    together = any(t in ("|", "&", "|&") for t in _tokens(command)[: _MAX_WORDS * 4])
+    for index, seg in enumerate(segments):
+        args = _command_args(seg)
         if not args:
             continue
+        others = changes[:index] + (changes[index + 1 :] if together else [])
+        segment_alone = alone and not any(others)
         name = os.path.basename(args[0])
         rest = args[1:]
         if name in ("cd", "pushd"):
@@ -319,9 +365,17 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
                 found = _resolved(target, base)
                 base = found if found is not None else base
         if depth < 3 and name in _SHELLS and "-c" in rest[:-1]:
-            out += _shell_words(rest[rest.index("-c") + 1], base, depth + 1)
+            out += _shell_words(rest[rest.index("-c") + 1], base, depth + 1, copies, segment_alone)
         elif depth < 3 and name == "eval":
-            out += _shell_words(" ".join(rest), base, depth + 1)
+            out += _shell_words(" ".join(rest), base, depth + 1, copies, segment_alone)
+        if copies is not None:
+            copies += _copy(name, args, base, segment_alone)
+        out += [(w, base, "change") for w in _decompressed(name, args)]
+        if name == "git":
+            command_at = git_command(rest)
+            if command_at is not None and rest[command_at] == "config":
+                # A setting that names a program goes into .git/config or ~/.gitconfig.
+                out += [(w, base, "refuse") for w in git_config_writes(rest[command_at + 1 :])]
         git_grep = name == "git" and "grep" in rest
         sweep = name in _SWEEP_COMMANDS or _recursive(name, args) or git_grep
         if sweep and not any(_exists(a, base) for a in _paths(name, rest)):
@@ -370,6 +424,374 @@ def _shell_words(command: str, base: Path, depth: int = 0) -> list[Word]:
         if len(out) > _MAX_WORDS:
             break
     return out[:_MAX_WORDS]
+
+
+# ---- copies that spill a folder's or an archive's contents somewhere ------------------
+
+
+class Copy(NamedTuple):
+    """One copy: where it writes (`dest`), what (`sources`: words, or the archive's path),
+    and how. `contents`: what is inside each source lands in `dest` (`cp -rT`, `cp -r
+    src/.`, `rsync src/`, an archive); otherwise each source lands as `dest/<its name>`.
+    `archive`: the sources are archives (`""` in sources: stdin, or one botrbac cannot
+    list). `strip`: tar's --strip-components. `deletes`: rsync --delete."""
+
+    dest: Path
+    base: Path
+    sources: list[str]
+    contents: bool
+    archive: bool = False
+    strip: int = 0
+    deletes: bool = False
+    alone: bool = True
+
+
+# Copy commands' options that take the next word as their value (so it is not a path).
+_RSYNC_VALUES = frozenset(
+    {"-e", "--rsh", "-f", "--filter", "--exclude", "--include", "--files-from",
+     "--exclude-from", "--include-from", "-T", "--temp-dir", "--partial-dir", "--log-file",
+     "--chmod", "--chown", "--rsync-path", "--password-file", "--port", "--compare-dest",
+     "--copy-dest", "--link-dest", "--backup-dir", "--suffix", "--out-format", "-B",
+     "--block-size", "-M", "--remote-option", "--max-size", "--min-size", "--timeout",
+     "--bwlimit", "--usermap", "--groupmap", "--iconv", "--max-delete"}
+)  # fmt: skip
+_CP_VALUES = frozenset({"-S", "--suffix"})
+# tar's short options that take a value (the rest of the word, or the next word).
+_TAR_VALUES = "fCbTXKNgVLHI"
+_ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".gz", ".xz", ".bz2", ".zst", ".lzma", ".lz", ".Z")
+_DECOMPRESSORS = frozenset(
+    {"gunzip", "unxz", "bunzip2", "unzstd", "unlzma", "lunzip", "uncompress"}
+)
+_COMPRESSORS = frozenset({"gzip", "xz", "bzip2", "zstd", "lzma", "lzip", "pigz"})
+_MAX_NAMES = 20_000
+
+
+def _plain_words(args: list[str], values: frozenset[str]) -> list[str]:
+    """A command's words that are not options or option values."""
+    out, skip = [], False
+    for a in args[1:]:
+        if skip:
+            skip = False
+        elif a in values:
+            skip = True
+        elif not a.startswith("-") or a == "-":
+            out.append(a)
+    return out
+
+
+def _flag(args: list[str], letter: str, *long: str) -> bool:
+    return any(a in long or (a[:1] == "-" and a[1:2] != "-" and letter in a[1:]) for a in args[1:])
+
+
+def _copy(name: str, args: list[str], base: Path, alone: bool) -> list[Copy]:
+    """The copies a command makes into a folder that already exists (see Copy)."""
+
+    def into(text: str | None) -> Path | None:
+        found = _resolved(text, base) if text else None
+        return found if found is not None and found.is_dir() else None
+
+    makes_folders = name == "install" and _flag(args, "d", "--directory")  # `install -d DIR`
+    if name in ("cp", "install") and not _links(name, args) and not makes_folders:
+        dest_index, inline = _target_dir(args)
+        plain = _plain_words(args, _CP_VALUES if name == "cp" else frozenset({"-m", "-o", "-g"}))
+        no_target = name == "cp" and _flag(args, "T", "--no-target-directory")
+        if dest_index is not None or inline:
+            dest_text = inline[-1] if inline else args[dest_index or 0]
+            sources = [w for w in plain if w != dest_text]
+        elif len(plain) >= 2:
+            dest_text, sources = plain[-1], plain[:-1]
+        else:
+            return []
+        dest = _resolved(dest_text, base) if no_target else into(dest_text)
+        if dest is None:
+            return []
+        dots = [w for w in sources if os.path.basename(w.rstrip("/")) in (".", "")]
+        out = []
+        if no_target or dots:
+            out.append(Copy(dest, base, sources if no_target else dots, True, alone=alone))
+        rest = [w for w in sources if w not in dots]
+        if rest and not no_target:
+            out.append(Copy(dest, base, rest, False, alone=alone))
+        return out
+    if name == "rsync":
+        words = _plain_words(args, _RSYNC_VALUES)
+        if len(words) < 2 or _remote(words[-1]):
+            return []
+        dest = into(words[-1])
+        if dest is None:
+            return []
+        deletes = any(a.startswith("--del") for a in args[1:])
+        sources = words[:-1]
+        spill = [w for w in sources if w.endswith("/") or w.endswith("/.") or w == "."]
+        out = [Copy(dest, base, spill or sources, bool(spill), deletes=deletes, alone=alone)]
+        if spill and len(spill) < len(sources):
+            out.append(Copy(dest, base, [w for w in sources if w not in spill], False, alone=alone))
+        return out
+    if name in ("tar", "bsdtar", "gtar"):
+        return _tar(args, base, alone, into)
+    if name == "unzip":
+        return _unzip(args, base, alone, into)
+    if name in ("7z", "7za", "7zz", "7zr"):
+        plain = _plain_words(args, frozenset())
+        if not plain or plain[0] not in ("x", "e"):
+            return []
+        out_dir = next((a[2:] for a in args[1:] if a.startswith("-o")), None)
+        dest = into(out_dir) if out_dir else base
+        return [Copy(dest, base, [""], True, archive=True, alone=alone)] if dest else []
+    if name == "ditto":
+        plain = _plain_words(args, frozenset({"--arch", "--bom"}))
+        dest = into(plain[-1]) if len(plain) >= 2 else None
+        if dest is None:
+            return []
+        if _flag(args, "x"):
+            return [Copy(dest, base, [""], True, archive=True, alone=alone)]
+        return [Copy(dest, base, plain[:-1], True, alone=alone)]
+    if name == "cpio":
+        if _flag(args, "p", "--pass-through"):
+            plain = _plain_words(args, frozenset({"-D", "--directory"}))
+            dest = into(plain[0]) if plain else None
+        elif _flag(args, "i", "--extract"):
+            values = [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-D", "--directory")]
+            dest = into(values[-1]) if values else base
+        else:
+            return []
+        return [Copy(dest, base, [""], True, archive=True, alone=alone)] if dest else []
+    return []
+
+
+def _remote(word: str) -> bool:
+    """`host:path` or `rsync://…`: a place on another computer."""
+    head = word.split("/", 1)[0]
+    return ":" in head or word.startswith("rsync://")
+
+
+def _tar(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
+    """`tar -x`: the archive, and the folders it extracts into (-C, or the working folder)."""
+    extract, archive, folders, strip = False, None, [], 0
+    renames = False
+    words = args[1:]
+    i = 0
+    # Old style: the first word is a run of letters without a dash (`tar xzf a.tgz`).
+    if words and not words[0].startswith("-"):
+        words = ["-" + words[0], *words[1:]]
+    while i < len(words):
+        word = words[i]
+        i += 1
+        if word.startswith("--"):
+            option, eq, value = word[2:].partition("=")
+            if option in ("extract", "get"):
+                extract = True
+            elif option in ("file", "directory", "strip-components") and not eq:
+                value = words[i] if i < len(words) else ""
+                i += 1
+            if option == "file":
+                archive = value
+            elif option == "directory":
+                folders.append(value)
+            elif option == "strip-components":
+                strip = int(value) if value.isdigit() else 99
+            elif option in ("transform", "xform", "absolute-names"):
+                renames = True
+            continue
+        if not word.startswith("-") or word == "-":
+            continue
+        letters = word[1:]
+        for k, letter in enumerate(letters):
+            if letter == "x":
+                extract = True
+            elif letter == "P" or letter == "s":
+                renames = True
+            if letter in _TAR_VALUES:
+                value = letters[k + 1 :]
+                if not value:
+                    value = words[i] if i < len(words) else ""
+                    i += 1
+                if letter == "f":
+                    archive = value
+                elif letter == "C":
+                    folders.append(value)
+                break
+    if not extract:
+        return []
+    source = "" if renames or archive in (None, "-") or _remote(archive or "") else archive
+    dests = [into(f) for f in folders] if folders else [base]
+    return [
+        Copy(d, base, [source or ""], True, archive=True, strip=strip, alone=alone)
+        for d in dests
+        if d is not None
+    ]
+
+
+def _unzip(args: list[str], base: Path, alone: bool, into: Any) -> list[Copy]:
+    """`unzip FILE [-d DIR]`: the archive, and the folder it extracts into."""
+    archive, folder, junk, only_reads = None, None, False, False
+    i = 1
+    while i < len(args):
+        word = args[i]
+        i += 1
+        if word == "-x":
+            break  # the rest names members to leave out
+        if word.startswith("-d"):
+            folder = word[2:] or (args[i] if i < len(args) else "")
+            i += 0 if word[2:] else 1
+        elif word in ("-P", "-I", "-O"):
+            i += 1
+        elif word.startswith("-"):
+            junk = junk or "j" in word[1:]
+            # -l, -v and -Z list, -t tests, -p and -c print: nothing is written.
+            only_reads = only_reads or bool(set(word[1:]) & set("lvZtpc"))
+        elif archive is None:
+            archive = word
+    if archive is None or only_reads:
+        return []
+    dest = into(folder) if folder else base
+    if dest is None:
+        return []
+    return [Copy(dest, base, [archive], True, archive=True, strip=-1 if junk else 0, alone=alone)]
+
+
+def _decompressed(name: str, args: list[str]) -> list[str]:
+    """The files `gunzip x.gz` (or `gzip -d`, `xz -d` …) writes: each name without its
+    suffix (`~/.bashrc.gz` writes `~/.bashrc`)."""
+    decompress = name in _DECOMPRESSORS or (
+        name in _COMPRESSORS and _flag(args, "d", "--decompress", "--uncompress")
+    )
+    if not decompress or _flag(args, "c", "--stdout", "--to-stdout"):
+        return []
+    out = []
+    for word in _plain_words(args, frozenset()):
+        for suffix in _ARCHIVE_SUFFIXES:
+            if word.endswith(suffix) and len(word) > len(suffix):
+                out.append(word[: -len(suffix)] + (".tar" if suffix == ".tgz" else ""))
+                break
+    return out
+
+
+def _names(folder: Path) -> list[str] | None:
+    """Every name under a folder, relative to it, symlinks not followed. None when there
+    are more than _MAX_NAMES or the folder cannot be read."""
+    out: list[str] = []
+    try:
+        for root, dirs, files in os.walk(folder, onerror=_raise):
+            rel = os.path.relpath(root, folder)
+            for entry in (*dirs, *files):
+                out.append(entry if rel == "." else os.path.join(rel, entry))
+            if len(out) > _MAX_NAMES:
+                return None
+    except OSError:
+        return None
+    return out
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _archive_names(path: Path, strip: int) -> list[str] | None:
+    """The names an archive extracts to (after --strip-components, or flattened for
+    `unzip -j`), or None when botrbac cannot list it or a name could leave the folder."""
+    try:
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as archive:
+                raw = archive.namelist()[: _MAX_NAMES + 1]
+        else:
+            with tarfile.open(path) as archive:
+                raw = []
+                for member in archive:
+                    raw.append(member.name)
+                    if len(raw) > _MAX_NAMES:
+                        break
+    except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError, ValueError):
+        return None
+    if len(raw) > _MAX_NAMES:
+        return None
+    out = []
+    for name in raw:
+        parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
+        if name.startswith("/") or ".." in parts:
+            return None
+        parts = parts[-1:] if strip < 0 else parts[strip:]
+        if parts:
+            out.append("/".join(parts))
+    return out
+
+
+def _git_lands(path: Path, dest: Path) -> bool:
+    """A git control file (_git_control) of a repository that is already there, or of
+    `dest`'s own: a copy that writes it overwrites that repository's config or hooks."""
+    if not _git_control(path):
+        return False
+    parts = path.parts
+    git = Path(*parts[: parts.index(".git") + 1])
+    return git.exists() or git.parent == dest
+
+
+def _copy_refusal(copy: Copy, guarded: list[Path], broad: set[Path]) -> str | None:
+    """What a copy would overwrite, or None: a name it writes that lands on a protected
+    file (`guarded`, an agent's settings or extensions anywhere, a repository's git
+    config). "unchecked" when it spills contents botrbac cannot list (or that another
+    command in the line could change first) into a folder that holds protected files."""
+    dest = copy.dest
+
+    def bad(path: Path) -> bool:
+        return (
+            any(_within(path, g) for g in guarded)
+            or _agent_file(path)
+            or _extension(path)
+            or _git_lands(path, dest)
+        )
+
+    def first_hit(prefix: Path, names: list[str]) -> str | None:
+        return next((str(prefix / n) for n in names if bad(prefix / n)), None)
+
+    holds = dest in broad or (dest / ".git").exists() or any(_within(g, dest) for g in guarded)
+    if copy.deletes and holds:
+        return "unchecked"
+    unproven = False
+    for word in copy.sources:
+        if copy.archive:
+            found = _resolved(word, copy.base) if word else None
+            names = _archive_names(found, copy.strip) if found and found.is_file() else None
+            if names is None:
+                unproven = True
+            elif hit := first_hit(dest, names):
+                return hit
+            continue
+        paths, pattern = _candidates(word, copy.base)
+        if pattern:
+            # A glob's matches now, and the protected names it could match once the
+            # line has run (`cp x/.* ~` copies a `.bashrc` made earlier in the line).
+            paths = [p for p in paths[1:] if os.path.lexists(p)]
+            firsts = {g.relative_to(dest).parts[0] for g in guarded if dest in g.parents}
+            if (dest / ".git").exists():
+                firsts.add(".git")
+            hit = next((f for f in sorted(firsts) if _glob_matches(pattern[-1:], Path(f))), None)
+            if hit is not None and not copy.contents:
+                return str(dest / hit)
+        if not paths:
+            unproven = True
+            continue
+        for source in paths:
+            if copy.contents:
+                names = _names(source) if source.is_dir() else ([] if source.is_file() else None)
+                if names is None:
+                    unproven = True
+                elif hit := first_hit(dest, names):
+                    return hit
+                continue
+            # The source lands as dest/<its name>; a folder brings what is inside along.
+            landing = dest / (source.name if pattern else os.path.basename(word.rstrip("/")))
+            if bad(landing):
+                return str(landing)
+            names = _names(source) if source.is_dir() else []
+            if names is None or not source.exists():
+                if any(_within(g, landing) for g in guarded):
+                    return str(landing)  # a folder above a protected file
+            elif hit := first_hit(landing, names):
+                return hit
+    if holds and (copy.contents or copy.archive) and (unproven or not copy.alone):
+        return "unchecked"
+    return None
 
 
 def _links(name: str, args: list[str]) -> bool:
@@ -435,12 +857,36 @@ def _resolved(text: str, base: Path | None = None) -> Path | None:
         return None
 
 
-_AGENT_FILES = (".claude/settings.json", ".claude/settings.local.json", *OTHER_AGENT_FILES)
+_AGENT_FILES = (
+    ".claude/settings.json", ".claude/settings.local.json", MCP_FILE, *OTHER_AGENT_FILES
+)  # fmt: skip
 
 
 def _agent_file(path: Path) -> bool:
     text = path.as_posix()
     return any(text.endswith("/" + name) for name in _AGENT_FILES)
+
+
+def _extension(path: Path) -> bool:
+    """Inside an agent's skills, agents, commands, hooks or plugins folder (or that folder
+    itself), under any folder (EXTENSION_FOLDERS)."""
+    parts = path.parts
+    return any(pair in zip(parts, parts[1:], strict=False) for pair in EXTENSION_FOLDERS)
+
+
+def _path_folders(cwd_path: Path) -> list[Path]:
+    """Folders on PATH where a new program would run in place of an allowed one of the
+    same name (`~/.local/bin/git`): ~/.local/bin and ~/bin always, and every absolute
+    PATH entry under home or the working folder (but not home or that folder itself)."""
+    home, cwd = Path(os.path.realpath(Path.home())), Path(os.path.realpath(cwd_path))
+    found = {home / ".local" / "bin", home / "bin"}
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        folder = Path(os.path.realpath(entry))
+        if folder not in (home, cwd) and (_within(folder, home) or _within(folder, cwd)):
+            found.add(folder)
+    return sorted(Path(os.path.realpath(f)) for f in found)
 
 
 def _exists(text: str, base: Path) -> bool:
@@ -468,15 +914,16 @@ def _startup_files() -> list[Path]:
 
 def _git_control(path: Path) -> bool:
     """A file git runs programs from, in any repository: `.git/config` (also a
-    submodule's or worktree's under `.git`), anything under `.git/…/hooks`, or a `.git`
-    itself (a `.git` file can point git at another folder's config)."""
+    submodule's or worktree's under `.git`), anything under `.git/…/hooks`, a `.git`
+    itself (a `.git` file can point git at another folder's config), or a `commondir`
+    under `.git` (it moves where git takes config and hooks from to the folder it names)."""
     parts = path.parts
     if path.name == ".git":
         return True
     if ".git" not in parts:
         return False
     after = parts[parts.index(".git") + 1 :]
-    return path.name in ("config", "config.worktree") or "hooks" in after
+    return path.name in ("config", "config.worktree", "commondir") or "hooks" in after
 
 
 def _program_environment() -> tuple[list[Path], list[Path], list[Path]]:
@@ -650,7 +1097,9 @@ def _startup_hit(path: Path, startup: list[Path], broad: set[Path]) -> bool:
     return any(_within(path, f) or (path in f.parents and path not in broad) for f in startup)
 
 
-def _words(tool: str, raw: list[str], arguments: Any, cwd: Path) -> list[Word]:
+def _words(
+    tool: str, raw: list[str], arguments: Any, cwd: Path, copies: list[Copy] | None = None
+) -> list[Word]:
     name = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
     short = [t for t in raw if len(t) <= 100_000]
     kind = "look" if is_read_only(tool) else "change"
@@ -676,7 +1125,7 @@ def _words(tool: str, raw: list[str], arguments: Any, cwd: Path) -> list[Word]:
                 out.append((start, cwd, "sweep"))
     if name in SHELL_TOOLS:
         for text in short:
-            out += _shell_words(text, cwd)
+            out += _shell_words(text, cwd, copies=copies)
     out += [(w.strip("'\"<>;|&()"), cwd, "look") for t in short for w in t.split()]
     return out[: _MAX_WORDS * 2]
 
@@ -733,10 +1182,19 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     trees, venv, imports = ([], [], []) if read_only else _program_environment()
     real_cwd = Path(os.path.realpath(base_dir))
     startup = [] if read_only else _startup_files()
+    on_path = [] if read_only else _path_folders(base_dir)
     # What a link must not point at, or above: a write through it would land there.
-    guarded = [*targets, *secrets, *trees, *startup, *folders]
+    guarded = [*targets, *secrets, *trees, *startup, *folders, *on_path]
     found: str | None = None
-    for word, base, kind in _words(tool, raw, arguments, base_dir):
+    copies: list[Copy] = []
+    shell = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in SHELL_TOOLS
+    for word, base, kind in _words(tool, raw, arguments, base_dir, copies):
+        if kind == "refuse":  # the word says what (`git config core.fsmonitor`)
+            found = found or word
+            continue
+        # A shell tool's whole command read as one path (`cat ~/.claude/skills/x`): its
+        # words are checked one by one instead.
+        whole_line = shell and word in raw and bool(re.search(r"\s", word))
         paths, pattern = _candidates(word, base)
         for secret in secrets:
             if secret in paths or (pattern and _glob_matches(pattern, secret)):
@@ -772,7 +1230,14 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
             )
         if hit is None and kind in ("change", "remove", "link"):
             hit = next(
-                (p for p in paths if _git_control(p) or _startup_hit(p, startup, broad)), None
+                (
+                    p
+                    for p in paths
+                    if _git_control(p)
+                    or _startup_hit(p, startup, broad)
+                    or (not whole_line and (_extension(p) or any(_within(p, d) for d in on_path)))
+                ),
+                None,
             )
         if hit is None and kind == "link":
             hit = next(
@@ -785,9 +1250,31 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
             if hit is None and kind == "remove":
                 hit = next((b for b in broad if _glob_matches(pattern, b)), None)
             if hit is None and kind in ("change", "remove", "link"):
-                hit = next((t for t in [*trees, *startup] if _glob_matches(pattern, t)), None)
+                hit = next(
+                    (t for t in [*trees, *startup, *on_path] if _glob_matches(pattern, t)), None
+                )
         if hit is not None:
             found = str(hit)
+    if found is None and not read_only:
+        # Where a copy or an archive spills a folder's contents (`cp -rT dir ~`, `rsync
+        # -a dir/ ./`, `tar -x -C ~`): every name it writes counts, not only the folder.
+        agents = [
+            Path(os.path.realpath(b / n)) for b in (Path.home(), base_dir) for n in AGENT_FOLDERS
+        ]
+        landing = [*guarded, *agents, *programs]
+        for copy in copies:
+            hit_text = _copy_refusal(copy, landing, broad)
+            if hit_text == "unchecked":
+                return (
+                    f"it copies a folder's or an archive's contents into {copy.dest}, which "
+                    "holds files Bot RBAC protects (an agent's settings, shell startup files, "
+                    "git config, botrbac's own files), and botrbac cannot check that none of "
+                    "them is overwritten. Copy into a new folder instead (`cp -r dir .` makes "
+                    "./dir), or ask the person to make that change"
+                )
+            if hit_text is not None:
+                found = hit_text
+                break
     if any(m in t for t in texts for m in login):
         return "it names botrbac's login file or key, which hold its tokens"
     if read_only:
@@ -806,8 +1293,9 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "
-            "settings, ~/.claude.json, botrbac's own folder or program, the folders that "
-            "hold them, shell startup files and git config, or switching hooks off). Ask "
-            "the person to make that change"
+            "settings, skills, agents, commands and plugins, ~/.claude.json, botrbac's own "
+            "folder or program, the folders that hold them, shell startup files, git config "
+            "and settings that make git run a program, programs on PATH under your home or "
+            "project, or switching hooks off). Ask the person to make that change"
         )
     return None

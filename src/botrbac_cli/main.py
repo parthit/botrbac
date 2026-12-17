@@ -608,9 +608,15 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         problems += 1
     servers = load_servers()
     say(f"✓ {len(servers)} server(s) behind the gateway" if servers else "! no servers yet")
-    from .hooks import hook_report
+    from .hooks import hook_report, launcher_lines
 
-    for agent, status in hook_report().items():
+    hooked = hook_report()
+    if hooked:
+        launcher, launcher_problems = launcher_lines()
+        for line in launcher:
+            say(line)
+        problems += launcher_problems
+    for agent, status in hooked.items():
         if status == "installed":
             say(f"✓ {agent} hook is installed")
             continue

@@ -64,6 +64,7 @@ from .netrules import (
     NetRules,
     RuleError,
     normalize_host,
+    numeric_address,
     parse_ip,
     split_host_port,
     valid_name,
@@ -206,7 +207,7 @@ def parse_bound_hosts(name: str, text: str) -> tuple[str, ...]:
     hosts = []
     for part in text.split(","):
         host = normalize_host(part)
-        if not host or not valid_name(host) or parse_ip(host) is not None:
+        if not host or not valid_name(host) or parse_ip(host) is not None or numeric_address(host):
             raise ValueError(
                 f"--secret {name}: {part.strip()!r} is not a host name (exact names only, "
                 "no wildcards or addresses)"
@@ -376,6 +377,11 @@ def parse_head(data: bytes) -> tuple[str, Headers]:
     text = data.decode("latin-1")
     lines = text[:-4].split("\r\n")
     start, headers = lines[0], []
+    # A bare CR or LF (or a NUL) inside a line: a host that reads a bare LF as the end of a
+    # line would see a header this proxy never parsed, perhaps another Content-Length, and the
+    # two would disagree on where the message ends (audit 2026-12-17).
+    if any(c in line for line in lines for c in "\r\n\0"):
+        raise BadRequest("a bare line break or NUL in the head")
     for line in lines[1:]:
         if not line or line[0] in " \t":
             raise BadRequest("folded or empty header line")
@@ -509,6 +515,27 @@ class Scanner:
             return None
         self.tail = buf[-(len(self.token) - 1) :]
         return data
+
+
+class _PlaceholderFound(Exception):
+    pass
+
+
+class _ScanningWriter:
+    """A writer for `copy_body` that refuses a secret placeholder going through it."""
+
+    def __init__(self, writer: asyncio.StreamWriter, scanner: Scanner) -> None:
+        self.writer = writer
+        self.scanner = scanner
+
+    def write(self, data: bytes) -> None:
+        safe = self.scanner.feed(data)
+        if safe is None:
+            raise _PlaceholderFound
+        self.writer.write(safe)
+
+    async def drain(self) -> None:
+        await self.writer.drain()
 
 
 async def pipe(
@@ -1048,6 +1075,16 @@ class EgressProxy:
                      "HTTPS to their bound hosts")  # fmt: skip
             await _send_error(writer, 403, "botrbac: a secret placeholder cannot go there")
             return
+        origin = (url.path or "/") + (f"?{url.query}" if url.query else "")
+        drop = {"proxy-authorization", "proxy-connection", "connection", "keep-alive"}
+        drop |= connection_tokens(headers)
+        kept = [(k, v) for k, v in headers if k.lower() not in drop]
+        if not hosts:
+            kept.insert(0, ("Host", url.netloc.rpartition("@")[2]))
+        kept.append(("Connection", "close"))
+        # The body is framed by the headers that go out, so a Content-Length named in
+        # `Connection` (and so dropped) leaves no body to send.
+        framing = body_framing(kept, request=True)
         try:
             up_r, up_w, why = await self.open_target(name, port)
         except Refused as exc:
@@ -1060,21 +1097,52 @@ class EgressProxy:
             return
         self.log(where, True, why)
         try:
-            origin = (url.path or "/") + (f"?{url.query}" if url.query else "")
-            drop = {"proxy-authorization", "proxy-connection", "connection", "keep-alive"}
-            drop |= connection_tokens(headers)
-            kept = [(k, v) for k, v in headers if k.lower() not in drop]
-            if not hosts:
-                kept.insert(0, ("Host", url.netloc.rpartition("@")[2]))
-            kept.append(("Connection", "close"))
             up_w.write(serialize(f"{method} {origin} HTTP/1.1", kept))
             await up_w.drain()
-            await splice(
-                reader, writer, up_r, up_w, Scanner(self.secrets),
-                lambda: self._log_placeholder(where, b""),
-            )  # fmt: skip
+            # One request per connection: its body as its headers frame it, and nothing after.
+            # Bytes past it would be a second request the checks above never saw (another Host,
+            # on a server that hosts several), so they end the connection (audit 2026-12-17).
+            up = asyncio.ensure_future(self._plain_body(reader, up_w, framing, where))
+            down = asyncio.ensure_future(pipe(up_r, writer))
+            done, _ = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
+            if up in done and not up.cancelled() and up.exception() is None and up.result():
+                await down  # the request went out whole; let the answer arrive
+            for task in (up, down):
+                task.cancel()
+            await asyncio.gather(up, down, return_exceptions=True)
         finally:
             up_w.close()
+
+    async def _plain_body(
+        self,
+        reader: asyncio.StreamReader,
+        up_w: asyncio.StreamWriter,
+        framing: tuple[str, int],
+        where: str,
+    ) -> bool:
+        """Send a plain-HTTP request's body, then wait for the agent to stop sending. True if it
+        sent nothing more; False (with the connection to end) if it did, or if the body held a
+        secret placeholder or was malformed."""
+        scanning = _ScanningWriter(up_w, Scanner(self.secrets))
+        try:
+            await copy_body(reader, scanning, framing)  # type: ignore[arg-type]
+        except _PlaceholderFound:
+            self._log_placeholder(where, b"")
+            return False
+        except BadRequest as exc:
+            self.log(where, False, f"bad request body: {exc}")
+            return False
+        except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+            return False
+        try:
+            more = await reader.read(1)
+        except (OSError, asyncio.IncompleteReadError):
+            return False
+        if more:
+            self.log(where, False, "more bytes after the request: one request per plain-HTTP "
+                     "connection; connection closed")  # fmt: skip
+            return False
+        return True
 
     async def _mitm(
         self,

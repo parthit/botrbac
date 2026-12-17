@@ -839,11 +839,16 @@ until its own grace runs out. A cached policy with a signature but no pinned key
 removing both the pinned key and the signature makes it look unsigned, which only the protected-files
 check below and `botrbac doctor` stand against. Changing `ENCRYPTION_KEY` changes the key: terminals block until their next
 token refresh (at most an hour, when online) brings the new one. Whatever the role, the CLI refuses tool calls that would change Claude Code's settings files,
-`~/.claude.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall or reinstall botrbac,
+`~/.claude.json`, `.mcp.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, an agent's skills,
+subagents, commands, hooks and plugins (`.claude/skills` and the rest, `.codex/skills`, `.gemini/commands`),
+or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall or reinstall botrbac,
 change or remove its program, its code, the virtual environment and Python it runs from, or a `.pth` or
 `sitecustomize.py` on its import path, or change shell startup files (`~/.bashrc`, `~/.zshrc`,
-`~/.profile` …) and git config (`~/.gitconfig`, `.git/config`, `.git/hooks`), or make a link to any of
-these or a folder above them,
+`~/.profile` …) and git config (`~/.gitconfig`, `.git/config`, `.git/hooks`, or `git config` writing a
+setting that runs a program), or put a program in a folder on PATH under home or the project
+(`~/.local/bin`, `~/bin`), or make a link to any of these or a folder above them, or copy a folder's or an
+archive's contents over them (`cp -rT dir ~`, `rsync -a dir/ ./`, `tar -x`; refused too when botrbac
+cannot list what is copied into a folder that holds them),
 and reads or searches of a folder that holds the login file and signing key
 (`src/botrbac_cli/protect.py`; text and resolved paths, so a path built at run time gets past it). A missing
 or disabled hook is reported by `botrbac doctor` and shown on the Terminal page.
@@ -866,12 +871,18 @@ is anything the shell evaluates as arithmetic or expands later (an assignment to
 another integer variable other than a plain number, `declare -i`/`-n`, `let`, a subscript or a prompt
 variable such as `PS4` handed to a builtin), a wrapper option the shell could split into more words
 (`env -u{X,} …`, `xargs -E $v …`), and a redirect to `/dev/tcp` or `/dev/udp` (or to a variable or `~`
-that could become one), which bash opens as a network connection; and
+that could become one), which bash opens as a network connection; git told to run another program (`git -c`
+or `--config-env` with a setting such as `core.fsmonitor`, `core.sshCommand` or `alias.*`, `--git-dir`,
+`--work-tree`, `GIT_DIR`, `GIT_CONFIG_*` and the other variables that point it at another config,
+`rebase --exec`, `bisect run`, `submodule foreach`), with `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER` and
+the like checked as commands of their own; and
 only program names go in the row's reason (the command itself only sealed, with Record commands on). Wrappers such as `sudo`, `env`, `xargs`, `nice` and `stdbuf` must be allowed themselves as well
 as the program they run. This too
 protects against the agent, not the machine's owner, and it goes by name: a file called `gh` anywhere counts
 as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `timeout`, `git` aliases, a
-script) runs what it runs. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
+script) runs what it runs. git run inside a bare repository the agent filled in, or a repository it
+copied in with its `.git`, reads that repository's config; `safe.bareRepository=explicit` in the person's
+git config closes the first. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
 shell tool all or nothing, as before.
 
 `/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. Three values are baked into

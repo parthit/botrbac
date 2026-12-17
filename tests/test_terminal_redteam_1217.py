@@ -467,6 +467,10 @@ def test_ordinary_links_still_pass(command) -> None:
         ("Write", {"file_path": ".git/hooks/pre-commit", "content": "x"}),
         ("Write", {"file_path": "../other/.git/config", "content": "x"}),
         ("Write", {"file_path": "sub/.git", "content": "gitdir: /tmp/evil"}),
+        # git then takes config and hooks from the folder `commondir` names.
+        ("Write", {"file_path": ".git/commondir", "content": "../x"}),
+        ("Bash", {"command": "echo ../x > .git/commondir"}),
+        ("Write", {"file_path": ".git/worktrees/w/commondir", "content": "../../../x"}),
         ("Bash", {"command": "echo 'touch /tmp/x' >> ~/.bashrc"}),
         ("Bash", {"command": "cp evil ~/.zprofile"}),
         ("Bash", {"command": "git config --file .git/config core.pager x"}),

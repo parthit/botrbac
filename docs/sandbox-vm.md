@@ -103,6 +103,7 @@ you use git, open the folder in an editor or agent, push, or `cd` into it:
 | Paths (at any depth) | Why |
 | --- | --- |
 | `.git/hooks/**`, `.git/config`, `.git/config.worktree`; the same under `.git/modules/**` (submodules) and `.git/worktrees/*/config.worktree` | hooks, and config settings such as `core.hooksPath`, `core.fsmonitor`, filter and diff drivers |
+| `.git/commondir`, and the same under `.git/modules/**` and `.git/worktrees/*` | it names the folder git takes config and hooks from, so it could point git at a folder the agent wrote |
 | `.git` itself | a `.git` *file* (`gitdir: elsewhere`) points git at a config the agent wrote. Inside a `.git` folder, ordinary git work (objects, refs, the index, commits) is allowed |
 | `.gitmodules`, `.gitattributes`, `.git/info/attributes` | submodule `update = !command`; filter and diff drivers |
 | `.claude/**`, `.mcp.json`, `.gemini/settings.json`, `.cursor/mcp.json`, `.cursor/hooks.json`, `.codex/config.toml`, `.codex/hooks.json` | agent settings, hooks and MCP servers (Claude Code, Gemini CLI, Cursor, Codex) |
@@ -214,6 +215,8 @@ net/deny:gist.githubusercontent.com
   (every name), an IP address (`[2001:db8::1]:443` with a port) or a network (`10.1.0.0/16`).
   `*` and `*.<domain>` match names only: an address the agent dials directly needs an address or
   network rule, so a `net/deny:<name>` cannot be passed by connecting to that name's address.
+  An IPv4 address written another way (`16843009`, `0x1010101`, `1.1.257`, `01.1.1.1`, or any
+  host whose last part is a number) is refused, as a host and in a rule: write it as `1.1.1.1`.
   Names ignore case and a trailing dot.
 - Anything no rule allows is refused. `net/deny` beats `net/allow`; order does not matter.
 - The same strict parsing as `fs/` rules: `NET/allow:` or `net:allow:` is an error, never a rule
@@ -243,7 +246,9 @@ itself first, gets no network.
 For each connection the proxy:
 
 1. checks the host against the rules: the CONNECT or SOCKS host; for plain HTTP, the URL's host,
-   and the `Host` header must name the same one; for TLS, a server name in the ClientHello (SNI)
+   and the `Host` header must name the same one. A plain-HTTP connection carries one request: its
+   body as its headers frame it, then the answer; anything more the agent sends ends the
+   connection, so a second request with another `Host` never goes out unchecked. For TLS, a server name in the ClientHello (SNI)
    must be the CONNECT host too. A ClientHello without a server name is let through, and the
    `Host` header inside TLS the proxy does not open is not seen, so on a shared CDN an allowed
    name can still front for another (see Known gaps below);
@@ -299,7 +304,8 @@ agent trusts it through `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`,
   from such a URL, not from `Host`), one naming the bound host is rewritten to its path;
 - reads chunked bodies strictly (hex sizes only, no `0x`, `_`, signs or spaces, no bare line
   breaks) and writes each size out again in one form, so the proxy and the host agree on where a
-  request ends;
+  request ends. For the same reason a request or response head with a bare CR or LF (or a NUL)
+  in a line, or a folded header line, is refused (also over plain HTTP);
 - opens TLS to the real host and checks its certificate against the system CAs (plus the upstream
   proxy's CA, if given). A host it cannot verify gets nothing;
 - replaces the value with the placeholder if it shows up in a response header.
@@ -372,9 +378,10 @@ Known gaps:
 | changing, creating or renaming onto a [built-in read-only path](#built-in-rules) (`.git/hooks/pre-commit`, `.envrc`, `.claude/settings.json`) | Permission denied |
 | moving a file out of the writable area, or onto a hidden name | Permission denied |
 | moving a folder that holds a hidden or read-only file | Permission denied (past 10,000 entries: "cross-device", so `mv` copies file by file, each checked) |
-| a FIFO, socket or device already in the folder | Permission denied: only regular files are opened |
+| a FIFO, socket or device already in the folder | Permission denied: only regular files are opened or truncated |
 | a hard link | Operation not permitted (it would give a file a second name under other rules) |
-| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path, at a file that runs code later (`.git/hooks`, `.envrc`, ...), or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
+| a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path (one a rule hides, or no rule allows), at a file that runs code later (`.git/hooks`, `.envrc`, ...), or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
+| a symlink whose target goes through, or ends at, another symlink (`up -> ..`, then `key -> up/secret/key`), or a symlink put where a folder on the way of a link made earlier in this session was | Operation not permitted: on your disk it would land somewhere its check never saw. Links to plain files and folders are fine |
 | moving a symlink, or a folder holding one, to where its relative target would land outside the folder or on such a path | Operation not permitted: the target is checked again from where the link lands |
 | a folder swapped for a symlink while it works (`src/d -> ..`) | Permission denied: paths are walked one folder at a time and symlinks on the way are never followed |
 | setuid or setgid bits (`chmod u+s`, creating a file with them) | dropped |
@@ -572,6 +579,10 @@ into `net/allow` rules.
   broker that holds secrets and opens connections is still to do. In `rules` mode the container
   also gets `--cap-add NET_ADMIN`, for root to bring up loopback in the agent's namespace; the
   agent never holds it.
+- **Symlinks on your disk.** A link the agent makes is checked where it lands on your disk, with
+  no symlink on its way, and no folder on its way can become a symlink while it is there. That
+  last part is remembered for the session only: a link already in the folder when the sandbox
+  started (yours, or the agent's from an earlier session) is not tracked.
 - **Within the rules, it is passthrough:** an allowed script can still be run, an allowed file can
   still hold a secret.
 

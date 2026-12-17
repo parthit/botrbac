@@ -44,6 +44,8 @@ from .fsrules import Access, FileRules, RuleError, split
 
 # A folder rename is checked file by file; past this many entries `mv` is told to copy instead.
 RENAME_WALK_LIMIT = 10_000
+# Symlinks made in this session whose target passes through folders (see _passed_through).
+LINK_MEMORY_LIMIT = 200_000
 _SEEN_LIMIT = 100_000
 # Linux only; 0 elsewhere so the module still imports (the CLI imports it lazily anyway).
 _O_PATH = getattr(os, "O_PATH", 0)
@@ -190,6 +192,22 @@ def _kind(entry: os.DirEntry[str]) -> int:
     return 0
 
 
+def _target_path(rel: str, target: str) -> list[tuple[str, ...]]:
+    """The paths a relative symlink target walks through below the folder it climbs to with
+    its leading `..`s, in the shared folder, ending where it lands: `a/l -> ../b/c/d` gives
+    b, b/c, b/c/d. The link's own folders, which the `..`s climb, are left out."""
+    if target.startswith("/"):
+        return []
+    parts = target.split("/")
+    ups = 0
+    while ups < len(parts) and parts[ups] == "..":
+        ups += 1
+    names = [p for p in parts[ups:] if p not in ("", ".")]
+    base = split(posixpath.dirname(rel))
+    base = base[: max(len(base) - ups, 0)]
+    return [(*base, *names[:i]) for i in range(1, len(names) + 1)]
+
+
 class PolicyOps:
     """The FUSE operations, as plain methods. Paths arrive as '/a/b' relative to the mount."""
 
@@ -214,6 +232,11 @@ class PolicyOps:
         # Open files: handle -> (path, what it was opened for), to check again on each use.
         self._open: dict[int, tuple[str, Access]] = {}
         self._open_lock = threading.Lock()
+        # Links made or moved in this session whose target passes through folders: link ->
+        # (target, those folders), and folder -> the links passing through it.
+        self._links: dict[str, tuple[str, list[tuple[str, ...]]]] = {}
+        self._through: dict[tuple[str, ...], set[str]] = {}
+        self._links_lock = threading.Lock()
 
     # -- checks ---------------------------------------------------------------------------
 
@@ -425,8 +448,17 @@ class PolicyOps:
             self._still(fh, Access.WRITE, "truncate")
             os.ftruncate(fh, length)
         else:
+            # As in open(): the type is checked on an O_PATH handle first. Opening a FIFO for
+            # writing would wait for a reader, and this filesystem runs one operation at a time,
+            # so every file operation in the sandbox would hang (audit 2026-12-17).
             with self._at(rel, "truncate") as (dir_fd, name):
-                fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+                handle = os.open(name, _O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+            try:
+                if not stat.S_ISREG(os.fstat(handle).st_mode):
+                    raise self._deny("truncate", rel, "not a regular file", errno.EACCES)
+                fd = os.open(f"/proc/self/fd/{handle}", os.O_WRONLY | os.O_CLOEXEC)
+            finally:
+                os.close(handle)
             try:
                 os.ftruncate(fd, length)
             finally:
@@ -494,12 +526,126 @@ class PolicyOps:
         if lands == ".." or lands.startswith("../"):
             return "a symlink must point inside the shared folder"
         rules = self._rules()
-        if rules.denied(split(lands)):
+        if rules.denied(split(lands)) or rules.access(split(lands)) is Access.NONE:
+            # Hidden by a rule, or by no rule allowing it (audit 2026-12-17).
             return "a symlink may not point at a hidden path"
         if rules.protected(split(lands)):
             # Your editor or formatter, following the link on your disk, would write there.
             return "a symlink may not point at a file that runs code later (git hooks, .envrc, ...)"
+        # The check above is on the target as written. A symlink on the way (`up -> ..`, then
+        # `key -> up/secret/key`) would make it land somewhere else on your disk, so the target
+        # is walked in the real folder, and a symlink anywhere on it is refused (audit
+        # 2026-12-17). The same trick the other way round, a folder on an earlier link's target
+        # turned into a symlink afterwards, is refused by `_passed_through`.
+        return (
+            self._through_symlink(rel, parts[ups:], ups)
+            or self._passed_through(rel)
+            or self._no_room(rel, target)
+        )
+
+    def _no_room(self, rel: str, target: str) -> str | None:
+        """Why one more link cannot be remembered (the agent decides how many it makes)."""
+        if len(_target_path(rel, target)) < 2:
+            return None  # nothing to remember
+        with self._links_lock:
+            if len(self._links) >= LINK_MEMORY_LIMIT:
+                for link in list(self._links):
+                    if self._readlink_quiet(link) != self._links[link][0]:
+                        self._drop_link(link)
+            if len(self._links) >= LINK_MEMORY_LIMIT:
+                return "too many symlinks with folders in their target to keep track of"
         return None
+
+    def _through_symlink(self, rel: str, rest: list[str], ups: int) -> str | None:
+        """Why the target (`ups` times `..`, then `rest`) of a link at `rel` is refused because
+        the real folder has a symlink on the way to it, or at it; None if it has none."""
+        names = [p for p in rest if p not in ("", ".")]
+        base = split(posixpath.dirname(rel))
+        base = base[: len(base) - ups]
+        why = "a symlink may not point through or at another symlink"
+        fd = self._root_fd
+        try:
+            for part in base:  # the link's own folders: _at reached them without symlinks
+                try:
+                    nxt = os.open(part, _DIR, dir_fd=fd)
+                except FileNotFoundError:
+                    return None  # a folder being moved there: _check_folder_move checks it
+                except OSError:
+                    return why
+                if fd != self._root_fd:
+                    os.close(fd)
+                fd = nxt
+            for i, part in enumerate(names):
+                try:
+                    st = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                except (FileNotFoundError, NotADirectoryError):
+                    return None  # nothing there yet; `_passed_through` keeps it that way
+                if stat.S_ISLNK(st.st_mode):
+                    return why
+                if i == len(names) - 1 or not stat.S_ISDIR(st.st_mode):
+                    return None
+                try:
+                    nxt = os.open(part, _DIR, dir_fd=fd)
+                except OSError:
+                    return why  # swapped for a symlink since the stat
+                if fd != self._root_fd:
+                    os.close(fd)
+                fd = nxt
+            return None
+        finally:
+            if fd != self._root_fd:
+                os.close(fd)
+
+    def _remember_link(self, rel: str, target: str) -> None:
+        """Note the folders the target of the link at `rel` passes through, so none of them
+        can become a symlink while the link is there (see `_passed_through`)."""
+        folders = _target_path(rel, target)[:-1]
+        if not folders:
+            return  # no folder on the way but the link's own ones
+        with self._links_lock:
+            self._drop_link(rel)
+            self._links[rel] = (target, folders)
+            for folder in folders:
+                self._through.setdefault(folder, set()).add(rel)
+
+    def _passed_through(self, rel: str) -> str | None:
+        """Why no symlink may be put at `rel`: the target of a link made in this session passes
+        through that folder, and would then land somewhere its check never saw."""
+        with self._links_lock:
+            for link in list(self._through.get(split(rel), ())):
+                if self._readlink_quiet(link) == self._links[link][0]:
+                    return "another symlink's target passes through this path"
+                self._drop_link(link)  # gone, or changed since: nothing to protect
+        return None
+
+    def _drop_link(self, link: str) -> None:
+        _target, folders = self._links.pop(link, ("", []))
+        for folder in folders:
+            links = self._through.get(folder)
+            if links is not None:
+                links.discard(link)
+                if not links:
+                    del self._through[folder]
+
+    def _readlink_quiet(self, rel: str) -> str | None:
+        """The target of the symlink at `rel`, reached without symlinks; None if there is none.
+        Nothing is recorded: this is bookkeeping, not an agent operation."""
+        parts = split(rel)
+        if not parts:
+            return None
+        fd = self._root_fd
+        try:
+            for part in parts[:-1]:
+                nxt = os.open(part, _DIR, dir_fd=fd)
+                if fd != self._root_fd:
+                    os.close(fd)
+                fd = nxt
+            return os.readlink(parts[-1], dir_fd=fd)
+        except OSError:
+            return None
+        finally:
+            if fd != self._root_fd:
+                os.close(fd)
 
     def symlink(self, target: str, source: str) -> int:
         """Make `target` a symlink to `source`."""
@@ -510,6 +656,7 @@ class PolicyOps:
         with self._at(rel, "symlink") as (dir_fd, name):
             os.symlink(source, name, dir_fd=dir_fd)
             self._own(name, dir_fd)
+        self._remember_link(rel, source)
         self._changed("symlink", rel)
         return 0
 
@@ -530,15 +677,20 @@ class PolicyOps:
             self._at(new_rel, "rename") as (new_dir, new_name),
         ):
             st = os.stat(old_name, dir_fd=old_dir, follow_symlinks=False)
+            moved_links: list[tuple[str, str]] = []
             if stat.S_ISDIR(st.st_mode):
-                self._check_folder_move(old_rel, new_rel, old_dir, old_name)
+                moved_links = self._check_folder_move(old_rel, new_rel, old_dir, old_name)
             elif stat.S_ISLNK(st.st_mode):
                 # A relative target means another place once the link moves: `a/b/l -> ../../x`
                 # moved to `l` would point outside the folder (audit 2026-12-11).
-                why = self._moved_link_problem(new_rel, os.readlink(old_name, dir_fd=old_dir))
+                target = os.readlink(old_name, dir_fd=old_dir)
+                why = self._moved_link_problem(new_rel, target)
                 if why:
                     raise self._deny("rename", f"{old_rel} -> {new_rel}", why, errno.EPERM)
+                moved_links = [(new_rel, target)]
             os.rename(old_name, new_name, src_dir_fd=old_dir, dst_dir_fd=new_dir)
+        for link, target in moved_links:
+            self._remember_link(link, target)
         with self._open_lock:
             for fh, (rel, level) in list(self._open.items()):
                 if rel == old_rel or rel.startswith(old_rel + "/"):
@@ -546,18 +698,24 @@ class PolicyOps:
         self._changed("rename", f"{old_rel} -> {new_rel}")
         return 0
 
-    def _check_folder_move(self, old_rel: str, new_rel: str, dir_fd: int, name: str) -> None:
+    def _check_folder_move(
+        self, old_rel: str, new_rel: str, dir_fd: int, name: str
+    ) -> list[tuple[str, str]]:
         """Moving a folder moves everything in it: each entry must be changeable where it is
-        and where it lands, or a hidden or read-only file could come out under another name."""
+        and where it lands, or a hidden or read-only file could come out under another name.
+        Returns the symlinks inside, as (where each lands, its target)."""
         rules = self._rules()
         seen = 0
+        links: list[tuple[str, str]] = []
         for folder, dirs, files, folder_fd in os.fwalk(name, dir_fd=dir_fd, follow_symlinks=False):
             for entry in (*dirs, *files):
                 seen += 1
                 if seen > RENAME_WALK_LIMIT:
                     raise _err(errno.EXDEV)  # `mv` then copies file by file, each one checked
                 inner = posixpath.relpath(posixpath.join(folder, entry), name)
-                self._check_moved_link(old_rel, new_rel, inner, folder_fd, entry)
+                target = self._check_moved_link(old_rel, new_rel, inner, folder_fd, entry)
+                if target is not None:
+                    links.append((f"{new_rel}/{inner}", target))
                 for base in (old_rel, new_rel):
                     path = f"{base}/{inner}"
                     if rules.access(path) < Access.WRITE:
@@ -573,32 +731,42 @@ class PolicyOps:
                         )
                         moved = f"{old_rel} -> {new_rel}"
                         raise self._deny("rename", moved, why, errno.EACCES, tell=tell)
+        # The links were checked against the folder as it is now, where the moved ones are not
+        # yet: one of them must not lead through, or to, another one moved with it.
+        at = {split(link) for link, _ in links}
+        for link, target in links:
+            if any(path in at for path in _target_path(link, target)):
+                why = f"{link}: a symlink may not point through or at another symlink"
+                tell = why if rules.visible(link) else "a symlink inside points through another one"
+                raise self._deny("rename", f"{old_rel} -> {new_rel}", why, errno.EPERM, tell=tell)
+        return links
 
     def _moved_link_problem(self, new_rel: str, target: str) -> str | None:
         """Why a symlink with `target` may not land at `new_rel`, or None. An absolute target
         points at the same place wherever the link goes (the agent cannot make one; it is the
         person's own), so only a relative one is checked again."""
         if target.startswith("/"):
-            return None
+            return self._passed_through(new_rel)
         return self._link_target_ok(new_rel, target)
 
     def _check_moved_link(
         self, old_rel: str, new_rel: str, inner: str, folder_fd: int, entry: str
-    ) -> None:
+    ) -> str | None:
         """A symlink inside a moved folder must still point inside, and off hidden paths, from
-        where it lands."""
+        where it lands. Returns its target if it is a symlink."""
         try:
             if not stat.S_ISLNK(os.stat(entry, dir_fd=folder_fd, follow_symlinks=False).st_mode):
-                return
+                return None
             target = os.readlink(entry, dir_fd=folder_fd)
         except OSError:
-            return  # gone since the listing: nothing left to point anywhere
+            return None  # gone since the listing: nothing left to point anywhere
         why = self._moved_link_problem(f"{new_rel}/{inner}", target)
         if why:
             moved = f"{old_rel} -> {new_rel}"
             full = f"{old_rel}/{inner}: {why}"
             tell = full if self._rules().visible(f"{old_rel}/{inner}") else why
             raise self._deny("rename", moved, full, errno.EPERM, tell=tell)
+        return target
 
     # -- attributes ----------------------------------------------------------------------
 
