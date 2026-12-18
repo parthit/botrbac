@@ -458,7 +458,7 @@ What to know before relying on it:
 | a FIFO, socket or device already in the folder | Permission denied: only regular files are opened or truncated |
 | a hard link | Operation not permitted (it would give a file a second name under other rules) |
 | a symlink pointing outside the shared folder (absolute, or `..` past its top), at a hidden path (one a rule hides, or no rule allows), at a file that runs code later (`.git/hooks`, `.envrc`, ...), or with `..` after the start | Operation not permitted: the link would stay on your disk, where your own tools follow it |
-| a symlink whose target goes through, or ends at, another symlink (`up -> ..`, then `key -> up/secret/key`), or a symlink put where a folder on the way of a link made earlier in this session was | Operation not permitted: on your disk it would land somewhere its check never saw. Links to plain files and folders are fine |
+| a symlink whose target goes through, or ends at, another symlink (`up -> ..`, then `key -> up/secret/key`), or a symlink put where a folder on the way of a link made earlier in this session was | Operation not permitted: on your disk it would land somewhere its check never saw. Links to plain files and folders are fine. This also stops chains made on purpose: the `.bin` links npm or yarn makes for workspace packages (they go through `node_modules/<workspace>`, itself a link), and versioned library links (`libfoo.so -> libfoo.so.1 -> libfoo.so.1.2`). Ordinary npm and pnpm dependencies are not affected. Run such a step outside the sandbox |
 | moving a symlink, or a folder holding one, to where its relative target would land outside the folder or on such a path | Operation not permitted: the target is checked again from where the link lands |
 | a folder swapped for a symlink while it works (`src/d -> ..`) | Permission denied: paths are walked one folder at a time and symlinks on the way are never followed |
 | setuid or setgid bits (`chmod u+s`, creating a file with them) | dropped |
@@ -714,8 +714,10 @@ into `net/allow` rules.
   also gets `--cap-add NET_ADMIN`, for root to bring up loopback in the agent's namespace; the
   agent never holds it.
 - **Symlinks on your disk.** A link the agent makes is checked where it lands on your disk, with
-  no symlink on its way, and no folder on its way can become a symlink while it is there. That
-  last part is remembered for the session only: a link already in the folder when the sandbox
+  no symlink on its way, and no folder on its way can become a symlink while it is there. Following
+  a chain of links instead would also need every folder and file made on its way watched, so
+  chains are refused (see the table above for what that stops). The second part is remembered for
+  the session only: a link already in the folder when the sandbox
   started (yours, or the agent's from an earlier session) is not tracked.
 - **Within the rules, it is passthrough:** an allowed script can still be run, an allowed file can
   still hold a secret.

@@ -193,7 +193,9 @@ From a red-team self-review of every feature after the first PyPI release
 - Sandbox: a symlink the agent makes may no longer go through, or end at, another symlink
   (`up -> ..`, then `key -> up/secret/key.txt` reached a folder an `fs/deny` rule hides, on your disk),
   nor point at a path no rule allows. A folder on the way of a link made earlier in the session cannot
-  be turned into a symlink either. Links to plain files and folders still work.
+  be turned into a symlink either. Links to plain files and folders still work. This also refuses link
+  chains made on purpose in the shared folder: npm/yarn workspace `.bin` links and versioned library
+  links (`libfoo.so -> libfoo.so.1`); run such a step outside the sandbox.
 - Sandbox: `truncate` on a FIFO, socket or device in the shared folder is refused, as opening one already
   was. On a FIFO it used to hang every file operation in the sandbox.
 - Sandbox network: an IPv4 address written another way (`16843009`, `0x1010101`, `1.1.257`,
