@@ -72,7 +72,10 @@ async def test_initialize_and_list_tools(client, role: str, count: int) -> None:
     r = await client.post("/mcp", json=rpc("tools/list"), headers=auth(role))
     assert r.status_code == 200, r.text
     tools = {t["name"] for t in r.json()["result"]["tools"]}
-    assert len(tools) == count
+    # Pinned on purpose: a new tool must change these counts (CONTRIBUTING, "Adding an MCP tool").
+    assert len(tools) == count, (
+        f"{role} sees {len(tools)} tools; update the counts above if you added one"
+    )
     assert "read_file" in tools
     assert ("trash_file" in tools) == (role == "admin")
 

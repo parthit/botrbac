@@ -15,12 +15,12 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { GUARD, REPO, sleep } from "./browser.mjs";
+import { freePort, GUARD, REPO, sleep } from "./browser.mjs";
 import { serve } from "./site.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const shots = process.argv.includes("--shots") ? path.join(REPO, "docs/images") : null;
-const PORT = 8141;
+const PORT = await freePort();
 const MAIL = `http://mail.test:${PORT}/`;
 const BANK = `http://bank.test:${PORT}/`;
 

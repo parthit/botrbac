@@ -209,11 +209,13 @@ def _settings() -> Settings | list[str]:
     try:
         return Settings()
     except ValidationError as exc:
-        return [
-            f"{setting_name('.'.join(str(p) for p in err['loc'])) or 'settings'}: "
-            f"{_plain(err['msg'])}"
-            for err in exc.errors(include_input=False, include_url=False)
-        ]
+        lines = []
+        for err in exc.errors(include_input=False, include_url=False):
+            name = setting_name(".".join(str(p) for p in err["loc"])) or "settings"
+            text = _plain(err["msg"])
+            # A message that already starts with the setting's name is not prefixed again.
+            lines.append(text if text.startswith(f"{name} ") else f"{name}: {text}")
+        return lines
 
 
 def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | None = None) -> int:

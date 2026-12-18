@@ -225,7 +225,7 @@ def test_check_names_a_value_the_server_cannot_use_without_showing_it(clean, cap
     (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
     assert cli.main(["serve", "--check"]) == 1
     out = capsys.readouterr().out
-    assert "✗ ENCRYPTION_KEY:" in out and "not-a-fernet-key-at-all" not in out
+    assert "✗ ENCRYPTION_KEY " in out and "not-a-fernet-key-at-all" not in out
 
 
 def test_the_environment_wins_over_the_file(clean, monkeypatch) -> None:
@@ -535,7 +535,7 @@ def test_a_bad_value_is_explained_without_pydantic_wording(clean, capsys) -> Non
     (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
     assert cli.main(["serve", "--check"]) == 1
     out = capsys.readouterr().out
-    assert "✗ ENCRYPTION_KEY: ENCRYPTION_KEY is not a usable key" in out
+    assert "✗ ENCRYPTION_KEY is not a usable key" in out
     assert "Value error" not in out
 
 

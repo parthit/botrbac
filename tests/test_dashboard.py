@@ -116,6 +116,7 @@ def test_logged_out_pages_redirect_to_login(c, page: str) -> None:
         ("/access", "/files?tab=allowed"),
         ("/shared", "/sharing?tab=with-me"),
         ("/bridge", "/sharing?tab=people"),
+        ("/help", "/docs"),
     ],
 )
 def test_old_addresses_redirect_to_the_new_pages(c, old: str, new: str) -> None:

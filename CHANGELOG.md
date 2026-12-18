@@ -127,6 +127,13 @@ A summary; each item is described in full below.
   line, now say what the caller called itself (its user agent) and, on Vercel, its country, so "who was
   this?" can be answered after the host's own logs have expired. The caller's address is not recorded,
   and the privacy page lists the two new fields.
+- `/help` redirects to `/docs`, the guides the menu's **Help** opens.
+- A bad `ENCRYPTION_KEY` now says how to get a new one in a settings file (`botrbac serve --init`) and
+  elsewhere (`scripts/make_secrets.py`), and `botrbac serve` no longer prints the setting's name twice.
+- For contributors: a tool missing from the role map, a changed tool count and a `tools/list` over its
+  size budget each fail with what to update; CONTRIBUTING lists the tests that pin the tool set, where
+  each page's code is, and docs/tab-guard.md has a "Changing the extension" section. The Tab Guard
+  browser tests pick a free port (or `PORT`) instead of a fixed one.
 
 ### Security
 

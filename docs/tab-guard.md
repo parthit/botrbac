@@ -210,3 +210,24 @@ node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on th
 `tests/test_terminal_tab_guard.py` covers the command, the link and the pages without a browser. The cases in
 `tests/tab_guard_vectors.json` are run against both the Python side and the extension's `rules.js`
 (`npm test`), so the two decide a site the same way.
+
+## Changing the extension
+
+The extension is plain JavaScript with no build step, in `src/botrbac_cli/tab_guard_extension/`:
+`sw.js` (the service worker: watching tabs, adding Chrome's request rules, talking to `botrbac`),
+`rules.js` (how a site matches the role, shared with the tests), `guard.js` (the look-only bar in the
+page), `popup.*` and `blocked.*` (the two pages you see), `ui.css`. The `botrbac` side is
+`src/botrbac_cli/tabguard.py`.
+
+1. In a checkout, `uv run botrbac tab-guard install` links Chrome to your working copy and prints its
+   folder; load that folder unpacked as above.
+2. After an edit, press the reload arrow on Tab Guard's card at `chrome://extensions` (an edit to
+   `guard.js` also needs the page reloaded). Errors show under **Errors** on that card, and
+   **Inspect views: service worker** opens the console for `sw.js`.
+3. Run `npm test` for `rules.js`, `uv run pytest -q tests/test_terminal_tab_guard.py` for the Python side,
+   and the two browser tests above before a pull request.
+
+Keep the `key` in `manifest.json`. It fixes the extension's ID (`EXTENSION_ID` in `tabguard.py`), and
+the native messaging link only lets that ID start `botrbac tab-guard host`; a test checks that the two
+match. A new permission in `manifest.json` also needs a row in
+[What it asks Chrome for, and why](#what-it-asks-chrome-for-and-why).

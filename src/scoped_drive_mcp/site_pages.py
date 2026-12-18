@@ -350,4 +350,6 @@ def site_routes() -> list[Route]:
     if any(p.path == "/docs" for p in SITE_PAGES):
         # A hand-typed /docs/ would otherwise reach the catch-all and a 404.
         routes.append(Route("/docs/", lambda _: RedirectResponse("/docs", 308), methods=["GET"]))
+        # The nav calls the guides "Help", so a guessed /help lands there too.
+        routes.append(Route("/help", lambda _: RedirectResponse("/docs", 308), methods=["GET"]))
     return routes

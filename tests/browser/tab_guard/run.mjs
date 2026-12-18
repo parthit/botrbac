@@ -5,10 +5,10 @@
 // through the debugger, and the audit rows that would go to Activity. Not part of
 // scripts/check: it needs a browser (Playwright's Chromium, or CHROMIUM=/path/to/chrome).
 import assert from "node:assert/strict";
-import { botrbacHome, launch, sleep } from "./browser.mjs";
+import { botrbacHome, freePort, launch, sleep } from "./browser.mjs";
 import { serve } from "./site.mjs";
 
-const PORT = 8137;
+const PORT = await freePort();
 const MAIL = `http://mail.test:${PORT}/`;
 const OTHER = `http://other.test:${PORT}/`;
 const SW = `http://sw.test:${PORT}/`; // a site with a service worker (needs a secure origin)
@@ -212,7 +212,7 @@ try {
     for (const row of rows) {
       assert.equal(row.role, "Browser test");
       assert.equal(row.via, "tab-guard");
-      assert.doesNotMatch(JSON.stringify(row), /8137|http|send/);
+      assert.doesNotMatch(JSON.stringify(row), new RegExp(`${PORT}|http|send`));
     }
     assert.ok(rows.length <= 8, `${rows.length} rows: the same rule is reported once a minute`);
   });

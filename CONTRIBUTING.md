@@ -46,6 +46,7 @@ for what you submit: read it, run `scripts/check`, and say in the pull request h
 | `src/scoped_drive_mcp/notion/`, `onedrive/`, `twitter/`, `gmail/`, `bridge/` | The optional features, a package each: Notion, OneDrive, X, Gmail, and pairing with the mailbox |
 | `src/botrbac_cli/` | The `botrbac` command (Terminal) |
 | `src/botrbac_cli/sandbox/` | The sandbox VM (`botrbac vm`), experimental |
+| `src/botrbac_cli/tab_guard_extension/`, `tabguard.py` | The Tab Guard Chrome extension and its link to `botrbac` ([docs/tab-guard.md](docs/tab-guard.md#changing-the-extension)) |
 | `api/index.py` | The Vercel entry point for the Python app |
 | `api/blob-sign.mjs` | A small Node.js function that signs Vercel Blob URLs |
 | `tests/` | The test suite: a fake Drive (`tests/fake_drive.py`) and an in-memory store, no network |
@@ -59,6 +60,13 @@ the import package in a pull request.
 
 Start with [docs/architecture.md](docs/architecture.md) for how a tool call travels through the role and
 allowlist checks. Each module's docstring says what it is for.
+
+A page's address does not always name its module. The route table in
+`src/scoped_drive_mcp/dashboard.py` says which function serves each address (for example `/files` is
+`files_page` in `pages/settings.py`); the Terminal pages and `/api/terminal/*` are registered in
+`src/scoped_drive_mcp/terminal/feature.py`, and the public pages (`/docs`, `/privacy`) in `site_pages.py`. A tab inside a dashboard page is a query
+string served by that page's one handler (`/files?tab=allowed`); each Terminal page is an address of its
+own (`/terminal/roles`, `/terminal/activity`), because the Terminal feature adds its routes separately.
 [docs/security.md](docs/security.md) explains what the checks promise.
 
 ## Set up locally
@@ -81,7 +89,9 @@ uv run python scripts/demo.py      # prints a sign-in address; open it
 ```
 
 It runs the real app with an in-memory store, the fake Drive and a fake Google sign-in, seeded with a few
-days of made-up use, and prints a bearer token for `/mcp`. To run the real server against Google
+days of made-up use, and prints a bearer token for `/mcp`. Google's file picker cannot open there, so
+**Add from Google Drive** shows an error on purpose; allow and remove files with the buttons in the Files
+page's list instead. To run the real server against Google
 (`uv run botrbac serve`) you need a Google OAuth client: see
 [Run it on your computer](docs/self-hosting.md#run-it-on-your-computer).
 
@@ -121,11 +131,19 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
    `FEATURE_TOOLS`; if a named file list (role) may use it, to `AGENT_ROLE_TOOLS`.
 4. **Document it** with a row in [docs/tools.md](docs/tools.md). A guard test compares that table
    with the levels in `policy.py` and names what is out of step.
-5. **Test it.** `tests/test_policy.py` lists the levels it expects (`EXPECTED`) and calls every tool in
-   `VALID_ARGS` as each level: add the tool's arguments there, and the allowed and refused calls are
-   tested for you. Put tests for what the tool returns in the test file for its area
-   (`tests/test_<area>.py`); files named after a review (`test_audit_1207_*.py`,
-   `test_*_review_fixes.py`) are older and take no new tests.
+5. **Test it.** `tests/test_policy.py` holds the tools each level should see (`VIEWER_EXPECTED`, which the
+   editor and admin sets in `EXPECTED` build on) and calls every tool in `VALID_ARGS` as each level:
+   add the tool to the right set and its arguments to `VALID_ARGS`, and the allowed and refused calls
+   are tested for you. A few tests pin the tools on purpose, so that none is added by accident; update
+   them in the same change (each failure says what it expected):
+   - the number of tools per level in `tests/test_app.py`, and the admin's count and the viewer's tool
+     names in `tests/test_mcp_oauth.py`;
+   - the size budget of `tools/list` in `tests/test_speed_1214.py`: keep the description short, or raise
+     the budget and say why.
+
+   Put tests for what the tool returns in the test file for its area (`tests/test_<area>.py`); files
+   named after a review (`test_audit_1207_*.py`, `test_*_review_fixes.py`, `test_speed_1214.py`) are older
+   and take no new tests.
 
 ## Checks
 
