@@ -339,7 +339,11 @@ def cmd_log(args: argparse.Namespace) -> int:
         for row in AuditQueue().recent(args.limit):
             print(json.dumps(row, default=str, sort_keys=True))
         return 0
-    for row in AuditQueue().recent(args.limit):
+    rows = AuditQueue().recent(args.limit)
+    if not rows:
+        # Stderr, so a script reading the rows still gets an empty stdout.
+        print("No tool calls recorded on this computer yet.", file=sys.stderr)
+    for row in rows:
         when = datetime.fromtimestamp(row["ts"]).strftime("%Y-%m-%d %H:%M:%S")
         decision = row["decision"]
         if decision == "prompt":

@@ -598,8 +598,9 @@ def test_check_warns_when_the_google_id_and_secret_look_swapped(clean, capsys) -
     }
     _fill(clean / ".env", **swapped)
     capsys.readouterr()
-    assert cli.main(["serve", "--check"]) == 0  # a warning, not a refusal
+    assert cli.main(["serve", "--check"]) == 1  # a secret cannot end like a client ID
     out = capsys.readouterr().out
+    assert "✗ GOOGLE_OAUTH_CLIENT_SECRET is a client ID" in out
     assert "are the ID and the secret swapped?" in out
     assert "GOCSPX-abcdef" not in out and "1-x.apps" not in out  # names, never values
 
@@ -619,3 +620,13 @@ def test_a_port_out_of_range_is_refused_in_words(clean, capsys, port) -> None:
     assert stop.value.code == 2
     err = capsys.readouterr().err
     assert "is not a port: use a number from 1 to 65535" in err and "Traceback" not in err
+
+
+def test_check_warns_about_a_picker_key_that_is_not_an_api_key(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE, GOOGLE_PICKER_API_KEY="GOCSPX-not-a-key-at-all")
+    capsys.readouterr()
+    assert cli.main(["serve", "--check"]) == 0  # a warning only
+    out = capsys.readouterr().out
+    assert "! GOOGLE_PICKER_API_KEY usually starts with AIza" in out
+    assert "GOCSPX-not-a-key" not in out

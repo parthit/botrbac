@@ -240,7 +240,7 @@ The Terminal page of a site gives the install command for its exact version
 
 ## Documentation
 
-Everything is in [docs/](docs/):
+Everything is in [docs/](docs/README.md), which lists every page by what you are doing:
 
 | If you are… | Start with |
 | --- | --- |

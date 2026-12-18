@@ -55,8 +55,9 @@ once.
 3. **Consent screen** (**APIs & Services → OAuth consent screen**, called **Google Auth Platform** in newer
    consoles):
    - App name (e.g. `Bot RBAC`), your email as support and developer contact.
-   - **Audience:** **External**.
-   - **Test users:** add your own address, and the address of anyone else who will sign in.
+   - **Audience:** **External**. If everyone who will sign in is in one Google Workspace organization,
+     choose **Internal** instead: no test-user list and no 7-day sign-out ([teams.md](teams.md#what-the-admin-has-to-do)).
+   - **Test users** (External only): add your own address, and the address of anyone else who will sign in.
    - **Data access / Scopes:** add `openid`, `email` and `https://www.googleapis.com/auth/drive.file`
      ("only the specific files you use with this app"). Do **not** add `…/auth/drive`: Bot RBAC refuses
      a connection that carries it.
@@ -474,7 +475,7 @@ are off`.
 | "Access blocked: app has not completed verification" | Add the address as a **Test user** on the consent screen |
 | "This account can't sign in here" | The address isn't in `ALLOWED_EMAILS` (and isn't `OWNER_EMAIL`). The page doesn't name the setting, because any refused visitor sees it. Add the address and redeploy, or sign in with an account that is listed |
 | "That sign-in didn’t go through" | Sign-in took more than a few minutes, finished in a different browser from the one it started in, or Google sent the person back without completing it. Start again from the home page |
-| "Sign-in failed: Google rejected the sign-in code" | Usually `GOOGLE_OAUTH_CLIENT_SECRET` doesn't match the OAuth client (a typo, or the secret was rotated in Google Cloud). Paste it again and redeploy. The client ID ends in `.apps.googleusercontent.com` and the secret usually starts with `GOCSPX-`; `botrbac serve --check` warns when the two look swapped |
+| "Sign-in failed: Google rejected the sign-in code" | Usually `GOOGLE_OAUTH_CLIENT_SECRET` doesn't match the OAuth client (a typo, or the secret was rotated in Google Cloud). Paste it again and redeploy. The client ID ends in `.apps.googleusercontent.com` and the secret usually starts with `GOCSPX-`; `botrbac serve --check` refuses a secret that is a client ID, and warns about an ID that does not end that way |
 | Plain text "This server can't start because one of its settings has a value it can't use" | Same as `/health` returning 503 below: the function logs name the setting |
 | On your computer: `botrbac serve cannot start: port 8000 is already in use` | Another program (often an earlier `botrbac serve`) is listening there. Stop it, or start with `--port 8001` and set `APP_BASE_URL` and the Google redirect URI to the same port |
 | On your computer: `ENCRYPTION_KEY is not a usable key` | The value was cut short or typed by hand. Delete the `ENCRYPTION_KEY` line from `.env` and run `botrbac serve --init`, which writes a new one and keeps the rest |

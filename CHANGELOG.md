@@ -142,15 +142,28 @@ A summary; each item is described in full below.
   reach a made-up host; the Tab Guard browser tests run in CI as **Tab Guard (Chromium)**; the demo
   says that Google's file picker is off there and which port flag to use; docs/architecture.md names
   the file-list step (`AgentRoleMiddleware`); docs/terminal.md has a contents line.
-- `botrbac serve --check` warns when the Google client ID and secret look swapped, or the client ID does
-  not end in `.apps.googleusercontent.com`. It is a warning only, and it names the settings, never their
-  values.
+- `botrbac serve --check` catches Google values pasted into the wrong setting: a client secret that is a
+  client ID (it ends in `.apps.googleusercontent.com`) fails the check, and a client ID that does not end
+  that way, or a picker key that does not start with `AIza`, gets a warning. It names the settings, never
+  their values.
+- Files on a phone: the three filter chips wrap instead of hiding the last one past the screen's edge.
+- `botrbac log` says "No tool calls recorded on this computer yet." (on stderr) instead of printing
+  nothing.
+- Activity names OneDrive's `onedrive_start_upload` ("started adding a file to OneDrive"); it showed
+  "used …". A test now checks that every tool has its Activity words.
+- docs/README.md lists every docs page by what you are doing, with the maintainer-only pages apart;
+  CONTRIBUTING names every file a new tool needs words in and how long the checks take; docs/tab-guard.md
+  says how to get Playwright's Chromium for the browser tests.
+- The site's guides page links the team guide and Tab Guard, and no longer calls Vercel's free plan the
+  way to run it for others.
 - Terminal → Tool roles: a bad entry in the **Programs** or website boxes is explained in the box's own
   words (`Never on these sites: “chase.com:8443” is not a site name…`) instead of as a pattern
   (`site-off/…`). The same entries are refused as before.
 - `botrbac tab-guard --help` says what `install`, `remove`, `path` and `host` do, and `--allow-unguarded`
   is explained as "checked against the role, not blocked" in its help and in docs/terminal.md.
-- Docs: a short IT-review summary at the top of docs/security.md; docs/teams.md says plainly that whoever
+- Docs: docs/self-hosting.md offers **Internal** for a team in one Google Workspace; docs/teams.md says
+  how long activity is kept and where the lasting record is (the server's log); a short IT-review
+  summary at the top of docs/security.md; docs/teams.md says plainly that whoever
   runs the server can reach the files people allowed, though the admin page does not show them; the
   README splits the extras into beta and experimental; each release in this changelog has an
   **Upgrading** list of what to do yourself.

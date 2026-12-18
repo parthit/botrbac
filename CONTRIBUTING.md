@@ -130,14 +130,19 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
    connection's switch on the consent page should turn it off, add it to that entry of
    `FEATURE_TOOLS`; if a named file list (role) may use it, to `AGENT_ROLE_TOOLS`.
 4. **Document it** with a row in [docs/tools.md](docs/tools.md). A guard test compares that table
-   with the levels in `policy.py` and names what is out of step.
+   with the levels in `policy.py` and names what is out of step. Give it the words people see:
+   `_TOOL_TEXT` in `humanize.py` (its Activity line; a test checks every tool has one), and, for a tool
+   on files, `actions` in `rendering.py` (the approval page) and `tool_label` there. A tool that calls
+   Google Drive also goes in `_DRIVE_TOOLS` in `observability.py`, so its metrics count it as Drive.
 5. **Test it.** `tests/test_policy.py` holds the tools each level should see (`VIEWER_EXPECTED`, which the
    editor and admin sets in `EXPECTED` build on) and calls every tool in `VALID_ARGS` as each level:
    add the tool to the right set and its arguments to `VALID_ARGS`, and the allowed and refused calls
    are tested for you. A few tests pin the tools on purpose, so that none is added by accident; update
    them in the same change (each failure says what it expected):
-   - the number of tools per level in `tests/test_app.py`, and the admin's count and the viewer's tool
-     names in `tests/test_mcp_oauth.py`;
+   - the number of tools per level in `tests/test_app.py`, in three places: the `count` of each level
+     in the parametrized test, and the counts in `test_principal_does_not_leak_between_requests` and
+     `test_starlette_testclient_with_lifespan`; and the admin's count
+     and the viewer's tool names in `tests/test_mcp_oauth.py`;
    - the size budget of `tools/list` in `tests/test_speed_1214.py`. It sits just above today's size on
      purpose, so a new tool normally raises it: by about the size your tool adds, said in the commit.
 
@@ -148,7 +153,7 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 ## Checks
 
 ```bash
-scripts/check     # everything CI's lint-and-test job runs, in the same order
+scripts/check     # everything CI's lint-and-test job runs, in the same order (about 6 minutes; the tests alone, about 3)
 ```
 
 | Step | Command it runs | Notes |

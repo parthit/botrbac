@@ -543,7 +543,7 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   warnings have their URLs cut to the host. A connection the server ends on its own (a reused refresh
   token or code, expiry, making room) is written to that person's Activity with the reason, and so are
   pairing, wake-up and held-file changes made on the dashboard. **Disconnect all assistants**
-  (Settings) ends every app and terminal at once. See [incident-response.md](incident-response.md). The store is different: it keeps the names of the
+  (Connections → Assistants) ends every app and terminal at once. See [incident-response.md](incident-response.md). The store is different: it keeps the names of the
   items on your Access and Sharing lists, and the addresses of the people you are paired with, unencrypted,
   so the dashboard can show them. Drive sign-ins and mailbox text are encrypted. Every logged field is
   capped in length, including the path of a rejected request. A request to `/mcp` refused before anyone

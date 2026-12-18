@@ -2496,6 +2496,8 @@ button.chip { background: transparent; cursor: pointer; }
   .activity-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
   .activity-filters::-webkit-scrollbar { display: none; }
   .activity-filters > * { flex: 0 0 auto; }
+  /* Files has three chips: wrapped, the last one is not hidden past the edge. */
+  .file-filter { flex-wrap: wrap; overflow-x: visible; margin-right: 0; padding-right: 0; }
 }
 details.card.advanced > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
 details.card.advanced > summary h3 { margin: 0; }

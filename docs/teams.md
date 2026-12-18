@@ -145,6 +145,14 @@ person, and only they can open them.
 have a separate list, but there is no admin for you there: the maintainer runs it. To decide who may sign
 in, hold the tokens yourself, or see the admin page, run your own copy.
 
+**How long is activity kept? Is there a record for an audit?** Each person's Activity page keeps their
+newest 500 reads and, on a list of its own, their newest 500 changes; Terminal activity is kept 180 days
+(at most 20,000 rows). The admin cannot read anyone's Activity. The lasting record is the server's log:
+one JSON line per decision, with accounts as a hash and never file contents or names
+([security.md](security.md#security-notes)). To keep it, send the logs to a log store
+([operations.md](operations.md#reading-the-log-on-vercel): a Vercel log drain, or the process's
+output off Vercel).
+
 **Does each person need their own Google Cloud project?** No. One OAuth client and one picker key serve
 everyone on your copy. Each person still signs in to Google with their own account.
 

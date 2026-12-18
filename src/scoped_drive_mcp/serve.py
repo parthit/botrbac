@@ -233,7 +233,10 @@ def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | N
     picker = [name for name in later if name.startswith("GOOGLE_")]
     for name in picker:
         print(f"! {name} is not set: people cannot add files until it is")
-    for line in _google_client_mixups(settings):
+    wrong, doubtful = _google_client_mixups(settings)
+    for line in wrong:
+        print(f"✗ {line}")
+    for line in doubtful:
         print(f"! {line}")
     if settings.postgres_configured:
         print("✓ storage: Postgres")
@@ -254,8 +257,8 @@ def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | N
             "! ALLOWED_EMAILS is not set: any Google account your Google app lets through can "
             "sign in and connect its own Drive. Set it to the addresses that may use this server"
         )
-    if needed:
-        print(f"Not ready: set the names marked ✗. {DOCS}#run-it-on-your-computer")
+    if needed or wrong:
+        print(f"Not ready: fix the names marked ✗. {DOCS}#run-it-on-your-computer")
         return 1
     print(f"✓ ready: {command()} serve{options(env_path, host, port)}")
     return 0
@@ -264,29 +267,39 @@ def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | N
 _GOOGLE_ID_END = ".apps.googleusercontent.com"
 
 
-def _google_client_mixups(settings: Settings) -> list[str]:
-    """Warnings for a Google client ID and secret that look swapped or misplaced.
+def _google_client_mixups(settings: Settings) -> tuple[list[str], list[str]]:
+    """Google values pasted into the wrong setting: (certainly wrong, worth a look).
 
-    Only a warning: Google's own sign-in is what decides, and it fails with a vaguer message.
+    A secret shaped like a client ID cannot work, so it fails the check. The rest are
+    warnings: Google's own sign-in is what decides, with a vaguer message.
     """
 
-    def value(secret: SecretStr | None) -> str:
-        return secret.get_secret_value().strip() if secret else ""
+    def value(secret: SecretStr | str | None) -> str:
+        if isinstance(secret, SecretStr):
+            secret = secret.get_secret_value()
+        return (secret or "").strip()
 
     client_id = value(settings.google_oauth_client_id)
     secret = value(settings.google_oauth_client_secret)
-    lines = []
+    picker = value(settings.google_picker_api_key)
+    wrong: list[str] = []
+    doubtful: list[str] = []
     if secret.endswith(_GOOGLE_ID_END):
-        lines.append(
-            "GOOGLE_OAUTH_CLIENT_SECRET looks like a client ID (it ends in "
+        wrong.append(
+            "GOOGLE_OAUTH_CLIENT_SECRET is a client ID (it ends in "
             f"{_GOOGLE_ID_END}): are the ID and the secret swapped?"
         )
     elif client_id and not client_id.endswith(_GOOGLE_ID_END):
-        lines.append(
+        doubtful.append(
             f"GOOGLE_OAUTH_CLIENT_ID usually ends in {_GOOGLE_ID_END}; copy the Client ID from "
             "Google Cloud → APIs & Services → Credentials"
         )
-    return lines
+    if picker and not picker.startswith("AIza"):
+        doubtful.append(
+            "GOOGLE_PICKER_API_KEY usually starts with AIza; copy the API key from Google Cloud "
+            "→ APIs & Services → Credentials → API keys (not the client secret)"
+        )
+    return wrong, doubtful
 
 
 def _port_taken(host: str, port: int) -> str | None:

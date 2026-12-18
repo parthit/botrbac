@@ -173,6 +173,10 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "onedrive_search": ("searched your allowed OneDrive files", "search your OneDrive files"),
     "onedrive_create_folder": ("created a OneDrive folder", "create a OneDrive folder"),
     "onedrive_upload_file": ("added a file to OneDrive", "add a file to OneDrive"),
+    "onedrive_start_upload": (
+        "started adding a file to OneDrive",
+        "add a file to OneDrive",
+    ),
     "onedrive_update_file": ("changed a OneDrive file", "change a OneDrive file"),
     "onedrive_rename_file": ("renamed a OneDrive item", "rename a OneDrive item"),
     "twitter_list_allowed": ("listed your allowed X accounts", "list your X accounts"),
