@@ -58,7 +58,8 @@ Send; nothing went out.
 
 ![A mail page with the Look only bar; the reply was not sent](images/tab-guard-look-only.png)
 
-A tab it takes on a site it is kept off is moved to this page, which also ends its hold on the tab:
+A tab it takes on a site it is kept off is moved to this page, which also ends its hold on the tab and
+links to the role on the website:
 
 ![Assistants are kept off this site](images/tab-guard-blocked.png)
 
@@ -108,6 +109,30 @@ Activity. The extension has no login of its own and talks to nothing on the netw
 only for a rule the role really has, and at most one a minute for the same rule. Another program on the
 computer that starts `botrbac tab-guard host` itself can therefore add a row saying a rule of yours
 fired when it did not, once a minute; it cannot invent rules, sites or addresses.
+
+## What it asks Chrome for, and why
+
+Chrome shows these when the extension is loaded. None of them sends anything off the computer: the
+extension talks only to `botrbac` on the same computer.
+
+| Permission | What Tab Guard uses it for |
+| --- | --- |
+| `debugger` | To see which tabs have a debugger attached (`chrome.debugger.getTargets`), which is how it knows an assistant holds a tab. It never attaches a debugger itself |
+| `<all_urls>` (host access), `declarativeNetRequest`, `declarativeNetRequestFeedback` | To add request rules for the tabs an assistant holds, on whatever site the role names, and to note which rule blocked a request so it can be shown and recorded |
+| `tabs`, `webNavigation` | To follow those tabs: where they go and which tab opened which |
+| `scripting` | To put the look-only bar on a look-only page |
+| `nativeMessaging` | To ask `botrbac` on this computer for the role's rules and hand it the blocks for Activity |
+| `storage`, `alarms` | To keep the last rules and the list of recent blocks on this computer, and to check for new rules every 30 seconds |
+
+## Rolling it out to a team
+
+Tab Guard is loaded unpacked on each computer (step 2 above): there is no Chrome Web Store listing and no
+managed install yet. Each person needs `botrbac` logged in on their computer, then runs
+`botrbac tab-guard install` and loads the folder it prints. If your company's Chrome policy turns off
+Developer mode or unlisted extensions, ask whoever manages Chrome to allow this one (its ID is fixed by
+the key in its `manifest.json`, so it is the same on every computer). Windows is not supported yet (see
+below). For sites that must never be reached, whatever happens in the browser, use
+[`botrbac chrome-policy`](terminal.md#browser-extensions-sitehost) instead.
 
 ## What it does not do
 

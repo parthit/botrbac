@@ -6,7 +6,7 @@
 <h1>Files</h1>
 {{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab) }}
 {% if roles %}
-<p class="muted lead" id="audience-lead">An assistant connected without a role can use all of these. One connected through a <a href="/connections#roles">role</a> uses only the items marked for that role or for every assistant. An allowed folder includes everything inside it. Tick items to change who can use them, or to remove them.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">A role that may message your other assistants can pass on what its files say, including the ones marked for every assistant.</span>{% endif %}</p>
+<p class="muted lead" id="audience-lead">An assistant connected without a file list can use all of these. One connected through a <a href="/connections#roles">file list</a> uses only the items marked for that list or for every assistant. An allowed folder includes everything inside it. Tick items to change who can use them, or to remove them.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can pass on what its files say, including the ones marked for every assistant.</span>{% endif %}</p>
 {% else %}
 <p class="muted lead">Every assistant you connected can use these files and folders. An allowed folder includes everything inside it. Remove takes an item off the list. Tick several to remove them together.</p>
 {% endif %}
@@ -35,8 +35,8 @@
   <select id="awho" name="who">
     <option value="">Anyone</option>
     <option value="everyone"{% if who == "everyone" %} selected{% endif %}>Every assistant</option>
-    {% for r in roles %}<option value="{{ r.slug }}"{% if who == r.slug %} selected{% endif %}>Role: {{ r.name }}</option>{% endfor %}
-    <option value="none"{% if who == "none" %} selected{% endif %}>No role</option>
+    {% for r in roles %}<option value="{{ r.slug }}"{% if who == r.slug %} selected{% endif %}>File list: {{ r.name }}</option>{% endfor %}
+    <option value="none"{% if who == "none" %} selected{% endif %}>On no file list</option>
   </select>
   {% endif %}
   <button type="submit">Search</button>
@@ -52,14 +52,14 @@
   <span class="muted small" id="audience-label">Who can use</span>
   <button type="submit" name="action" value="audience_everyone" aria-describedby="audience-label">Every assistant</button>
   <details class="audience-roles">
-    <summary class="btn">Chosen roles…</summary>
+    <summary class="btn">Chosen file lists…</summary>
     <fieldset>
-      <legend class="sr-only">Roles that can use the ticked items</legend>
+      <legend class="sr-only">File lists that can use the ticked items</legend>
       {% for r in roles %}<label class="check"><input type="checkbox" name="role" value="{{ r.slug }}"> <span>{{ r.name }}</span></label>{% endfor %}
-      <button class="primary" type="submit" name="action" value="audience_roles">Only these roles</button>
+      <button class="primary" type="submit" name="action" value="audience_roles">Only these file lists</button>
     </fieldset>
   </details>
-  <button type="submit" name="action" value="audience_none" aria-describedby="audience-label">No role</button>
+  <button type="submit" name="action" value="audience_none" aria-describedby="audience-label">On no file list</button>
   {% endif %}
   <button class="danger" type="submit" name="action" value="remove"
     data-batch-ask="Remove {n} from your assistants?"
@@ -77,7 +77,7 @@
     <td class="pick"></td>
     <td data-label="Name"><code>{{ root_folder_id }}</code></td>
     <td data-label="Type">Folder</td>
-    {% if roles %}<td data-label="Who can use it" class="muted">No role</td>{% endif %}
+    {% if roles %}<td data-label="Who can use it" class="muted">Assistants without a file list</td>{% endif %}
     <td data-label="Added" class="muted">—</td>
     <td data-label="How" class="muted">Set on the server</td>
     <td data-label="Action" class="muted">Server setting</td>
@@ -91,7 +91,7 @@
       {% if e.id in needs_pick %}<div class="small" data-needs-pick><span class="pill bad"><span aria-hidden="true">!</span> Not opened yet</span>
         {% if picker_ready %}<button type="button" data-pick data-query="{{ e.name or '' }}" data-next="/files?tab=allowed">Pick again<span class="sr-only"> {{ e.name or e.id }}</span></button>{% endif %}</div>{% endif %}</td>
     <td data-label="Type">{{ describe_mime(e.mime_type) }}</td>
-    {% if roles %}<td data-label="Who can use it" data-audience>{% if e.id in for_everyone %}<span class="pill pending">Every assistant</span>{% elif in_roles.get(e.id) %}{% for name in in_roles[e.id] %}<span class="pill">{{ name }}</span> {% endfor %}{% else %}<span class="muted">No role</span>{% endif %}</td>{% endif %}
+    {% if roles %}<td data-label="Who can use it" data-audience>{% if e.id in for_everyone %}<span class="pill pending">Every assistant</span>{% elif in_roles.get(e.id) %}{% for name in in_roles[e.id] %}<span class="pill">{{ name }}</span> {% endfor %}{% else %}<span class="muted">Assistants without a file list</span>{% endif %}</td>{% endif %}
     <td data-label="Added" class="muted">{{ e.granted_at | when }}</td>
     <td data-label="How">{% if e.request_id %}<a href="/requests/{{ e.request_id }}">Approved request</a>{% else %}You allowed{% endif %}</td>
     <td data-label="Action">

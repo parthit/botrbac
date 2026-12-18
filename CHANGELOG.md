@@ -84,6 +84,18 @@ A summary; each item is described in full below.
   anyway). A bad `ENCRYPTION_KEY` says how to get a new one. `botrbac --help` mentions `serve`.
 - The **Setup incomplete** page says where to add the missing settings: in `.env` and restart on your
   own computer, or under Vercel's **Environment Variables** and redeploy, with a link to the setup guide.
+- Dashboard wording: approving a request says the item is now on your Allowed list, which every
+  assistant you connected can use (it used to say "shared with the assistant"). Files → Allowed calls
+  named roles **file lists**, as Connections does, and an item on none says "Assistants without a file
+  list" instead of "No role". On `/admin`, **Reset address** is offered for someone leaving as well as
+  for an address that moved to a new Google account, and links to how to remove a person. The Claude
+  Code line on a file list's card says who can turn on Claude Code's own sign-in.
+- `APP_BASE_URL` without `https://` or `http://` is refused with a message that says so, instead of
+  "must be https://... (http:// only for localhost)".
+- Tab Guard: the page a tab is moved to when an assistant is kept off a site links to the role on the
+  website. docs/tab-guard.md lists each permission the extension asks Chrome for and why, and how to roll
+  it out to a team; the FAQ has rows for Terminal and Tab Guard problems; operations.md says how to run a
+  release instead of `main`.
 - `scripts/make_token.py` prints the exact `API_TOKENS=` line to add, for `.env` or Vercel, instead of
   text meant for Grok.
 - Docs: the self-hosting guide explains what `/health` does and does not prove, splits the settings

@@ -241,6 +241,20 @@ give a scraper the new one).
 
 ## Upgrade and roll back
 
+**Which version to run.** `main` gets every change as it lands (botrbac.com runs it). For a team, run a
+release instead: releases are tags (`v0.3.0`, …) listed on the repository's **Releases** page, each with
+its notes from [CHANGELOG.md](../CHANGELOG.md). To hear about new ones, choose **Watch → Custom →
+Releases** on GitHub. To move your fork to a release rather than to the latest `main`:
+
+```bash
+git fetch https://github.com/parthit/botrbac --tags
+git merge v0.3.0        # the release you chose
+git push                # Vercel deploys it
+```
+
+Below 1.0 a release can change things you rely on; such changes are called out under **Changed** or
+**Removed** in its notes, and anything you must do is in an "Upgrade note".
+
 - **Before upgrading:** note the commit you run (Vercel → **Deployments**: the production deployment
   shows its commit; on your computer, `git log -1 --oneline` in the checkout, or `botrbac --version`
   for an installed package), read [CHANGELOG.md](../CHANGELOG.md) from that commit forward, and look for "Upgrade note" sections in [self-hosting.md](self-hosting.md).

@@ -83,7 +83,7 @@ For someone leaving the team, do both steps, in this order:
    computer: edit `.env` and restart `botrbac serve`). From then on their dashboard session stops
    working, they cannot sign in again, and their assistants and Terminal sessions are refused.
 2. **Cut every connection now.** On `/admin`, under **Google accounts**, pick their address and choose
-   **Reset**. That ends their sessions, disconnects their assistants and terminals, and revokes what they
+   **Reset address** (tick the box first). That ends their sessions, disconnects their assistants and terminals, and revokes what they
    connected (Google Drive, Notion, X and Gmail are asked to end the permission; OneDrive's tokens are
    deleted, since Microsoft has no revoke call). The page says if a service did not confirm.
 
@@ -123,12 +123,12 @@ on **Connections**.
 
 Open `/admin` while signed in as `OWNER_EMAIL` (in the menu: **Manage people**). Nobody else can open it.
 
-<p align="center"><img src="images/admin.png" width="700" alt="The People page: a table of everyone who has signed in, with their email, when they were first seen and their connected assistants (Claude and ChatGPT), then a Google accounts section with an address picker and a Reset Google account button"></p>
+<p align="center"><img src="images/admin.png" width="700" alt="The People page: a table of everyone who has signed in, with their email, when they were first seen and their connected assistants (Claude and ChatGPT), then a Google accounts section with an address picker and a Reset address button"></p>
 
 | Section | What it is for |
 | --- | --- |
 | **People** | Everyone who has signed in, when they were first seen, and their connected assistants. Accounts only: not their files, requests or activity |
-| **Google accounts** | Each address stays tied to the Google account that first signed in with it. **Reset** one only when the address really moved to a new Google account: that signs it out everywhere and disconnects its assistants and services ([details](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)) |
+| **Google accounts** | Each address stays tied to the Google account that first signed in with it. **Reset** one when the address moved to a new Google account, or when its person leaves ([above](#remove-a-person)): that signs it out everywhere and disconnects its assistants, terminals and services ([details](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)) |
 | **Old full-Drive connections** | Revokes Drive connections from older versions that could reach a whole Drive, if any are left |
 | **Operations** | Totals for the last 24 hours across everyone: tool calls, refusals, failures, response times. No accounts or file names. What the numbers mean: [operations.md](operations.md#the-operations-numbers) |
 | **Signed records** | Whether records that decide access are signed (they are by default) ([security.md](security.md#signed-records)) |

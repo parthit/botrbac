@@ -318,7 +318,12 @@ def request_pages(kit: Kit) -> RequestPages:
             return RedirectResponse(f"/files?request={quote(req.id)}", status_code=303)
         try:
             entry = await blocking(ctx.grants().approve, req, validate_drive_id(target))
-            flash(request, "ok", f"Approved: shared \u201c{entry.name}\u201d with the assistant.")
+            flash(
+                request,
+                "ok",
+                f"Approved: \u201c{entry.name}\u201d is on your Allowed list, which every "
+                "assistant you connected can use.",
+            )
         except GrantError as exc:
             flash(request, "error", str(exc))
             return after_decision(form, req, ok=False)

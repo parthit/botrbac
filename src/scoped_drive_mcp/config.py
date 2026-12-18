@@ -476,6 +476,11 @@ class Settings(BaseSettings):
         if value is None:
             return None
         value = value.strip().rstrip("/")
+        if value and "://" not in value:
+            raise ValueError(
+                "APP_BASE_URL needs https:// (or http:// for localhost) at the start, "
+                "for example https://rbac.example.com or http://localhost:8000"
+            )
         scheme, _, rest = value.partition("://")
         authority, slash, path = rest.partition("/")
         # Written the way a browser sends it in Origin (lower-case scheme and host, no

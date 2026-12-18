@@ -42,7 +42,7 @@ ever open the files you picked in Google's file picker ([details](docs/security.
 | **Assistant** or **app** | An AI tool you connect, such as Claude, ChatGPT, Grok or Cursor |
 | **MCP** | Model Context Protocol, the standard way assistants plug into outside tools. Bot RBAC is an MCP server: you give the assistant one web address (`…/mcp`) |
 | **Allowed list** (allowlist) | The files and folders you ticked. An allowed folder includes what is inside it |
-| **Role** | What a connected assistant may do: **Read only**, **Read and edit**, or **Full** (also trash). RBAC means "role-based access control" |
+| **Role** | What a connected assistant may do: **Read only**, **Read and edit**, or **Full** (also trash). RBAC means "role-based access control". A **file list** (named role) limits one assistant to part of your allowed list; a **tool role** is the list of tools a computer's agents may use (Terminal) |
 | **Approval link** | What an assistant gets instead of a file that is not on your list. Open it to approve or deny |
 | **Self-hosting** | Running your own copy of Bot RBAC, so the tokens are held by you and not by botrbac.com |
 | **Admin** | The person who runs a copy (`OWNER_EMAIL`), who alone can open `/admin`. Not the same as the **Full** role an assistant can have |
@@ -69,7 +69,7 @@ account.
 | Give an assistant one more file, or take one away | [Files and approvals](docs/faq.md#everyday-use) |
 | Cut off an assistant right now | [Disconnect it](docs/faq.md#how-do-i-cut-off-an-assistant) |
 | Run it for my team, and add or remove people | [docs/teams.md](docs/teams.md) |
-| Limit one agent to only some of my files | [Named roles](docs/roles.md) |
+| Limit one agent to only some of my files | [File lists (named roles)](docs/roles.md) |
 | Know what data it holds and where it goes | [Data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance) |
 | Fix a problem | [FAQ and troubleshooting](docs/faq.md) |
 | Upgrade my own copy | [Upgrade and roll back](docs/operations.md#upgrade-and-roll-back) |
@@ -102,7 +102,7 @@ What it stores, what each service lets it reach, where data goes and how to cut 
 | Status | Parts |
 | --- | --- |
 | **Core**: what the project is, and the most tested; a change in behaviour goes in the changelog | The Google Drive allowlist, a role for each connected app, approval links, the activity log, self-hosting |
-| **Beta**: works and is tested, but newer; details may change | [Notion](docs/notion.md), [OneDrive](docs/onedrive.md), [named roles](docs/roles.md), [Terminal CLI](docs/terminal.md), [pairing, sharing and sending files](docs/sharing.md), the Inbox and push notifications |
+| **Beta**: works and is tested, but newer; details may change | [Notion](docs/notion.md), [OneDrive](docs/onedrive.md), [file lists (named roles)](docs/roles.md), [Terminal CLI](docs/terminal.md), [pairing, sharing and sending files](docs/sharing.md), the Inbox and push notifications |
 | **Experimental**: new or off by default; may change or be removed | [X (Twitter)](docs/twitter.md), [Gmail](docs/gmail.md), the [mailbox and plans between your own assistants](docs/sharing.md#mailbox), [agent identity](docs/agent-identity.md), the [sandbox VM](docs/sandbox-vm.md), [Tab Guard](docs/tab-guard.md) |
 
 All of it is pre-1.0: any part, the core included, can change between releases, and [CHANGELOG.md](CHANGELOG.md)
@@ -201,7 +201,7 @@ tunnel. The test suite needs no Google account: `uv run pytest -q -n auto`.
 - **Notion** (beta): assistants read the pages and databases you allow. [docs/notion.md](docs/notion.md)
 - **OneDrive** (beta): assistants read, and if their role may edit, change, the files and folders you
   allow. [docs/onedrive.md](docs/onedrive.md)
-- **Named roles** (beta): give an agent only part of your list, at `/mcp/role/<role>`. [docs/roles.md](docs/roles.md)
+- **File lists** (named roles, beta): give an agent only part of your list, at `/mcp/role/<role>`. [docs/roles.md](docs/roles.md)
 - **Terminal** (beta): the `botrbac` CLI puts Claude Code, Codex, Cursor or Gemini CLI on your own computer
   behind roles you define on the website. [docs/terminal.md](docs/terminal.md)
 - **Sharing with people** (beta): pair with someone, share items from a separate list, send files, and
@@ -236,7 +236,7 @@ Everything is in [docs/](docs/):
 
 | If you are… | Start with |
 | --- | --- |
-| Using it | [FAQ and troubleshooting](docs/faq.md), [tools and roles](docs/tools.md), [named roles](docs/roles.md), [sharing with people](docs/sharing.md) |
+| Using it | [FAQ and troubleshooting](docs/faq.md), [tools and roles](docs/tools.md), [file lists](docs/roles.md), [sharing with people](docs/sharing.md) |
 | Deciding whether to trust it | [What to know](#what-to-know-before-you-trust-it), [security](docs/security.md), [SECURITY.md](SECURITY.md) |
 | Running a copy | [Self-hosting](docs/self-hosting.md), [for a team](docs/teams.md), [operations](docs/operations.md), [incident response](docs/incident-response.md) |
 | Changing the code | [CONTRIBUTING.md](CONTRIBUTING.md), [architecture](docs/architecture.md), [development notes](docs/development.md) |

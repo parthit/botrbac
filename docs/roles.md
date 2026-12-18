@@ -1,4 +1,4 @@
-# Named roles
+# File lists (named roles)
 
 **Status: beta.** The three levels for a connected app (read only, read and edit, full) are part of the core; named roles are newer. See the [maturity table](../README.md#how-mature-each-part-is).
 
