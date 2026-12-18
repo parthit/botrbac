@@ -34,7 +34,7 @@ from typing import Any, TypeVar
 
 from .audit import audit
 from .auth import current_actor, current_guest, current_principal
-from .drive_client import FOLDER_MIME, BotNotConnectedError
+from .drive_client import FOLDER_MIME, BotNotConnectedError, is_connection_ended
 from .errors import report_exception
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
 from .service import DriveService
@@ -723,6 +723,17 @@ class ExternalShares:
                 report_exception(exc, where=f"guest:{tool}")
                 reason = type(exc).__name__
                 audit(tool=tool, decision="error", reason=reason, file_id=file_id, **who)
+                if is_connection_ended(exc):
+                    # Trying again never works: only the owner reconnecting does. The
+                    # code stays owner_unavailable, so a search of everyone skips them.
+                    raise SharedAccessError(
+                        "owner_unavailable",
+                        "Google ended the owner's Google Drive connection, so nothing they "
+                        "share can be opened. Trying again will not help: the owner has to "
+                        "reconnect Google Drive on their Bot RBAC dashboard (Connections, "
+                        "under Services).",
+                        owner=them,
+                    ) from None
                 raise SharedAccessError(
                     "owner_unavailable",
                     "The owner's Google Drive did not answer. Try again later.",

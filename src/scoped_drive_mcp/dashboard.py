@@ -380,6 +380,14 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 return await handler(request)
             except Exception as exc:
                 report_exception(exc, where="dashboard")
+                if is_connection_ended(exc):
+                    return refused(
+                        request,
+                        502,
+                        "Google ended your Google Drive connection. Reconnect Google Drive "
+                        "on Connections, under Services, then try again.",
+                        title="Reconnect Google Drive",
+                    )
                 return refused(request, 500, "Something went wrong on our side. Try again.")
 
         return wrapped

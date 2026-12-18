@@ -24,7 +24,7 @@ from ..access import (
 )
 from ..audit import app_tag, audit_owner
 from ..auth import current_actor
-from ..drive_client import DriveNotFoundError
+from ..drive_client import DriveNotFoundError, is_connection_ended
 from ..errors import report_exception
 from ..grants import GrantError
 from ..humanize import (
@@ -258,6 +258,7 @@ def request_pages(kit: Kit) -> RequestPages:
         options = []
         owner_meta = None
         drive_error = False
+        drive_ended = False
         shared_by = None
         if req.file_id and req.status == PENDING:
             grants = ctx.grants()
@@ -271,6 +272,8 @@ def request_pages(kit: Kit) -> RequestPages:
                 options = []
                 owner_meta = None
                 drive_error = True
+                # Reloading never helps then: only connecting again does.
+                drive_ended = is_connection_ended(exc)
             if owner_meta is None and not drive_error:
                 shared_by = await blocking(paired_sharer, req.file_id)
         return render(
@@ -280,6 +283,7 @@ def request_pages(kit: Kit) -> RequestPages:
             options=options,
             owner_meta=owner_meta,
             drive_error=drive_error,
+            drive_ended=drive_ended,
             shared_by=shared_by,
             apps=await blocking(my_app_names),
             picker_ready=settings.picker_configured,

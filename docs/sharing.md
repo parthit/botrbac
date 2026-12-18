@@ -416,6 +416,7 @@ yours) and `saved` (it is in Drive now; use `read_file` with the returned `file_
 
 Errors: `not_linked` (no active pairing with that owner), `not_shared`, `read_only` (a write into an item that
 is shared with you but not marked editable), `own_drive` (use the normal tools for your own Drive),
-`owner_unavailable` (the owner's Google sign-in is missing), `invalid_input`.
+`owner_unavailable` (the owner's Google Drive is not connected or did not answer; when Google ended their
+connection, the message says the owner has to reconnect and that trying again will not help), `invalid_input`.
 
 Later: asking the owner for an item that is not shared.
