@@ -110,3 +110,13 @@ def test_sends_at_the_same_moment_cannot_pass_the_daily_cap() -> None:
     for t in threads:
         t.join()
     assert sum(accepted) <= ATTACHMENT_BYTES_PER_DAY
+
+
+@pytest.mark.parametrize("name", ["bridge:attdl:abc", "bridge:attpart:a:0", "bridge:att:a"])
+def test_attachment_records_are_never_read_unsigned(name: str) -> None:
+    """Even with REQUIRE_SIGNED_RECORDS off: these were signed from the day they existed."""
+    inner = MemoryStore(clock=lambda: 1_700_000_000.0)
+    loose = SignedStore(inner, signing_key(KEY), require=False)
+    for key in (name, f"u:{VICTIM}:{name}"):
+        inner.set(key, json.dumps({"forged": True}))
+        assert loose.get(key) is None
