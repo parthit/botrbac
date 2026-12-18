@@ -111,8 +111,11 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def serve(base: str, port: int) -> uvicorn.Server:
-    """Build the app as the tests do and serve it from a thread."""
+def serve(base: str, port: int, picker: bool = True) -> uvicorn.Server:
+    """Build the app as the tests do and serve it from a thread.
+
+    `picker=False` leaves Google's file picker out, as a copy without its key does: the
+    demo, where the picker could never open, shows no **Add from Google Drive** at all."""
     settings = Settings(
         owner_email=OWNER,
         app_base_url=base,
@@ -122,8 +125,8 @@ def serve(base: str, port: int) -> uvicorn.Server:
         encryption_key=Fernet.generate_key().decode(),
         # Made-up, so the Files page shows its Add from Google Drive button as a real site
         # does. Google's picker itself cannot open here.
-        google_picker_api_key="demo-picker-key",
-        google_cloud_project_number="000000000000",
+        google_picker_api_key="demo-picker-key" if picker else None,
+        google_cloud_project_number="000000000000" if picker else None,
         allowlist_cache_ttl=0,
     )
     drive = demo_drive()

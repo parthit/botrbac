@@ -89,9 +89,9 @@ uv run python scripts/demo.py      # prints a sign-in address; open it (--port 9
 ```
 
 It runs the real app with an in-memory store, the fake Drive and a fake Google sign-in, seeded with a few
-days of made-up use, and prints a bearer token for `/mcp`. Google's file picker cannot open there, so
-**Add from Google Drive** shows an error on purpose; allow and remove files with the buttons in the Files
-page's list instead. To run the real server against Google
+days of made-up use, and prints a bearer token for `/mcp`. Google's file picker needs a real Google account, so the
+demo leaves it out (there is no **Add from Google Drive**); allow and remove files with the buttons in the
+Files page's list. To run the real server against Google
 (`uv run botrbac serve`) you need a Google OAuth client: see
 [Run it on your computer](docs/self-hosting.md#run-it-on-your-computer).
 
@@ -145,6 +145,9 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
      and the viewer's tool names in `tests/test_mcp_oauth.py`;
    - the size budget of `tools/list` in `tests/test_speed_1214.py`. It sits just above today's size on
      purpose, so a new tool normally raises it: by about the size your tool adds, said in the commit.
+
+   While you work, these four files cover the tool lists in about half a minute, not the full run's minutes:
+   `uv run pytest -q tests/test_policy.py tests/test_app.py tests/test_mcp_oauth.py tests/test_speed_1214.py`.
 
    Put tests for what the tool returns in the test file for its area (`tests/test_<area>.py`); files
    named after a review (`test_audit_1207_*.py`, `test_*_review_fixes.py`, `test_speed_1214.py`) are older

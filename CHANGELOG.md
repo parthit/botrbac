@@ -151,6 +151,8 @@ A summary; each item is described in full below.
   with "type bank.com"; an option such as `-rf` in the Programs box is refused (a whole command was typed
   there); and problems in the Programs and website boxes are shown together in one save.
 - docs/teams.md starts with a rollout checklist.
+- `scripts/demo.py` leaves Google's file picker out, as a copy without a picker key does, so the demo has
+  no **Add from Google Drive** button that could only fail.
 - Files on a phone: the three filter chips wrap instead of hiding the last one past the screen's edge.
 - `botrbac log` says "No tool calls recorded on this computer yet." (on stderr) instead of printing
   nothing.
