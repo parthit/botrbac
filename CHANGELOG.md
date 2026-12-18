@@ -68,6 +68,19 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Security
 
+From the 2026-12-18 scheduled security audit:
+
+- Terminal: a wrapper (`xargs`, `env`, `nice`, `sudo`…) after `xargs` is refused, because xargs can
+  hand it a program the role never allowed (`xargs env <<< 'rm f'`). Plain `xargs ls` still works.
+- Sandbox VM: a file an `fs/mark` rule marks keeps its mark when renamed or moved with its folder.
+- Terminal: `~/.bash_aliases`, `~/.ssh/config`, `~/.ssh/rc` and `~/.config/fish/functions` are now
+  protected startup files.
+- Tab Guard: **Look only** blocks every method but GET, HEAD and OPTIONS, so WebDAV's MOVE, COPY and
+  PROPPATCH are blocked too. [docs/tab-guard.md](docs/tab-guard.md) now says WebRTC is not held.
+- Bot Bridge: a second send with the same idempotency key, arriving while the first is still checking
+  attachment limits, is told to retry instead of storing files that were never counted.
+- Store: attachment records are refused unsigned even with `REQUIRE_SIGNED_RECORDS` off.
+
 From a red-team self-review of every feature after the first PyPI release
 ([docs/audits/AUDIT-2026-12-17.md](docs/audits/AUDIT-2026-12-17.md)).
 
