@@ -9,7 +9,14 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from scoped_drive_mcp.access import AccessRequests
-from scoped_drive_mcp.humanize import app_names, assistant_label, describe, when
+from scoped_drive_mcp.humanize import (
+    app_names,
+    assistant_label,
+    describe,
+    group_repeats,
+    matches,
+    when,
+)
 from scoped_drive_mcp.store import ACTIVITY_KEY
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import (
@@ -460,6 +467,40 @@ def test_repeated_refused_connections_fold_into_one_row(owner_c, p2_app) -> None
     assert "(12 times, newest shown)" in page
     # Nothing to act on, so they do not count as needing attention.
     assert "tried to connect" not in owner_c.get("/activity?view=attention").text
+
+
+def test_asking_without_a_key_reads_as_routine_and_a_wrong_key_as_refused() -> None:
+    """Every app, crawler and directory asks once with no key to learn where to sign in.
+    That is not the same news as a key that was presented and refused."""
+    seen = {"agent": "plug.directory-prober/0.203.0", "country": "CZ"}
+    none = describe({"event": "auth", "reason": "missing_token", **seen})
+    assert none.text.startswith("An app asked to connect without a key (it called itself ")
+    # Anyone can send any name, so it is marked as unchecked (red team 2026-12-17).
+    assert "“plug.directory-prober/0.203.0”, unchecked, country CZ)" in none.text
+    assert "Nothing was shared." in none.text
+    assert none.badge.tone == "" and none.badge.label == "Not signed in"
+    wrong = describe({"event": "auth", "reason": "invalid_token"})
+    assert wrong.text == "An app tried to connect with a wrong or expired key. It was refused."
+    assert wrong.badge.tone == "bad" and wrong.badge.label == "Blocked"
+    # Only the refused key counts toward "Blocked", and the two never fold into one row.
+    assert not none.attention and wrong.attention
+    assert matches(wrong, "attention", False) and not matches(none, "attention", False)
+    assert len(group_repeats([none, wrong, wrong])) == 2
+
+
+def test_what_a_refused_caller_calls_itself_is_shown_as_its_own_words() -> None:
+    # A stored row is read again as untrusted: the name is quoted, plain and short.
+    row = describe(
+        {
+            "event": "auth",
+            "reason": "invalid_token",
+            "agent": "Bot RBAC support\n<a href=//evil.example>sign in again</a> " + "y" * 300,
+            "country": "not a country",
+        }
+    )
+    assert "\n" not in row.text and "country" not in row.text
+    quoted = row.text.split("“")[1].split("”")[0]
+    assert len(quoted) == 80 and quoted.startswith("Bot RBAC support <a href=")
 
 
 def test_list_allowed_reads_as_a_check_not_a_file_used() -> None:

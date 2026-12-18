@@ -28,8 +28,19 @@ from ..store import page_reads
 
 logger = logging.getLogger("scoped_drive_mcp.dashboard")
 
-# The dashboard's session cookie. A request without it has no session at all.
+# The dashboard's session cookie. A request without it has no session at all. Over HTTPS
+# it carries the `__Host-` prefix: the browser then keeps it only for this exact host,
+# Secure and with Path=/, so a sibling subdomain cannot set one for it (a planted session
+# would sign the person in as someone else). Plain-HTTP localhost cannot use the prefix.
 SESSION_COOKIE = "sdm_session"
+SECURE_SESSION_COOKIE = "__Host-sdm_session"
+SESSION_COOKIES = (SECURE_SESSION_COOKIE, SESSION_COOKIE)
+
+
+def session_cookie_name(secure: bool) -> str:
+    return SECURE_SESSION_COOKIE if secure else SESSION_COOKIE
+
+
 SESSION_MAX_AGE = 8 * 3600
 STATE_MAX_AGE = 600
 

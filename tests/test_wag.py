@@ -13,6 +13,7 @@ from jwt.algorithms import ECAlgorithm
 
 from scoped_drive_mcp import wag
 from scoped_drive_mcp.mcp_oauth import GRANTS_KEY, OAuthGrant, clean_agents
+from scoped_drive_mcp.oauth_keys import _features_key
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, make_settings
 from tests.dash import MCP_HEADERS, client, csrf, login
@@ -562,3 +563,14 @@ def test_a_request_gives_up_waiting_when_the_other_fetch_never_lands(issuer) -> 
         keys(ISSUER)
     assert sum(waits) == pytest.approx(wag.WAIT_FOR_FETCH)
     assert issuer.fetched == []
+
+
+def test_a_trusted_issuer_starts_with_every_extra_off(owner, issuer) -> None:
+    """Red team 2026-12-17: a trusted issuer's agents connect unattended, yet started with
+    the mailbox, Shared with me and X on. They now start with the least access, as the
+    consent page starts an app."""
+    assert trust(owner)["status"] == 200
+    stored = owner.app.state.dashboard.store.get(_features_key(issuer_grant(owner).id))
+    assert not any(json.loads(stored).values())
+    names = tools(owner, token(owner, issuer.grant(tenant_of(owner))).json()["access_token"])
+    assert not {"send_message", "list_inbox", "list_assistants", "list_shared_with_me"} & names

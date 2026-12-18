@@ -123,8 +123,9 @@ def test_uninstalling_botrbac_is_refused(command) -> None:
         "pip uninstall -y requests",
         "uv remove httpx",
         "uv tool uninstall ruff; echo botrbac",
-        "pip install scoped-drive-mcp",
         "uv tool install --all-extras ruff",
+        "uv tool install ruff",
+        "uv pip install --force-reinstall requests",
         "pip install --all-releases x; echo uninstall",
     ],
 )

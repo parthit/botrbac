@@ -135,7 +135,11 @@ class RedisStore:
     def __init__(self, url: str, token: str):
         from upstash_redis import Redis
 
-        self._redis = Redis(url=url, token=token, allow_telemetry=False, rest_retries=1)
+        # No retries: the client retries after any error, including a timeout after the
+        # server already ran the command, and a second SET NX, GETDEL or EVAL then reports
+        # the wrong outcome (a refresh token's "used" claim read as reuse, a counter
+        # bumped twice). Better one failed request than a wrong answer.
+        self._redis = Redis(url=url, token=token, allow_telemetry=False, rest_retries=0)
 
     def get(self, key: str) -> str | None:
         value = self._redis.get(key)

@@ -773,6 +773,9 @@ class MailMixin:
                 self._charge_attachments(you, files, write=False)
             self._charge_once(you, link["link_id"], message["msg_id"])
             if files:
+                # Counted before the files are stored and the message sent. If either
+                # fails after this, the bytes stay counted for the day: a send that dies
+                # half-way never gives an assistant room past its caps.
                 self._charge_attachments(you, files)
         except MailboxError:
             self._release_pending(idem_key, pending, peer, message["msg_id"])

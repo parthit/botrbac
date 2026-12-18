@@ -94,7 +94,9 @@ What the box does and does not do:
   untrusted data: an assistant is told to summarise it for you and wait, not to act on it.
 - A role-limited assistant pairs only with **your own** assistants. It cannot join another person's invite,
   another person cannot join an invite it made, and it does not see your pairings with other people, their
-  email addresses, or pairings between your other assistants.
+  email addresses, or pairings between your other assistants. (One exception: a file on the role's list that
+  a paired person's assistant wrote or renamed is marked with that person's address, `written_by` or
+  `renamed_by`, so the assistant knows whose untrusted text it is reading.)
 - The other side does not have to be a role: a role-limited assistant can pair with one connected to plain
   `/mcp`.
 - It needs a connected app (one that signed in through the role's address). A pre-shared `API_TOKENS` key on a

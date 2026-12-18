@@ -324,7 +324,7 @@ def page_for(path: str) -> SitePage | None:
 
 def site_routes() -> list[Route]:
     # Imported here: rendering imports this module for the page menu.
-    from .pages.common import SESSION_COOKIE
+    from .pages.common import SESSION_COOKIES
     from .rendering import cached_for_everyone, render, render_plain
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
@@ -333,7 +333,7 @@ def site_routes() -> list[Route]:
             # and the header marks the current page. The setup-only app has no session.
             if "session" not in request.scope:
                 return render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
-            if SESSION_COOKIE in request.cookies:
+            if any(name in request.cookies for name in SESSION_COOKIES):
                 return render(request, page.template, page=page, site_pages=SITE_PAGES)
             # No session cookie: this is the page every visitor gets, so the CDN may keep
             # it. It is built without looking at the session, because the session

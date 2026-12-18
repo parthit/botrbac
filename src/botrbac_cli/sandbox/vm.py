@@ -15,14 +15,20 @@ The rules file's folder is shared read-only (keep the file in a folder of its ow
 is read again when it changes, so editing the rules on the host narrows a running agent from
 its next file operation. Audit rows
 go to a host folder (default: botrbac's folder, `vm-audit/`).
+
+Two more things ride on the same filesystem and proxy: marked files (`marks.py`: reading one
+narrows the network) and the effects of each tool call (`calls.py`: what a call changed,
+reached and was refused, one row per call, handed to the audit queue when the run ends).
 """
 
 import argparse
 import contextlib
 import csv
+import hashlib
 import io
 import json
 import os
+import secrets as secrets_module
 import shlex
 import shutil
 import subprocess
@@ -51,6 +57,17 @@ NETWORK_MODES = ("rules", "open", "none", "learn")
 CLONE_OUT_IN_SANDBOX = "/srv/clone-out"
 # Each further layer of rules (fslayers): its folder, read-only, at /srv/rules-<layer>.
 LAYER_IN_SANDBOX = "/srv/rules-{}"
+# The marked paths of this folder (marks.py): a host folder outside the shared one.
+MARKS_IN_SANDBOX = "/srv/marks"
+MARKS_FILE = "marks.jsonl"
+# At most this many `effects` rows from one run go to the website (ingest keeps a daily budget).
+MAX_EFFECT_ROWS = 2000
+
+
+def marks_dir(folder: Path) -> Path:
+    """Where the marks of one shared folder are kept, in botrbac's own folder."""
+    name = hashlib.sha256(str(folder).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return state.home_path() / "vm-marks" / name
 
 
 def _engine(name: str | None) -> str | None:
@@ -83,6 +100,7 @@ def docker_args(
     env: list[str],
     clone_out: Path | None = None,
     layers: dict[str, Path] | None = None,
+    marks: Path | None = None,
     extra: Sequence[str] = (),
 ) -> list[str]:
     """The `docker run` line for one sandboxed agent. Pure, so tests can read it.
@@ -113,10 +131,13 @@ def docker_args(
         where = LAYER_IN_SANDBOX.format(layer)
         args += [*bind(path.parent, where, read_only=True)]
         args += ["-e", f"BOTRBAC_{layer.upper()}_RULES={where}/{path.name}"]
+    if marks is not None:
+        args += [*bind(marks, MARKS_IN_SANDBOX), "-e", f"BOTRBAC_MARKS={MARKS_IN_SANDBOX}"]
     for item in env:
         args += ["-e", item]
     if not network:
-        args += ["--network", "none"]
+        # The entrypoint reads this too: with no network a marked file has nowhere to go.
+        args += ["--network", "none", "-e", "BOTRBAC_NETWORK=none"]
     args += extra
     vmsafe.check_docker_args(args)
     args.append(image)
@@ -260,6 +281,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     layers = _layers_for_run(args, folder, rules, audit_dir)
     if layers is None:
         return 2
+    marks = marks_dir(folder)
+    if not _marks_fit(args, loaded, net, mode, marks):
+        return 2
     if args.backend == "lima":
         if clone_out is not None:
             print("--clone does not work with --backend lima yet.", file=sys.stderr)
@@ -274,7 +298,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("Needs Docker or Podman (Docker Desktop on macOS and Windows).", file=sys.stderr)
         return 2
     secret_dir: Path | None = None
-    extra: list[str] = []
+    # Names this run's call rows in the shared audit file (two runs can write to it at once).
+    run_id = secrets_module.token_hex(8)
+    extra: list[str] = ["-e", f"BOTRBAC_RUN={run_id}"]
     env = list(args.env or [])
     if mode in ("rules", "learn"):
         # Root in the sandbox brings up loopback in the agent's own network namespace;
@@ -316,6 +342,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             env=env,
             clone_out=clone_out,
             layers=layers,
+            marks=marks,
             extra=extra,
         )
     except vmsafe.UnsafeArgs as exc:
@@ -327,17 +354,97 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(shlex.join(line))
         return 0
     audit_dir.mkdir(parents=True, exist_ok=True)
+    marks.mkdir(parents=True, exist_ok=True, mode=0o700)
     if clone_out is not None:
         clone_out.mkdir(parents=True, exist_ok=True)
+    fs_audit = audit_dir / "fs-audit.jsonl"
+    try:
+        offset = fs_audit.stat().st_size
+    except OSError:
+        offset = 0
     try:
         with _role_file(args, layers):
             status = subprocess.call(line)  # noqa: S603 - our own argument list, no shell
     finally:
         if secret_dir is not None:
             shutil.rmtree(secret_dir, ignore_errors=True)
+    _queue_effects(fs_audit, offset, run_id)
     if clone_out is not None:
         _report_clone(clone_out, folder)
     return status
+
+
+def _marks_fit(
+    args: argparse.Namespace,
+    rules: FileRules,
+    net: netrules.NetRules,
+    mode: str,
+    marks: Path,
+) -> bool:
+    """Say what marks will do in this run; False when the run must not start.
+
+    With an open network nothing could narrow after a marked read, so a run whose own rules
+    mark files is refused up front rather than left to fail at the first such read."""
+    from .marks import MarkStore
+
+    store = MarkStore(marks / MARKS_FILE) if (marks / MARKS_FILE).is_file() else None
+    kept = bool(store)
+    if rules.has_marks and mode == "open":
+        print(
+            "Refused: the rules mark files (fs/mark), but the network is open, so nothing "
+            "could narrow after one is read. Use --network rules (with net/allow-marked "
+            "lines for the hosts that may still be reached) or --network none.",
+            file=sys.stderr,
+        )
+        return False
+    if not rules.has_marks and not kept:
+        return True
+    still = [r.text for r in net.rules if r.kind == "allow-marked"]
+    if mode == "none":
+        after = "there is no network, so nothing changes"
+    elif mode == "open":
+        after = "the network is open, so those files cannot be read in this run"
+    elif still:
+        after = f"then only {', '.join(still)} can be reached"
+    else:
+        after = "then no host can be reached (no net/allow-marked rule)"
+    what = []
+    if rules.has_marks:
+        n = sum(1 for r in rules.rules if r.kind == "mark")
+        what.append(f"{n} fs/mark rule{'s' if n != 1 else ''}")
+    if kept and store is not None:
+        what.append(
+            "every file from earlier runs" if store.everything
+            else f"{len(store)} file{'s' if len(store) != 1 else ''} marked in earlier runs"
+        )  # fmt: skip
+    print(f"Marked files: {' and '.join(what)}; once one is read, {after}", file=sys.stderr)
+    return True
+
+
+def _queue_effects(fs_audit: Path, offset: int, run_id: str) -> None:
+    """Hand this run's call rows (calls.py) to the audit queue, for the website's Activity.
+    Only on a computer that is logged in; never fails the run."""
+    from . import calls
+
+    try:
+        rows = [r for r in calls.read_calls(fs_audit, offset) if r.get("run") == run_id]
+        if not rows or not state.read_json("credentials.json", {}):
+            return
+        from ..policy import session_fields
+        from ..queue import AuditQueue
+
+        queue = AuditQueue()
+        extra = session_fields()
+        for call in rows[:MAX_EFFECT_ROWS]:
+            row, names = calls.effects_row(call)
+            queue.add(sealed={"effects": names}, **row, **extra)
+        if len(rows) > MAX_EFFECT_ROWS:
+            print(
+                f"botrbac: {len(rows) - MAX_EFFECT_ROWS} more calls are only in {fs_audit}",
+                file=sys.stderr,
+            )
+    except Exception as exc:  # noqa: BLE001
+        print(f"botrbac: could not record what the calls did: {exc}", file=sys.stderr)
 
 
 def _clone_out(given: str | None) -> Path:
@@ -408,10 +515,12 @@ def cmd_explain(args: argparse.Namespace) -> int:
         named = [(name, layer) for name, layer, _path in found]
         rules = fslayers.combine([*named, ("local", rules)])
     for path in args.paths:
-        print(f"{path}: {rules.explain(path)}")
+        mark = rules.marked(path)
+        marked = f"; marked by {mark.text}: reading it narrows the network" if mark else ""
+        print(f"{path}: {rules.explain(path)}{marked}")
     for host in args.host or []:
         try:
-            print(f"{host}: {net.explain(host)}")
+            print(f"{host}: {net.explain(host, marks=rules.has_marks)}")
         except netrules.RuleError as exc:
             print(f"{host}: {exc}")
     return 0
@@ -536,13 +645,27 @@ def cmd_fs(args: argparse.Namespace) -> int:
     source: Any = RulesFile(args.rules)
     if org or role:
         source = fslayers.sources(args.rules, org=org, role=role).current
+    audit = Audit(args.audit)
+    book = None
+    if args.calls:
+        from .calls import CallBook
+
+        run_id = args.run or os.environ.get("BOTRBAC_RUN") or ""
+
+        def emit(row: dict[str, Any]) -> None:
+            audit.row({**row, "run": run_id} if run_id else row)
+
+        book = CallBook(emit, args.net_audit)
+        audit.watch = book.effect
+        book.serve(args.calls, owner=pair(args.present_as))
     ops = PolicyOps(
         args.root,
         source,
-        Audit(args.audit),
+        audit,
         owner=pair(args.owner),
         present_as=pair(args.present_as),
         denials=Denials(args.denials),
+        marks=_marks_for_fs(args),
     )
     try:
         mount(ops, args.mountpoint, foreground=True)
@@ -550,6 +673,53 @@ def cmd_fs(args: argparse.Namespace) -> int:
         # libfuse reports an error when stopped by a signal after the unmount; that is the end.
         if os.path.ismount(args.mountpoint):
             raise
+    finally:
+        if book is not None:
+            book.close()
+    return 0
+
+
+def _marks_for_fs(args: argparse.Namespace) -> Any:
+    """The run's marks (marks.py). Without `--marks-network` a marked file is not read at
+    all: that is the answer when nothing is known to narrow the network."""
+    from .marks import Marks, MarkStore, proxy_notifier, refuse_reads
+
+    store = MarkStore(args.marks) if args.marks else None
+    if args.marks_network == "none":
+        return Marks(store, None)
+    if args.marks_network == "proxy" and args.marks_socket:
+        return Marks(store, proxy_notifier(args.marks_socket))
+    return Marks(store, refuse_reads)
+
+
+def cmd_note(args: argparse.Namespace) -> int:
+    from .calls import run_note
+
+    return run_note(args.agent)
+
+
+def cmd_marks(args: argparse.Namespace) -> int:
+    from .marks import MarkStore
+
+    folder = Path(args.folder).expanduser().resolve()
+    path = marks_dir(folder) / MARKS_FILE
+    store = MarkStore(path if path.is_file() else None)
+    if getattr(args, "marks_cmd", None) == "clear":
+        if not args.all and not args.paths:
+            print("Give paths, or --all", file=sys.stderr)
+            return 2
+        gone = store.clear(None if args.all else list(args.paths))
+        print(f"Forgot {gone} mark{'s' if gone != 1 else ''} for {folder}")
+        return 0
+    if store.everything:
+        print(f"Every file in {folder} counts as marked (the list was unreadable or too long).")
+        print("botrbac vm marks clear --all forgets that.")
+        return 0
+    if not store:
+        print(f"No files in {folder} were marked by a sandbox run.")
+        return 0
+    for rel in store.paths():
+        print(rel)
     return 0
 
 
@@ -757,6 +927,8 @@ def add_parser(sub: Any) -> None:
     egress.add_argument("--upstream-proxy", help="default: $BOTRBAC_UPSTREAM_PROXY, $HTTPS_PROXY")
     egress.add_argument("--upstream-ca", help="default: $BOTRBAC_UPSTREAM_CA")
     egress.add_argument("--learn", action="store_true", help="allow every public host")
+    egress.add_argument("--marks", help="root-only Unix socket: the filesystem says a marked "
+                        "file is read")  # fmt: skip
     egress.set_defaults(fn=cmd_egress)
 
     isolate = vm_sub.add_parser(
@@ -779,7 +951,38 @@ def add_parser(sub: Any) -> None:
     fs.add_argument("--denials", help="a file (outside the mount) listing recent refusals")
     fs.add_argument("--org-rules", help="org layer (default: $BOTRBAC_ORG_RULES)")
     fs.add_argument("--role-rules", help="role layer file (default: $BOTRBAC_ROLE_RULES)")
+    fs.add_argument("--marks", help="the file that keeps marked paths between runs")
+    fs.add_argument(
+        "--marks-network",
+        choices=["proxy", "open", "none"],
+        default="open",
+        help="what a marked read does: proxy narrows the network first (--marks-socket), "
+        "none has no network to narrow, open (default) refuses the read",
+    )
+    fs.add_argument("--marks-socket", help="the proxy's socket (vm egress --marks)")
+    fs.add_argument(
+        "--calls",
+        help="Unix socket for `vm note`: effects are counted per call (it belongs to --present-as)",
+    )
+    fs.add_argument("--net-audit", help="the proxy's audit file, for the hosts a call reached")
+    fs.add_argument("--run", help="an id for this run's call rows (default: $BOTRBAC_RUN)")
     fs.set_defaults(fn=cmd_fs)
+
+    note = vm_sub.add_parser(
+        "note", help="(inside the sandbox) an agent's hook: tell the sandbox a call began or ended"
+    )
+    note.add_argument("--agent", default="claude-code")
+    note.set_defaults(fn=cmd_note)
+
+    marks = vm_sub.add_parser("marks", help="the files a sandbox run marked in a folder")
+    marks.add_argument("--folder", default=".", help="the shared folder (default: here)")
+    marks.set_defaults(fn=cmd_marks)
+    marks_sub = marks.add_subparsers(dest="marks_cmd")
+    clear = marks_sub.add_parser("clear", help="forget marks: paths (and what is under them)")
+    clear.add_argument("paths", nargs="*", help="paths relative to the shared folder")
+    clear.add_argument("--all", action="store_true", help="forget every mark of the folder")
+    clear.add_argument("--folder", default=argparse.SUPPRESS, help="the shared folder")
+    clear.set_defaults(fn=cmd_marks)
 
     for name, fn, text in [
         ("clone-prepare", cmd_clone_prepare, "copy the folder for the agent and snapshot it"),

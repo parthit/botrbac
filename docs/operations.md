@@ -119,7 +119,8 @@ Open the project's **Logs** tab and search for text. Each of these is a plain su
 | Requests that raised | `"outcome":"exception"` |
 | 5xx answers | `"event":"http_request"` and `"outcome":"error"` |
 | Failures at Google, Notion, Microsoft or X | `"outcome":"upstream_error"` |
-| Refused bearers (wrong or expired tokens) | `"event":"auth"` |
+| Refused bearers (wrong or expired tokens) | `"event":"auth"` and `"reason":"invalid_token"` |
+| Who asked without a key (crawlers, directories, an app before it signs in) | `"event":"auth"` and `"reason":"missing_token"`; `agent` is what the caller called itself, `country` where Vercel says it came from |
 | Rate limiting | `"outcome":"rate_limited"` |
 | A failed clean-up job | `"where":"sweep:` |
 | A start-up problem | `misconfigured` |
@@ -132,7 +133,11 @@ keep them, add a **log drain**: Vercel → Team Settings → **Drains** → add 
 source "runtime logs" (drains are a paid-plan feature). Send it to any log store that accepts JSON
 lines. Every query above then works over as long as that store keeps data, and the numeric fields
 (`duration_ms`, `store_ops`, `upstream_ms`) can be graphed. Off Vercel, the lines are the server
-process's stdout: `uvicorn api.index:app > events.jsonl` or your container platform's log collector.
+process's stdout: `uvicorn api.index:app --no-access-log > events.jsonl` or your container platform's log
+collector. `botrbac serve` turns uvicorn's own access log off; when you run uvicorn yourself, pass
+`--no-access-log`, because that log writes each request's full path and query string (sign-in codes,
+attachment download links) and the caller's address. The server's `http_request` line already records
+each request, with the route's template instead of the path.
 
 ### The Operations numbers
 
@@ -170,7 +175,7 @@ tool calls counts its first one. The log has every one.
 | `"outcome":"exception"` or 5xx on pages | A page raised. The person saw "Something went wrong" with a reference | Same: search for the reference they quote |
 | **Failed at Google, Notion, Microsoft or X** rising (`upstream_error`) | That service is failing or throttling | Check its status page. Nothing to fix here; calls are marked retryable. If only one person is affected, they reconnect that service on Connections |
 | `not_connected` for everyone at once | The OAuth client was changed, disabled or its secret rotated at the provider | Check the client in Google Cloud (or Notion, Microsoft, X) and the matching variables |
-| **Rate limited** rising | One assistant is looping, or someone is sending bad tokens | `"event":"auth"` lines mean bad tokens (already limited per address). Otherwise find the app on Activity ("made so many calls this hour") and disconnect it if it is not yours to explain |
+| **Rate limited** rising | One assistant is looping, or someone is sending bad tokens | `"event":"auth"` lines with `"reason":"invalid_token"` mean bad tokens (already limited per address; `agent` and `country` say who claims to be sending them). `missing_token` lines are apps, crawlers and directories asking where to sign in, and are never limited. Otherwise find the app on Activity ("made so many calls this hour") and disconnect it if it is not yours to explain |
 | Refusals jump (`refused_role`, `refused_allowlist`) | An assistant is asking for things it may not have. Some is normal: it is how access requests start | If it is sudden and from one app, treat it as [an assistant misbehaving](incident-response.md#1-stop-access-minutes) |
 | Daily clean-up **Failed**, or last run more than a day ago | A clean-up job raised, or the cron is not reaching `/internal/sweep` | Failed: search for `"where":"sweep:`. Not running: `CRON_SECRET` is unset or shorter than 16 characters (the log says so at start-up), or the cron is paused in Vercel → Settings → Cron Jobs. Clean-up also happens during ordinary requests, so nothing breaks at once |
 | Time per call drifting up | Usually Drive: a cold scope check walks the folder chain | Compare `upstream_ms` with `duration_ms`. If the time is upstream, see [Limits](architecture.md#limits) |
@@ -196,6 +201,13 @@ people sent each other, which are held for a day or so and expire.
   plan), or copy the `sdm:*` keys with any Redis client.
 - **Moving from Redis to Postgres** is built in: with both configured, the Redis data is copied to
   Postgres once and Postgres is used from then on ([self-hosting.md](self-hosting.md#reference-all-environment-variables)).
+  The copy runs only into a Postgres that holds none of the admin's records yet, and once it is done it
+  marks Redis as moved, so it never runs again, even if someone deletes the flag in Postgres. **Remove the
+  Redis variables (`KV_REST_API_*` / `UPSTASH_REDIS_REST_*`) once the move is done**, and disconnect the
+  Upstash integration on Vercel so it does not set them again: until then every cold start logs a warning
+  and reads Redis once. Because of that mark, pointing the same Redis at a new, empty Postgres later
+  copies nothing: to move into a second database on purpose, delete the key
+  `sdm:meta:moved_to_postgres` (and `sdm:meta:redis_admin_import_started`, if present) from Redis first.
 
 Three things to know before you rely on a backup:
 

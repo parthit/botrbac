@@ -36,6 +36,7 @@ resolves to a non-public address here, but cannot pin the address the upstream u
 import asyncio
 import base64
 import contextlib
+import contextvars
 import dataclasses
 import datetime
 import fcntl
@@ -60,10 +61,12 @@ from pathlib import Path
 from typing import Any
 
 from .netrules import (
+    MARKED_ONLY,
     IPAddress,
     NetRules,
     RuleError,
     normalize_host,
+    numeric_address,
     parse_ip,
     split_host_port,
     valid_name,
@@ -102,6 +105,13 @@ _CA_ENV = (
     "SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "PIP_CERT",
     "AWS_CA_BUNDLE", "CARGO_HTTP_CAINFO",
 )  # fmt: skip
+
+
+# The agent's connection being served by the current task, so `open_target` can note where it
+# goes (EgressProxy.mark closes the ones to hosts a marked run may no longer reach).
+_CLIENT: contextvars.ContextVar[asyncio.StreamWriter | None] = contextvars.ContextVar(
+    "botrbac_egress_client", default=None
+)
 
 
 class Refused(Exception):
@@ -206,7 +216,7 @@ def parse_bound_hosts(name: str, text: str) -> tuple[str, ...]:
     hosts = []
     for part in text.split(","):
         host = normalize_host(part)
-        if not host or not valid_name(host) or parse_ip(host) is not None:
+        if not host or not valid_name(host) or parse_ip(host) is not None or numeric_address(host):
             raise ValueError(
                 f"--secret {name}: {part.strip()!r} is not a host name (exact names only, "
                 "no wildcards or addresses)"
@@ -376,6 +386,11 @@ def parse_head(data: bytes) -> tuple[str, Headers]:
     text = data.decode("latin-1")
     lines = text[:-4].split("\r\n")
     start, headers = lines[0], []
+    # A bare CR or LF (or a NUL) inside a line: a host that reads a bare LF as the end of a
+    # line would see a header this proxy never parsed, perhaps another Content-Length, and the
+    # two would disagree on where the message ends (audit 2026-12-17).
+    if any(c in line for line in lines for c in "\r\n\0"):
+        raise BadRequest("a bare line break or NUL in the head")
     for line in lines[1:]:
         if not line or line[0] in " \t":
             raise BadRequest("folded or empty header line")
@@ -509,6 +524,27 @@ class Scanner:
             return None
         self.tail = buf[-(len(self.token) - 1) :]
         return data
+
+
+class _PlaceholderFound(Exception):
+    pass
+
+
+class _ScanningWriter:
+    """A writer for `copy_body` that refuses a secret placeholder going through it."""
+
+    def __init__(self, writer: asyncio.StreamWriter, scanner: Scanner) -> None:
+        self.writer = writer
+        self.scanner = scanner
+
+    def write(self, data: bytes) -> None:
+        safe = self.scanner.feed(data)
+        if safe is None:
+            raise _PlaceholderFound
+        self.writer.write(safe)
+
+    async def drain(self) -> None:
+        await self.writer.drain()
 
 
 async def pipe(
@@ -797,6 +833,32 @@ class EgressProxy:
                 verify.load_verify_locations(cafile=upstream_ca)
         verify.set_alpn_protocols(["http/1.1"])
         self.verify = verify
+        # Set once the agent has read a marked file (marks.py): the path that did it.
+        self.marked: str | None = None
+        # The agent's open connections -> (host, port) once known.
+        self._conns: dict[asyncio.StreamWriter, tuple[str, int] | None] = {}
+
+    # -- marked files --
+
+    def mark(self, path: str) -> None:
+        """The agent is about to read a marked file. From here on only `net/allow-marked`
+        hosts are allowed, and connections open to any other host are closed now, so nothing
+        read after this can leave through one. The filesystem waits for this to return."""
+        if self.marked is None:
+            self.marked = path or "?"
+            self.audit.write(
+                "net-marked", "-", "-", f"a marked file was read ({_shown(path)}); "
+                "only net/allow-marked hosts from now on",
+            )  # fmt: skip
+        rules = self.rules()
+        for writer, target in list(self._conns.items()):
+            if target is not None and rules.decide(*target, marked=True).allowed:
+                continue
+            if target is not None:
+                self.log(_authority(*target), False, f"{MARKED_ONLY}; connection closed")
+            transport = writer.transport
+            if transport is not None:
+                transport.abort()
 
     # -- decisions --
 
@@ -811,8 +873,11 @@ class EgressProxy:
             name = normalize_host(host)
         except RuleError as exc:
             raise Refused("not a host name") from exc
+        client = _CLIENT.get()
+        if client is not None and client in self._conns:
+            self._conns[client] = (name, port)
         rules = self.rules()
-        decision = rules.decide(name, port)
+        decision = rules.decide(name, port, marked=self.marked is not None)
         if not decision.allowed:
             raise Refused(decision.reason)
         literal = parse_ip(name)
@@ -835,15 +900,24 @@ class EgressProxy:
         if self.upstream is not None:
             target = str(literal) if literal is not None else name
             reader, writer = await self._via_upstream(target, port)
+            self._still_allowed(name, port, writer)
             return reader, writer, decision.reason + " (via the upstream proxy)"
         last: Exception | None = None
         for addr in addrs:
             try:
                 reader, writer = await self.connect_direct(str(addr), port)
-                return reader, writer, f"{decision.reason}, {addr}"
             except (OSError, TimeoutError) as exc:
                 last = exc
+                continue
+            self._still_allowed(name, port, writer)
+            return reader, writer, f"{decision.reason}, {addr}"
         raise OSError(f"cannot connect to {name}:{port}: {last}")
+
+    def _still_allowed(self, name: str, port: int, writer: asyncio.StreamWriter) -> None:
+        """A marked file may have been read while this connection was being made."""
+        if self.marked is not None and not self.rules().decide(name, port, marked=True).allowed:
+            writer.close()
+            raise Refused(MARKED_ONLY)
 
     async def connect_direct(
         self, addr: str, port: int
@@ -888,6 +962,8 @@ class EgressProxy:
     # -- connections --
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self._conns[writer] = None
+        _CLIENT.set(writer)
         try:
             first = await asyncio.wait_for(reader.readexactly(1), HEAD_TIMEOUT)
             if first == b"\x05":
@@ -911,6 +987,7 @@ class EgressProxy:
         except (OSError, asyncio.IncompleteReadError, TimeoutError, ssl.SSLError):
             pass
         finally:
+            self._conns.pop(writer, None)
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
@@ -1048,6 +1125,16 @@ class EgressProxy:
                      "HTTPS to their bound hosts")  # fmt: skip
             await _send_error(writer, 403, "botrbac: a secret placeholder cannot go there")
             return
+        origin = (url.path or "/") + (f"?{url.query}" if url.query else "")
+        drop = {"proxy-authorization", "proxy-connection", "connection", "keep-alive"}
+        drop |= connection_tokens(headers)
+        kept = [(k, v) for k, v in headers if k.lower() not in drop]
+        if not hosts:
+            kept.insert(0, ("Host", url.netloc.rpartition("@")[2]))
+        kept.append(("Connection", "close"))
+        # The body is framed by the headers that go out, so a Content-Length named in
+        # `Connection` (and so dropped) leaves no body to send.
+        framing = body_framing(kept, request=True)
         try:
             up_r, up_w, why = await self.open_target(name, port)
         except Refused as exc:
@@ -1060,21 +1147,52 @@ class EgressProxy:
             return
         self.log(where, True, why)
         try:
-            origin = (url.path or "/") + (f"?{url.query}" if url.query else "")
-            drop = {"proxy-authorization", "proxy-connection", "connection", "keep-alive"}
-            drop |= connection_tokens(headers)
-            kept = [(k, v) for k, v in headers if k.lower() not in drop]
-            if not hosts:
-                kept.insert(0, ("Host", url.netloc.rpartition("@")[2]))
-            kept.append(("Connection", "close"))
             up_w.write(serialize(f"{method} {origin} HTTP/1.1", kept))
             await up_w.drain()
-            await splice(
-                reader, writer, up_r, up_w, Scanner(self.secrets),
-                lambda: self._log_placeholder(where, b""),
-            )  # fmt: skip
+            # One request per connection: its body as its headers frame it, and nothing after.
+            # Bytes past it would be a second request the checks above never saw (another Host,
+            # on a server that hosts several), so they end the connection (audit 2026-12-17).
+            up = asyncio.ensure_future(self._plain_body(reader, up_w, framing, where))
+            down = asyncio.ensure_future(pipe(up_r, writer))
+            done, _ = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
+            if up in done and not up.cancelled() and up.exception() is None and up.result():
+                await down  # the request went out whole; let the answer arrive
+            for task in (up, down):
+                task.cancel()
+            await asyncio.gather(up, down, return_exceptions=True)
         finally:
             up_w.close()
+
+    async def _plain_body(
+        self,
+        reader: asyncio.StreamReader,
+        up_w: asyncio.StreamWriter,
+        framing: tuple[str, int],
+        where: str,
+    ) -> bool:
+        """Send a plain-HTTP request's body, then wait for the agent to stop sending. True if it
+        sent nothing more; False (with the connection to end) if it did, or if the body held a
+        secret placeholder or was malformed."""
+        scanning = _ScanningWriter(up_w, Scanner(self.secrets))
+        try:
+            await copy_body(reader, scanning, framing)  # type: ignore[arg-type]
+        except _PlaceholderFound:
+            self._log_placeholder(where, b"")
+            return False
+        except BadRequest as exc:
+            self.log(where, False, f"bad request body: {exc}")
+            return False
+        except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+            return False
+        try:
+            more = await reader.read(1)
+        except (OSError, asyncio.IncompleteReadError):
+            return False
+        if more:
+            self.log(where, False, "more bytes after the request: one request per plain-HTTP "
+                     "connection; connection closed")  # fmt: skip
+            return False
+        return True
 
     async def _mitm(
         self,
@@ -1357,6 +1475,40 @@ async def _accept_handoffs(
                 conn.sendall(b"K")
 
 
+async def _serve_marks(proxy: EgressProxy, path: str, uid: int = 0) -> asyncio.Server:
+    """The filesystem (root, `marks.proxy_notifier`) says here that a marked file is about
+    to be read, and waits for the `K`: by then the proxy has narrowed. Any peer but `uid`
+    (root) is hung up on without an answer, which the filesystem reads as "refuse"."""
+
+    async def told(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            sock = writer.get_extra_info("socket")
+            creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+            if struct.unpack("3i", creds)[1] != uid:
+                return
+            line = await asyncio.wait_for(reader.readline(), 5)
+            try:
+                said = json.loads(line)
+            except ValueError:
+                said = {}
+            path = said.get("marked") if isinstance(said, dict) else None
+            proxy.mark(path if isinstance(path, str) else "")
+            writer.write(b"K")
+            await writer.drain()
+        except (OSError, TimeoutError, struct.error):
+            pass
+        finally:
+            writer.close()
+
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path)
+    old = os.umask(0o077)
+    try:
+        return await asyncio.start_unix_server(told, path, limit=8192)
+    finally:
+        os.umask(old)
+
+
 def run_proxy(args: Any) -> int:
     """`botrbac vm egress`: serve until killed."""
     audit = Audit(args.audit)
@@ -1398,6 +1550,10 @@ def run_proxy(args: Any) -> int:
                     proxy.handle, host, port or PROXY_PORT, limit=MAX_HEAD + 1
                 )
             )
+        if getattr(args, "marks", None):
+            # Before the control socket, which the entrypoint waits for: once the agent can
+            # start, the filesystem can already reach this.
+            servers.append(await _serve_marks(proxy, args.marks))
         if args.control:
             control = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             with contextlib.suppress(FileNotFoundError):

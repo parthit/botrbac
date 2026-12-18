@@ -3,7 +3,7 @@
 ## Assurance
 
 No external security audit or penetration test of Bot RBAC has been done yet. What exists: the test
-suite (it runs in CI with lint, a type check and a dependency audit), and two self-reviews the
+suite (it runs in CI with lint, a type check and a dependency audit), and self-reviews the
 maintainer ran with AI coding agents, in [audits/](audits/README.md). Those are not independent
 audits; that page says what they exercised and what they did not. If you review the code or the
 hosted site yourself, findings are welcome: [SECURITY.md](../SECURITY.md) says how to report them.
@@ -70,7 +70,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   that permission is deleted in Drive.
 - **Dashboard sign-in** is Google OAuth for any verified Google account, or only the addresses in
   `ALLOWED_EMAILS` when that is set (`OWNER_EMAIL` is always allowed). `OWNER_EMAIL` is the admin and the only
-  account that can open `/admin`. The session is a signed, httponly, Secure, SameSite=Lax cookie that carries a
+  account that can open `/admin`. The session is a signed, httponly, Secure, SameSite=Lax cookie named with the `__Host-` prefix
+  over HTTPS (so a sibling subdomain cannot plant one for this host) that carries a
   random id the server also keeps: Sign out deletes the id, and it expires 8 hours after sign-in however
   recently the cookie was used. Signing in again, as the same or another account, ends the browser's
   previous session on the server, so an old copy of the cookie stops working. Every form has a CSRF token
@@ -263,8 +264,10 @@ them. An assistant should get the items its person allowed, at the level they ch
   for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
   `read_file` also does not say which paired person shares that file. Messaging starts unticked (least
-  access by default; tick it here or later in Connections), and two assistants exchange nothing until
-  both have it and you approve their pairing; Shared with me starts ticked only when someone already
+  access by default; tick it here or later in Connections), and two assistants exchange no messages until
+  both have it and you approve their pairing (a checkout's note and holder's name still reach your other
+  apps on plain `/mcp`, as [sharing.md](sharing.md) describes; never a named role without its mailbox, and
+  never one that cannot see the held item); Shared with me starts ticked only when someone already
   shares with you. Where X is set up there are two more: **X (Twitter)**
   (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
   replying, liking and reposting; always starts unticked). All can be changed per app in Connections, where
@@ -306,9 +309,17 @@ them. An assistant should get the items its person allowed, at the level they ch
   (Settings) ends every app and terminal at once. See [incident-response.md](incident-response.md). The store is different: it keeps the names of the
   items on your Access and Sharing lists, and the addresses of the people you are paired with, unencrypted,
   so the dashboard can show them. Drive sign-ins and mailbox text are encrypted. Every logged field is
-  capped in length, including the path of a rejected request.
+  capped in length, including the path of a rejected request. A request to `/mcp` refused before anyone
+  was identified (`"event":"auth"`) also records `agent`, the caller's own `User-Agent` cut to 120
+  printable ASCII characters, and on Vercel `country`, the two-letter code Vercel reports; the caller's
+  address is not written. Both are the caller's claim, shown on Activity in quotes and never used to
+  decide anything. Activity words the two cases apart: no key at all (`missing_token`) is what every
+  app, crawler and directory sends first to learn where to sign in, and reads as routine ("Not signed
+  in"); a key that was presented and refused (`invalid_token`) reads as "Blocked" and is the only one of the
+  two that the **Blocked** filter counts.
 - **Activity cannot be flushed by repeating a call.** The Activity page keeps the newest 500 rows. A paired
-  person's repeated call, and a rejected bearer token, are kept once an hour each, so the page shows a paired
+  person's repeated call, and a rejected bearer token, are kept once an hour each (one row for requests
+  with no key and one for refused keys, each showing the first caller of that hour), so the page shows a paired
   person's read of the same file once an hour. Changes are kept apart from reads: every write, send, wake-up
   change and dashboard action an app, a paired person or you make goes on a list of its own (500 rows) that
   no amount of reading or refused calls can push out. Reads and refusals by one app or one paired person
@@ -350,7 +361,9 @@ them. An assistant should get the items its person allowed, at the level they ch
     While it is `0`, an unsigned record written straight into the store is still accepted. Setting it to
     `1` explicitly is refused without `ENCRYPTION_KEY`.
   - **Deleting a record adds nothing.** With the variable on, a missing record is never read as
-    permission. A pairing approval names the person who had joined, so replacing who joined does not carry
+    permission. That includes the one-off copy from Redis to Postgres: it runs only into a Postgres with
+    none of the admin's records, and marks Redis once done, so deleting its flag in Postgres does not
+    bring back the Redis allowlist or Drive sign-in from before the move. A pairing approval names the person who had joined, so replacing who joined does not carry
     the approval over, and the Approve button approves only the account its page showed. An approval also
     says which kind of pairing it was for, your own two assistants or another person, and counts only for
     that kind. An approval from before approvals named anyone has none of this and is accepted as it is
@@ -826,7 +839,16 @@ until its own grace runs out. A cached policy with a signature but no pinned key
 removing both the pinned key and the signature makes it look unsigned, which only the protected-files
 check below and `botrbac doctor` stand against. Changing `ENCRYPTION_KEY` changes the key: terminals block until their next
 token refresh (at most an hour, when online) brings the new one. Whatever the role, the CLI refuses tool calls that would change Claude Code's settings files,
-`~/.claude.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall botrbac or remove its program,
+`~/.claude.json`, `.mcp.json`, the hook and MCP files of Codex, Gemini CLI and Cursor, an agent's skills,
+subagents, commands, hooks and plugins (`.claude/skills` and the rest, `.codex/skills`, `.gemini/commands`),
+or botrbac's folder, or that mention `disableAllHooks` or `botrbac hooks remove`, or that uninstall or reinstall botrbac,
+change or remove its program, its code, the virtual environment and Python it runs from, or a `.pth` or
+`sitecustomize.py` on its import path, or change shell startup files (`~/.bashrc`, `~/.zshrc`,
+`~/.profile` …) and git config (`~/.gitconfig`, `.git/config`, `.git/hooks`, or `git config` writing a
+setting that runs a program), or put a program in a folder on PATH under home or the project
+(`~/.local/bin`, `~/bin`), or make a link to any of these or a folder above them, or copy a folder's or an
+archive's contents over them (`cp -rT dir ~`, `rsync -a dir/ ./`, `tar -x`; refused too when botrbac
+cannot list what is copied into a folder that holds them),
 and reads or searches of a folder that holds the login file and signing key
 (`src/botrbac_cli/protect.py`; text and resolved paths, so a path built at run time gets past it). A missing
 or disabled hook is reported by `botrbac doctor` and shown on the Terminal page.
@@ -844,12 +866,23 @@ which tools run, not which files a tool such as Claude Code's Read can open.
 `cmd/<program>` patterns limit which programs an agent's shell tool runs (`src/botrbac_cli/shellcmd.py`). When a
 role in force has any, the hook reads the command and blocks it unless every program in it is allowed; a
 command it cannot follow (command or process substitution, backticks, `eval`, `sh -c`/`bash -c`, subshells,
-shell control flow such as `if`/`for`/`while`, a variable as the program, unbalanced quotes) is blocked, and
+shell control flow such as `if`/`for`/`while`, a variable as the program, unbalanced quotes) is blocked, as
+is anything the shell evaluates as arithmetic or expands later (an assignment to `OPTIND`, `RANDOM` or
+another integer variable other than a plain number, `declare -i`/`-n`, `let`, a subscript or a prompt
+variable such as `PS4` handed to a builtin), a wrapper option the shell could split into more words
+(`env -u{X,} …`, `xargs -E $v …`), and a redirect to `/dev/tcp` or `/dev/udp` (or to a variable or `~`
+that could become one), which bash opens as a network connection; git told to run another program (`git -c`
+or `--config-env` with a setting such as `core.fsmonitor`, `core.sshCommand` or `alias.*`, `--git-dir`,
+`--work-tree`, `GIT_DIR`, `GIT_CONFIG_*` and the other variables that point it at another config,
+`rebase --exec`, `bisect run`, `submodule foreach`), with `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER` and
+the like checked as commands of their own; and
 only program names go in the row's reason (the command itself only sealed, with Record commands on). Wrappers such as `sudo`, `env`, `xargs`, `nice` and `stdbuf` must be allowed themselves as well
 as the program they run. This too
 protects against the agent, not the machine's owner, and it goes by name: a file called `gh` anywhere counts
 as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `timeout`, `git` aliases, a
-script) runs what it runs. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
+script) runs what it runs. git run inside a bare repository the agent filled in, or a repository it
+copied in with its `.git`, reads that repository's config; `safe.bareRepository=explicit` in the person's
+git config closes the first. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
 shell tool all or nothing, as before.
 
 `/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. Three values are baked into

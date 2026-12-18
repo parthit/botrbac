@@ -7,6 +7,65 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Added
+
+- **Terminal: a call that keeps failing is counted, and can be stopped.** When an agent runs the same
+  failing call again and again, Terminal › Activity now says so ("The same call failed 4 times in a
+  row"). Turn on **Stop repeats** there and a call that has failed 5 times in a row is blocked until
+  the agent changes it or does something else. Off until you turn it on. Works with Claude Code, whose
+  hooks report results. See
+  [docs/terminal.md](docs/terminal.md#a-call-that-keeps-failing).
+- **Sandbox VM (prototype): marked files.** `fs/mark:<glob>` names files that must not leave through
+  an allowed host. The agent can still read them, but from the first such read the sandbox reaches only
+  `net/allow-marked` hosts, and connections open to other hosts are closed first. Files the agent
+  writes after that are marked too, also for later runs; `botrbac vm marks` lists them and
+  `botrbac vm marks clear` forgets them. `vm run` refuses to start with `fs/mark` rules and an open
+  network. See [docs/sandbox-vm.md](docs/sandbox-vm.md#marked-files) for how wide the mark spreads and
+  what it does not prove.
+- **Sandbox VM (prototype): which tool call did what.** With Claude Code in the sandbox image, the
+  audit gets one row per tool call: how many files it changed, which hosts it reached, what the sandbox
+  refused, and how much of that the call's own input never named. When the run ends, a logged-in
+  computer sends those rows to Terminal › Activity ("In the sandbox: changed 3 files (2 not named in the
+  call)"). Counts always; file and host names only with Record commands on, sealed. Needs a rebuilt
+  image. See [docs/sandbox-vm.md](docs/sandbox-vm.md#which-call-did-what).
+- **Tab Guard (experimental): limits for an assistant in your own browser.** A role can now say where an
+  assistant's browser extension, such as Claude in Chrome, is never allowed (`site-off/<host>`), where it
+  may only look (`site-read/<host>`, or every site), or the only sites it may use (`site/<host>`). The
+  role page has a section for it, **Assistants in the browser**. Nothing is limited until you add a
+  site. `botrbac tab-guard install` links the extension that ships with `botrbac` to the computer's
+  role; it applies the rules to a tab only while an assistant is driving it, and Terminal › Activity shows
+  what it blocked and the rule that blocked it, never the page's address. It limits what an assistant
+  does through the tabs it drives, not its extension's own background requests; for sites that must
+  never be reached, install the Chrome policy below as well. Tried in Chromium on Linux
+  with a stand-in assistant, not with Claude in Chrome itself; no Windows link yet. See
+  [docs/tab-guard.md](docs/tab-guard.md) for what it does not do.
+- **Terminal: a Chrome policy from the role's sites.** `botrbac chrome-policy` prints a Chrome policy
+  that blocks Claude in Chrome, or any extension named with `--extension`, on the role's `site-off/`
+  sites and outside its `site/` list. You install it; Chrome enforces it. On Linux `botrbac doctor` says
+  when the installed policy and the role differ. Checked in Chromium on Linux; the macOS and Windows
+  outputs are untested there. See [docs/terminal.md](docs/terminal.md#browser-extensions-sitehost).
+
+### Changed
+
+- **CI: one macOS job per run.** The macOS install checks now run inside "CLI tests and install
+  (macOS)" (Python 3.12 and 3.14) instead of as three jobs of their own; Linux still installs on
+  3.12, 3.13 and 3.14. macOS runners are scarce, and a job that waits too long for one is cancelled
+  and marks the run failed without running anything. See
+  [docs/releasing.md](docs/releasing.md).
+- **Terminal: `site`, `site-off`, `site-read` and `tab-guard` are reserved server names**, as `cmd` is.
+  `botrbac servers add site` is refused, and an MCP server already called one of them is checked as
+  `<name>-upstream/…`, so a role that named its tools as `site/…` needs `site-upstream/…` instead.
+- **Terminal: the browser's link to `botrbac` is a protected file.** An agent's write to
+  `NativeMessagingHosts/com.botrbac.tab_guard.json` is refused, like its writes to `botrbac`'s own files.
+- Activity tells a request with no key apart from one with a wrong or expired key. Every app, crawler
+  and directory asks once without a key to learn where to sign in; that row now reads "An app asked to
+  connect without a key … Nothing was shared." with a neutral **Not signed in** mark. A key that was
+  presented and refused keeps the red **Blocked** mark and now counts in the **Blocked** filter (at most
+  one row an hour, as before). Both rows, and the server log's `"event":"auth"`
+  line, now say what the caller called itself (its user agent) and, on Vercel, its country, so "who was
+  this?" can be answered after the host's own logs have expired. The caller's address is not recorded,
+  and the privacy page lists the two new fields.
+
 ### Fixed
 
 - Sharing: when Google has ended the owner's Google Drive connection, the shared tools
@@ -16,6 +75,152 @@ version may include breaking changes; they are called out under **Changed** or *
 - Logs: a Drive connection Google ended is logged as one warning line, not as `unhandled error in …`
   or `tool … failed` with a traceback. It was always handled (the person is asked to reconnect), and
   it filled the error report with entries nobody could act on.
+
+### Security
+
+From a red-team self-review of every feature after the first PyPI release
+([docs/audits/AUDIT-2026-12-17.md](docs/audits/AUDIT-2026-12-17.md)).
+
+- Requests page: one-click **Approve** is no longer offered for a folder or a shortcut. It said "This
+  allows only this one item, not the folder it is in", but approving a folder allowed everything in it,
+  now and later. The Inbox was fixed for this on 2026-12-11; both pages now follow one rule.
+- Deleting a named role also ends an approval whose app has not yet collected its token. Before, such an
+  app could collect it afterwards and reach a later role that took the same name, without anyone
+  approving that.
+- A trusted agent platform (Workload Authorization Grants) starts with every extra off: the Mailbox,
+  Shared with me, X and Gmail. Its agents connect unattended, and they started with the Mailbox, Shared
+  with me and X on. Switch each on in Connections.
+- Files on messages: their records, their encrypted pieces and their download links are signed records,
+  and a link is kept under a hash of its token. Someone able to write to the store, without
+  `ENCRYPTION_KEY`, could copy another person's pieces over their own attachment and read them, swap a
+  file for their own, or write a download link by hand. Files attached before this upgrade can no longer
+  be opened.
+- Files on messages: the daily allowance (100 MB an account) is counted atomically, so sends at the same
+  moment cannot all pass it, and what is kept is capped too: 200 MB an account and 1 GB for the whole
+  server, as a file lives with its message for 14 days. One account could otherwise fill a small store
+  for everyone.
+- Files on messages need the Mailbox switch as well as their own: with the Mailbox off, an upload for a
+  message still opened. Their uploads are also capped at `MAX_BYTES`. A deeply nested JSON file, or text
+  with an unpaired surrogate, is refused instead of failing with an internal error.
+- Checkouts: a write refused because another assistant holds a folder above it no longer names that
+  folder when the caller cannot see it (a folder above a role's items, or one since removed from
+  Allowed). A named role could learn its id and a name another app had written.
+- Dashboard: the session cookie is named with the `__Host-` prefix over HTTPS, so a sibling subdomain
+  cannot plant a session for the dashboard's host. Everyone is signed out once.
+- Activity: what an app that asked without a key called itself is marked "unchecked". Anyone can send
+  any name, such as a fake notice.
+- The server extra needs Starlette 0.49.1 or later (CVE-2025-54121: a large multipart upload could block
+  the server).
+- Self-hosting: the one-off copy from Redis to Postgres can no longer run twice. Deleting its flag in
+  Postgres brought back an old allowlist and Drive sign-in. It now copies only into a Postgres with none
+  of the admin's records, and marks Redis once done. Remove the Redis variables after the move; until
+  then each start logs a warning.
+- `botrbac serve` reads a `.env` it finds in the current folder only if it is a regular file that is
+  yours and that nobody else can change; otherwise it stops and says to use `--env-file`. A settings file
+  can no longer set proxy, TLS, Python, loader, `PATH`, `FORWARDED_ALLOW_IPS` or `VERCEL*` variables.
+- `botrbac serve` no longer writes uvicorn's access log, which recorded sign-in codes, download links and
+  addresses. The app's own request line, with the route template, is still logged.
+- `botrbac serve --init` and `scripts/make_secrets.py --write-env` refuse a settings file that is a
+  symbolic link or belongs to another user, instead of writing secrets into what it points to. Name the
+  real file with `--env-file`.
+- `APP_BASE_URL` with a user name, query or fragment (`http://localhost:80@evil.example`) is refused.
+- Upstash Redis commands are no longer retried, so a retried write cannot report the wrong result.
+- A `DATABASE_URL` to another computer with no `sslmode` uses `sslmode=require` instead of allowing
+  plain text.
+- A `.vercelignore` keeps `.env` and other secret files out of `vercel deploy` uploads.
+- Notion: a formula column is shown only when it uses nothing but the row's own properties. One that
+  reads through a relation or rollup, and so could show text from pages you did not allow, reads as
+  "[formula hidden: it may use pages that are not allowed]".
+- Spreadsheets: cell formats, number formats and rich-text runs count more toward the extraction limits,
+  so a small `.xlsx` can no longer cost seconds of CPU and hundreds of MB. With `EXTRACT_ISOLATION=0`,
+  reads in the server's own process share the isolated worker's limit on reads at once.
+- Gmail: `gmail_read_thread` fetches only the messages under an allowed label, one at a time, and stops
+  once the answer is full; mail under other labels is no longer downloaded.
+- Gmail: when a message's Reply-To is at another domain than its From, `gmail_draft_reply` says so
+  (`reply_to_differs`): the draft does not go to the sender shown. Nothing is sent, as before.
+- Notion: a number too large to store is refused with a clear error, not an internal one.
+- OneDrive: names with invisible formatting characters (such as a right-to-left override) or look-alike
+  slashes are refused.
+- X: `twitter_list_allowed` and the docs say that a list's owner decides its members, so a list someone
+  else owns can bring in new accounts later.
+- Terminal (`cmd/` roles): commands the shell would evaluate as arithmetic are refused: an assignment
+  other than a plain number to `OPTIND`, `RANDOM` or another integer variable, `declare -i` or `-n`, `let`,
+  and a subscript or prompt variable (`PS4`) handed to a builtin. Each could run a command that never
+  appeared in the command line, under a role allowing only `ls`.
+- Terminal (`cmd/` roles): a wrapper's options must be plain words. `env -u{X,} ls touch f` could make
+  bash run a different program from the one botrbac read. Redirects to `/dev/tcp/…` or `/dev/udp/…`, or to
+  a variable or `~` that could become one, are refused: bash opens a network connection for them itself.
+- Terminal: the hook refuses any change to botrbac itself, not only removing it: its program, its code and
+  the Tab Guard extension, its virtual environment and Python, and a new `.pth` or `sitecustomize.py`. It
+  also refuses reinstalling or upgrading botrbac from an agent, and `uv tool install --force` or
+  `pipx install --force`. An agent could replace the program with one that allows everything. Update
+  botrbac yourself.
+- Terminal: a link made in the same command can no longer reach protected files
+  (`ln -s ~/.claude x && cp evil x/settings.json`), nor can any link to a protected file, a folder above
+  one, your home, the project or `/`.
+- Terminal: agents can no longer change shell startup files (`~/.bashrc`, `~/.zshrc`, `~/.profile` and the
+  rest) or git config and hooks (`~/.gitconfig`, `.git/config`, `.git/hooks`). The shell or git would
+  run commands from them that the hook never saw. Reading them is still allowed.
+- Terminal: without `botrbac` on PATH, the hook runs `python -P -m botrbac_cli`, so a file in the
+  agent's folder (such as `json.py`) cannot run inside the hook.
+- Terminal (`cmd/` roles): git can no longer be told to run another program. Refused: `git -c` and
+  `--config-env` with a setting that names a program or another config (`core.fsmonitor`,
+  `core.sshCommand`, `core.pager`, `alias.*`, `include.*`, filters, diff drivers, credential helpers and
+  the rest), `git clone -c` with one, `--git-dir`, `--work-tree` and `--bare` (another repository brings
+  its own config and hooks), `rebase --exec`, `bisect run`, `submodule foreach`, `filter-branch`,
+  `--upload-pack` and similar, setting `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_*`, `GIT_EXEC_PATH` or
+  `GIT_TEMPLATE_DIR`, and `xargs` handing git its options. `GIT_SSH_COMMAND`, `GIT_EDITOR`, `GIT_PAGER`,
+  `EDITOR`, `PAGER` and the like are checked as commands: `GIT_EDITOR=true` needs `cmd/true`. Harmless
+  settings (`git -c user.name=…`, `-c color.ui=false`) and `git -C DIR` still pass.
+- Terminal: `git config` can no longer write a setting that makes git run a program (`git config
+  core.fsmonitor …`, `git config --global alias.x '!…'`, `git config -e`), for any role. `git config
+  user.name …` still works.
+- Terminal: `.git/commondir` is protected like `.git/config`: it tells git to take its config and hooks
+  from another folder.
+- Terminal: when botrbac's saved role is too old, the message says to run `botrbac sync`, not only to
+  connect to the internet (a computer can be online and still hold an old role).
+- Terminal: a copy or an archive that spills its contents into your home, the project or a folder above a
+  protected file is refused when it would overwrite one (`cp -rT dir ~`, `cp -a src/. .`, `rsync -a dir/
+  ./`, `tar -x`, `unzip -d ~`, `cp x/.bashrc ~`), and when botrbac cannot list what it holds (an archive
+  from a pipe, `rsync --delete`, a folder another command in the line writes to first). `cp -r dir .`,
+  `cp file .`, and archives whose names botrbac can read and that touch none of these, still pass.
+  `gunzip ~/.bashrc.gz` counts as writing `~/.bashrc`.
+- Terminal: `.mcp.json` (in the project and in home) is protected like Claude Code's settings, and
+  agents can no longer change `.claude/skills`, `.claude/agents`, `.claude/commands`, `.claude/hooks`,
+  `.claude/plugins`, `.codex/skills` or `.gemini/commands`: a new MCP server, skill or plugin runs
+  unchecked commands the next time the agent starts. Reading them is still allowed.
+- Terminal: agents can no longer put programs into `~/.local/bin`, `~/bin` or any folder on PATH under
+  your home or the project (a program there runs in place of an allowed one with the same name).
+- Terminal: `botrbac doctor` checks that the program the hooks run still answers as this botrbac.
+- Terminal (`cmd/` roles): zsh's line-editor integer variables (`CURSOR`, `MARK` and the rest) join the
+  list of variables only a number may be assigned to.
+- Tab Guard: a page in a tab an assistant is using can no longer get round the role's sites by opening
+  another tab or window (`window.open`, `target=_blank`, a popup). Tabs it opens are held to the same
+  rules until the assistant lets go. Your own new tabs may be held for a moment (at most 1.5 s) and are
+  reloaded if their first page was refused.
+- Tab Guard: look-only, never-these-sites and only-these-sites also hold a site's own service worker
+  while an assistant is using that site, so a page cannot send through it.
+- Tab Guard: a tab is no longer pulled off an allowed page it has just moved to because, a moment
+  earlier, it was on a site that is off.
+- Sandbox: `.git/commondir` (also under `.git/modules` and `.git/worktrees`) is read-only. It names the
+  folder git takes config and hooks from, so the agent could point git at a folder it wrote, and your
+  next `git status` would run its `core.fsmonitor`.
+- Sandbox: a symlink the agent makes may no longer go through, or end at, another symlink
+  (`up -> ..`, then `key -> up/secret/key.txt` reached a folder an `fs/deny` rule hides, on your disk),
+  nor point at a path no rule allows. A folder on the way of a link made earlier in the session cannot
+  be turned into a symlink either. Links to plain files and folders still work. This also refuses link
+  chains made on purpose in the shared folder: npm/yarn workspace `.bin` links and versioned library
+  links (`libfoo.so -> libfoo.so.1`); run such a step outside the sandbox.
+- Sandbox: `truncate` on a FIFO, socket or device in the shared folder is refused, as opening one already
+  was. On a FIFO it used to hang every file operation in the sandbox.
+- Sandbox network: an IPv4 address written another way (`16843009`, `0x1010101`, `1.1.257`,
+  `01.1.1.1`) is refused. `net/allow:*` and learn mode took it as a name, and the system turned it into
+  the address, so it passed both "`*` matches names, not addresses" and `net/deny:<name>`.
+- Sandbox network: a request or response head with a bare CR or LF (or a NUL) inside a line is refused.
+  A host that reads a bare LF as a line end would have seen a header the proxy never checked.
+- Sandbox network: a plain-HTTP connection carries one request. Bytes after it (a second request,
+  perhaps with another `Host`) used to go to the host unchecked; now they end the connection.
+
 
 ## [0.3.0] - 2026-12-16
 

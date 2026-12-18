@@ -201,8 +201,11 @@ themselves; the hook refuses it from an agent). Skip this step only if the perso
 When botrbac is already installed (the person asks you to check it, something seems off, or they
 updated botrbac):
 
-1. Update it if they ask: `uv tool install --upgrade git+https://github.com/parthit/botrbac` (or `pipx install --force git+https://github.com/parthit/botrbac`).
-   This installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
+1. Update it if they ask, by asking **them** to run the update in their own terminal:
+   `uv tool install --upgrade git+https://github.com/parthit/botrbac` (or `pipx install --force git+https://github.com/parthit/botrbac`), or the site's
+   one-line installer again. Once botrbac's hook is installed it refuses these from an agent, as it
+   refuses any change to botrbac's own files (an agent that could reinstall it could replace it). This
+   installs the version this site names. `uv tool upgrade` and `pipx upgrade` do not move a
    pinned install. The package and the command are both named `botrbac`; installs from before 0.2.0
    are listed as `scoped-drive-mcp` (`uv tool list`); section 1 says how to move one over.
 2. `botrbac status`: which account and site, the role, and how many rows are waiting to be sent.
@@ -230,7 +233,9 @@ to https://botrbac.com instead.
 | `Blocked by Bot RBAC: not logged in …`, `… offline for more than …`, `… this session was revoked …`, ending "Every tool is blocked until that is fixed" | Not about the role. Tell the person what the message says (`botrbac login`, `botrbac sync`, a new run); do not ask for a wider role. |
 | `Blocked by Bot RBAC: … does not go through the botrbac gateway` | That MCP server is unguarded. You may not change the agent's MCP settings yourself: ask the person to run the `fix:` command `botrbac doctor` prints. |
 | `Blocked by Bot RBAC: … botrbac does not run commands that use …`, `… could not read this command`, `… does not read $'…'` and similar | The role has `cmd/` rules, so each program in a shell command must be readable. Run simpler commands: one program per command or joined with `&&`/`\|`, no `$(…)`, backticks, heredocs or `bash -c`. No role change is needed. The message lists the programs the shell may run ("The shell here runs only: …"); each one in the command, `cd` included, must be on that list. Write files with your file-editing tool instead of `cat <<EOF`. |
-| `Blocked by Bot RBAC: … which Bot RBAC protects` | You tried to change an agent's settings or botrbac's own files. Tell the person what you wanted to change; they make that change themselves. |
+| `Blocked by Bot RBAC: … which Bot RBAC protects` | You tried to change an agent's settings, skills or MCP servers, botrbac's own files, a startup file or git config, or a folder on PATH. Tell the person what you wanted to change; they make that change themselves. |
+| `Blocked by Bot RBAC: … copies a folder's or an archive's contents into …` | Copy or extract into a new folder instead (`mkdir out && tar -xf a.tar -C out`, `cp -r dir .`). |
+| `Blocked by Bot RBAC: … botrbac does not run git with …` | The role has `cmd/` rules, and that git option or variable can make git run another program. Run git without it; ask the person if you need that setting. |
 | `status` shows rows waiting that do not go down | Run `botrbac sync`. `Offline: … (… row_budget_exceeded …)` means this computer sent its rows for today; they go out by themselves tomorrow. `busy` means another upload was running: try again in a minute. `This terminal was disconnected` means: run `botrbac login` again. |
 | A command `botrbac` printed refers to `--home` | That is botrbac's folder, normally `~/.config/botrbac`. Keep it in commands as printed. |
 | The website shows "unguarded servers" | Run `botrbac doctor`; it names each one and the `fix:` command. Ask before running it. |

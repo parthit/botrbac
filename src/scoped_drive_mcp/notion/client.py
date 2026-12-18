@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Protocol
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode
 
 import httpx
 
@@ -426,8 +426,86 @@ def block_line(block: dict[str, Any], mentions: MentionCheck | None = None) -> s
     return text or None
 
 
-def property_text(prop: dict[str, Any], mentions: MentionCheck | None = None) -> str:
-    """A database row's property value as short text."""
+# A formula is computed by Notion and can reach through a relation into pages the
+# allowlist does not cover (`prop("Client").map(current.prop("Notes"))`). Its value is
+# shown only when the database's schema shows it reads the row's own properties alone.
+HIDDEN_FORMULA = "[formula hidden: it may use pages that are not allowed]"
+# Property types whose values come from other pages: never shown, nor through a formula.
+_FOREIGN_TYPES = frozenset({"relation", "rollup"})
+# The two ways a formula expression names a property: `prop("Name")` (escaped quotes
+# inside) and Formulas 2.0's `{{notion:block_property:<property id>:...}}` token.
+_FORMULA_PROP_NAME = re.compile(r'prop\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
+_FORMULA_PROP_TOKEN = re.compile(r"\{\{notion:block_property:([^:{}]+):[^{}]*\}\}")
+_FORMULA_DEPTH = 10
+
+
+def local_formulas(schema: object) -> frozenset[str]:
+    """Names of the formula properties in a database schema whose value comes only from
+    the row's own properties: every property the expression names exists, none is a
+    relation or rollup, and every formula it names is local too. Anything that cannot
+    be told (no expression, an unknown reference, a cycle) is not local."""
+    if not isinstance(schema, dict):
+        return frozenset()
+    by_name: dict[str, dict[str, Any]] = {}
+    by_id: dict[str, dict[str, Any]] = {}
+    for name, spec in schema.items():
+        if not isinstance(name, str) or not isinstance(spec, dict):
+            continue
+        by_name[name] = spec
+        pid = spec.get("id")
+        if isinstance(pid, str) and pid:
+            by_id[pid] = spec
+            by_id[unquote(pid)] = spec
+
+    def refs(expression: str) -> list[dict[str, Any]] | None:
+        found: list[dict[str, Any]] = []
+        for m in _FORMULA_PROP_NAME.finditer(expression):
+            spec = by_name.get(re.sub(r"\\(.)", r"\1", m.group(1)))
+            if spec is None:
+                return None
+            found.append(spec)
+        for m in _FORMULA_PROP_TOKEN.finditer(expression):
+            key = m.group(1)
+            spec = by_id.get(key) or by_id.get(unquote(key))
+            if spec is None:
+                return None
+            found.append(spec)
+        rest = _FORMULA_PROP_TOKEN.sub("", _FORMULA_PROP_NAME.sub("", expression))
+        if "prop" in rest or "{{" in rest:
+            return None  # a reference written some other way: cannot tell
+        return found
+
+    def is_local(spec: dict[str, Any], seen: tuple[int, ...]) -> bool:
+        if id(spec) in seen or len(seen) >= _FORMULA_DEPTH:
+            return False
+        body = spec.get("formula")
+        expression = body.get("expression") if isinstance(body, dict) else None
+        if not isinstance(expression, str) or not expression.strip():
+            return False
+        found = refs(expression)
+        if found is None:
+            return False
+        for ref in found:
+            kind = ref.get("type")
+            if not isinstance(kind, str) or kind in _FOREIGN_TYPES:
+                return False
+            if kind == "formula" and not is_local(ref, (*seen, id(spec))):
+                return False
+        return True
+
+    formulas = (name for name, spec in by_name.items() if spec.get("type") == "formula")
+    return frozenset(name for name in formulas if is_local(by_name[name], ()))
+
+
+def property_text(
+    prop: dict[str, Any],
+    mentions: MentionCheck | None = None,
+    formula_shown: bool = False,
+) -> str:
+    """A database row's property value as short text.
+
+    A formula's value is shown only with `formula_shown` (see local_formulas); otherwise
+    a set value reads as HIDDEN_FORMULA. Relations and rollups are never shown."""
     kind = prop.get("type")
     value = prop.get(kind) if isinstance(kind, str) else None
     if kind in ("title", "rich_text"):
@@ -448,7 +526,9 @@ def property_text(prop: dict[str, Any], mentions: MentionCheck | None = None) ->
         return ", ".join(str(p["name"]) for p in value if isinstance(p, dict) and p.get("name"))
     if kind == "formula" and isinstance(value, dict):
         inner = value.get(value.get("type")) if isinstance(value.get("type"), str) else None
-        return "" if inner is None else str(inner)
+        if inner is None or inner == "":
+            return ""
+        return str(inner) if formula_shown else HIDDEN_FORMULA
     return ""
 
 
@@ -630,6 +710,9 @@ def property_value(schema: dict[str, Any], value: object) -> dict[str, Any]:
     if kind == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise PropertyValueError("takes a number")
+        # An int too big for a float would make isfinite raise OverflowError.
+        if isinstance(value, int) and abs(value) > 10**15:
+            raise PropertyValueError("takes a number Notion can hold")
         if not math.isfinite(value) or abs(value) > 1e15:
             raise PropertyValueError("takes a number Notion can hold")
         return {"number": value}

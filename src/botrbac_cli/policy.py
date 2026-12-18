@@ -299,11 +299,17 @@ class Enforcer:
             # day for this computer's clock being off.
             age = max(age, self.clock() - float(policy.get("issued_at") or 0) - 86400)
         if age > days * 86400:
-            return None, f"offline for more than {days} days: connect to the internet"
+            return (
+                None,
+                f"offline for more than {days} days: run botrbac sync (it needs the internet)",
+            )
         if age < -CLOCK_SKEW:
             # Fetched "in the future": the clock was moved back. Don't let that keep an
             # old policy alive; check in again.
-            return None, "this computer's clock moved back: connect to the internet"
+            return (
+                None,
+                "this computer's clock moved back: run botrbac sync (it needs the internet)",
+            )
         return policy, ""
 
     def stale(self) -> bool:
@@ -411,6 +417,17 @@ def command_key() -> str | None:
     pol, _why = Enforcer()._state()
     key = (pol or {}).get("command_key")
     return key if isinstance(key, str) and key else None
+
+
+def repeat_limit() -> int:
+    """With "Stop repeats" on: how many times in a row the same call may fail before the
+    next identical one is blocked (repeats.py). 0 when it is off. Only from a policy
+    whose signature checks out, like the command key."""
+    pol, _why = Enforcer()._state()
+    limit = (pol or {}).get("repeat_limit")
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        return 0
+    return limit if 2 <= limit <= 100 else 0
 
 
 def session_fields() -> dict[str, Any]:

@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -485,10 +486,24 @@ class Settings(BaseSettings):
         if default_port and authority.endswith(default_port):
             authority = authority.removesuffix(default_port)
         value = f"{scheme}://{authority}{slash}{path}"
-        host = authority.split(":", 1)[0]
-        if scheme == "https" and host:
+        # Judge the host the way a browser finds it. `http://localhost:80@evil.example`
+        # has userinfo, and its host is evil.example, not localhost; a backslash is a
+        # slash to a browser. So refuse userinfo, a query, a fragment, a backslash and
+        # anything unprintable outright rather than guessing which host is meant.
+        if any(ch in value for ch in "@\\?#") or any(ord(ch) <= 32 for ch in value):
+            raise ValueError(
+                "APP_BASE_URL must be a plain https://host[:port][/path] address "
+                "(no user name, query or fragment)"
+            )
+        parts = urlsplit(value)
+        try:
+            parts.port  # noqa: B018 - raises ValueError for a port that is not a number
+        except ValueError:
+            raise ValueError("APP_BASE_URL has a port that is not a number") from None
+        host = parts.hostname or ""
+        if parts.scheme == "https" and host:
             return value
-        if scheme == "http" and host in _LOCAL_HOSTS:
+        if parts.scheme == "http" and host in _LOCAL_HOSTS:
             return value
         raise ValueError("APP_BASE_URL must be https://... (http:// only for localhost)")
 

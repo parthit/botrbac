@@ -26,3 +26,8 @@ fs/deny:secrets/**
 #   net/allow:registry.npmjs.org
 #   net/allow:*.githubusercontent.com:443
 #   net/deny:gist.githubusercontent.com
+
+# Marked files: the agent may read these, but once it has, only net/allow-marked hosts can
+# still be reached (see docs/sandbox-vm.md, "Marked files"). Needs net/ rules. For example:
+#   fs/mark:customers/**
+#   net/allow-marked:api.anthropic.com

@@ -108,6 +108,9 @@ MAX_BODY = 2 * 1024 * 1024
 MAX_UNGUARDED = 50
 # Activity links that narrow the page to one thing by its id: one prompt, one agent
 # session, one helper agent (subagent), or the helpers one agent started.
+# "Stop repeats": how many times in a row a call may fail before the next identical one is
+# blocked (signed into the policy as `repeat_limit`; botrbac_cli.repeats).
+REPEAT_LIMIT = 5
 LINK_FILTERS = ("prompt_id", "agent_session_id", "agent_id", "parent_agent_id")
 ACTIVITY_PAGE = PAGE_ROWS
 # Newest rows read to fill the agent filter and tell whether there is any activity.
@@ -360,6 +363,10 @@ class TerminalFeature:
         if self._command_key is not None and self.activity.records_commands(email):
             # "Record commands" is on: the CLI seals what agents run to this key.
             body["command_key"] = sealing.public_key_text(self._command_key)
+        if self.activity.stops_repeats(email):
+            # "Stop repeats" is on: the hook blocks a call that already failed this
+            # many times in a row (botrbac_cli.repeats).
+            body["repeat_limit"] = REPEAT_LIMIT
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
         body["version"] = digest[:16]
         body["issued_at"] = time.time()
@@ -890,6 +897,7 @@ class TerminalFeature:
             typed = str(form.get("patterns") or "")[:20_000].splitlines()
             ticked = [str(v) for v in form.getlist("tool")][:1000]
             programs = present.program_patterns(str(form.get("programs") or "")[:4000])
+            browser = present.browser_patterns(form)
             try:
                 days = int(str(form.get("offline_days") or DEFAULT_OFFLINE_DAYS))
             except ValueError:
@@ -897,8 +905,9 @@ class TerminalFeature:
             return {
                 "role_id": role_id,
                 "name": str(form.get("name") or ""),
-                "patterns": ticked + programs + typed,
+                "patterns": ticked + programs + browser + typed,
                 "programs": programs,
+                "browser": browser,
                 "terminals": [str(v) for v in form.getlist("terminal")][:50],
                 "offline_days": days,
                 "offline_days_typed": str(form.get("offline_days") or "")[:4],
@@ -932,6 +941,10 @@ class TerminalFeature:
                     validate_patterns(fields["programs"])
                 except ValueError as exc:
                     raise RoleError(str(exc), "programs") from None
+                try:
+                    validate_patterns(fields["browser"])
+                except ValueError as exc:
+                    raise RoleError(str(exc), "browser") from None
                 try:
                     checked = validate_patterns(fields["patterns"])
                 except ValueError as exc:
@@ -967,6 +980,10 @@ class TerminalFeature:
                     validate_patterns(programs)
                 except ValueError as exc:
                     raise RoleError(str(exc), "programs") from None
+                try:
+                    validate_patterns(fields["browser"])
+                except ValueError as exc:
+                    raise RoleError(str(exc), "browser") from None
                 role = await _run(
                     self.roles.save,
                     email,
@@ -1078,6 +1095,8 @@ class TerminalFeature:
                 trouble=present.trouble,
                 agent_name=present.agent_name,
                 recording=recording,
+                stopping_repeats=await _run(self.activity.stops_repeats, email),
+                repeat_limit=REPEAT_LIMIT,
                 can_record=self._command_key is not None,
                 older_query=urlencode([*filters, ("after", cursor)]) if cursor else None,
                 newest_query=urlencode(filters) if after else None,
@@ -1206,6 +1225,20 @@ class TerminalFeature:
             )
             return RedirectResponse("/terminal/activity", status_code=303)
 
+        async def stop_repeats(request: Request, form: Any) -> Response:
+            on = str(form.get("stop") or "") == "1"
+            await _run(self.activity.set_stops_repeats, _me(), on)
+            audit_owner("terminal_stop_repeats", on="1" if on else "0")
+            kit.flash(
+                request,
+                "ok",
+                f"A call that failed {REPEAT_LIMIT} times in a row is now blocked until the "
+                "agent changes it. Each computer starts the next time it checks in."
+                if on
+                else "Repeats are no longer stopped. Activity still counts them.",
+            )
+            return RedirectResponse("/terminal/activity", status_code=303)
+
         async def webhook_save(request: Request, form: Any) -> Response:
             email = _me()
             back = RedirectResponse("/terminal/activity#audit-webhook", status_code=303)
@@ -1283,6 +1316,7 @@ class TerminalFeature:
             Route("/terminal/activity/export", own(activity_export), methods=["GET"]),
             Route("/terminal/activity/checkpoints", own(checkpoints_export), methods=["GET"]),
             Route("/terminal/activity/record", csrf(record_commands), methods=["POST"]),
+            Route("/terminal/activity/repeats", csrf(stop_repeats), methods=["POST"]),
             Route("/terminal/activity/webhook", csrf(webhook_save), methods=["POST"]),
             Route("/terminal/sessions/{session_id}", own(session_page), methods=["GET"]),
             Route("/terminal/sessions/{session_id}/revoke", csrf(session_revoke), methods=["POST"]),

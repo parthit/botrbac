@@ -39,6 +39,7 @@ No fork of the threaded server (subprocess uses fork+exec without preexec_fn, wh
 is safe with threads) and no multiprocessing primitives (no /dev/shm on Lambda).
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -48,6 +49,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -191,6 +193,22 @@ def current_caller() -> str | None:
         if person:
             return f"user:{person}"
     return None
+
+
+@contextlib.contextmanager
+def in_process_slot(caller: str | None = None) -> Iterator[None]:
+    """A slot for extraction run in the server's own process (EXTRACT_ISOLATION off).
+
+    The same MAX_CHILDREN and one-per-caller limits as a child, so turning isolation off
+    does not also remove the cap on how many files are parsed at once. Raises
+    ExtractBusy when no slot comes free within WAIT_SECONDS."""
+    if caller is None:
+        caller = current_caller()
+    _acquire(caller, WAIT_SECONDS)
+    try:
+        yield
+    finally:
+        _release(caller)
 
 
 def _acquire(caller: str | None, wait: float) -> None:

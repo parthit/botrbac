@@ -18,7 +18,6 @@ import pytest
 from scoped_drive_mcp import mcp_oauth as mcp_oauth_module
 from scoped_drive_mcp import ratelimit
 from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.dashboard import SESSION_COOKIE
 from scoped_drive_mcp.mcp_oauth import (
     ACCESS_TTL,
     ALLOWED_REDIRECT_URIS,
@@ -30,6 +29,7 @@ from scoped_drive_mcp.mcp_oauth import (
     OAuthGrant,
     done_redirect,
 )
+from scoped_drive_mcp.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import BASE_URL, OWNER_EMAIL, SESSION_SECRET, TOKENS, make_settings

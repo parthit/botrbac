@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from . import state
-from .patterns import COMMAND_SERVER, normalize_server
+from .patterns import RESERVED_SERVERS, normalize_server
 from .shell import botrbac_command
 
 GATEWAY_NAME = "botrbac"
@@ -68,6 +68,8 @@ def pinned(spec: Any) -> bool:
     """A gateway entry that names botrbac's folder with --home (botrbac from before
     --home existed wrote entries without it)."""
     args = [str(a) for a in (spec or {}).get("args") or []] if isinstance(spec, dict) else []
+    if args[:1] == ["-P"]:
+        args = args[1:]
     if args[:2] == ["-m", "botrbac_cli"]:
         # Without botrbac on PATH the entry runs `python -m botrbac_cli --home PATH …`.
         args = args[2:]
@@ -362,7 +364,7 @@ def _place(name: str, upstream: dict[str, Any], upstreams: dict[str, Any]) -> st
 
 
 def _free_name(name: str, taken: dict[str, Any]) -> str:
-    if name in (GATEWAY_NAME, COMMAND_SERVER):
+    if name in (GATEWAY_NAME, *RESERVED_SERVERS):
         name = f"{name}-upstream"
     candidate, n = name, 2
     while candidate in taken:

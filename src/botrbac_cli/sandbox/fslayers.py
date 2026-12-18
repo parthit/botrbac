@@ -19,6 +19,7 @@ How they combine, as Docker's sandbox policies do:
   present but cannot be read or parsed hides everything (fails closed), like a single file.
 - A folder is listed only when every layer would list it, so a listing never shows more than
   any one layer would.
+- An `fs/mark` in any layer marks the path (`marks.py`): a mark only ever narrows the network.
 
 Every layer is read again when its file changes, so each can narrow a running agent.
 
@@ -69,6 +70,19 @@ class LayeredRules(FileRules):
             rule = rules.denied(parts)
             if rule:
                 return name, rule
+        return None
+
+    @property
+    def has_marks(self) -> bool:
+        return any(rules.has_marks for _name, rules in self.layers)
+
+    def marked(self, path: str | tuple[str, ...]) -> Rule | None:
+        """A mark in any layer marks the path: marks only ever narrow."""
+        parts = split(path) if isinstance(path, str) else path
+        for _name, rules in self.layers:
+            rule = rules.marked(parts)
+            if rule:
+                return rule
         return None
 
     def access(self, path: str | tuple[str, ...]) -> Access:

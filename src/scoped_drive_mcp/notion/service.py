@@ -53,6 +53,7 @@ from .client import (
     TooManyBlocksError,
     block_line,
     blocks_from_text,
+    local_formulas,
     normalize_notion_id,
     option_names,
     parent_of,
@@ -726,9 +727,10 @@ class NotionService:
         lines: list[str] = [f"# {title_of(page)}"]
         props = page.get("properties")
         if isinstance(props, dict):
+            local = self._page_local_formulas(api, page, props)
             for name, prop in props.items():
                 if isinstance(prop, dict) and prop.get("type") != "title":
-                    value = property_text(prop, access.mention_allowed)
+                    value = property_text(prop, access.mention_allowed, name in local)
                     if value:
                         lines.append(f"{name}: {value}")
         lines.append("")
@@ -736,6 +738,27 @@ class NotionService:
         size = [sum(len(x) + 1 for x in lines)]
         truncated = self._blocks(api, str(page["id"]), 0, lines, budget, size, access, cap)
         return "\n".join(lines), truncated
+
+    @staticmethod
+    def _page_local_formulas(
+        api: NotionApi, page: dict[str, Any], props: dict[str, Any]
+    ) -> frozenset[str]:
+        """The page's formula properties whose value its database's schema shows is
+        computed from the page alone. Asks Notion for the schema only when the page has a
+        formula; a schema that cannot be read hides them all."""
+        if not any(isinstance(p, dict) and p.get("type") == "formula" for p in props.values()):
+            return frozenset()
+        parent = page.get("parent")
+        db_id = parent.get("database_id") if isinstance(parent, dict) else None
+        if not isinstance(db_id, str) or not normalize_notion_id(db_id):
+            return frozenset()
+        try:
+            db = api.get_database(normalize_notion_id(db_id) or db_id)
+        except NotionUnauthorizedError:
+            raise
+        except NotionApiError:
+            return frozenset()
+        return local_formulas(db.get("properties") if isinstance(db, dict) else None)
 
     def _blocks(
         self,
@@ -809,6 +832,7 @@ class NotionService:
     ) -> tuple[str, bool]:
         cap = char_limit or self.max_chars
         lines = [f"# {title_of(db)} (database)", ""]
+        local = local_formulas(db.get("properties"))
         rows = 0
         cursor: str | None = None
         truncated = False
@@ -823,7 +847,7 @@ class NotionService:
                 if isinstance(props, dict):
                     for name, prop in props.items():
                         if isinstance(prop, dict) and prop.get("type") != "title":
-                            value = property_text(prop, access.mention_allowed)
+                            value = property_text(prop, access.mention_allowed, name in local)
                             if value:
                                 parts.append(f"{name}: {value}")
                 lines.append("; ".join(parts))

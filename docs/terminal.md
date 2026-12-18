@@ -195,6 +195,8 @@ tools that are not listed yet or for wider rules:
 | `*/read*` | tools on any server whose names start with `read` |
 | `*` | everything |
 | `cmd/gh` | the `gh` program in an agent's shell (`cmd/git*`, `cmd/*` work the same way) |
+| `site/github.com` | a website a browser extension may use, subdomains included (`site/*` is every site); see [browser extensions](#browser-extensions-sitehost) |
+| `site-off/chase.com` | a website an assistant in the browser is kept off; `site-read/mail.google.com` is one it may only look at (`site-read/*`: every site). See [Tab Guard](tab-guard.md) |
 
 Tools are named `<server>/<tool>`. Server names are the names in `botrbac servers list`. An agent's own
 tools (see [hooks](#an-agents-own-tools-hooks)) use the agent's name: `claude-code/Bash`, `codex/Bash`, `cursor/Shell`.
@@ -271,7 +273,8 @@ the conversation.
   (only with [Record commands](#record-commands) on).
 - **PostToolUse** and **PostToolUseFailure** write a `result` row: the tool, the call's `tool_use_id`,
   `outcome` (`ok` or `error`), and the exit code, duration and result size in bytes when the agent sends
-  them. Never the result itself.
+  them. Never the result itself. From the second failure in a row of the same call, also `repeat`
+  ([A call that keeps failing](#a-call-that-keeps-failing)).
 
 Every hook row also keeps the agent's own ids, so the Activity page can tie a prompt to the calls it led
 to and each call to its result (a row's prompt and agent-session links show only those rows, and exports
@@ -392,17 +395,58 @@ Inert text is still blocked when it could be kept or run: in an assignment (`X='
 text. For the same reason a variable (`$name`, `${name}`) is blocked in a command that starts a shell
 builtin other than those four and `cd`: its value is only known when the command runs, and can hold
 such text built so it never appears in the command (`test -v "$v"`, `printf -v "$v"`). Write the value out.
+The shell also evaluates some values as arithmetic, and arithmetic runs a `$(…)` found in a subscript,
+even one built at run time so that it never appears in the command. So these are blocked too: assigning
+anything but a plain number to one of the shell's integer variables (`OPTIND`, `RANDOM`, `SRANDOM`,
+`HISTCMD`, `SECONDS`, `COLUMNS` and the rest of bash's and zsh's; `COLUMNS=120 gh …` is fine), `declare`,
+`typeset`, `local`, `export` or `readonly` with an attribute other than `-a -A -f -g -l -p -r -t -u -x`
+(so not `-i` or `-n`), `let`, zsh's `integer` and `float`, and handing a builtin other than `echo`,
+`true`, `false`, `pwd` and `cd` a subscript (`read 'a[x]'`, `unset 'a[x]'`, `test -v 'a[x]'`) or a
+variable the shell evaluates or runs later (`read OPTIND < f`, `read PS4 < f; set -x`, `PATH`, `HOME`,
+the prompt variables): the value can come from a file, so nothing in the command shows it. A wrapper's
+options must be plain words: an option or option value with `$`, a glob, braces or a leading `~` is
+blocked, since the shell could turn it into more words and move which one is the program
+(`env -u{X,} ls touch f` runs `touch`). `xargs -I {}` is fine. Only `env`, `sudo` and `time` take
+`NAME=value` before the program (`xargs X=1 ls` runs a program called `X=1`). A redirect to
+`/dev/tcp/…` or `/dev/udp/…` is blocked, because bash opens a network connection for it itself; so is
+a redirect whose target starts with a variable or `~` (`> "$out"`, `> ~/x`), since `HOME` or the
+variable could point there. A target such as `out/$name.log` or `/tmp/$x` is fine, and so is `<<<`.
 A `#` at the start of a word starts a comment to the end of the line,
 as in bash, and the lines after it are still checked. A number is a file descriptor only when it touches
 the redirect (`2>f`); in `2 >f`, `2` is the program. An MCP server named `cmd` is checked as
 `cmd-upstream/<tool>`, so it can never match `cmd/` patterns. The row's reason names programs only; the command itself is recorded
 only with [Record commands](#record-commands) on, and then sealed.
 
+git is read more closely, since it runs programs its config names. Blocked: `git -c` and
+`--config-env` with a setting that names a program, a config file or another place to work
+(`core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, `core.hooksPath`, `core.worktree`,
+`alias.*`, `include.*`, `includeIf.*`, `filter.*`, `diff.external`, diff drivers' `command` and
+`textconv`, `credential.*`, `gpg.*`, `pager.*`, `sequence.editor`, `protocol.*`, `safe.*` and the rest;
+`-c user.name=…` and `-c color.ui=false` are fine), the same settings in `git clone -c`, `--git-dir`,
+`--work-tree` and `--bare` (another repository brings its own config and hooks), `--exec-path=…`, a git
+option botrbac does not know, `rebase --exec`/`-x`, `bisect run`, `submodule foreach`, `filter-branch`,
+`difftool --extcmd`, `grep -O<pager>`, `--upload-pack`, `--receive-pack`, `--exec`, `git clone` and `git
+init` with `--template`, `send-email`'s `--…-cmd` options, `xargs git` without a git command or with one
+that takes such options, `xargs -I … git`, and a git option, `-C` value or git command the shell could
+split or expand (`git -C $dir`; `git -C "$dir"` is fine). Setting `GIT_DIR`, `GIT_WORK_TREE`,
+`GIT_COMMON_DIR`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` (except to `/dev/null`),
+`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n`, `GIT_EXEC_PATH` or
+`GIT_TEMPLATE_DIR` is blocked, in front of a command, with `env`, `export` or `declare`, or by reading it
+(`read GIT_DIR < f`). `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`,
+`GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_EXTERNAL_DIFF`, `GIT_PROXY_COMMAND`, `EDITOR`, `VISUAL` and `PAGER` are
+read as a command of their own, whose programs the role must allow: `GIT_EDITOR=true git rebase
+--continue` needs `cmd/true`, `GIT_SSH_COMMAND='ssh -i key' git fetch` needs `cmd/ssh`, and `:` or an
+empty value need nothing. `git -C DIR` and `cd DIR` stay allowed, and git run in a folder reads that
+folder's repository: a bare repository the agent filled in itself (`HEAD`, `config`, `objects/`,
+`refs/`), or a repository it copied in with its `.git`, brings its own config. botrbac cannot tell such a
+folder from yours by the command's text; `git config --global safe.bareRepository explicit` on your
+computer stops git from using bare repositories it finds on its own.
+
 This protects against the agent, not the computer's owner, and goes by name: a program that starts others
-(`make`, `npm run`, `find -exec`, `timeout`, `nice`, git aliases, scripts) runs whatever it runs, so
-allowing `cmd/timeout` allows anything `timeout` can start. Environment variables an allowed program
-reads can make it run something else too (`GIT_PAGER=…`, `GIT_SSH_COMMAND=…`, `LD_PRELOAD=…`), so
-`cmd/git` is a limit on names, not a sandbox.
+(`make`, `npm run`, `find -exec`, `timeout`, `nice`, git aliases you set up, scripts) runs whatever it
+runs, so allowing `cmd/timeout` allows anything `timeout` can start. Environment variables or options
+an allowed program reads can make it run something else too (`LD_PRELOAD=…`, `tar --to-command`,
+`rsync -e`), so `cmd/git` is a limit on names, not a sandbox.
 
 For an agent botrbac does not set up, make its pre-tool hook run `botrbac check --agent <name>` with the
 tool call as JSON on stdin (it reads `tool_name`, `toolName`, `tool` or `name`). Exit code 0 allows and 2 blocks, with
@@ -412,13 +456,91 @@ the reason on stderr; any error inside the check also exits 2. `--format json` p
 
 The hook command uses botrbac's full path. If that file is removed, the agent cannot run the hook, and most
 agents (Claude Code included) then let the call go ahead: run `botrbac doctor` after moving or reinstalling
-botrbac. The hook refuses an agent's own attempt to uninstall or remove it (see Protected files below). MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
+botrbac. The hook refuses an agent's own attempt to uninstall, reinstall, change or remove it (see Protected files below). MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
 alone is not enough: the hook reads the agent's MCP config files (the ones `botrbac doctor` reads, plus
 `.mcp.json` in the working folder) and the list of tools the gateway last offered. A call is treated as going
 around the gateway, and checked as `botrbac-upstream/…`, when a server called `botrbac` there runs something
 other than `botrbac gateway`, when the name belongs to another server such as `botrbac__x`, or when the
 gateway never offered a tool with that name. A server the agent gets from somewhere those files do not show
 (a plugin, a command-line flag) is not seen by the first two checks.
+
+## Browser extensions: `site/<host>`
+
+An AI browser extension such as Claude in Chrome talks to its own service. Nothing it does passes the
+gateway or a hook, so a role's tool patterns do not reach it. A role limits it with website rules
+instead. A role with none of them limits nothing in the browser.
+
+| Pattern | On the role page | Meaning |
+| --- | --- | --- |
+| `site-off/chase.com` | Never on these sites | The assistant is kept off the site and its subdomains (`site-off/*`: every site) |
+| `site-read/mail.google.com` | Look only on these sites | It may read there, not send or change anything (`site-read/*`: every site) |
+| `site/github.com` | Hold assistants to a few sites | Once a role has any of these, every other site is off (`site/*` leaves every site open) |
+
+The role page has a section for them, **Assistants in the browser**; typed as patterns they work the
+same. `site-off/` wins over `site/`.
+
+Two things on the computer enforce them, and they work together:
+
+- **[Tab Guard](tab-guard.md)**, an extension that ships with `botrbac` (`botrbac tab-guard install`). It
+  handles all three kinds, shows a bar in the tab, and sends what it blocked to Activity. You load it
+  yourself and can turn it off. It limits what an assistant does through the tabs it drives, not what its
+  extension does in the background.
+- **A Chrome policy** (`botrbac chrome-policy`, below). Chrome itself refuses one named extension on
+  `site-off/` sites and outside the `site/` list. It needs an administrator to install and to change. It
+  cannot do look only, and records nothing. It is the one that holds against the extension itself:
+  its background requests and its scripts in other tabs are refused on those sites too.
+
+### The Chrome policy
+
+On the computer:
+
+```
+botrbac sync
+botrbac chrome-policy
+```
+
+It prints the policy for Claude in Chrome and, underneath, how to install it. With `site/` patterns every
+site is blocked for the extension except the ones named; with only `site-off/` patterns just those sites
+are blocked. A host covers its subdomains. A role with neither has no policy: the command prints none and
+says so.
+
+| | |
+| --- | --- |
+| **Linux** | `botrbac chrome-policy \| sudo tee /etc/opt/chrome/policies/managed/botrbac.json >/dev/null` |
+| **macOS** | `botrbac chrome-policy --out botrbac.mobileconfig`, open the file, approve it in System Settings under Device Management |
+| **Windows** | `botrbac chrome-policy --out botrbac.reg`, open the file as an administrator |
+
+Restart the browser and look at `chrome://policy`: `ExtensionSettings` should be listed. You install it,
+not an agent: each of these places needs an administrator, which is what keeps an agent, or the extension,
+from changing it.
+
+- `--extension ID` limits another extension (repeat it for several; `*` is every extension). The id is the
+  32 letters in the extension's Chrome Web Store address.
+- `--browser chromium`, `edge` or `brave` writes for that browser.
+- `--format json`, `mobileconfig` or `reg` picks the file kind; the default is this computer's.
+
+**What a blocked site means.** Chrome refuses the extension's scripts, its debugger (how these extensions
+click, type and read a page) and its screenshots there, and refuses to let its debugger open a blocked
+site. If a page on an allowed site moves to a blocked one, the extension loses the tab at that point. This
+was checked in Chromium on Linux with a test extension; the macOS profile and the Windows file are made
+from the same policy but have not been tried on those systems, and it has not been tried with Claude in
+Chrome itself.
+
+**What it does not do.**
+
+- It limits **where** the extension works, not **what** it does there. `site-read/` needs Tab Guard.
+- In Chrome's policy an allowed site wins over a blocked one, so a `site-off/` host that sits under a
+  `site/` host (`site/google.com` with `site-off/mail.google.com`) cannot be blocked by the policy. The
+  command says so when it happens; Tab Guard does keep the assistant off it.
+- The extension still sees the address and title of every tab.
+- Nothing is recorded: Activity has no rows from the policy.
+- The role on the website and the installed policy are two things. After changing the role's sites, run
+  `botrbac chrome-policy` and install the result again. On Linux `botrbac doctor` says when they differ.
+- Chrome does not combine two files that both set `ExtensionSettings`: one wins. If your computer already
+  has that policy from somewhere else, add these entries to it by hand.
+- At most 100 sites in each list; Chrome drops the rest.
+- An MCP server cannot be called `site`, `site-off`, `site-read` or `tab-guard`, as with `cmd`: one found
+  under such a name is checked as `<name>-upstream/…`.
 
 ## Offline
 
@@ -459,9 +581,9 @@ cover that, from strongest to weakest:
   folder holding a policy it wrote does not change what the installed hook checks. Run `botrbac hooks
   install` and `botrbac wrap` again after upgrading so the entries get `--home`.
 - **Protected files.** Whatever the role, a tool call that would change Claude Code's settings
-  (`.claude/settings.json`, `.claude/settings.local.json`), `~/.claude.json`, the other agents' hook and MCP
-  files (`.codex/hooks.json`, `.codex/config.toml`, `.gemini/settings.json`, `.cursor/hooks.json`,
-  `.cursor/mcp.json`) or botrbac's own folder is refused, as is one that mentions `disableAllHooks`,
+  (`.claude/settings.json`, `.claude/settings.local.json`), `~/.claude.json`, `.mcp.json` (in the project
+  or in home), the other agents' hook and MCP files (`.codex/hooks.json`, `.codex/config.toml`,
+  `.gemini/settings.json`, `.cursor/hooks.json`, `.cursor/mcp.json`) or botrbac's own folder is refused, as is one that mentions `disableAllHooks`,
   `botrbac hooks remove`, `botrbac login` or `botrbac logout` (only you switch this computer's login;
   any command that names `botrbac` and then `login` or `logout` is refused, so a commit message such as
   `-m "document botrbac login"` is too).
@@ -474,13 +596,66 @@ cover that, from strongest to weakest:
   that starts from one (Gemini CLI's `read_many_files`); tools that give only names back (Glob, LS,
   `list_directory`) may still look. An argument called `pattern`, `query`, `regex`, `content`, `text` or
   `prompt` is read as what the tool looks for, not as a folder.
-  Taking botrbac itself out is refused as well, since the hook cannot run without it: `pip uninstall`,
-  `uv pip uninstall`, `uv tool uninstall` or `pipx uninstall` of `botrbac` or `scoped-drive-mcp`,
-  `pipx uninstall-all` and `uv tool uninstall --all`, and `rm` or `mv` of the `botrbac` program, the folders
-  of its code, or a folder they are in. This closes the plain ways only: `chmod`, a redirect over the
-  program or a script still get past it, so keep `botrbac doctor` in your routine.
+  Taking botrbac itself out or replacing it is refused as well, since the hook runs that code: `pip
+  uninstall`, `uv pip uninstall`, `uv tool uninstall` or `pipx uninstall` of `botrbac` or
+  `scoped-drive-mcp`, `pipx uninstall-all` and `uv tool uninstall --all`, and also installing or upgrading
+  either name again (with `pip`, `uv` or `pipx`, from any source, `--upgrade` or not, and `pipx
+  reinstall botrbac`), `uv tool install --force` or `pipx install --force` of any package (it can replace the
+  `botrbac` command), and `pipx upgrade-all`, `pipx reinstall-all` and `uv tool upgrade --all`. Update
+  botrbac yourself (see [Which version gets installed](#which-version-gets-installed)). Any change to the
+  `botrbac` program (the one the hook's command names and the file it links to), the folders of its code
+  (including the Tab Guard extension inside them), the virtual environment it runs from (its
+  site-packages, `.pth` files, interpreter and other programs such as its `pip`) and the Python standard
+  library it runs on is refused, not only removing them: a Write or Edit, `cp` or `>` over them, `chmod`,
+  `truncate`, `sed -i`, `dd of=…`, a link, and `rm` or `mv` of them or of a folder they are in. So is a new
+  `.pth` or `sitecustomize.py` in a folder on botrbac's import path. Running `botrbac`, and reading
+  any of it, stays allowed. If botrbac runs from a project's own checkout (an editable install), its source
+  is protected the same way, so an agent cannot edit botrbac's own code under that hook.
   Like the rest of this check it reads the command's text: a script, or a path built at run time, still
-  gets past it.
+  gets past it, so keep `botrbac doctor` in your routine.
+  Changing the shell's startup files and git's config is refused too: `~/.bashrc`, `~/.bash_profile`,
+  `~/.bash_login`, `~/.bash_logout`, `~/.profile`, `~/.bashrc.d`, `~/.zshrc`, `~/.zshenv`, `~/.zprofile`,
+  `~/.zlogin`, `~/.zlogout` (also under `$ZDOTDIR`), `~/.config/fish/config.fish` and `conf.d`,
+  `~/.gitconfig`, `~/.config/git/config` (also under `$XDG_CONFIG_HOME`), and in any repository
+  `.git/config`, `.git/commondir` (it moves where git takes config and hooks from), anything under
+  `.git/hooks`, and a `.git` file or folder itself. A shell runs its startup
+  file before the command the hook checked (Codex runs `bash -lc`; Claude Code reads your `~/.bashrc` or
+  `~/.zshrc` when a session starts), and git runs what its config names (`core.fsmonitor`, `core.pager`,
+  hooks) on an allowed `git status`, so with these open a `cmd/` role would limit nothing. This applies
+  to every role, since the file also runs in your own terminal. For the same reason `git config` may not
+  write a setting that makes git run a program (`git config core.fsmonitor …`, `git config --global
+  alias.x '!…'`, the settings listed under [Shell commands](#shell-commands-cmdprogram)), nor open the
+  file in an editor (`git config -e`). Reading them (`cat ~/.bashrc`, `source ~/.bashrc`, the Read tool),
+  `git config --get …` and `git config user.name …` stay allowed; ask the person to make such a change.
+  An agent's skills, subagents, commands, hooks and plugins are protected the same way: changing
+  anything under `.claude/skills`, `.claude/agents`, `.claude/commands`, `.claude/hooks` or
+  `.claude/plugins` (in the project, in home or in any other folder), `.codex/skills` or
+  `.gemini/commands` is refused. A skill or command can carry shell lines that run when it loads, a
+  subagent sets its own tools, a plugin brings hooks and MCP servers, and a new server in `.mcp.json`
+  starts unchecked the next time the agent starts. Reading them stays allowed. To have an agent write
+  skills, run it outside a limited role, or write them yourself.
+  Folders on PATH are protected from new programs: a file the agent puts in `~/.local/bin`, `~/bin`, or
+  any folder on the hook's PATH under your home or the project (such as `~/.cargo/bin`, or a project's
+  `node_modules/.bin` when it is on PATH) would run in place of an allowed program of the same name. A
+  write, copy, move, link or `chmod` there is refused; running what is there is not. A project's own
+  `bin` or `node_modules/.bin` that is not on PATH is an ordinary folder. Installers that write there
+  themselves (`uv tool install`, `npm install -g`, `cargo install`) are not seen by this check.
+  A copy that spills a folder's or an archive's contents into your home, the project or a folder above
+  a protected file is read name by name: `cp -rT dir ~`, `cp -a src/. .`, `rsync -a dir/ ./`, `tar -x`
+  (into `-C DIR` or the working folder), `unzip` (`-d DIR`), `7z x`, `ditto` and `cpio -i`, and also `cp
+  x/.bashrc ~`, which lands as `~/.bashrc`. botrbac lists the folder, or the archive (tar and zip), when
+  the hook runs; the copy is refused if a name in it lands on a protected file (an agent's settings or
+  extensions, a startup file, an existing repository's `.git/config` or hooks, botrbac's files, a folder
+  on PATH). It is also refused when botrbac cannot list it (an archive read from a pipe, a format it
+  cannot read, more than 20,000 names), with `rsync --delete`, and when another command in the same line
+  could change the folder first. `cp -r dir .` (which makes `./dir`), `cp file .` and an archive that
+  touches none of these still pass. `gunzip ~/.bashrc.gz` counts as writing `~/.bashrc`. The folder is
+  read when the hook runs, so a program still running from an earlier call could change it afterwards.
+  A link is followed when the hook reads the call, so making one in the same command as a write through
+  it would not be: `ln -s ~/.claude x && cp evil x/settings.json`. Making a link (`ln`, `ln -s`, `link`,
+  `cp -s`, `cp -l`, `rsync --link-dest`) to any of these files or folders, to a folder above them, or to
+  your home, project or `/` is refused. Links elsewhere (`ln -s ../shared/node_modules node_modules`)
+  stay allowed.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, split quotes, `cd DIR && …` and `sh -c` are followed; looking (`ls`, `find`,
@@ -488,7 +663,8 @@ cover that, from strongest to weakest:
   time (variables, a script written elsewhere) gets past it.
 - **Noticing.** `botrbac doctor` says when the hook is missing or switched off by `disableAllHooks` (or
   Codex's `[features] hooks = false`, Gemini's `hooksConfig`), and each sync tells the site, which marks the
-  computer "hook off" on the Terminal page.
+  computer "hook off" on the Terminal page. It also runs the program the hooks start with `--version`
+  and says when that is no longer this botrbac (the program or its virtual environment replaced).
 - **Coverage.** `botrbac doctor` also lists every agent it finds on the computer (its folder in your home,
   such as `~/.codex`, or its program on PATH) with whether its hook and gateway are in place, and the fix
   for each. Each sync sends a summary, `coverage`: `{"agents_detected": [...], "agents_hooked": [...],
@@ -602,6 +778,35 @@ already write any row. The recorded command is what the computer reported.
 Turning it off stops new commands at once on the site (a computer stops sealing them at its next
 check-in). Commands already recorded stay, and keep showing to you, until their rows age out of the log
 (see [retention](#record-integrity-and-retention)).
+
+### A call that keeps failing
+
+An agent can get stuck: it runs a command, the command fails, and it runs the very same command again,
+paying for a model turn each time. AgentSight (Zheng et al., [*AgentSight: System-Level Observability for
+AI Agents Using eBPF*](https://arxiv.org/abs/2508.02736), 2025) found such loops by handing a trace of the
+agent to a second model. The hook can count them itself, since it sees every call's input and how each one
+ended.
+
+When a call fails, the hook counts how many times in a row that same call (same tool, same input) has now
+failed, for that agent session and helper agent. Any other call that finishes, or the same call
+succeeding, starts the count again. From the second failure the `result` row carries `repeat`, and
+**Terminal → Activity** says "The same call failed 4 times in a row."
+
+That only shows it. To stop it, turn on **Stop repeats** under **Terminal → Activity** (Recording,
+exports and webhook). The signed policy then carries `repeat_limit` (5), and the check before a call
+blocks one that has already failed 5 times in a row. The agent is told to read the error and change the
+call or do something else; once any other call has finished, the same call may run again. The block is a
+`deny` row with the reason "this same call has failed 5 times in a row". It is off until you turn it on,
+and applies to all your terminals from their next check-in.
+
+- It needs result hooks, so today it works with **Claude Code**. Codex, Gemini CLI and Cursor send no
+  result to the hook, so nothing is counted for them.
+- "The same call" is exact. An agent that adds a space or a comment to the command starts a new count.
+  This catches an agent that is stuck, not one that is trying to get around the check.
+- The count is kept in `repeats.json` in botrbac's folder as a digest of the call. The command's text is
+  not kept there, and only the count leaves the computer.
+- Calls an agent makes inside `botrbac vm run` are counted by the sandbox instead
+  ([sandbox-vm.md](sandbox-vm.md#which-call-did-what)), and never stopped.
 
 ### Who did it: signing and delegation
 
@@ -741,6 +946,8 @@ missing program.
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
 | `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
+| `botrbac chrome-policy [--browser B] [--format F] [--extension ID] [--out FILE]` | Print a Chrome policy that limits a browser extension to the role's `site/` and `site-off/` hosts, and how to install it ([browser extensions](#browser-extensions-sitehost)) |
+| `botrbac tab-guard install` (`remove`, `path`) `[--browser B]` | Link the [Tab Guard](tab-guard.md) extension to this computer's role, and say where the extension is to load |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |
@@ -749,6 +956,7 @@ missing program.
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |
 | `botrbac trailer install [--repo P] [--site URL]` / `remove` | Opt-in git hook: `Botrbac-Session:` trailer on commits made in a session |
 | `botrbac vm run --rules F [--folder D] [--no-network] -- cmd …` / `vm explain` | Prototype: run an agent in a sandbox that sees files only through rules ([sandbox-vm.md](sandbox-vm.md)) |
+| `botrbac vm marks [--folder D]` / `vm marks clear [PATH… \| --all]` | Prototype: the files a sandbox run marked in a folder, and forgetting them ([marked files](sandbox-vm.md#marked-files)) |
 | `botrbac --home PATH …` | Use this folder instead of `BOTRBAC_HOME` (installed hooks and the gateway carry it) |
 | `botrbac logout` | Forget this computer's login and key (disconnect it on the website too) |
 | `botrbac serve [--init] [--check] [--env-file F] [--host H] [--port N]` | Not part of Terminal: runs your own copy of the website and MCP server on this computer. Needs the package's `server` extra ([self-hosting.md](self-hosting.md#run-it-from-the-package)); without it the command says how to install it |
@@ -758,8 +966,9 @@ with (`ts`, `decision`, `tool`, `reason`, …) and `status` (`waiting`, `sent` o
 
 Files live in `$BOTRBAC_HOME`, by default `~/.config/botrbac`: `credentials.json` (mode 0600),
 `terminal_key.json` (the terminal's signing key, mode 0600), `policy.json`, `config.json`, `audit.db`,
-`handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`
-and `git-cache.json`.
+`handoff.db` (the hook's ids for gateway calls, mode 0600, kept two minutes), `sessions/`, `state.json`,
+`git-cache.json` and `repeats.json` (a digest of each agent session's last call and how often it failed
+in a row, mode 0600).
 
 ## Server side
 

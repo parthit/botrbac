@@ -27,7 +27,7 @@ from .drive_client import (
     DriveNotFoundError,
 )
 from .extract import Extracted, ExtractError, document_kind, extract, read_xlsx_tabs
-from .extract_worker import ExtractBusy, extract_isolated, xlsx_tabs_isolated
+from .extract_worker import ExtractBusy, extract_isolated, in_process_slot, xlsx_tabs_isolated
 from .paging import read_reach, read_window, window
 from .scope import (
     FileRef,
@@ -895,13 +895,15 @@ class DriveService:
         limit = _read_end.get() or self.max_chars
         if self.extract_isolation:
             return extract_isolated(data, kind, char_limit=limit, memory_mb=self.extract_memory_mb)
-        return extract(data, kind, char_limit=limit)
+        with in_process_slot():
+            return extract(data, kind, char_limit=limit)
 
     def _workbook_tabs(self, data: bytes) -> tuple[list[tuple[str, str]], bool]:
         limit = _read_end.get() or self.max_chars
         if self.extract_isolation:
             return xlsx_tabs_isolated(data, char_limit=limit, memory_mb=self.extract_memory_mb)
-        return read_xlsx_tabs(data, limit)
+        with in_process_slot():
+            return read_xlsx_tabs(data, limit)
 
     def download_file(self, file_id: str, byte_offset: int = 0) -> dict[str, Any]:
         """Raw bytes for a file inside the share, from `byte_offset` on. Google Workspace

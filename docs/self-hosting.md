@@ -265,7 +265,11 @@ open http://localhost:8000/        # sign in, connect Drive, allow a folder
 ```
 
 `botrbac serve` reads `.env` from the folder it runs in (or `--env-file FILE`); a variable already set in
-the environment wins over the file. While changing the code, this restarts on every save instead:
+the environment wins over the file. A `.env` nobody named is read only when it is a plain file (not a
+link), yours, and not writable by anyone else (`--init` writes it that way); otherwise the command stops
+and says why. A settings file never sets proxy, TLS, Python or loader variables (`*_PROXY`, `SSL_*`,
+`REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `PYTHON*`, `LD_*`, `DYLD_*`, `PATH`), `FORWARDED_ALLOW_IPS` or
+`VERCEL*`: the command names any it skipped. Set those in the environment if you mean them. While changing the code, this restarts on every save instead:
 `uv run --env-file .env uvicorn api.index:app --reload --port 8000`.
 
 **Talking to it from an assistant.** Hosted assistants (Claude.ai, ChatGPT, Grok) can't reach `localhost`.
@@ -306,9 +310,9 @@ as above. [releasing.md](releasing.md#after-the-first-release) says why.)
 
 | Option | What it does |
 | --- | --- |
-| `--init` | Writes a starter settings file with `SESSION_SECRET` and `ENCRYPTION_KEY` in it and stops. The file is readable only by you, values already in it are kept, and no secret is printed. `--cron` adds `CRON_SECRET`, `--push` a VAPID key pair ([push notifications](#push-notifications)). |
+| `--init` | Writes a starter settings file with `SESSION_SECRET` and `ENCRYPTION_KEY` in it and stops. The file is readable only by you, values already in it are kept, and no secret is printed. A link, or a file that is not yours, is refused (name the real file with `--env-file`). `--cron` adds `CRON_SECRET`, `--push` a VAPID key pair ([push notifications](#push-notifications)). |
 | `--check` | Says which settings are missing or unusable, by name, and stops. Exit code 0 when the site can run. |
-| `--env-file FILE` | The settings file to read or write. Default: `.env` in the current folder, when there is one; the command then prints that file's full path, because it decides who the admin is (`OWNER_EMAIL`). A variable set in the environment wins over the file. |
+| `--env-file FILE` | The settings file to read or write. Default: `.env` in the current folder, when there is one and it is a plain file that is yours and that nobody else can change; the command then prints that file's full path, because it decides who the admin is (`OWNER_EMAIL`). A variable set in the environment wins over the file. |
 | `--host`, `--port` | Where to listen. Default `127.0.0.1:8000`: this computer only. |
 
 `python -m scoped_drive_mcp` is the same command.
@@ -481,7 +485,7 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `SESSION_SECRET` | required | signs dashboard cookies (32+ characters) |
 | `ENCRYPTION_KEY` | required | Fernet key that encrypts stored Google tokens and signs records |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) | required on Vercel, one store | Upstash Redis. Empty locally means in-memory |
-| `DATABASE_URL` or `POSTGRES_URL` | one store | Postgres instead of Redis. If both are set, Redis data is copied to Postgres once and Postgres is used |
+| `DATABASE_URL` or `POSTGRES_URL` | one store | Postgres instead of Redis. If both are set, Redis data is copied to Postgres once (only into a Postgres with no admin records yet) and Postgres is used; remove the Redis variables after the move ([operations.md](operations.md#back-up-and-restore-the-store)). With no `sslmode` in the URL, a connection to another computer uses `sslmode=require` (TLS, never plain text); a Unix socket or loopback address is left as it is. Put `sslmode=verify-full` in the URL to also check the server's certificate, or `sslmode=disable` for a trusted private network |
 | `ALLOWED_EMAILS` | anyone | comma-separated addresses allowed to sign in (`OWNER_EMAIL` always is) |
 | `API_TOKENS` | none | static bearer tokens for the admin (`name:role:sha256`, comma-separated). See step 6 |
 | `AUTH_MODE` | `oauth_bot` | how the server gets Drive credentials. `oauth_bot` (each person's own Google sign-in, limited to `drive.file`) is the only value, and any other is a configuration error. Leave it unset |
@@ -500,7 +504,7 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `BLOB_SIGNER_URL` | unset | where `api/blob-sign.mjs` answers. Unset: on Vercel, production calls `APP_BASE_URL` and other deployments their own `VERCEL_URL`; elsewhere there is no signer. `off` sends every file through the app |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | unset | set by Vercel when **Protection Bypass for Automation** is on. Sent to the signer on protected deployment URLs |
 | `DROP_BLOB_STORAGE_MB` | 800 | MB that held files may take in Blob (the free tier includes 1 GB). Sends are refused past either cap until it frees up |
-| `EXTRACT_ISOLATION` | on | reads PDF and Office files in a separate process with hard memory and CPU limits. `0` reads them in the server process, only for hosts that cannot start a process |
+| `EXTRACT_ISOLATION` | on | reads PDF and Office files in a separate process with hard memory and CPU limits. `0` reads them in the server process, only for hosts that cannot start a process; those reads share the same limit on reads at once (two a server, one a person) |
 | `EXTRACT_MEMORY_MB` | 768 | address-space limit of that process, in MB (256 to 8192). Up to two run at once (at most one per caller), so keep two of them plus the server under the function's memory |
 | `SCOPE_CACHE_TTL` | 60 | seconds folder ancestry is cached, and how long the Files pages remember a folder's name and parent |
 | `ALLOWLIST_CACHE_TTL` | 2 | seconds the allowlist is cached; bounds how fast a revoke takes effect |

@@ -6,10 +6,11 @@ OneDrive and X), so security reports are taken seriously.
 ## Supported versions
 
 Fixes land on `main`, which is also what the hosted instance runs, and go out in the next release
-([CHANGELOG.md](CHANGELOG.md)). A release is a tag on `main`. Nothing is on PyPI yet: publishing there
-starts with the first release made by the release workflow ([docs/releasing.md](docs/releasing.md)).
-Only the newest release and `main` get fixes: if you run your own copy, update to the latest `main`, and
-update the `botrbac` command by running your site's install command again.
+([CHANGELOG.md](CHANGELOG.md)). A release is a tag on `main`, published to PyPI as
+[`botrbac`](https://pypi.org/project/botrbac/) by the release workflow through Trusted Publishing, with
+a build-provenance attestation ([docs/releasing.md](docs/releasing.md)). Only the newest release and
+`main` get fixes: if you run your own copy, update to the latest `main` or release, and update the
+`botrbac` command by running your site's install command again (or upgrading the package).
 
 ## Reporting a vulnerability
 
