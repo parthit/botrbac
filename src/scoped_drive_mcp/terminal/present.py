@@ -295,6 +295,7 @@ KNOWN_TOOLS: dict[str, tuple[str, ...]] = {
     ),
 }  # fmt: skip
 _PROGRAM_SPLIT = re.compile(r"[,\s]+")
+_SITE_SPLIT = re.compile(r"[,\n]+")
 
 
 def program_patterns(text: str) -> list[str]:
@@ -311,7 +312,9 @@ def site_patterns(text: str, family: str) -> list[str]:
     """`chase.com, bank.example` (a websites box) as that family's patterns. A pasted
     address (`https://chase.com/login`) is cut to its host; `site-off/chase.com` is taken too."""
     out = []
-    for word in _PROGRAM_SPLIT.split(text.strip()):
+    # One site a line (or between commas): "not a site" stays one entry, and is refused
+    # whole, instead of becoming the hosts "not" and "a".
+    for word in filter(None, (w.strip() for w in _SITE_SPLIT.split(text.strip()))):
         host = word.removeprefix(family + "/")
         host = host.split("://", 1)[-1].split("/", 1)[0] if "://" in host else host
         if host:
@@ -355,11 +358,15 @@ def _quoted(words: list[str]) -> str:
 def box_problem(form: Any, part: str) -> str | None:
     """What is wrong with a Programs or website box, in the words the page uses, or None.
 
-    Only the message: the same patterns.validate rules decide, and validate_all still runs.
+    The patterns.validate rules decide, and validate_all still runs; the Programs box also
+    refuses an option such as `-rf`, the sign that a whole command was typed there.
     """
     if part == "programs":
         typed = program_patterns(str(form.get("programs") or "")[:4000])
+        # An option (`-rf`) is a valid pattern but never a program: it means a whole
+        # command was typed here, which this box cannot hold.
         bad = [p.removeprefix("cmd/") for p in _refused(typed)]
+        bad += [p.removeprefix("cmd/") for p in typed if p.startswith("cmd/-")]
         if not bad:
             return None
         verb = "is not a program name" if len(bad) == 1 else "are not program names"
@@ -372,9 +379,14 @@ def box_problem(form: Any, part: str) -> str | None:
         bad = [p.removeprefix(family + "/") for p in _refused(typed)]
         if bad:
             verb = "is not a site name" if len(bad) == 1 else "are not site names"
+            wild = next((b for b in bad if b.startswith("*.")), "")
+            hint = (
+                f" For {wild}, type {wild[2:]}: it already covers every subdomain." if wild else ""
+            )
             return (
-                f"{SITE_LABELS[field]}: {_quoted(bad)} {verb}. Type a host name such as "
-                "chase.com, which covers its subdomains too; a pasted address is cut to its host."
+                f"{SITE_LABELS[field]}: {_quoted(bad)} {verb}. Type one host name a line, such "
+                "as chase.com, which covers its subdomains too; a pasted address is cut to its "
+                f"host.{hint}"
             )
     return None
 

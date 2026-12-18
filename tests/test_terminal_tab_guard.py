@@ -450,7 +450,7 @@ def test_a_whole_command_in_the_programs_box_is_explained_in_its_words(
     )
     assert bad.status_code == 400
     assert 'id="programs-error"' in bad.text
-    assert "Programs: “/” is not a program name" in bad.text
+    assert "Programs: “/”, “-rf” are not program names" in bad.text
     assert "cmd/" not in bad.text.split('id="programs-error"', 1)[1].split("</", 1)[0]
 
 
@@ -489,3 +489,30 @@ def test_activity_says_what_tab_guard_stopped_in_words() -> None:
         {"tool": "fs/read", "decision": "allow"},
     ]
     assert present.tools_in(rows) == ["fs/read"]
+
+
+def test_a_site_line_with_spaces_is_one_entry_and_a_wildcard_gets_a_hint() -> None:
+    form = {"sites_off": "not a site!!\n*.bank.com"}
+    assert present.site_patterns(form["sites_off"], "site-off") == [
+        "site-off/not a site!!",
+        "site-off/*.bank.com",
+    ]
+    problem = present.box_problem(form, "browser")
+    assert problem and "“not a site!!”" in problem
+    assert "For *.bank.com, type bank.com" in problem
+
+
+def test_an_option_in_the_programs_box_is_refused() -> None:
+    problem = present.box_problem({"programs": "git rm -rf"}, "programs")
+    assert problem and "“-rf” is not a program name" in problem
+    assert present.box_problem({"programs": "git rm"}, "programs") is None
+
+
+def test_both_boxes_are_explained_in_one_save(world, memstore, oauth) -> None:
+    c = dash.client(terminal_app(world, memstore, oauth))
+    dash.login(c)
+    token = dash.csrf(c, "/terminal/roles/new")
+    data = {"csrf": token, "name": "Bad", "programs": "rm -rf", "sites_off": "x!!"}
+    bad = c.post("/terminal/roles/save", data={**data, "offline_days": "7"})
+    assert bad.status_code == 400
+    assert "Programs: “-rf”" in bad.text and "Never on these sites: “x!!”" in bad.text

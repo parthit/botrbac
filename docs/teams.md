@@ -4,6 +4,20 @@ How to run one copy of Bot RBAC for several people, what each person controls, a
 If you have not set up a copy yet, start with [self-hosting.md](self-hosting.md) and come back here at
 step 3.
 
+**Checklist for a rollout** (each line links to its detail):
+
+- [ ] The copy runs, with your address as `OWNER_EMAIL` ([step 1](#what-the-admin-has-to-do)).
+- [ ] `ALLOWED_EMAILS` lists the team, and the copy was redeployed after ([step 2](#what-the-admin-has-to-do)).
+- [ ] Google lets them in: **Internal** for one Workspace organization, otherwise External and published
+      ([step 3](#what-the-admin-has-to-do)); your Workspace admin allows the app if third-party apps are restricted.
+- [ ] Everyone has the address of your copy ([step 4](#what-the-admin-has-to-do)).
+- [ ] If people use coding agents: each computer runs your copy's Terminal install command and gets a
+      role ([terminal.md](terminal.md#set-up)).
+- [ ] If people use an assistant's browser extension: your Chrome admin allows Tab Guard's fixed ID, and
+      each person loads it ([tab-guard.md](tab-guard.md#rolling-it-out-to-a-team)).
+- [ ] Logs are kept somewhere if you need a lasting record ([below](#common-questions)).
+- [ ] Someone knows how to [remove a person](#remove-a-person) when they leave.
+
 ## How it works with more than one person
 
 ```mermaid

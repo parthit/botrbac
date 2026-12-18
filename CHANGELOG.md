@@ -146,6 +146,11 @@ A summary; each item is described in full below.
   client ID (it ends in `.apps.googleusercontent.com`) fails the check, and a client ID that does not end
   that way, or a picker key that does not start with `AIza`, gets a warning. It names the settings, never
   their values.
+- Terminal → Tool roles: a website box takes one site a line (or between commas), so a line such as
+  `not a site!!` is refused whole instead of saving `not` and `a` as hosts; `*.bank.com` is answered
+  with "type bank.com"; an option such as `-rf` in the Programs box is refused (a whole command was typed
+  there); and problems in the Programs and website boxes are shown together in one save.
+- docs/teams.md starts with a rollout checklist.
 - Files on a phone: the three filter chips wrap instead of hiding the last one past the screen's edge.
 - `botrbac log` says "No tool calls recorded on this computer yet." (on stderr) instead of printing
   nothing.
