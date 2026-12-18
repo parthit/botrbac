@@ -457,7 +457,10 @@ class Settings(BaseSettings):
             return None
         value = value.strip()
         if not _PROJECT_NUMBER.fullmatch(value):
-            raise ValueError("GOOGLE_CLOUD_PROJECT_NUMBER must be the numeric project number")
+            raise ValueError(
+                "GOOGLE_CLOUD_PROJECT_NUMBER must be the project number: 6 to 20 digits, shown "
+                "on Google Cloud's Dashboard under Project info (not the project ID)"
+            )
         return value
 
     @field_validator("google_picker_api_key")

@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from dotenv import dotenv_values
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from .config import Settings, setting_name
 from .envfile import (
@@ -233,6 +233,8 @@ def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | N
     picker = [name for name in later if name.startswith("GOOGLE_")]
     for name in picker:
         print(f"! {name} is not set: people cannot add files until it is")
+    for line in _google_client_mixups(settings):
+        print(f"! {line}")
     if settings.postgres_configured:
         print("✓ storage: Postgres")
     elif settings.redis_configured:
@@ -257,6 +259,34 @@ def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | N
         return 1
     print(f"✓ ready: {command()} serve{options(env_path, host, port)}")
     return 0
+
+
+_GOOGLE_ID_END = ".apps.googleusercontent.com"
+
+
+def _google_client_mixups(settings: Settings) -> list[str]:
+    """Warnings for a Google client ID and secret that look swapped or misplaced.
+
+    Only a warning: Google's own sign-in is what decides, and it fails with a vaguer message.
+    """
+
+    def value(secret: SecretStr | None) -> str:
+        return secret.get_secret_value().strip() if secret else ""
+
+    client_id = value(settings.google_oauth_client_id)
+    secret = value(settings.google_oauth_client_secret)
+    lines = []
+    if secret.endswith(_GOOGLE_ID_END):
+        lines.append(
+            "GOOGLE_OAUTH_CLIENT_SECRET looks like a client ID (it ends in "
+            f"{_GOOGLE_ID_END}): are the ID and the secret swapped?"
+        )
+    elif client_id and not client_id.endswith(_GOOGLE_ID_END):
+        lines.append(
+            f"GOOGLE_OAUTH_CLIENT_ID usually ends in {_GOOGLE_ID_END}; copy the Client ID from "
+            "Google Cloud → APIs & Services → Credentials"
+        )
+    return lines
 
 
 def _port_taken(host: str, port: int) -> str | None:

@@ -329,6 +329,56 @@ def browser_patterns(form: Any) -> list[str]:
     return out
 
 
+# The website boxes as the page labels them, for messages about what was typed there.
+SITE_LABELS = {
+    "sites_off": "Never on these sites",
+    "sites_read": "Look only on these sites",
+    "sites_only": "Only on these sites",
+}
+
+
+def _refused(values: Iterable[str]) -> list[str]:
+    out = []
+    for value in values:
+        try:
+            patterns.validate(value)
+        except patterns.PatternError:
+            out.append(value)
+    return out
+
+
+def _quoted(words: list[str]) -> str:
+    shown = ", ".join(f"“{w[:60]}”" for w in words[:5])
+    return shown + (" and others" if len(words) > 5 else "")
+
+
+def box_problem(form: Any, part: str) -> str | None:
+    """What is wrong with a Programs or website box, in the words the page uses, or None.
+
+    Only the message: the same patterns.validate rules decide, and validate_all still runs.
+    """
+    if part == "programs":
+        typed = program_patterns(str(form.get("programs") or "")[:4000])
+        bad = [p.removeprefix("cmd/") for p in _refused(typed)]
+        if not bad:
+            return None
+        verb = "is not a program name" if len(bad) == 1 else "are not program names"
+        return (
+            f"Programs: {_quoted(bad)} {verb}. Type the programs' names only, such as git npm, "
+            "separated by spaces, not a whole command with its options or paths."
+        )
+    for field, family in SITE_BOXES:
+        typed = site_patterns(str(form.get(field) or "")[:8000], family)
+        bad = [p.removeprefix(family + "/") for p in _refused(typed)]
+        if bad:
+            verb = "is not a site name" if len(bad) == 1 else "are not site names"
+            return (
+                f"{SITE_LABELS[field]}: {_quoted(bad)} {verb}. Type a host name such as "
+                "chase.com, which covers its subdomains too; a pasted address is cut to its host."
+            )
+    return None
+
+
 def role_editor(
     seen: Mapping[str, Iterable[str]],
     ticked: Iterable[str],

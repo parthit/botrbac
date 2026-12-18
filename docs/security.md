@@ -5,6 +5,20 @@ On this page: [Assurance](#assurance) · [Data and permissions at a glance](#dat
 [How the restriction works](#how-the-restriction-works) · [Notion](#notion) · [OneDrive](#onedrive) ·
 [Gmail](#gmail) · [X (Twitter)](#x-twitter) · [Terminal](#terminal)
 
+**In short, for an IT review** (each line links to the detail):
+
+- **Google access:** sign-in asks only for `openid email`; Drive access is `drive.file`, which reaches
+  only the files a person picks, never the rest of their Drive ([at a glance](#data-and-permissions-at-a-glance)).
+- **What is stored:** the allowed list, connected assistants, Activity, and the service sign-ins,
+  encrypted with `ENCRYPTION_KEY`. Assistant tokens are kept only as hashes ([stored secrets](#stored-secrets), [tokens](#tokens)).
+- **Who can read files:** the assistant you connected, for files on your list, and whoever runs the
+  server, which holds the keys. On your own copy that is you ([threat model](#threat-model-in-one-page)).
+- **Cutting it off:** Remove a file and the next call is refused within about 2 seconds; Disconnect ends
+  an assistant ([how to cut off](#data-and-permissions-at-a-glance)).
+- **Record:** every decision, allowed or refused, goes to the Activity log.
+- **Assurance:** no external audit yet; the tests run in CI, and the maintainer's self-reviews are
+  published ([assurance](#assurance)).
+
 Every file an assistant asks for has to get past two walls: Google enforces the first, and Bot RBAC
 the second ([details](#two-walls)). Before either, the assistant's level must allow the tool at all.
 

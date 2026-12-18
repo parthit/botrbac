@@ -430,10 +430,28 @@ def test_a_bad_site_is_shown_next_to_the_boxes(world, memstore, oauth) -> None:
         data={"csrf": token, "name": "Bad", "sites_off": "chase.com:8443", "offline_days": "7"},
     )
     assert bad.status_code == 400
-    assert 'id="browser-error"' in bad.text and "is not a website" in bad.text
+    assert 'id="browser-error"' in bad.text
+    assert "Never on these sites: “chase.com:8443” is not a site name" in bad.text
+    assert "site-off/" not in bad.text.split('id="browser-error"', 1)[1].split("</", 1)[0]
     assert "Check the sites" in bad.text
     typed = bad.text.split('name="sites_off"', 1)[1].split("</textarea>", 1)[0]
     assert _lines(typed) == ["chase.com:8443"]  # what was typed is still in the box
+
+
+def test_a_whole_command_in_the_programs_box_is_explained_in_its_words(
+    world, memstore, oauth
+) -> None:
+    c = dash.client(terminal_app(world, memstore, oauth))
+    dash.login(c)
+    token = dash.csrf(c, "/terminal/roles/new")
+    bad = c.post(
+        "/terminal/roles/save",
+        data={"csrf": token, "name": "Bad", "programs": "git rm -rf /", "offline_days": "7"},
+    )
+    assert bad.status_code == 400
+    assert 'id="programs-error"' in bad.text
+    assert "Programs: “/” is not a program name" in bad.text
+    assert "cmd/" not in bad.text.split('id="programs-error"', 1)[1].split("</", 1)[0]
 
 
 def test_site_boxes_take_what_people_paste() -> None:

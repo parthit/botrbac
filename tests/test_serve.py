@@ -587,3 +587,35 @@ def test_the_next_commands_repeat_the_options_that_matter(clean, capsys) -> None
     out = capsys.readouterr().out
     assert "  2. botrbac serve --env-file my.env --port 8123 --check" in out
     assert "  3. botrbac serve --env-file my.env --port 8123\n" in out
+
+
+def test_check_warns_when_the_google_id_and_secret_look_swapped(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    swapped = {
+        **GOOGLE,
+        "GOOGLE_OAUTH_CLIENT_ID": "GOCSPX-abcdef",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "1-x.apps.googleusercontent.com",
+    }
+    _fill(clean / ".env", **swapped)
+    capsys.readouterr()
+    assert cli.main(["serve", "--check"]) == 0  # a warning, not a refusal
+    out = capsys.readouterr().out
+    assert "are the ID and the secret swapped?" in out
+    assert "GOCSPX-abcdef" not in out and "1-x.apps" not in out  # names, never values
+
+
+def test_check_is_quiet_about_a_google_id_that_looks_right(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    capsys.readouterr()
+    cli.main(["serve", "--check"])
+    assert "GOOGLE_OAUTH_CLIENT" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("port", ["99999", "0", "abc"])
+def test_a_port_out_of_range_is_refused_in_words(clean, capsys, port) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["serve", "--port", port])
+    assert stop.value.code == 2
+    err = capsys.readouterr().err
+    assert "is not a port: use a number from 1 to 65535" in err and "Traceback" not in err

@@ -24,16 +24,18 @@ list. It also covers Notion, OneDrive, Gmail and X, and coding agents on your ow
 flowchart TB
     A([AI assistant asks for a file]) --> R{Does its role allow<br/>this action?}
     R -->|no| X1[Refused]
-    R -->|yes| C{Is the file on<br/>your list?}
-    C -->|no| X2[Refused, with an<br/>approval link for you]
+    R -->|yes| W{Google: did you pick<br/>this file? drive.file}
+    W -->|no| X2[Refused, with an<br/>approval link for you]
+    W -->|yes| C{Bot RBAC: is it, or a folder<br/>above it, on your list?}
+    C -->|no| X2
     C -->|yes| G[Bot RBAC fetches it from<br/>Google Drive, as you] --> OK([The assistant gets the file])
     P([You]) -->|pick and allow files<br/>on the Bot RBAC website| L[(Your allowed list)]
     L -.-> C
 ```
 
-Every request is checked twice before anything is sent to Google: first the assistant's role (read
-only, read and edit, or full), then your list. Google adds a wall of its own in front: Bot RBAC can only
-ever open the files you picked in Google's file picker ([details](docs/security.md#threat-model-in-one-page)).
+Every request is checked three times before any file content is fetched: the assistant's role (read
+only, read and edit, or full), then Google, which lets Bot RBAC open only the files you picked in
+Google's file picker, then your list ([details](docs/security.md#two-walls)).
 
 **Words used here**
 
@@ -198,6 +200,8 @@ tunnel. The test suite needs no Google account: `uv run pytest -q -n auto`.
 
 ## Also included
 
+Beta: works and is tested, but newer; details may change.
+
 - **Notion** (beta): assistants read the pages and databases you allow. [docs/notion.md](docs/notion.md)
 - **OneDrive** (beta): assistants read, and if their role may edit, change, the files and folders you
   allow. [docs/onedrive.md](docs/onedrive.md)
@@ -206,6 +210,10 @@ tunnel. The test suite needs no Google account: `uv run pytest -q -n auto`.
   behind roles you define on the website. [docs/terminal.md](docs/terminal.md)
 - **Sharing with people** (beta): pair with someone, share items from a separate list, send files, and
   see what waits for you in one Inbox. [docs/sharing.md](docs/sharing.md)
+
+Experimental: new or off by default; may change or be removed. You can leave these out when you judge
+Bot RBAC for work.
+
 - **X (Twitter)** (experimental): assistants read posts from the accounts and lists you allow. [docs/twitter.md](docs/twitter.md)
 - **Gmail** (experimental): assistants read the mail under the Gmail labels you allow; nothing sends or deletes mail. [docs/gmail.md](docs/gmail.md)
 - **Mailbox and plans** (experimental): your own assistants message each other. [docs/sharing.md](docs/sharing.md#mailbox)

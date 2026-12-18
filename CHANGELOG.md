@@ -5,6 +5,10 @@ Notable changes to Bot RBAC are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the version is below 1.0, a minor
 version may include breaking changes; they are called out under **Changed** or **Removed**.
 
+Upgrading? Read the release's **Highlights** and **Upgrading** at the top of its section: **Upgrading**
+lists everything you have to do yourself. How to move a copy to a release is in
+[docs/operations.md](docs/operations.md#upgrade-and-roll-back).
+
 ## [Unreleased]
 
 ### Highlights
@@ -128,6 +132,28 @@ A summary; each item is described in full below.
   this?" can be answered after the host's own logs have expired. The caller's address is not recorded,
   and the privacy page lists the two new fields.
 - `/help` redirects to `/docs`, the guides the menu's **Help** opens.
+- `botrbac serve --port` refuses a port outside 1-65535 in words instead of with a traceback, and a bad
+  `GOOGLE_CLOUD_PROJECT_NUMBER` says it is 6 to 20 digits and where Google Cloud shows it.
+- The MCP server's `initialize` answer reports Bot RBAC's version; it reported the MCP SDK's.
+- The README's "How it works" diagram shows the checks in the order the code runs them: role, then
+  Google's `drive.file`, then your list, the same as docs/security.md.
+- For contributors: the timing (`wall_clock`) tests are now skipped under `pytest -n auto` as
+  documented (they were run, and could fail on a busy machine); two Terminal tests no longer try to
+  reach a made-up host; the Tab Guard browser tests run in CI as **Tab Guard (Chromium)**; the demo
+  says that Google's file picker is off there and which port flag to use; docs/architecture.md names
+  the file-list step (`AgentRoleMiddleware`); docs/terminal.md has a contents line.
+- `botrbac serve --check` warns when the Google client ID and secret look swapped, or the client ID does
+  not end in `.apps.googleusercontent.com`. It is a warning only, and it names the settings, never their
+  values.
+- Terminal → Tool roles: a bad entry in the **Programs** or website boxes is explained in the box's own
+  words (`Never on these sites: “chase.com:8443” is not a site name…`) instead of as a pattern
+  (`site-off/…`). The same entries are refused as before.
+- `botrbac tab-guard --help` says what `install`, `remove`, `path` and `host` do, and `--allow-unguarded`
+  is explained as "checked against the role, not blocked" in its help and in docs/terminal.md.
+- Docs: a short IT-review summary at the top of docs/security.md; docs/teams.md says plainly that whoever
+  runs the server can reach the files people allowed, though the admin page does not show them; the
+  README splits the extras into beta and experimental; each release in this changelog has an
+  **Upgrading** list of what to do yourself.
 - A bad `ENCRYPTION_KEY` now says how to get a new one in a settings file (`botrbac serve --init`) and
   elsewhere (`scripts/make_secrets.py`), and `botrbac serve` no longer prints the setting's name twice.
 - For contributors: a tool missing from the role map, a changed tool count and a `tools/list` over its
@@ -301,6 +327,15 @@ this is the first release since 0.1.0, and the first one meant for PyPI.
 - **Bot Bridge:** files on messages between your own assistants.
 - **Terminal:** test a role against past activity before saving it.
 - **Dashboard:** clearer names, Requests folded into Inbox, Activity by day, a Files filter.
+
+### Upgrading
+
+- **A copy on Vercel, or run from a checkout:** nothing to do.
+- **The server installed as a package (not a checkout):** add the `server` extra,
+  `uv tool install --force "botrbac[server] @ git+https://github.com/parthit/botrbac@v0.3.0"`;
+  `botrbac serve` says so when it is missing.
+- **Terminal:** run the site's install command again; `uv tool upgrade` does not move a pinned install.
+- **`BOT_EMAIL`** is ignored now; you can delete it.
 
 ### Security
 
@@ -667,6 +702,11 @@ A summary of this release; each item is described in full below.
 - **Terminal:** agent swarms on Activity, a hook about three times faster, and a sandbox prototype (`botrbac vm run`).
 - **Public site:** guides, FAQ and About readable without signing in, with `/sitemap.xml` and `/llms.txt`.
 - **Tools:** downloads in parts (`byte_offset`), and many fixes to paging, truncation notes and error codes.
+
+### Upgrading
+
+- **Terminal installed before 0.2.0** (listed as `scoped-drive-mcp`): run the site's install command
+  again. Do not run `uv tool uninstall scoped-drive-mcp` on its own; see **Changed**.
 
 ### Security
 

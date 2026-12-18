@@ -93,6 +93,15 @@ class FakeApi:
 SELF_HOSTED = {"server": "https://rbac.self-hosted.test", "refresh_token": "r"}
 
 
+def log_in_offline() -> None:
+    """Logged in to a self-hosted server that refuses at once (a closed port on this
+    computer). For a test that starts `botrbac run` or the gateway: they report to the
+    server, and a made-up host would send that request out to the network."""
+    state.write_json(
+        "credentials.json", {"server": "https://127.0.0.1:9", "refresh_token": "r"}, private=True
+    )
+
+
 def cache_policy(
     patterns, *, name="Test role", role_id="r", roles=(), revoked=(), age=0.0, **role
 ) -> None:

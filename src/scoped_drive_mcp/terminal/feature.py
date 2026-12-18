@@ -937,6 +937,10 @@ class TerminalFeature:
                 "field": "",
             }
             try:
+                for part in ("programs", "browser"):
+                    problem = present.box_problem(form, part)
+                    if problem:
+                        raise RoleError(problem, part)
                 try:
                     validate_patterns(fields["programs"])
                 except ValueError as exc:
@@ -976,6 +980,10 @@ class TerminalFeature:
             wanted_on = fields["terminals"]
             days = fields["offline_days"]
             try:
+                for part in ("programs", "browser"):
+                    problem = present.box_problem(form, part)
+                    if problem:
+                        raise RoleError(problem, part)
                 try:
                     validate_patterns(programs)
                 except ValueError as exc:

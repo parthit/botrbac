@@ -198,8 +198,8 @@ Read this before relying on it.
 
 ## Testing it
 
-Two tests run a real Chromium (Playwright's, or `CHROMIUM=/path/to/chrome`). They are not part of
-`scripts/check`, which needs no browser.
+Two tests run a real Chromium (Playwright's, or `CHROMIUM=/path/to/chrome`). CI runs them in their own
+job, **Tab Guard (Chromium)**; `scripts/check`, which needs no browser, leaves them out.
 
 ```
 node tests/browser/tab_guard/run.mjs      # the extension, the link to botrbac, a stand-in assistant

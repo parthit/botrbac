@@ -142,7 +142,10 @@ def serve(base: str, port: int) -> uvicorn.Server:
         if server.started:
             return server
         time.sleep(0.05)
-    raise SystemExit("the app did not start")
+    raise SystemExit(
+        f"the app did not start on port {port}. If another program uses that port, "
+        "scripts/demo.py takes another: --port 9000"
+    )
 
 
 def serve_unconfigured(base: str, port: int) -> uvicorn.Server:

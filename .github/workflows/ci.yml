@@ -259,3 +259,40 @@ jobs:
 
       - name: Install and run
         run: scripts/smoke-install dist/*.whl "${{ matrix.python }}"
+
+  # Tab Guard in a real Chromium: the extension, its native-messaging link to botrbac and
+  # a stand-in assistant (run.mjs), then the website's role page and Activity (pages.mjs).
+  # Its own job: it downloads a browser, and scripts/check, which needs none, leaves it out.
+  tab-guard:
+    name: Tab Guard (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      # Playwright only to fetch its Chromium and drive pages.mjs; the version is pinned.
+      - name: Chromium
+        run: |
+          npm ci --ignore-scripts
+          npm install --no-save --ignore-scripts playwright@1.63.0
+          npx --no-install playwright install --with-deps chromium
+
+      - name: Extension and its link to botrbac
+        run: node tests/browser/tab_guard/run.mjs
+
+      - name: Website pages
+        run: node tests/browser/tab_guard/pages.mjs

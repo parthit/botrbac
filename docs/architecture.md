@@ -63,13 +63,13 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 ```mermaid
 sequenceDiagram
     participant A as Assistant
-    participant MW as Middleware<br/>(auth.py, ratelimit.py)
+    participant MW as Middleware<br/>(auth.py, ratelimit.py,<br/>agent_roles.py)
     participant P as policy.require<br/>(policy.py)
     participant S as DriveService<br/>(service.py)
     participant G as ScopeGuard<br/>(scope.py)
     participant D as Google Drive
     A->>MW: POST /mcp, Bearer token
-    MW->>MW: resolve token to principal, count the call
+    MW->>MW: resolve token to principal, count the call,<br/>narrow to a file list on /mcp/role/…
     MW->>P: tools/call read_file
     P->>P: role allows read_file? (writes the audit row either way)
     P->>S: read_file(file_id)
@@ -87,15 +87,18 @@ sequenceDiagram
    three context variables: the principal (role, app), the actor (whose Drive), and the guest (set
    when a paired person's assistant is reading someone else's shared items).
 4. **`RateLimitApp`** counts the call per connection in a fixed window (300 a minute by default).
-5. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
-6. **`policy.require("read_file")`** checks the role, writes the audit row whatever happens, and maps
+5. **`AgentRoleMiddleware`** (agent_roles.py): on `/mcp/role/<slug>` it loads that file list from the
+   caller's own account and narrows the call to it, and it refuses a connection used at an address it
+   was not approved for. On plain `/mcp` it passes the call on.
+6. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
+7. **`policy.require("read_file")`** checks the role, writes the audit row whatever happens, and maps
    errors. Registration refuses any tool that is not wrapped this way for its own name
    (`ScopedFastMCP.add_tool`), so there is no tool this step does not cover.
-7. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
+8. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
    metadata fresh, walks its parents breadth-first (capped in depth and lookups, cycle-safe) and
    allows it only if it or an ancestor is on the allowlist. Out of scope becomes an
    `access_required` error with an approval link.
-8. Only then is the content fetched from Drive, as the person, and capped (`MAX_BYTES`, `MAX_CHARS`).
+9. Only then is the content fetched from Drive, as the person, and capped (`MAX_BYTES`, `MAX_CHARS`).
    PDF and Office files are parsed in a child process with memory, CPU and time limits.
 
 Blocking work (the Google client, the store) runs in worker threads; context variables are copied in.

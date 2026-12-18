@@ -18,12 +18,15 @@ flowchart LR
     BL -->|Blair's own Google sign-in| GB[(Blair's Drive)]
 ```
 
-The admin decides who may sign in, and sees on `/admin` who has, but not their files or activity.
+The admin decides who may sign in, and sees on `/admin` who has; the page shows no one's files or activity.
 
 - **Each person is separate.** Everyone signs in with their own Google account, connects their own
   Drive, and ticks their own files. One person's assistants can only reach that person's list.
-- **The admin does not see anyone's files.** The admin is the address in `OWNER_EMAIL`. The admin page
-  lists who has signed in and which assistants they connected, never their files, requests or activity.
+- **The admin page does not show anyone's files.** The admin is the address in `OWNER_EMAIL`. The admin
+  page lists who has signed in and which assistants they connected, never their files, requests or
+  activity. That is what the page shows, not a lock: whoever runs the server and holds its
+  `ENCRYPTION_KEY` and store can reach the files each person allowed (never the rest of their Drive).
+  Pick that person with care ([security.md](security.md#stored-secrets)).
 - **There are no team-wide lists.** To let someone else's assistant use your file, pair with that
   person and share it from a separate list ([sharing.md](sharing.md), beta). Nothing is shared by
   default.

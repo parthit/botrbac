@@ -85,7 +85,7 @@ CLI against fakes. Try the CLI with `uv run botrbac --help`.
 **See the dashboard without a Google account:**
 
 ```bash
-uv run python scripts/demo.py      # prints a sign-in address; open it
+uv run python scripts/demo.py      # prints a sign-in address; open it (--port 9000 for another port)
 ```
 
 It runs the real app with an in-memory store, the fake Drive and a fake Google sign-in, seeded with a few
@@ -138,8 +138,8 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
    them in the same change (each failure says what it expected):
    - the number of tools per level in `tests/test_app.py`, and the admin's count and the viewer's tool
      names in `tests/test_mcp_oauth.py`;
-   - the size budget of `tools/list` in `tests/test_speed_1214.py`: keep the description short, or raise
-     the budget and say why.
+   - the size budget of `tools/list` in `tests/test_speed_1214.py`. It sits just above today's size on
+     purpose, so a new tool normally raises it: by about the size your tool adds, said in the commit.
 
    Put tests for what the tool returns in the test file for its area (`tests/test_<area>.py`); files
    named after a review (`test_audit_1207_*.py`, `test_*_review_fixes.py`, `test_speed_1214.py`) are older

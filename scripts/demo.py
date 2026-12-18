@@ -41,6 +41,8 @@ def main() -> None:
         f"Bot RBAC demo (made-up data, nothing sent to Google) at {base}\n"
         f"  Open {base}/auth/login to sign in as sam@example.com (no Google account needed).\n"
         f"  MCP: POST {base}/mcp with  Authorization: Bearer {config['claude']}\n"
+        "  Google's file picker is off here: Add from Google Drive shows an error on purpose;\n"
+        "  use Allow and Remove in the Files page's list instead.\n"
         "  Ctrl+C stops it; everything is lost when it does.",
         file=real_stdout,
         flush=True,
