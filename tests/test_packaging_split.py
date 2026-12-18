@@ -167,13 +167,18 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
     # 3.12 is "Lint and test" (.python-version); the rest have their own test job.
     assert f"python: {claimed[1:]}".replace("'", '"') in compat
     assert f"python: {claimed}".replace("'", '"') in install
-    assert "os: [ubuntu-latest, macos-latest]" in install
+    assert "runs-on: ubuntu-latest" in install
     assert "run: scripts/smoke-install" in install and "needs: package" in install
+    # macOS: the one macOS job installs the same wheel with the oldest and newest Python.
+    macos = CI.split("\n  cli-macos:\n", 1)[1].split("\n  compat:\n", 1)[0]
+    assert "runs-on: macos-latest" in macos and "needs: package" in macos
+    for word in (claimed[0], claimed[-1]):
+        assert f"run: scripts/smoke-install dist/*.whl {word}\n" in macos
     for word in claimed:
         assert word in (REPO / "README.md").read_text().split("\n\n", 2)[1], (
             f"the README's Python badge does not name {word}"
         )
-    # The systems it names are the ones the Install job covers.
+    # The systems it names are the ones the install checks cover.
     systems = {c for c in project["classifiers"] if c.startswith("Operating System")}
     assert systems == {"Operating System :: MacOS", "Operating System :: POSIX :: Linux"}
 
