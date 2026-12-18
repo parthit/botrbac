@@ -47,6 +47,11 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- **CI: one macOS job per run.** The macOS install checks now run inside "CLI tests and install
+  (macOS)" (Python 3.12 and 3.14) instead of as three jobs of their own; Linux still installs on
+  3.12, 3.13 and 3.14. macOS runners are scarce, and a job that waits too long for one is cancelled
+  and marks the run failed without running anything. See
+  [docs/releasing.md](docs/releasing.md).
 - **Terminal: `site`, `site-off`, `site-read` and `tab-guard` are reserved server names**, as `cmd` is.
   `botrbac servers add site` is refused, and an MCP server already called one of them is checked as
   `<name>-upstream/…`, so a role that named its tools as `site/…` needs `site-upstream/…` instead.
