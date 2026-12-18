@@ -835,7 +835,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="botrbac", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="botrbac",
+        description=f"{__doc__} `botrbac serve` runs your own copy of the website and MCP server.",
+    )
     parser.add_argument("--version", action="version", version=f"botrbac {__version__}")
     parser.add_argument(
         "--home",

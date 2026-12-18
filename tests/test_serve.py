@@ -118,7 +118,7 @@ def test_init_writes_a_private_file_and_never_shows_a_secret(clean, capsys) -> N
     assert values["APP_BASE_URL"] == "http://localhost:8000"
     for secret in ("SESSION_SECRET", "ENCRYPTION_KEY", "CRON_SECRET"):
         assert f"{secret}: written" in out and values[secret] not in out
-    assert "Created .env" in out and "botrbac serve --env-file .env --check" in out
+    assert "Created .env" in out and "botrbac serve --check" in out
 
 
 def test_init_again_keeps_what_is_there(clean, capsys) -> None:
@@ -524,18 +524,19 @@ def test_commands_it_prints_work_where_it_was_started(clean, capsys, monkeypatch
     # In a checkout `botrbac` is not on PATH: a run through `uv run` says `uv run botrbac`.
     monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
     cli.main(["serve", "--init"])
-    assert "  2. uv run botrbac serve --env-file .env --check" in capsys.readouterr().out
+    assert "  2. uv run botrbac serve --check" in capsys.readouterr().out
     monkeypatch.delenv("UV_RUN_RECURSION_DEPTH")
     (clean / ".env").unlink()
     cli.main(["serve", "--init"])
-    assert "  2. botrbac serve --env-file .env --check" in capsys.readouterr().out
+    assert "  2. botrbac serve --check" in capsys.readouterr().out
 
 
 def test_a_bad_value_is_explained_without_pydantic_wording(clean, capsys) -> None:
     (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
     assert cli.main(["serve", "--check"]) == 1
     out = capsys.readouterr().out
-    assert "✗ ENCRYPTION_KEY: ENCRYPTION_KEY must be" in out and "Value error" not in out
+    assert "✗ ENCRYPTION_KEY: ENCRYPTION_KEY is not a usable key" in out
+    assert "Value error" not in out
 
 
 def test_check_warns_when_a_public_server_lets_anyone_sign_in(clean, capsys) -> None:
@@ -557,3 +558,32 @@ def test_check_does_not_warn_about_sign_in_on_this_computer(clean, capsys) -> No
     capsys.readouterr()
     cli.main(["serve", "--check"])
     assert "ALLOWED_EMAILS" not in capsys.readouterr().out
+
+
+def test_a_port_in_use_is_explained_and_nothing_starts(clean, capsys) -> None:
+    import socket
+
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        assert cli.main(["serve", "--port", str(port)]) == 1
+    err = capsys.readouterr().err
+    assert f"port {port} is already in use" in err and "--port" in err
+
+
+def test_a_bad_encryption_key_says_how_to_get_a_new_one(clean, capsys) -> None:
+    (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
+    cli.main(["serve", "--check"])
+    out = capsys.readouterr().out
+    assert "delete the ENCRYPTION_KEY line" in out and "make_secrets.py" in out
+
+
+def test_the_next_commands_repeat_the_options_that_matter(clean, capsys) -> None:
+    # ./.env is found without naming it; another file, host or port has to be given again.
+    cli.main(["serve", "--init", "--env-file", "my.env", "--port", "8123"])
+    out = capsys.readouterr().out
+    assert "  2. botrbac serve --env-file my.env --port 8123 --check" in out
+    assert "  3. botrbac serve --env-file my.env --port 8123\n" in out

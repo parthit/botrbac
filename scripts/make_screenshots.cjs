@@ -92,6 +92,12 @@ const callTool = async (name, args) => {
   await page.locator('a[href="#assistants"]').first().click();
   // ui.js moves the tab's id to data-hash-id. Down to the first assistant's card.
   await still('assistants', 'section[data-hash-id="assistants"] .card');
+  // For docs/roles.md: a file list's card, with its own address and how to connect it.
+  await page.locator('a[href="#roles"]').first().click();
+  await still('file-list', '#role-card-planning-only');
+  // For docs/sharing.md: the first steps and the invite/join forms.
+  await open('/sharing');
+  await still('sharing', '#pair-start');
   // For "Run it on your computer": what the site shows before its Google settings are set.
   const r = await page.goto(cfg.setup_url);
   if (!r || r.status() !== 503) throw new Error(`setup page answered ${r && r.status()}`);

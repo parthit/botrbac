@@ -105,6 +105,10 @@ Blocking work (the Google client, the store) runs in worker threads; context var
 The server, `src/scoped_drive_mcp/`. Files at the top level are the core; each optional feature
 is a package of its own, and its `__init__.py` says what it is, its tier and its docs page.
 
+`scoped_drive_mcp` (and "scoped-drive" in a few runtime names: the MCP server name, the bearer realm,
+the `sdm:` prefix on store keys) is the project's first name. It is kept on purpose: renaming it would
+change every stored key, for no gain to anyone using it. The product, the CLI and the package are `botrbac`.
+
 ```
 api/index.py ──▶ server.py            build_app(): the one place everything is wired together
 
@@ -120,6 +124,20 @@ Core
     └─ pages/   one module per group of pages
   ops.py        readiness and scheduled clean-up
   observability.py, metrics.py   request ids, metric log lines, store counters
+  audit.py      the audit log: one JSON line per decision, optionally mirrored to the store
+  config.py     Settings, read from environment variables only
+  serve.py, envfile.py           botrbac serve: run it on this computer, and its .env file
+  errors.py     one place for unexpected errors
+  access.py, notify.py           access requests (and their email) when the allowlist refuses
+  grants.py, agent_roles.py      allowing and removing files; named roles (file lists)
+  oauth.py, connections.py       Google sign-in; the services a person can connect
+  uploads.py, paging.py          chunked uploads; page tokens for list and search tools
+  untrusted.py  wraps text from files, pages and messages as data, not instructions
+  inbox.py, humanize.py, dashboard_context.py, site_pages.py, peer_request_pages.py
+                what the dashboard pages are built from
+  httppool.py, request_memo.py, bodylimit.py   connection pools, per-request memo, body cap
+  wag.py, wake.py, webpush.py, attachment_route.py
+                signed agent grants, waking assistants, browser push, attachment links
   store/        backends ─ wrappers (prefix, signing, per-person) ─ records
                 page_reads.py: one read per key while a dashboard page is built
 
@@ -127,7 +145,7 @@ Optional features, each offered only when it is configured
   notion/       Beta           Notion pages and databases            docs/notion.md
   onedrive/     Beta           OneDrive files and folders            docs/onedrive.md
   terminal/     Beta           the server side of the botrbac CLI    docs/terminal.md
-  external.py, drops.py, peer_requests.py
+  external.py, drops.py, drop_storage.py, peer_requests.py, shared_sources.py
                 Beta           sharing and sending files to people   docs/sharing.md
   bridge/       Beta / Experimental
                                pairing (Beta); the mailbox and plans between your own

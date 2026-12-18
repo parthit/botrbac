@@ -75,13 +75,13 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   added by `ui.js` (`activityDays`, `fileFilter`), in the reader's time zone and on the rows of the page
   shown. Without JavaScript Activity stays one list with full dates and Files shows every row. The filter
   is set up again after a live search swaps the results in.
-- Connections › Services names the services this server could offer but doesn't (their keys are not set)
+- Connections → Services names the services this server could offer but doesn't (their keys are not set)
   in one **Not on this server** card, from `DashboardContext.unoffered_connections()`.
 - Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
   page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
   on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files
-  with its own MCP address is a **file list** (Connections › File lists; `agent_roles` and “named role”
-  in code and docs); a computer's list of tools is a **tool role** (Terminal › Tool roles). Pages under
+  with its own MCP address is a **file list** (Connections → File lists; `agent_roles` and “named role”
+  in code and docs); a computer's list of tools is a **tool role** (Terminal → Tool roles). Pages under
   tabs keep one title (Inbox, Terminal) and the tab names the part; locations in text are written with ›.
 - A guide with four or more `<h2 id>` sections gets an "On this page" list (`site/_layout.html`, built by
   the `headings` filter in `rendering.py`). A guide that already has its own `.guide-toc` (the FAQ) keeps

@@ -7,6 +7,20 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Highlights
+
+A summary; each item is described in full below.
+
+- **Easier to judge and to run for a team:** a plain-words FAQ, a guide for running one copy for
+  several people (including removing someone and deleting what is stored for them), and one table of
+  what each connection may reach, what is stored and how to cut it off.
+- **Easier to try:** `scripts/demo.py` runs the real dashboard with made-up data and no Google account.
+- **Clearer `botrbac serve`:** a port already in use, a bad `ENCRYPTION_KEY`, an empty `ALLOWED_EMAILS`
+  on a public server and an `APP_BASE_URL` on another port are each explained with the fix.
+- **More pictures:** diagrams of how a request is checked, a team's setup, pairing, and the Terminal's
+  checks, and screenshots of the admin page, assistants, file lists, sharing and setup.
+- **Security:** fixes from a red-team self-review; see **Security**.
+
 ### Added
 
 - **Docs for teams, everyday problems, and what data it touches.** [docs/teams.md](docs/teams.md) covers
@@ -17,7 +31,10 @@ version may include breaking changes; they are called out under **Changed** or *
   it off. The README now explains its terms, shows how a request is checked in a diagram, and has a
   "How do I…" table and a "Getting help" section.
 - **`uv run python scripts/demo.py` runs the real dashboard with made-up data and no Google account.**
-  Sign in with one click as a demo person; it also prints a bearer token for `/mcp`.
+  It prints a sign-in address that signs you in as a demo person at once, and a bearer token for `/mcp`.
+- `botrbac serve` refuses to start on a port that is already in use and says how to pick another,
+  instead of failing after the start-up lines. When `APP_BASE_URL` names another address than the one
+  the server listens on, it says that sign-in returns to `APP_BASE_URL`.
 - `botrbac serve --check` warns when a server with a public address leaves `ALLOWED_EMAILS` empty, so
   any Google account the Google app lets through could sign in.
 
@@ -62,7 +79,9 @@ version may include breaking changes; they are called out under **Changed** or *
 - `botrbac serve` prints commands you can paste where you are: `uv run botrbac …` when it was started
   with `uv run` (a checkout, where plain `botrbac` is not found). Its "setup is incomplete" line points
   to the settings file it read instead of suggesting `--init` again, and messages about a bad value no
-  longer start with "Value error,".
+  longer start with "Value error,". The commands it prints after `--init` and `--check` repeat the
+  `--env-file`, `--host` and `--port` you gave (and leave out `--env-file .env`, which is found
+  anyway). A bad `ENCRYPTION_KEY` says how to get a new one. `botrbac --help` mentions `serve`.
 - The **Setup incomplete** page says where to add the missing settings: in `.env` and restart on your
   own computer, or under Vercel's **Environment Variables** and redeploy, with a link to the setup guide.
 - `scripts/make_token.py` prints the exact `API_TOKENS=` line to add, for `.env` or Vercel, instead of
@@ -71,8 +90,12 @@ version may include breaking changes; they are called out under **Changed** or *
   reference into needed and optional, and folds the optional Blob step away; security notes and
   development notes are grouped under headings; `docs/tools.md` names the dashboard's access levels;
   CONTRIBUTING has a first-change walkthrough and how to add a tool; the bug report form names
-  `botrbac serve`, Gmail and X. New screenshots of the admin page, Connections → Assistants and the
-  Setup incomplete page, taken from the running app.
+  `botrbac serve`, Gmail and X. New screenshots of the admin page, Connections → Assistants, a file
+  list, the Sharing page and the Setup incomplete page, taken from the running app. New diagrams: the
+  two walls in security.md, pairing in sharing.md and the Terminal's checks in terminal.md. teams.md
+  says how to remove someone who leaves (`ALLOWED_EMAILS`, then **Reset** on `/admin`) and how to
+  delete what is stored for them; CONTRIBUTING lists the steps to add a tool; the architecture code
+  map names every module.
 
 - **CI: one macOS job per run.** The macOS install checks now run inside "CLI tests and install
   (macOS)" (Python 3.12 and 3.14) instead of as three jobs of their own; Linux still installs on

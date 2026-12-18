@@ -241,8 +241,9 @@ give a scraper the new one).
 
 ## Upgrade and roll back
 
-- **Before upgrading:** note the commit you run, read [CHANGELOG.md](../CHANGELOG.md) from that
-  commit forward, and look for "Upgrade note" sections in [self-hosting.md](self-hosting.md).
+- **Before upgrading:** note the commit you run (Vercel → **Deployments**: the production deployment
+  shows its commit; on your computer, `git log -1 --oneline` in the checkout, or `botrbac --version`
+  for an installed package), read [CHANGELOG.md](../CHANGELOG.md) from that commit forward, and look for "Upgrade note" sections in [self-hosting.md](self-hosting.md).
 - **Upgrade:** bring your fork up to date with this repository. On GitHub, open your fork and click
   **Sync fork → Update branch**; from a terminal, `git pull https://github.com/parthit/botrbac main`
   and push. Vercel deploys on push. Then open `/health/ready` (it should say `{"status":"ok"}`), sign

@@ -45,6 +45,10 @@ ever open the files you picked in Google's file picker ([details](docs/security.
 | **Role** | What a connected assistant may do: **Read only**, **Read and edit**, or **Full** (also trash). RBAC means "role-based access control" |
 | **Approval link** | What an assistant gets instead of a file that is not on your list. Open it to approve or deny |
 | **Self-hosting** | Running your own copy of Bot RBAC, so the tokens are held by you and not by botrbac.com |
+| **Admin** | The person who runs a copy (`OWNER_EMAIL`), who alone can open `/admin`. Not the same as the **Full** role an assistant can have |
+| **Vercel** | The hosting service the setup guide uses to run your own copy. Its free Hobby plan is for non-commercial use |
+| **OAuth** | The standard "sign in and allow" screens. Google, Notion and the assistants use it, so no password is ever given to Bot RBAC |
+| **Token** | A long random string that proves who is calling. An assistant gets one when you connect it; Bot RBAC stores only a hash of it |
 
 ## Get it running
 
@@ -61,7 +65,7 @@ account.
 | I want to… | Go to |
 | --- | --- |
 | Try it in five minutes | [Get started (hosted)](#get-started-hosted) |
-| Connect Claude, ChatGPT, Grok or Cursor | [Connect an assistant](docs/self-hosting.md#6-connect-an-assistant) |
+| Connect Claude, ChatGPT, Grok or Cursor | [Step 4 of Get started](#get-started-hosted) (the same on your own copy, with its address) |
 | Give an assistant one more file, or take one away | [Files and approvals](docs/faq.md#everyday-use) |
 | Cut off an assistant right now | [Disconnect it](docs/faq.md#how-do-i-cut-off-an-assistant) |
 | Run it for my team, and add or remove people | [docs/teams.md](docs/teams.md) |
@@ -152,7 +156,8 @@ or disconnect them.
 ## Run your own copy
 
 The hosted version holds an encrypted token for each service you connect. To hold them yourself, run
-your own copy: one Python function on Vercel's free plan, plus Upstash Redis or Postgres.
+your own copy: one Python function on Vercel, plus Upstash Redis or Postgres. Vercel's free Hobby plan is
+for personal, non-commercial use; for a team at work, expect Vercel's paid plan ([teams.md](docs/teams.md)).
 
 **With a coding agent (easiest).** Paste this into Claude Code, Cursor, Codex or similar:
 
@@ -169,20 +174,24 @@ Cloud and Vercel. More prompts (including a local-only one) are in [docs/agent-s
 **By hand.** About 30 minutes: create a Google OAuth client and a file-picker key, deploy to Vercel,
 connect Upstash, set eight environment variables. Step by step: [docs/self-hosting.md](docs/self-hosting.md).
 
-**On your computer.** You need [uv](https://docs.astral.sh/uv/) and a Google OAuth client with
+**On your computer.** You need [uv](https://docs.astral.sh/uv/) (install it with
+`curl -LsSf https://astral.sh/uv/install.sh | sh`) and the Google OAuth client and file-picker key from
+[step 1 of the setup guide](docs/self-hosting.md#1-google-cloud-oauth-client-and-file-picker), with
 `http://localhost:8000/auth/callback` as a redirect URI:
 
 ```bash
 git clone https://github.com/parthit/botrbac && cd botrbac
 uv sync
-uv run botrbac serve --init     # writes .env with new secrets; fill in the Google client and OWNER_EMAIL
+uv run botrbac serve --init     # writes .env with new secrets; fill in the Google settings and OWNER_EMAIL
 uv run botrbac serve --check    # names anything still missing
 uv run botrbac serve
 ```
 
-Open <http://localhost:8000>. Locally the data is kept in memory. See
+In `.env`, the Google settings are the client id and secret, the picker key and the project number;
+without the last two the site runs but has no **Add from Google Drive** button. Open
+<http://localhost:8000>. Locally the data is kept in memory. See
 [Run it on your computer](docs/self-hosting.md#run-it-on-your-computer) for connecting MCP Inspector or a
-tunnel. The test suite needs no Google account: `uv run pytest`.
+tunnel. The test suite needs no Google account: `uv run pytest -q -n auto`.
 
 **Without a checkout.** The same server is in the `botrbac` package behind its `server` extra, and
 `botrbac serve` runs it: [Run it from the package](docs/self-hosting.md#run-it-from-the-package).

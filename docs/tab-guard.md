@@ -29,7 +29,7 @@ first one, so a page cannot carry on in a tab of its own.
 
 ## Set it up
 
-1. **Add the sites.** On the website, open Terminal › Tool roles, open the computer's role, and fill in
+1. **Add the sites.** On the website, open Terminal → Tool roles, open the computer's role, and fill in
    **Assistants in the browser**. A site is a host name such as `chase.com`; it covers subdomains. Pasting
    a whole address works, the host is kept.
 
@@ -66,7 +66,7 @@ The extension's icon shows the rules, the role they come from, and a log that st
 
 ![The popup: status, the role's rules, and the local log](images/tab-guard-popup.png)
 
-Terminal › Activity on the website gets a row for each thing that was blocked, with the rule that blocked
+Terminal → Activity on the website gets a row for each thing that was blocked, with the rule that blocked
 it:
 
 ![Activity: An assistant tried to use a website; An assistant tried to send or change something](images/tab-guard-activity.png)

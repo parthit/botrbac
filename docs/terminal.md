@@ -25,7 +25,7 @@ your MCP servers (GitHub, filesystem, …)
   blocked. Each computer has one, set on **Terminal → Terminals** in the Role column (pick, then
   **Change**). That is the only place a role is tied to a computer.
 - **Built-in roles**: Read-only (new computers start here), Full access (nothing blocked), No tools
-  (pause). **Terminal › Tool roles › New tool role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
+  (pause). **Terminal → Tool roles → New tool role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
 - **Activity**: every call, allowed or blocked, with the exact tool name to add when something you want
   is blocked.
 - **Unguarded server**: an MCP server the agent reaches directly, so no role covers it. `botrbac doctor`
@@ -33,6 +33,29 @@ your MCP servers (GitHub, filesystem, …)
 - **`--role`**: narrows one session below the computer's role; it can never widen it.
 
 The goal: every computer on a role that fits the work done there, and no unguarded servers.
+
+```mermaid
+flowchart TB
+    subgraph computer["This computer"]
+        agent["Agent (Claude Code, Codex, Cursor…)"]
+        hook["botrbac check<br/>the agent's pre-tool hook:<br/>shell, edits, web fetch"]
+        gw["botrbac gateway<br/>in front of its MCP servers"]
+        role[("The computer's role: each call<br/>is checked against it<br/>(cached, signed by the website)")]
+        log[("Activity log, audit.db<br/>every call, allowed or blocked")]
+        agent --> hook
+        agent --> gw
+        hook --> role
+        gw --> role
+        hook --> log
+        gw --> log
+    end
+    gw -- "allowed calls only" --> mcp["MCP servers<br/>(GitHub, Slack…)"]
+    log -. "sent each minute by the gateway,<br/>after botrbac run, on botrbac sync" .-> site["Bot RBAC website<br/>Terminal → Activity"]
+    site -. "role refreshed" .-> role
+```
+
+A blocked call never runs, and the agent is told why. Both checks read only files on the computer, so
+they keep working offline until the role's grace runs out ([Offline](#offline)).
 
 ## Set up
 
@@ -146,7 +169,7 @@ The audit row's reason, which **Activity** reads, is unchanged.
 
 ## Roles
 
-**Terminal › Tool roles** on the website. Making a role is mostly ticking boxes:
+**Terminal → Tool roles** on the website. Making a role is mostly ticking boxes:
 
 - **Tools.** Claude Code's own tools and every tool your computers have reported are listed by server.
   Tick the ones the role may use, or use **All**, **Read-only** or **None** for a whole server. "Allow

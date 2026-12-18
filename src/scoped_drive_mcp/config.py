@@ -545,7 +545,10 @@ class Settings(BaseSettings):
             Fernet(value.get_secret_value().strip().encode())
         except (ValueError, TypeError):
             raise ValueError(
-                "ENCRYPTION_KEY must be a Fernet key (botrbac serve --init makes one)"
+                "ENCRYPTION_KEY is not a usable key: it must be the 44-character value that "
+                "`uv run python scripts/make_secrets.py` prints. In a settings file, delete the "
+                "ENCRYPTION_KEY line and run `botrbac serve --init`, which writes a new one (it "
+                "keeps values already set)"
             ) from None
         return value
 

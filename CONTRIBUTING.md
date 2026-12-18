@@ -68,7 +68,7 @@ version the hosted site runs; the package also supports 3.13 and 3.14, which CI 
 
 ```bash
 uv sync
-uv run pytest -q          # no network or Google account needed
+uv run pytest -q -n auto  # no network or Google account needed
 ```
 
 That is all most changes need: the suite covers the tools, the dashboard pages, the OAuth server and the
@@ -77,7 +77,7 @@ CLI against fakes. Try the CLI with `uv run botrbac --help`.
 **See the dashboard without a Google account:**
 
 ```bash
-uv run python scripts/demo.py      # prints an address; open it and click Sign in with Google
+uv run python scripts/demo.py      # prints a sign-in address; open it
 ```
 
 It runs the real app with an in-memory store, the fake Drive and a fake Google sign-in, seeded with a few
@@ -105,13 +105,27 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
    that describes the behaviour is updated in the same change.
 5. **Open a pull request** against `main` and fill in the template.
 
-**Adding an MCP tool.** Tools are registered in `src/scoped_drive_mcp/tools/<group>.py` (Drive tools in
-`drive.py`, and so on), each wrapped in the role check for its own name (`@guarded("<tool name>")` or
-`@require("<tool name>")`, both `policy.require`), which also writes the audit row; a tool without it is
-refused at registration. Then add the name to the levels that may
-call it in `policy.ROLE_TOOLS` (`src/scoped_drive_mcp/policy.py`), add a row to the table in
-[docs/tools.md](docs/tools.md) (a guard test compares the two), and test both an allowed and a refused
-call. Anything that reaches a file must go through `DriveService` so the allowlist check runs.
+### Adding an MCP tool
+
+1. **Write it** in the group's file under `src/scoped_drive_mcp/tools/` (Drive tools in `drive.py`,
+   mailbox tools in `mailbox.py`, and so on), inside that file's `register()`, as `@mcp.tool(...)` over
+   `@guarded("<tool name>")`. `guarded` is `policy.require` with the "ask for access" handlers filled
+   in, passed to `register()` by `server.create_mcp`; groups that take no `guarded` import `require`
+   from `policy` and use `@require("<tool name>")`. Either one checks the caller's level and writes
+   the audit row. A tool without it, or wrapped for another name, is refused at registration.
+2. **Reach files only through `DriveService`** (or the OneDrive/Notion client the group already uses),
+   so the allowlist check runs on every call. Never call Google's client from a tool.
+3. **Give it a level** in `src/scoped_drive_mcp/policy.py`: add the name to `VIEWER_TOOLS` (read),
+   `EDITOR_TOOLS` (write) or `ADMIN_TOOLS` (trash). Each level includes the one below it. If a
+   connection's switch on the consent page should turn it off, add it to that entry of
+   `FEATURE_TOOLS`; if a named file list (role) may use it, to `AGENT_ROLE_TOOLS`.
+4. **Document it** with a row in [docs/tools.md](docs/tools.md). A guard test compares that table
+   with the levels in `policy.py` and names what is out of step.
+5. **Test it.** `tests/test_policy.py` lists the levels it expects (`EXPECTED`) and calls every tool in
+   `VALID_ARGS` as each level: add the tool's arguments there, and the allowed and refused calls are
+   tested for you. Put tests for what the tool returns in the test file for its area
+   (`tests/test_<area>.py`); files named after a review (`test_audit_1207_*.py`,
+   `test_*_review_fixes.py`) are older and take no new tests.
 
 ## Checks
 
@@ -187,20 +201,9 @@ publishes `botrbac` to PyPI and creates the GitHub release. 0.3.0 was its first 
 [docs/releasing.md](docs/releasing.md) is the full runbook: what the workflow does, what to do when a
 step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
 
-1. Choose the version (`X.Y.Z`, [Semantic Versioning](https://semver.org/)). Below 1.0, a breaking change
-   bumps the minor version.
-2. Set it in both places: `version` in `pyproject.toml` and `__version__` in `src/botrbac_cli/__init__.py`
-   (what `botrbac --version` prints). Run `uv lock` so `uv.lock` records it.
-3. In [CHANGELOG.md](CHANGELOG.md), rename **Unreleased** to `[X.Y.Z] - YYYY-MM-DD`, start a new empty
-   **Unreleased** section, and update the links at the bottom.
-4. Run `python3 scripts/release.py check vX.Y.Z` and `scripts/check`.
-5. Open a pull request with those changes and merge it once CI passes.
-6. Tag the merge commit on `main` and push the tag:
-   `git tag -a vX.Y.Z -m "Bot RBAC X.Y.Z" && git push origin vX.Y.Z`.
-7. The **Release** workflow does the rest: it checks the tag against the version, runs CI's checks,
-   builds and inspects the package, attaches build provenance, publishes to PyPI (Trusted Publishing, no
-   token) and creates the GitHub release with that version's changelog section as the notes. Approve the
-   `pypi` environment when it asks.
+In short: set the version in `pyproject.toml` and `src/botrbac_cli/__init__.py`, date the
+**Unreleased** section of the changelog, merge that, then tag the merge commit. The steps and their
+checks are in [Cut a release](docs/releasing.md#cut-a-release).
 
 A published version cannot be replaced. To withdraw one, yank it on PyPI and release the next version
 ([how](docs/releasing.md#yank-a-release)); never delete or move a release tag.

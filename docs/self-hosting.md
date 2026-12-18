@@ -1,8 +1,9 @@
 # Self-hosting Bot RBAC
 
 Run your own copy so the Google Drive token lives in your own Vercel project and your own database,
-not on botrbac.com. It is one Python function on Vercel (the free Hobby plan is enough) plus Upstash Redis
-or Postgres for storage. Allow about 30 minutes the first time.
+not on botrbac.com. It is one Python function on Vercel plus Upstash Redis or Postgres for storage.
+Allow about 30 minutes the first time. Vercel's free Hobby plan is enough to run it, but Vercel meant it
+for personal, non-commercial use: for a team at work, check Vercel's terms and expect its paid plan.
 
 > **Have a coding agent?** Claude Code, Cursor, Codex and similar agents can do most of this for you.
 > Paste the prompt in [agent-setup.md](agent-setup.md). The agent runs the commands and stops to tell you
@@ -26,7 +27,7 @@ or Postgres for storage. Allow about 30 minutes the first time.
 
 - A Google account (the one whose Drive you want to use).
 - A GitHub account, to fork this repo.
-- A [Vercel](https://vercel.com) account (Hobby is fine).
+- A [Vercel](https://vercel.com) account (Hobby for personal use; see above for work).
 - For generating secrets and running locally: [uv](https://docs.astral.sh/uv/)
   (`curl -LsSf https://astral.sh/uv/install.sh | sh`). It installs the right Python (3.12) for you.
 
@@ -280,8 +281,8 @@ Google OAuth client from step 1 with `http://localhost:8000/auth/callback` as a 
 
 Without one, two things still work:
 
-- **The dashboard with made-up data:** `uv run python scripts/demo.py`, then open the address it prints
-  and click **Sign in with Google**. Nothing is sent to Google; everything is lost when it stops.
+- **The dashboard with made-up data:** `uv run python scripts/demo.py`, then open the sign-in address
+  it prints: you are the demo person at once. Nothing is sent to Google; everything is lost when it stops.
 - **The MCP endpoint:** with only the two secrets in `.env`, `/mcp` answers a static token (see
   [MCP Inspector](#talking-to-it-from-an-assistant) below). Tools list and run; Drive tools say Drive is
   not connected.
@@ -319,7 +320,7 @@ Two options:
   `uv run python scripts/make_token.py local admin`, add the `API_TOKENS=` line it prints to `.env` and
   restart. Then run `npx @modelcontextprotocol/inspector`, choose
   **Streamable HTTP**, URL `http://localhost:8000/mcp`, header `Authorization: Bearer <token>`,
-  **Connect → List Tools**, and call `list_folder` with no arguments.
+  **Connect → List Tools**, and call `list_allowed`: it answers with the token's role (`admin`) and says Google Drive is not connected yet, which is expected here.
 - **A tunnel.** `cloudflared tunnel --url http://localhost:8000` (or ngrok) gives you an `https://` URL. Set
   `APP_BASE_URL` to it, add `<tunnel-url>/auth/callback` to the Google client, restart, and connect the
   assistant to `<tunnel-url>/mcp`.
@@ -327,7 +328,7 @@ Two options:
 Tests need no Google account or network:
 
 ```bash
-uv run pytest
+uv run pytest -q -n auto
 uv run ruff check . && uv run ruff format --check .
 ```
 
@@ -475,6 +476,8 @@ are off`.
 | "That sign-in didn’t go through" | Sign-in took more than a few minutes, finished in a different browser from the one it started in, or Google sent the person back without completing it. Start again from the home page |
 | "Sign-in failed: Google rejected the sign-in code" | Usually `GOOGLE_OAUTH_CLIENT_SECRET` doesn't match the OAuth client (a typo, or the secret was rotated in Google Cloud). Paste it again and redeploy |
 | Plain text "This server can't start because one of its settings has a value it can't use" | Same as `/health` returning 503 below: the function logs name the setting |
+| On your computer: `botrbac serve cannot start: port 8000 is already in use` | Another program (often an earlier `botrbac serve`) is listening there. Stop it, or start with `--port 8001` and set `APP_BASE_URL` and the Google redirect URI to the same port |
+| On your computer: `ENCRYPTION_KEY is not a usable key` | The value was cut short or typed by hand. Delete the `ENCRYPTION_KEY` line from `.env` and run `botrbac serve --init`, which writes a new one and keeps the rest |
 | Site says "Setup incomplete" and that it has no database | Connect Upstash Redis or Neon Postgres to the Vercel project, then redeploy |
 | `/health` returns 503 with `"reason":"misconfigured"` | A variable is malformed (e.g. `ENCRYPTION_KEY` is not a Fernet key, `APP_BASE_URL` is `http://` on a non-local host). Check the function logs. A Redis variable is named both ways, e.g. `KV_REST_API_URL / UPSTASH_REDIS_REST_URL`: fix whichever you set |
 | `/health` returns 503 with `"reason":"storage_missing"` | No database on Vercel. Connect Upstash for Redis or Neon Postgres under **Storage**, then redeploy |
@@ -495,7 +498,8 @@ are off`.
 
 ## Upgrade note: addresses are tied to Google accounts
 
-From this version on, each address is tied to the Google account that signs in with it
+This applies when you upgrade a copy from 0.1.0 to 0.2.0 or later. From 0.2.0 on, each address is tied
+to the Google account that signs in with it
 ([security.md](security.md)). There is nothing to run: each person is tied at their next sign-in, and
 that includes you. Until someone has signed in once after the upgrade, their address is not tied yet.
 
@@ -533,7 +537,7 @@ common ones with comments; this table has all of them.
 | `ENCRYPTION_KEY` | required | Fernet key that encrypts stored Google tokens and signs records |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) | required on Vercel, one store | Upstash Redis. Empty locally means in-memory |
 | `DATABASE_URL` or `POSTGRES_URL` | one store | Postgres instead of Redis. If both are set, Redis data is copied to Postgres once (only into a Postgres with no admin records yet) and Postgres is used; remove the Redis variables after the move ([operations.md](operations.md#back-up-and-restore-the-store)). With no `sslmode` in the URL, a connection to another computer uses `sslmode=require` (TLS, never plain text); a Unix socket or loopback address is left as it is. Put `sslmode=verify-full` in the URL to also check the server's certificate, or `sslmode=disable` for a trusted private network |
-| `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required | Google's file picker, which is how files are added. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
+| `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required to add files | Google's file picker, which is how files are added. The site starts without them, but has no **Add from Google Drive** button. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
 
 ### Optional
 

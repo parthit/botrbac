@@ -8,11 +8,12 @@ Drive from `tests/fake_drive.py` and a fake Google sign-in that finishes at once
 sam@example.com. It seeds a few days of made-up use (allowed folders, two connected
 assistants, refusals, requests waiting for you), then keeps serving until you stop it.
 
-Open the printed address and click **Sign in with Google**: you are signed in as the demo
-person straight away, nothing is sent to Google. Google's file picker cannot open here, so
-**Add from Google Drive** shows an error; allow and remove files with the buttons in the
-Files page's list instead. Everything is lost when it stops. The printed bearer token
-reaches /mcp as the "Claude" assistant (Read only), for curl or MCP Inspector.
+Open the printed sign-in address: you are signed in as the demo person straight away, and
+nothing is sent to Google (Sign in with Google on the home page does the same). Google's file
+picker cannot open here, so **Add from Google Drive** shows an error; allow and remove files
+with the buttons in the Files page's list instead. Everything is lost when it stops. The
+printed bearer token reaches /mcp as the "Claude" assistant (Read only), for curl or MCP
+Inspector.
 """
 
 import argparse
@@ -38,7 +39,7 @@ def main() -> None:
     config = seed(base)
     print(
         f"Bot RBAC demo (made-up data, nothing sent to Google) at {base}\n"
-        f"  Open {base}/ and click Sign in with Google: you are sam@example.com at once.\n"
+        f"  Open {base}/auth/login to sign in as sam@example.com (no Google account needed).\n"
         f"  MCP: POST {base}/mcp with  Authorization: Bearer {config['claude']}\n"
         "  Ctrl+C stops it; everything is lost when it does.",
         file=real_stdout,

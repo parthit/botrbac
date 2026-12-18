@@ -141,7 +141,10 @@ def test_an_unguarded_server_is_the_persons_to_wrap() -> None:
     assert AuditQueue().pending()[-1]["reason"].endswith("(run: botrbac wrap)")  # as before
 
 
-def test_run_says_a_nested_session_only_narrows(capfd) -> None:
+def test_run_says_a_nested_session_only_narrows(monkeypatch, capfd) -> None:
+    # No network in tests: the role list and the sync after the run stay local.
+    monkeypatch.setattr(policy, "refresh", lambda api: None)
+    monkeypatch.setattr("botrbac_cli.sync.sync", lambda api, queue: None)
     assert main(["run", "--role", "Reviewer", "--", "true"]) == 0
     assert "A run only narrows" not in capfd.readouterr().err
 

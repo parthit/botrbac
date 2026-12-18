@@ -1,5 +1,26 @@
 # Security
 
+On this page: [Assurance](#assurance) · [Data and permissions at a glance](#data-and-permissions-at-a-glance) ·
+[Threat model](#threat-model-in-one-page) · [Security notes](#security-notes) ·
+[How the restriction works](#how-the-restriction-works) · [Notion](#notion) · [OneDrive](#onedrive) ·
+[Gmail](#gmail) · [X (Twitter)](#x-twitter) · [Terminal](#terminal)
+
+Every file an assistant asks for has to get past two walls: Google enforces the first, and Bot RBAC
+the second ([details](#two-walls)). Before either, the assistant's level must allow the tool at all.
+
+```mermaid
+flowchart LR
+    ask["Assistant calls a tool<br/>on a file"] --> role{"Does its level<br/>allow this tool?"}
+    role -- "no" --> denied["Permission denied"]
+    role -- "yes" --> w1{"Wall 1, Google:<br/>did the person pick it<br/>(drive.file)?"}
+    w1 -- "no" --> ask_link["Refused: access_required,<br/>with an approval link<br/>for the person"]
+    w1 -- "yes" --> w2{"Wall 2, Bot RBAC:<br/>is it, or a folder above it,<br/>on the allowed list?"}
+    w2 -- "no" --> ask_link
+    w2 -- "yes" --> ok["Done as the person"]
+```
+
+Every decision, allowed or refused, is written to the Activity log.
+
 ## Assurance
 
 No external security audit or penetration test of Bot RBAC has been done yet. What exists: the test
@@ -33,6 +54,9 @@ allowed list, so Bot RBAC's list is the only limit there.
 - Your allowed list (file, page and label ids), connected assistants (their name, role, and a hash of
   their token, never the token), and open access requests (kept 7 days).
 - Your Activity list: the last 500 events, as ids and decisions. Never file contents or search text.
+- If you use the Terminal: each computer's tool calls (tool names and decisions; command lines and prompts only
+  if you turn on **Record commands**), kept 180 days or 20,000 rows, whichever comes first
+  (`TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS`).
 - Mailbox messages, requests between paired people and files sent between them, encrypted, kept up to
   14 days, only if you use those features.
 
@@ -53,10 +77,11 @@ the maintainer, on your own copy it is you ([what it does not protect against](#
 | Access to one file | **Files → Allowed → Remove**. The next call is refused within about 2 seconds |
 | A service (Drive, Notion, OneDrive, Gmail, X) | **Connections → Services → Disconnect**: deletes the stored token and asks the service to revoke it |
 | Everything, even if the server is gone | Remove Bot RBAC at each service: Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) (Drive and Gmail), Notion under Settings → Connections, Microsoft and X as in [operations.md](operations.md#the-hosted-instance-botrbaccom). The tokens the server holds stop working |
-| A person on your own copy | Take their address out of `ALLOWED_EMAILS` and redeploy ([teams.md](teams.md#remove-a-person)) |
+| A person on your own copy | Take their address out of `ALLOWED_EMAILS` and redeploy, then **Reset** it on `/admin` ([teams.md](teams.md#remove-a-person)) |
 
 There is no **Delete my account** button yet. Disconnecting every service and assistant ends all access;
-your address, list and Activity stay in the store until the operator removes them. The privacy policy
+your address, list and Activity stay in the store until the operator removes them
+([how](teams.md#delete-what-is-stored-for-them)). The privacy policy
 at `/privacy` on each server is the full statement for that server.
 
 ## Threat model in one page
@@ -222,7 +247,7 @@ How an assistant proves who it is and what its role lets it call.
   (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
   for apps approved before they existed. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
-  Activity › Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
+  Activity → Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
   names the app by the service its redirect belongs to; the name the app registered with is shown only as
   a secondary line, because any app can choose any name. `http://localhost:8787/callback` and

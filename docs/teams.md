@@ -45,7 +45,9 @@ The admin decides who may sign in, and sees on `/admin` who has, but not their f
 1. **Set up the copy** ([self-hosting.md](self-hosting.md)), with your own address as `OWNER_EMAIL`.
 2. **Decide who may sign in.** Set `ALLOWED_EMAILS` to the team's addresses, comma-separated, and redeploy.
    Leave it empty only if you mean any Google account your Google app lets through. `OWNER_EMAIL` is
-   always allowed. `botrbac serve --check` warns when a server with a public address has it empty.
+   always allowed. `botrbac serve --check` warns when a server with a public address has it empty. On
+   Vercel nothing warns you, so check that `ALLOWED_EMAILS` is listed under **Settings → Environment
+   Variables**.
 3. **Let Google allow those people** (one of these, in Google Cloud, on the OAuth consent screen):
 
    | Your situation | What to set | What it means |
@@ -74,16 +76,48 @@ can change those settings (and redeploy) can change who signs in.
 
 ## Remove a person
 
-Take their address out of `ALLOWED_EMAILS` and redeploy. From then on:
+For someone leaving the team, do both steps, in this order:
 
-- their dashboard session stops working, and they cannot sign in again;
-- their connected assistants and Terminal sessions are refused.
+1. **Stop them signing in.** Take their address out of `ALLOWED_EMAILS` and redeploy (on Vercel:
+   **Settings → Environment Variables**, edit `ALLOWED_EMAILS`, then **Deployments → Redeploy**; on your
+   computer: edit `.env` and restart `botrbac serve`). From then on their dashboard session stops
+   working, they cannot sign in again, and their assistants and Terminal sessions are refused.
+2. **Cut every connection now.** On `/admin`, under **Google accounts**, pick their address and choose
+   **Reset**. That ends their sessions, disconnects their assistants and terminals, and revokes what they
+   connected (Google Drive, Notion, X and Gmail are asked to end the permission; OneDrive's tokens are
+   deleted, since Microsoft has no revoke call). The page says if a service did not confirm.
 
-What is stored for them (their address, list, and encrypted Drive sign-in) stays in the store, unused.
-They can also remove Bot RBAC from their own Google account
+What is stored for them (their address, lists, pairings and Activity) stays in the store, unused. They
+can also remove Bot RBAC from their own Google account
 ([how to cut access off](security.md#data-and-permissions-at-a-glance)). If `ALLOWED_EMAILS` is empty,
 anyone your Google app lets through can sign in, so you cannot remove one person this way: set the list
 first.
+
+### Delete what is stored for them
+
+There is no button for this yet. Each person's records, except the admin's, are under keys that start
+with `sdm:u:<their address>:`, so they can be deleted in the database after the two steps above. A few
+records sit outside that prefix and stay (the list of who has signed in, pairings and mailbox messages,
+which expire after 14 days); none of them hold file contents.
+
+Postgres (Neon or your own), for `ann@example.com`:
+
+```sql
+DELETE FROM sdm_kv   WHERE starts_with(key, 'sdm:u:ann@example.com:');
+DELETE FROM sdm_hash WHERE starts_with(key, 'sdm:u:ann@example.com:');
+DELETE FROM sdm_list WHERE starts_with(key, 'sdm:u:ann@example.com:');
+```
+
+Redis (Upstash), with `redis-cli` pointed at the database:
+
+```bash
+redis-cli --scan --pattern 'sdm:u:ann@example.com:*' | xargs -r redis-cli del
+```
+
+Never do this for the admin: `OWNER_EMAIL`'s records are the ones without the `u:` part. For the same
+reason, changing `OWNER_EMAIL` hands those records (the admin's lists, assistants and stored sign-ins) to
+the new address. Before you change it, the current admin should disconnect their services and assistants
+on **Connections**.
 
 ## The admin page
 

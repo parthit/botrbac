@@ -8,6 +8,7 @@ Three jobs, one per function: `init` writes a starter env file with fresh secret
 says which settings are still missing, `run` starts uvicorn. Secret values are never printed.
 """
 
+import errno
 import io
 import ipaddress
 import os
@@ -185,9 +186,22 @@ def init(path: Path, host: str, port: int, *, push: bool = False, cron: bool = F
         print(f"  {name}: {what}" + (" (already set)" if what == "kept" else ""))
     print("Next:")
     print(f"  1. Fill in the Google settings in {path}: {DOCS}#run-it-on-your-computer")
-    print(f"  2. {command()} serve --env-file {path} --check")
-    print(f"  3. {command()} serve --env-file {path}")
+    print(f"  2. {command()} serve{options(path, host, port)} --check")
+    print(f"  3. {command()} serve{options(path, host, port)}")
     return 0
+
+
+def options(path: Path | None, host: str, port: int) -> str:
+    """The options that repeat this run: a settings file other than ./.env (found without
+    naming it), and a host or port other than the defaults. "" or " --opt value ..."."""
+    parts = []
+    if path is not None and path != Path(DEFAULT_ENV_FILE):
+        parts.append(f"--env-file {path}")
+    if host != DEFAULT_HOST:
+        parts.append(f"--host {host}")
+    if port != DEFAULT_PORT:
+        parts.append(f"--port {port}")
+    return "".join(f" {part}" for part in parts)
 
 
 def _settings() -> Settings | list[str]:
@@ -202,7 +216,7 @@ def _settings() -> Settings | list[str]:
         ]
 
 
-def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> int:
+def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | None = None) -> int:
     """Say what is set and what is missing. 0 when the dashboard can run."""
     settings = _settings()
     if isinstance(settings, list):
@@ -239,8 +253,28 @@ def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> int:
     if needed:
         print(f"Not ready: set the names marked ✗. {DOCS}#run-it-on-your-computer")
         return 1
-    print(f"✓ ready: {command()} serve")
+    print(f"✓ ready: {command()} serve{options(env_path, host, port)}")
     return 0
+
+
+def _port_taken(host: str, port: int) -> str | None:
+    """Why `host:port` cannot be listened on, in words, or None when it can."""
+    import socket
+
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return None  # uvicorn reports a name it cannot resolve itself
+    family, kind, proto, _, address = infos[0]
+    with socket.socket(family, kind, proto) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(address)
+        except OSError as exc:
+            if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", -1)):
+                return f"port {port} is already in use on {host}"
+            return None
+    return None
 
 
 def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | None = None) -> int:
@@ -260,7 +294,21 @@ def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | Non
 
     missing = settings.dashboard_missing()
     here = base_url(host, port)
+    taken = _port_taken(host, port)
+    if taken:
+        print(
+            f"botrbac serve cannot start: {taken}. Stop the other program using port {port}, "
+            f"or pick another port with --port (and set APP_BASE_URL to match).",
+            file=sys.stderr,
+        )
+        return 1
     print(f"Bot RBAC is starting at {here} (Ctrl+C stops it).", flush=True)
+    if settings.app_base_url and settings.app_base_url != here and _is_loopback(host):
+        print(
+            f"Note: APP_BASE_URL is {settings.app_base_url}, but this server listens at {here}. "
+            "Sign-in returns to APP_BASE_URL, so open the site there or change one of them.",
+            flush=True,
+        )
     if missing:
         then = (
             f"Fill them in {env_path}, then check with: {command()} serve --check"
@@ -328,4 +376,4 @@ def main(
             flush=True,
         )
     read = path if env_file or os.path.lexists(path) else None
-    return check(host, port) if do_check else run(host, port, read)
+    return check(host, port, read) if do_check else run(host, port, read)

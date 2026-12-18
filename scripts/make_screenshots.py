@@ -352,6 +352,9 @@ def seed(base: str) -> dict:
     clock.ago(days=3)
     chatgpt = sam.connect_app(CHATGPT, "editor")
     clock.records = True
+    # A file list (named role) for docs/roles.md: one agent limited to the planning folder.
+    clock.ago(days=2, hours=20)
+    sam.post("/roles/save", new="1", name="Planning only", level="viewer", item=PLANNING)
 
     # What the Activity log shows: ordinary reads, a search, an edit and refusals.
     clock.ago(days=2, hours=3)
