@@ -117,6 +117,9 @@ exists in the provenance and publish jobs only, and `contents: write` in the rel
   ```
 - **A job failed for a reason outside the code** (PyPI or GitHub was down): Actions → the run → **Re-run
   failed jobs**. Jobs that passed are not run again.
+- **"CLI tests and install (macOS)" was cancelled without running a step.** No macOS runner was free in
+  time; the job did not fail. Re-run failed jobs, as above. It stays a required part of "Checks" on
+  purpose: a release is checked on a Mac before it is published.
 - **"Publish to PyPI" passed and "GitHub release" failed.** Re-run the failed job. Do not tag again: the
   version is on PyPI already.
 - **PyPI answers `invalid-publisher`.** The trusted publisher on PyPI does not match the run: check the five
