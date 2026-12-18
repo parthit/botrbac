@@ -80,10 +80,23 @@ const callTool = async (name, args) => {
   await settle();
   await still('request', '.inbox');
   await open('/activity');
-  await still('activity', 'li.activity-row:nth-child(12)', 1);
+  await still('activity', 'li.activity-row >> nth=11', 1); // the 12th row, whatever day it falls on
   await open(cfg.consent_url);
   // Down to the role choice. Below it the page offers optional extras, which are not the core.
   await still('app-role', '#consent-role', 20);
+  // For docs/teams.md: who has signed in, and the admin's Google accounts section.
+  await open('/admin');
+  await still('admin', '#account-ids');
+  // For the setup guide's "Connect an assistant": the address to copy and the app cards.
+  await open('/connections');
+  await page.locator('a[href="#assistants"]').first().click();
+  // ui.js moves the tab's id to data-hash-id. Down to the first assistant's card.
+  await still('assistants', 'section[data-hash-id="assistants"] .card');
+  // For "Run it on your computer": what the site shows before its Google settings are set.
+  const r = await page.goto(cfg.setup_url);
+  if (!r || r.status() !== 503) throw new Error(`setup page answered ${r && r.status()}`);
+  await page.waitForLoadState('networkidle');
+  await still('setup-incomplete', 'section.hero');
 
   // ---- the demo: refused, approved, read -----------------------------------------------
   await page.setViewportSize({ width: 1280, height: 760 });

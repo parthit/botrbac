@@ -49,6 +49,8 @@ def clean(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "home"))
     monkeypatch.delenv(policy.SESSION_ENV, raising=False)
+    # Printed commands say `uv run botrbac` under `uv run`, which may be how pytest started.
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
     monkeypatch.chdir(tmp_path)
     # `serve` puts its env file into os.environ, as it must; that ends with the test.
     before = dict(os.environ)
@@ -516,3 +518,42 @@ def test_servers_list_json(capsys) -> None:
             {"name": "notes", "url": "https://notes.example/mcp"},
         ]
     }
+
+
+def test_commands_it_prints_work_where_it_was_started(clean, capsys, monkeypatch) -> None:
+    # In a checkout `botrbac` is not on PATH: a run through `uv run` says `uv run botrbac`.
+    monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
+    cli.main(["serve", "--init"])
+    assert "  2. uv run botrbac serve --env-file .env --check" in capsys.readouterr().out
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH")
+    (clean / ".env").unlink()
+    cli.main(["serve", "--init"])
+    assert "  2. botrbac serve --env-file .env --check" in capsys.readouterr().out
+
+
+def test_a_bad_value_is_explained_without_pydantic_wording(clean, capsys) -> None:
+    (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
+    assert cli.main(["serve", "--check"]) == 1
+    out = capsys.readouterr().out
+    assert "✗ ENCRYPTION_KEY: ENCRYPTION_KEY must be" in out and "Value error" not in out
+
+
+def test_check_warns_when_a_public_server_lets_anyone_sign_in(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    env = clean / ".env"
+    env.write_text(env.read_text() + "APP_BASE_URL=https://bot.example.com\n")
+    capsys.readouterr()
+    cli.main(["serve", "--check"])
+    assert "! ALLOWED_EMAILS is not set" in capsys.readouterr().out
+    env.write_text(env.read_text() + "ALLOWED_EMAILS=me@example.com\n")
+    cli.main(["serve", "--check"])
+    assert "ALLOWED_EMAILS" not in capsys.readouterr().out
+
+
+def test_check_does_not_warn_about_sign_in_on_this_computer(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    capsys.readouterr()
+    cli.main(["serve", "--check"])
+    assert "ALLOWED_EMAILS" not in capsys.readouterr().out

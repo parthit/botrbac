@@ -6,23 +6,69 @@
 
 **Give an AI assistant the Google Drive files you pick, and nothing else.**
 
-When you connect Claude, ChatGPT or Grok to Google Drive, the assistant can usually reach the whole Drive.
-Bot RBAC sits in between as an MCP server. You tick the files and folders an assistant may use, and every
-call is checked against that list before anything is sent to Google. Everything else is refused, with an
-approval link for you instead.
+When you connect an AI assistant such as Claude, ChatGPT or Grok to Google Drive, it can usually read
+your whole Drive. Bot RBAC sits between the assistant and your Drive. On a web page you tick the files
+and folders the assistant may use. It gets those, and is refused everything else. When it asks for
+something that is not on your list, you get a link to approve or deny it.
 
-| Run your own copy | Use the hosted copy |
+**Who it is for:** anyone who wants to use AI assistants with their work files without handing over a
+whole Drive, alone or as a team. Each person signs in with their own Google account and keeps their own
+list. It also covers Notion, OneDrive, Gmail and X, and coding agents on your own computer
+([what else is included](#also-included)).
+
+<p align="center"><img src="docs/images/files.png" width="760" alt="The Files page: folders and files from Google Drive, some marked Allowed, each with an Allow or Remove button, and an Add from Google Drive button at the top"></p>
+
+## How it works
+
+```mermaid
+flowchart TB
+    A([AI assistant asks for a file]) --> R{Does its role allow<br/>this action?}
+    R -->|no| X1[Refused]
+    R -->|yes| C{Is the file on<br/>your list?}
+    C -->|no| X2[Refused, with an<br/>approval link for you]
+    C -->|yes| G[Bot RBAC fetches it from<br/>Google Drive, as you] --> OK([The assistant gets the file])
+    P([You]) -->|pick and allow files<br/>on the Bot RBAC website| L[(Your allowed list)]
+    L -.-> C
+```
+
+Every request is checked twice before anything is sent to Google: first the assistant's role (read
+only, read and edit, or full), then your list. Google adds a wall of its own in front: Bot RBAC can only
+ever open the files you picked in Google's file picker ([details](docs/security.md#threat-model-in-one-page)).
+
+**Words used here**
+
+| Word | Meaning |
 | --- | --- |
-| One Vercel function, MIT licensed. You hold the tokens. [By hand](#run-your-own-copy), or [let your coding agent set it up](docs/agent-setup.md) | [botrbac.com](https://botrbac.com). Run by one maintainer; [read this first](#what-to-know-before-you-trust-it) |
+| **Assistant** or **app** | An AI tool you connect, such as Claude, ChatGPT, Grok or Cursor |
+| **MCP** | Model Context Protocol, the standard way assistants plug into outside tools. Bot RBAC is an MCP server: you give the assistant one web address (`…/mcp`) |
+| **Allowed list** (allowlist) | The files and folders you ticked. An allowed folder includes what is inside it |
+| **Role** | What a connected assistant may do: **Read only**, **Read and edit**, or **Full** (also trash). RBAC means "role-based access control" |
+| **Approval link** | What an assistant gets instead of a file that is not on your list. Open it to approve or deny |
+| **Self-hosting** | Running your own copy of Bot RBAC, so the tokens are held by you and not by botrbac.com |
 
-<p align="center"><img src="docs/images/files.png" width="760" alt="The Files page: folders and files from Google Drive, some marked Allowed, each with an Allow or Remove button"></p>
+## Get it running
 
-```
-Assistant ──▶ Bot RBAC /mcp ──▶ role check ──▶ allowlist check ──▶ Google Drive (as you)
-                                     │                │
-                               wrong role?      not on your list?
-                                 refused        refused, with an approval link for you
-```
+| Use the hosted copy | Run your own copy |
+| --- | --- |
+| [botrbac.com](https://botrbac.com): sign in with Google and go. Run by one maintainer, so [read this first](#what-to-know-before-you-trust-it). [Steps](#get-started-hosted) | One Vercel function, MIT licensed. You hold the tokens. [Let your coding agent set it up](docs/agent-setup.md), or [by hand](docs/self-hosting.md) in about 30 minutes. For a team: [docs/teams.md](docs/teams.md) |
+
+Developers: [CONTRIBUTING.md](CONTRIBUTING.md#set-up-locally) gets you from clone to passing tests in two
+commands, and `uv run python scripts/demo.py` runs the real dashboard with made-up data and no Google
+account.
+
+## How do I…
+
+| I want to… | Go to |
+| --- | --- |
+| Try it in five minutes | [Get started (hosted)](#get-started-hosted) |
+| Connect Claude, ChatGPT, Grok or Cursor | [Connect an assistant](docs/self-hosting.md#6-connect-an-assistant) |
+| Give an assistant one more file, or take one away | [Files and approvals](docs/faq.md#everyday-use) |
+| Cut off an assistant right now | [Disconnect it](docs/faq.md#how-do-i-cut-off-an-assistant) |
+| Run it for my team, and add or remove people | [docs/teams.md](docs/teams.md) |
+| Limit one agent to only some of my files | [Named roles](docs/roles.md) |
+| Know what data it holds and where it goes | [Data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance) |
+| Fix a problem | [FAQ and troubleshooting](docs/faq.md) |
+| Upgrade my own copy | [Upgrade and roll back](docs/operations.md#upgrade-and-roll-back) |
 
 ## What to know before you trust it
 
@@ -43,7 +89,9 @@ Assistant ──▶ Bot RBAC /mcp ──▶ role check ──▶ allowlist check
 - **Documents are untrusted input.** A file can contain text written to steer an assistant. Give an app
   **Read only** unless it needs to write.
 
-The full list is in [docs/security.md](docs/security.md). Found a vulnerability? See [SECURITY.md](SECURITY.md).
+What it stores, what each service lets it reach, where data goes and how to cut it off, in one table:
+[data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance). The full list is in
+[docs/security.md](docs/security.md). Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ## How mature each part is
 
@@ -83,14 +131,23 @@ An assistant is refused a file that is not on the list, and reads it after you a
 3. On **Files**, click **Add from Google Drive** and pick files or folders in Google's window. Only what
    you pick is ever opened to Bot RBAC.
 4. Add `https://botrbac.com/mcp` to your assistant as a custom connector, sign in when the browser opens,
-   and choose what the app may do.
-   **Claude:** Settings → Connectors → Add custom connector. **ChatGPT:** turn on developer mode, then
-   Settings → Apps → Create, and choose OAuth. **Grok Bot:** say "Add this MCP server:
-   https://botrbac.com/mcp" in the chat. **Cursor / Muse:** add a remote MCP server with that URL.
-5. Ask the assistant to list your allowed files. Then ask for one you did not allow: it should come back
+   and choose what the app may do (**Read only** is the safe start):
+
+   | Assistant | Where to add it |
+   | --- | --- |
+   | Claude | Settings → Connectors → Add custom connector |
+   | ChatGPT | Turn on developer mode in ChatGPT's settings, then Settings → Apps → Create, and choose OAuth |
+   | Grok Bot | Say "Add this MCP server: https://botrbac.com/mcp" in the chat |
+   | Cursor, Muse | Add a remote MCP server with that address |
+5. **Disconnect the assistant's own Google Drive connector**, if it has one. Otherwise it can go around
+   Bot RBAC and read your whole Drive.
+6. Ask the assistant to list your allowed files. Then ask for one you did not allow: it should come back
    with an approval link instead of the content.
 
-If the assistant has its own built-in Google Drive connector, disconnect it, or it can go around Bot RBAC.
+<p align="center"><img src="docs/images/assistants.png" width="640" alt="Connections, Assistants tab: the server address with a Copy address button, and a card for Claude showing when it was added and when the connection ends, its access level set to Read only, optional extras, and Disconnect and Rename buttons"></p>
+
+Connected assistants are listed under **Connections → Assistants**, where you change their access level
+or disconnect them.
 
 ## Run your own copy
 
@@ -166,11 +223,24 @@ The Terminal page of a site gives the install command for its exact version
 
 ## Documentation
 
-Everything is in [docs/](docs/). Start with [self-hosting](docs/self-hosting.md),
-[tools and roles](docs/tools.md) and [security](docs/security.md). For how it is built, its limits and
-known debt, read [architecture](docs/architecture.md). When something goes wrong:
-[incident response](docs/incident-response.md). Running a copy day to day:
-[operations](docs/operations.md).
+Everything is in [docs/](docs/):
+
+| If you are… | Start with |
+| --- | --- |
+| Using it | [FAQ and troubleshooting](docs/faq.md), [tools and roles](docs/tools.md), [named roles](docs/roles.md), [sharing with people](docs/sharing.md) |
+| Deciding whether to trust it | [What to know](#what-to-know-before-you-trust-it), [security](docs/security.md), [SECURITY.md](SECURITY.md) |
+| Running a copy | [Self-hosting](docs/self-hosting.md), [for a team](docs/teams.md), [operations](docs/operations.md), [incident response](docs/incident-response.md) |
+| Changing the code | [CONTRIBUTING.md](CONTRIBUTING.md), [architecture](docs/architecture.md), [development notes](docs/development.md) |
+
+## Getting help
+
+- **Something doesn't work:** [docs/faq.md](docs/faq.md) covers common problems, and
+  [self-hosting troubleshooting](docs/self-hosting.md#troubleshooting) covers setup errors.
+- **Still stuck, or found a bug:** [open an issue](https://github.com/parthit/botrbac/issues/new/choose).
+  Leave out tokens, `.env` contents and the names of private files.
+- **A security problem:** report it privately, never in an issue ([SECURITY.md](SECURITY.md)).
+- There is no support desk or SLA: one person maintains the project
+  ([the hosted instance](docs/operations.md#the-hosted-instance-botrbaccom)).
 
 ## Listed on Glama
 
@@ -182,7 +252,9 @@ can browse its tools before you install it.
 Version 0.3.0. Releases are tags on `main` ([how a release is made](docs/releasing.md)). The hosted site
 runs the `main` branch of this repository, which can be ahead of the newest tag. Behaviour, tools and environment variables can still change
 between commits, so if you run your own copy, note the commit you deployed and read
-[CHANGELOG.md](CHANGELOG.md) before you update.
+[CHANGELOG.md](CHANGELOG.md) before you update. How to update, and roll back:
+[operations.md](docs/operations.md#upgrade-and-roll-back). Each release's date and changes are in the
+changelog; the commit history shows how recently work landed.
 
 Most commits are written with AI coding agents under the maintainer's direction. CI runs the test suite,
 lint, a type check and a dependency audit on every pull request and every push to `main`.

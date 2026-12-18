@@ -10,9 +10,13 @@
   <ul class="pts">
     {% for name in missing %}<li><code>{{ name }}</code></li>{% endfor %}
   </ul>
+  {% if on_vercel %}
+  <p>Add them in the Vercel project under <b>Settings → Environment Variables</b>, including <code>APP_BASE_URL</code> for this site’s public address, then redeploy.</p>
+  {% else %}
+  <p>Add them to the <code>.env</code> file this server reads (<code>botrbac serve --init</code> makes one, and <code>botrbac serve --check</code> lists what is still missing), then stop the server and start it again.</p>
   {% endif %}
-  <p class="muted">Set them where this server is hosted, including <code>APP_BASE_URL</code> for the public address, then redeploy.
-     See docs/self-hosting.md in the repository.</p>
+  {% endif %}
+  <p class="muted">Where each value comes from, step by step: <a href="https://github.com/parthit/botrbac/blob/main/docs/self-hosting.md">Self-hosting Bot RBAC</a>.</p>
   <p class="legal-links"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>
 </section>
 {% endblock %}

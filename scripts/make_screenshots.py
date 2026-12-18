@@ -120,10 +120,14 @@ def serve(base: str, port: int) -> uvicorn.Server:
         google_oauth_client_secret="demo-" + secrets.token_hex(8),
         session_secret=secrets.token_urlsafe(48),
         encryption_key=Fernet.generate_key().decode(),
+        # Made-up, so the Files page shows its Add from Google Drive button as a real site
+        # does. Google's picker itself cannot open here.
+        google_picker_api_key="demo-picker-key",
+        google_cloud_project_number="000000000000",
         allowlist_cache_ttl=0,
     )
     drive = demo_drive()
-    oauth = FakeOAuth()
+    oauth = LocalOAuth(base)
     oauth.accounts[SIGN_IN_CODE] = (OWNER, True)
     app = build_app(
         settings,
@@ -139,6 +143,42 @@ def serve(base: str, port: int) -> uvicorn.Server:
             return server
         time.sleep(0.05)
     raise SystemExit("the app did not start")
+
+
+def serve_unconfigured(base: str, port: int) -> uvicorn.Server:
+    """The same app before its Google settings are filled in: the "Setup incomplete" page."""
+    os.environ.pop("VERCEL", None)  # the page a server on your own computer shows
+    settings = Settings(
+        app_base_url=base,
+        session_secret=secrets.token_urlsafe(48),
+        encryption_key=Fernet.generate_key().decode(),
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(build_app(settings), host="127.0.0.1", port=port, log_level="warning")
+    )
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(100):
+        if server.started:
+            return server
+        time.sleep(0.05)
+    raise SystemExit("the unconfigured app did not start")
+
+
+class LocalOAuth(FakeOAuth):
+    """The fake Google sign-in, with its "Google" pages pointed back at this server: any
+    sign-in or Drive connection finishes at once as OWNER, so a browser can sign in too."""
+
+    def __init__(self, base: str) -> None:
+        super().__init__()
+        self.base = base
+
+    def authorization_url(self, state: str, *args: object, **kwargs: object) -> str:
+        super().authorization_url(state, *args, **kwargs)  # type: ignore[arg-type]
+        return f"{self.base}/auth/callback?code={SIGN_IN_CODE}&state={state}"
+
+    def picker_url(self, state: str, login_hint: str | None = None) -> str:
+        super().picker_url(state, login_hint)
+        return f"{self.base}/auth/callback?code={SIGN_IN_CODE}&state={state}"
 
 
 class Person:
@@ -423,8 +463,13 @@ def main() -> None:
     # The app writes one audit line per call to stdout; they are not wanted here.
     sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - for the life of the process
     server = serve(base, port)
+    bare = None
     try:
         config = seed(base)
+        # Built after the seeding: building an app points the audit log at that app.
+        bare_port = free_port()
+        bare = serve_unconfigured(f"http://127.0.0.1:{bare_port}", bare_port)
+        config["setup_url"] = f"http://127.0.0.1:{bare_port}/"
         with tempfile.TemporaryDirectory() as tmp:
             raw = args.keep_raw or Path(tmp)
             (raw / "demo").mkdir(parents=True, exist_ok=True)
@@ -433,6 +478,8 @@ def main() -> None:
             save_demo(raw, args.out)
     finally:
         server.should_exit = True
+        if bare is not None:
+            bare.should_exit = True
 
 
 if __name__ == "__main__":

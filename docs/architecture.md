@@ -37,6 +37,8 @@ flowchart LR
     PY -->|as the person, drive.file scope| G[Google Drive API]
     PY -.optional.-> N[Notion API]
     PY -.optional.-> M[Microsoft Graph]
+    PY -.optional.-> X[X API]
+    PY -.optional.-> GM[Gmail API]
     B -.pieces of a held file, sealed.-> BLOB
 ```
 
@@ -57,6 +59,26 @@ signer to it. The app is stateless: any instance can serve any request, and all 
 ## A tool call, step by step
 
 `POST /mcp` with `{"method":"tools/call","params":{"name":"read_file",...}}`:
+
+```mermaid
+sequenceDiagram
+    participant A as Assistant
+    participant MW as Middleware<br/>(auth.py, ratelimit.py)
+    participant P as policy.require<br/>(policy.py)
+    participant S as DriveService<br/>(service.py)
+    participant G as ScopeGuard<br/>(scope.py)
+    participant D as Google Drive
+    A->>MW: POST /mcp, Bearer token
+    MW->>MW: resolve token to principal, count the call
+    MW->>P: tools/call read_file
+    P->>P: role allows read_file? (writes the audit row either way)
+    P->>S: read_file(file_id)
+    S->>G: is file_id in scope?
+    G->>D: file metadata, then parents
+    G-->>S: allowed, or access_required + approval link
+    S->>D: content (only if allowed), as the person
+    S-->>A: text, capped and marked untrusted
+```
 
 1. **`SecurityHeadersMiddleware`** adds CSP, nosniff, no-store and HSTS to whatever comes back.
 2. **`AuthFailureLimitApp`** turns an address away once it has sent too many refused bearers.

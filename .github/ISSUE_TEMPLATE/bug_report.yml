@@ -16,7 +16,7 @@ body:
       options:
         - Hosted (botrbac.com)
         - My own copy on Vercel
-        - On my computer (uvicorn)
+        - On my computer (botrbac serve)
         - Terminal (the botrbac CLI)
     validations:
       required: true
@@ -28,6 +28,8 @@ body:
       options:
         - Google Drive
         - Notion
+        - Gmail
+        - X (Twitter)
         - OneDrive
         - Dashboard
         - Connecting an assistant (MCP / OAuth)

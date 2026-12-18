@@ -9,6 +9,18 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **Docs for teams, everyday problems, and what data it touches.** [docs/teams.md](docs/teams.md) covers
+  running one copy for several people: who may sign in, adding and removing a person, the Google
+  settings that fit a team, and the admin page. [docs/faq.md](docs/faq.md) answers everyday questions
+  and problems in plain words. [docs/security.md](docs/security.md#data-and-permissions-at-a-glance)
+  starts with one table of what each connection may reach, what is stored, where it goes and how to cut
+  it off. The README now explains its terms, shows how a request is checked in a diagram, and has a
+  "How do I…" table and a "Getting help" section.
+- **`uv run python scripts/demo.py` runs the real dashboard with made-up data and no Google account.**
+  Sign in with one click as a demo person; it also prints a bearer token for `/mcp`.
+- `botrbac serve --check` warns when a server with a public address leaves `ALLOWED_EMAILS` empty, so
+  any Google account the Google app lets through could sign in.
+
 - **Terminal: a call that keeps failing is counted, and can be stopped.** When an agent runs the same
   failing call again and again, Terminal › Activity now says so ("The same call failed 4 times in a
   row"). Turn on **Stop repeats** there and a call that has failed 5 times in a row is blocked until
@@ -46,6 +58,21 @@ version may include breaking changes; they are called out under **Changed** or *
   outputs are untested there. See [docs/terminal.md](docs/terminal.md#browser-extensions-sitehost).
 
 ### Changed
+
+- `botrbac serve` prints commands you can paste where you are: `uv run botrbac …` when it was started
+  with `uv run` (a checkout, where plain `botrbac` is not found). Its "setup is incomplete" line points
+  to the settings file it read instead of suggesting `--init` again, and messages about a bad value no
+  longer start with "Value error,".
+- The **Setup incomplete** page says where to add the missing settings: in `.env` and restart on your
+  own computer, or under Vercel's **Environment Variables** and redeploy, with a link to the setup guide.
+- `scripts/make_token.py` prints the exact `API_TOKENS=` line to add, for `.env` or Vercel, instead of
+  text meant for Grok.
+- Docs: the self-hosting guide explains what `/health` does and does not prove, splits the settings
+  reference into needed and optional, and folds the optional Blob step away; security notes and
+  development notes are grouped under headings; `docs/tools.md` names the dashboard's access levels;
+  CONTRIBUTING has a first-change walkthrough and how to add a tool; the bug report form names
+  `botrbac serve`, Gmail and X. New screenshots of the admin page, Connections → Assistants and the
+  Setup incomplete page, taken from the running app.
 
 - **CI: one macOS job per run.** The macOS install checks now run inside "CLI tests and install
   (macOS)" (Python 3.12 and 3.14) instead of as three jobs of their own; Linux still installs on

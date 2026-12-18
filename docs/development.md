@@ -12,12 +12,21 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
 
 ## Implementation notes
 
+### MCP and the server
+
 - Uses the official MCP Python SDK's `FastMCP` (`mcp>=1.30,<2`). In `mcp` 2.x `FastMCP` was renamed to `MCPServer`,
   so the 1.x line is pinned.
 - The dashboard is a separate Starlette app mounted next to `/mcp` and `/health`; `/mcp` is wrapped in the
   bearer middleware on its own, so the dashboard cookie and the MCP bearer are not interchangeable. `/mcp`
   accepts either a pre-shared `API_TOKENS` bearer or an OAuth access token from `/oauth/token`. Discovery
   documents under `/.well-known/` are public.
+- The server runs in stateless JSON mode. Instead of relying on the ASGI lifespan to start FastMCP's
+  session manager (serverless runtimes may skip lifespan, or send the first request before startup finishes),
+  `/mcp` starts a short-lived stateless session manager **inside each request**. This works the same under
+  uvicorn, Vercel and test clients without lifespan.
+
+### How dashboard pages behave
+
 - Dashboard search boxes show results as you type. A `GET` search form marked `data-live-search` is
   handled by `ui.js`: after a pause (`data-live-delay`, default 300 ms; `data-live-min` is the shortest text
   searched while typing) it fetches the URL the form would load and swaps in only the elements marked
@@ -34,6 +43,18 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   leaves flash messages in the session, and every dashboard POST answers `Clear-Site-Data:
   "prefetchCache"` so a page fetched before a change is not shown after it. Only plain GET pages
   with no side effects belong in that menu or in `nav.tabs`.
+- Connections shows one section at a time. Its section links are plain `#services`, `#assistants` and
+  `#roles` anchors, so every link and redirect to an anchor on the page (`#app-…`, `#role-card-…`) still
+  works; `ui.js` sets `data-show` on the `[data-hash-tabs]` wrapper to the section holding the anchor and
+  `app.css` hides the rest. It also moves each section's own id to `data-hash-id`, because otherwise the
+  browser keeps scrolling to the tab while the page loads and hides the title and tabs. Without
+  JavaScript the ids stay and every section shows, one under the other.
+- An assistant card on Connections saves itself: `ui.js` hides its **Save changes**, posts the form as
+  JSON on each change and shows the answer as a toast; a refused change puts the card back. Without
+  JavaScript the button stays. `/oauth/grants/features` logs only a real change.
+
+### What the dashboard looks like and says
+
 - Dashboard buttons follow one rule. `primary` (solid) is a decision: Approve (in the Inbox and in the
   Requests table, where it still asks to confirm), Add from Google Drive, Allow on the consent page. `soft` (tinted) is the positive choice
   repeated down a list (Allow and Share on Files), so a page of rows is not
@@ -56,15 +77,6 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   is set up again after a live search swaps the results in.
 - Connections › Services names the services this server could offer but doesn't (their keys are not set)
   in one **Not on this server** card, from `DashboardContext.unoffered_connections()`.
-- An assistant card on Connections saves itself: `ui.js` hides its **Save changes**, posts the form as
-  JSON on each change and shows the answer as a toast; a refused change puts the card back. Without
-  JavaScript the button stays. `/oauth/grants/features` logs only a real change.
-- Connections shows one section at a time. Its section links are plain `#services`, `#assistants` and
-  `#roles` anchors, so every link and redirect to an anchor on the page (`#app-…`, `#role-card-…`) still
-  works; `ui.js` sets `data-show` on the `[data-hash-tabs]` wrapper to the section holding the anchor and
-  `app.css` hides the rest. It also moves each section's own id to `data-hash-id`, because otherwise the
-  browser keeps scrolling to the tab while the page loads and hides the title and tabs. Without
-  JavaScript the ids stay and every section shows, one under the other.
 - Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
   page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
   on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files
@@ -74,7 +86,3 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
 - A guide with four or more `<h2 id>` sections gets an "On this page" list (`site/_layout.html`, built by
   the `headings` filter in `rendering.py`). A guide that already has its own `.guide-toc` (the FAQ) keeps
   only that one.
-- The server runs in stateless JSON mode. Instead of relying on the ASGI lifespan to start FastMCP's
-  session manager (serverless runtimes may skip lifespan, or send the first request before startup finishes),
-  `/mcp` starts a short-lived stateless session manager **inside each request**. This works the same under
-  uvicorn, Vercel and test clients without lifespan.

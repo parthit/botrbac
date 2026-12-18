@@ -21,6 +21,7 @@ modules and stay importable from here: `dashboard_context.py` (the context),
 
 import hmac
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
@@ -225,7 +226,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     if missing or ctx.oauth is None:
 
         async def not_configured(request: Request) -> Response:
-            return render_plain("setup.html", status_code=503, missing=missing)
+            return render_plain(
+                "setup.html",
+                status_code=503,
+                missing=missing,
+                on_vercel=bool(os.environ.get("VERCEL", "").strip()),
+            )
 
         return Starlette(
             routes=[

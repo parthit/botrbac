@@ -1,0 +1,56 @@
+"""Run the real dashboard and MCP server on your computer with made-up data, no Google account.
+
+    uv run python scripts/demo.py              # http://127.0.0.1:8765, Ctrl+C stops it
+    uv run python scripts/demo.py --port 9000
+
+It builds the app the way scripts/make_screenshots.py does: an in-memory store, the fake
+Drive from `tests/fake_drive.py` and a fake Google sign-in that finishes at once as
+sam@example.com. It seeds a few days of made-up use (allowed folders, two connected
+assistants, refusals, requests waiting for you), then keeps serving until you stop it.
+
+Open the printed address and click **Sign in with Google**: you are signed in as the demo
+person straight away, nothing is sent to Google. Google's file picker cannot open here, so
+**Add from Google Drive** shows an error; allow and remove files with the buttons in the
+Files page's list instead. Everything is lost when it stops. The printed bearer token
+reaches /mcp as the "Claude" assistant (Read only), for curl or MCP Inspector.
+"""
+
+import argparse
+import os
+import sys
+import threading
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from make_screenshots import seed, serve  # noqa: E402
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    base = f"http://127.0.0.1:{args.port}"
+    real_stdout = sys.stdout
+    # The app writes one audit line per call to stdout; they would bury the address.
+    sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - for the life of the process
+    server = serve(base, args.port)
+    config = seed(base)
+    print(
+        f"Bot RBAC demo (made-up data, nothing sent to Google) at {base}\n"
+        f"  Open {base}/ and click Sign in with Google: you are sam@example.com at once.\n"
+        f"  MCP: POST {base}/mcp with  Authorization: Bearer {config['claude']}\n"
+        "  Ctrl+C stops it; everything is lost when it does.",
+        file=real_stdout,
+        flush=True,
+    )
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.should_exit = True
+
+
+if __name__ == "__main__":
+    main()

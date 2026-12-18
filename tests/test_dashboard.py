@@ -231,6 +231,21 @@ def test_dashboard_not_configured(world) -> None:
     assert "SESSION_SECRET" not in str(health)
 
 
+def test_setup_page_says_where_to_set_the_missing_names(world, monkeypatch) -> None:
+    def page() -> str:
+        app = build_app(
+            make_settings(owner_email=None), world.as_user(OWNER_EMAIL), store=MemoryStore()
+        )
+        return client(app).get("/").text
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    here = page()
+    assert ".env" in here and "start it again" in here and "redeploy" not in here
+    monkeypatch.setenv("VERCEL", "1")
+    hosted = page()
+    assert "Environment Variables" in hosted and "redeploy" in hosted and ".env" not in hosted
+
+
 # ---- the whole owner journey ----------------------------------------------------------
 
 

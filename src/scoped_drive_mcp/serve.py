@@ -13,6 +13,7 @@ import ipaddress
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import dotenv_values
 from pydantic import ValidationError
@@ -32,6 +33,18 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 DEFAULT_ENV_FILE = ".env"
 DOCS = "https://github.com/parthit/botrbac/blob/main/docs/self-hosting.md"
+
+
+def command() -> str:
+    """How to type this command again here: `uv run botrbac` when this run came through
+    `uv run` (a checkout, where `botrbac` is not on PATH), plain `botrbac` otherwise."""
+    return "uv run botrbac" if os.environ.get("UV_RUN_RECURSION_DEPTH") else "botrbac"
+
+
+def _plain(message: str) -> str:
+    """A validation message without pydantic's "Value error, " in front of it."""
+    return message.removeprefix("Value error, ")
+
 
 # What `--init` writes into a new file: the names a local server needs, in the order
 # docs/self-hosting.md fills them. The secrets are added below these by write_env.
@@ -172,8 +185,8 @@ def init(path: Path, host: str, port: int, *, push: bool = False, cron: bool = F
         print(f"  {name}: {what}" + (" (already set)" if what == "kept" else ""))
     print("Next:")
     print(f"  1. Fill in the Google settings in {path}: {DOCS}#run-it-on-your-computer")
-    print(f"  2. botrbac serve --env-file {path} --check")
-    print(f"  3. botrbac serve --env-file {path}")
+    print(f"  2. {command()} serve --env-file {path} --check")
+    print(f"  3. {command()} serve --env-file {path}")
     return 0
 
 
@@ -183,7 +196,8 @@ def _settings() -> Settings | list[str]:
         return Settings()
     except ValidationError as exc:
         return [
-            f"{setting_name('.'.join(str(p) for p in err['loc'])) or 'settings'}: {err['msg']}"
+            f"{setting_name('.'.join(str(p) for p in err['loc'])) or 'settings'}: "
+            f"{_plain(err['msg'])}"
             for err in exc.errors(include_input=False, include_url=False)
         ]
 
@@ -215,14 +229,21 @@ def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> int:
             f"! APP_BASE_URL is {settings.app_base_url}, and this server would listen at "
             f"{here}: sign-in returns to APP_BASE_URL"
         )
+    host_named = urlparse(settings.app_base_url or "").hostname or ""
+    public = bool(settings.app_base_url) and not _is_loopback(host_named)
+    if public and not settings.allowed_emails:
+        print(
+            "! ALLOWED_EMAILS is not set: any Google account your Google app lets through can "
+            "sign in and connect its own Drive. Set it to the addresses that may use this server"
+        )
     if needed:
         print(f"Not ready: set the names marked ✗. {DOCS}#run-it-on-your-computer")
         return 1
-    print("✓ ready: botrbac serve")
+    print(f"✓ ready: {command()} serve")
     return 0
 
 
-def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> int:
+def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | None = None) -> int:
     """Start the server and block until it stops."""
     settings = _settings()
     if isinstance(settings, list):
@@ -241,9 +262,13 @@ def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> int:
     here = base_url(host, port)
     print(f"Bot RBAC is starting at {here} (Ctrl+C stops it).", flush=True)
     if missing:
+        then = (
+            f"Fill them in {env_path}, then check with: {command()} serve --check"
+            if env_path is not None
+            else f"Make a settings file with: {command()} serve --init"
+        )
         print(
-            f"Setup is incomplete ({', '.join(missing)}): the site shows what to set. "
-            "Run: botrbac serve --init",
+            f"Setup is incomplete ({', '.join(missing)}): the site shows what to set. {then}",
             flush=True,
         )
     if not _is_loopback(host):
@@ -275,7 +300,9 @@ def main(
         return init(path, host, port, push=push, cron=cron)
     if env_file:
         if not path.is_file():
-            print(f"{path} does not exist. Make it with: botrbac serve --init --env-file {path}")
+            print(
+                f"{path} does not exist. Make it with: {command()} serve --init --env-file {path}"
+            )
             return 1
         names = load_env(path)
         print(f"Settings: {len(names)} read from {path}.", flush=True)
@@ -300,4 +327,5 @@ def main(
             "or none from here, give --env-file.",
             flush=True,
         )
-    return check(host, port) if do_check else run(host, port)
+    read = path if env_file or os.path.lexists(path) else None
+    return check(host, port) if do_check else run(host, port, read)

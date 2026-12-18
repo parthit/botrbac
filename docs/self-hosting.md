@@ -30,10 +30,16 @@ or Postgres for storage. Allow about 30 minutes the first time.
 - For generating secrets and running locally: [uv](https://docs.astral.sh/uv/)
   (`curl -LsSf https://astral.sh/uv/install.sh | sh`). It installs the right Python (3.12) for you.
 
+Get a copy of the code on your computer, to generate secrets in step 3 (your fork, made in step 2,
+works the same):
+
 ```bash
-git clone https://github.com/<you>/botrbac && cd botrbac   # your fork
+git clone https://github.com/parthit/botrbac && cd botrbac
 uv sync
 ```
+
+Going to run it for more than yourself? Read [teams.md](teams.md) alongside this page: it says which
+Google settings fit a team.
 
 ## 1. Google Cloud: OAuth client and file picker
 
@@ -53,6 +59,8 @@ once.
    - **Data access / Scopes:** add `openid`, `email` and `https://www.googleapis.com/auth/drive.file`
      ("only the specific files you use with this app"). Do **not** add `…/auth/drive`: Bot RBAC refuses
      a connection that carries it.
+
+   > **Screenshot to come:** the consent screen's **Data access** page with `drive.file` added.
 4. **OAuth client:** **APIs & Services → Credentials → Create credentials → OAuth client ID** (or
    **Clients → Create client**). Type: **Web application**. **Authorized redirect URIs:**
    - `https://<your-domain>/auth/callback`, e.g. `https://botrbac-yourname.vercel.app/auth/callback`
@@ -60,6 +68,8 @@ once.
    - `http://localhost:8000/auth/callback` (only for running on your computer)
 
    Copy the **Client ID** and **Client secret**.
+
+   > **Screenshot to come:** the OAuth client's form with both redirect URIs filled in.
 5. **Picker key:** **Credentials → Create credentials → API key**, then open the key:
    - **Application restrictions:** Websites → `https://<your-domain>/*` and `https://docs.google.com/*`
      (and `http://localhost:8000/*` if you run it on your computer). The picker runs in a frame on
@@ -69,6 +79,8 @@ once.
 
    Save and copy the key (`GOOGLE_PICKER_API_KEY`). It is visible in the page; the restrictions are what
    protect it.
+
+   > **Screenshot to come:** the API key's page with both restrictions set.
 6. **Project number:** console home → **Project info** → **Project number** (the long number, not the
    project ID). This is `GOOGLE_CLOUD_PROJECT_NUMBER`.
 
@@ -94,18 +106,27 @@ assessment); see [google-verification.md](google-verification.md).
 3. **Storage:** in the project, **Storage → Create / Connect** → **Upstash for Redis** (free plan) → connect
    it to this project. Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` (or the `UPSTASH_REDIS_REST_*`
    pair) for you. Neon Postgres works too: it adds `DATABASE_URL`.
-4. **Optional, for files people send each other and assistant upload links:** **Storage → Create → Blob**, access **Private**, and
-   connect it to this project (Vercel adds `BLOB_READ_WRITE_TOKEN`). Held files then go to Blob,
-   encrypted. The project also deploys a small Node.js function, `api/blob-sign.mjs` (Vercel installs it from
-   `package.json`). With a Blob store and `ENCRYPTION_KEY` (step 3) it lets browsers upload and download
-   those files straight to and from Blob, encrypted in the browser, and gives assistants that can run
-   `curl` an upload link (`start_upload` with `direct=true`, [tools.md](tools.md#upload-links-directtrue));
-   there is nothing to set. If
-   **Settings → Deployment Protection** covers `*.vercel.app` URLs (Vercel Authentication with "All
+4. **Optional:** a Blob store, for files people send each other and assistant upload links. Skip it
+   for a first setup; you can add it later.
+
+   <details><summary>How to add Blob storage</summary>
+
+   **Storage → Create → Blob**, access **Private**, and connect it to this project (Vercel adds
+   `BLOB_READ_WRITE_TOKEN`). Held files then go to Blob, encrypted. The project also deploys a small
+   Node.js function, `api/blob-sign.mjs` (Vercel installs it from `package.json`). With a Blob store and
+   `ENCRYPTION_KEY` (step 3) it lets browsers upload and download those files straight to and from Blob,
+   encrypted in the browser, and gives assistants that can run `curl` an upload link (`start_upload` with
+   `direct=true`, [tools.md](tools.md#upload-links-directtrue)); there is nothing to set.
+
+   If **Settings → Deployment Protection** covers `*.vercel.app` URLs (Vercel Authentication with "All
    deployments except custom domains", or "Standard Protection"), also turn on **Protection Bypass for
    Automation** there and redeploy: Vercel then adds `VERCEL_AUTOMATION_BYPASS_SECRET`, which the app
-   sends when it calls its own deployment's signer. Without it, protected deployments send files
-   through the Python function. See [sharing.md](sharing.md#sending-a-file-to-a-paired-person).
+   sends when it calls its own deployment's signer. Without it, protected deployments send files through
+   the Python function. See [sharing.md](sharing.md#sending-a-file-to-a-paired-person).
+
+   </details>
+
+> **Screenshot to come:** the Vercel project's **Storage** tab with Upstash for Redis connected.
 
 Prefer the CLI? `npm i -g vercel`, then `vercel link` and `vercel env add NAME production` for each
 variable below. Storage still has to be connected once in the dashboard (or with
@@ -142,16 +163,25 @@ Strongly recommended for a personal copy:
 
 Everything else is optional; see the [reference](#reference-all-environment-variables).
 
+> **Screenshot to come:** Vercel's **Settings → Environment Variables** page with these names added.
+
 ## 4. Deploy and check
 
-Redeploy (**Deployments → ⋯ → Redeploy**, or push to `main`). Then:
+Redeploy (**Deployments → ⋯ → Redeploy**, or push to `main`). Then check it in two steps:
 
-```bash
-curl https://<your-domain>/health
-# {"status":"ok"}
-```
+1. **Is it running?** Open `https://<your-domain>/health` in a browser (or `curl` it). `{"status":"ok"}`
+   means the server is up. It does not mean the setup is finished: it says ok while settings are still
+   missing.
+2. **Is the setup finished?** Open `https://<your-domain>/`. If a required setting is missing you get the
+   **Setup incomplete** page, which names each one; add them and redeploy. If you see the home page with
+   **Sign in with Google**, go on to step 5.
 
-HTTP 503 says which of two problems it is in `"reason"`:
+<p align="center"><img src="images/setup-incomplete.png" width="640" alt="The Setup incomplete page: it lists GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and OWNER_EMAIL as missing, says where to add them and links to this guide"></p>
+
+(This capture is from a server on a computer, so it says `.env`. On Vercel the page says to add the
+names under **Settings → Environment Variables** and redeploy.)
+
+If `/health` answers HTTP 503 instead, it says which of two problems it is in `"reason"`:
 
 - `{"status":"unavailable","reason":"misconfigured"}`: a setting is malformed. The details are in the Vercel
   function logs (the project's **Logs** tab; search for `misconfigured`), with names only, never values.
@@ -162,9 +192,8 @@ HTTP 503 says which of two problems it is in `"reason"`:
 answers; point an uptime monitor at that one. What to watch once it is running, the log format and
 backups are in [operations.md](operations.md).
 
-A setting that
-is missing altogether shows a "Setup incomplete" page that lists what to add. After you sign in,
-**Settings → Server** lists anything still missing, such as the file picker's two settings.
+After you sign in, **Settings → Server** lists anything still missing that the site can run without,
+such as the file picker's two settings.
 
 Preview deployments are usually behind Vercel's login, so use the production URL everywhere.
 
@@ -204,8 +233,10 @@ Connected apps appear in **Connections → Assistants**, where you can change th
 disconnect them. Each card shows the date the connection ends: 30 days after you approved it, however
 often it is used. After that the assistant has to be approved again.
 
-Other OAuth clients: the server only accepts the redirect URLs listed in `ALLOWED_REDIRECT_URIS` in
-`src/scoped_drive_mcp/mcp_oauth.py`. Add your client's exact callback there if it isn't listed.
+Other OAuth clients: the server only accepts the sign-in return addresses (redirect URLs) of the
+assistants above, plus a few more, listed in `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py`.
+Adding another one is a code change: a developer adds its exact callback there and redeploys, or
+[open an issue](https://github.com/parthit/botrbac/issues/new/choose) naming the assistant.
 
 ### Static bearer tokens (xAI API, scripts, MCP Inspector)
 
@@ -244,8 +275,16 @@ curl https://api.x.ai/v1/responses \
 
 ## Run it on your computer
 
-Useful for development, or to try it before deploying. You still need the Google OAuth client from step 1
-with `http://localhost:8000/auth/callback` as a redirect URI.
+Useful for development, or to try it before deploying. To sign in and use the dashboard you need the
+Google OAuth client from step 1 with `http://localhost:8000/auth/callback` as a redirect URI.
+
+Without one, two things still work:
+
+- **The dashboard with made-up data:** `uv run python scripts/demo.py`, then open the address it prints
+  and click **Sign in with Google**. Nothing is sent to Google; everything is lost when it stops.
+- **The MCP endpoint:** with only the two secrets in `.env`, `/mcp` answers a static token (see
+  [MCP Inspector](#talking-to-it-from-an-assistant) below). Tools list and run; Drive tools say Drive is
+  not connected.
 
 ```bash
 uv sync
@@ -256,7 +295,8 @@ Edit `.env`: set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE
 `GOOGLE_CLOUD_PROJECT_NUMBER` and `OWNER_EMAIL` (`APP_BASE_URL=http://localhost:8000` is there already).
 The picker key's website restriction must include `http://localhost:8000/*` and
 `https://docs.google.com/*`. Leave the storage lines as they are: locally the server uses an in-memory
-store, which is wiped on every restart. `.env.example` lists every other setting.
+store, which is wiped on every restart. `.env.example` has the other common settings with comments, and
+the [reference](#reference-all-environment-variables) has all of them.
 
 ```bash
 uv run botrbac serve --check       # names anything still missing
@@ -272,11 +312,12 @@ and says why. A settings file never sets proxy, TLS, Python or loader variables 
 `VERCEL*`: the command names any it skipped. Set those in the environment if you mean them. While changing the code, this restarts on every save instead:
 `uv run --env-file .env uvicorn api.index:app --reload --port 8000`.
 
-**Talking to it from an assistant.** Hosted assistants (Claude.ai, ChatGPT, Grok) can't reach `localhost`.
+<a id="talking-to-it-from-an-assistant"></a>**Talking to it from an assistant.** Hosted assistants (Claude.ai, ChatGPT, Grok) can't reach `localhost`.
 Two options:
 
-- **MCP Inspector, locally.** Make a token with `uv run python scripts/make_token.py local admin`, put the
-  `API_TOKENS=` line in `.env` and restart. Then run `npx @modelcontextprotocol/inspector`, choose
+- **MCP Inspector, locally** (no Google client needed). Make a token with
+  `uv run python scripts/make_token.py local admin`, add the `API_TOKENS=` line it prints to `.env` and
+  restart. Then run `npx @modelcontextprotocol/inspector`, choose
   **Streamable HTTP**, URL `http://localhost:8000/mcp`, header `Authorization: Bearer <token>`,
   **Connect → List Tools**, and call `list_folder` with no arguments.
 - **A tunnel.** `cloudflared tunnel --url http://localhost:8000` (or ngrok) gives you an `https://` URL. Set
@@ -304,9 +345,9 @@ botrbac serve --check              # names anything still missing
 botrbac serve                      # http://localhost:8000
 ```
 
-(`pipx install "botrbac[server] @ git+…"` works the same way. Releases are meant to be on PyPI as
-`botrbac` from the first published release on; until that release is there, install from the repository
-as above. [releasing.md](releasing.md#after-the-first-release) says why.)
+(`pipx install "botrbac[server] @ git+…"` works the same way. Releases are published to PyPI as
+`botrbac`, from 0.3.0 on. These docs keep the repository command until the maintainer has finished the
+checks in [releasing.md](releasing.md#after-the-first-release), which says why.)
 
 | Option | What it does |
 | --- | --- |
@@ -477,6 +518,12 @@ that includes you. Until someone has signed in once after the upgrade, their add
 
 ## Reference: all environment variables
 
+Two tables: what every copy needs, then everything optional. You can leave every optional setting unset
+until you want what it turns on; the defaults are what the hosted site runs. `.env.example` has the
+common ones with comments; this table has all of them.
+
+### Needed by every copy
+
 | Name | Default | What it does |
 | --- | --- | --- |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | required | Web OAuth client from Google Cloud |
@@ -486,12 +533,17 @@ that includes you. Until someone has signed in once after the upgrade, their add
 | `ENCRYPTION_KEY` | required | Fernet key that encrypts stored Google tokens and signs records |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) | required on Vercel, one store | Upstash Redis. Empty locally means in-memory |
 | `DATABASE_URL` or `POSTGRES_URL` | one store | Postgres instead of Redis. If both are set, Redis data is copied to Postgres once (only into a Postgres with no admin records yet) and Postgres is used; remove the Redis variables after the move ([operations.md](operations.md#back-up-and-restore-the-store)). With no `sslmode` in the URL, a connection to another computer uses `sslmode=require` (TLS, never plain text); a Unix socket or loopback address is left as it is. Put `sslmode=verify-full` in the URL to also check the server's certificate, or `sslmode=disable` for a trusted private network |
+| `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required | Google's file picker, which is how files are added. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
+
+### Optional
+
+| Name | Default | What it does |
+| --- | --- | --- |
 | `ALLOWED_EMAILS` | anyone | comma-separated addresses allowed to sign in (`OWNER_EMAIL` always is) |
 | `API_TOKENS` | none | static bearer tokens for the admin (`name:role:sha256`, comma-separated). See step 6 |
 | `AUTH_MODE` | `oauth_bot` | how the server gets Drive credentials. `oauth_bot` (each person's own Google sign-in, limited to `drive.file`) is the only value, and any other is a configuration error. Leave it unset |
 | `ROOT_FOLDER_ID` | none | a Drive folder that is always allowed for the admin, on top of the ticks. It must also be picked, or Google won't open it |
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | none | overrides the admin's dashboard Drive connection (from `scripts/bootstrap_oauth.py`, which needs a Desktop client). Every access token it yields is limited to `drive.file` |
-| `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required | Google's file picker, which is how files are added. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
 | `CRON_SECRET` | unset | a random string of 16+ characters (`openssl rand -hex 32`). Vercel sends it with the daily clean-up cron in `vercel.json` (`/internal/sweep`: expired Postgres rows, expired held-file pieces, unfinished app approvals). Unset: the route does not exist, the cron gets a 404, clean-up only happens during ordinary requests, and on Vercel the log says `CRON_SECRET is not set` at start-up. `scripts/make_secrets.py --cron --write-env .env` writes one into `.env` |
 | `METRICS_TOKEN` | unset | a random string of 32+ characters (`openssl rand -hex 32`). Set: `GET /internal/metrics` returns the Operations totals in Prometheus text format to a caller that sends `Authorization: Bearer <value>`. Unset or shorter: the route does not exist. See [operations.md](operations.md#the-operations-numbers) |
 | `METRICS_COUNTERS` | 1 | `0` stops the server keeping its few operational totals in the store (one extra write per tool call). `/admin` → Operations then shows zeros; the metric log lines are still written |

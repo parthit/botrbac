@@ -74,10 +74,44 @@ uv run pytest -q          # no network or Google account needed
 That is all most changes need: the suite covers the tools, the dashboard pages, the OAuth server and the
 CLI against fakes. Try the CLI with `uv run botrbac --help`.
 
-To run the server with the dashboard (`uv run botrbac serve`) you also need a Google OAuth client. See
+**See the dashboard without a Google account:**
+
+```bash
+uv run python scripts/demo.py      # prints an address; open it and click Sign in with Google
+```
+
+It runs the real app with an in-memory store, the fake Drive and a fake Google sign-in, seeded with a few
+days of made-up use, and prints a bearer token for `/mcp`. To run the real server against Google
+(`uv run botrbac serve`) you need a Google OAuth client: see
 [Run it on your computer](docs/self-hosting.md#run-it-on-your-computer).
 
+**Commands in the docs.** In a checkout, run the command as `uv run botrbac …` (uv puts it on the path
+for that one command). Pages about an installed package (Terminal, `pipx` or `uv tool install`) write
+plain `botrbac …`. Scripts in `scripts/` that are Python run as `uv run python scripts/<name>.py`; the
+shell ones (`scripts/check`, `scripts/smoke-install`) run as they are.
+
 Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, tokens, client JSON, or `.env`.
+
+## Your first change
+
+1. **Find the place.** The table above, or `grep` for a word you see on the page or in the tool's answer.
+   Each module starts with a docstring that says what it is for.
+2. **Change it, and add or change a test** next to the existing ones (`tests/test_<area>.py`). Run just
+   that file while you work: `uv run pytest -q tests/test_<area>.py`.
+3. **Run everything CI runs:** `scripts/check`. Fix formatting with `uv run ruff format .` and simple lint
+   with `uv run ruff check --fix .`.
+4. **Write it down.** A change a person will notice gets a line under **Unreleased** in
+   [CHANGELOG.md](CHANGELOG.md) (CI fails without one when `src/` or `api/` changed), and the `docs/` page
+   that describes the behaviour is updated in the same change.
+5. **Open a pull request** against `main` and fill in the template.
+
+**Adding an MCP tool.** Tools are registered in `src/scoped_drive_mcp/tools/<group>.py` (Drive tools in
+`drive.py`, and so on), each wrapped in the role check for its own name (`@guarded("<tool name>")` or
+`@require("<tool name>")`, both `policy.require`), which also writes the audit row; a tool without it is
+refused at registration. Then add the name to the levels that may
+call it in `policy.ROLE_TOOLS` (`src/scoped_drive_mcp/policy.py`), add a row to the table in
+[docs/tools.md](docs/tools.md) (a guard test compares the two), and test both an allowed and a refused
+call. Anything that reaches a file must go through `DriveService` so the allowlist check runs.
 
 ## Checks
 
@@ -85,10 +119,17 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 scripts/check     # everything CI's lint-and-test job runs, in the same order
 ```
 
-It runs ruff, mypy (over all of `src` and `api`: the server and the `botrbac` CLI), the test suite in
-two parts, the `requirements.txt` drift check and, when npm is installed, the Node signer's checks. Tests marked `wall_clock` assert a time bound, so they run serially; under
-`-n` they are skipped with the command that runs them. If one fails on a busy machine, rerun it alone
-before you suspect your change.
+| Step | Command it runs | Notes |
+| --- | --- | --- |
+| Lint and format | `uv run ruff check .`, `uv run ruff format --check .` | |
+| Types | `uv run mypy` | All of `src` and `api`: the server and the `botrbac` CLI |
+| Tests, in parallel, with coverage | `uv run pytest -q -n auto -m "not wall_clock" --cov` | Fails below `fail_under` in `pyproject.toml` |
+| Timing tests, one at a time | `uv run pytest -q -m wall_clock` | They assert a time bound. If one fails on a busy machine, rerun it alone before you suspect your change |
+| Lock file drift | `uv export … -o requirements.txt` then `git diff --exit-code requirements.txt` | |
+| Node signer | `npm ci`, `node --check`, `npm test` | Only when npm is installed; CI always runs it |
+
+Day to day, `uv run pytest -q -n auto` runs the whole suite fastest (the timing tests are then skipped
+with the command that runs them).
 
 The parallel part also measures line and branch coverage of `src/` (`--cov`, with `branch = true`
 in `pyproject.toml`) and fails when the two together are below `fail_under` there. The serial `wall_clock` part is not measured, so code that only it reaches (all of
@@ -142,8 +183,7 @@ explicitly about that.
 ## Releasing
 
 For maintainers. A release is a tag `vX.Y.Z` on `main`; pushing it runs the release workflow, which
-publishes `botrbac` to PyPI and creates the GitHub release. That workflow has not made a release yet, and
-nothing is on PyPI until it does: the one-time setup comes first.
+publishes `botrbac` to PyPI and creates the GitHub release. 0.3.0 was its first release on PyPI.
 [docs/releasing.md](docs/releasing.md) is the full runbook: what the workflow does, what to do when a
 step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
 
