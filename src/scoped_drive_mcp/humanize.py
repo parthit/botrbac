@@ -765,7 +765,9 @@ def _caller(record: Mapping[str, Any]) -> str:
     # The log keeps 120 characters; a row on the page shows the first 80, so one long
     # name cannot fill it.
     if agent:
-        parts.append(f"it called itself {_quoted(agent[:80])}")
+        # Anyone can send any name: say so, so a line like "key leaked, revoke at …" reads
+        # as the caller's claim, not as a notice from Bot RBAC.
+        parts.append(f"it called itself {_quoted(agent[:80])}, unchecked")
     if country:
         parts.append(f"country {country}")
     return f" ({', '.join(parts)})" if parts else ""

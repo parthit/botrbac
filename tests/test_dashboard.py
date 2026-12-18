@@ -10,11 +10,12 @@ import pytest
 from scoped_drive_mcp import oauth as google_oauth
 from scoped_drive_mcp import ratelimit
 from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.dashboard import SESSION_COOKIE, describe_mime
+from scoped_drive_mcp.dashboard import describe_mime
 from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveNotFoundError
 from scoped_drive_mcp.grants import GrantError, GrantService
 from scoped_drive_mcp.mcp_oauth import McpOAuth, done_redirect
 from scoped_drive_mcp.pages.common import MAX_BREADCRUMBS
+from scoped_drive_mcp.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
 from scoped_drive_mcp.ratelimit import client_ip
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import (
@@ -275,7 +276,10 @@ def test_owner_login(c, oauth, memstore, p2_app) -> None:
     r = login(c)
     assert r.status_code == 303
     cookie = r.headers["set-cookie"].lower()
-    assert SESSION_COOKIE in cookie
+    # Red team 2026-12-17: the __Host- prefix (Secure, Path=/, no Domain), so a sibling
+    # subdomain cannot plant a session for this host.
+    assert cookie.startswith(SESSION_COOKIE.lower() + "=")
+    assert "path=/" in cookie and "domain=" not in cookie
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
     # Step 1 had no hint; step 2 is pinned to the signed-in address.
     assert oauth.hints[-2:] == [None, OWNER_EMAIL]

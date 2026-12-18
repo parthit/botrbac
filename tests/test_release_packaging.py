@@ -615,8 +615,11 @@ def test_an_agent_cannot_uninstall_botrbac_under_either_name(command) -> None:
         f"uv tool install --upgrade --force {GIT}",
     ],
 )
-def test_installing_or_upgrading_botrbac_is_not_refused(command) -> None:
-    assert refusal("Bash", {"command": command}) is None
+def test_installing_or_upgrading_botrbac_from_an_agent_is_refused(command) -> None:
+    # Putting botrbac in again replaces the code the hook runs (an install from another
+    # source, or `--force` over the command): the person does that, not the agent.
+    why = refusal("Bash", {"command": command})
+    assert why and "reinstall botrbac" in why
 
 
 # ---- the guides ------------------------------------------------------------------------

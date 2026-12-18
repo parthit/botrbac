@@ -22,6 +22,7 @@ Pure Python: `egress` enforces these rules on every connection.
 
 import ipaddress
 import re
+import socket
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -84,6 +85,26 @@ def parse_ip(text: str) -> IPAddress | None:
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
         return addr.ipv4_mapped
     return addr
+
+
+# The last label of a host the way URL parsers and the C resolver read an IPv4 address: a
+# decimal, octal (leading 0) or hex (0x) number. `16843009`, `0x1010101`, `1.1.257` and
+# `01.1.1.1` all mean 1.1.1.1 to getaddrinfo, which turns them into that address without asking
+# DNS, so they must not pass as names (audit 2026-12-17). No top-level domain is all digits.
+_NUMERIC_LABEL = re.compile(r"^(?:0x[0-9a-f]*|[0-9]+)$")
+
+
+def numeric_address(host: str) -> bool:
+    """Is `host` (normalized) an IPv4 address written in a form other than a.b.c.d?"""
+    if parse_ip(host) is not None:
+        return False
+    if _NUMERIC_LABEL.match(host.rsplit(".", 1)[-1]):
+        return True
+    try:
+        socket.inet_aton(host)
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def valid_name(name: str) -> bool:
@@ -157,7 +178,7 @@ class NetRule:
         if self.network is not None:
             addr = parse_ip(host)
             return addr is not None and addr in self.network
-        if parse_ip(host) is not None:
+        if parse_ip(host) is not None or numeric_address(host):
             # `*` and `*.domain` name hosts, not addresses: an address needs an address or
             # network rule, so `net/deny:<name>` cannot be passed by dialling its address.
             return False
@@ -199,6 +220,8 @@ def parse_rule(line: str) -> NetRule:
     addr = parse_ip(host)
     if addr is not None:
         return NetRule(kind, "", port, ipaddress.ip_network(addr))
+    if numeric_address(host):
+        raise RuleError(f"{line!r}: write an IP address as four numbers, e.g. 1.2.3.4")
     if host == "*":
         return NetRule(kind, "*", port)
     name = host[2:] if host.startswith("*.") else host
@@ -248,6 +271,10 @@ class NetRules:
             name = normalize_host(host)
         except RuleError:
             return Decision(False, "not a host name")
+        if numeric_address(name):
+            return Decision(
+                False, "an IPv4 address in a short, hex or octal form: write it as 1.2.3.4"
+            )
         if parse_ip(name) is None and not valid_name(name):
             return Decision(False, "not a host name")
         for rule in self.rules:

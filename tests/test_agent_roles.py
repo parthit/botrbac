@@ -380,6 +380,23 @@ def test_a_deleted_role_cuts_off_its_connection(owner_c) -> None:
     assert status_at(owner_c, "/mcp", token)[0] == 401
 
 
+def test_a_deleted_role_also_ends_an_approval_not_yet_exchanged(owner_c) -> None:
+    """Red team 2026-12-17: role delete ended only the listed connections. An approval
+    whose app had not yet exchanged its code was not listed, so the app could exchange it
+    afterwards and reach a later role that took the same name, unapproved."""
+    save_role(owner_c, "Researcher", "viewer", "loose-doc")
+    resource = ROLE_RESOURCE + "researcher"
+    client_id = register(owner_c, GROK).json()["client_id"]
+    verifier, params = auth_params(client_id, GROK, resource=resource)
+    assert owner_c.get("/oauth/authorize", params=params).status_code == 200
+    allowed = post(owner_c, "/oauth/authorize", decision="allow", role="admin")
+    code = code_from(posted_redirect(owner_c, allowed))
+    assert post(owner_c, "/roles/delete", slug="researcher").status_code == 303
+    assert exchange(owner_c, client_id, code, verifier, GROK, resource=resource).status_code == 400
+    save_role(owner_c, "Researcher", "editor", "proj")
+    # Nothing was issued, so nothing reaches the new role.
+
+
 def test_a_role_connection_refreshes_only_for_its_address(owner_c) -> None:
     save_role(owner_c, "Researcher", "viewer", "loose-doc")
     client_id, tokens = role_connect(owner_c, "researcher")

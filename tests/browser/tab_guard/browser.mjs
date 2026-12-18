@@ -77,7 +77,8 @@ class Worker {
 
 // `link(profile)` runs before the browser starts, to put the native messaging host's
 // manifest into the profile. Without it the extension runs unlinked.
-export async function launch({ link, size = "1100,760" } = {}) {
+// `flags` are more Chromium switches.
+export async function launch({ link, size = "1100,760", flags = [] } = {}) {
   const port = 9300 + Math.floor(Math.random() * 600);
   const profile = mkdtempSync(path.join(tmpdir(), "tab-guard-profile-"));
   link?.(profile);
@@ -91,6 +92,7 @@ export async function launch({ link, size = "1100,760" } = {}) {
     `--window-size=${size}`,
     "--no-first-run",
     "--no-sandbox",
+    ...flags,
     "about:blank",
   ], { stdio: "ignore" });
 
@@ -107,7 +109,8 @@ export async function launch({ link, size = "1100,760" } = {}) {
       if (!open) continue;
       seen.add(target.id);
       const worker = new Worker(ws);
-      const name = await worker.call(() => chrome.runtime.getManifest().name);
+      // Chromium's own component extensions have workers too, some without `chrome`.
+      const name = await worker.call(() => globalThis.chrome?.runtime?.getManifest().name || "").catch(() => "");
       worker.id = new URL(target.url).hostname;
       if (name.startsWith("Bot RBAC")) workers.guard = worker;
       else if (name.startsWith("Stand-in")) workers.agent = worker;

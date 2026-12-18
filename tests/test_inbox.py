@@ -195,6 +195,19 @@ def test_a_folder_request_has_no_one_click_approve(c, p2_app) -> None:
     assert "<dt>Type</dt><dd>Text</dd>" in opened
 
 
+def test_the_requests_page_has_no_one_click_approve_for_a_folder(c, p2_app) -> None:
+    """Red team 2026-12-17: the Inbox's half of the 2026-12-11 fix never reached the
+    Requests page, whose row still offered one-click Approve on a folder with "This allows
+    only this one item". Both pages now share AccessRequest.one_click."""
+    folder = mcp_call(c, "list_folder", folder_id="priv")["structuredContent"]["request_id"]
+    file = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
+    page = c.get("/requests").text
+    assert f'action="/requests/{folder}/approve"' not in page
+    assert f'href="/requests/{folder}"' in page
+    assert f'action="/requests/{file}/approve"' in page
+    assert page.count("This allows only this one item, not the folder it is in.") == 1
+
+
 def test_one_click_approve_by_the_type_the_request_recorded() -> None:
     """Audit 2026-12-11: folders and shortcuts get no one click. A request filed before
     the type was kept still gets one, without claiming it is only one item."""

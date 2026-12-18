@@ -155,6 +155,10 @@ PROTECTED = _builtin(
         "**/.git/modules/**/config",
         "**/.git/modules/**/config.worktree",
         "**/.git/worktrees/*/config.worktree",
+        # `commondir` names the folder git then takes config and hooks from (audit 2026-12-17).
+        "**/.git/commondir",
+        "**/.git/modules/**/commondir",
+        "**/.git/worktrees/*/commondir",
         # The `.git` entry itself: a `.git` *file* (`gitdir: elsewhere`) would point git at a
         # config the agent wrote. Inside a `.git` folder, ordinary git work stays allowed.
         "**/.git",

@@ -170,6 +170,8 @@ __all__ = [
     "REDIS_IMPORT_FLAG",
     "REDIS_IMPORT_LOCK",
     "REDIS_IMPORT_LOCK_TTL",
+    "REDIS_IMPORT_STARTED",
+    "REDIS_MOVED_MARKER",
     "RedisStore",
     "SIGNED_MARK",
     "SignedStore",
@@ -244,6 +246,40 @@ class StoreImportError(RuntimeError):
     """The admin store was not copied, so Postgres must not be served."""
 
 
+# Written into Redis (the source) once the copy has finished. A Postgres writer cannot
+# remove it, so deleting the flag in Postgres does not bring the old Redis records back.
+REDIS_MOVED_MARKER = "sdm:meta:moved_to_postgres"
+# On Postgres while a copy is under way, so a copy that failed part-way is finished on the
+# next start instead of being taken for "Postgres already has the admin's records".
+REDIS_IMPORT_STARTED = "sdm:meta:redis_admin_import_started"
+
+
+def _dest_has_admin_records(dest: KeyValueStore) -> bool:
+    """Whether Postgres already holds any of the records the copy would write."""
+    for key in (ALLOWLIST_KEY, EXTERNAL_ALLOWLIST_KEY, USERS_INDEX):
+        if dest.hgetall(KEY_PREFIX + key):
+            return True
+    for key in (OWNER_TOKEN_KEY, BOT_TOKEN_KEY):
+        if dest.get(KEY_PREFIX + key) is not None:
+            return True
+    for key in (ACTIVITY_KEY, ACTIVITY_CHANGES_KEY, "requests:index"):
+        if dest.lrange(KEY_PREFIX + key, 0, 0):
+            return True
+    return False
+
+
+def _mark_source_moved(source: KeyValueStore) -> None:
+    """Record in Redis that its admin records now live in Postgres. Best effort: a Redis
+    that refuses the write leaves the Postgres flag as the only guard, as before."""
+    try:
+        if source.get(REDIS_MOVED_MARKER) is None:
+            source.set(REDIS_MOVED_MARKER, utc_now())
+    except Exception as exc:
+        logger.warning(
+            "could not mark the Redis store as moved to Postgres (%s)", type(exc).__name__
+        )
+
+
 def import_admin_keys(source: KeyValueStore, dest: KeyValueStore) -> None:
     """Copy the admin's Redis records into Postgres once.
 
@@ -253,8 +289,23 @@ def import_admin_keys(source: KeyValueStore, dest: KeyValueStore) -> None:
     A lock so two serverless instances cannot both copy the activity list and the
     request index. The loser raises `StoreImportError` and must not be served as the
     live store. Lists are replaced in one step so a retry cannot splice duplicates in.
+
+    The flag is an unsigned row, so it is not the only guard: someone who can write to
+    Postgres but has no ENCRYPTION_KEY could delete it, and a second copy would put back
+    allowlist entries and sign-ins the admin removed since the move. So the copy also
+    (1) marks Redis itself once it is done, and never runs while that mark is there, and
+    (2) never runs into a Postgres that already holds any admin record, unless the mark
+    of a copy that failed part-way is there.
     """
     if dest.get(REDIS_IMPORT_FLAG):
+        _mark_source_moved(source)
+        return
+    if source.get(REDIS_MOVED_MARKER) is not None:
+        logger.warning(
+            "the Redis store was already copied to Postgres and the Postgres flag is "
+            "missing; not copying again. Remove the Redis variables."
+        )
+        dest.set(REDIS_IMPORT_FLAG, utc_now())
         return
     claim = getattr(dest, "set_if_absent", None)
     if claim is None or not claim(REDIS_IMPORT_LOCK, utc_now(), REDIS_IMPORT_LOCK_TTL):
@@ -262,6 +313,15 @@ def import_admin_keys(source: KeyValueStore, dest: KeyValueStore) -> None:
     try:
         if dest.get(REDIS_IMPORT_FLAG):
             return
+        if dest.get(REDIS_IMPORT_STARTED) is None and _dest_has_admin_records(dest):
+            logger.warning(
+                "Postgres already holds the admin's records; not copying them from Redis. "
+                "Remove the Redis variables."
+            )
+            dest.set(REDIS_IMPORT_FLAG, utc_now())
+            _mark_source_moved(source)
+            return
+        dest.set(REDIS_IMPORT_STARTED, utc_now())
         _copy_hash(source, dest, KEY_PREFIX + ALLOWLIST_KEY)
         _copy_hash(source, dest, KEY_PREFIX + EXTERNAL_ALLOWLIST_KEY)
         _copy_string(source, dest, KEY_PREFIX + OWNER_TOKEN_KEY)
@@ -283,6 +343,8 @@ def import_admin_keys(source: KeyValueStore, dest: KeyValueStore) -> None:
                 _copy_string(source, dest, f"{KEY_PREFIX}req:pending:{file_id}")
         _scan_request_keys(source, dest)
         dest.set(REDIS_IMPORT_FLAG, utc_now())
+        dest.delete(REDIS_IMPORT_STARTED)
+        _mark_source_moved(source)
     finally:
         try:
             dest.delete(REDIS_IMPORT_LOCK)
@@ -316,6 +378,11 @@ def build_store(settings: Any) -> PrefixedStore:
         if settings.redis_configured:
             redis = RedisStore(
                 settings.redis_rest_url, settings.redis_rest_token.get_secret_value().strip()
+            )
+            logger.warning(
+                "both Postgres and Redis are configured: Postgres is the store, and the "
+                "admin's Redis records are copied into it once. Once that copy is done, "
+                "remove the Redis variables (UPSTASH_REDIS_REST_* / KV_REST_API_*)."
             )
             try:
                 import_admin_keys(redis, inner)

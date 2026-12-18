@@ -475,7 +475,8 @@ def test_asking_without_a_key_reads_as_routine_and_a_wrong_key_as_refused() -> N
     seen = {"agent": "plug.directory-prober/0.203.0", "country": "CZ"}
     none = describe({"event": "auth", "reason": "missing_token", **seen})
     assert none.text.startswith("An app asked to connect without a key (it called itself ")
-    assert "“plug.directory-prober/0.203.0”, country CZ)" in none.text
+    # Anyone can send any name, so it is marked as unchecked (red team 2026-12-17).
+    assert "“plug.directory-prober/0.203.0”, unchecked, country CZ)" in none.text
     assert "Nothing was shared." in none.text
     assert none.badge.tone == "" and none.badge.label == "Not signed in"
     wrong = describe({"event": "auth", "reason": "invalid_token"})

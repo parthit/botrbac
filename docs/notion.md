@@ -31,6 +31,12 @@ new tokens it got are revoked at Notion, so the connection cannot come back. An 
 database that the list does not cover reads as `[page mention]`, without its title. A copy of a synced block shows content from another page; it is read only when that page is
 allowed too.
 
+A row's relation and rollup values are never shown: they come from other pages. A formula is worked out
+by Notion and can reach through a relation into a page the list does not cover, so its value is shown
+only when the database's formula reads nothing but the row's own properties. Any other formula (one that
+names a relation, a rollup or such a formula, or one Bot RBAC cannot follow) reads as
+`[formula hidden: it may use pages that are not allowed]`.
+
 ## Tools
 
 | Tool | What it does |

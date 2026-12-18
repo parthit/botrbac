@@ -247,7 +247,7 @@ def test_the_page_the_cdn_keeps_is_the_one_a_signed_out_visitor_always_got(p2_ap
     fresh = client(p2_app).get(path)
     visitor = client(p2_app)
     assert visitor.get("/auth/login").status_code == 303  # leaves a session cookie
-    assert visitor.cookies.get("sdm_session")
+    assert visitor.cookies.get("__Host-sdm_session") or visitor.cookies.get("sdm_session")
     with_cookie = visitor.get(path)
     assert fresh.status_code == with_cookie.status_code == 200
     assert with_cookie.headers["cache-control"] == "no-store"

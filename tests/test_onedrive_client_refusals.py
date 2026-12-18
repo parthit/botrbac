@@ -433,6 +433,33 @@ def test_names_onedrive_would_refuse_or_reinterpret_are_refused_here(name: Any) 
     assert str(raised.value).startswith("new_name ")
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "invoice\u202efdp.exe",  # right-to-left override: shows as invoiceexe.pdf
+        "a\u2066b\u2069",  # isolates
+        "a\u200bb",  # zero-width space
+        "a\ufeffb",  # zero-width no-break space
+        "a\u00adb",  # soft hyphen
+        "reports\u2215q3.docx",  # division slash
+        "reports\uff0fq3.docx",  # fullwidth solidus
+        "reports\u2044q3.docx",  # fraction slash
+        "reports\uff3cq3.docx",  # fullwidth reverse solidus
+    ],
+)
+def test_names_that_would_mislead_the_person_are_refused(name: str) -> None:
+    with pytest.raises(ValueError, match="invisible formatting"):
+        validate_item_name(name, "name")
+
+
+def test_joiners_in_emoji_and_scripts_are_kept() -> None:
+    assert (
+        validate_item_name("\U0001f469\u200d\U0001f4bb notes") == "\U0001f469\u200d\U0001f4bb notes"
+    )
+    assert validate_item_name("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.txt")
+    assert validate_item_name("Résumé – 2026.pdf") == "Résumé – 2026.pdf"
+
+
 def test_an_ordinary_name_is_accepted_trimmed() -> None:
     assert validate_item_name("  Q3 report (final).docx ") == "Q3 report (final).docx"
     assert validate_item_name("console.log") == "console.log"

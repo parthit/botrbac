@@ -201,7 +201,8 @@ out, and nothing is written. Reading is never stopped. `checkin(file_id)` releas
   hold (a read-only app cannot block the others). `list_checkouts` is for every level. These three tools are
   not part of the Mailbox switch, and a [named role](roles.md) has none of them. A named role's write to a
   held item still gets `checked_out`, without the note or who holds it unless the role may message your
-  other assistants.
+  other assistants. When the held item is one the caller cannot see (a folder above a role's items, or one
+  since removed from Allowed), `checked_out` says only until when: not its id, name, note or holder.
 - Only the holder checks in. You see every hold under **Checked out** on **Activity → Mailbox**, and
   **Release** frees one at once. Disconnecting an app frees what it held.
 - Names and notes in the list are untrusted data, like messages.

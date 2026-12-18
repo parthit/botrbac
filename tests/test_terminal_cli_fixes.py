@@ -134,7 +134,9 @@ def test_a_fresh_gateway_entry_is_not_called_old_without_botrbac_on_path(home, m
     path = home / ".cursor" / "mcp.json"
     assert main(["add-gateway", "--agent", "cursor"]) == 0
     entry = json.loads(path.read_text())["mcpServers"]["botrbac"]
-    assert entry["command"] == sys.executable and entry["args"][:3] == [
+    # -P keeps the agent's folder off sys.path (red team 2026-12-17).
+    assert entry["command"] == sys.executable and entry["args"][:4] == [
+        "-P",
         "-m",
         "botrbac_cli",
         "--home",

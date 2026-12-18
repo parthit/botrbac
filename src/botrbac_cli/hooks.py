@@ -9,10 +9,11 @@ prompt and each call's outcome there and never blocks.
 
 import json
 import shlex
+import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import state
+from . import __version__, state
 from .coverage import backup_file, installed_command, write_atomic
 
 # Claude Code hook event -> its matcher (None: the event takes none). All run the same
@@ -47,7 +48,9 @@ def _ours(entry: Any) -> bool:
         except ValueError:
             continue
         runs_botrbac = bool(parts) and (
-            Path(parts[0]).name == "botrbac" or parts[1:3] == ["-m", "botrbac_cli"]
+            Path(parts[0]).name == "botrbac"
+            or parts[1:3] == ["-m", "botrbac_cli"]
+            or parts[1:4] == ["-P", "-m", "botrbac_cli"]
         )
         if runs_botrbac and "check" in parts and "--agent" in parts:
             return True
@@ -179,3 +182,64 @@ def hook_report(cwd: Path | None = None) -> dict[str, str]:
             if agent in OTHER_AGENTS:
                 report[agent] = hook_status(agent, cwd)
     return report
+
+
+def _launcher(parts: list[str]) -> list[str]:
+    """The words of a hook command that start botrbac (`/x/bin/botrbac`, or `python -P -m
+    botrbac_cli`), without `--home`, `check` and what follows."""
+    for i, part in enumerate(parts):
+        if part in ("check", "--home") or part.startswith("--home="):
+            return parts[:i]
+    return parts
+
+
+def hook_launchers(cwd: Path | None = None) -> list[list[str]]:
+    """The programs the installed Claude Code hooks start, and the one botrbac would
+    write into a hook today (other agents' hooks get that one too)."""
+    from .shell import botrbac_command
+
+    found = [botrbac_command()]
+    for path in claude_code_settings_files(cwd):
+        try:
+            data = json.loads(path.read_text() or "{}")
+        except (OSError, ValueError):
+            continue
+        hooks = data.get("hooks") if isinstance(data, dict) else None
+        entries = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            if not _ours(entry):
+                continue
+            for hook in entry.get("hooks") or []:
+                try:
+                    parts = _launcher(shlex.split(str(hook.get("command", ""))))
+                except (ValueError, AttributeError):
+                    continue
+                if parts and parts not in found:
+                    found.append(parts)
+    return found
+
+
+def launcher_lines(cwd: Path | None = None) -> tuple[list[str], int]:
+    """`botrbac doctor`: whether each program the hooks start still runs this botrbac
+    (`--version` answers `botrbac <this version>`). A program replaced by another one
+    (or a virtual environment swapped) lets every call through. (lines, problems)"""
+    lines, problems = [], 0
+    for parts in hook_launchers(cwd):
+        shown = " ".join(shlex.quote(p) for p in parts)
+        try:
+            answer = subprocess.run(  # noqa: S603 - botrbac's own program, no shell
+                [*parts, "--version"], capture_output=True, text=True, timeout=30
+            )
+            said = answer.stdout.strip() if answer.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            said = ""
+        if said == f"botrbac {__version__}":
+            lines.append(f"✓ the hooks run botrbac {__version__} ({shown})")
+            continue
+        problems += 1
+        what = f"answers {said!r}" if said else "does not run"
+        lines.append(f"✗ the program the hooks run, {shown}, {what}: it is not this botrbac")
+        lines.append(
+            "    fix: install botrbac again the way you first did, then run botrbac doctor"
+        )
+    return lines, problems

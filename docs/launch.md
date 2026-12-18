@@ -9,12 +9,9 @@ Getting listed in search engines and MCP directories, with text ready to paste, 
 
 ## Blockers: do these first
 
-1. **Publish `botrbac` to PyPI, or stop pointing at it.** The name is not registered yet
-   (`https://pypi.org/pypi/botrbac/json` answers 404), so anyone could take it. Until the owner
-   holds the name, nobody should be told to install from it (the docs install from git, and the
-   installer uses PyPI only when a site turns it on). The steps are in [releasing.md](releasing.md#one-time-setup): add the trusted
-   publisher, then make the first release soon after, because a pending publisher does not
-   reserve the name.
+1. **~~Publish `botrbac` to PyPI~~: done.** 0.3.0 is on PyPI (2026-12-16), and its wheel matches a
+   build of the `v0.3.0` tag file for file. Still to do: the steps in
+   [releasing.md](releasing.md#after-the-first-release) that point the docs and the installer at it.
 2. **Turn on private vulnerability reporting.** It is off
    (`gh api repos/parthit/botrbac/private-vulnerability-reporting` answers `{"enabled":false}`),
    and [SECURITY.md](../SECURITY.md) sends reporters to that form. Only the owner can turn it on:

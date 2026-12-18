@@ -11,7 +11,7 @@ You add the sites it must stay off, or may only look at, when you want them.
 
 | You add to the role | What happens in a tab an assistant is using |
 | --- | --- |
-| **Never on these sites** (`site-off/<host>`) | The tab is taken away from it there, and no request from that tab reaches the site |
+| **Never on these sites** (`site-off/<host>`) | The tab is taken away from it there (unless it is already on its way to another page), and no request from that tab reaches the site |
 | **Look only on these sites** (`site-read/<host>`, or every site) | It can read the page; what it sends, saves or deletes there is blocked |
 | **Only these sites** (`site/<host>`) | It cannot leave the list, and a page on the list can load or send nothing anywhere else |
 
@@ -21,8 +21,11 @@ is misled by a page it reads. It is not a wall around the assistant's extension 
 [What it does not do](#what-it-does-not-do), and use the Chrome policy for sites that must never be
 reached.
 
-Your own tabs are not touched. The rules apply only while an assistant holds the tab, and stop when it
-lets go.
+Your own tabs are not held, with two small exceptions under [What it does not do](#what-it-does-not-do):
+a site's service worker, and a new tab for a moment. The rules apply only while an assistant holds the
+tab, and stop when it lets go. A tab that a page in the assistant's tab opens (a link or form that opens a
+new tab, `window.open`, a popup window) is held to the same rules for as long as the assistant holds the
+first one, so a page cannot carry on in a tab of its own.
 
 ## Set it up
 
@@ -83,9 +86,21 @@ it:
 
 Chrome tells every extension which tabs have a debugger attached. Attaching one is how an assistant's
 extension clicks, types and reads a page, so that is how Tab Guard knows a tab is in an assistant's hands.
-It looks about three times a second. For a tab that is taken it adds Chrome request rules that apply to
-that tab only, and removes them when the debugger goes. Chrome enforces those rules, not the page and not
-the assistant.
+It looks about three times a second. For a tab that is taken it adds Chrome request rules, and removes them
+when the debugger goes. Chrome enforces those rules, not the page and not the assistant.
+
+While an assistant holds a tab, the rules cover every tab except the ones Tab Guard knows are yours, so a
+tab that has only just opened is held before anything can load in it. Chrome then says which tab opened
+it: from the assistant's tab, it stays held (it gets the look-only bar too, and the popup says where it
+came from); from one of yours, or from no page at all (the address bar, a bookmark, another program), it is
+let go at once, and if its first page was refused in that moment it is loaded again. Tabs a page in the
+assistant's tab opened before it was taken are held too, since the page can still reach them. All of them
+are let go together with the assistant's tab.
+
+A site's service worker sends requests that belong to no tab, so a page could hand it a request to send.
+While an assistant holds a tab, the service workers of the sites that tab has been on are held to the same
+rules: on a look-only site they cannot send or change anything, and under **Only these sites** they cannot
+reach a site that is not on the list.
 
 The rules come from `botrbac` on the same computer, over Chrome's native messaging: Chrome starts
 `botrbac tab-guard host`, which answers with the saved role's website rules and takes the blocks for
@@ -123,6 +138,21 @@ Read this before relying on it.
 - **Look only goes by the kind of request.** POST, PUT, PATCH and DELETE are blocked. A site that changes
   something with a plain link (GET), or over a WebSocket, is not stopped. Most sites
   send and save with POST; some "unsubscribe" or "delete" links do not.
+- **Your tabs that a page can reach.** A page in the assistant's tab can talk to your other tabs of the
+  same site (a site's own scripts can pass messages between its tabs), and can send a tab of yours that
+  opened it, if a page of yours did, to another address. Those tabs are not held, so what they send is
+  not limited. This needs the page's own scripts; a link or text in an email cannot do it.
+- **A site's service worker is shared with your tabs.** While an assistant holds a tab, the service
+  worker of each site that tab has been on is held for your own tabs of that site too: on a look-only
+  site it sends nothing for them, and under **Only these sites** it reaches no other site for them. It
+  works again when the assistant lets go. A site the assistant's tab has only just been sent to can
+  have its worker send a request in the moment before Tab Guard has added that site. Other requests that
+  belong to no tab (a shared worker, the browser's own) are held only when a site the tab has been on
+  makes them.
+- **A new tab is held for a moment.** While an assistant holds a tab, a tab you open is held until
+  Chrome says it is yours, which is at once for a link and up to a second and a half for a new tab page.
+  If its first page was refused in that moment, it is loaded again by itself. A link you open yourself
+  from the assistant's tab is held like the assistant's.
 - **It does not hide parts of a page.** On a site the assistant may use, it reads everything you can.
 - **Look only applies to the tab, not the hand.** While an assistant holds a look-only tab, your own Send
   in that tab is blocked as well. It works again when the assistant lets go.

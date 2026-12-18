@@ -299,11 +299,17 @@ class Enforcer:
             # day for this computer's clock being off.
             age = max(age, self.clock() - float(policy.get("issued_at") or 0) - 86400)
         if age > days * 86400:
-            return None, f"offline for more than {days} days: connect to the internet"
+            return (
+                None,
+                f"offline for more than {days} days: run botrbac sync (it needs the internet)",
+            )
         if age < -CLOCK_SKEW:
             # Fetched "in the future": the clock was moved back. Don't let that keep an
             # old policy alive; check in again.
-            return None, "this computer's clock moved back: connect to the internet"
+            return (
+                None,
+                "this computer's clock moved back: run botrbac sync (it needs the internet)",
+            )
         return policy, ""
 
     def stale(self) -> bool:

@@ -23,6 +23,12 @@ _XLSX_MARKUP_CAP = 500_000
 # The shared-string table has its own allowance: a workbook of short unique strings
 # keeps two or three tags per string there.
 _XLSX_STRINGS_MARKUP_CAP = 2_000_000
+# Tags openpyxl turns into an object it keeps: a cell format (<xf>), a number format
+# (<numFmt>) and a rich-text run (<r>, <rPr>). Each costs many times a plain tag in time
+# and memory, so each counts as this many tags against the allowances above. A real
+# workbook has a few hundred of them; 450k <xf> in a 70 KB file cost 4 s and 235 MB.
+_XLSX_OBJECT_WEIGHT = 10
+_XLSX_OBJECT_TAG = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?(?:xf|numFmt|r|rPr)[\s/>]")
 
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _ZIP_MAGIC = b"PK\x03\x04"
@@ -95,8 +101,11 @@ class _Budget:
             raise _OutOfBudget("spreadsheet is too large to extract; use download_file")
 
     def xml_bytes(self, data: bytes, *, strings: bool = False) -> None:
-        """Count the element tags in raw XML a library is about to parse."""
+        """Count the element tags in raw XML a library is about to parse, the costly
+        ones (see `_XLSX_OBJECT_WEIGHT`) several times over."""
         tags = data.count(b"<") - data.count(b"</")
+        heavy = sum(1 for _ in _XLSX_OBJECT_TAG.finditer(data))
+        tags += heavy * (_XLSX_OBJECT_WEIGHT - 1)
         if strings:
             self.strings_markup += tags
             over = self.strings_markup > _XLSX_STRINGS_MARKUP_CAP

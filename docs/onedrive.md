@@ -61,8 +61,10 @@ is read-only the same way.
 | `onedrive_rename_file(file_id, new_name)` | editor, admin | Rename a file or folder inside an allowed folder. An item allowed directly keeps its name |
 
 `parent_id` may be left out only when exactly one OneDrive folder is allowed. Content is capped at
-`MAX_BYTES`. Names can't contain control characters or any of `" * : < > ? / \ | % #`, and OneDrive's
-reserved names (`CON`, `desktop.ini`, `~$…`, …) are refused. A replace or rename is conditional on the
+`MAX_BYTES`. Names can't contain control characters or any of `" * : < > ? / \ | % #`, invisible formatting
+characters (such as a right-to-left override, U+202E, which can make an `.exe` name look like a PDF) or
+characters that look like `/` or `\` (`∕`, `／`, `⁄` and similar), and OneDrive's reserved names
+(`CON`, `desktop.ini`, `~$…`, …) are refused. A replace or rename is conditional on the
 version that was checked (`If-Match`), so a change made meanwhile answers `onedrive_changed` instead of
 being written over.
 

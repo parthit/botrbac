@@ -45,13 +45,17 @@
     return Boolean(rules.only || rules.off.length || rules.off_all || rules.read.length || rules.read_all);
   }
 
-  // Chrome's own blocking rules for one tab while an assistant has it. Each comes with
-  // what to log when it fires. A higher priority wins, so a block beats the allow.
-  function tabRules(rules, tabId, firstId) {
+  // Chrome's own blocking rules for the tabs an assistant has. `scope` says which tabs:
+  // { tabIds: [...] }, or { excludedTabIds: [...] } for every tab but those (so a tab
+  // that has only just been opened is held before anyone has seen it). A tab id alone
+  // means that one tab. Each rule comes with what to log when it fires. A higher
+  // priority wins, so a block beats the allow.
+  function tabRules(rules, scope, firstId) {
+    if (typeof scope === "number") scope = { tabIds: [scope] };
     const out = [];
     let id = firstId;
     const add = (priority, type, condition, note) =>
-      out.push({ rule: { id: id++, priority, action: { type }, condition: { tabIds: [tabId], ...condition } }, note });
+      out.push({ rule: { id: id++, priority, action: { type }, condition: { ...scope, ...condition } }, note });
     if (rules.off_all) {
       add(3, "block", { resourceTypes: EVERY_TYPE }, { kind: "open", family: "site-off", host: "*" });
     } else {
@@ -77,6 +81,47 @@
     return out;
   }
 
+  // The same limits for requests that belong to no tab (Chrome gives them tab id -1): a
+  // site's service worker fetching for its pages is the one that matters, since a page
+  // can hand it a request and it sends that on. `hosts` are the sites open in the tabs
+  // an assistant has; only their workers are held, and only by those sites' rules.
+  function workerRules(rules, hosts, firstId) {
+    const out = [];
+    if (!hosts.length) return out;
+    let id = firstId;
+    const add = (condition, note) =>
+      out.push({
+        rule: { id: id++, priority: 4, action: { type: "block" }, condition: { tabIds: [-1], initiatorDomains: hosts, resourceTypes: EVERY_TYPE, ...condition } },
+        note,
+      });
+    if (rules.off_all) {
+      add({}, { kind: "open", family: "site-off", host: "*" });
+    } else {
+      if (rules.only) add({ excludedRequestDomains: rules.only }, { kind: "open", family: "site", host: "" });
+      if (rules.off.length) add({ requestDomains: rules.off }, { kind: "open", family: "site-off" });
+    }
+    if (rules.read_all) {
+      add({ requestMethods: WRITES }, { kind: "write", family: "site-read", host: "*" });
+    } else if (rules.read.length) {
+      const note = { kind: "write", family: "site-read" };
+      add({ requestMethods: WRITES, requestDomains: rules.read }, note);
+      // A look-only site's own worker writing anywhere: only the look-only sites among `hosts`.
+      const look = hosts.filter((h) => covering(h, rules.read));
+      if (look.length) {
+        out.push({
+          rule: {
+            id: id++,
+            priority: 4,
+            action: { type: "block" },
+            condition: { tabIds: [-1], initiatorDomains: look, resourceTypes: EVERY_TYPE, requestMethods: WRITES },
+          },
+          note,
+        });
+      }
+    }
+    return out;
+  }
+
   function describe(rules) {
     const lines = [];
     if (rules.off_all) lines.push("No site: an assistant's tab is taken away everywhere.");
@@ -89,5 +134,5 @@
     return lines;
   }
 
-  globalThis.TabGuardRules = { NO_RULES, WRITES, hostOf, covering, siteBlock, readOnly, limits, tabRules, describe };
+  globalThis.TabGuardRules = { NO_RULES, WRITES, hostOf, covering, siteBlock, readOnly, limits, tabRules, workerRules, describe };
 })();

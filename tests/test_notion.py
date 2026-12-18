@@ -10,6 +10,7 @@ import pytest
 from scoped_drive_mcp.humanize import describe
 from scoped_drive_mcp.notion.client import (
     API_BASE,
+    HIDDEN_FORMULA,
     MAX_BLOCKS,
     TEXT_CHUNK,
     HttpNotionApi,
@@ -23,11 +24,13 @@ from scoped_drive_mcp.notion.client import (
     PropertyValueError,
     block_line,
     blocks_from_text,
+    local_formulas,
     normalize_notion_id,
     property_text,
     property_value,
     title_of,
 )
+from scoped_drive_mcp.notion.service import NotionService
 from scoped_drive_mcp.paging import READ_TO_THE_END_NOTION
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import KEY_PREFIX, NOTION_ALLOWLIST_KEY, NOTION_TOKEN_KEY
@@ -984,14 +987,122 @@ def test_blocks_read_as_markdown_like_lines(block, line) -> None:
         ({"type": "people", "people": [{"name": "Ada"}, {"name": "Bo"}]}, "Ada, Bo"),
         ({"type": "people", "people": [{"name": "Ada"}, {"id": "u2"}, {"name": None}]}, "Ada"),
         ({"type": "multi_select", "multi_select": [{"name": ""}, {"name": "b"}]}, "b"),
-        ({"type": "formula", "formula": {"type": "number", "number": 3}}, "3"),
+        ({"type": "formula", "formula": {"type": "number", "number": 3}}, HIDDEN_FORMULA),
         ({"type": "formula", "formula": {"type": "string", "string": None}}, ""),
+        ({"type": "formula", "formula": {"type": "string", "string": ""}}, ""),
         ({"type": "relation", "relation": [{"id": "x"}]}, ""),
         ({"type": None}, ""),
     ],
 )
 def test_database_properties_read_as_short_text(prop, text) -> None:
     assert property_text(prop) == text
+
+
+def test_a_formula_value_is_shown_only_when_asked() -> None:
+    prop = {"type": "formula", "formula": {"type": "string", "string": "x"}}
+    assert property_text(prop) == HIDDEN_FORMULA
+    assert property_text(prop, formula_shown=True) == "x"
+
+
+# A formula can reach through a relation into pages the allowlist does not cover.
+FORMULA_SCHEMA = {
+    "Score": {"id": "s", "type": "number", "number": {}},
+    "Notes": {"id": "%3AnT", "type": "rich_text", "rich_text": {}},
+    "Client": {"id": "c", "type": "relation", "relation": {}},
+    "Total": {"id": "t", "type": "rollup", "rollup": {}},
+    "Double": {"id": "d", "type": "formula", "formula": {"expression": 'prop("Score") * 2'}},
+    "Local token": {
+        "id": "lt",
+        "type": "formula",
+        "formula": {"expression": '{{notion:block_property:%3AnT:0000:1111}} + "!"'},
+    },
+    "Chained": {"id": "ch", "type": "formula", "formula": {"expression": 'prop("Double") + 1'}},
+    "Const": {"id": "k", "type": "formula", "formula": {"expression": "1 + 1"}},
+    "Through": {
+        "id": "x",
+        "type": "formula",
+        "formula": {"expression": 'prop("Client").map(current.prop("Notes")).join(", ")'},
+    },
+    "Token": {
+        "id": "y",
+        "type": "formula",
+        "formula": {"expression": "{{notion:block_property:c:0000:1111}}.length()"},
+    },
+    "Rolled": {"id": "r", "type": "formula", "formula": {"expression": 'prop("Total")'}},
+    "Via formula": {"id": "v", "type": "formula", "formula": {"expression": 'prop("Through")'}},
+    "Unknown": {"id": "u", "type": "formula", "formula": {"expression": 'prop("Gone")'}},
+    "Unknown token": {
+        "id": "ut",
+        "type": "formula",
+        "formula": {"expression": "{{notion:block_property:zz:0000:1111}}"},
+    },
+    "Odd": {"id": "o", "type": "formula", "formula": {"expression": "prop ('Client')"}},
+    "Empty": {"id": "e", "type": "formula", "formula": {}},
+    "Loop A": {"id": "la", "type": "formula", "formula": {"expression": 'prop("Loop B")'}},
+    "Loop B": {"id": "lb", "type": "formula", "formula": {"expression": 'prop("Loop A")'}},
+}
+
+
+def test_only_formulas_that_read_the_row_alone_are_local() -> None:
+    assert local_formulas(FORMULA_SCHEMA) == {"Double", "Local token", "Chained", "Const"}
+    assert local_formulas(None) == frozenset()
+    assert local_formulas({"F": "not a dict"}) == frozenset()
+
+
+def _formula_rows(notion: FakeNotion) -> None:
+    notion.objects[DB]["properties"] = {
+        "Name": {"id": "title", "type": "title", "title": {}},
+        **json.loads(json.dumps(FORMULA_SCHEMA)),
+    }
+    props = notion.objects[ROW]["properties"]
+    props["Client"] = {"type": "relation", "relation": [{"id": OTHER}]}
+    props["Double"] = {"type": "formula", "formula": {"type": "number", "number": 84}}
+    props["Through"] = {"type": "formula", "formula": {"type": "string", "string": "TOP SECRET"}}
+    props["Token"] = {"type": "formula", "formula": {"type": "number", "number": 777}}
+    props["Rolled"] = {"type": "formula", "formula": {"type": "number", "number": 1200000}}
+
+
+def test_a_formula_through_a_relation_is_hidden_in_a_database_read(allowed, notion) -> None:
+    _formula_rows(notion)
+    out = result(allowed, "notion_read_page", page_id=DB)["structuredContent"]["content"]
+    assert "Double: 84" in out
+    assert f"Through: {HIDDEN_FORMULA}" in out
+    for leaked in ("TOP SECRET", "777", "1200000"):
+        assert leaked not in out
+
+
+def test_a_formula_through_a_relation_is_hidden_on_a_row_page(allowed, notion) -> None:
+    _formula_rows(notion)
+    out = result(allowed, "notion_read_page", page_id=ROW)["structuredContent"]["content"]
+    assert "Double: 84" in out
+    assert f"Through: {HIDDEN_FORMULA}" in out
+    for leaked in ("TOP SECRET", "777", "1200000"):
+        assert leaked not in out
+
+
+def test_a_row_formula_is_hidden_when_the_schema_says_nothing(allowed, notion) -> None:
+    _formula_rows(notion)
+    notion.objects[DB]["properties"] = {}
+    out = result(allowed, "notion_read_page", page_id=ROW)["structuredContent"]["content"]
+    assert f"Double: {HIDDEN_FORMULA}" in out and "84" not in out
+
+
+def test_a_row_formula_is_hidden_when_the_schema_cannot_be_read() -> None:
+    class NoSchema:
+        def get_database(self, database_id: str) -> dict:
+            raise NotionApiError(500, "internal_server_error")
+
+    class Expired:
+        def get_database(self, database_id: str) -> dict:
+            raise NotionUnauthorizedError(401, "unauthorized")
+
+    row = {"parent": {"type": "database_id", "database_id": DB}}
+    props = {"Double": {"type": "formula", "formula": {"type": "number", "number": 1}}}
+    assert NotionService._page_local_formulas(NoSchema(), row, props) == frozenset()
+    with pytest.raises(NotionUnauthorizedError):
+        NotionService._page_local_formulas(Expired(), row, props)
+    # No formula, no extra call.
+    assert NotionService._page_local_formulas(Expired(), row, {}) == frozenset()
 
 
 def test_a_page_reads_its_properties_and_nested_blocks(allowed, notion) -> None:
@@ -1339,6 +1450,12 @@ def test_each_supported_property_type_is_converted(name, value, sent) -> None:
     assert property_value(DB_SCHEMA[name], value) == sent
 
 
+def test_a_number_too_big_for_a_float_is_refused_not_an_internal_error() -> None:
+    with pytest.raises(PropertyValueError, match="Notion can hold"):
+        property_value(DB_SCHEMA["Estimate"], 10**400)
+    assert property_value(DB_SCHEMA["Estimate"], 10**15) == {"number": 10**15}
+
+
 def test_long_text_is_split_into_pieces_notion_accepts() -> None:
     pieces = property_value(DB_SCHEMA["Notes"], "n" * 2000)["rich_text"]
     assert len(pieces) == 2 and all(len(p["text"]["content"]) <= TEXT_CHUNK for p in pieces)
@@ -1353,6 +1470,8 @@ def test_long_text_is_split_into_pieces_notion_accepts() -> None:
         ("Estimate", "3", "takes a number"),
         ("Estimate", True, "takes a number"),
         ("Estimate", 1e300, "Notion can hold"),
+        ("Estimate", 10**400, "Notion can hold"),
+        ("Estimate", -(10**16), "Notion can hold"),
         ("Done", "yes", "true or false"),
         ("Done", 1, "true or false"),
         # Notion would add an unknown option to the database; that is a change to
