@@ -213,6 +213,16 @@ def signs(key: str) -> bool:
     )
 
 
+# Records that were signed from the day they existed: refused unsigned even with
+# REQUIRE_SIGNED_RECORDS off, so a hand-written download link or a swapped piece of a
+# file never reads as real.
+_NEVER_UNSIGNED_PREFIXES = ("bridge:att:", "bridge:attpart:", "bridge:attdl:")
+
+
+def _never_unsigned(key: str) -> bool:
+    return _TENANT_PREFIX.sub("", key, count=1).startswith(_NEVER_UNSIGNED_PREFIXES)
+
+
 def _unsigned_still_read(key: str, now: float) -> bool:
     """Whether an unsigned `key` is one of the kinds signed only since mail and held
     files were, and the time for reading those unsigned has not run out."""
@@ -306,7 +316,7 @@ class SignedStore:
             self.refused += 1
             logger.warning("stored record failed its signature check and was ignored")
             return None
-        if self.require and not _unsigned_still_read(key, time.time()):
+        if (self.require and not _unsigned_still_read(key, time.time())) or _never_unsigned(key):
             self.refused += 1
             logger.warning("unsigned stored record ignored (REQUIRE_SIGNED_RECORDS is on)")
             return None

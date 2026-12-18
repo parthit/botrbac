@@ -2,7 +2,8 @@
 // The same decisions as botrbac_cli/tabguard.py and patterns.py.
 (() => {
   const NO_RULES = { only: null, off: [], off_all: false, read: [], read_all: false };
-  const WRITES = ["post", "put", "patch", "delete"];
+  // Every method but these is a write: WebDAV sites change data with MOVE, COPY, PROPPATCH...
+  const READS = ["get", "head", "options"];
   const EVERY_TYPE = [
     "main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object",
     "xmlhttprequest", "ping", "csp_report", "media", "websocket", "webtransport",
@@ -71,12 +72,12 @@
       }
     }
     if (rules.read_all) {
-      add(4, "block", { resourceTypes: EVERY_TYPE, requestMethods: WRITES }, { kind: "write", family: "site-read", host: "*" });
+      add(4, "block", { resourceTypes: EVERY_TYPE, excludedRequestMethods: READS }, { kind: "write", family: "site-read", host: "*" });
     } else if (rules.read.length) {
       // A write to a look-only site, and a write a look-only site's page makes anywhere.
       const note = { kind: "write", family: "site-read" };
-      add(4, "block", { resourceTypes: EVERY_TYPE, requestMethods: WRITES, requestDomains: rules.read }, note);
-      add(4, "block", { resourceTypes: EVERY_TYPE, requestMethods: WRITES, initiatorDomains: rules.read }, note);
+      add(4, "block", { resourceTypes: EVERY_TYPE, excludedRequestMethods: READS, requestDomains: rules.read }, note);
+      add(4, "block", { resourceTypes: EVERY_TYPE, excludedRequestMethods: READS, initiatorDomains: rules.read }, note);
     }
     return out;
   }
@@ -101,10 +102,10 @@
       if (rules.off.length) add({ requestDomains: rules.off }, { kind: "open", family: "site-off" });
     }
     if (rules.read_all) {
-      add({ requestMethods: WRITES }, { kind: "write", family: "site-read", host: "*" });
+      add({ excludedRequestMethods: READS }, { kind: "write", family: "site-read", host: "*" });
     } else if (rules.read.length) {
       const note = { kind: "write", family: "site-read" };
-      add({ requestMethods: WRITES, requestDomains: rules.read }, note);
+      add({ excludedRequestMethods: READS, requestDomains: rules.read }, note);
       // A look-only site's own worker writing anywhere: only the look-only sites among `hosts`.
       const look = hosts.filter((h) => covering(h, rules.read));
       if (look.length) {
@@ -113,7 +114,7 @@
             id: id++,
             priority: 4,
             action: { type: "block" },
-            condition: { tabIds: [-1], initiatorDomains: look, resourceTypes: EVERY_TYPE, requestMethods: WRITES },
+            condition: { tabIds: [-1], initiatorDomains: look, resourceTypes: EVERY_TYPE, excludedRequestMethods: READS },
           },
           note,
         });
@@ -134,5 +135,5 @@
     return lines;
   }
 
-  globalThis.TabGuardRules = { NO_RULES, WRITES, hostOf, covering, siteBlock, readOnly, limits, tabRules, workerRules, describe };
+  globalThis.TabGuardRules = { NO_RULES, READS, hostOf, covering, siteBlock, readOnly, limits, tabRules, workerRules, describe };
 })();
