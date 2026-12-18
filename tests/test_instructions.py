@@ -96,8 +96,9 @@ def test_parameters_are_described_and_reads_are_marked_idempotent(mcp) -> None:
     assert tools["list_folder"]["inputSchema"].get("required", []) == []
 
 
-def test_an_ended_drive_connection_says_reconnect_not_retry(mcp, monkeypatch) -> None:
-    """Google refusing to renew the connection is the human's to fix, in Settings."""
+def test_an_ended_drive_connection_says_reconnect_not_retry(mcp, monkeypatch, caplog) -> None:
+    """Google refusing to renew the connection is the human's to fix, in Settings. It is
+    expected, so the log gets a warning and no traceback."""
     from google.auth.exceptions import RefreshError
 
     from tests.conftest import FakeDrive
@@ -111,6 +112,11 @@ def test_an_ended_drive_connection_says_reconnect_not_retry(mcp, monkeypatch) ->
     assert payload["error"] == "not_connected" and payload["retryable"] is False
     assert "Connections" in payload["message"] and "under Services" in payload["message"]
     assert "invalid_grant" not in refused["content"][0]["text"]
+    logged = [r for r in caplog.records if r.name == "scoped_drive_mcp.policy"]
+    assert [(r.levelname, r.getMessage()) for r in logged if r.levelname != "INFO"] == [
+        ("WARNING", "tool search_files: Google ended the Drive connection")
+    ]
+    assert not any(r.exc_info for r in logged)
 
 
 def test_google_down_while_renewing_says_retry_not_reconnect(mcp, monkeypatch) -> None:

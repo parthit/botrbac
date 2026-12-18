@@ -7,6 +7,16 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ## [Unreleased]
 
+### Fixed
+
+- Sharing: when Google has ended the owner's Google Drive connection, the shared tools
+  (`list_shared_folder`, `search_shared_files`, `read_shared_file` and the rest) and **Shared with me**
+  now say the owner has to reconnect Google Drive and that trying again will not help. They used to say
+  "did not answer. Try again later." The error code is still `owner_unavailable`.
+- Logs: a Drive connection Google ended is logged as one warning line, not as `unhandled error in …`
+  or `tool … failed` with a traceback. It was always handled (the person is asked to reconnect), and
+  it filled the error report with entries nobody could act on.
+
 ## [0.3.0] - 2026-12-16
 
 ### Highlights

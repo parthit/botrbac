@@ -428,6 +428,37 @@ def test_assistant_search_skips_a_sharer_whose_drive_fails(people, world, monkey
     assert _error(named)["error"] == "owner_unavailable"
 
 
+def test_a_sharer_whose_drive_connection_ended_is_not_a_try_again(
+    people, world, monkeypatch
+) -> None:
+    """Google ended Carol's connection: retrying never works, so the guest is told she has
+    to reconnect. A search of everyone still skips her."""
+    from google.auth.exceptions import RefreshError
+
+    from scoped_drive_mcp.auth import current_actor
+    from scoped_drive_mcp.service import DriveService
+
+    app, owner, eve, token = people
+    _pair(app, OWNER_EMAIL, EVE)
+    assert post(owner, "/sharing/add", file_id="proj").status_code == 303
+    _carol_shares(app, world)
+    real = DriveService.search_files
+
+    def ended(self, query, max_results=10):
+        if current_actor.get() == CAROL:
+            raise RefreshError("invalid_grant: Token has been expired or revoked.")
+        return real(self, query, max_results)
+
+    monkeypatch.setattr(DriveService, "search_files", ended)
+    out = _mcp(eve, token, "search_shared_files", query="roadmap")["structuredContent"]
+    assert [r["owner"] for r in out["results"]] == [OWNER_EMAIL]
+    assert out["unavailable"] == [CAROL]
+    named = _error(_mcp(eve, token, "search_shared_files", query="roadmap", owner=CAROL))
+    assert named["error"] == "owner_unavailable"
+    assert "reconnect Google Drive" in named["message"]
+    assert "try again later" not in named["message"].lower()
+
+
 def test_assistant_search_skips_paired_people_who_share_nothing(people, monkeypatch) -> None:
     app, owner, eve, token = people
     _pair(app, OWNER_EMAIL, EVE)

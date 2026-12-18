@@ -754,11 +754,13 @@ def require(
                 ) from None
             except Exception as exc:
                 await _record(tool=tool, decision="error", reason=type(exc).__name__, **who, **ids)
-                logger.exception("tool %s failed", tool)
                 if is_connection_ended(exc):
                     # Google refused to renew the Drive connection: only the human
-                    # reconnecting fixes it, as the Files page says too.
+                    # reconnecting fixes it, as the Files page says too. Expected, so
+                    # a warning with no traceback (as errors.report_exception does).
+                    logger.warning("tool %s: Google ended the Drive connection", tool)
                     raise CodedToolError("not_connected", DRIVE_CONNECTION_ENDED) from None
+                logger.exception("tool %s failed", tool)
                 if is_drive_unavailable(exc):
                     # Google's token service was down or busy: a later try works.
                     raise CodedToolError(
