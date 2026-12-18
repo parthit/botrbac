@@ -1,8 +1,10 @@
 """A single place for unexpected errors.
 
 `report_exception` logs the traceback. A Drive connection that Google ended is the one
-exception: every caller handles it by asking the person to reconnect, so it is a
-one-line warning, not an error. Assign `sink` to a callable
+exception: the cause is known and only that person reconnecting fixes it, so it is a
+one-line warning, not an error. The pages and tools that can meet it say to reconnect;
+the few that only degrade (a cover check on Sharing or Access) leave that to Files and
+Connections. Assign `sink` to a callable
 `(exc, where) -> None` if you later add an error tracker. Nothing here phones
 home, and no paid service is wired up.
 """

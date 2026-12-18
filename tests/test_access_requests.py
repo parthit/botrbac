@@ -464,3 +464,31 @@ def test_waiting_list_is_capped_like_the_history(memstore) -> None:
         requests.create(tool="request_access", token_name="t", reason=None, description=f"item {n}")
     assert len(memstore.lrange(PENDING_INDEX, 0, -1)) == INDEX_MAX
     assert requests.pending_count() == INDEX_MAX
+
+
+def test_request_page_says_reconnect_when_google_ended_the_connection(
+    c, p2_app, monkeypatch
+) -> None:
+    """Reloading never brings an ended connection back, so the page must not suggest it."""
+    from google.auth.exceptions import RefreshError
+
+    from tests.fake_drive import FakeDrive
+
+    rid = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]["request_id"]
+
+    def ended(self, *args, **kwargs):
+        raise RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr(FakeDrive, "get_file", ended)
+    page = c.get(f"/requests/{rid}")
+    assert page.status_code == 200
+    assert 'id="drive-ended"' in page.text and "/connections#services" in page.text
+    assert "Reload the page to try again" not in page.text
+    assert "invalid_grant" not in page.text
+
+    def busy(self, *args, **kwargs):
+        raise RefreshError("Internal Error", retryable=True)
+
+    monkeypatch.setattr(FakeDrive, "get_file", busy)
+    page = c.get(f"/requests/{rid}")
+    assert 'id="drive-ended"' not in page.text and "Reload the page to try again" in page.text
