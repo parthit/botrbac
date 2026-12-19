@@ -114,8 +114,17 @@ GMAIL_DRAFT_TOOLS = {"gmail_create_draft", "gmail_draft_reply"}
 # Files on messages: listed only for a connected app whose owner turned on
 # attachments:read (test_attachments.py), so never for these token-only principals.
 ATTACHMENT_TOOLS = {"list_attachments", "get_attachment"}
+# Calling APIs with the keys a person saved: only on a deployment that turned Keys on.
+KEYS_TOOLS = {
+    "keys_list",
+    "keys_list_endpoints",
+    "keys_call",
+    "keys_save_endpoint",
+    "keys_save_note",
+}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
+    | KEYS_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -149,6 +158,7 @@ VIEWER_EXPECTED = (
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
+    | KEYS_TOOLS
     | DROP_READ_TOOLS
 )
 EXPECTED = {
@@ -181,7 +191,8 @@ EXPECTED = {
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
-    | GMAIL_DRAFT_TOOLS,
+    | GMAIL_DRAFT_TOOLS
+    | KEYS_TOOLS,
 }
 
 FORBIDDEN_TOOL_WORDS = ("move", "share", "permission", "delete", "parent")

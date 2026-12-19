@@ -1379,7 +1379,8 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
     oauth.store.set(f"oauth:features:{gid}", '{"mailbox": true, "shared": true}')
     assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
                                       "x_write": False, "gmail": False,
-                                      "gmail_drafts": False, "attachments_send": False,
+                                      "gmail_drafts": False, "keys": False,
+                                      "attachments_send": False,
                                       "attachments_read": False}  # fmt: skip
     assert "twitter_read_timeline" in _x_tools(c, token)
     assert "twitter_like" not in _x_tools(c, token)

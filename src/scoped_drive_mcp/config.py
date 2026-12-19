@@ -228,6 +228,15 @@ class Settings(BaseSettings):
     # scopes are restricted; see docs/gmail.md). Offered only when both are set.
     gmail_oauth_client_id: SecretStr | None = None
     gmail_oauth_client_secret: SecretStr | None = None
+    # Optional: Keys. Off: nobody can save an API key here and no keys_ tool exists. On
+    # (and with ENCRYPTION_KEY): each person can save API keys with the base URL each is
+    # for, and assistants they turn Keys on for call those APIs through this server
+    # without holding the key. See docs/keys.md before turning it on for other people.
+    keys_enabled: bool = False
+    # What a newly saved key may be used for per day (UTC), until its owner changes it.
+    keys_daily_calls: int = Field(default=200, ge=1, le=10_000)
+    # How long one call through a key may take, in seconds.
+    keys_timeout_seconds: float = Field(default=20.0, ge=1.0, le=60.0)
 
     # The repository this deployment's code comes from: the "GitHub" links, and what the
     # Terminal installer installs botrbac from. A fork sets it to its own repository.
@@ -642,6 +651,12 @@ class Settings(BaseSettings):
             and _real_secret(self.gmail_oauth_client_secret)
             and bool(self.app_base_url)
         )
+
+    @property
+    def keys_configured(self) -> bool:
+        """KEYS_ENABLED is on and there is an ENCRYPTION_KEY to seal saved keys with, and
+        a public address for approval links."""
+        return self.keys_enabled and _real_secret(self.encryption_key) and bool(self.app_base_url)
 
     @property
     def twitter_configured(self) -> bool:

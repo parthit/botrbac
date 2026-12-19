@@ -107,6 +107,7 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "keys": False,
         "attachments_send": False,
         "attachments_read": False,
     }
@@ -318,6 +319,7 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "keys": False,
         "attachments_send": False,
         "attachments_read": False,
     }
@@ -330,6 +332,7 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "keys": False,
         "attachments_send": False,
         "attachments_read": False,
     }

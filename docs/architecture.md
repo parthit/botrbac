@@ -155,6 +155,7 @@ Optional features, each offered only when it is configured
                                assistants (Experimental)             docs/sharing.md
   twitter/      Experimental   X (Twitter)                           docs/twitter.md
   gmail/        Experimental   Gmail, read-only                      docs/gmail.md
+  apikeys/      Experimental   Keys: calling APIs with saved keys    docs/keys.md
 ```
 
 A connection package holds `service.py` (the allowlist and what each tool returns) and

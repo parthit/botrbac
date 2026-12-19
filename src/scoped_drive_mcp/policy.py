@@ -78,6 +78,15 @@ GMAIL_TOOLS: frozenset[str] = frozenset(
 # once the person granted Google's compose scope. Nothing sends mail or changes a draft.
 GMAIL_DRAFT_TOOLS: frozenset[str] = frozenset({"gmail_create_draft", "gmail_draft_reply"})
 
+# Keys (apikeys/service.py): calling an API with a key the person saved, which the
+# assistant never holds. Offered only when the deployment sets KEYS_ENABLED, and off for
+# every app until its owner turns Keys on for it (FEATURE_DEFAULTS). A read-only
+# connection makes read calls only: the service checks the method of every call against
+# the connection's level and the key's own limits.
+KEYS_TOOLS: frozenset[str] = frozenset(
+    {"keys_list", "keys_list_endpoints", "keys_call", "keys_save_endpoint", "keys_save_note"}
+)
+
 # Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
 # app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
 # attachments:send, to attach files to send_message and reply (and overflow="attach");
@@ -94,6 +103,7 @@ VIEWER_TOOLS: frozenset[str] = (
     | ONEDRIVE_TOOLS
     | TWITTER_TOOLS
     | GMAIL_TOOLS
+    | KEYS_TOOLS
     | frozenset(
         {
             # What this connection can reach, in one call (tools/discovery.py).
@@ -252,6 +262,8 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # "gmail_drafts": saving drafts in it, which the person sends themselves.
     "gmail": GMAIL_TOOLS | GMAIL_DRAFT_TOOLS,
     "gmail_drafts": GMAIL_DRAFT_TOOLS,
+    # "keys": calling APIs with the keys the person saved (Keys page), for this app.
+    "keys": KEYS_TOOLS,
     # Files on mailbox messages: sending them, and opening them. Both need "mailbox" too.
     "attachments_send": frozenset({ATTACHMENT_SEND}),
     "attachments_read": ATTACHMENT_READ_TOOLS | {ATTACHMENT_READ},
@@ -261,7 +273,9 @@ FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # switches existed, except these: acting on X in the person's name, and reading their
 # mail, are chosen per app.
 # Files on messages are new: every app connected before them starts without them.
+# Using a saved API key spends the person's money and acts in their name: per app too.
 FEATURE_DEFAULTS: dict[str, bool] = {
+    "keys": False,
     "x_write": False,
     "gmail": False,
     "gmail_drafts": False,
@@ -394,6 +408,11 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "change_plan",
         "checkout",
         "checkin",
+        # A call with a saved key reaches an outside API, and a saved endpoint or note is
+        # what the next call goes by: each one is kept, whatever its method.
+        "keys_call",
+        "keys_save_endpoint",
+        "keys_save_note",
     }
 )
 
@@ -408,7 +427,18 @@ def changes_something(tool: str) -> bool:
 
 # Refusals a tool returns as a payload (PayloadToolError) that are a permission saying no,
 # not a bad call: audited as `deny`, like a role check, not as `error`.
-DENIED_PAYLOAD_CODES: frozenset[str] = frozenset({"attachments_not_allowed", "attachment_blocked"})
+DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
+    {
+        "attachments_not_allowed",
+        "attachment_blocked",
+        # Keys: outside the key's limits, the connection's level or the person's choices.
+        "access_required",
+        "keys_read_only",
+        "keys_endpoint_blocked",
+        "keys_daily_limit",
+        "keys_too_many_waiting",
+    }
+)
 
 
 NEW_ITEM_TOOLS: frozenset[str] = frozenset(
@@ -433,6 +463,11 @@ _AUDITED_ID_ARGS = (
     "link_id",
     "plan_id",
     "attachment_id",
+    # Keys: which key, and the method and path template of the call. A template holds
+    # names only (/customers/{id}); the values of a call are never written down.
+    "key_id",
+    "method",
+    "path",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.

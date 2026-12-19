@@ -96,6 +96,11 @@
         <span><b>Gmail drafts</b>
           <span class="muted">Save drafts in your Gmail, new emails or replies, for you to check and send yourself. Only if you’ve allowed drafts on Files › From Gmail and let it edit above. It never sends.</span></span></label>
       {% endif %}
+      {% if keys_on %}
+      <label class="role"><input type="checkbox" name="feature_keys" value="on">
+        <span><b>Keys</b>
+          <span class="muted">Call APIs with the API keys you saved on the Keys page, inside the limits you set there. It never sees a key. Calls that change data also need you to let it edit above.</span></span></label>
+      {% endif %}
     </fieldset>
     {% endif %}
     <div class="actions">

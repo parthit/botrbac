@@ -67,6 +67,8 @@ class DashboardContext:
     onedrive: Any = None
     # X (twitter.TwitterService), when its OAuth client is configured. None hides it.
     twitter: Any = None
+    # Keys (apikeys.KeysService), when the deployment turned it on. None hides it.
+    keys: Any = None
     # TWITTER_ALLOW_POST: assistants that may edit can post. Changes what the pages say
     # about X and which scopes Connect X asks for; the tool is registered in tools/.
     twitter_post: bool = False

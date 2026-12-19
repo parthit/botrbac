@@ -179,6 +179,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
     ctx.setdefault("terminal_tab", getattr(request.app.state, "terminal_tab", False))
+    ctx.setdefault("keys_tab", getattr(request.app.state, "keys_tab", False))
     ctx.setdefault("notion_create", getattr(request.app.state, "notion_create", False))
     html = _env.get_template(template).render(
         request=request,

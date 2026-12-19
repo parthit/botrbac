@@ -91,6 +91,11 @@ the tool is offered at that level; an empty cell means it is not, and the assist
 | `gmail_read_thread(thread_id)` | ✓ | ✓ | ✓ |
 | `gmail_create_draft(to, subject, body, cc?)` (only once the person allowed drafts; saved, never sent, [gmail.md](gmail.md#drafts)) |  | ✓ | ✓ |
 | `gmail_draft_reply(message_id, body, reply_all?)` (a reply to a message under an allowed label; saved, never sent) |  | ✓ | ✓ |
+| `keys_list()` (only with `KEYS_ENABLED=1`, and only for an assistant with **Keys** on, [keys.md](keys.md)) | ✓ | ✓ | ✓ |
+| `keys_list_endpoints(key_id)` | ✓ | ✓ | ✓ |
+| `keys_call(key_id, method, path, path_params?, query?, body?, headers?)` (`viewer`: `GET` and `HEAD` only; other methods need a connection that may edit and the key's limits or the person's approval) | ✓ | ✓ | ✓ |
+| `keys_save_endpoint(key_id, method, path, description?, query_params?, body_params?, header_names?)` | ✓ | ✓ | ✓ |
+| `keys_save_note(key_id, note)` | ✓ | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?, properties?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, or new row in an allowed database, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
@@ -170,7 +175,7 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 
 | `error` | Meaning | What the assistant should do |
 | --- | --- | --- |
-| `access_required` | the item is not on the Allowed list | show `approval_url`, wait, retry |
+| `access_required` | the item is not on the Allowed list, or (Keys) the endpoint is outside what the saved key takes | show `approval_url`, wait, retry |
 | `permission_denied` | the connection's role (or a switched-off tool) does not allow this tool | tell the human; do not retry |
 | `role_scope` | a named role does not include this item | tell the human; the owner edits the role, there is no approval link |
 | `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
@@ -184,6 +189,9 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | `attachments_not_allowed` | the connection may not send attachments (`attachments:send` is off) | send the message without them, or tell the human |
 | `attachment_blocked` | the connection may not open this kind or size of file (`reason` says which) | tell the human; the owner sets the kinds and size in **Connections** |
 | `attachment_type_mismatch` | an attachment's bytes or name do not match its `mime_type` | fix the type or the name and send again |
+
+The Keys tools' own codes (`keys_read_only`, `keys_endpoint_blocked`, `keys_daily_limit` and others) are
+listed in [keys.md](keys.md#errors).
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
 `onedrive_read_only`, `gmail_not_allowed`) in the same `{"error", "message"}` shape; those have no

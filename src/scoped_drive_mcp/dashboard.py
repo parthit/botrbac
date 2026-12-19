@@ -75,6 +75,7 @@ from .pages.drops import drop_pages
 from .pages.files import file_pages
 from .pages.gmail import gmail_pages
 from .pages.inbox import inbox_pages
+from .pages.keys import keys_pages
 from .pages.kit import Handler, Kit
 from .pages.metrics import metrics_pages
 from .pages.push import push_pages
@@ -563,6 +564,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     signin = signin_pages(kit, picked)
     x_pages = twitter_pages(kit)
     mail_pages = gmail_pages(kit)
+    key_pages = keys_pages(kit)
     conn = connection_pages(
         kit,
         start_oauth=signin.start_oauth,
@@ -634,6 +636,14 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
         Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),
         Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),
+        Route("/keys", owner_only(key_pages.keys_page), methods=["GET"]),
+        Route("/keys/add", csrf_protected(key_pages.keys_add), methods=["POST"]),
+        Route("/keys/{key_id}", owner_only(key_pages.key_page), methods=["GET"]),
+        Route("/keys/{key_id}/limits", csrf_protected(key_pages.key_limits), methods=["POST"]),
+        Route("/keys/{key_id}/lock", csrf_protected(key_pages.key_lock), methods=["POST"]),
+        Route("/keys/{key_id}/endpoint", csrf_protected(key_pages.key_endpoint), methods=["POST"]),
+        Route("/keys/{key_id}/note", csrf_protected(key_pages.key_note_remove), methods=["POST"]),
+        Route("/keys/{key_id}/remove", csrf_protected(key_pages.key_remove), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
         Route(
@@ -798,6 +808,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     )
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
+    app.state.keys_tab = ctx.keys is not None
     app.state.notion_create = ctx.notion_create
     app.state.twitter_post = ctx.twitter_post
     app.state.twitter_engage = ctx.twitter_engage

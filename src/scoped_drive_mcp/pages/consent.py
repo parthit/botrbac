@@ -138,6 +138,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
             x_default = x_on and (await blocking(ctx.twitter_record)) is not None
             # Gmail always starts unticked: reading mail is a deliberate choice per app.
             gmail_on = agent_role is None and await blocking(ctx.gmail_offered)
+            keys_on = agent_role is None and ctx.keys is not None
             consent_id = secrets.token_urlsafe(16)
             request.session["mcp_auth"] = {**pending.to_dict(), "consent_id": consent_id}
             await remember_pending(request)
@@ -173,6 +174,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 x_write_on=x_write_on,
                 x_default=x_default,
                 gmail_on=gmail_on,
+                keys_on=keys_on,
                 features_shown=",".join(
                     name
                     for name, shown in (
@@ -182,6 +184,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         ("x_write", x_write_on),
                         ("gmail", gmail_on),
                         ("gmail_drafts", gmail_on),
+                        ("keys", keys_on),
                     )
                     if shown
                 ),

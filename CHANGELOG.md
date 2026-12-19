@@ -24,8 +24,21 @@ A summary; each item is described in full below.
 - **More pictures:** diagrams of how a request is checked, a team's setup, pairing, and the Terminal's
   checks, and screenshots of the admin page, assistants, file lists, sharing and setup.
 - **Security:** fixes from a red-team self-review; see **Security**.
+- **Keys (experimental, off by default):** save an API key and its base URL, and let an assistant call
+  that API without ever holding the key.
 
 ### Added
+
+- **Keys: an assistant calls an API with a key it never holds (experimental).** Off unless the server
+  sets `KEYS_ENABLED=1`. On a new **Keys** page you save an API key and the base URL it is for; the key
+  is stored encrypted and never shown again. Assistants you turn **Keys** on for under Connections get
+  five tools (`keys_list`, `keys_list_endpoints`, `keys_call`, `keys_save_endpoint`, `keys_save_note`).
+  Bot RBAC adds the key, sends the request only to that base URL, and takes the key out of the answer.
+  A new key takes read calls only, at most 200 a day; a call that changes data waits for your approval
+  on the key's page, once per endpoint. Each endpoint that worked is remembered (method, path template
+  and parameter names, never values), so other sessions and assistants can reuse it, and you can lock a
+  key to what was found or block an endpoint. Every call is on Activity. Whoever runs the server can
+  use a saved key, so read [docs/keys.md](docs/keys.md#what-to-know-before-you-use-it) first.
 
 - **Docs for teams, everyday problems, and what data it touches.** [docs/teams.md](docs/teams.md) covers
   running one copy for several people: who may sign in, adding and removing a person, the Google

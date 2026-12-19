@@ -216,6 +216,8 @@ Bot RBAC for work.
 
 - **X (Twitter)** (experimental): assistants read posts from the accounts and lists you allow. [docs/twitter.md](docs/twitter.md)
 - **Gmail** (experimental): assistants read the mail under the Gmail labels you allow; nothing sends or deletes mail. [docs/gmail.md](docs/gmail.md)
+- **Keys** (experimental, off unless the server turns it on): save an API key and its base URL; assistants
+  call that API through Bot RBAC, inside limits you set, and never hold the key. [docs/keys.md](docs/keys.md)
 - **Mailbox and plans** (experimental): your own assistants message each other. [docs/sharing.md](docs/sharing.md#mailbox)
 - **Agent identity** (experimental): agents like Claude Managed Agents connect with their own signed,
   short-lived grants instead of a shared token. [docs/agent-identity.md](docs/agent-identity.md)
