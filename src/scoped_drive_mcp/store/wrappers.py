@@ -133,6 +133,9 @@ _SIGNED_HASHES = frozenset(
         TWITTER_ACTIONS_KEY,
         GMAIL_ALLOWLIST_KEY,
         AGENT_ROLES_KEY,
+        # The Vault (item_vault.py): each item's facts, among them whether it is paused,
+        # when it ends and how many reads it has left.
+        "items:index",
     }
 )
 # Single records signed like the hashes above. `drops:folder` is the one folder a saved
@@ -158,6 +161,8 @@ _SIGNED_PREFIXES = (
     "bridge:user:",
     "bridge:invite:",
     "bridge:selfclaim:",
+    # The Vault's encrypted values: signed under their own key, so one cannot be moved.
+    "items:value:",
     # Bot RBAC Terminal: roles, terminals, their tokens, revoked sessions, settings.
     "term:roles:",
     "term:terminal:",

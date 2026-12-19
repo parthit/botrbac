@@ -39,7 +39,7 @@ def test_messaging_and_shared_start_unticked(owner_c) -> None:
     _verifier, params = auth_params(client_id, GROK)
     page = owner_c.get("/oauth/authorize", params=params).text
     assert 'id="consent-features"' in page
-    assert 'name="features_shown" value="mailbox,shared"' in page
+    assert 'name="features_shown" value="mailbox,shared,vault"' in page
     # Least access by default: messaging other assistants is a choice the person makes, and
     # no one shares yet, so Shared with me is off too.
     assert 'name="feature_mailbox" value="on" checked' not in page
@@ -107,6 +107,7 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "vault": False,
         "attachments_send": False,
         "attachments_read": False,
     }
@@ -318,6 +319,7 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "vault": False,
         "attachments_send": False,
         "attachments_read": False,
     }
@@ -330,11 +332,12 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "x_write": False,
         "gmail": False,
         "gmail_drafts": False,
+        "vault": False,
         "attachments_send": False,
         "attachments_read": False,
     }
     # The Settings form says which parts it shows.
-    shown = 'name="features_shown" value="mailbox,shared,attachments_send,attachments_read"'
+    shown = 'name="features_shown" value="mailbox,shared,vault,attachments_send,attachments_read"'
     assert shown in owner_c.get("/connections").text
 
 

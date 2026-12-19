@@ -133,6 +133,7 @@ def settings_pages(
     onedrive_files: Handler,
     twitter_files: Handler,
     gmail_files: Handler,
+    vault_files: Handler,
     sharing: Handler,
     shared_overview: Handler,
     activity: Handler,
@@ -287,6 +288,7 @@ def settings_pages(
                 "x_write_feature": ctx.twitter is not None
                 and (ctx.twitter_post or ctx.twitter_engage),
                 "gmail_feature": ctx.gmail_offered(),
+                "vault_feature": ctx.item_vault is not None,
                 "features_shown": ",".join(
                     name
                     for name, shown in (
@@ -299,6 +301,7 @@ def settings_pages(
                         ),
                         ("gmail", ctx.gmail_offered()),
                         ("gmail_drafts", ctx.gmail_offered()),
+                        ("vault", ctx.item_vault is not None),
                         ("attachments_send", ctx.mailbox is not None),
                         ("attachments_read", ctx.mailbox is not None),
                     )
@@ -362,6 +365,7 @@ def settings_pages(
         request.state.onedrive_tab = ctx.onedrive is not None
         request.state.twitter_tab = ctx.twitter is not None
         request.state.gmail_tab = ctx.gmail_offered()
+        request.state.vault_tab = ctx.item_vault is not None
         if request.query_params.get("tab") == "notion" and ctx.notion is not None:
             # Notion does not need Google Drive, so this tab works without it.
             return await notion_files(request)
@@ -371,6 +375,9 @@ def settings_pages(
             return await twitter_files(request)
         if request.query_params.get("tab") == "gmail" and ctx.gmail_offered():
             return await gmail_files(request)
+        if request.query_params.get("tab") == "vault" and ctx.item_vault is not None:
+            # The Vault holds what the person typed in: it works without Google Drive.
+            return await vault_files(request)
         if request.query_params.get("tab") == "allowed":
             return await access(request)
         return await browse(request)

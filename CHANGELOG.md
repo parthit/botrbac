@@ -27,6 +27,15 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Vault (experimental): keep an API key, a password or a small file for your assistants.** On
+  **Files → Vault** you save an item under a name and a description. An assistant sees those, never the
+  value (`vault_list`), until it asks for that one item and says why (`vault_read`); every request is in
+  the Vault's log with the assistant, the item's version and its reason, and every read stays on
+  Activity. The value is encrypted with a key of its own and is never shown again on any page: you can
+  replace it (a new version) or delete it. A value can carry an end date and a number of reads, after
+  which it is erased. Each app has its own **Vault** switch, off until you turn it on; API tokens and
+  named roles never get it. Offered wherever `ENCRYPTION_KEY` is set. The design borrows from
+  Infisical's open-source one. [docs/vault.md](docs/vault.md)
 - **Docs for teams, everyday problems, and what data it touches.** [docs/teams.md](docs/teams.md) covers
   running one copy for several people: who may sign in, adding and removing a person, the Google
   settings that fit a team, and the admin page. [docs/faq.md](docs/faq.md) answers everyday questions

@@ -1,0 +1,195 @@
+"""Files → Vault: the items a person stores for their assistants (item_vault.py).
+
+The page lists each item by name and description and never shows a value: not after
+saving, not in an error, not in the log. A value can only be replaced or deleted.
+"""
+
+from dataclasses import dataclass
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import RedirectResponse, Response
+
+from ..audit import audit_owner
+from ..item_vault import (
+    MAX_DESCRIPTION,
+    MAX_ITEMS,
+    MAX_NAME,
+    MAX_READS_LIMIT,
+    MAX_VALUE_BYTES,
+    READS_PER_HOUR,
+    VaultError,
+    expiry_for,
+    reads_limit,
+)
+from .kit import FormHandler, Handler, Kit
+
+BACK = "/files?tab=vault"
+
+# What the log says about a request that was refused.
+REFUSED_WORDS = {
+    "paused": "refused: the item is paused",
+    "expired": "refused: the item had ended",
+    "used_up": "refused: its reads were used up",
+    "too_many_reads": "refused: too many reads in an hour",
+    "unreadable": "failed: the stored value could not be read",
+}
+STATE_WORDS = {
+    "on": "Available",
+    "paused": "Paused",
+    "expired": "Ended",
+    "used_up": "Used up",
+    "erased": "Erased",
+}
+
+
+@dataclass(frozen=True)
+class VaultPages:
+    vault_files: Handler
+    vault_add: FormHandler
+    vault_replace: FormHandler
+    vault_act: FormHandler
+
+
+def vault_pages(kit: Kit) -> VaultPages:
+    ctx = kit.ctx
+    render = kit.render
+    flash = kit.flash
+    refused = kit.refused
+    blocking = kit.blocking
+
+    def done(request: Request, kind: str, message: str) -> Response:
+        flash(request, kind, message)
+        return RedirectResponse(BACK, status_code=303)
+
+    def missing(request: Request) -> Response:
+        return refused(request, 404, "The Vault is not set up on this server.")
+
+    async def vault_files(request: Request) -> Response:
+        def gather() -> dict[str, Any]:
+            items = ctx.item_vault.items()
+            rows = [
+                {
+                    "item": item,
+                    "state": item.state(),
+                    "state_words": STATE_WORDS.get(item.state(), item.state()),
+                    "erased_why": STATE_WORDS.get(item.erased or "", ""),
+                }
+                for item in items
+            ]
+            log = [
+                {
+                    **row,
+                    "outcome": "read it"
+                    if row.get("decision") == "allow"
+                    else REFUSED_WORDS.get(str(row.get("reason")), "refused"),
+                }
+                for row in ctx.item_vault.log(100)
+            ]
+            return {"rows": rows, "log": log}
+
+        data = await blocking(gather)
+        return render(
+            request,
+            "vault.html",
+            max_kb=MAX_VALUE_BYTES // 1024,
+            max_items=MAX_ITEMS,
+            max_name=MAX_NAME,
+            max_description=MAX_DESCRIPTION,
+            max_reads=MAX_READS_LIMIT,
+            reads_per_hour=READS_PER_HOUR,
+            **data,
+        )
+
+    async def value_from(request: Request, form: dict[str, str]) -> dict[str, Any]:
+        """The value a form carries: what was typed, or the chosen file. A textarea
+        sends line ends as CR LF; a key pasted with them would no longer be the key."""
+        upload = (await request.form()).get("file")
+        if upload is not None and not isinstance(upload, str) and upload.filename:
+            data = await upload.read(MAX_VALUE_BYTES + 1)
+            return {
+                "data": data,
+                "filename": upload.filename,
+                "mime": upload.content_type or "",
+                "text": form.get("value") or None,
+            }
+        text = (form.get("value") or "").replace("\r\n", "\n").strip()
+        return {"text": text or None}
+
+    def limits(form: dict[str, str]) -> dict[str, Any]:
+        return {
+            "expires_at": expiry_for(form.get("keep_for") or ""),
+            "max_reads": reads_limit(form.get("max_reads")),
+        }
+
+    async def vault_add(request: Request, form: dict[str, str]) -> Response:
+        if ctx.item_vault is None:
+            return missing(request)
+        try:
+            value = await value_from(request, form)
+            item = await blocking(
+                lambda: ctx.item_vault.add(
+                    form.get("name") or "", form.get("description") or "", **value, **limits(form)
+                )
+            )
+        except VaultError as exc:
+            return done(request, "error", exc.message)
+        audit_owner("vault_add", item=item.id, name=item.name)
+        return done(
+            request,
+            "ok",
+            f"Saved {item.name}. Its value won’t be shown again. Turn Vault on for each "
+            "assistant that should use it, under Connections.",
+        )
+
+    async def vault_replace(request: Request, form: dict[str, str]) -> Response:
+        if ctx.item_vault is None:
+            return missing(request)
+        item_id = request.path_params.get("item_id", "")
+        try:
+            value = await value_from(request, form)
+            item = await blocking(
+                lambda: ctx.item_vault.replace_value(item_id, **value, **limits(form))
+            )
+        except VaultError as exc:
+            return done(request, "error", exc.message)
+        audit_owner("vault_replace", item=item.id, name=item.name, version=str(item.version))
+        return done(request, "ok", f"Saved a new value for {item.name} (version {item.version}).")
+
+    async def vault_act(request: Request, form: dict[str, str]) -> Response:
+        if ctx.item_vault is None:
+            return missing(request)
+        item_id = request.path_params.get("item_id", "")
+        action = request.path_params.get("action", "")
+        vault = ctx.item_vault
+        try:
+            if action == "delete":
+                gone = await blocking(vault.delete, item_id)
+                if gone is None:
+                    return done(request, "ok", "That item was already deleted.")
+                audit_owner("vault_delete", item=gone.id, name=gone.name)
+                return done(request, "ok", f"Deleted {gone.name} and its value.")
+            if action in ("pause", "resume"):
+                item = await blocking(vault.set_paused, item_id, action == "pause")
+                audit_owner(f"vault_{action}", item=item.id, name=item.name)
+                return done(
+                    request,
+                    "ok",
+                    f"Paused {item.name}. Assistants can’t see or read it."
+                    if action == "pause"
+                    else f"{item.name} is available to your assistants again.",
+                )
+            if action == "describe":
+                item = await blocking(vault.describe, item_id, form.get("description") or "")
+                audit_owner("vault_describe", item=item.id, name=item.name)
+                return done(request, "ok", f"Saved the description of {item.name}.")
+        except VaultError as exc:
+            return done(request, "error", exc.message)
+        return refused(request, 404, "Unknown action.")
+
+    return VaultPages(
+        vault_files=vault_files,
+        vault_add=vault_add,
+        vault_replace=vault_replace,
+        vault_act=vault_act,
+    )
