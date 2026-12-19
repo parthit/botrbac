@@ -693,8 +693,8 @@ cover that, from strongest to weakest:
   stay allowed.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
-  project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes, `cd DIR && …`
-  and `sh -c` are followed, and a command whose braces make more than about a thousand names is
+  project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting
+  (`botrba$'\x63'`), `cd DIR && …` and `sh -c` are followed, and a command whose braces make more than about a thousand names is
   refused (write the names out); looking (`ls`, `find`,
   `grep`) and `mkdir` stay allowed. This reads the call's text, so it is a speed bump: a path built at run
   time (variables, a script written elsewhere) gets past it.

@@ -101,6 +101,8 @@ def test_bare_word_says_use_cmd() -> None:
         # Some take a word of their own first: the time, the lock file, the CPUs.
         ("timeout 5 rm -rf x", ["timeout", "rm"]),
         ("timeout -k 2 --signal=KILL 5s rm x", ["timeout", "rm"]),
+        ("timeout -s KILL -k 1 5 rm x", ["timeout", "rm"]),
+        ("timeout -sKILL -k1 5 rm x", ["timeout", "rm"]),
         ("timeout -- 5 rm x", ["timeout", "rm"]),
         ("timeout 5 >f rm x", ["timeout", "rm"]),
         ("timeout 5 sudo -u root rm x", ["timeout", "sudo", "rm"]),

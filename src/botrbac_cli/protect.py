@@ -325,11 +325,11 @@ def _braces(text: str, live: str) -> list[str]:
             continue
         if commas:
             edges = [start, *commas, close]
-            middles = [
-                name
-                for a, b in zip(edges, edges[1:], strict=False)
-                for name in _braces(text[a + 1 : b], live[a + 1 : b])
-            ]
+            middles = []
+            for a, b in zip(edges, edges[1:], strict=False):
+                middles += _braces(text[a + 1 : b], live[a + 1 : b])
+                if len(middles) > _BRACE_NAMES:
+                    raise _TooManyNames
         else:
             whole = "0" not in live[start:close]
             sequence = _sequence(text[start + 1 : close]) if whole else None
@@ -354,16 +354,86 @@ def _spellings(word: str) -> list[str]:
         return [word]
 
 
+_ANSI_ESCAPE = re.compile(
+    r"\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|c(.)|(.))",
+    re.DOTALL,
+)
+_ANSI_LETTERS = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
+                 "r": "\r", "t": "\t", "v": "\v"}  # fmt: skip
+
+
+def _ansi_text(body: str) -> str:
+    """What bash makes of the inside of `$'…'`: `\\x63` and `\\143` are `c`."""
+
+    def one(match: re.Match[str]) -> str:
+        hexa, short, long, octal, control, other = match.groups()
+        try:
+            if hexa or short or long:
+                return chr(int(hexa or short or long, 16))
+            if octal:
+                return chr(int(octal, 8) & 0xFF)
+            if control:
+                return chr(ord(control.upper()) ^ 0x40)
+        except (ValueError, OverflowError):
+            return ""
+        return _ANSI_LETTERS.get(other, other)  # \\' \\" \\\\ \\? are the character itself
+
+    return _ANSI_ESCAPE.sub(one, body).split("\0", 1)[0]
+
+
+def _ansi(command: str) -> str:
+    """The command with `$'…'` written as the plain quoted text it stands for
+    (`botrba$'\\x63'` is `botrbac`) and `$"…"` as `"…"`. Only where the shell reads
+    them: not inside other quotes."""
+    if "$'" not in command and '$"' not in command:
+        return command
+    out: list[str] = []
+    at, size = 0, len(command)
+    while at < size:
+        char = command[at]
+        if char == "\\" and at + 1 < size:
+            out.append(command[at : at + 2])
+            at += 2
+        elif char == "'":
+            end = command.find("'", at + 1)
+            end = size - 1 if end < 0 else end
+            out.append(command[at : end + 1])
+            at = end + 1
+        elif char == '"':
+            end = at + 1
+            while end < size and command[end] != '"':
+                end += 2 if command[end] == "\\" else 1
+            out.append(command[at : end + 1])
+            at = end + 1
+        elif char == "$" and command[at + 1 : at + 2] == '"':
+            at += 1  # $"…" is "…" (a translated string)
+        elif char == "$" and command[at + 1 : at + 2] == "'":
+            end = at + 2
+            while end < size and command[end] != "'":
+                end += 2 if command[end] == "\\" else 1
+            if end >= size:
+                out.append(command[at:])  # never closed: as written
+                break
+            out.append(shlex.quote(_ansi_text(command[at + 2 : end])) or "''")
+            at = end + 1
+        else:
+            out.append(char)
+            at += 1
+    return "".join(out)
+
+
 def _expanded(command: str) -> tuple[str, bool]:
     """(the command with each word's brace expansion written out, whether a word had
     too many names to write out). Quotes stay in place: only braces the shell reads
-    are expanded, and a quoted script (`bash -c '…'`) is expanded when it is read."""
+    are expanded, and a quoted script (`bash -c '…'`) is expanded when it is read.
+    `$'…'` quoting is written as plain quotes first (_ansi)."""
+    command = _ansi(command)
     if "{" not in command:
         return command, False
     out: list[str] = []
     word: list[str] = []
     live: list[str] = []
-    quote = ""  # the quote we are inside: ', " or $ for $'…'
+    quote = ""  # the quote we are inside: ' or "
     many = False
     names = 0
 
@@ -378,7 +448,8 @@ def _expanded(command: str) -> tuple[str, bool]:
                 spelled = _braces(text, "".join(live))
             except _TooManyNames:
                 many = True
-        names += len(spelled)
+            if len(spelled) > 1:
+                names += len(spelled)  # only what braces made: a long command is fine
         out.append(" ".join(spelled))
         word.clear()
         live.clear()
@@ -386,19 +457,18 @@ def _expanded(command: str) -> tuple[str, bool]:
     at = 0
     while at < len(command):
         char = command[at]
-        escapes = quote in ("", '"', "$")
-        if char == "\\" and escapes and at + 1 < len(command):
+        if char == "\\" and quote != "'" and at + 1 < len(command):
             word += [char, command[at + 1]]
             live += ["0", "0"]
             at += 2
             continue
         if quote:
-            if char == ("'" if quote == "$" else quote):
+            if char == quote:
                 quote = ""
             word.append(char)
             live.append("0")
         elif char in "'\"":
-            quote = "$" if char == "'" and word[-1:] == ["$"] else char
+            quote = char
             word.append(char)
             live.append("0")
         elif char in " \t\n;&|()<>":

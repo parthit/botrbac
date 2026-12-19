@@ -313,6 +313,11 @@ def test_refusal_says_what_matched_and_follows_paths_with_spaces(home) -> None:
         "bash -c 'echo x | tee ~/.bashr{c,}'",
         "bash -lc 'cat ~/.config/botrba{c,}/credentials.json'",
         'eval "echo x | tee ~/.bashr{c,}"',
+        # $'…' quoting is fixed text: read as the shell reads it.
+        "cat ~/.config/botrba$'c'/credentials.json",
+        "cat ~/.config/botrba$'\\x63'/credentials.json",
+        "echo x | tee ~/.bashr$'\\143'",
+        "echo '$' | tee ~/.bashr{c,} 'x'",  # '$' then a quote is not $'…'
         # More names than are checked.
         "echo x | tee ~/.bashr{c,}{,a}{,b}{,c}{,d}{,e}{,f}{,g}{,h}{,i}{,j}",
         "touch f{1..5000}",
@@ -335,6 +340,9 @@ def test_brace_expansion_is_read_as_the_shell_writes_it_out(home, command) -> No
         "echo '~/.bashr{c,}'",  # quoted: the shell leaves it alone, and echo only prints
         "cp x ~/.bashr{c,}",  # copies into ~/.bashr; .bashrc is only read
         "touch f{1..500}",
+        "echo $'{a,b}\\n' $\"hi\"",
+        # A long command with one brace word is not a large expansion.
+        "awk '{print}' " + " ".join(f"f{n}" for n in range(6000)),
     ],
 )
 def test_braces_that_name_nothing_protected_pass(home, command) -> None:
@@ -357,6 +365,11 @@ def test_braces_that_name_nothing_protected_pass(home, command) -> None:
         ("{a}", ["{a}"]),
         ("{}", ["{}"]),
         ("'a{b,c}'", ["a{b,c}"]),
+        ('botrba"{c,}"', ["botrba{c,}"]),  # part quoted, part not
+        ("x$'a b'{1,2}", ["xa b1", "xa b2"]),
+        ("$'{a,b}'", ["{a,b}"]),
+        ("a$'\\x62\\143\\'d'", ["abc'd"]),
+        ("\"$'c'\"", ["$'c'"]),  # inside double quotes it is not a quote
         ("\\{a,b}", ["{a,b}"]),
         ("{a,b", ["{a,b"]),
         ("{a}{b,c}", ["{a}b", "{a}c"]),
@@ -366,3 +379,12 @@ def test_brace_expansion_matches_the_shell(word, names) -> None:
     from botrbac_cli.protect import _tokens
 
     assert _tokens(word) == names
+
+
+def test_a_large_brace_word_is_refused_before_its_names_are_built() -> None:
+    from botrbac_cli.protect import _expanded
+
+    word = "{" + ",".join("a{1..1000}" for _ in range(300)) + "}"
+    began = time.monotonic()
+    assert _expanded(f"touch {word}") == (f"touch {word}", True)
+    assert time.monotonic() - began < 0.5

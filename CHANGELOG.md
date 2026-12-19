@@ -349,6 +349,10 @@ From a later red-team run against the Terminal's hook:
   `{1..9}`), nested braces and braces inside `bash -c '…'` or `eval` are followed; a command whose
   braces make more than about a thousand names is refused with "write the names out". Braces the
   shell leaves alone (quoted, `{}`, `HEAD@{1}`, `${VAR}`) read as before.
+- Terminal: Protected files reads `$'…'` quoting as the text it stands for. Before, with a role that
+  allows everything, `cat ~/.config/botrba$'c'/credentials.json` (or `$'\x63'`) printed botrbac's login
+  tokens. A `cmd/` role already refused `$'…'`. A path built when the command runs (`$(…)`, a variable)
+  is still not seen; that limit is unchanged.
 - Terminal: `timeout`, `flock`, `taskset`, `unbuffer`, `systemd-run` and `pkexec` are wrappers now, like
   `sudo` and `nice`: `timeout 5 rm x` needs `cmd/timeout` **and** `cmd/rm`. Before, a role that allowed
   one of them allowed any program run through it. **If a role allows one of these, add the programs it
