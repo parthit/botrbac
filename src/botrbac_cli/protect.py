@@ -260,15 +260,97 @@ _MAX_WORDS = 400
 Word = tuple[str, Path, str]
 
 
-def _tokens(command: str) -> list[str]:
-    """Shell words, quotes removed (`'sett''ings'` is `settings`), operators apart."""
+class _TooManyWords(ValueError):
+    """A brace expansion that makes more words than botrbac checks."""
+
+
+_MAX_BRACE_WORDS = 256
+_SEQUENCE = re.compile(r"(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?")
+
+
+def _sequence(body: str) -> list[str] | None:
+    """`1..5`, `a..e`, `10..1..3` as the shell counts them, or None when it is no sequence."""
+    match = _SEQUENCE.fullmatch(body)
+    if match is None:
+        return None
+    first, last, step_text = match.groups()
+    letters = first.isalpha() and last.isalpha()
+    if not letters and (first.isalpha() or last.isalpha()):
+        return None
+    start, end = (ord(first), ord(last)) if letters else (int(first), int(last))
+    step = abs(int(step_text)) if step_text else 1
+    step = step or 1
+    if abs(end - start) // step >= _MAX_BRACE_WORDS:
+        raise _TooManyWords
+    numbers = range(start, end + (1 if end >= start else -1), step if end >= start else -step)
+    if letters:
+        return [chr(n) for n in numbers]
+    width = max(len(first.lstrip("-")), len(last.lstrip("-")))
+    padded = any(len(t.lstrip("-")) > 1 and t.lstrip("-")[0] == "0" for t in (first, last))
+    return [f"{n:0{width + (n < 0)}d}" if padded else str(n) for n in numbers]
+
+
+def _braces(word: str) -> list[str]:
+    """The words the shell makes of one by brace expansion: `settings.jso{n,}` is
+    `settings.json` and `settings.jso`, `f{1..3}` is `f1 f2 f3`. A word without one is
+    itself. `${name}` is a variable, not an expansion."""
+    start = -1
+    while (start := word.find("{", start + 1)) >= 0:
+        if word[start - 1 : start] == "$":
+            continue
+        depth, commas, end = 0, [], -1
+        for i in range(start, len(word)):
+            if word[i] == "{":
+                depth += 1
+            elif word[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = i
+                    break
+            elif word[i] == "," and depth == 1:
+                commas.append(i)
+        if end < 0:
+            break
+        cuts = [start, *commas, end]
+        choices = (
+            [word[a + 1 : b] for a, b in itertools.pairwise(cuts)]
+            if commas
+            else _sequence(word[start + 1 : end])
+        )
+        if choices is None:
+            continue  # `{x}`: no expansion here, but one may open inside or after it
+        out: list[str] = []
+        tails = _braces(word[end + 1 :])
+        for choice in choices:
+            for middle in _braces(choice) if commas else [choice]:
+                out += [word[:start] + middle + tail for tail in tails]
+                if len(out) > _MAX_BRACE_WORDS:
+                    raise _TooManyWords
+        return out
+    return [word]
+
+
+def _tokens(command: str, braces: bool = False) -> list[str]:
+    """Shell words, quotes removed (`'sett''ings'` is `settings`), operators apart. With
+    `braces`, each word is followed by what the shell's brace expansion makes of it
+    (quoted braces too: more words are checked, never fewer); _TooManyWords when that is
+    more than botrbac checks."""
     try:
         lex = shlex.shlex(command.replace("\n", ";"), posix=True, punctuation_chars=";&|()<>")
         lex.whitespace_split = True
         lex.commenters = ""
-        return list(lex)
+        words = list(lex)
     except ValueError:  # unbalanced quotes: the raw words
-        return command.split()
+        words = command.split()
+    if not braces or "{" not in command:
+        return words
+    if len(command) > 100_000:
+        raise _TooManyWords
+    out: list[str] = []
+    for word in words:
+        made = _braces(word) if "{" in word else [word]
+        out += made if made == [word] else [word, *made]
+    return out
 
 
 def _paths(name: str, rest: list[str]) -> list[str]:
@@ -340,7 +422,8 @@ def _shell_words(
     or an archive's contents somewhere go in `copies` (_copy). `alone`: no other command
     in the line could change what they copy before they run."""
     segments: list[list[str]] = [[]]
-    for tok in _tokens(command)[: _MAX_WORDS * 4]:
+    tokens = _tokens(command, braces=True)[: _MAX_WORDS * 4]
+    for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
             segments.append([])
         else:
@@ -348,7 +431,7 @@ def _shell_words(
     out: list[Word] = []
     changes = [_changes_anything(_command_args(seg)) for seg in segments]
     # Commands after a copy run after it, unless a pipe or `&` runs them alongside it.
-    together = any(t in ("|", "&", "|&") for t in _tokens(command)[: _MAX_WORDS * 4])
+    together = any(t in ("|", "&", "|&") for t in tokens)
     for index, seg in enumerate(segments):
         args = _command_args(seg)
         if not args:
@@ -1130,14 +1213,17 @@ def _words(
     return out[: _MAX_WORDS * 2]
 
 
-def _normalised(raw: list[str]) -> list[str]:
+def _normalised(raw: list[str], shell: bool = False) -> list[str]:
     """The text as written, as the shell reads it (quotes taken out, spaces collapsed),
-    and with every quote dropped (`"disableAll""Hooks"`), all lower case."""
+    and with every quote dropped (`"disableAll""Hooks"`), all lower case. For a shell
+    tool, also with its brace expansions written out (`.claude/settings.jso{n,}`)."""
     out = []
     for text in raw:
         out.append(text.lower())
         if len(text) <= 100_000:
             out.append(" ".join(_tokens(text)).lower())
+            if shell and "{" in text:
+                out.append(" ".join(_tokens(text, braces=True)).lower())
             out.append(" ".join(re.sub(r"[\'\"\\]", "", text).split()).lower())
     return out
 
@@ -1169,11 +1255,22 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     """Why this call must be refused, or None. `arguments` is the tool's input; `cwd`
     the agent's working folder, which relative paths are read against (the hook's own
     folder when the agent does not say)."""
+    try:
+        return _refusal(tool, arguments, cwd)
+    except _TooManyWords:
+        return (
+            "it uses a brace expansion ({a,b} or {1..9}) that makes more words than botrbac "
+            "checks. Write the names out, or use a smaller expansion"
+        )
+
+
+def _refusal(tool: str, arguments: Any, cwd: str | None) -> str | None:
     raw = _strings(arguments)
     if not raw:
         return None
     base_dir = Path(cwd) if cwd and os.path.isabs(cwd) else Path.cwd()
-    texts = _normalised(raw)
+    shell = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in SHELL_TOOLS
+    texts = _normalised(raw, shell)
     protected, login = markers()
     targets, secrets = _targets(base_dir)
     folders, broad = _folders(base_dir)
@@ -1187,7 +1284,6 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     guarded = [*targets, *secrets, *trees, *startup, *folders, *on_path]
     found: str | None = None
     copies: list[Copy] = []
-    shell = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in SHELL_TOOLS
     for word, base, kind in _words(tool, raw, arguments, base_dir, copies):
         if kind == "refuse":  # the word says what (`git config core.fsmonitor`)
             found = found or word

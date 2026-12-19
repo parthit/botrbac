@@ -338,6 +338,14 @@ From a red-team self-review of every feature after the first PyPI release
   A host that reads a bare LF as a line end would have seen a header the proxy never checked.
 - Sandbox network: a plain-HTTP connection carries one request. Bytes after it (a second request,
   perhaps with another `Host`) used to go to the host unchecked; now they end the connection.
+- Terminal `cmd/git`: a long git option that runs a program is blocked however far it is written out.
+  git reads any unambiguous start of an option, so `git rebase --exe=…` and `git fetch --upload-pac=…`
+  ran a program under a role that allowed only git. `git clone --conf …` and `git config --ed` are read
+  the same way.
+- Terminal protected files: brace expansion in a shell command is written out before paths are checked.
+  `cat ~/.config/botrba{c,}/credentials.json` read botrbac's login tokens and
+  `tee ~/.claude/settings.jso{n,}` wrote Claude Code's hook settings. An expansion that makes more than
+  256 words of one word (`echo {1..100000}`) is refused.
 
 
 ## [0.3.0] - 2026-12-16
