@@ -312,7 +312,11 @@ def _port_taken(host: str, port: int) -> str | None:
         return None  # uvicorn reports a name it cannot resolve itself
     family, kind, proto, _, address = infos[0]
     with socket.socket(family, kind, proto) as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # As uvicorn binds: on Linux and macOS SO_REUSEADDR only lets a socket left in
+        # TIME_WAIT be reused. On Windows it lets bind share a port another program is
+        # listening on, so the probe would always pass: leave it off there.
+        if sys.platform != "win32":
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind(address)
         except OSError as exc:

@@ -341,6 +341,8 @@ def create_mcp(
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     # FastMCP takes no version, so `initialize` would report the MCP SDK's own: say ours.
+    # `_mcp_server` is the SDK's private attribute; test_app.py's `_initialize` checks
+    # serverInfo.version, so an SDK upgrade that moves it fails there, not silently.
     mcp._mcp_server.version = __version__
 
     handler = access.handle_denial if access is not None else None

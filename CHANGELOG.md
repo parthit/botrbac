@@ -36,7 +36,7 @@ A summary; each item is described in full below.
   "How do I…" table and a "Getting help" section.
 - **`uv run python scripts/demo.py` runs the real dashboard with made-up data and no Google account.**
   It prints a sign-in address that signs you in as a demo person at once, and a bearer token for `/mcp`.
-- `botrbac serve` refuses to start on a port that is already in use and says how to pick another,
+- `botrbac serve` refuses to start on a port that is already in use (on Windows too) and says how to pick another,
   instead of failing after the start-up lines. When `APP_BASE_URL` names another address than the one
   the server listens on, it says that sign-in returns to `APP_BASE_URL`.
 - `botrbac serve --check` warns when a server with a public address leaves `ALLOWED_EMAILS` empty, so

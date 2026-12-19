@@ -574,6 +574,28 @@ def test_a_port_in_use_is_explained_and_nothing_starts(clean, capsys) -> None:
     assert f"port {port} is already in use" in err and "--port" in err
 
 
+def test_the_port_probe_does_not_share_ports_on_windows(monkeypatch) -> None:
+    """On Windows SO_REUSEADDR lets bind succeed on a port in use, hiding the problem."""
+    import socket
+
+    from scoped_drive_mcp import serve
+
+    options: list[int] = []
+
+    class Probe(socket.socket):
+        def setsockopt(self, level, option, value, *rest):  # type: ignore[override]
+            options.append(option)
+            return super().setsockopt(level, option, value, *rest)
+
+    monkeypatch.setattr(socket, "socket", Probe)
+    monkeypatch.setattr(serve.sys, "platform", "win32")
+    assert serve._port_taken("127.0.0.1", 0) is None
+    assert socket.SO_REUSEADDR not in options
+    monkeypatch.setattr(serve.sys, "platform", "linux")
+    serve._port_taken("127.0.0.1", 0)
+    assert socket.SO_REUSEADDR in options
+
+
 def test_a_bad_encryption_key_says_how_to_get_a_new_one(clean, capsys) -> None:
     (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
     cli.main(["serve", "--check"])
