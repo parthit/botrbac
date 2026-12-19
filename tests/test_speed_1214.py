@@ -98,7 +98,10 @@ def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(connected, p
     plan = next(t for t in tools if t["name"] == "start_plan")
     assert "title" in plan["inputSchema"]["properties"]
     # 48.4 KB before this audit for the same connection.
-    assert size < 42_500, size
+    assert size < 42_500, (
+        f"tools/list is {size} bytes, over its 42,500-byte budget: shorten tool descriptions, "
+        "or raise the budget here and say why in the commit"
+    )
 
 
 def test_a_tool_still_answers_with_structured_content(connected) -> None:

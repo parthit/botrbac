@@ -49,6 +49,8 @@ def clean(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "home"))
     monkeypatch.delenv(policy.SESSION_ENV, raising=False)
+    # Printed commands say `uv run botrbac` under `uv run`, which may be how pytest started.
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
     monkeypatch.chdir(tmp_path)
     # `serve` puts its env file into os.environ, as it must; that ends with the test.
     before = dict(os.environ)
@@ -116,7 +118,7 @@ def test_init_writes_a_private_file_and_never_shows_a_secret(clean, capsys) -> N
     assert values["APP_BASE_URL"] == "http://localhost:8000"
     for secret in ("SESSION_SECRET", "ENCRYPTION_KEY", "CRON_SECRET"):
         assert f"{secret}: written" in out and values[secret] not in out
-    assert "Created .env" in out and "botrbac serve --env-file .env --check" in out
+    assert "Created .env" in out and "botrbac serve --check" in out
 
 
 def test_init_again_keeps_what_is_there(clean, capsys) -> None:
@@ -223,7 +225,7 @@ def test_check_names_a_value_the_server_cannot_use_without_showing_it(clean, cap
     (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
     assert cli.main(["serve", "--check"]) == 1
     out = capsys.readouterr().out
-    assert "✗ ENCRYPTION_KEY:" in out and "not-a-fernet-key-at-all" not in out
+    assert "✗ ENCRYPTION_KEY " in out and "not-a-fernet-key-at-all" not in out
 
 
 def test_the_environment_wins_over_the_file(clean, monkeypatch) -> None:
@@ -516,3 +518,137 @@ def test_servers_list_json(capsys) -> None:
             {"name": "notes", "url": "https://notes.example/mcp"},
         ]
     }
+
+
+def test_commands_it_prints_work_where_it_was_started(clean, capsys, monkeypatch) -> None:
+    # In a checkout `botrbac` is not on PATH: a run through `uv run` says `uv run botrbac`.
+    monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")
+    cli.main(["serve", "--init"])
+    assert "  2. uv run botrbac serve --check" in capsys.readouterr().out
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH")
+    (clean / ".env").unlink()
+    cli.main(["serve", "--init"])
+    assert "  2. botrbac serve --check" in capsys.readouterr().out
+
+
+def test_a_bad_value_is_explained_without_pydantic_wording(clean, capsys) -> None:
+    (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
+    assert cli.main(["serve", "--check"]) == 1
+    out = capsys.readouterr().out
+    assert "✗ ENCRYPTION_KEY is not a usable key" in out
+    assert "Value error" not in out
+
+
+def test_check_warns_when_a_public_server_lets_anyone_sign_in(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    env = clean / ".env"
+    env.write_text(env.read_text() + "APP_BASE_URL=https://bot.example.com\n")
+    capsys.readouterr()
+    cli.main(["serve", "--check"])
+    assert "! ALLOWED_EMAILS is not set" in capsys.readouterr().out
+    env.write_text(env.read_text() + "ALLOWED_EMAILS=me@example.com\n")
+    cli.main(["serve", "--check"])
+    assert "ALLOWED_EMAILS" not in capsys.readouterr().out
+
+
+def test_check_does_not_warn_about_sign_in_on_this_computer(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    capsys.readouterr()
+    cli.main(["serve", "--check"])
+    assert "ALLOWED_EMAILS" not in capsys.readouterr().out
+
+
+def test_a_port_in_use_is_explained_and_nothing_starts(clean, capsys) -> None:
+    import socket
+
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        assert cli.main(["serve", "--port", str(port)]) == 1
+    err = capsys.readouterr().err
+    assert f"port {port} is already in use" in err and "--port" in err
+
+
+def test_the_port_probe_does_not_share_ports_on_windows(monkeypatch) -> None:
+    """On Windows SO_REUSEADDR lets bind succeed on a port in use, hiding the problem."""
+    import socket
+
+    from scoped_drive_mcp import serve
+
+    options: list[int] = []
+
+    class Probe(socket.socket):
+        def setsockopt(self, level, option, value, *rest):  # type: ignore[override]
+            options.append(option)
+            return super().setsockopt(level, option, value, *rest)
+
+    monkeypatch.setattr(socket, "socket", Probe)
+    monkeypatch.setattr(serve.sys, "platform", "win32")
+    assert serve._port_taken("127.0.0.1", 0) is None
+    assert socket.SO_REUSEADDR not in options
+    monkeypatch.setattr(serve.sys, "platform", "linux")
+    serve._port_taken("127.0.0.1", 0)
+    assert socket.SO_REUSEADDR in options
+
+
+def test_a_bad_encryption_key_says_how_to_get_a_new_one(clean, capsys) -> None:
+    (clean / ".env").write_text("ENCRYPTION_KEY=not-a-fernet-key-at-all\n")
+    cli.main(["serve", "--check"])
+    out = capsys.readouterr().out
+    assert "delete the ENCRYPTION_KEY line" in out and "make_secrets.py" in out
+
+
+def test_the_next_commands_repeat_the_options_that_matter(clean, capsys) -> None:
+    # ./.env is found without naming it; another file, host or port has to be given again.
+    cli.main(["serve", "--init", "--env-file", "my.env", "--port", "8123"])
+    out = capsys.readouterr().out
+    assert "  2. botrbac serve --env-file my.env --port 8123 --check" in out
+    assert "  3. botrbac serve --env-file my.env --port 8123\n" in out
+
+
+def test_check_warns_when_the_google_id_and_secret_look_swapped(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    swapped = {
+        **GOOGLE,
+        "GOOGLE_OAUTH_CLIENT_ID": "GOCSPX-abcdef",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "1-x.apps.googleusercontent.com",
+    }
+    _fill(clean / ".env", **swapped)
+    capsys.readouterr()
+    assert cli.main(["serve", "--check"]) == 1  # a secret cannot end like a client ID
+    out = capsys.readouterr().out
+    assert "✗ GOOGLE_OAUTH_CLIENT_SECRET is a client ID" in out
+    assert "are the ID and the secret swapped?" in out
+    assert "GOCSPX-abcdef" not in out and "1-x.apps" not in out  # names, never values
+
+
+def test_check_is_quiet_about_a_google_id_that_looks_right(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE)
+    capsys.readouterr()
+    cli.main(["serve", "--check"])
+    assert "GOOGLE_OAUTH_CLIENT" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("port", ["99999", "0", "abc"])
+def test_a_port_out_of_range_is_refused_in_words(clean, capsys, port) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["serve", "--port", port])
+    assert stop.value.code == 2
+    err = capsys.readouterr().err
+    assert "is not a port: use a number from 1 to 65535" in err and "Traceback" not in err
+
+
+def test_check_warns_about_a_picker_key_that_is_not_an_api_key(clean, capsys) -> None:
+    cli.main(["serve", "--init"])
+    _fill(clean / ".env", **GOOGLE, GOOGLE_PICKER_API_KEY="GOCSPX-not-a-key-at-all")
+    capsys.readouterr()
+    assert cli.main(["serve", "--check"]) == 0  # a warning only
+    out = capsys.readouterr().out
+    assert "! GOOGLE_PICKER_API_KEY usually starts with AIza" in out
+    assert "GOCSPX-not-a-key" not in out

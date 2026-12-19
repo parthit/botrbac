@@ -28,6 +28,7 @@ from tests.terminal_helpers import (
     cache_policy,
     cli_api,
     http_client,
+    log_in_offline,
     stub_upstream,
     terminal_app,
 )
@@ -438,6 +439,7 @@ async def test_gateway_syncs_in_the_background(monkeypatch) -> None:
 @pytest.mark.anyio
 async def test_gateway_over_stdio(botrbac_home) -> None:
     """The real `botrbac gateway` process, as an agent starts it."""
+    log_in_offline()
     cache_policy(["github/get_*"])
     state.write_json("config.json", {"servers": UPSTREAM})
     params = StdioServerParameters(

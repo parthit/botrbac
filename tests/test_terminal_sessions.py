@@ -17,7 +17,13 @@ from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
 from tests import dash
 from tests.conftest import OWNER_EMAIL
-from tests.terminal_helpers import bearer, cache_policy, connect_terminal, terminal_app
+from tests.terminal_helpers import (
+    bearer,
+    cache_policy,
+    connect_terminal,
+    log_in_offline,
+    terminal_app,
+)
 
 CLI = [sys.executable, "-m", "botrbac_cli"]
 BASH = shutil.which("bash")
@@ -88,6 +94,7 @@ def test_session_errors(monkeypatch) -> None:
 
 
 def test_run_hands_the_session_to_child_processes(home, capfd) -> None:
+    log_in_offline()
     _cache()
     child = (
         "import os, subprocess, sys;"
@@ -129,6 +136,7 @@ def _shell(home: Path, shell: str):
 
 @pytest.mark.skipif(BASH is None, reason="bash not installed")
 def test_shell_init_bash(home) -> None:
+    log_in_offline()
     _cache()
     bash = _shell(home, BASH)
     wrapped = bash('claude --botrbac --role reviewer --model x "two words"')
@@ -154,6 +162,7 @@ def test_shell_init_bash(home) -> None:
 
 @pytest.mark.skipif(ZSH is None, reason="zsh not installed")
 def test_shell_init_zsh(home) -> None:
+    log_in_offline()
     _cache()
     r = _shell(home, ZSH)("claude --botrbac --role reviewer hi")
     assert "args:hi" in r.stdout and "session:none" not in r.stdout
@@ -291,6 +300,7 @@ def test_ambiguous_role_name_is_an_error() -> None:
 
 
 def test_signal_exit_code(home) -> None:
+    log_in_offline()
     _cache()
     code = main(["run", "--role", "reviewer", "--", sys.executable, "-c",
                  "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"])  # fmt: skip

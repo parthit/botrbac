@@ -33,6 +33,17 @@ def _api(_args: argparse.Namespace) -> Api:
     return Api()
 
 
+def _port(value: str) -> int:
+    """A TCP port from the command line: a whole number from 1 to 65535."""
+    try:
+        port = int(value)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a port: use a number from 1 to 65535")
+    return port
+
+
 def _say(*lines: str) -> None:
     """Printed and flushed at once: an agent running `botrbac login` reads the link and
     code while the command is still waiting."""
@@ -328,7 +339,11 @@ def cmd_log(args: argparse.Namespace) -> int:
         for row in AuditQueue().recent(args.limit):
             print(json.dumps(row, default=str, sort_keys=True))
         return 0
-    for row in AuditQueue().recent(args.limit):
+    rows = AuditQueue().recent(args.limit)
+    if not rows:
+        # Stderr, so a script reading the rows still gets an empty stdout.
+        print("No tool calls recorded on this computer yet.", file=sys.stderr)
+    for row in rows:
         when = datetime.fromtimestamp(row["ts"]).strftime("%Y-%m-%d %H:%M:%S")
         decision = row["decision"]
         if decision == "prompt":
@@ -835,7 +850,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="botrbac", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="botrbac",
+        description=f"{__doc__} `botrbac serve` runs your own copy of the website and MCP server.",
+    )
     parser.add_argument("--version", action="version", version=f"botrbac {__version__}")
     parser.add_argument(
         "--home",
@@ -934,9 +952,21 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser(
         "tab-guard",
         help="link the Tab Guard browser extension to this computer's role",
+        description="Link the Tab Guard browser extension to this computer's role.",
     )
-    p.add_argument("action", choices=["install", "remove", "path", "host"])
-    p.add_argument("--browser", choices=["chrome", "chromium", "edge", "brave"], default="chrome")
+    p.add_argument(
+        "action",
+        choices=["install", "remove", "path", "host"],
+        help="install: link the browser to botrbac and print the extension's folder; "
+        "remove: take the link away; path: print the extension's folder again; "
+        "host: the link itself, started by the browser (you do not run it)",
+    )
+    p.add_argument(
+        "--browser",
+        choices=["chrome", "chromium", "edge", "brave"],
+        default="chrome",
+        help="the browser to link (default: chrome)",
+    )
     p.add_argument(
         "--extension-id",
         action="append",
@@ -982,7 +1012,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--allow-unguarded",
         action="store_true",
-        help="check MCP tools that bypass the gateway instead of blocking them",
+        help="check MCP tools that bypass the gateway against the role, instead of blocking "
+        "them all (no check is switched off)",
     )
     p.set_defaults(fn=cmd_hooks)
     p = sub.add_parser(
@@ -1010,7 +1041,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="First time: botrbac serve --init, fill in the file it names, then botrbac serve.",
     )
     p.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
-    p.add_argument("--port", type=int, default=8000, help="port to listen on (default: 8000)")
+    p.add_argument("--port", type=_port, default=8000, help="port to listen on (default: 8000)")
     p.add_argument(
         "--env-file",
         metavar="FILE",

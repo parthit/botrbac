@@ -717,7 +717,7 @@ def test_pkce_and_redirect_mismatch_fail_and_code_is_single_use(owner_c, memstor
     assert hash_in(access) in stored
 
     names = tool_names(owner_c, access)
-    assert len(names) == 61
+    assert len(names) == 61, f"admin sees {len(names)} tools; update this count if you added one"
     assert "trash_file" in names
     # A real tool call: an allowed file reads; one the owner did not allow does not.
     assert post(owner_c, "/grant", file_id="proj-notes").status_code in (200, 303)

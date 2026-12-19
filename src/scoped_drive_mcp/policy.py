@@ -619,7 +619,10 @@ def require(
     generates the right input schema.
     """
     if tool not in ALL_TOOLS and tool not in _OPT_IN_NAMES:
-        raise ValueError(f"tool {tool!r} is not in the role map")
+        raise ValueError(
+            f"tool {tool!r} is not in the role map: add it to VIEWER_TOOLS, EDITOR_TOOLS or "
+            "ADMIN_TOOLS in policy.py"
+        )
 
     def decorator(fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
         @functools.wraps(fn)

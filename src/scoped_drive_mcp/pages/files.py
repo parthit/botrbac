@@ -770,7 +770,8 @@ def file_pages(kit: Kit) -> FilePages:
                     flash(
                         request,
                         "ok",
-                        f"Approved: shared \u201c{entry.name}\u201d with the assistant.",
+                        f"Approved: \u201c{entry.name}\u201d is on your Allowed list, which every "
+                        "assistant you connected can use.",
                     )
                 except GrantError as exc:
                     flash(request, "error", str(exc))

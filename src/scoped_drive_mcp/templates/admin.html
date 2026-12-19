@@ -44,7 +44,8 @@
 {% set bound_people = people | selectattr("bound") | list %}
 <section class="card" id="account-ids">
   <h2>Google accounts</h2>
-  <p>Each address stays tied to the Google account that first signed in with it. Reset one only if the address really moved to a new Google account.</p>
+  <p>Each address stays tied to the Google account that first signed in with it. Reset an address when it moved to a new Google account, or when its person leaves: a reset ends everything they have connected here.</p>
+  <p class="muted"><b>Someone leaving?</b> First take their address out of <code>ALLOWED_EMAILS</code> and redeploy, so nobody can sign in with it again, then reset it here. <a href="{{ site.repo_url }}/blob/main/docs/teams.md#remove-a-person" rel="noopener">How to remove a person</a>, and how to delete what is stored for them.</p>
   <details class="disclosure-form" id="reset-what"><summary>What a reset does</summary>
   <p class="muted">If an address later belongs to a different Google account, sign-in is refused. A reset signs that address out everywhere and disconnects its assistants, its terminals and its Google Drive, Notion and OneDrive connections. <b>The next Google account to sign in with it then takes over what is still stored for it</b> (allowed files, sharing, pairings, activity) and connects its own services.</p>
   </details>
@@ -60,8 +61,8 @@
         {% for person in bound_people %}<option value="{{ person.email }}">{{ person.email }}</option>{% endfor %}
       </select>
     </label>
-    <label class="check"><input type="checkbox" name="confirm" value="yes" required> I know this address now belongs to a different Google account</label>
-    <div class="actions"><button class="danger" type="submit">Reset Google account</button></div>
+    <label class="check"><input type="checkbox" name="confirm" value="yes" required> End this address’s sessions and disconnect its assistants, terminals and services</label>
+    <div class="actions"><button class="danger" type="submit">Reset address</button></div>
   </form>
   {% else %}
   <p class="muted">No address is tied to a Google account yet. Each one is tied the next time its person signs in.</p>

@@ -376,3 +376,12 @@ async def test_a_tool_put_into_the_manager_directly_is_neither_listed_nor_callab
     finally:
         current_principal.reset(token)
     assert ran == []
+
+
+def test_every_tool_has_words_for_the_activity_page() -> None:
+    """Without an entry Activity falls back to "used <item>": say what the tool does."""
+    from scoped_drive_mcp.humanize import _TOOL_TEXT
+
+    every = set().union(*ROLE_TOOLS.values())
+    missing = sorted(every - set(_TOOL_TEXT))
+    assert not missing, f"add these to _TOOL_TEXT in humanize.py: {missing}"

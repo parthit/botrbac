@@ -127,3 +127,17 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
   }
   return { ...workers, close };
 }
+
+// A port nobody is listening on, so a second run (or anything else) never collides.
+// PORT in the environment wins, for a fixed address while debugging.
+export async function freePort() {
+  if (process.env.PORT) return Number(process.env.PORT);
+  const { createServer } = await import("node:net");
+  return new Promise((resolve, reject) => {
+    const probe = createServer().once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}

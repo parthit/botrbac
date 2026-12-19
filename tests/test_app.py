@@ -63,6 +63,9 @@ async def _initialize(client, role: str) -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["result"]["serverInfo"]["name"] == "scoped-drive"
+    from botrbac_cli import __version__
+
+    assert body["result"]["serverInfo"]["version"] == __version__  # not the MCP SDK's
 
 
 @pytest.mark.anyio
@@ -72,7 +75,10 @@ async def test_initialize_and_list_tools(client, role: str, count: int) -> None:
     r = await client.post("/mcp", json=rpc("tools/list"), headers=auth(role))
     assert r.status_code == 200, r.text
     tools = {t["name"] for t in r.json()["result"]["tools"]}
-    assert len(tools) == count
+    # Pinned on purpose: a new tool must change these counts (CONTRIBUTING, "Adding an MCP tool").
+    assert len(tools) == count, (
+        f"{role} sees {len(tools)} tools; update the counts above if you added one"
+    )
     assert "read_file" in tools
     assert ("trash_file" in tools) == (role == "admin")
 
@@ -103,7 +109,8 @@ async def test_tool_calls_over_http(client) -> None:
 async def test_principal_does_not_leak_between_requests(client) -> None:
     await _initialize(client, "admin")
     r = await client.post("/mcp", json=rpc("tools/list"), headers=auth("viewer"))
-    assert len(r.json()["result"]["tools"]) == 41
+    tools = r.json()["result"]["tools"]
+    assert len(tools) == 41, f"viewer sees {len(tools)} tools; update this count if you added one"
 
 
 def test_starlette_testclient_with_lifespan(app) -> None:
@@ -115,7 +122,10 @@ def test_starlette_testclient_with_lifespan(app) -> None:
         r = tc.post("/mcp", json=INIT, headers=auth("editor"))
         assert r.status_code == 200
         r = tc.post("/mcp", json=rpc("tools/list"), headers=auth("editor"))
-        assert len(r.json()["result"]["tools"]) == 60
+        tools = r.json()["result"]["tools"]
+        assert len(tools) == 60, (
+            f"editor sees {len(tools)} tools; update this count if you added one"
+        )
 
 
 @pytest.mark.anyio

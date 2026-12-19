@@ -1,5 +1,11 @@
 # Bot RBAC Terminal
 
+On this page: [In one minute](#in-one-minute) · [Set up](#set-up) · [Roles](#roles) ·
+[Narrower roles for one run](#narrower-roles-for-one-run---role) · [Hooks](#an-agents-own-tools-hooks) ·
+[Browser extensions](#browser-extensions-sitehost) · [Offline](#offline) ·
+[Guarantees](#what-it-can-and-cannot-guarantee) · [Troubleshooting](#when-something-isnt-working) ·
+[Uninstall](#uninstall) · [Commands](#commands) · [Server side](#server-side)
+
 **Status: beta.** The two self-reviews in [audits/](audits/README.md) found ways for an agent to get around a Terminal role; the ones found are fixed, and [what it can and cannot guarantee](#what-it-can-and-cannot-guarantee) lists the limits that remain. See the [maturity table](../README.md#how-mature-each-part-is).
 
 Roles defined on the website, enforced on your own computers by the `botrbac` CLI, for any agent that
@@ -25,7 +31,7 @@ your MCP servers (GitHub, filesystem, …)
   blocked. Each computer has one, set on **Terminal → Terminals** in the Role column (pick, then
   **Change**). That is the only place a role is tied to a computer.
 - **Built-in roles**: Read-only (new computers start here), Full access (nothing blocked), No tools
-  (pause). **Terminal › Tool roles › New tool role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
+  (pause). **Terminal → Tool roles → New tool role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
 - **Activity**: every call, allowed or blocked, with the exact tool name to add when something you want
   is blocked.
 - **Unguarded server**: an MCP server the agent reaches directly, so no role covers it. `botrbac doctor`
@@ -33,6 +39,29 @@ your MCP servers (GitHub, filesystem, …)
 - **`--role`**: narrows one session below the computer's role; it can never widen it.
 
 The goal: every computer on a role that fits the work done there, and no unguarded servers.
+
+```mermaid
+flowchart TB
+    subgraph computer["This computer"]
+        agent["Agent (Claude Code, Codex, Cursor…)"]
+        hook["botrbac check<br/>the agent's pre-tool hook:<br/>shell, edits, web fetch"]
+        gw["botrbac gateway<br/>in front of its MCP servers"]
+        role[("The computer's role: each call<br/>is checked against it<br/>(cached, signed by the website)")]
+        log[("Activity log, audit.db<br/>every call, allowed or blocked")]
+        agent --> hook
+        agent --> gw
+        hook --> role
+        gw --> role
+        hook --> log
+        gw --> log
+    end
+    gw -- "allowed calls only" --> mcp["MCP servers<br/>(GitHub, Slack…)"]
+    log -. "sent each minute by the gateway,<br/>after botrbac run, on botrbac sync" .-> site["Bot RBAC website<br/>Terminal → Activity"]
+    site -. "role refreshed" .-> role
+```
+
+A blocked call never runs, and the agent is told why. Both checks read only files on the computer, so
+they keep working offline until the role's grace runs out ([Offline](#offline)).
 
 ## Set up
 
@@ -44,7 +73,9 @@ browser.
   `gemini`). The script installs botrbac with uv or pipx (installing uv first only when neither is there),
   runs `botrbac login`, adds the gateway to that agent and runs `botrbac doctor`. It also adds that agent's
   hook (`botrbac hooks install <agent> --user --allow-unguarded`), so the agent's own shell and file edits
-  follow the role as well; `--no-hook` leaves it out and `botrbac hooks remove <agent> --user` undoes it.
+  follow the role as well. (`--allow-unguarded` does not switch checks off: it means an MCP server added
+  without the gateway is checked against the role like any other tool, instead of blocked outright.)
+  `--no-hook` leaves it out and `botrbac hooks remove <agent> --user` undoes it.
   A new computer starts as Read-only, so with the hook the agent can read but not edit or run commands
   until you give it a wider role. Before installing anything it prints what and from where. If this computer is already logged in to a
   different site, it logs in again to this one. It never uses sudo and can be run again. Read it first at the
@@ -146,7 +177,7 @@ The audit row's reason, which **Activity** reads, is unchanged.
 
 ## Roles
 
-**Terminal › Tool roles** on the website. Making a role is mostly ticking boxes:
+**Terminal → Tool roles** on the website. Making a role is mostly ticking boxes:
 
 - **Tools.** Claude Code's own tools and every tool your computers have reported are listed by server.
   Tick the ones the role may use, or use **All**, **Read-only** or **None** for a whole server. "Allow
@@ -912,7 +943,7 @@ Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with t
 | The agent can read but not edit or run commands | New computers start as **Read-only**. Pick a wider role for the computer on **Terminal → Terminals** |
 | One tool you want is blocked | Open **Terminal → Activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
 | `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
-| `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded`. In Codex, also run `/hooks` once to trust it |
+| `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded` (`--allow-unguarded` checks MCP tools outside the gateway against the role rather than blocking them; it turns no check off). In Codex, also run `/hooks` once to trust it |
 | Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user` again, then `botrbac doctor` |
 | Changed the role on the website, nothing changed here | An online terminal checks in about once a minute. `botrbac sync` fetches it now; `botrbac status` shows the role in force |
 

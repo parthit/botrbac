@@ -5,9 +5,42 @@ Notable changes to Bot RBAC are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the version is below 1.0, a minor
 version may include breaking changes; they are called out under **Changed** or **Removed**.
 
+Upgrading? Read the release's **Highlights** and **Upgrading** at the top of its section: **Upgrading**
+lists everything you have to do yourself. How to move a copy to a release is in
+[docs/operations.md](docs/operations.md#upgrade-and-roll-back).
+
 ## [Unreleased]
 
+### Highlights
+
+A summary; each item is described in full below.
+
+- **Easier to judge and to run for a team:** a plain-words FAQ, a guide for running one copy for
+  several people (including removing someone and deleting what is stored for them), and one table of
+  what each connection may reach, what is stored and how to cut it off.
+- **Easier to try:** `scripts/demo.py` runs the real dashboard with made-up data and no Google account.
+- **Clearer `botrbac serve`:** a port already in use, a bad `ENCRYPTION_KEY`, an empty `ALLOWED_EMAILS`
+  on a public server and an `APP_BASE_URL` on another port are each explained with the fix.
+- **More pictures:** diagrams of how a request is checked, a team's setup, pairing, and the Terminal's
+  checks, and screenshots of the admin page, assistants, file lists, sharing and setup.
+- **Security:** fixes from a red-team self-review; see **Security**.
+
 ### Added
+
+- **Docs for teams, everyday problems, and what data it touches.** [docs/teams.md](docs/teams.md) covers
+  running one copy for several people: who may sign in, adding and removing a person, the Google
+  settings that fit a team, and the admin page. [docs/faq.md](docs/faq.md) answers everyday questions
+  and problems in plain words. [docs/security.md](docs/security.md#data-and-permissions-at-a-glance)
+  starts with one table of what each connection may reach, what is stored, where it goes and how to cut
+  it off. The README now explains its terms, shows how a request is checked in a diagram, and has a
+  "How do I…" table and a "Getting help" section.
+- **`uv run python scripts/demo.py` runs the real dashboard with made-up data and no Google account.**
+  It prints a sign-in address that signs you in as a demo person at once, and a bearer token for `/mcp`.
+- `botrbac serve` refuses to start on a port that is already in use (on Windows too) and says how to pick another,
+  instead of failing after the start-up lines. When `APP_BASE_URL` names another address than the one
+  the server listens on, it says that sign-in returns to `APP_BASE_URL`.
+- `botrbac serve --check` warns when a server with a public address leaves `ALLOWED_EMAILS` empty, so
+  any Google account the Google app lets through could sign in.
 
 - **Terminal: a call that keeps failing is counted, and can be stopped.** When an agent runs the same
   failing call again and again, Terminal › Activity now says so ("The same call failed 4 times in a
@@ -47,6 +80,39 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Changed
 
+- `botrbac serve` prints commands you can paste where you are: `uv run botrbac …` when it was started
+  with `uv run` (a checkout, where plain `botrbac` is not found). Its "setup is incomplete" line points
+  to the settings file it read instead of suggesting `--init` again, and messages about a bad value no
+  longer start with "Value error,". The commands it prints after `--init` and `--check` repeat the
+  `--env-file`, `--host` and `--port` you gave (and leave out `--env-file .env`, which is found
+  anyway). A bad `ENCRYPTION_KEY` says how to get a new one. `botrbac --help` mentions `serve`.
+- The **Setup incomplete** page says where to add the missing settings: in `.env` and restart on your
+  own computer, or under Vercel's **Environment Variables** and redeploy, with a link to the setup guide.
+- Dashboard wording: approving a request says the item is now on your Allowed list, which every
+  assistant you connected can use (it used to say "shared with the assistant"). Files → Allowed calls
+  named roles **file lists**, as Connections does, and an item on none says "Assistants without a file
+  list" instead of "No role". On `/admin`, **Reset address** is offered for someone leaving as well as
+  for an address that moved to a new Google account, and links to how to remove a person. The Claude
+  Code line on a file list's card says who can turn on Claude Code's own sign-in.
+- `APP_BASE_URL` without `https://` or `http://` is refused with a message that says so, instead of
+  "must be https://... (http:// only for localhost)".
+- Tab Guard: the page a tab is moved to when an assistant is kept off a site links to the role on the
+  website. docs/tab-guard.md lists each permission the extension asks Chrome for and why, and how to roll
+  it out to a team; the FAQ has rows for Terminal and Tab Guard problems; operations.md says how to run a
+  release instead of `main`.
+- `scripts/make_token.py` prints the exact `API_TOKENS=` line to add, for `.env` or Vercel, instead of
+  text meant for Grok.
+- Docs: the self-hosting guide explains what `/health` does and does not prove, splits the settings
+  reference into needed and optional, and folds the optional Blob step away; security notes and
+  development notes are grouped under headings; `docs/tools.md` names the dashboard's access levels;
+  CONTRIBUTING has a first-change walkthrough and how to add a tool; the bug report form names
+  `botrbac serve`, Gmail and X. New screenshots of the admin page, Connections → Assistants, a file
+  list, the Sharing page and the Setup incomplete page, taken from the running app. New diagrams: the
+  two walls in security.md, pairing in sharing.md and the Terminal's checks in terminal.md. teams.md
+  says how to remove someone who leaves (`ALLOWED_EMAILS`, then **Reset** on `/admin`) and how to
+  delete what is stored for them; CONTRIBUTING lists the steps to add a tool; the architecture code
+  map names every module.
+
 - **CI: one macOS job per run.** The macOS install checks now run inside "CLI tests and install
   (macOS)" (Python 3.12 and 3.14) instead of as three jobs of their own; Linux still installs on
   3.12, 3.13 and 3.14. macOS runners are scarce, and a job that waits too long for one is cancelled
@@ -65,6 +131,55 @@ version may include breaking changes; they are called out under **Changed** or *
   line, now say what the caller called itself (its user agent) and, on Vercel, its country, so "who was
   this?" can be answered after the host's own logs have expired. The caller's address is not recorded,
   and the privacy page lists the two new fields.
+- `/help` redirects to `/docs`, the guides the menu's **Help** opens.
+- `botrbac serve --port` refuses a port outside 1-65535 in words instead of with a traceback, and a bad
+  `GOOGLE_CLOUD_PROJECT_NUMBER` says it is 6 to 20 digits and where Google Cloud shows it.
+- The MCP server's `initialize` answer reports Bot RBAC's version; it reported the MCP SDK's.
+- The README's "How it works" diagram shows the checks in the order the code runs them: role, then
+  Google's `drive.file`, then your list, the same as docs/security.md.
+- For contributors: the timing (`wall_clock`) tests are now skipped under `pytest -n auto` as
+  documented (they were run, and could fail on a busy machine); two Terminal tests no longer try to
+  reach a made-up host; the Tab Guard browser tests run in CI as **Tab Guard (Chromium)**; the demo
+  says that Google's file picker is off there and which port flag to use; docs/architecture.md names
+  the file-list step (`AgentRoleMiddleware`); docs/terminal.md has a contents line.
+- `botrbac serve --check` catches Google values pasted into the wrong setting: a client secret that is a
+  client ID (it ends in `.apps.googleusercontent.com`) fails the check, and a client ID that does not end
+  that way, or a picker key that does not start with `AIza`, gets a warning. It names the settings, never
+  their values.
+- Terminal → Tool roles: a website box takes one site a line (or between commas), so a line such as
+  `not a site!!` is refused whole instead of saving `not` and `a` as hosts; `*.bank.com` is answered
+  with "type bank.com"; an option such as `-rf` in the Programs box is refused (a whole command was typed
+  there); and problems in the Programs and website boxes are shown together in one save.
+- docs/teams.md starts with a rollout checklist.
+- `scripts/demo.py` leaves Google's file picker out, as a copy without a picker key does, so the demo has
+  no **Add from Google Drive** button that could only fail.
+- Files on a phone: the three filter chips wrap instead of hiding the last one past the screen's edge.
+- `botrbac log` says "No tool calls recorded on this computer yet." (on stderr) instead of printing
+  nothing.
+- Activity names OneDrive's `onedrive_start_upload` ("started adding a file to OneDrive"); it showed
+  "used …". A test now checks that every tool has its Activity words.
+- docs/README.md lists every docs page by what you are doing, with the maintainer-only pages apart;
+  CONTRIBUTING names every file a new tool needs words in and how long the checks take; docs/tab-guard.md
+  says how to get Playwright's Chromium for the browser tests.
+- The site's guides page links the team guide and Tab Guard, and no longer calls Vercel's free plan the
+  way to run it for others.
+- Terminal → Tool roles: a bad entry in the **Programs** or website boxes is explained in the box's own
+  words (`Never on these sites: “chase.com:8443” is not a site name…`) instead of as a pattern
+  (`site-off/…`). The same entries are refused as before.
+- `botrbac tab-guard --help` says what `install`, `remove`, `path` and `host` do, and `--allow-unguarded`
+  is explained as "checked against the role, not blocked" in its help and in docs/terminal.md.
+- Docs: docs/self-hosting.md offers **Internal** for a team in one Google Workspace; docs/teams.md says
+  how long activity is kept and where the lasting record is (the server's log); a short IT-review
+  summary at the top of docs/security.md; docs/teams.md says plainly that whoever
+  runs the server can reach the files people allowed, though the admin page does not show them; the
+  README splits the extras into beta and experimental; each release in this changelog has an
+  **Upgrading** list of what to do yourself.
+- A bad `ENCRYPTION_KEY` now says how to get a new one in a settings file (`botrbac serve --init`) and
+  elsewhere (`scripts/make_secrets.py`), and `botrbac serve` no longer prints the setting's name twice.
+- For contributors: a tool missing from the role map, a changed tool count and a `tools/list` over its
+  size budget each fail with what to update; CONTRIBUTING lists the tests that pin the tool set, where
+  each page's code is, and docs/tab-guard.md has a "Changing the extension" section. The Tab Guard
+  browser tests pick a free port (or `PORT`) instead of a fixed one.
 
 ### Fixed
 
@@ -245,6 +360,15 @@ this is the first release since 0.1.0, and the first one meant for PyPI.
 - **Bot Bridge:** files on messages between your own assistants.
 - **Terminal:** test a role against past activity before saving it.
 - **Dashboard:** clearer names, Requests folded into Inbox, Activity by day, a Files filter.
+
+### Upgrading
+
+- **A copy on Vercel, or run from a checkout:** nothing to do.
+- **The server installed as a package (not a checkout):** add the `server` extra,
+  `uv tool install --force "botrbac[server] @ git+https://github.com/parthit/botrbac@v0.3.0"`;
+  `botrbac serve` says so when it is missing.
+- **Terminal:** run the site's install command again; `uv tool upgrade` does not move a pinned install.
+- **`BOT_EMAIL`** is ignored now; you can delete it.
 
 ### Security
 
@@ -611,6 +735,11 @@ A summary of this release; each item is described in full below.
 - **Terminal:** agent swarms on Activity, a hook about three times faster, and a sandbox prototype (`botrbac vm run`).
 - **Public site:** guides, FAQ and About readable without signing in, with `/sitemap.xml` and `/llms.txt`.
 - **Tools:** downloads in parts (`byte_offset`), and many fixes to paging, truncation notes and error codes.
+
+### Upgrading
+
+- **Terminal installed before 0.2.0** (listed as `scoped-drive-mcp`): run the site's install command
+  again. Do not run `uv tool uninstall scoped-drive-mcp` on its own; see **Changed**.
 
 ### Security
 

@@ -11,6 +11,10 @@ of the connection's level and the role's. A role with
 own assistants ([roles.md](roles.md#roles-that-message-each-other)). Files on those messages need the role's
 own **Send attachments** and **Open attachments** boxes too ([below](#files-on-messages-attachments)).
 
+The columns are the three access levels you choose for an assistant on the dashboard: **viewer** is
+**Read only**, **editor** is **Read and edit**, and **admin** is **Full** (read, edit and trash). ✓ means
+the tool is offered at that level; an empty cell means it is not, and the assistant does not see it.
+
 | Tool | viewer | editor | admin |
 | --- | :---: | :---: | :---: |
 | `list_allowed()` (role, connected services, first allowed items, limits; [below](#what-can-i-reach-list_allowed)) | ✓ | ✓ | ✓ |
@@ -45,8 +49,8 @@ own **Send attachments** and **Open attachments** boxes too ([below](#files-on-m
 | `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
 | `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
 | `list_checkouts()` (what your assistants hold, [sharing.md](sharing.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
-| `checkout(file_id, ttl_seconds?, note?)` | ✗ | ✓ | ✓ |
-| `checkin(file_id)` | ✗ | ✓ | ✓ |
+| `checkout(file_id, ttl_seconds?, note?)` |  | ✓ | ✓ |
+| `checkin(file_id)` |  | ✓ | ✓ |
 | `get_webhook()` | ✓ | ✓ | ✓ |
 | `set_webhook(url, sender_key?, auth_scheme?, enabled?)` | ✓ | ✓ | ✓ |
 | `clear_webhook()` | ✓ | ✓ | ✓ |

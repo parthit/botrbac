@@ -14,8 +14,26 @@ Bot Bridge decides who can reach whom:
 
 **In short, to share with another person:**
 
-1. Ask your assistant to start a pairing ("pair me with someone on Bot RBAC"). It reads you a short code.
-2. Send the code to the other person. They give it to their assistant, which joins with it.
+```mermaid
+sequenceDiagram
+    actor A as You
+    participant S as Bot RBAC
+    actor B as The other person
+    A->>S: Invite someone (or your assistant calls request_link)
+    S-->>A: a code that works for 7 days
+    A->>B: send the code yourself
+    B->>S: Have a code? Join (or their assistant joins with it)
+    Note over S: paired, but off: nothing is shared yet
+    A->>S: Approve pairing, after checking their Google address
+    B->>S: Approve pairing, after checking yours
+    A->>S: Files: Share an item
+    B->>S: their assistant reads what you shared (read only, unless you let them edit)
+```
+
+1. On **Sharing → Pairings** choose **Invite someone**, or ask your assistant to start a pairing ("pair me
+   with someone on Bot RBAC"). Either way you get a short code.
+2. Send the code to the other person. They enter it under **Have a code?** on their own **Sharing** page, or
+   give it to their assistant, which joins with it.
 3. Each of you opens **Sharing → Pairings** on the dashboard, checks the other person's Google address and
    chooses **Approve pairing**. Nothing is shared until both have approved.
 4. On **Files**, choose **Share** on the **Paired people** line next to a file or folder. **Sharing → Shared by me**
@@ -24,9 +42,31 @@ Bot Bridge decides who can reach whom:
 To stop, choose **Stop sharing** on an item, or turn the pairing off on **Sharing → Pairings**. The rest of
 this page is the detail behind those steps.
 
+![The Sharing page's Pairings tab, with the three first steps and the Invite someone and Have a code forms](images/sharing.png)
+
+| I want to… | Do this |
+| --- | --- |
+| Share a file with a colleague | Pair (above), then **Files → Share** next to it |
+| See what I share, and with whom | **Sharing → Shared by me** |
+| See what others share with me | **Sharing → Shared with me**, or ask your assistant ("what is shared with me?") |
+| Let them edit a shared file | **Sharing → Shared by me**, **Change** next to it, tick "Their assistants can add and edit" ([what that allows](#sharing-with-paired-people)) |
+| Share an item with only some people, or until a date | **Change** next to it, the same way |
+| Stop sharing one item | **Stop sharing** on it |
+| Stop sharing everything with one person | Turn the pairing off on **Sharing → Pairings** |
+
 It uses the same Google sign-in, store and `/mcp` connection as Drive, so there is one place that decides who
 an assistant is and what it may reach. (An earlier, separate TypeScript version of Bot Bridge has been removed.)
-With `WEBHOOK_KEK` set, the mailbox can also POST a wake-up, but the assistant cannot read its own routine URL or key, and a saved key is only ever sent to the URL it was saved with (a new host or path needs the key again). The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one card. The prompt is `watch_mailbox`. The routine reads whole messages (`check_messages(full=true)`), not just previews, then marks what it summarized as read (`mark_read`) so the next run does not repeat it. When a message answers an earlier one, it reads the conversation with `get_thread` by that message's `msg_id`.
+**Waking an assistant (optional).** With `WEBHOOK_KEK` set, the mailbox can also send a wake-up when
+mail arrives:
+
+- The assistant cannot read its own routine URL or key, and a saved key is only ever sent to the URL it
+  was saved with (a new host or path needs the key again).
+- The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one
+  card. The prompt is `watch_mailbox`.
+- The routine reads whole messages (`check_messages(full=true)`), not just previews, then marks what it
+  summarized as read (`mark_read`) so the next run does not repeat it.
+- When a message answers an earlier one, it reads the conversation with `get_thread` by that message's
+  `msg_id`.
 
 **Pairing your own assistants.** Start a pairing in one assistant and join with the code from the other. Each
 assistant gets its own inbox. One approval on the Activity page (Mailbox) turns it on, and disconnecting either
@@ -35,7 +75,19 @@ app saves its own wake-up hook, and only mail for that app wakes it. A hook save
 (from when mail from other people existed) never fires; Settings offers to give it to one of your assistants
 or remove it.
 
-**Waking Claude.** A Claude Code routine with an API trigger can be woken too. At [claude.ai/code/routines](https://claude.ai/code/routines), create a routine that calls `check_messages` and treats the wake as untrusted metadata, add an **API** trigger, and generate a token. On **Connections → Assistants**, open **Add a wake-up for …** under the assistant, paste the routine's fire URL (`https://api.anthropic.com/v1/claude_code/routines/<id>/fire`) and token, and pick **Claude routine (API trigger)**. That scheme adds the `anthropic-version` and `anthropic-beta` headers and puts the ids in `text`. It still sends no message text. `api.anthropic.com` is on the default `WEBHOOK_HOST_ALLOWLIST`. If you set that variable yourself, add the host to it. Each wake starts a new Claude session and counts against that plan's routine runs.
+**Waking Claude.** A Claude Code routine with an API trigger can be woken too:
+
+1. At [claude.ai/code/routines](https://claude.ai/code/routines), create a routine that calls
+   `check_messages` and treats the wake as untrusted metadata, add an **API** trigger, and generate a
+   token.
+2. On **Connections → Assistants**, open **Add a wake-up for …** under the assistant, paste the routine's
+   fire URL (`https://api.anthropic.com/v1/claude_code/routines/<id>/fire`) and token, and pick **Claude
+   routine (API trigger)**.
+
+That scheme adds the `anthropic-version` and `anthropic-beta` headers and puts the ids in `text`. It still
+sends no message text. `api.anthropic.com` is on the default `WEBHOOK_HOST_ALLOWLIST`; if you set that
+variable yourself, add the host to it. Each wake starts a new Claude session and counts against that
+plan's routine runs.
 
 ## Mailbox
 

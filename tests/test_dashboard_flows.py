@@ -90,7 +90,7 @@ def test_approve_from_the_list_allows_that_file_only_and_returns_to_the_list(own
     done = post(owner, f"/requests/{rid}/approve", next="/requests")
     assert done.status_code == 303 and done.headers["location"] == "/requests"
     page = owner.get("/requests").text
-    assert "Approved: shared “other.txt” with the assistant." in page
+    assert "Approved: “other.txt” is on your Allowed list, which every assistant" in page
     assert "/approve" not in _row(page, rid)
     assert mcp_call(owner, "read_file", file_id="priv-other").get("isError") is not True
     # Its folder and the file next to it are still closed.

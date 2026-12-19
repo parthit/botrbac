@@ -31,6 +31,8 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.types import Receive, Scope, Send
 
+from botrbac_cli import __version__
+
 from . import audit as audit_module
 from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
@@ -338,6 +340,10 @@ def create_mcp(
         # a public hostname, so the localhost-only Host check would just reject them.
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
+    # FastMCP takes no version, so `initialize` would report the MCP SDK's own: say ours.
+    # `_mcp_server` is the SDK's private attribute; test_app.py's `_initialize` checks
+    # serverInfo.version, so an SDK upgrade that moves it fails there, not silently.
+    mcp._mcp_server.version = __version__
 
     handler = access.handle_denial if access is not None else None
     onedrive_handler = access.onedrive_denial if access is not None else None

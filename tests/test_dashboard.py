@@ -116,6 +116,7 @@ def test_logged_out_pages_redirect_to_login(c, page: str) -> None:
         ("/access", "/files?tab=allowed"),
         ("/shared", "/sharing?tab=with-me"),
         ("/bridge", "/sharing?tab=people"),
+        ("/help", "/docs"),
     ],
 )
 def test_old_addresses_redirect_to_the_new_pages(c, old: str, new: str) -> None:
@@ -229,6 +230,21 @@ def test_dashboard_not_configured(world) -> None:
     health = c.get("/health").json()
     assert health == {"status": "ok"}
     assert "SESSION_SECRET" not in str(health)
+
+
+def test_setup_page_says_where_to_set_the_missing_names(world, monkeypatch) -> None:
+    def page() -> str:
+        app = build_app(
+            make_settings(owner_email=None), world.as_user(OWNER_EMAIL), store=MemoryStore()
+        )
+        return client(app).get("/").text
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    here = page()
+    assert ".env" in here and "start it again" in here and "redeploy" not in here
+    monkeypatch.setenv("VERCEL", "1")
+    hosted = page()
+    assert "Environment Variables" in hosted and "redeploy" in hosted and ".env" not in hosted
 
 
 # ---- the whole owner journey ----------------------------------------------------------

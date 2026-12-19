@@ -1,0 +1,45 @@
+# Documentation
+
+Pick the group that fits what you are doing. The [README](../README.md) is the place to start.
+
+## Using it
+
+| Page | What it covers |
+| --- | --- |
+| [faq.md](faq.md) | Everyday questions and problems, in plain words |
+| [roles.md](roles.md) | File lists (named roles): giving an agent only part of your list |
+| [sharing.md](sharing.md) | Pairing with people, sharing and sending files, the mailbox |
+| [tools.md](tools.md) | Every MCP tool and the level that may use it |
+| [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [twitter.md](twitter.md) | The optional connections |
+| [terminal.md](terminal.md) | The `botrbac` command: roles for coding agents on your computer |
+| [tab-guard.md](tab-guard.md) | Tab Guard, the Chrome extension for assistants in the browser |
+| [agent-identity.md](agent-identity.md) | Agents that connect with their own signed grants |
+| [sandbox-vm.md](sandbox-vm.md) | The sandbox VM prototype |
+
+## Running your own copy
+
+| Page | What it covers |
+| --- | --- |
+| [self-hosting.md](self-hosting.md) | Setting it up on Vercel or on your computer, and every setting |
+| [teams.md](teams.md) | One copy for several people: who may sign in, adding and removing people |
+| [security.md](security.md) | What it protects, what is stored, and how to cut access off |
+| [operations.md](operations.md) | Health checks, logs, alerts, backups, upgrades |
+| [incident-response.md](incident-response.md) | What to do when a token or key may have leaked |
+| [agent-setup.md](agent-setup.md), [terminal-agent-setup.md](terminal-agent-setup.md) | Instructions a coding agent follows to set it up for you |
+
+## Changing the code
+
+| Page | What it covers |
+| --- | --- |
+| [../CONTRIBUTING.md](../CONTRIBUTING.md) | Setup, checks, your first change, adding an MCP tool |
+| [architecture.md](architecture.md) | How a request travels through the code, and where each part lives |
+| [development.md](development.md) | Development notes |
+| [good-first-issues.md](good-first-issues.md) | Starter tasks |
+| [audits/](audits/README.md) | The maintainer's self-reviews and what they covered |
+| [sandbox-microvm.md](sandbox-microvm.md), [agent-text-audit.md](agent-text-audit.md) | Design notes |
+
+## For the maintainer
+
+[releasing.md](releasing.md) (cutting a release), [google-verification.md](google-verification.md)
+(Google's app verification), [launch.md](launch.md), [listings.md](listings.md) and `posts/` (getting
+the project found). You do not need these to use, run or change Bot RBAC.

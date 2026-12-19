@@ -331,7 +331,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
     Under pytest-xdist they are skipped, with the command that runs them on their own.
     """
-    if not getattr(config.option, "numprocesses", None):
+    # Collection runs on each worker, where numprocesses is not set: workerinput marks one.
+    parallel = getattr(config.option, "numprocesses", None) or hasattr(config, "workerinput")
+    if not parallel:
         return
     skip = pytest.mark.skip(reason="wall_clock: run serially with `uv run pytest -q -m wall_clock`")
     for item in items:

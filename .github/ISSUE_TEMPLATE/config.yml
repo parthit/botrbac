@@ -3,3 +3,6 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/parthit/botrbac/security/advisories/new
     about: Please do not open a public issue for a vulnerability. Report it privately here (see SECURITY.md).
+  - name: Troubleshooting and common questions
+    url: https://github.com/parthit/botrbac/blob/main/docs/faq.md
+    about: Many setup and everyday problems have a known fix. Check here before opening an issue.

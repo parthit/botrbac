@@ -1,7 +1,7 @@
 """Generate a random API token and its API_TOKENS entry.
 
 Usage:
-    uv run python scripts/make_token.py grok-viewer viewer
+    uv run python scripts/make_token.py my-script viewer    # roles: viewer, editor, admin
     uv run python scripts/make_token.py --hash-only
         (asks for the token without echoing it; or pipe it in:
          printf %s "$TOKEN" | uv run python scripts/make_token.py --hash-only)
@@ -28,7 +28,7 @@ def read_secret() -> str:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Generate an API token and its SHA-256 hash.")
-    parser.add_argument("name", nargs="?", help="token name, e.g. grok-viewer")
+    parser.add_argument("name", nargs="?", help="token name, e.g. my-script")
     parser.add_argument("role", nargs="?", choices=ROLES)
     parser.add_argument(
         "--hash-only",
@@ -52,9 +52,14 @@ def main(argv: list[str] | None = None) -> None:
     token = secrets.token_urlsafe(32)
     digest = hashlib.sha256(token.encode()).hexdigest()
     print(
-        f"Token (give this to Grok; store it somewhere safe, it is shown only once):\n  {token}\n"
+        "Token: give it to the client (its Authorization header is `Bearer <token>`). It is\n"
+        f"shown only this once, so keep it somewhere safe:\n  {token}\n"
     )
-    print(f"API_TOKENS entry (put this in Vercel):\n  {args.name}:{args.role}:{digest}")
+    print(
+        "Add this line to the server's settings (.env on your computer, or Vercel's\n"
+        "API_TOKENS variable; separate several entries with commas), then restart or redeploy:\n"
+        f"  API_TOKENS={args.name}:{args.role}:{digest}"
+    )
 
 
 if __name__ == "__main__":

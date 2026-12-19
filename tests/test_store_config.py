@@ -149,6 +149,13 @@ def test_localhost_base_url_allowed_and_cookies() -> None:
     assert make_settings().secure_cookies is True
 
 
+def test_a_base_url_without_its_scheme_says_so() -> None:
+    with pytest.raises(
+        ValidationError, match="needs https:// .or http:// for localhost. at the start"
+    ):
+        make_settings(app_base_url="localhost:8000")
+
+
 def test_make_secrets_script(capsys, monkeypatch) -> None:
     import runpy
 

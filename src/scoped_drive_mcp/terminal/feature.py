@@ -937,6 +937,14 @@ class TerminalFeature:
                 "field": "",
             }
             try:
+                # Both boxes in one message, so a second save does not bring up the next one.
+                problems = [
+                    (part, text)
+                    for part in ("programs", "browser")
+                    if (text := present.box_problem(form, part))
+                ]
+                if problems:
+                    raise RoleError(" ".join(text for _, text in problems), problems[0][0])
                 try:
                     validate_patterns(fields["programs"])
                 except ValueError as exc:
@@ -976,6 +984,14 @@ class TerminalFeature:
             wanted_on = fields["terminals"]
             days = fields["offline_days"]
             try:
+                # Both boxes in one message, so a second save does not bring up the next one.
+                problems = [
+                    (part, text)
+                    for part in ("programs", "browser")
+                    if (text := present.box_problem(form, part))
+                ]
+                if problems:
+                    raise RoleError(" ".join(text for _, text in problems), problems[0][0])
                 try:
                     validate_patterns(programs)
                 except ValueError as exc:

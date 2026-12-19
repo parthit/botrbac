@@ -241,10 +241,27 @@ give a scraper the new one).
 
 ## Upgrade and roll back
 
-- **Before upgrading:** note the commit you run, read [CHANGELOG.md](../CHANGELOG.md) from that
-  commit forward, and look for "Upgrade note" sections in [self-hosting.md](self-hosting.md).
-- **Upgrade:** merge or pull `main` into your fork; Vercel deploys on push. Then check
-  `/health/ready`, sign in, and make one tool call.
+**Which version to run.** `main` gets every change as it lands (botrbac.com runs it). For a team, run a
+release instead: releases are tags (`v0.3.0`, …) listed on the repository's **Releases** page, each with
+its notes from [CHANGELOG.md](../CHANGELOG.md). To hear about new ones, choose **Watch → Custom →
+Releases** on GitHub. To move your fork to a release rather than to the latest `main`:
+
+```bash
+git fetch https://github.com/parthit/botrbac --tags
+git merge v0.3.0        # the release you chose
+git push                # Vercel deploys it
+```
+
+Below 1.0 a release can change things you rely on; such changes are called out under **Changed** or
+**Removed** in its notes, and anything you must do is in an "Upgrade note".
+
+- **Before upgrading:** note the commit you run (Vercel → **Deployments**: the production deployment
+  shows its commit; on your computer, `git log -1 --oneline` in the checkout, or `botrbac --version`
+  for an installed package), read [CHANGELOG.md](../CHANGELOG.md) from that commit forward, and look for "Upgrade note" sections in [self-hosting.md](self-hosting.md).
+- **Upgrade:** bring your fork up to date with this repository. On GitHub, open your fork and click
+  **Sync fork → Update branch**; from a terminal, `git pull https://github.com/parthit/botrbac main`
+  and push. Vercel deploys on push. Then open `/health/ready` (it should say `{"status":"ok"}`), sign
+  in, and ask an assistant to list its allowed files.
 - **Roll back:** in Vercel → **Deployments**, open the last good deployment → **⋯ → Promote to
   Production** (or Instant Rollback). Environment variables are not rolled back with it.
 - **What a rollback cannot undo:** data written by the newer version stays in the store. Do not roll
@@ -262,7 +279,7 @@ Plainly, so you can decide whether to use it or run your own:
 - **It runs on free tiers** of its hosting and database providers. Their limits are its limits, and
   a busy month can exhaust them.
 - **What it holds about you:** your email address; an encrypted Google refresh token limited to the
-  files you picked (`drive.file`), and encrypted Notion, OneDrive or X tokens if you connected those;
+  files you picked (`drive.file`), and encrypted Notion, OneDrive, Gmail or X tokens if you connected those;
   the list of items you allowed; your connected assistants and their hashed tokens; pairings,
   mailbox messages and held files until they expire; and your Activity list (ids and decisions, plus
   the names shown on your own Activity page). It does not hold your files' contents: they pass
@@ -271,7 +288,7 @@ Plainly, so you can decide whether to use it or run your own:
   what it stores. You do not need the site to cut it off. Remove its access at each service, which
   makes every token it holds for you useless (the services rename these menus now and then; look
   for "connected apps" or "third-party access"):
-  - **Google:** [myaccount.google.com/connections](https://myaccount.google.com/connections) →
+  - **Google** (Drive and Gmail): [myaccount.google.com/permissions](https://myaccount.google.com/permissions) →
     Bot RBAC → **Delete all connections**.
   - **Notion:** Settings → **Connections** → Bot RBAC → **Disconnect**.
   - **Microsoft:** personal accounts at

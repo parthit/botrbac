@@ -457,7 +457,10 @@ class Settings(BaseSettings):
             return None
         value = value.strip()
         if not _PROJECT_NUMBER.fullmatch(value):
-            raise ValueError("GOOGLE_CLOUD_PROJECT_NUMBER must be the numeric project number")
+            raise ValueError(
+                "GOOGLE_CLOUD_PROJECT_NUMBER must be the project number: 6 to 20 digits, shown "
+                "on Google Cloud's Dashboard under Project info (not the project ID)"
+            )
         return value
 
     @field_validator("google_picker_api_key")
@@ -476,6 +479,11 @@ class Settings(BaseSettings):
         if value is None:
             return None
         value = value.strip().rstrip("/")
+        if value and "://" not in value:
+            raise ValueError(
+                "APP_BASE_URL needs https:// (or http:// for localhost) at the start, "
+                "for example https://rbac.example.com or http://localhost:8000"
+            )
         scheme, _, rest = value.partition("://")
         authority, slash, path = rest.partition("/")
         # Written the way a browser sends it in Origin (lower-case scheme and host, no
@@ -545,7 +553,10 @@ class Settings(BaseSettings):
             Fernet(value.get_secret_value().strip().encode())
         except (ValueError, TypeError):
             raise ValueError(
-                "ENCRYPTION_KEY must be a Fernet key (botrbac serve --init makes one)"
+                "ENCRYPTION_KEY is not a usable key. In a settings file, delete the "
+                "ENCRYPTION_KEY line and run `botrbac serve --init`, which writes a new one (it "
+                "keeps values already set). Elsewhere, such as on Vercel, use the 44-character "
+                "value that `uv run python scripts/make_secrets.py` prints"
             ) from None
         return value
 

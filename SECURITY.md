@@ -1,7 +1,8 @@
 # Security policy
 
 Bot RBAC holds tokens for the services a person connects (Google Drive, and optionally Notion,
-OneDrive and X), so security reports are taken seriously.
+OneDrive, Gmail and X), so security reports are taken seriously. What it stores and what each service
+lets it reach: [data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance).
 
 ## Supported versions
 
@@ -23,8 +24,8 @@ token), steps to reproduce, and the version or commit. You should get a reply wi
 
 ## Scope
 
-In scope: this code and the hosted instance at botrbac.com. Examples: reading or changing a Drive, Notion
-or OneDrive item that is not allowlisted, acting as another user, leaking tokens or `ENCRYPTION_KEY`-protected data, bypassing
+In scope: this code and the hosted instance at botrbac.com. Examples: reading or changing a Drive, Notion,
+OneDrive, Gmail or X item that is not allowlisted, acting as another user, leaking tokens or `ENCRYPTION_KEY`-protected data, bypassing
 a connected app's role, or the mailbox reaching another person's assistant.
 
 Out of scope: an assistant following instructions written inside a document you allowed (prompt injection

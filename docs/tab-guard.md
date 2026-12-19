@@ -29,7 +29,7 @@ first one, so a page cannot carry on in a tab of its own.
 
 ## Set it up
 
-1. **Add the sites.** On the website, open Terminal › Tool roles, open the computer's role, and fill in
+1. **Add the sites.** On the website, open Terminal → Tool roles, open the computer's role, and fill in
    **Assistants in the browser**. A site is a host name such as `chase.com`; it covers subdomains. Pasting
    a whole address works, the host is kept.
 
@@ -58,7 +58,8 @@ Send; nothing went out.
 
 ![A mail page with the Look only bar; the reply was not sent](images/tab-guard-look-only.png)
 
-A tab it takes on a site it is kept off is moved to this page, which also ends its hold on the tab:
+A tab it takes on a site it is kept off is moved to this page, which also ends its hold on the tab and
+links to the role on the website:
 
 ![Assistants are kept off this site](images/tab-guard-blocked.png)
 
@@ -66,7 +67,7 @@ The extension's icon shows the rules, the role they come from, and a log that st
 
 ![The popup: status, the role's rules, and the local log](images/tab-guard-popup.png)
 
-Terminal › Activity on the website gets a row for each thing that was blocked, with the rule that blocked
+Terminal → Activity on the website gets a row for each thing that was blocked, with the rule that blocked
 it:
 
 ![Activity: An assistant tried to use a website; An assistant tried to send or change something](images/tab-guard-activity.png)
@@ -108,6 +109,30 @@ Activity. The extension has no login of its own and talks to nothing on the netw
 only for a rule the role really has, and at most one a minute for the same rule. Another program on the
 computer that starts `botrbac tab-guard host` itself can therefore add a row saying a rule of yours
 fired when it did not, once a minute; it cannot invent rules, sites or addresses.
+
+## What it asks Chrome for, and why
+
+Chrome shows these when the extension is loaded. None of them sends anything off the computer: the
+extension talks only to `botrbac` on the same computer.
+
+| Permission | What Tab Guard uses it for |
+| --- | --- |
+| `debugger` | To see which tabs have a debugger attached (`chrome.debugger.getTargets`), which is how it knows an assistant holds a tab. It never attaches a debugger itself |
+| `<all_urls>` (host access), `declarativeNetRequest`, `declarativeNetRequestFeedback` | To add request rules for the tabs an assistant holds, on whatever site the role names, and to note which rule blocked a request so it can be shown and recorded |
+| `tabs`, `webNavigation` | To follow those tabs: where they go and which tab opened which |
+| `scripting` | To put the look-only bar on a look-only page |
+| `nativeMessaging` | To ask `botrbac` on this computer for the role's rules and hand it the blocks for Activity |
+| `storage`, `alarms` | To keep the last rules and the list of recent blocks on this computer, and to check for new rules every 30 seconds |
+
+## Rolling it out to a team
+
+Tab Guard is loaded unpacked on each computer (step 2 above): there is no Chrome Web Store listing and no
+managed install yet. Each person needs `botrbac` logged in on their computer, then runs
+`botrbac tab-guard install` and loads the folder it prints. If your company's Chrome policy turns off
+Developer mode or unlisted extensions, ask whoever manages Chrome to allow this one (its ID is fixed by
+the key in its `manifest.json`, so it is the same on every computer). Windows is not supported yet (see
+below). For sites that must never be reached, whatever happens in the browser, use
+[`botrbac chrome-policy`](terminal.md#browser-extensions-sitehost) instead.
 
 ## What it does not do
 
@@ -173,10 +198,15 @@ Read this before relying on it.
 
 ## Testing it
 
-Two tests run a real Chromium (Playwright's, or `CHROMIUM=/path/to/chrome`). They are not part of
-`scripts/check`, which needs no browser.
+Two tests run a real Chromium (Playwright's, or `CHROMIUM=/path/to/chrome`). CI runs them in their own
+job, **Tab Guard (Chromium)**; `scripts/check`, which needs no browser, leaves them out. In a fresh
+checkout, get Playwright and its Chromium first (the same lines CI runs; nothing is saved to
+`package.json`):
 
 ```
+npm ci --ignore-scripts
+npm install --no-save --ignore-scripts playwright@1.63.0
+npx --no-install playwright install chromium     # add --with-deps on a bare Linux machine
 node tests/browser/tab_guard/run.mjs      # the extension, the link to botrbac, a stand-in assistant
 node tests/browser/tab_guard/pages.mjs    # the website too: role page, botrbac login, Activity
 node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on this page
@@ -185,3 +215,24 @@ node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on th
 `tests/test_terminal_tab_guard.py` covers the command, the link and the pages without a browser. The cases in
 `tests/tab_guard_vectors.json` are run against both the Python side and the extension's `rules.js`
 (`npm test`), so the two decide a site the same way.
+
+## Changing the extension
+
+The extension is plain JavaScript with no build step, in `src/botrbac_cli/tab_guard_extension/`:
+`sw.js` (the service worker: watching tabs, adding Chrome's request rules, talking to `botrbac`),
+`rules.js` (how a site matches the role, shared with the tests), `guard.js` (the look-only bar in the
+page), `popup.*` and `blocked.*` (the two pages you see), `ui.css`. The `botrbac` side is
+`src/botrbac_cli/tabguard.py`.
+
+1. In a checkout, `uv run botrbac tab-guard install` links Chrome to your working copy and prints its
+   folder; load that folder unpacked as above.
+2. After an edit, press the reload arrow on Tab Guard's card at `chrome://extensions` (an edit to
+   `guard.js` also needs the page reloaded). Errors show under **Errors** on that card, and
+   **Inspect views: service worker** opens the console for `sw.js`.
+3. Run `npm test` for `rules.js`, `uv run pytest -q tests/test_terminal_tab_guard.py` for the Python side,
+   and the two browser tests above before a pull request.
+
+Keep the `key` in `manifest.json`. It fixes the extension's ID (`EXTENSION_ID` in `tabguard.py`), and
+the native messaging link only lets that ID start `botrbac tab-guard host`; a test checks that the two
+match. A new permission in `manifest.json` also needs a row in
+[What it asks Chrome for, and why](#what-it-asks-chrome-for-and-why).
