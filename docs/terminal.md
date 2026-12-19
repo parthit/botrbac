@@ -459,7 +459,9 @@ option botrbac does not know, `rebase --exec`/`-x`, `bisect run`, `submodule for
 `difftool --extcmd`, `grep -O<pager>`, `--upload-pack`, `--receive-pack`, `--exec`, `git clone` and `git
 init` with `--template`, `send-email`'s `--…-cmd` options, `xargs git` without a git command or with one
 that takes such options, `xargs -I … git`, and a git option, `-C` value or git command the shell could
-split or expand (`git -C $dir`; `git -C "$dir"` is fine). Setting `GIT_DIR`, `GIT_WORK_TREE`,
+split or expand (`git -C $dir`; `git -C "$dir"` is fine). A long option counts however far it is
+written out, since git reads any unambiguous start of one: `rebase --exe=…` and `fetch --upload-pac=…`
+are blocked like `--exec` and `--upload-pack`. Setting `GIT_DIR`, `GIT_WORK_TREE`,
 `GIT_COMMON_DIR`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` (except to `/dev/null`),
 `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n`, `GIT_EXEC_PATH` or
 `GIT_TEMPLATE_DIR` is blocked, in front of a command, with `env`, `export` or `declare`, or by reading it
@@ -619,7 +621,9 @@ cover that, from strongest to weakest:
   any command that names `botrbac` and then `login` or `logout` is refused, so a commit message such as
   `-m "document botrbac login"` is too).
   Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
-  working folder. Reading those files is allowed, except botrbac's login file and the terminal's signing
+  working folder. In a shell command, brace expansion is written out first, so
+  `~/.claude/settings.jso{n,}` and `~/.config/botrba{c,}/credentials.json` are read as the files they
+  name; an expansion that makes more than 256 words of one word (`{1..100000}`) is refused. Reading those files is allowed, except botrbac's login file and the terminal's signing
   key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
   refused too: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`, `find`, `fd`, `cp -r`, `rsync`, `tar` or
   `zip` over `~`, `~/.config` or botrbac's folder (a search with no folder counts as the working folder).
