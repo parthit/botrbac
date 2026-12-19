@@ -255,13 +255,166 @@ _MAX_WORDS = 400
 
 # (word, folder it is relative to, "look" | "sweep" | "remove" | "change" | "run" |
 # "source" | "link"). A sweep only looks, but reads every file under the folder it names.
+# Two more carry a refusal, not a path: "refuse" (the word says what) and "names".
 # "run" (the program word), "source" (`. FILE`) and "link" (a link's source) count as a
 # change everywhere except where noted.
 Word = tuple[str, Path, str]
 
 
-def _tokens(command: str) -> list[str]:
-    """Shell words, quotes removed (`'sett''ings'` is `settings`), operators apart."""
+# Brace expansion: the shell turns `settings.jso{n,}` into `settings.json settings.jso`
+# before it runs anything, so a path spelled with braces is checked as each name it
+# becomes. A word that would become more names than this is not expanded: a shell
+# command that holds one is refused (see "names" in refusal).
+_BRACE_NAMES = 1024
+_BRACE_WORD = 4096
+_SEQUENCE = re.compile(
+    r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?"
+)
+
+
+class _TooManyNames(Exception):
+    """A brace expansion with more names than _BRACE_NAMES."""
+
+
+def _sequence(body: str) -> list[str] | None:
+    """`1..5`, `01..10..2`, `a..e`: the names a sequence stands for, None if it is not one."""
+    match = _SEQUENCE.fullmatch(body)
+    if match is None:
+        return None
+    numbers = match[1] is not None
+    first, last = (int(match[1]), int(match[2])) if numbers else (ord(match[4]), ord(match[5]))
+    step = abs(int(match[3 if numbers else 6] or 1)) or 1
+    if abs(last - first) // step + 1 > _BRACE_NAMES:
+        raise _TooManyNames
+    values = range(first, last + 1, step) if first <= last else range(first, last - 1, -step)
+    if not numbers:
+        return [chr(v) for v in values]
+    padded = any(len(t.lstrip("-")) > 1 and t.lstrip("-")[0] == "0" for t in (match[1], match[2]))
+    width = max(len(match[1]), len(match[2])) if padded else 0
+    return [f"{v:0{width}d}" for v in values]
+
+
+def _braces(text: str, live: str) -> list[str]:
+    """The words one shell word becomes by brace expansion, in the shell's order.
+    `live` marks, character by character, what the shell still reads ("1") and what is
+    quoted or escaped ("0"). `{a}`, `{}` and `${x}` stay as written, as in the shell."""
+    start = 0
+    while True:
+        start = text.find("{", start)
+        if start < 0:
+            return [text]
+        variable = start > 0 and text[start - 1] == "$" and live[start - 1] == "1"
+        if live[start] != "1" or variable:
+            start += 1
+            continue
+        depth, commas, close = 0, [], -1
+        for at in range(start + 1, len(text)):
+            if live[at] != "1":
+                continue
+            if text[at] == "{":
+                depth += 1
+            elif text[at] == "}":
+                if depth == 0:
+                    close = at
+                    break
+                depth -= 1
+            elif text[at] == "," and depth == 0:
+                commas.append(at)
+        if close < 0:
+            start += 1
+            continue
+        if commas:
+            edges = [start, *commas, close]
+            middles = [
+                name
+                for a, b in zip(edges, edges[1:], strict=False)
+                for name in _braces(text[a + 1 : b], live[a + 1 : b])
+            ]
+        else:
+            whole = "0" not in live[start:close]
+            sequence = _sequence(text[start + 1 : close]) if whole else None
+            if sequence is None:
+                start += 1
+                continue
+            middles = sequence
+        ends = _braces(text[close + 1 :], live[close + 1 :])
+        if len(middles) * len(ends) > _BRACE_NAMES:
+            raise _TooManyNames
+        return [text[:start] + middle + end for middle in middles for end in ends]
+
+
+def _spellings(word: str) -> list[str]:
+    """What a word could become by brace expansion, wherever its quotes were: for text
+    another shell may read later (`bash -lc '…'`). The word itself when that is too many."""
+    if "{" not in word or len(word) > _BRACE_WORD:
+        return [word]
+    try:
+        return _braces(word, "1" * len(word))
+    except _TooManyNames:
+        return [word]
+
+
+def _expanded(command: str) -> tuple[str, bool]:
+    """(the command with each word's brace expansion written out, whether a word had
+    too many names to write out). Quotes stay in place: only braces the shell reads
+    are expanded, and a quoted script (`bash -c '…'`) is expanded when it is read."""
+    if "{" not in command:
+        return command, False
+    out: list[str] = []
+    word: list[str] = []
+    live: list[str] = []
+    quote = ""  # the quote we are inside: ', " or $ for $'…'
+    many = False
+    names = 0
+
+    def flush() -> None:
+        nonlocal many, names
+        if not word:
+            return
+        text = "".join(word)
+        spelled = [text]
+        if "{" in text and len(text) <= _BRACE_WORD:
+            try:
+                spelled = _braces(text, "".join(live))
+            except _TooManyNames:
+                many = True
+        names += len(spelled)
+        out.append(" ".join(spelled))
+        word.clear()
+        live.clear()
+
+    at = 0
+    while at < len(command):
+        char = command[at]
+        escapes = quote in ("", '"', "$")
+        if char == "\\" and escapes and at + 1 < len(command):
+            word += [char, command[at + 1]]
+            live += ["0", "0"]
+            at += 2
+            continue
+        if quote:
+            if char == ("'" if quote == "$" else quote):
+                quote = ""
+            word.append(char)
+            live.append("0")
+        elif char in "'\"":
+            quote = "$" if char == "'" and word[-1:] == ["$"] else char
+            word.append(char)
+            live.append("0")
+        elif char in " \t\n;&|()<>":
+            flush()
+            out.append(char)
+        else:
+            word.append(char)
+            live.append("1")
+        at += 1
+    flush()
+    if many or names > _BRACE_NAMES * 4:
+        return command, True
+    return "".join(out), False
+
+
+def _lex(command: str) -> list[str]:
     try:
         lex = shlex.shlex(command.replace("\n", ";"), posix=True, punctuation_chars=";&|()<>")
         lex.whitespace_split = True
@@ -269,6 +422,12 @@ def _tokens(command: str) -> list[str]:
         return list(lex)
     except ValueError:  # unbalanced quotes: the raw words
         return command.split()
+
+
+def _tokens(command: str) -> list[str]:
+    """Shell words, braces expanded (`a{b,c}` is `ab ac`), quotes removed (`'sett''ings'`
+    is `settings`), operators apart."""
+    return _lex(_expanded(command)[0])
 
 
 def _paths(name: str, rest: list[str]) -> list[str]:
@@ -340,15 +499,18 @@ def _shell_words(
     or an archive's contents somewhere go in `copies` (_copy). `alone`: no other command
     in the line could change what they copy before they run."""
     segments: list[list[str]] = [[]]
-    for tok in _tokens(command)[: _MAX_WORDS * 4]:
+    text, many = _expanded(command)
+    tokens = _lex(text)[: _MAX_WORDS * 4]
+    for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
             segments.append([])
         else:
             segments[-1].append(tok)
-    out: list[Word] = []
+    # A brace expansion too large to write out: nothing below can say what it names.
+    out: list[Word] = [("", base, "names")] if many else []
     changes = [_changes_anything(_command_args(seg)) for seg in segments]
     # Commands after a copy run after it, unless a pipe or `&` runs them alongside it.
-    together = any(t in ("|", "&", "|&") for t in _tokens(command)[: _MAX_WORDS * 4])
+    together = any(t in ("|", "&", "|&") for t in tokens)
     for index, seg in enumerate(segments):
         args = _command_args(seg)
         if not args:
@@ -1126,7 +1288,12 @@ def _words(
     if name in SHELL_TOOLS:
         for text in short:
             out += _shell_words(text, cwd, copies=copies)
-    out += [(w.strip("'\"<>;|&()"), cwd, "look") for t in short for w in t.split()]
+    out += [
+        (name, cwd, "look")
+        for t in short
+        for w in t.split()
+        for name in _spellings(w.strip("'\"<>;|&()"))
+    ]
     return out[: _MAX_WORDS * 2]
 
 
@@ -1138,7 +1305,8 @@ def _normalised(raw: list[str]) -> list[str]:
         out.append(text.lower())
         if len(text) <= 100_000:
             out.append(" ".join(_tokens(text)).lower())
-            out.append(" ".join(re.sub(r"[\'\"\\]", "", text).split()).lower())
+            bare = re.sub(r"[\'\"\\]", "", text).split()
+            out.append(" ".join(name for w in bare for name in _spellings(w)).lower())
     return out
 
 
@@ -1189,6 +1357,11 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     copies: list[Copy] = []
     shell = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in SHELL_TOOLS
     for word, base, kind in _words(tool, raw, arguments, base_dir, copies):
+        if kind == "names":
+            return (
+                "it uses a brace expansion ({a,b} or {1..9}) that makes more names than "
+                "botrbac checks. Write the names out"
+            )
         if kind == "refuse":  # the word says what (`git config core.fsmonitor`)
             found = found or word
             continue

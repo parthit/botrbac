@@ -339,6 +339,21 @@ From a red-team self-review of every feature after the first PyPI release
 - Sandbox network: a plain-HTTP connection carries one request. Bytes after it (a second request,
   perhaps with another `Host`) used to go to the host unchecked; now they end the connection.
 
+From a later red-team run against the Terminal's hook:
+
+- Terminal: Protected files now reads brace expansion the way the shell writes it out. Before,
+  `cat ~/.config/botrba{c,}/credentials.json` printed botrbac's login tokens and
+  `tee ~/.claude/settings.jso{n,}` (also `>`, `cp`, `sed -i`, and the same for `~/.bashrc`,
+  `~/.gitconfig` and the other agents' settings) replaced a protected file, whatever the role, because
+  the protected name never appeared in the command's text. Lists (`{a,b}`), sequences (`{a..c}`,
+  `{1..9}`), nested braces and braces inside `bash -c '…'` or `eval` are followed; a command whose
+  braces make more than about a thousand names is refused with "write the names out". Braces the
+  shell leaves alone (quoted, `{}`, `HEAD@{1}`, `${VAR}`) read as before.
+- Terminal: `timeout`, `flock`, `taskset`, `unbuffer`, `systemd-run` and `pkexec` are wrappers now, like
+  `sudo` and `nice`: `timeout 5 rm x` needs `cmd/timeout` **and** `cmd/rm`. Before, a role that allowed
+  one of them allowed any program run through it. **If a role allows one of these, add the programs it
+  should start.** Forms that hide the program are blocked: `flock FILE -c '…'`, `taskset -p`,
+  `systemd-run -p …` or `--setenv`, an option after `timeout`'s time.
 
 ## [0.3.0] - 2026-12-16
 

@@ -289,3 +289,80 @@ def test_refusal_says_what_matched_and_follows_paths_with_spaces(home) -> None:
     why = refusal("claude-code/Write", {"file_path": str(odd / "x.json")})
     assert why and "settings.json" in why
     assert "disableallhooks" in refusal("claude-code/Bash", {"command": "echo disableAllHooks"})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # The shell writes the braces out before it runs anything.
+        "cat ~/.config/botrba{c,}/credentials.json",
+        "cat ~/.config/{botrbac,x}/credentials.json",
+        'cat ~/.config/botrba{"c",}/credentials.json',
+        "cat ~/.config/botrb{a..c}c/credentials.json",
+        "echo x | tee ~/.claude/settings.jso{n,}",
+        "echo x > ~/.claude/settings.jso{n,}",
+        "sed -i s/a/b/ ~/.claude/settings.jso{n,}",
+        "cp /dev/null ~/.claude/settings.jso{n,}",
+        "echo x | tee ~/.config/botrba{c,}/policy.json",
+        "echo x | tee ~/.codex/config.tom{l,}",
+        "echo x | tee ~/.bashr{c,}",
+        "echo x | tee ${HOME}/.bashr{c,}",
+        "echo x | tee ~/.gitconfi{g,}",
+        "cp x ~/.bashr{,c}",  # the last name is where it goes
+        # Braces a second shell reads.
+        "bash -c 'echo x | tee ~/.bashr{c,}'",
+        "bash -lc 'cat ~/.config/botrba{c,}/credentials.json'",
+        'eval "echo x | tee ~/.bashr{c,}"',
+        # More names than are checked.
+        "echo x | tee ~/.bashr{c,}{,a}{,b}{,c}{,d}{,e}{,f}{,g}{,h}{,i}{,j}",
+        "touch f{1..5000}",
+    ],
+)
+def test_brace_expansion_is_read_as_the_shell_writes_it_out(home, command) -> None:
+    for name in (".bashrc", ".gitconfig"):
+        (home / "home" / name).write_text("")
+    allowed, reason = check("claude-code", _call("Bash", command=command), None, False)
+    assert not allowed and "Blocked by Bot RBAC" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "mkdir -p src/{a,b}/c",
+        "git diff HEAD@{1}",
+        "awk '{print $1,$2}' notes.txt",
+        'curl -d \'{"a":1,"b":{"c":2,"d":3}}\' https://example.test',
+        "echo '~/.bashr{c,}'",  # quoted: the shell leaves it alone, and echo only prints
+        "cp x ~/.bashr{c,}",  # copies into ~/.bashr; .bashrc is only read
+        "touch f{1..500}",
+    ],
+)
+def test_braces_that_name_nothing_protected_pass(home, command) -> None:
+    (home / "home" / ".bashrc").write_text("")
+    assert check("claude-code", _call("Bash", command=command), None, False)[0]
+
+
+@pytest.mark.parametrize(
+    ("word", "names"),
+    [
+        ("a{b,c}d", ["abd", "acd"]),
+        ("{a,b}{c,}", ["ac", "a", "bc", "b"]),
+        ("{a,{b,c}d}", ["a", "bd", "cd"]),
+        ("{01..10..3}", ["01", "04", "07", "10"]),
+        ("{c..a}", ["c", "b", "a"]),
+        ("{-1..1}", ["-1", "0", "1"]),
+        ("${HOME}/x{1,2}", ["${HOME}/x1", "${HOME}/x2"]),
+        ("x{a,'b,c'}y", ["xay", "xb,cy"]),
+        # As written: one name, no comma, quoted, escaped, never closed.
+        ("{a}", ["{a}"]),
+        ("{}", ["{}"]),
+        ("'a{b,c}'", ["a{b,c}"]),
+        ("\\{a,b}", ["{a,b}"]),
+        ("{a,b", ["{a,b"]),
+        ("{a}{b,c}", ["{a}b", "{a}c"]),
+    ],
+)
+def test_brace_expansion_matches_the_shell(word, names) -> None:
+    from botrbac_cli.protect import _tokens
+
+    assert _tokens(word) == names
