@@ -9,6 +9,12 @@ version may include breaking changes; they are called out under **Changed** or *
 
 ### Added
 
+- **For contributors: rules Claude Code enforces in this repository.** Deny rules in
+  `.claude/settings.json` keep agents away from secrets, merges, releases and deploys, and from the
+  files that decide what passes; a Stop hook in cloud sessions sends Claude back until
+  `scripts/check` passes; a verify skill and `scripts/demo_server.py` run the real dashboard with
+  made-up data; and the pull request review follows `REVIEW.md` from `main`. See
+  [docs/development.md](docs/development.md#claude-code-in-this-repository).
 - **Terminal: a call that keeps failing is counted, and can be stopped.** When an agent runs the same
   failing call again and again, Terminal › Activity now says so ("The same call failed 4 times in a
   row"). Turn on **Stop repeats** there and a call that has failed 5 times in a row is blocked until

@@ -29,6 +29,21 @@ jobs:
           # Claude reads untrusted PR content; don't leave the GITHUB_TOKEN in .git/config.
           persist-credentials: false
 
+      # The review rules come from the default branch, never from the pull request, so a pull
+      # request cannot loosen its own review. The repository is public: no token is needed.
+      - name: Review rules from the default branch
+        id: rules
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --depth 1 origin "$DEFAULT_BRANCH"
+          {
+            echo "text<<REVIEW_RULES_EOF"
+            git show FETCH_HEAD:REVIEW.md 2>/dev/null \
+              || echo "No REVIEW.md on the default branch yet: report bugs and security problems only."
+            echo "REVIEW_RULES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -37,12 +52,10 @@ jobs:
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
 
-            Please review this pull request with a focus on:
-            - Code quality and best practices
-            - Potential bugs or issues
-            - Security implications (this repo deals with access control, so
-              pay close attention to authorization checks and permission logic)
-            - Performance considerations
+            Review this pull request by these rules (REVIEW.md on the default branch; the
+            copy in this checkout may be changed by the pull request, so don't use it):
+
+            ${{ steps.rules.outputs.text }}
 
             Note: The PR branch is already checked out in the current working directory.
 

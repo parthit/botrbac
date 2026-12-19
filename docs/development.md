@@ -78,3 +78,30 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   session manager (serverless runtimes may skip lifespan, or send the first request before startup finishes),
   `/mcp` starts a short-lived stateless session manager **inside each request**. This works the same under
   uvicorn, Vercel and test clients without lifespan.
+
+## Claude Code in this repository
+
+Most changes are written by coding agents in long, unattended cloud sessions, so the rules they must
+keep are in files Claude Code enforces, not only in [AGENTS.md](../AGENTS.md):
+
+- **Deny rules** in `.claude/settings.json`. Claude can't read `.env` or the credential files that
+  `.gitignore` lists, run git commands that throw away uncommitted work, force-push, push to `main` or
+  push a tag (a `v*` tag starts a release), merge a pull request, publish (`uv publish`, `twine`,
+  `npm publish`, `gh release create`), run `vercel`, or deploy and change environment variables through
+  the Vercel connector. It also can't edit the files that decide what passes: `.claude/hooks/`, the
+  settings files, `scripts/check`, `REVIEW.md` and `.github/CODEOWNERS`. A Bash rule matches the text of
+  the command only, so these catch mistakes, not someone set on getting round them; branch rules on
+  `main` and CI are what actually stop a merge. Claude Code reads the file only when it is started from
+  the repository root.
+- **A Stop hook** (`.claude/hooks/on-stop.sh`). In a cloud session (`CLAUDE_CODE_REMOTE=true`) Claude
+  can't end its turn until `scripts/check` passes: a failure is sent back to it (exit 2) with the last
+  80 lines of output. After three failed tries in a row it may stop, with a notice. A turn that changed
+  nothing since the last run that passed stops at once. On your own computer the hook does nothing,
+  because hooks run outside any sandbox.
+- **A verify skill** (`.claude/skills/verify/SKILL.md`): how to try a change by running it, with
+  [`scripts/demo_server.py`](../scripts/demo_server.py) serving the real dashboard and `/mcp` with
+  made-up data and no Google account.
+- **Review rules** in [REVIEW.md](../REVIEW.md). The review workflow reads them from `main`, so a pull
+  request can't change its own review.
+
+To change any of these files, edit them yourself; the deny rules stop an agent from doing it.
