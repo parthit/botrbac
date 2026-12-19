@@ -938,6 +938,36 @@ def test_browse_says_reconnect_when_google_ended_the_connection(owner_c, monkeyp
     assert "invalid_grant" not in page.text
 
 
+def test_a_page_outside_the_sign_in_wrapper_says_reconnect_too(p2_app, monkeypatch) -> None:
+    """Home, admin and connect-an-app go through `safely`. An ended connection there is the
+    person's to fix by reconnecting, not "something went wrong on our side"."""
+    from google.auth.exceptions import RefreshError
+
+    from scoped_drive_mcp.pages import admin as admin_module
+    from tests.dash import client, login
+
+    c = client(p2_app)
+    login(c)
+
+    def ended(*args, **kwargs):
+        raise RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr(admin_module, "operations_summary", ended)
+    page = c.get("/admin")
+    assert page.status_code == 502
+    assert "Reconnect Google Drive" in page.text and "under Services" in page.text
+    assert "Something went wrong on our side" not in page.text
+    assert "invalid_grant" not in page.text
+
+    def busy(*args, **kwargs):
+        raise RefreshError("Internal Error", retryable=True)
+
+    # Google only being busy is not a reason to reconnect.
+    monkeypatch.setattr(admin_module, "operations_summary", busy)
+    page = c.get("/admin")
+    assert page.status_code == 500 and "Something went wrong on our side" in page.text
+
+
 def test_browse_does_not_say_reconnect_when_google_is_only_busy(owner_c, monkeypatch) -> None:
     from google.auth.exceptions import RefreshError
 
