@@ -27,6 +27,7 @@ import shutil
 import sys
 import sysconfig
 import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -260,18 +261,30 @@ _TARGET_COMMANDS = frozenset({"cp", "ln", "install"})
 _PREFIX_COMMANDS = frozenset(
     {"sudo", "doas", "command", "builtin", "env", "nice", "nohup", "time", "exec"}
 )  # fmt: skip
+# Shell words that come before a command inside a loop or a test: `do rm x` runs rm.
+_KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{"})
+# Commands that write, remove or change the files they are given.
+_WRITE_COMMANDS = frozenset(
+    {"tee", "truncate", "dd", "chmod", "chown", "chgrp", "sponge"}
+    | _REMOVE_COMMANDS
+    | _COPY_COMMANDS
+)
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "ash"})
 _FIND_ACTIONS = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fls")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Stands for text only known when the command runs (`$X`, `$(…)`): any text, also a
 # leading dot. A private-use character, so it is never a path's own.
 _ANY = "\ue000"
+# Starts a word that is only such text (`$X`, `"$(cat f)"`, `~/$X`): nothing in the
+# command says what it names. The text as written follows it.
+_UNPLACED = "\ue001"
 _GLOB = re.compile(r"[*?\[\ue000]")
 _MAX_WORDS = 400
 
 # (word, folder it is relative to, "look" | "sweep" | "remove" | "change" | "run" |
 # "source" | "link"). A sweep only looks, but reads every file under the folder it names.
-# Two more carry a refusal, not a path: "refuse" (the word says what) and "names".
+# Three more carry a refusal, not a path: "refuse" (the word says what), "names" and
+# "unplaced".
 # "run" (the program word), "source" (`. FILE`) and "link" (a link's source) count as a
 # change everywhere except where noted.
 Word = tuple[str, Path, str]
@@ -440,16 +453,42 @@ def _ansi(command: str) -> str:
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _DECLARING = frozenset({"export", "declare", "typeset", "local", "readonly"})
+_RUNTIME_TEXT = re.compile(r"[$`\ue000\ue001]")
+# Variables the shell itself changes while a command runs: never read from botrbac's
+# own environment.
+_SHELL_SET = frozenset(
+    {"HOME", "PWD", "OLDPWD", "RANDOM", "SRANDOM", "SECONDS", "EPOCHSECONDS", "LINENO", "_",
+     "REPLY", "BASHPID", "OPTARG", "OPTIND", "PIPESTATUS", "FUNCNAME", "IFS"}
+)  # fmt: skip
+# `$(mktemp)` makes a new file under the temporary folder: never one that exists.
+_MKTEMP = re.compile(r"\$\(\s*mktemp(\s+-[dq]+)*\s*\)|`\s*mktemp(\s+-[dq]+)*\s*`")
 
 
-def _assigned(tokens: list[str]) -> dict[str, str]:
-    """Variables the command itself sets to fixed text, once (`X=c; tee ~/.bashr$X`).
+class _Known(NamedTuple):
+    """What the command itself says about its variables."""
+
+    # Set once, to fixed text (`X=c`).
+    values: dict[str, str]
+    # A loop's variable and the fixed words it goes through (`for f in a b`).
+    lists: dict[str, list[str]]
+    # Named in any other way: set twice, added to, read into, set from run-time text.
+    # Only a variable the command never touches is read from botrbac's own environment.
+    touched: frozenset[str]
+
+
+_NOTHING_KNOWN = _Known({}, {}, frozenset())
+
+
+def _assigned(tokens: list[str]) -> _Known:
+    """Variables the command itself sets to fixed text, once (`X=c; tee ~/.bashr$X`),
+    and loop variables over fixed words (`for f in a b; do rm "$f"; done`).
     Not one set only for a program (`X=c tee …`), set twice, added to, handed to a
     builtin by name (`read X`), or set from text only known when the command runs.
     Where in the command it is set does not count: in `tee f$X; X=c` the first `$X` is
     read as `c` although the shell has not set it yet, which only checks more."""
     values: dict[str, set[str]] = {}
-    unknown: set[str] = {"HOME"}
+    lists: dict[str, list[list[str]]] = {}
+    unknown: set[str] = set()
     segments: list[list[str]] = [[]]
     for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
@@ -457,20 +496,34 @@ def _assigned(tokens: list[str]) -> dict[str, str]:
         else:
             segments[-1].append(tok)
     for seg in segments:
+        loop = len(seg) >= 3 and seg[0] == "for" and seg[2] == "in"
+        if loop and _NAME.fullmatch(seg[1]):
+            if any(_RUNTIME_TEXT.search(w) for w in seg[3:]):
+                unknown.add(seg[1])
+            else:
+                lists.setdefault(seg[1], []).append(seg[3:])
+            continue
         sets = [t for t in seg if _ASSIGNMENT.match(t)]
         declares = bool(seg) and seg[0] in _DECLARING
         alone = all(_ASSIGNMENT.match(t) for t in seg)
         for tok in seg:
             start = _NAME.match(tok)
             if start and (start.end() == len(tok) or tok[start.end()] in "+["):
-                unknown.add(start[0])  # `read X`, `X+=c`, `X[0]=c`
+                unknown.add(start[0])  # `read X`, `X+=c`, `X[0]=c`, `for X; do`
         for tok in sets:
             name, _, value = tok.partition("=")
-            if (alone or declares) and not re.search(r"[$`\ue000]", value):
+            if (alone or declares) and not _RUNTIME_TEXT.search(value):
                 values.setdefault(name, set()).add(value)
             else:
                 unknown.add(name)
-    return {n: next(iter(v)) for n, v in values.items() if len(v) == 1 and n not in unknown}
+    unknown |= {n for n in values if n in lists}
+    unknown |= {n for n, v in values.items() if len(v) > 1}
+    unknown |= {n for n, v in lists.items() if len(v) > 1}
+    return _Known(
+        {n: next(iter(v)) for n, v in values.items() if n not in unknown},
+        {n: v[0] for n, v in lists.items() if n not in unknown},
+        frozenset(unknown | set(values) | set(lists)),
+    )
 
 
 def _runtime(command: str, at: int) -> tuple[int, str | None]:
@@ -508,18 +561,23 @@ def _runtime(command: str, at: int) -> tuple[int, str | None]:
     return at, None
 
 
-def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, bool]:
+def _expanded(command: str, known: _Known | None = None, depth: int = 0) -> tuple[str, bool]:
     """(the command with each word's brace expansion written out, whether a word had
     too many names to write out). Quotes stay in place: only braces the shell reads
     are expanded, and a quoted script (`bash -c '…'`) is expanded when it is read.
     `$'…'` quoting is written as plain quotes first (_ansi).
 
-    With `known` (the variables the command sets itself, see _assigned), what the
-    shell fills in when the command runs is written out too: a known variable as its
-    value, and anything else (`$X`, `${X:-c}`, `$(…)`, backticks) as _ANY, which
-    matches any text, in a word that also has text of its own (`~/.bashr$X` reads as
-    `~/.bashr*`). A word that is only such text (`$X`, `"$(cat f)"`, `~/$X`) stays as
-    written: nothing in the command says what it names."""
+    With `known` (what the command says about its variables, see _assigned), what the
+    shell fills in when the command runs is written out too:
+    - a variable the command sets to fixed text, or one it never touches that botrbac's
+      own environment has, as its value; a loop's variable alone in a word as the
+      words it goes through; `$(mktemp)` as a file in the temporary folder;
+    - anything else (`$X`, `${X:-c}`, `$(…)`, backticks) as _ANY, which matches any
+      text, in a word that also has text of its own (`~/.bashr$X` reads as `~/.bashr*`);
+    - a word that is only such text (`$X`, `"$(cat f)"`, `~/$X`) as _UNPLACED and the
+      text as written: nothing in the command says what it names.
+    The command inside `$(…)` or backticks is added at the end, to be read as a
+    command of its own."""
     command = _ansi(command)
     dynamic = known is not None and ("$" in command or "`" in command)
     if "{" not in command and not dynamic:
@@ -527,10 +585,13 @@ def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, b
     out: list[str] = []
     word: list[str] = []
     live: list[str] = []
-    filled: list[str] = []  # the text each _ANY in this word stands for, in order
+    filled: list[tuple[str, str | None]] = []  # each _ANY in this word: its text, its name
+    inner: list[str] = []  # the commands inside $(…) and backticks
     quote = ""  # the quote we are inside: ' or "
     many = False
     names = 0
+    safe_mktemp = "TMPDIR" not in command
+    temporary = str(Path(tempfile.gettempdir()) / "tmp.made-by-mktemp")
 
     def flush() -> None:
         nonlocal many, names
@@ -538,10 +599,20 @@ def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, b
             return
         text = "".join(word)
         marks = "".join(live)
-        if filled and not re.sub(rf"[{_ANY}~./'\"\\\s-]", "", text):
-            # Only run-time text: put it back as written.
+        bare = re.sub(r"['\"\\]", "", text)
+        if filled and bare == _ANY and known and filled[0][1] in known.lists:
+            # A loop's variable alone: each word it goes through.
+            out.append(" ".join(shlex.quote(v) for v in known.lists[filled[0][1] or ""]))
+            word.clear()
+            live.clear()
+            filled.clear()
+            return
+        if filled and not bare.startswith("-") and not re.sub(rf"[{_ANY}~./\s]", "", bare):
+            # Only run-time text: as written, marked.
             parts = text.split(_ANY)
-            text = "".join(a + b for a, b in zip(parts, [*filled, ""], strict=True))
+            texts = [f[0] for f in filled]
+            written = "".join(a + b for a, b in zip(parts, [*texts, ""], strict=True))
+            text = _UNPLACED + shlex.quote(written)
             marks = "0" * len(text)
         spelled = [text]
         if "{" in text and len(text) > _BRACE_WORD:
@@ -564,6 +635,18 @@ def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, b
         live.clear()
         filled.clear()
 
+    def value_of(name: str | None, written: str) -> str | None:
+        """The fixed text this expansion stands for, None when only the shell knows."""
+        if known is None:
+            return None
+        if name is None:
+            return temporary if safe_mktemp and _MKTEMP.fullmatch(written) else None
+        if name in known.values:
+            return known.values[name]
+        if name not in known.touched and name not in _SHELL_SET and name not in known.lists:
+            return os.environ.get(name)
+        return None
+
     at = 0
     while at < len(command):
         char = command[at]
@@ -572,11 +655,20 @@ def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, b
             live += ["0", "0"]
             at += 2
             continue
-        if dynamic and quote != "'" and char in "$`" and char != _ANY:
+        if dynamic and quote != "'" and char in "$`":
             end, name = _runtime(command, at)
             if end > at and name != "HOME":
-                if known and name in known:
-                    value = known[name]
+                written = command[at:end]
+                value = value_of(name, written)
+                if value is None:
+                    word.append(_ANY)
+                    live.append("0")
+                    filled.append((written, name))
+                    if written.startswith("$(") and not written.startswith("$(("):
+                        inner.append(written[2:-1])
+                    elif written.startswith("`"):
+                        inner.append(written[1:-1])
+                else:
                     if quote:
                         pieces = [re.sub(r'([\\"$`])', r"\\\1", value)]
                     else:
@@ -593,10 +685,6 @@ def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, b
                             out.append(" ")
                         word += list(piece)
                         live += ["0"] * len(piece)
-                else:
-                    word.append(_ANY)
-                    live.append("0")
-                    filled.append(command[at:end])
                 at = end
                 continue
         if quote:
@@ -612,13 +700,17 @@ def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, b
             flush()
             out.append(char)
         else:
-            word.append("?" if dynamic and char == _ANY else char)
+            word.append("?" if dynamic and char in (_ANY, _UNPLACED) else char)
             live.append("1")
         at += 1
     flush()
     if many or names > _BRACE_NAMES * 4:
         return command, True
-    return "".join(out), False
+    for script in inner[:20] if depth < 3 else []:
+        text, more = _expanded(script, known, depth + 1)
+        many = many or more
+        out.append(" ; " + text)
+    return "".join(out), many
 
 
 def _lex(command: str) -> list[str]:
@@ -681,7 +773,9 @@ def _recursive(name: str, args: list[str]) -> bool:
 def _command_args(seg: list[str]) -> list[str]:
     """A command's words without the assignments and wrappers before its program."""
     args = list(seg)
-    while args and (_ASSIGNMENT.match(args[0]) or args[0] in _PREFIX_COMMANDS):
+    while args and (
+        _ASSIGNMENT.match(args[0]) or args[0] in _PREFIX_COMMANDS or args[0] in _KEYWORDS
+    ):
         args.pop(0)
     return args
 
@@ -707,7 +801,7 @@ def _shell_words(
     in the line could change what they copy before they run."""
     segments: list[list[str]] = [[]]
     # Twice: once to see which variables the command sets, then with those filled in.
-    text, many = _expanded(command, _assigned(_lex(_expanded(command)[0])))
+    text, many = _expanded(command, _assigned(_lex(_expanded(command, _NOTHING_KNOWN)[0])))
     tokens = _lex(text)[: _MAX_WORDS * 4]
     for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
@@ -784,10 +878,23 @@ def _shell_words(
                 what = "run"  # the program itself: running it is not changing it
             else:
                 what = kind
-            out.append((word, base, what))
             # `dd of=FILE`, `--output=FILE`, `--link-dest=DIR`: the value is a path too.
             name_part, eq, value = word.partition("=")
-            if eq and value and (word.startswith("-") or name_part.isalpha()):
+            value = value if eq and (word.startswith("-") or name_part.isalpha()) else ""
+            # A write to a name only the shell knows (`tee $X`, `> "$(cat f)"`,
+            # `dd of=$X`): nothing says it is not a protected file.
+            nameless = word.startswith(_UNPLACED) or (
+                _ANY in value and not re.sub(rf"[{_ANY}~./]", "", value)
+            )
+            redirected = i > 0 and ">" in args[i - 1] and set(args[i - 1]) <= set("<>&|")
+            writes = name in _WRITE_COMMANDS or (
+                name in ("sed", "perl") and any(re.match(r"-[a-zA-Z]*i", a) for a in rest)
+            )
+            if nameless and (redirected or (writes and i > 0 and what in ("change", "remove"))):
+                out.append((word.lstrip(_UNPLACED).replace(_ANY, "$…"), base, "unplaced"))
+            if not nameless or not value:
+                out.append((word, base, what))
+            if value and not nameless:
                 out.append((value, base, what))
             if sweep and i > 0:
                 out.append((word, base, "sweep"))
@@ -1579,6 +1686,12 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
             return (
                 "it uses a brace expansion ({a,b} or {1..9}) that makes more names than "
                 f"botrbac checks ({_BRACE_NAMES:,} from one word). Write the names out"
+            )
+        if kind == "unplaced":
+            return (
+                f"it writes to {word[:80]}, a name only known when the command runs, so "
+                "botrbac cannot tell that it is not a file it protects. Write the name "
+                "out, or set the variable to it in the same command"
             )
         if kind == "refuse":  # the word says what (`git config core.fsmonitor`)
             found = found or word

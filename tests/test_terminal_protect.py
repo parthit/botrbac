@@ -382,6 +382,25 @@ def test_refusal_says_what_matched_and_follows_paths_with_spaces(home) -> None:
         "cat ~/.config/$A/credentials.json",
         "cat ~/.config/botrba$X/credentials.json",
         "rm .claude/$f",
+        # A write to a name that is only such text: nothing says it is not protected.
+        "echo x | tee $X",
+        'echo x | tee "$(cat names.txt)"',
+        "echo x | tee ~/$X",
+        'echo x > "$OUT"',
+        "echo x >> $1",
+        "rm $(find . -name x)",
+        'rm -rf "$f"',
+        "dd if=/dev/zero of=$X",
+        "sed -i s/a/b/ $F",
+        'cp a "$DEST"',
+        'while read f; do rm "$f"; done < list',
+        'for f in $(ls); do rm "$f"; done',
+        "TMPDIR=~/.claude; echo x > $(mktemp)",
+        # A loop over fixed words is read word by word.
+        'for f in a .mcp.json; do rm "$f"; done',
+        # The command inside $(…) is still read as a command.
+        "echo x$(rm ~/.bashrc)",
+        'echo "$(rm ~/.bashrc)"',
         # More names than are checked.
         "echo x | tee ~/.bashr{c,}{,a}{,b}{,c}{,d}{,e}{,f}{,g}{,h}{,i}{,j}",
         "touch f{1..5000}",
@@ -411,9 +430,22 @@ def test_a_protected_path_the_shell_writes_out_is_refused(home, command) -> None
         "echo x > out/$name.json",
         'rm -rf "$TMPDIR/build"',
         'echo "$(date) done" > log.txt',
-        "echo x | tee $X",
-        'echo x | tee "$(cat names.txt)"',
         "echo x | tee '~/.bashr$X'",  # single quotes: `$X` is text
+        # Run-time names the command itself settles.
+        "T=$(mktemp); echo x > $T; cat $T; rm $T",
+        'T="$(mktemp -d)"; cp a $T/; rm -rf "$T"',
+        'F=out.txt; echo x > "$F"; rm $F',
+        'for f in a b; do rm "$f"; done',
+        'for f in *.tmp; do mv "$f" "$f.bak"; done',
+        # Not a write to a file it names.
+        "kill $(pgrep x)",
+        "cd $(git rev-parse --show-toplevel)",
+        "docker stop $(docker ps -q)",
+        'cat "$f"',
+        'cp "$SRC" out/',
+        "sed s/a/b/ $F",
+        "python $SCRIPT --out x",
+        "echo x > /dev/null 2>&1",
         "git commit -m \"$(cat <<'EOF'\nfix {a,b}\nEOF\n)\"",
         'echo "$HOME" $PATH:/x $? $1',
         "echo $'{a,b}\\n' $\"hi\"",
@@ -480,12 +512,33 @@ def test_the_refusal_for_too_many_names_says_the_limit() -> None:
         ('X=" a "; cat f${X}g', ["X= a ", ";", "cat", "f", "a", "g"]),
         ("tee ~/.bashr$X", ["tee", "~/.bashr\ue000"]),
         ("tee ~/.bashr$X{,x}", ["tee", "~/.bashr\ue000", "~/.bashr\ue000x"]),
-        ('tee $X ~/$X "$(cat f)"', ["tee", "$X", "~/$X", "$(cat f)"]),
+        (
+            'tee $X ~/$X "$(cat f)"',
+            ["tee", "\ue001$X", "\ue001~/$X", '\ue001"$(cat f)"', ";", "cat", "f"],
+        ),
+        ("for f in a b; do rm $f x$f; done", None),
         ("tee $HOME/.bashrc \\$X", ["tee", "$HOME/.bashrc", "$X"]),
     ],
 )
 def test_run_time_text_is_filled_in_or_read_as_any_text(command, words) -> None:
-    from botrbac_cli.protect import _assigned, _expanded, _lex
+    from botrbac_cli.protect import _NOTHING_KNOWN, _assigned, _expanded, _lex
 
-    known = _assigned(_lex(_expanded(command)[0]))
-    assert _lex(_expanded(command, known)[0]) == words
+    known = _assigned(_lex(_expanded(command, _NOTHING_KNOWN)[0]))
+    found = _lex(_expanded(command, known)[0])
+    if words is None:
+        assert found[found.index("rm") :] == ["rm", "a", "b", "x\ue000", ";", "done"]
+    else:
+        assert found == words
+
+
+def test_a_variable_the_command_never_sets_is_read_from_the_environment(home, monkeypatch) -> None:
+    monkeypatch.setenv("NOTES", str(home / "home" / ".bashrc"))
+    (home / "home" / ".bashrc").write_text("")
+    assert not check("claude-code", _call("Bash", command="echo x | tee $NOTES"), None, False)[0]
+    monkeypatch.setenv("NOTES", "notes.txt")
+    assert check("claude-code", _call("Bash", command="echo x | tee $NOTES"), None, False)[0]
+
+
+def test_the_refusal_for_an_unplaced_write_says_what_to_do() -> None:
+    reason = refusal("Bash", {"command": 'echo x > "$OUT"'}) or ""
+    assert '"$OUT"' in reason and "set the variable to it in the same command" in reason

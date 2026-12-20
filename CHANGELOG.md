@@ -382,8 +382,14 @@ From a later red-team run against the Terminal's hook:
   protected file under any role. A variable the command sets itself is read as its value; any other
   variable, `$(…)` or backticks inside a word that has text of its own is read as any text, as if `*`
   stood there. So `rm .claude/$f` is refused, and so is `echo x > $OUT/settings.json` in a project with
-  a `.claude/settings.json`. A word that is only such text (`tee $X`, `tee "$(cat f)"`) still passes:
-  nothing in the command says where it goes.
+  a `.claude/settings.json`.
+- Terminal: Protected files refuses a write to a name that is only known when the command runs:
+  `tee $X`, `echo x > "$OUT"`, `rm $(find …)`, `cp a "$DEST"`, `sed -i … $F`, `dd of=$X`,
+  `while read f; do rm "$f"; done`. Nothing in such a command says it is not a protected file.
+  **This blocks commands that passed before.** Still read, and allowed: a variable set in the same
+  command (`F=out.txt; echo x > "$F"`), a loop over fixed words (`for f in a b; do rm "$f"; done`),
+  `$(mktemp)`, and a variable botrbac's own environment has. Commands that do not write the file they
+  name (`kill $(pgrep x)`, `cd $(…)`, `cat "$f"`) are unchanged.
 - Terminal: a tool whose name starts like a read but says it does more (`list_and_overwrite`,
   `listoverwrite`, `get_exec`, `get_shell`, `view_run`, `read_and_send`) is no longer treated as
   read-only by Protected files. Plain read names (`list_commits`, `get_dataset`) are unchanged.

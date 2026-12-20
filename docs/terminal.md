@@ -699,14 +699,25 @@ cover that, from strongest to weakest:
   (`botrba$'\x63'`), `cd DIR && …` and `sh -c` are followed, and a command whose braces make more than about a thousand names, nest too deep to follow, or sit in
   a word over 4,096 characters is refused (write the names out); looking (`ls`, `find`,
   `grep`) and `mkdir` stay allowed.
-  Text the shell fills in when the command runs is read as far as the command shows it. A variable the
-  command sets itself, once and to fixed text, is read as its value (`X=c; tee ~/.bashr$X`,
-  `F=~/.bashrc; tee $F`). Any other variable, `${X:-…}`, `$(…)` or backticks inside a word that has
-  text of its own is read as "any text", as if you had written `*` there: `tee ~/.bashr$X` and
-  `rm .claude/$f` are refused, and so is `echo x > $OUT/settings.json` in a project that has a
-  `.claude/settings.json` (name the folder to get past that). This is still a speed bump, not a wall:
-  a word that is only such text (`tee $X`, `tee "$(cat names.txt)"`, `tee ~/$X`) says nothing about
-  where it goes and passes, as does a path written by a script or built by another program.
+  Text the shell fills in when the command runs is read as far as the command shows it:
+  - A variable the command sets itself, once and to fixed text, is read as its value
+    (`X=c; tee ~/.bashr$X`, `F=~/.bashrc; tee $F`). So is a loop's variable over fixed words
+    (`for f in a b; do rm "$f"; done`), `$(mktemp)` (a new file in the temporary folder), and a variable
+    the command never sets that botrbac's own environment has.
+  - Any other variable, `${X:-…}`, `$(…)` or backticks inside a word that has text of its own is read as
+    "any text", as if you had written `*` there: `tee ~/.bashr$X` and `rm .claude/$f` are refused, and so
+    is `echo x > $OUT/settings.json` in a project that has a `.claude/settings.json`.
+  - A write to a name that is only such text is refused, since nothing says it is not a protected file:
+    `tee $X`, `echo x > "$OUT"`, `rm $(find …)`, `cp a "$DEST"`, `sed -i … $F`, `dd of=$X`,
+    `while read f; do rm "$f"; done`. This covers `>` and `>>`, `tee`, `rm`, `mv`, `cp`, `ln`,
+    `install`, `rsync`, `truncate`, `dd`, `chmod`, `chown`, `sed -i` and `perl -i`. To get past it,
+    write the name out or set the variable in the same command (`F=out.txt; echo x > "$F"`).
+    Other commands with such a word (`kill $(pgrep x)`, `cd $(git rev-parse --show-toplevel)`,
+    `python $SCRIPT`) pass.
+  - The command inside `$(…)` or backticks is read as a command of its own.
+
+  This is still a speed bump, not a wall: a program other than those above that is handed a run-time
+  name, a script, or a path built by another program still gets past it.
   A tool whose name starts like a read (`get_…`, `list_…`) but also says it does more
   (`list_and_overwrite`, `get_exec`, `read_and_send`, `view_run`, also `list_commands` and
   `get_script`) is checked as one that can change files.
