@@ -27,6 +27,11 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Vault from a computer.** An agent behind `botrbac gateway` can list and read Vault items
+  (`botrbac/vault_list`, `botrbac/vault_read`) once the computer's role allows those tools and you
+  tick the computer under **Who can read** on the item. Both are off to begin with. Reads are signed
+  with the computer's key and logged with the agent, the computer and the reason.
+  [docs/vault.md](docs/vault.md#from-a-computer-bot-rbac-terminal)
 - **Vault (experimental): keep an API key, a password or a small file for your assistants.** On
   **Files → Vault** you save an item under a name and a description. An assistant sees those, never the
   value (`vault_list`), until it asks for that one item and says why (`vault_read`); every request is in

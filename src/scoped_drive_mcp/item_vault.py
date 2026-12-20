@@ -210,6 +210,12 @@ class Caller:
         return self.grant is not None and self.grant in item.readers
 
 
+def terminal_reader(terminal_id: str) -> str:
+    """What an item's `readers` names for one of the person's computers (Bot RBAC
+    Terminal), next to the grant ids of connected apps."""
+    return "terminal:" + terminal_id
+
+
 def _clean(text: str, limit: int) -> str:
     """One line of the person's own words: no control or direction-changing characters."""
     kept = "".join(

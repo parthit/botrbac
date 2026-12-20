@@ -190,6 +190,17 @@ class Api:
         content = json.dumps(body, separators=(",", ":")).encode()
         return self._call("POST", identity.AUDIT_PATH, sign=content)
 
+    def vault_list(self, agent: str = "") -> dict[str, Any]:
+        """Names and descriptions of the Vault items this computer may read. No values."""
+        content = json.dumps({"agent": agent}, separators=(",", ":")).encode()
+        return self._call("POST", identity.VAULT_LIST_PATH, sign=content)
+
+    def vault_read(self, item_id: str, reason: str, agent: str = "") -> dict[str, Any]:
+        """One item's value, or {"error", "message"} when it is refused."""
+        body = {"item_id": item_id, "reason": reason, "agent": agent}
+        content = json.dumps(body, separators=(",", ":")).encode()
+        return self._call("POST", identity.VAULT_READ_PATH, sign=content)
+
     def checkpoint(self) -> dict[str, Any]:
         """The website's signed checkpoint of this terminal's chain (chain.py)."""
         return self._call("GET", "/api/terminal/checkpoint")

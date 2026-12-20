@@ -70,11 +70,11 @@
         <form class="stack" method="post" action="/vault/{{ i.id }}/readers">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <label class="check"><input type="radio" name="who" value="all"{% if i.readers is none %} checked{% endif %}> <span>Every assistant with Vault on</span></label>
-          <label class="check"><input type="radio" name="who" value="chosen"{% if i.readers is not none %} checked{% endif %}> <span>Only these assistants</span></label>
+          <label class="check"><input type="radio" name="who" value="chosen"{% if i.readers is not none %} checked{% endif %}> <span>Only these assistants and computers</span></label>
           {% for a in apps %}
           <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}"{% if i.readers is not none and a.id in i.readers %} checked{% endif %}> <span>{{ a.name }}</span></label>
           {% else %}
-          <p class="muted small">No assistant is connected yet.</p>
+          <p class="muted small">No assistant or computer is connected yet.</p>
           {% endfor %}
           <div class="actions"><button type="submit">Save who can read</button></div>
         </form>

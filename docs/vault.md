@@ -45,7 +45,7 @@ None, until you choose. Each connected app has its own **Vault** switch, on the 
 the app and under **Connections** afterwards, and it starts **off** for every app, including apps you
 connected before the Vault existed. With the switch off the two tools are neither listed nor callable.
 
-Two kinds of caller never get the Vault: a pre-shared `API_TOKENS` entry (it has no switch to turn on)
+Two kinds of caller never get the Vault through `/mcp`: a pre-shared `API_TOKENS` entry (it has no switch to turn on)
 and a call through a named role (`/mcp/role/<role>`). Any level can read once switched on: reading a
 value is a read, so **Read only** is enough.
 
@@ -73,6 +73,31 @@ to **Read and edit**.
 
 Who can read is kept per connection. If you disconnect an app and connect it again it is a new
 connection: tick it again on the items it should read, including the ones it saved before.
+
+## From a computer (Bot RBAC Terminal)
+
+An agent running on one of your computers, behind [`botrbac gateway`](terminal.md), can list and read
+Vault items too. Two things have to be true, and both start off:
+
+1. **The computer's role allows the tools.** They are `botrbac/vault_list` and `botrbac/vault_read`.
+   Add them to the role on the website (or `botrbac/vault_*`). **Read-only**, the role a new computer
+   gets, does not carry them; **Full access** does.
+2. **You chose the computer for the item.** Under **Who can read** on the item, pick *Only these
+   assistants and computers* and tick the computer. A computer has no switch for the whole Vault:
+   *Every assistant with Vault on* never includes one.
+
+The agent then sees `botrbac__vault_list` and `botrbac__vault_read` among the gateway's tools. They
+answer as the tools below do, and a read is in the Vault's log as "*agent* on *computer*" with its
+reason, on your Activity, and in the computer's own Terminal activity (the tool and the decision, not
+the value).
+
+- The request is signed with the computer's own key, so a copied access token alone reads nothing. A
+  computer that logged in before computers had keys has to run `botrbac login` again.
+- The agent's name in the log is what the agent calls itself. The computer's name is the one you gave it.
+- A computer cannot save to the Vault.
+- What is said under [What to know before you rely on it](#what-to-know-before-you-rely-on-it) holds
+  here as well: once read, the value is in the agent's context. On your own computer the agent can
+  also write it to a file or pass it to a command, as far as its role lets it.
 
 ## The tools
 
