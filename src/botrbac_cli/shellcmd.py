@@ -39,12 +39,14 @@ SHELL_TOOLS: dict[str, frozenset[str]] = {
 # Both must be allowed: `sudo gh` needs cmd/sudo and cmd/gh.
 WRAPPERS = frozenset(
     {"sudo", "env", "time", "nohup", "xargs", "command", "exec", "nice", "ionice", "setsid",
-     "stdbuf", "timeout", "flock", "taskset", "unbuffer", "systemd-run", "pkexec"}
+     "stdbuf", "timeout", "flock", "taskset", "unbuffer", "systemd-run", "pkexec", "doas",
+     "chroot", "busybox", "chronic"}
 )  # fmt: skip
 # Wrappers that take words of their own before the program: `timeout 5 gh` (the time),
-# `flock FILE gh` (the lock file), `taskset 0x3 gh` (the CPUs). After them the program
-# must come: these wrappers read no option there, so `timeout 5 -k 1 gh` is refused.
-_WRAPPER_OPERANDS = {"timeout": 1, "flock": 1, "taskset": 1}
+# `flock FILE gh` (the lock file), `taskset 0x3 gh` (the CPUs), `chroot DIR gh`. After
+# them the program must come: these wrappers read no option there, so `timeout 5 -k 1 gh`
+# is refused.
+_WRAPPER_OPERANDS = {"timeout": 1, "flock": 1, "taskset": 1, "chroot": 1}
 # Each wrapper's options: (short flags taking a value, short flags without one, long
 # options taking a value, long options without one). An option not listed here makes
 # the command unreadable (blocked): `sudo -u gh rm` must not read `gh` as the program.
@@ -97,6 +99,12 @@ _WRAPPER_OPTIONS: dict[str, tuple[str, str, frozenset[str], frozenset[str]]] = {
                    "no-block", "same-dir", "remain-after-exit", "no-ask-password"}),
     ),
     "pkexec": ("", "", frozenset({"user"}), frozenset({"disable-internal-agent", "keep-cwd"})),
+    # Not `-s`: that starts a shell.
+    "doas": ("uaC", "nL", frozenset(), frozenset()),
+    "chroot": ("", "", frozenset({"userspec", "groups"}), frozenset({"skip-chdir"})),
+    # `busybox rm x` runs its own rm: the applet is the program.
+    "busybox": ("", "", frozenset(), frozenset({"list", "list-full", "help"})),
+    "chronic": ("", "ve", frozenset(), frozenset()),
 }  # fmt: skip
 
 

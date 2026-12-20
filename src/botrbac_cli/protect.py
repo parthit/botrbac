@@ -63,7 +63,20 @@ READ_TOOLS = frozenset(
 _READ_PREFIXES = ("read", "get", "list", "search", "find", "view", "glob", "grep", "stat")
 # A name that starts like a read but also says it writes (`get_and_write`) is not one.
 _WRITE_WORDS = ("write", "edit", "update", "create", "delete", "remove", "move", "rename",
-                "set", "put", "save", "patch", "append", "replace")  # fmt: skip
+                "set", "put", "save", "patch", "append", "replace", "overwrite", "exec", "shell",
+                "eval", "spawn", "invoke", "send", "upload", "insert", "install", "kill",
+                "truncate", "modify", "trash", "deploy", "publish", "submit", "cmd", "command",
+                "script")  # fmt: skip
+# Whole words only: `view_run` runs something, `list_runs` and `get_callers` do not.
+_WRITE_EXACT = frozenset({"run", "call", "do"})
+# The same said without a break between the words (`listoverwrite`). Only words that
+# do not sit inside an ordinary name (`set` is in `dataset`, `script` in `description`).
+_WRITE_INSIDE = ("overwrite", "delete", "remove", "execute", "upload", "write")
+# `list_and_overwrite`: a name that says it does a second thing is a read only if that
+# thing is one too.
+_JOINERS = frozenset({"and", "or", "then"})
+_READ_SECOND = ("filter", "sort", "count", "show", "print", "summar", "format", "parse",
+                "compare", "check", "valid", "display")  # fmt: skip
 
 
 def _variants(path: Path) -> set[str]:
@@ -250,7 +263,10 @@ _PREFIX_COMMANDS = frozenset(
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "ash"})
 _FIND_ACTIONS = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fls")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_GLOB = re.compile(r"[*?\[]")
+# Stands for text only known when the command runs (`$X`, `$(…)`): any text, also a
+# leading dot. A private-use character, so it is never a path's own.
+_ANY = "\ue000"
+_GLOB = re.compile(r"[*?\[\ue000]")
 _MAX_WORDS = 400
 
 # (word, folder it is relative to, "look" | "sweep" | "remove" | "change" | "run" |
@@ -422,17 +438,94 @@ def _ansi(command: str) -> str:
     return "".join(out)
 
 
-def _expanded(command: str) -> tuple[str, bool]:
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_DECLARING = frozenset({"export", "declare", "typeset", "local", "readonly"})
+
+
+def _assigned(tokens: list[str]) -> dict[str, str]:
+    """Variables the command itself sets to fixed text, once (`X=c; tee ~/.bashr$X`).
+    Not one set only for a program (`X=c tee …`), set twice, added to, handed to a
+    builtin by name (`read X`), or set from text only known when the command runs."""
+    values: dict[str, set[str]] = {}
+    unknown: set[str] = {"HOME"}
+    segments: list[list[str]] = [[]]
+    for tok in tokens:
+        if tok and set(tok) <= set(";&|()"):
+            segments.append([])
+        else:
+            segments[-1].append(tok)
+    for seg in segments:
+        sets = [t for t in seg if _ASSIGNMENT.match(t)]
+        declares = bool(seg) and seg[0] in _DECLARING
+        alone = all(_ASSIGNMENT.match(t) for t in seg)
+        for tok in seg:
+            start = _NAME.match(tok)
+            if start and (start.end() == len(tok) or tok[start.end()] in "+["):
+                unknown.add(start[0])  # `read X`, `X+=c`, `X[0]=c`
+        for tok in sets:
+            name, _, value = tok.partition("=")
+            if (alone or declares) and not re.search(r"[$`\ue000]", value):
+                values.setdefault(name, set()).add(value)
+            else:
+                unknown.add(name)
+    return {n: next(iter(v)) for n, v in values.items() if len(v) == 1 and n not in unknown}
+
+
+def _runtime(command: str, at: int) -> tuple[int, str | None]:
+    """A `$…` or backtick expansion that starts at `at`: (where it ends, the variable's
+    name when it is a plain `$NAME` or `${NAME}`). (at, None) when there is none."""
+    size = len(command)
+    if command[at] == "`":
+        end = at + 1
+        while end < size and command[end] != "`":
+            end += 2 if command[end] == "\\" else 1
+        return (end + 1, None) if end < size else (at, None)
+    after = command[at + 1 : at + 2]
+    if after in ("(", "{"):
+        close = ")" if after == "(" else "}"
+        depth, end = 0, at + 1
+        while end < size:
+            if command[end] == "\\":
+                end += 2
+                continue
+            if command[end] == after:
+                depth += 1
+            elif command[end] == close:
+                depth -= 1
+                if depth == 0:
+                    inner = command[at + 2 : end]
+                    plain = after == "{" and _NAME.fullmatch(inner)
+                    return end + 1, inner if plain else None
+            end += 1
+        return at, None
+    name = _NAME.match(command, at + 1)
+    if name is not None:
+        return name.end(), name[0]
+    if after and (after.isdigit() or after in "@*#?$!-"):
+        return at + 2, None
+    return at, None
+
+
+def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, bool]:
     """(the command with each word's brace expansion written out, whether a word had
     too many names to write out). Quotes stay in place: only braces the shell reads
     are expanded, and a quoted script (`bash -c '…'`) is expanded when it is read.
-    `$'…'` quoting is written as plain quotes first (_ansi)."""
+    `$'…'` quoting is written as plain quotes first (_ansi).
+
+    With `known` (the variables the command sets itself, see _assigned), what the
+    shell fills in when the command runs is written out too: a known variable as its
+    value, and anything else (`$X`, `${X:-c}`, `$(…)`, backticks) as _ANY, which
+    matches any text, in a word that also has text of its own (`~/.bashr$X` reads as
+    `~/.bashr*`). A word that is only such text (`$X`, `"$(cat f)"`, `~/$X`) stays as
+    written: nothing in the command says what it names."""
     command = _ansi(command)
-    if "{" not in command:
+    dynamic = known is not None and ("$" in command or "`" in command)
+    if "{" not in command and not dynamic:
         return command, False
     out: list[str] = []
     word: list[str] = []
     live: list[str] = []
+    filled: list[str] = []  # the text each _ANY in this word stands for, in order
     quote = ""  # the quote we are inside: ' or "
     many = False
     names = 0
@@ -442,10 +535,16 @@ def _expanded(command: str) -> tuple[str, bool]:
         if not word:
             return
         text = "".join(word)
+        marks = "".join(live)
+        if filled and not re.sub(rf"[{_ANY}~./'\"\\\s-]", "", text):
+            # Only run-time text: put it back as written.
+            parts = text.split(_ANY)
+            text = "".join(a + b for a, b in zip(parts, [*filled, ""], strict=True))
+            marks = "0" * len(text)
         spelled = [text]
         if "{" in text and len(text) <= _BRACE_WORD:
             try:
-                spelled = _braces(text, "".join(live))
+                spelled = _braces(text, marks)
             except _TooManyNames:
                 many = True
             if len(spelled) > 1:
@@ -453,6 +552,7 @@ def _expanded(command: str) -> tuple[str, bool]:
         out.append(" ".join(spelled))
         word.clear()
         live.clear()
+        filled.clear()
 
     at = 0
     while at < len(command):
@@ -462,6 +562,23 @@ def _expanded(command: str) -> tuple[str, bool]:
             live += ["0", "0"]
             at += 2
             continue
+        if dynamic and quote != "'" and char in "$`" and char != _ANY:
+            end, name = _runtime(command, at)
+            if end > at and name != "HOME":
+                if known and name in known:
+                    value = known[name]
+                    if quote:
+                        value = re.sub(r'([\\"$`])', r"\\\1", value)
+                    elif value:
+                        value = shlex.quote(value)
+                    word += list(value)
+                    live += ["0"] * len(value)
+                else:
+                    word.append(_ANY)
+                    live.append("0")
+                    filled.append(command[at:end])
+                at = end
+                continue
         if quote:
             if char == quote:
                 quote = ""
@@ -475,7 +592,7 @@ def _expanded(command: str) -> tuple[str, bool]:
             flush()
             out.append(char)
         else:
-            word.append(char)
+            word.append("?" if dynamic and char == _ANY else char)
             live.append("1")
         at += 1
     flush()
@@ -569,7 +686,8 @@ def _shell_words(
     or an archive's contents somewhere go in `copies` (_copy). `alone`: no other command
     in the line could change what they copy before they run."""
     segments: list[list[str]] = [[]]
-    text, many = _expanded(command)
+    # Twice: once to see which variables the command sets, then with those filled in.
+    text, many = _expanded(command, _assigned(_lex(_expanded(command)[0])))
     tokens = _lex(text)[: _MAX_WORDS * 4]
     for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
@@ -1212,9 +1330,9 @@ def _glob_matches(parts: list[str], path: Path) -> bool:
     if len(parts) != len(names):
         return False
     for pat, name in zip(parts, names, strict=True):
-        if name.startswith(".") and not pat.startswith("."):
+        if name.startswith(".") and not pat.startswith((".", _ANY)):
             return False  # `*` does not match a leading dot
-        if not fnmatch.fnmatchcase(name, pat):
+        if not fnmatch.fnmatchcase(name, pat.replace(_ANY, "*")):
             return False
     return True
 
@@ -1227,8 +1345,12 @@ def _candidates(word: str, base: Path) -> tuple[list[Path], list[str] | None]:
         return paths, None
     try:
         pattern = _expand(word)
-        found = glob.iglob(pattern if os.path.isabs(pattern) else str(base / pattern))
-        paths += [Path(os.path.realpath(p)) for p in itertools.islice(found, 50)]
+        pattern = pattern if os.path.isabs(pattern) else str(base / pattern)
+        # Run-time text may start with a dot, which `*` alone does not match.
+        dotted = re.sub(rf"(^|/){_ANY}", r"\1.*", pattern)
+        for spelled in dict.fromkeys((pattern.replace(_ANY, "*"), dotted.replace(_ANY, "*"))):
+            found = glob.iglob(spelled)
+            paths += [Path(os.path.realpath(p)) for p in itertools.islice(found, 50)]
     except (OSError, ValueError, RuntimeError, re.error):
         pass
     return paths, _pattern_parts(word, base)
@@ -1398,9 +1520,15 @@ def is_read_only(tool: str) -> bool:
         return True
     lower = name.lower()
     words = re.split(r"[_\-.]+|(?<=[a-z])(?=[A-Z])", name)
-    return lower.startswith(_READ_PREFIXES) and not any(
-        w.lower().startswith(_WRITE_WORDS) for w in words[1:]
-    )
+    if not lower.startswith(_READ_PREFIXES):
+        return False
+    rest = [w.lower() for w in words[1:] if w]
+    if any(w.startswith(_WRITE_WORDS) or w in _WRITE_EXACT for w in rest):
+        return False
+    for before, word in zip(rest, rest[1:], strict=False):
+        if before in _JOINERS and not word.startswith((*_READ_PREFIXES, *_READ_SECOND)):
+            return False
+    return not any(w in lower for w in _WRITE_INSIDE)
 
 
 def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
@@ -1430,7 +1558,7 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         if kind == "names":
             return (
                 "it uses a brace expansion ({a,b} or {1..9}) that makes more names than "
-                "botrbac checks. Write the names out"
+                f"botrbac checks ({_BRACE_NAMES:,} from one word). Write the names out"
             )
         if kind == "refuse":  # the word says what (`git config core.fsmonitor`)
             found = found or word

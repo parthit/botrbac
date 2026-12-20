@@ -394,10 +394,10 @@ never count as `cmd/` patterns.
 The command is read conservatively. It is split on `;`, `&&`, `||`, `|`, `&` and new lines; each part's
 program is its first word after `VAR=value` assignments, and `/usr/bin/gh` counts as `gh`. A wrapper
 (`sudo`, `env`, `time`, `nohup`, `xargs`, `command`, `exec`, `nice`, `ionice`, `setsid`, `stdbuf`,
-`timeout`, `flock`, `taskset`, `unbuffer`, `systemd-run`, `pkexec`) must be allowed itself **and** so
-must the program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`, and `timeout 5 gh` needs
+`timeout`, `flock`, `taskset`, `unbuffer`, `systemd-run`, `pkexec`, `doas`, `chroot`, `busybox`,
+`chronic`) must be allowed itself **and** so must the program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`, and `timeout 5 gh` needs
 `cmd/timeout` and `cmd/gh`. A form of these that botrbac cannot follow is blocked (`flock FILE -c '…'`,
-`taskset -p`, `systemd-run -p …`, an option after `timeout`'s time). The call is **blocked** when the command uses
+`taskset -p`, `systemd-run -p …`, `doas -s`, an option after `timeout`'s time). The call is **blocked** when the command uses
 `$(…)`, backticks, `<(…)`, `>(…)`, `eval`, `bash -c`/`sh -c`, a `( … )` subshell, shell control flow
 (`if`, `for`, `while`, `case`, `!` …), a variable as the program, or anything else it cannot read; the
 reason says why. Also blocked: heredocs (`<<`, `<<-`; `<<<` is fine), ANSI-C and locale quoting (`$'…'`,
@@ -646,8 +646,8 @@ cover that, from strongest to weakest:
   `.pth` or `sitecustomize.py` in a folder on botrbac's import path. Running `botrbac`, and reading
   any of it, stays allowed. If botrbac runs from a project's own checkout (an editable install), its source
   is protected the same way, so an agent cannot edit botrbac's own code under that hook.
-  Like the rest of this check it reads the command's text: a script, or a path built at run time, still
-  gets past it, so keep `botrbac doctor` in your routine.
+  Like the rest of this check it reads the command's text: a script, or a path that only exists once
+  the command runs (see below), still gets past it, so keep `botrbac doctor` in your routine.
   Changing the shell's startup files and git's config is refused too: `~/.bashrc`, `~/.bash_profile`,
   `~/.bash_login`, `~/.bash_logout`, `~/.profile`, `~/.bashrc.d`, `~/.zshrc`, `~/.zshenv`, `~/.zprofile`,
   `~/.zlogin`, `~/.zlogout` (also under `$ZDOTDIR`), `~/.config/fish/config.fish` and `conf.d`,
@@ -696,8 +696,17 @@ cover that, from strongest to weakest:
   project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting
   (`botrba$'\x63'`), `cd DIR && …` and `sh -c` are followed, and a command whose braces make more than about a thousand names is
   refused (write the names out); looking (`ls`, `find`,
-  `grep`) and `mkdir` stay allowed. This reads the call's text, so it is a speed bump: a path built at run
-  time (variables, a script written elsewhere) gets past it.
+  `grep`) and `mkdir` stay allowed.
+  Text the shell fills in when the command runs is read as far as the command shows it. A variable the
+  command sets itself, once and to fixed text, is read as its value (`X=c; tee ~/.bashr$X`,
+  `F=~/.bashrc; tee $F`). Any other variable, `${X:-…}`, `$(…)` or backticks inside a word that has
+  text of its own is read as "any text", as if you had written `*` there: `tee ~/.bashr$X` and
+  `rm .claude/$f` are refused, and so is `echo x > $OUT/settings.json` in a project that has a
+  `.claude/settings.json` (name the folder to get past that). This is still a speed bump, not a wall:
+  a word that is only such text (`tee $X`, `tee "$(cat names.txt)"`, `tee ~/$X`) says nothing about
+  where it goes and passes, as does a path written by a script or built by another program.
+  A tool whose name starts like a read (`get_…`, `list_…`) but also says it does more
+  (`list_and_overwrite`, `get_exec`, `read_and_send`, `view_run`) is checked as one that can change files.
 - **Noticing.** `botrbac doctor` says when the hook is missing or switched off by `disableAllHooks` (or
   Codex's `[features] hooks = false`, Gemini's `hooksConfig`), and each sync tells the site, which marks the
   computer "hook off" on the Terminal page. It also runs the program the hooks start with `--version`
