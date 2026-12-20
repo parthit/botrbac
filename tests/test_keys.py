@@ -238,6 +238,24 @@ def test_the_instructions_name_keys_only_to_a_connection_that_lists_them(c) -> N
     assert "keys_list lists the API keys" in told(app_token(c))
 
 
+def test_a_key_says_which_assistants_can_use_it_and_links_to_the_switch(c) -> None:
+    """The Keys switch is one box among many on a card: the key points at it."""
+    key_id = add_key(c)
+    page = c.get(f"/keys/{key_id}").text
+    assert 'id="key-no-users"' in page and "none is connected" in page
+    _client, off = connect(c, CLAUDE, name="No keys", role="admin", features_shown="keys")
+    grant = re.search(r'id="features-([^"]+)"', c.get("/connections").text).group(1)
+    link = f'<a href="/connections#features-{grant}">No keys</a>'
+    page = c.get(f"/keys/{key_id}").text
+    assert 'id="key-no-users"' in page and link in page
+    assert "data-keys-off" in c.get(VAULT).text and link in c.get(VAULT).text
+    app_token(c)
+    page = c.get(f"/keys/{key_id}").text
+    assert 'id="key-no-users"' not in page
+    assert "Usable by <b>viewer app</b>" in page and link in page
+    assert "data-keys-off" not in c.get(VAULT).text
+
+
 # ---- reading a base URL, a method and a path -----------------------------------------
 
 

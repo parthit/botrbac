@@ -61,6 +61,8 @@ daily limit a new key starts with, and `KEYS_TIMEOUT_SECONDS` (default 20) how l
 2. Under **Connections**, tick **Keys** for each assistant that may use such keys. It is off for every
    assistant until you do, also for ones connected before. The **Vault** switch is a different one: it
    lets an assistant read the Vault's readable items, and gives it nothing here.
+   The key's own page and its row in the Vault say which assistants can use it, and link to the
+   switch of each one that can't yet.
 3. Tell the assistant what you want done. It finds the key with `keys_list`.
 
 The key is shown to nobody after you save it: not on a page, not to an assistant. No tool hands it out

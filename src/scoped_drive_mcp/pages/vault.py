@@ -23,6 +23,7 @@ from ..item_vault import (
     expiry_for,
     reads_limit,
 )
+from .keys import key_users
 from .kit import FormHandler, Handler, Kit
 
 BACK = "/files?tab=vault"
@@ -113,6 +114,7 @@ def vault_pages(kit: Kit) -> VaultPages:
                     continue
                 endpoints = ctx.keys.endpoints(key.id)
                 row["key"] = key
+                row["users"] = key_users(ctx, email, key.readers)
                 row["calls_today"] = ctx.keys.calls_today(key.id)
                 row["found"] = sum(1 for e in endpoints if e.status == "active")
                 row["asked"] = sum(1 for e in endpoints if e.status == "pending")

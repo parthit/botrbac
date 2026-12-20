@@ -39,7 +39,9 @@ A summary; each item is described in full below.
   worked is remembered (method, path template and parameter names, never values), so other sessions and
   assistants can reuse it, and you can lock a key to what was found or block an endpoint. Like any Vault
   item, a key can be paused, given a new value, kept for a set time, or limited to the assistants you
-  tick. Every call is on Activity. Whoever runs the server can use a saved key, so read
+  tick. Every call is on Activity. Whoever runs the server can use a saved key.
+  A key's page and its Vault row say which assistants can use it, and link to the **Keys** switch of
+  each one that can't yet; with none, they say so. Read
   [docs/keys.md](docs/keys.md#what-to-know-before-you-use-it) first.
 
 - **Vault (experimental): keep an API key, a password or a small file for your assistants.** On
