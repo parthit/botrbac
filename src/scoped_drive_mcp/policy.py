@@ -78,6 +78,19 @@ GMAIL_TOOLS: frozenset[str] = frozenset(
 # once the person granted Google's compose scope. Nothing sends mail or changes a draft.
 GMAIL_DRAFT_TOOLS: frozenset[str] = frozenset({"gmail_create_draft", "gmail_draft_reply"})
 
+# The Vault (item_vault.py): items the person stored for their assistants. vault_list
+# gives names and descriptions only; vault_read hands out one value and is logged every
+# time. Each app has its own switch for both ("vault"), which starts off; a pre-shared API
+# token and a named role never get them.
+VAULT_TOOLS: frozenset[str] = frozenset({"vault_list", "vault_read"})
+# Adding an item to the Vault (never changing or deleting one). For a connection that may
+# edit, with its own switch ("vault_save", off). An app with that switch on can list and
+# read the items that name it, which the ones it saved do, even with "vault" off.
+VAULT_SAVE_TOOLS: frozenset[str] = frozenset({"vault_save"})
+# Not a tool: in a connection's tools_off when its "vault" switch is off, so the Vault
+# can tell an app that reads every item from one that reads only the items naming it.
+VAULT_ALL = "vault:all"
+
 # Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
 # app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
 # attachments:send, to attach files to send_message and reply (and overflow="attach");
@@ -94,6 +107,7 @@ VIEWER_TOOLS: frozenset[str] = (
     | ONEDRIVE_TOOLS
     | TWITTER_TOOLS
     | GMAIL_TOOLS
+    | VAULT_TOOLS
     | frozenset(
         {
             # What this connection can reach, in one call (tools/discovery.py).
@@ -183,6 +197,7 @@ EDITOR_TOOLS: frozenset[str] = (
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
+    | VAULT_SAVE_TOOLS
     | {
         "create_folder",
         "create_doc",
@@ -252,6 +267,10 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # "gmail_drafts": saving drafts in it, which the person sends themselves.
     "gmail": GMAIL_TOOLS | GMAIL_DRAFT_TOOLS,
     "gmail_drafts": GMAIL_DRAFT_TOOLS,
+    # "vault": the items the person stored in their Vault, for this app.
+    "vault": VAULT_TOOLS | {VAULT_ALL},
+    # "vault_save": adding items to the Vault, for this app.
+    "vault_save": VAULT_SAVE_TOOLS,
     # Files on mailbox messages: sending them, and opening them. Both need "mailbox" too.
     "attachments_send": frozenset({ATTACHMENT_SEND}),
     "attachments_read": ATTACHMENT_READ_TOOLS | {ATTACHMENT_READ},
@@ -265,6 +284,9 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "x_write": False,
     "gmail": False,
     "gmail_drafts": False,
+    # Handing an app stored secrets is chosen per app, never assumed.
+    "vault": False,
+    "vault_save": False,
     "attachments_send": False,
     "attachments_read": False,
 }
@@ -282,6 +304,9 @@ def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
     for name, tools in FEATURE_TOOLS.items():
         if features.get(name) is False:
             off |= tools
+    if features.get("vault_save") is True:
+        # An app that may save still lists and reads the items that name it.
+        off -= VAULT_TOOLS
     return off
 
 
@@ -358,6 +383,12 @@ def _needs_permission(principal: Principal, tool: str) -> str | None:
     return None
 
 
+def _vault_closed(principal: Principal, tool: str) -> bool:
+    """The Vault is only for a connected app, whose owner turned its Vault switch on. A
+    pre-shared API token has no switch to turn on, so it never reaches the Vault."""
+    return tool in VAULT_TOOLS | VAULT_SAVE_TOOLS and principal.grant_id is None
+
+
 def outside_its_role(principal: Principal, tool: str) -> bool:
     """A call made through a named role, for a tool that role does not carry."""
     if principal.agent_role is None or tool in AGENT_ROLE_TOOLS:
@@ -394,6 +425,8 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "change_plan",
         "checkout",
         "checkin",
+        # A value handed out of the Vault: every one stays on Activity.
+        "vault_read",
     }
 )
 
@@ -408,7 +441,15 @@ def changes_something(tool: str) -> bool:
 
 # Refusals a tool returns as a payload (PayloadToolError) that are a permission saying no,
 # not a bad call: audited as `deny`, like a role check, not as `error`.
-DENIED_PAYLOAD_CODES: frozenset[str] = frozenset({"attachments_not_allowed", "attachment_blocked"})
+DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
+    {
+        "attachments_not_allowed",
+        "attachment_blocked",
+        # The Vault said no: the item is paused, ended, used up or not there.
+        "vault_item_unavailable",
+        "vault_rate_limited",
+    }
+)
 
 
 NEW_ITEM_TOOLS: frozenset[str] = frozenset(
@@ -433,6 +474,8 @@ _AUDITED_ID_ARGS = (
     "link_id",
     "plan_id",
     "attachment_id",
+    # The Vault: which item a value was asked for.
+    "item_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -483,7 +526,7 @@ def may_call(principal: Principal | None, tool: str) -> bool:
         return False
     if _switched_off(principal, tool):
         return False
-    if _needs_permission(principal, tool):
+    if _needs_permission(principal, tool) or _vault_closed(principal, tool):
         return False
     return is_allowed(principal.role, tool)
 
@@ -506,6 +549,11 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         )
     if not is_allowed(principal.role, tool):
         raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
+    if _vault_closed(principal, tool):
+        raise PermissionDeniedError(
+            f"'{tool}' is only for an app connected by signing in, with Vault turned on "
+            "for it in Bot RBAC Connections; an API token cannot use the Vault"
+        )
     missing = _needs_permission(principal, tool)
     if missing:
         raise PermissionDeniedError(
@@ -793,6 +841,10 @@ def require(
                 fid = result.get("id")
                 if isinstance(fid, str) and not ids.get("file_id"):
                     ids["file_id"] = fid
+            if tool == "vault_save" and isinstance(result, dict):
+                # The new item, so the row says which one was saved.
+                saved = result.get("id")
+                ids["item_id"] = saved if isinstance(saved, str) else None
             if tool == "notion_create_page" and isinstance(result, dict):
                 # The new page, next to the parent it was asked for (parent_page_id).
                 pid = result.get("id")

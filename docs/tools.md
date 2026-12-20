@@ -91,6 +91,9 @@ the tool is offered at that level; an empty cell means it is not, and the assist
 | `gmail_read_thread(thread_id)` | ✓ | ✓ | ✓ |
 | `gmail_create_draft(to, subject, body, cc?)` (only once the person allowed drafts; saved, never sent, [gmail.md](gmail.md#drafts)) |  | ✓ | ✓ |
 | `gmail_draft_reply(message_id, body, reply_all?)` (a reply to a message under an allowed label; saved, never sent) |  | ✓ | ✓ |
+| `vault_list()` (only where the Vault is offered, [vault.md](vault.md); names and descriptions, never values) | ✓ | ✓ | ✓ |
+| `vault_read(item_id, reason)` (one item's value; logged every time) | ✓ | ✓ | ✓ |
+| `vault_save(name, description, value?, content_base64?, filename?, mime_type?)` (adds an item; never changes or deletes one) |  | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?, properties?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, or new row in an allowed database, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
@@ -114,6 +117,11 @@ Every Gmail tool also needs the app's own **Gmail** switch, which starts off for
 ([gmail.md](gmail.md#which-assistants)). The two draft tools also need the app's **Gmail drafts** switch
 (off to start) and the person's own grant on Files → From Gmail, or they answer `gmail_drafts_not_granted`.
 The only Gmail write is saving a draft: nothing sends, labels or deletes mail.
+
+`vault_list` and `vault_read` also need one of the app's own Vault switches, which start off for every
+app: **Vault** to read every item, or **Save to Vault**, which also allows `vault_save` and reading
+back the items that name the app ([vault.md](vault.md#which-assistants)). An API token and a named
+role never get the Vault tools.
 
 Files on mailbox messages need two permissions of their own, `attachments:send` (attach files to
 `send_message` and `reply`) and `attachments:read` (`list_attachments`, `get_attachment`). Both are off for

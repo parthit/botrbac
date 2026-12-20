@@ -1287,7 +1287,7 @@ def test_consent_offers_x_ticked_when_connected_and_acting_unticked(c, x, x_oaut
     connect(c)
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert 'name="features_shown" value="mailbox,shared,x,x_write"' in page
+    assert 'name="features_shown" value="mailbox,shared,x,x_write,vault,vault_save"' in page
     assert 'name="feature_x" value="on" checked' in page
     assert 'name="feature_x_write" value="on">' in page
     assert "Act on X for you" in page
@@ -1298,7 +1298,7 @@ def test_consent_leaves_x_unticked_before_x_is_connected(c) -> None:
 
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert 'name="features_shown" value="mailbox,shared,x"' in page
+    assert 'name="features_shown" value="mailbox,shared,x,vault,vault_save"' in page
     assert 'name="feature_x" value="on">' in page
     assert "feature_x_write" not in page  # this deployment offers no X writes
 
@@ -1379,7 +1379,8 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
     oauth.store.set(f"oauth:features:{gid}", '{"mailbox": true, "shared": true}')
     assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
                                       "x_write": False, "gmail": False,
-                                      "gmail_drafts": False, "attachments_send": False,
+                                      "gmail_drafts": False, "vault": False, "vault_save": False,
+                                      "attachments_send": False,
                                       "attachments_read": False}  # fmt: skip
     assert "twitter_read_timeline" in _x_tools(c, token)
     assert "twitter_like" not in _x_tools(c, token)

@@ -75,6 +75,8 @@ class DashboardContext:
     twitter_engage: bool = False
     # Gmail (gmail.GmailService), when its OAuth client is configured. None hides it.
     gmail: Any = None
+    # The Vault (item_vault.ItemVault), when ENCRYPTION_KEY is set. None hides it.
+    item_vault: Any = None
     # Files paired people send this person (drops.DropBox). None hides sending.
     drops: Any = None
     # Bot RBAC Terminal (terminal.TerminalFeature): roles for agents on people's own
