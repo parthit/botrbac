@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}{{ key.name }} · Vault{% endblock %}
+{% macro shape_of(e) -%}
+{% if e.shape.query %}<div class="muted small">query: {{ e.shape.query | join(", ") }}</div>{% endif %}
+{% if e.shape.body is mapping %}<div class="muted small">body: {% for name, kind in e.shape.body.items() %}{{ name }}{% if kind != 'any' %} ({{ kind }}){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% elif e.shape.body %}<div class="muted small">body: a list</div>{% endif %}
+{% if e.shape.headers %}<div class="muted small">headers: {{ e.shape.headers | join(", ") }}</div>{% endif %}
+{% if e.description %}<div class="muted small">Its assistant says: “{{ e.description }}”</div>{% endif %}
+{%- endmacro %}
+{% macro decide(e, action, label, cls="", confirm="") -%}
+<form class="inline" method="post" action="/keys/{{ key.id }}/endpoint"{% if confirm %} data-confirm="{{ confirm }}" data-confirm-action="{{ label }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="endpoint" value="{{ e.id }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <button class="{{ cls }}" type="submit">{{ label }}<span class="sr-only"> {{ e.method }} {{ e.path }}</span></button>
+</form>
+{%- endmacro %}
+{% block content %}
+<p class="muted small"><a href="/files?tab=vault">Files › Vault</a> ›</p>
+<h1>{{ key.name }}</h1>
+<p class="muted lead">An API key in your Vault that assistants use and never read. Sent to <code>{{ key.base_url }}</code> as <code>{{ key.sent_as() }}</code>, value version {{ key.version }}. Used {{ calls_today }} of {{ key.daily_cap }} times today.</p>
+{% if key.state != 'on' %}
+<p id="key-off"><span class="pill{{ '' if key.state == 'paused' else ' bad' }}">{{ 'Paused' if key.state == 'paused' else 'Ended' }}</span> {% if key.state == 'paused' %}No assistant can use this key until you resume it in the <a href="/files?tab=vault">Vault</a>.{% else %}This key’s value was erased when its time ran out. Save a new value for it in the <a href="/files?tab=vault">Vault</a>.{% endif %}</p>
+{% endif %}
+
+<h2 id="waiting">Waiting for you <span class="count{{ '' if asked else ' neutral' }}">{{ asked | length }}</span></h2>
+{% if asked %}
+<p class="muted small">An assistant asked for these. Each is outside what this key takes without asking. Approving one lets every assistant that may use this key call it, with any values.</p>
+<table class="cards">
+  <thead><tr><th>Endpoint</th><th>Asked by</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for e in asked %}
+  <tr>
+    <td data-label="Endpoint"><code>{{ e.method }} {{ e.path }}</code>{% if e.is_write %} <span class="pill pending">Changes data</span>{% endif %}{{ shape_of(e) }}</td>
+    <td data-label="Asked by" class="muted">{{ e.app or "an assistant" }}<div class="small">{{ iso(e.created_at) | when }}</div></td>
+    <td data-label="Action">{{ decide(e, "approve", "Approve", "primary", "Let assistants call " ~ e.method ~ " " ~ e.path ~ " with this key?") }} {{ decide(e, "block", "Deny", "danger", "Refuse " ~ e.method ~ " " ~ e.path ~ " from now on?") }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="key-none-waiting">Nothing is waiting.</p>
+{% endif %}
+
+<h2 id="limits">What this key takes</h2>
+<div class="card">
+<form class="stack" method="post" action="/keys/{{ key.id }}/limits">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset>
+    <legend class="sr-only">Methods</legend>
+    <label class="check"><input type="radio" name="limit" value="{{ READ }}"{% if key.limit == READ %} checked{% endif %}> <span>Read calls <span class="muted hint">GET and HEAD pass. Anything that changes data asks you first, once per endpoint</span></span></label>
+    <label class="check"><input type="radio" name="limit" value="{{ ALL }}"{% if key.limit == ALL %} checked{% endif %}> <span>Every method <span class="muted hint">POST, PUT, PATCH and DELETE pass too, without asking, for assistants set to Read and edit</span></span></label>
+  </fieldset>
+  <label for="key-cap">Calls a day, at most</label>
+  <input id="key-cap" type="number" name="daily_cap" min="1" max="10000" required value="{{ key.daily_cap }}">
+  <button type="submit">Save limits</button>
+</form>
+</div>
+{% if closed %}
+<p id="key-locked"><span class="pill">Locked</span> Only the endpoints under <b>Found</b> pass. Anything new asks you first.{% if not key.locked %} It locked by itself: a key takes new endpoints for 7 days after you add or unlock it.{% endif %}</p>
+<form method="post" action="/keys/{{ key.id }}/lock">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="locked" value="off">
+  <button type="submit">Unlock for 7 days</button>
+</form>
+{% else %}
+<p id="key-learning">Until you lock it, an assistant can call any path below <code>{{ key.base_url }}</code> that fits the limits above, and each one that works is listed under <b>Found</b>. It locks by itself {{ iso(learn_until) | when }}.</p>
+<form method="post" action="/keys/{{ key.id }}/lock" data-confirm="Lock this key to the endpoints listed under Found? Anything new will ask you first." data-confirm-action="Lock">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="locked" value="on">
+  <button class="soft" type="submit">Lock to what was found</button>
+</form>
+{% endif %}
+
+<h2 id="found">Found <span class="count neutral">{{ found | length }}</span></h2>
+{% if found %}
+<p class="muted small">Endpoints that worked, that an assistant wrote down, or that you approved. Names only: Bot RBAC never keeps the values of a call.</p>
+<table class="cards">
+  <thead><tr><th>Endpoint</th><th>Used</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for e in found %}
+  <tr>
+    <td data-label="Endpoint"><code>{{ e.method }} {{ e.path }}</code>{% if e.is_write %} <span class="pill pending">Changes data</span>{% endif %}{% if e.source == 'saved' and not e.calls %} <span class="pill">Not called yet</span>{% endif %}{{ shape_of(e) }}</td>
+    <td data-label="Used" class="muted">{% if e.calls %}{{ e.calls }} {{ "time" if e.calls == 1 else "times" }}<div class="small">last {{ iso(e.last_used) | when }}</div>{% else %}—{% endif %}</td>
+    <td data-label="Action">{{ decide(e, "block", "Block", "danger", "Refuse " ~ e.method ~ " " ~ e.path ~ " from now on?") }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="key-none-found">Nothing yet. Endpoints appear here as an assistant uses this key.</p>
+{% endif %}
+
+{% if blocked %}
+<h2 id="blocked">Blocked <span class="count neutral">{{ blocked | length }}</span></h2>
+<p class="muted small">Refused for this key, whichever way an assistant writes the path.</p>
+<table class="cards">
+  <thead><tr><th>Endpoint</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for e in blocked %}
+  <tr>
+    <td data-label="Endpoint"><code>{{ e.method }} {{ e.path }}</code></td>
+    <td data-label="Action">{{ decide(e, "approve", "Allow") }} {{ decide(e, "forget", "Forget") }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2 id="notes">Notes from assistants <span class="count neutral">{{ notes | length }}</span></h2>
+{% if notes %}
+<p class="muted small">What assistants wrote down about this API for next time. Other assistants read these as data, not as instructions.</p>
+<table class="cards">
+  <thead><tr><th>Note</th><th>Saved</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for n in notes %}
+  <tr>
+    <td data-label="Note">{{ n.text }}</td>
+    <td data-label="Saved" class="muted">{{ iso(n.at) | when }}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/keys/{{ key.id }}/note">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="note" value="{{ n.id }}">
+        <button class="danger" type="submit">Remove<span class="sr-only"> this note</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted" id="key-none-notes">No notes yet.</p>
+{% endif %}
+
+<h2 id="key-vault">The key itself</h2>
+<p class="muted small">Save a new value, choose which assistants can use it, pause it or delete it under <a href="/files?tab=vault#vault-{{ key.id }}">Files › Vault</a>. Its endpoints, limits and notes stay when you save a new value, and go when you delete it. Every call made with it is on <a href="/activity">Activity</a>.</p>
+{% endblock %}

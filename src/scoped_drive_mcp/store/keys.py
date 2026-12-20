@@ -25,6 +25,11 @@ TWITTER_ALLOWLIST_KEY = "twitter_allowlist"
 TWITTER_ACTIONS_KEY = "twitter_actions"
 # The Gmail labels this person's assistants may read (chosen on Files, "From Gmail").
 GMAIL_ALLOWLIST_KEY = "gmail_allowlist"
+# Keys (apikeys/service.py): the API keys this person saved, each sealed, with its limits;
+# the endpoints their assistants found, asked for or were refused; and the assistants' notes.
+API_KEYS_KEY = "api_keys"
+API_KEY_ENDPOINTS_KEY = "api_key_endpoints"
+API_KEY_NOTES_KEY = "api_key_notes"
 ACTIVITY_KEY = "activity"
 # Changes (writes, dashboard actions, messages): kept apart so reads cannot push them out.
 ACTIVITY_CHANGES_KEY = "activity:changes"

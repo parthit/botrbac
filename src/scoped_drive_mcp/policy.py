@@ -78,6 +78,15 @@ GMAIL_TOOLS: frozenset[str] = frozenset(
 # once the person granted Google's compose scope. Nothing sends mail or changes a draft.
 GMAIL_DRAFT_TOOLS: frozenset[str] = frozenset({"gmail_create_draft", "gmail_draft_reply"})
 
+# Keys (apikeys/service.py): calling an API with a key the person saved, which the
+# assistant never holds. Offered only when the deployment sets KEYS_ENABLED, and off for
+# every app until its owner turns Keys on for it (FEATURE_DEFAULTS). A read-only
+# connection makes read calls only: the service checks the method of every call against
+# the connection's level and the key's own limits.
+KEYS_TOOLS: frozenset[str] = frozenset(
+    {"keys_list", "keys_list_endpoints", "keys_call", "keys_save_endpoint", "keys_save_note"}
+)
+
 # The Vault (item_vault.py): items the person stored for their assistants. vault_list
 # gives names and descriptions only; vault_read hands out one value and is logged every
 # time. Each app has its own switch for both ("vault"), which starts off; a pre-shared API
@@ -90,6 +99,12 @@ VAULT_SAVE_TOOLS: frozenset[str] = frozenset({"vault_save"})
 # Not a tool: in a connection's tools_off when its "vault" switch is off, so the Vault
 # can tell an app that reads every item from one that reads only the items naming it.
 VAULT_ALL = "vault:all"
+
+# Tools that use or hand out a secret the person stored (Keys, the Vault), so they are
+# only for a connected app whose owner turned the feature's switch on. A pre-shared API
+# token has no switch to turn on and never gets them; a named role does not carry them
+# (AGENT_ROLE_TOOLS).
+APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS
 
 # Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
 # app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
@@ -107,6 +122,7 @@ VIEWER_TOOLS: frozenset[str] = (
     | ONEDRIVE_TOOLS
     | TWITTER_TOOLS
     | GMAIL_TOOLS
+    | KEYS_TOOLS
     | VAULT_TOOLS
     | frozenset(
         {
@@ -267,6 +283,8 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # "gmail_drafts": saving drafts in it, which the person sends themselves.
     "gmail": GMAIL_TOOLS | GMAIL_DRAFT_TOOLS,
     "gmail_drafts": GMAIL_DRAFT_TOOLS,
+    # "keys": calling APIs with the keys the person keeps in the Vault for that, for this app.
+    "keys": KEYS_TOOLS,
     # "vault": the items the person stored in their Vault, for this app.
     "vault": VAULT_TOOLS | {VAULT_ALL},
     # "vault_save": adding items to the Vault, for this app.
@@ -280,7 +298,9 @@ FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # switches existed, except these: acting on X in the person's name, and reading their
 # mail, are chosen per app.
 # Files on messages are new: every app connected before them starts without them.
+# Using a saved API key spends the person's money and acts in their name: per app too.
 FEATURE_DEFAULTS: dict[str, bool] = {
+    "keys": False,
     "x_write": False,
     "gmail": False,
     "gmail_drafts": False,
@@ -383,10 +403,9 @@ def _needs_permission(principal: Principal, tool: str) -> str | None:
     return None
 
 
-def _vault_closed(principal: Principal, tool: str) -> bool:
-    """The Vault is only for a connected app, whose owner turned its Vault switch on. A
-    pre-shared API token has no switch to turn on, so it never reaches the Vault."""
-    return tool in VAULT_TOOLS | VAULT_SAVE_TOOLS and principal.grant_id is None
+def _app_only(principal: Principal, tool: str) -> bool:
+    """A tool for connected apps alone (APP_ONLY_TOOLS), called with an API token."""
+    return tool in APP_ONLY_TOOLS and principal.grant_id is None
 
 
 def outside_its_role(principal: Principal, tool: str) -> bool:
@@ -425,6 +444,11 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "change_plan",
         "checkout",
         "checkin",
+        # A call with a saved key reaches an outside API, and a saved endpoint or note is
+        # what the next call goes by: each one is kept, whatever its method.
+        "keys_call",
+        "keys_save_endpoint",
+        "keys_save_note",
         # A value handed out of the Vault: every one stays on Activity.
         "vault_read",
     }
@@ -445,6 +469,12 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
     {
         "attachments_not_allowed",
         "attachment_blocked",
+        # Keys: outside the key's limits, the connection's level or the person's choices.
+        "access_required",
+        "keys_read_only",
+        "keys_endpoint_blocked",
+        "keys_daily_limit",
+        "keys_too_many_waiting",
         # The Vault said no: the item is paused, ended, used up or not there.
         "vault_item_unavailable",
         "vault_rate_limited",
@@ -474,6 +504,11 @@ _AUDITED_ID_ARGS = (
     "link_id",
     "plan_id",
     "attachment_id",
+    # Keys: which key, and the method and path template of the call. A template holds
+    # names only (/customers/{id}); the values of a call are never written down.
+    "key_id",
+    "method",
+    "path",
     # The Vault: which item a value was asked for.
     "item_id",
 )
@@ -526,7 +561,7 @@ def may_call(principal: Principal | None, tool: str) -> bool:
         return False
     if _switched_off(principal, tool):
         return False
-    if _needs_permission(principal, tool) or _vault_closed(principal, tool):
+    if _needs_permission(principal, tool) or _app_only(principal, tool):
         return False
     return is_allowed(principal.role, tool)
 
@@ -549,10 +584,10 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         )
     if not is_allowed(principal.role, tool):
         raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
-    if _vault_closed(principal, tool):
+    if _app_only(principal, tool):
         raise PermissionDeniedError(
-            f"'{tool}' is only for an app connected by signing in, with Vault turned on "
-            "for it in Bot RBAC Connections; an API token cannot use the Vault"
+            f"'{tool}' is only for an app connected by signing in, with its switch turned "
+            "on for it in Bot RBAC Connections; an API token cannot use it"
         )
     missing = _needs_permission(principal, tool)
     if missing:

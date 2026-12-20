@@ -88,6 +88,11 @@ REFUSED_USED_UP = "used_up"
 REFUSED_BUSY = "too_many_reads"
 REFUSED_UNREADABLE = "unreadable"
 REFUSED_NOT_ALLOWED = "not_allowed"
+REFUSED_USE_ONLY = "use_only"
+
+# What an item used for API calls names (VaultItem.api): the host and base path its
+# value may be sent to, and the header it goes in.
+API_FIELDS = ("host", "base", "auth")
 
 
 class VaultError(Exception):
@@ -133,6 +138,12 @@ class VaultItem:
     # Which connected apps may read it, by grant id. None: every app whose owner turned
     # its Vault switch on. An item an assistant saved starts as that one app only.
     readers: list[str] | None = None
+    # Set for an API key that assistants use and never read (apikeys/service.py): where
+    # its value may be sent ("host", "base") and in which header ("auth"). Such an item
+    # is never listed by vault_list or handed out by vault_read, and never stops being
+    # one: `readers` then says which apps may make calls with it. None: a value
+    # assistants read.
+    api: dict[str, str] | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), separators=(",", ":"), sort_keys=True)
@@ -153,6 +164,16 @@ class VaultItem:
         ):
             # Who may read it cannot be told: nobody may, until the person says again.
             data["readers"] = []
+        api = data.get("api")
+        if api is not None and not (
+            isinstance(api, dict)
+            and set(api) == set(API_FIELDS)
+            and all(isinstance(v, str) for v in api.values())
+            and api["host"]
+        ):
+            # A use-only item whose target cannot be told is no item at all: it must
+            # never be taken for one an assistant may read.
+            return None
         known = {k: data[k] for k in cls.__dataclass_fields__ if k in data}
         try:
             return cls(**known)
@@ -322,6 +343,9 @@ class ItemVault:
             "owner": self._owner(),
             "ver": item.version,
             "kind": item.kind,
+            # Where a use-only value may be sent, or None for one that is read: an item
+            # whose facts were changed from one to the other no longer opens.
+            "api": item.api,
             "v": value,
         }
         return str(self._fernet.encrypt(json.dumps(record).encode()).decode())
@@ -359,6 +383,7 @@ class ItemVault:
             or record.get("owner") != self._owner()
             or record.get("ver") != item.version
             or record.get("kind") != item.kind
+            or record.get("api") != item.api
             or not isinstance(record.get("v"), str)
         ):
             return None
@@ -469,7 +494,13 @@ class ItemVault:
         max_reads: int | None = None,
         saved_by: str | None = None,
         readers: list[str] | None = None,
+        api: dict[str, str] | None = None,
     ) -> VaultItem:
+        if api is not None and (data is not None or max_reads is not None):
+            raise VaultError(
+                "invalid_input",
+                "An API key is typed as text, and has no number of reads: it is never read.",
+            )
         existing = self._load()
         if len(existing) >= MAX_ITEMS:
             raise VaultError(
@@ -492,6 +523,7 @@ class ItemVault:
             reads_left=max_reads,
             saved_by=saved_by,
             readers=readers,
+            api=dict(api) if api is not None else None,
         )
         # The value first: an item whose value is not there yet is never listed.
         self._put(item, value)
@@ -511,7 +543,12 @@ class ItemVault:
     ) -> VaultItem:
         """Save a new value as the item's next version. The old one is overwritten, and
         the end date and read limit are the ones given now."""
-        self._require(item_id)
+        current = self._require(item_id)
+        if current.api is not None and (data is not None or max_reads is not None):
+            raise VaultError(
+                "invalid_input",
+                "An API key is typed as text, and has no number of reads: it is never read.",
+            )
         kind, value, size, filename, mime = self._value(text, data, filename, mime)
         now = self._now()
         # The facts first: between the two writes the old value no longer matches the
@@ -573,6 +610,18 @@ class ItemVault:
             raise VaultError("not_found", "That item is no longer in your Vault.")
         return item
 
+    def value_for_use(self, item_id: str) -> str | None:
+        """The value of an API key (an item with `api`), for the server to send in a call
+        an assistant asked for. Never returned to an assistant. None when the item is
+        not such a key, is paused or ended, or its stored value is not its own."""
+        item = self._get(item_id)
+        if item is None or item.api is None:
+            return None
+        item = self._settled(item)
+        if item.state(self._now()) != "on":
+            return None
+        return self._open(item)
+
     # ---- the log ------------------------------------------------------------------
 
     def _log(
@@ -632,7 +681,9 @@ class ItemVault:
         now = self._now()
         # Values that ran out are erased on the way, as on the person's own page.
         settled = [self._settled(i) for i in self._load().values()]
-        listed = [i for i in settled if i.state(now) == "on" and caller.may_read(i)]
+        listed = [
+            i for i in settled if i.api is None and i.state(now) == "on" and caller.may_read(i)
+        ]
         listed.sort(key=lambda i: (i.name.lower(), i.id))
         return {
             "items": [i.for_assistant() for i in listed],
@@ -689,6 +740,10 @@ class ItemVault:
         if item is None:
             # Not written to the Vault's log: ids can be made up in any number. The
             # refusal is on Activity and in the server log (policy.require).
+            raise self._unavailable()
+        if item.api is not None:
+            # An API key assistants use through keys_call. Nobody reads it, whoever asks.
+            self._log_refusal(caller, REFUSED_USE_ONLY, item, why)
             raise self._unavailable()
         if not caller.may_read(item):
             # Its owner has not turned this item on for this app.

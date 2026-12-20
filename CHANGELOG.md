@@ -24,8 +24,23 @@ A summary; each item is described in full below.
 - **More pictures:** diagrams of how a request is checked, a team's setup, pairing, and the Terminal's
   checks, and screenshots of the admin page, assistants, file lists, sharing and setup.
 - **Security:** fixes from a red-team self-review; see **Security**.
+- **Keys (experimental, off by default):** keep an API key in the Vault as one assistants use and never
+  read, and let an assistant call its API without ever holding the key.
 
 ### Added
+
+- **Keys: an assistant calls an API with a key it never holds (experimental).** Off unless the server
+  sets `KEYS_ENABLED=1`. On **Files → Vault**, an API key can be saved as one that assistants **use and
+  never read**, with the base URL it is for. Assistants you turn **Keys** on for under Connections get
+  five tools (`keys_list`, `keys_list_endpoints`, `keys_call`, `keys_save_endpoint`, `keys_save_note`).
+  Bot RBAC adds the key, sends the request only to that base URL, and takes the key out of the answer;
+  `vault_read` never hands such a key out. A new key takes read calls only, at most 200 a day; a call
+  that changes data waits for your approval on the key's page, once per endpoint. Each endpoint that
+  worked is remembered (method, path template and parameter names, never values), so other sessions and
+  assistants can reuse it, and you can lock a key to what was found or block an endpoint. Like any Vault
+  item, a key can be paused, given a new value, kept for a set time, or limited to the assistants you
+  tick. Every call is on Activity. Whoever runs the server can use a saved key, so read
+  [docs/keys.md](docs/keys.md#what-to-know-before-you-use-it) first.
 
 - **Vault (experimental): keep an API key, a password or a small file for your assistants.** On
   **Files → Vault** you save an item under a name and a description. An assistant sees those, never the

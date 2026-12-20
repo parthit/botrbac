@@ -64,7 +64,7 @@
         <span><b>Full</b>
           <span class="muted">Also move items to Drive trash (recoverable for 30 days).</span></span></label>
     </fieldset>
-    {% if mailbox_on or shared_on or x_on or gmail_on or vault_on %}
+    {% if mailbox_on or shared_on or x_on or gmail_on or vault_on or keys_on %}
     <fieldset class="features" id="consent-features">
       <legend>Anything else? <span class="muted">You can change these later in Connections.</span></legend>
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
@@ -95,6 +95,11 @@
       <label class="role"><input type="checkbox" name="feature_gmail_drafts" value="on">
         <span><b>Gmail drafts</b>
           <span class="muted">Save drafts in your Gmail, new emails or replies, for you to check and send yourself. Only if you’ve allowed drafts on Files › From Gmail and let it edit above. It never sends.</span></span></label>
+      {% endif %}
+      {% if keys_on %}
+      <label class="role"><input type="checkbox" name="feature_keys" value="on">
+        <span><b>Keys</b>
+          <span class="muted">Call APIs with the API keys you keep on Files › Vault for that, inside the limits you set there. It never sees a key. Calls that change data also need you to let it edit above.</span></span></label>
       {% endif %}
       {% if vault_on %}
       <label class="role"><input type="checkbox" name="feature_vault" value="on">

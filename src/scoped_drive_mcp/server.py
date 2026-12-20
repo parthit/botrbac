@@ -37,6 +37,9 @@ from . import audit as audit_module
 from . import paging
 from .access import OWNER_INDEX, REQUEST_TTL, AccessRequest, AccessRequests, AccessService
 from .agent_roles import ROLE_PATH_PARAM, AgentRoleMiddleware, AgentRoles, current_agent_role
+from .apikeys.http import Lookup as KeyLookup
+from .apikeys.http import Sender as KeySender
+from .apikeys.service import KeysService
 from .attachment_route import attachment_download_route
 from .audit import audit_owner
 from .auth import (
@@ -133,6 +136,7 @@ from .tools import discovery as discovery_tools
 from .tools import drive as drive_tools
 from .tools import drops as drop_tools
 from .tools import gmail as gmail_tools
+from .tools import keys as keys_tools
 from .tools import mailbox as mailbox_tools
 from .tools import notion as notion_tools
 from .tools import onedrive as onedrive_tools
@@ -143,6 +147,7 @@ from .tools import vault as vault_tools
 from .tools.instructions import (
     GMAIL_INSTRUCTIONS,
     INSTRUCTIONS,
+    KEYS_INSTRUCTIONS,
     NOTION_CREATE_INSTRUCTIONS,
     NOTION_INSTRUCTIONS,
     ONEDRIVE_INSTRUCTIONS,
@@ -320,6 +325,7 @@ def create_mcp(
     twitter_post: bool = False,
     twitter_engage: bool = False,
     gmail: GmailService | None = None,
+    keys: KeysService | None = None,
     item_vault: ItemVault | None = None,
 ) -> ScopedFastMCP:
     mcp = ScopedFastMCP(
@@ -334,7 +340,8 @@ def create_mcp(
             if twitter is not None and (twitter_post or twitter_engage)
             else ""
         )
-        + (GMAIL_INSTRUCTIONS if gmail is not None else ""),
+        + (GMAIL_INSTRUCTIONS if gmail is not None else "")
+        + (KEYS_INSTRUCTIONS if keys is not None else ""),
         stateless_http=True,
         json_response=True,
         streamable_http_path=MCP_PATH,
@@ -369,6 +376,7 @@ def create_mcp(
     onedrive_tools.register(mcp, guarded, onedrive)
     twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
     gmail_tools.register(mcp, gmail)
+    keys_tools.register(mcp, keys)
     vault_tools.register(mcp, item_vault)
 
     return mcp
@@ -893,6 +901,8 @@ def build_app(
     twitter_oauth: TwitterOAuth | None = None,
     gmail_api_factory: Callable[[str], GmailApi] | None = None,
     gmail_oauth: GmailOAuth | None = None,
+    keys_lookup: KeyLookup | None = None,
+    keys_sender: KeySender | None = None,
     blob_api: BlobApi | None = None,
     blob_signer: BlobSigner | None = None,
     mail_sender: MailSender | None = None,
@@ -1167,6 +1177,22 @@ def build_app(
         if enc_key
         else None
     )
+    # Keys: API keys kept in the Vault that assistants use and never read. Offered only
+    # when the deployment turned it on, and only where there is a Vault to keep them in.
+    keys = (
+        KeysService(
+            actor_kv,
+            item_vault,
+            base_url=settings.app_base_url,
+            default_daily_cap=settings.keys_daily_calls,
+            timeout=settings.keys_timeout_seconds,
+            max_chars=settings.max_chars,
+            lookup=keys_lookup,
+            sender=keys_sender,
+        )
+        if settings.keys_configured and item_vault is not None
+        else None
+    )
     # Upload links (start_upload with direct): the same Blob store and signer as held
     # files, inside the same free-tier budget.
     direct_uploads = (
@@ -1193,6 +1219,7 @@ def build_app(
         twitter_post=settings.twitter_allow_post,
         twitter_engage=settings.twitter_allow_engage,
         gmail=gmail,
+        keys=keys,
         item_vault=item_vault,
     )
 
@@ -1283,6 +1310,7 @@ def build_app(
         twitter_post=twitter is not None and settings.twitter_allow_post,
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
         gmail=gmail,
+        keys=keys,
         item_vault=item_vault,
         drops=drop_box,
         terminal=terminal,
