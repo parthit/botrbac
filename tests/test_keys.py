@@ -37,6 +37,8 @@ from tests.test_mcp_oauth import (
     CHATGPT,
     CLAUDE,
     GROK,
+    INIT,
+    bearer,
     call_tool,
     connect,
     tool_names,
@@ -218,6 +220,22 @@ def test_an_api_token_never_gets_keys(c, api, role) -> None:
         assert "an API token cannot use it" in denied["content"][0]["text"]
     assert api.requests == []
     assert may_call(Principal(token_name="t", role=Role.ADMIN), "keys_call") is False
+
+
+def test_the_instructions_name_keys_only_to_a_connection_that_lists_them(c) -> None:
+    """An app with Keys off was told to call keys_list and found no such tool."""
+
+    def told(token: str) -> str:
+        r = c.post("/mcp", json=INIT, headers=bearer(token))
+        assert r.status_code == 200, r.text
+        return r.json()["result"]["instructions"]
+
+    _client, without = connect(c, CLAUDE, name="No keys", role="admin", features_shown="keys")
+    assert "keys_list" not in tool_names(c, without["access_token"])
+    for token in (without["access_token"], TOKENS["admin"]):
+        assert "keys_list" not in told(token) and "list_allowed" in told(token)
+    assert "keys_list" in tool_names(c, app_token(c))
+    assert "keys_list lists the API keys" in told(app_token(c))
 
 
 # ---- reading a base URL, a method and a path -----------------------------------------

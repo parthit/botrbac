@@ -209,6 +209,9 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- The instructions an assistant gets when it connects name Notion, OneDrive, X, Gmail and Keys only
+  when that connection lists their tools. An assistant with **Keys** (or another part) off was told to
+  call tools such as `keys_list` that it did not have.
 - Sharing: when Google has ended the owner's Google Drive connection, the shared tools
   (`list_shared_folder`, `search_shared_files`, `read_shared_file` and the rest) and **Shared with me**
   now say the owner has to reconnect Google Drive and that trying again will not help. They used to say

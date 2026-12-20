@@ -124,7 +124,9 @@ A call that went out is never folded together with others or dropped from Activi
 
 ## Tools
 
-All five need **Keys** on for the assistant. Details and arguments are in [tools.md](tools.md).
+All five need **Keys** on for the assistant: one with Keys off does not list them and is not told about
+them when it connects. After you tick **Keys**, the assistant sees them once it reloads its tools (a
+new chat, or reconnecting the connector). Details and arguments are in [tools.md](tools.md).
 
 | Tool | What it does |
 | --- | --- |

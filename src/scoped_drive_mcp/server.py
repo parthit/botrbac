@@ -44,6 +44,7 @@ from .attachment_route import attachment_download_route
 from .audit import audit_owner
 from .auth import (
     BearerAuthMiddleware,
+    Principal,
     current_actor,
     current_guest,
     current_principal,
@@ -97,7 +98,14 @@ from .onedrive.client import HttpOneDriveApi, OneDriveApi, OneDriveOAuth
 from .onedrive.service import OneDriveService
 from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
-from .policy import CodedToolError, coded_error_result, guarded_tool, may_call, require
+from .policy import (
+    TWITTER_WRITE_TOOLS,
+    CodedToolError,
+    coded_error_result,
+    guarded_tool,
+    may_call,
+    require,
+)
 from .public_site import legal_routes
 from .ratelimit import AuthFailureLimitApp, RateLimitApp
 from .rendering import render_plain
@@ -244,6 +252,31 @@ class ScopedFastMCP(FastMCP):
         super().__init__(*args, **kwargs)
         # tool name -> (the argument schema it was made from, the tool as listed).
         self._lean: dict[str, tuple[dict[str, Any], MCPTool]] = {}
+        # (the tools a part is about, its text); empty means the text as it was given.
+        self.instruction_parts: tuple[tuple[frozenset[str], str], ...] = ()
+        # `initialize` answers with the instructions for the connection that asked.
+        # `create_initialization_options` is the SDK's, called once per request with the
+        # caller already signed in; tests/test_instructions.py fails if that changes.
+        options = self._mcp_server.create_initialization_options
+
+        def for_caller(*args: Any, **kwargs: Any) -> Any:
+            made = options(*args, **kwargs)
+            text = self.instructions_for(current_principal.get())
+            return made if text is None else made.model_copy(update={"instructions": text})
+
+        self._mcp_server.create_initialization_options = for_caller  # type: ignore[method-assign]
+
+    def instructions_for(self, principal: Principal | None) -> str | None:
+        """The instructions without the parts about tools this connection is not shown
+        (a part switched off for the app, such as Keys): it is told about a tool only
+        when tools/list gives it one. None: the whole text, as for a call with no sign-in."""
+        if principal is None or not self.instruction_parts:
+            return None
+        return "".join(
+            text
+            for tools, text in self.instruction_parts
+            if not tools or any(self._guarded(t) and may_call(principal, t) for t in tools)
+        )
 
     # The rest of FastMCP.add_tool's keywords pass through as they are.
     def add_tool(  # type: ignore[override]
@@ -328,20 +361,26 @@ def create_mcp(
     keys: KeysService | None = None,
     item_vault: ItemVault | None = None,
 ) -> ScopedFastMCP:
+    # Each optional part of the instructions, with the tools it is about: a connection is
+    # told about a part only when it may call one of them (ScopedFastMCP.instructions_for).
+    parts: list[tuple[frozenset[str], str]] = [(frozenset(), INSTRUCTIONS)]
+    if notion is not None:
+        parts.append((frozenset({"notion_list_pages"}), NOTION_INSTRUCTIONS))
+        if notion_create:
+            parts.append((frozenset({"notion_create_page"}), NOTION_CREATE_INSTRUCTIONS))
+    if onedrive is not None:
+        parts.append((frozenset({"onedrive_list_folder"}), ONEDRIVE_INSTRUCTIONS))
+    if twitter is not None:
+        parts.append((frozenset({"twitter_list_allowed"}), TWITTER_INSTRUCTIONS))
+        if twitter_post or twitter_engage:
+            parts.append((TWITTER_WRITE_TOOLS, TWITTER_POST_INSTRUCTIONS))
+    if gmail is not None:
+        parts.append((frozenset({"gmail_list_allowed"}), GMAIL_INSTRUCTIONS))
+    if keys is not None:
+        parts.append((frozenset({"keys_list"}), KEYS_INSTRUCTIONS))
     mcp = ScopedFastMCP(
         "scoped-drive",
-        instructions=INSTRUCTIONS
-        + (NOTION_INSTRUCTIONS if notion is not None else "")
-        + (NOTION_CREATE_INSTRUCTIONS if notion is not None and notion_create else "")
-        + (ONEDRIVE_INSTRUCTIONS if onedrive is not None else "")
-        + (TWITTER_INSTRUCTIONS if twitter is not None else "")
-        + (
-            TWITTER_POST_INSTRUCTIONS
-            if twitter is not None and (twitter_post or twitter_engage)
-            else ""
-        )
-        + (GMAIL_INSTRUCTIONS if gmail is not None else "")
-        + (KEYS_INSTRUCTIONS if keys is not None else ""),
+        instructions="".join(text for _, text in parts),
         stateless_http=True,
         json_response=True,
         streamable_http_path=MCP_PATH,
@@ -354,6 +393,7 @@ def create_mcp(
     # `_mcp_server` is the SDK's private attribute; test_app.py's `_initialize` checks
     # serverInfo.version, so an SDK upgrade that moves it fails there, not silently.
     mcp._mcp_server.version = __version__
+    mcp.instruction_parts = tuple(parts)
 
     handler = access.handle_denial if access is not None else None
     onedrive_handler = access.onedrive_denial if access is not None else None
