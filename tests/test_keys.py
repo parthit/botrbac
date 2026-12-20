@@ -3,6 +3,7 @@ inside the limits its owner set. No test here touches the network: the lookup an
 sender are fakes."""
 
 import json
+import re
 import secrets
 
 import pytest
@@ -12,6 +13,7 @@ from scoped_drive_mcp.apikeys.http import KeyRequest, KeyResponse
 from scoped_drive_mcp.apikeys.service import LEARN_SECONDS, KeysService
 from scoped_drive_mcp.auth import Principal, current_actor, current_principal
 from scoped_drive_mcp.config import Role
+from scoped_drive_mcp.item_vault import INDEX_KEY, ItemVault
 from scoped_drive_mcp.policy import (
     FEATURE_TOOLS,
     KEYS_TOOLS,
@@ -26,7 +28,14 @@ from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import ENCRYPTION_KEY, OWNER_EMAIL, TOKENS, make_settings
 from tests.dash import client, csrf, login
-from tests.test_mcp_oauth import CHATGPT, CLAUDE, GROK, call_tool, connect, tool_names
+from tests.test_mcp_oauth import (
+    CHATGPT,
+    CLAUDE,
+    GROK,
+    call_tool,
+    connect,
+    tool_names,
+)
 
 # Made up for each run, so nothing here looks like a real credential.
 SECRET = "sk_test_" + secrets.token_hex(16)
@@ -78,15 +87,32 @@ def c(app):
     return c
 
 
+VAULT = "/files?tab=vault"
+
+
+def add_form(c, **form):
+    """Post the Vault's add form for an API key that is used and never read."""
+    data = {
+        "name": "EXAMPLE_KEY",
+        "description": "",
+        "value": SECRET,
+        "use": "api",
+        "base_url": BASE,
+        "auth": "bearer",
+        **form,
+    }
+    return c.post("/vault/add", data={"csrf": csrf(c, VAULT), **data})
+
+
 def add_key(c, **form) -> str:
-    data = {"name": "Example", "base_url": BASE, "secret": SECRET, "auth": "bearer", **form}
-    r = c.post("/keys/add", data={"csrf": csrf(c, "/keys"), **data})
+    r = add_form(c, **form)
     assert r.status_code == 303, r.text
+    assert r.headers["location"].startswith("/keys/vi_"), c.get(VAULT).text
     return r.headers["location"].rsplit("/", 1)[-1]
 
 
 def post(c, path: str, **form):
-    r = c.post(path, data={"csrf": csrf(c, "/keys"), **form})
+    r = c.post(path, data={"csrf": csrf(c, VAULT), **form})
     assert r.status_code == 303, r.text
     return r
 
@@ -150,8 +176,13 @@ def test_keys_are_off_by_default(world, memstore, oauth) -> None:
     assert c.get("/keys").status_code == 404
     assert 'href="/keys"' not in c.get("/overview").text
     assert not {name for name in listed(c, "admin") if name.startswith("keys_")}
-    r = c.post("/keys/add", data={"csrf": csrf(c), "name": "x", "base_url": BASE, "secret": "y"})
-    assert r.status_code == 404
+    # The Vault is there, but offers no key for API calls, and saves none.
+    page = c.get(VAULT).text
+    assert 'name="use"' not in page and 'name="base_url"' not in page
+    r = add_form(c)
+    assert r.status_code == 303 and r.headers["location"] == VAULT
+    assert "isn’t turned on here" in c.get(VAULT).text
+    assert "EXAMPLE_KEY" not in c.get(VAULT).text
 
 
 def test_keys_need_an_encryption_key() -> None:
@@ -317,18 +348,22 @@ def test_a_blocked_template_covers_every_way_to_write_the_path() -> None:
 
 
 def test_a_saved_key_is_never_shown_or_stored_in_the_clear(c, memstore) -> None:
-    key_id = add_key(c)
-    for page in ("/keys", f"/keys/{key_id}", "/activity"):
+    key_id = add_key(c, description="Test key for the sandbox")
+    for page in (VAULT, f"/keys/{key_id}", "/activity"):
         text = c.get(page).text
         assert SECRET not in text
-    assert "Example" in c.get("/keys").text
-    assert f"ends in {SECRET[-4:]}" in c.get("/keys").text
+    vault_page = c.get(VAULT).text
+    assert "EXAMPLE_KEY" in vault_page
+    assert "API key for <code>https://api.example.com/v1</code>" in vault_page
+    assert "Usable by every assistant with Keys on" in vault_page
+    assert f'href="/keys/{key_id}"' in vault_page
     assert SECRET not in json.dumps(memstore.__dict__, default=str)
     listed_keys = ok(call(c, "keys_list"))
     assert SECRET not in json.dumps(listed_keys)
     assert listed_keys["keys"][0] == {
         "key_id": key_id,
-        "name": "Example",
+        "name": "EXAMPLE_KEY",
+        "description": "Test key for the sandbox",
         "base_url": BASE,
         "sent_as": "Authorization: Bearer",
         "methods": ["GET", "HEAD"],
@@ -338,21 +373,43 @@ def test_a_saved_key_is_never_shown_or_stored_in_the_clear(c, memstore) -> None:
     }
 
 
+def test_keys_has_no_list_of_its_own(c) -> None:
+    r = c.get("/keys")
+    assert r.status_code == 303 and r.headers["location"] == VAULT
+    assert 'href="/keys"' not in c.get("/overview").text
+    page = c.get(VAULT).text
+    assert 'name="use" value="api"' in page and 'name="base_url"' in page
+
+
 @pytest.mark.parametrize(
     "form",
     [
         {"name": ""},
+        {"name": "has space"},
+        {"base_url": ""},
         {"base_url": "http://api.example.com"},
         {"base_url": "https://10.0.0.5/v1"},
-        {"secret": ""},
-        {"secret": "two words"},
+        {"value": ""},
+        {"value": "two words"},
         {"auth": "cookie"},
+        {"max_reads": "3"},
     ],
 )
 def test_a_key_that_cannot_be_used_safely_is_not_saved(c, form) -> None:
-    data = {"name": "Example", "base_url": BASE, "secret": SECRET, "auth": "bearer", **form}
-    r = c.post("/keys/add", data={"csrf": csrf(c, "/keys"), **data})
-    assert r.status_code == 303 and r.headers["location"] == "/keys"
+    r = add_form(c, **form)
+    assert r.status_code == 303 and r.headers["location"] == VAULT
+    assert ok(call(c, "keys_list"))["keys"] == []
+    assert "EXAMPLE_KEY" not in c.get(VAULT).text
+
+
+def test_a_key_for_calls_is_typed_never_a_file(c) -> None:
+    r = c.post(
+        "/vault/add",
+        data={"csrf": csrf(c, VAULT), "name": "K", "use": "api", "base_url": BASE},
+        files={"file": ("key.txt", SECRET.encode(), "text/plain")},
+    )
+    assert r.status_code == 303 and r.headers["location"] == VAULT
+    assert "typed as the value" in c.get(VAULT).text
     assert ok(call(c, "keys_list"))["keys"] == []
 
 
@@ -368,12 +425,98 @@ def test_a_host_that_resolves_inside_is_refused(world, keys_settings, memstore, 
     )
     c = client(app)
     login(c)
-    r = c.post(
-        "/keys/add",
-        data={"csrf": csrf(c, "/keys"), "name": "In", "base_url": BASE, "secret": SECRET},
+    r = add_form(c)
+    assert r.headers["location"] == VAULT
+    page = c.get(VAULT).text
+    assert "not a public address" in page and "EXAMPLE_KEY" not in page
+    assert api.requests == []
+
+
+# ---- a key is a Vault item ------------------------------------------------------------
+
+
+def vault_app(c) -> str:
+    """An app with the Vault switch on (and Keys off), to try reading a key with."""
+    _client, granted = connect(
+        c, GROK, name="Reader", role="admin", features_shown="vault,keys", feature_vault="on"
     )
-    assert r.headers["location"] == "/keys"
-    assert "not a public address" in c.get("/keys").text
+    return granted["access_token"]
+
+
+def test_no_assistant_can_read_a_key_out_of_the_vault(c, api) -> None:
+    key_id = add_key(c)
+    reader = vault_app(c)
+    assert call_tool(c, reader, "vault_list")["structuredContent"]["items"] == []
+    denied = call_tool(c, reader, "vault_read", item_id=key_id, reason="I want the key")
+    assert denied["isError"] is True
+    assert denied["structuredContent"]["error"] == "vault_item_unavailable"
+    assert SECRET not in json.dumps(denied)
+    page = c.get(VAULT).text
+    assert "refused: this key is used for API calls, never read" in page
+    assert "Never read" in page
+    # It still works for calls.
+    assert ok(call(c, "keys_call", key_id=key_id, method="GET", path="/a"))["status"] == 200
+
+
+def test_a_paused_key_takes_no_calls_until_it_is_resumed(c, api) -> None:
+    key_id = add_key(c)
+    post(c, f"/vault/{key_id}/pause")
+    assert ok(call(c, "keys_list"))["keys"] == []
+    for tool, args in (
+        ("keys_call", {"method": "GET", "path": "/a"}),
+        ("keys_list_endpoints", {}),
+        ("keys_save_note", {"note": "x"}),
+    ):
+        assert refused(call(c, tool, key_id=key_id, **args))["error"] == "keys_not_found"
+    assert api.requests == []
+    assert "No assistant can use this key until you resume it" in c.get(f"/keys/{key_id}").text
+    post(c, f"/vault/{key_id}/resume")
+    assert ok(call(c, "keys_call", key_id=key_id, method="GET", path="/a"))["status"] == 200
+
+
+def test_who_can_use_a_key_is_chosen_per_app(c, api, oauth) -> None:
+    key_id = add_key(c)
+    ok(call(c, "keys_call", key_id=key_id, method="GET", path="/a"))
+    ok(call(c, "keys_call", role="editor", key_id=key_id, method="GET", path="/a"))
+    # The app's id as the Vault page offers it under Who can use.
+    viewer_grant = re.search(
+        r'name="reader" value="([^"]+)"[^>]*> <span>viewer app</span>', c.get(VAULT).text
+    ).group(1)
+    post(c, f"/vault/{key_id}/readers", who="chosen", reader=viewer_grant)
+    assert "Usable only by viewer app" in c.get(VAULT).text
+    ok(call(c, "keys_call", key_id=key_id, method="GET", path="/a"))
+    assert ok(call(c, "keys_list", role="editor"))["keys"] == []
+    left_out = refused(call(c, "keys_call", role="editor", key_id=key_id, method="GET", path="/a"))
+    assert left_out["error"] == "keys_not_found"
+    assert len(api.requests) == 3
+
+
+def test_a_new_value_keeps_the_endpoints_and_is_what_goes_out(c, api) -> None:
+    key_id = add_key(c)
+    ok(call(c, "keys_call", key_id=key_id, method="GET", path="/customers"))
+    ok(call(c, "keys_save_note", key_id=key_id, note="lists are paged"))
+    r = c.post(
+        f"/vault/{key_id}/replace", data={"csrf": csrf(c, VAULT), "value": "sk-rotated-0987654321"}
+    )
+    assert r.status_code == 303
+    assert "version 2" in c.get(f"/keys/{key_id}").text
+    out = ok(call(c, "keys_call", key_id=key_id, method="GET", path="/customers"))
+    assert out["status"] == 200
+    assert api.requests[-1].headers["authorization"] == "Bearer sk-rotated-0987654321"
+    known = ok(call(c, "keys_list_endpoints", key_id=key_id))
+    assert [e["path"] for e in known["endpoints"]] == ["/customers"]
+    assert "lists are paged" in known["notes"]
+    # Still an API key: a new value does not make it readable.
+    reader = vault_app(c)
+    assert call_tool(c, reader, "vault_read", item_id=key_id, reason="x")["isError"] is True
+
+
+def test_a_key_whose_time_ran_out_takes_no_calls(service, api) -> None:
+    key = service.add("K", "", BASE, SECRET, expires_at="2020-01-01T00:00:00+00:00")
+    assert service.list_keys()["keys"] == []
+    with pytest.raises(PayloadToolError) as exc:
+        service.call(key.id, "GET", "/a")
+    assert exc.value.payload["error"] == "keys_not_found"
     assert api.requests == []
 
 
@@ -617,17 +760,19 @@ def test_the_daily_limit_stops_calls(c, api) -> None:
     assert "Used 3 of 2 times today" in c.get(f"/keys/{key_id}").text
 
 
-def test_removing_a_key_ends_it_at_once(c, api) -> None:
+def test_deleting_a_key_ends_it_at_once(c, api, memstore) -> None:
     key_id = add_key(c)
     ok(call(c, "keys_call", key_id=key_id, method="GET", path="/a"))
     ok(call(c, "keys_save_note", key_id=key_id, note="limit is at most 100"))
-    post(c, f"/keys/{key_id}/remove")
+    post(c, f"/vault/{key_id}/delete")
     assert refused(call(c, "keys_call", key_id=key_id, method="GET", path="/a"))["error"] == (
         "keys_not_found"
     )
     assert ok(call(c, "keys_list"))["keys"] == []
     assert c.get(f"/keys/{key_id}").status_code == 404
     assert len(api.requests) == 1
+    # Nothing Keys kept about it is left behind.
+    assert "limit is at most 100" not in json.dumps(memstore.__dict__, default=str)
 
 
 # ---- what assistants write down --------------------------------------------------------
@@ -701,7 +846,7 @@ def test_activity_names_the_method_and_path_and_never_a_value(c) -> None:
     assert "called GET /customers/{id} with one of your saved keys" in page
     assert "tried to call POST /customers with a saved key" in page
     assert "it needs your approval first" in page
-    assert "You saved the API key “Example” for api.example.com." in page
+    assert "You added EXAMPLE_KEY to your Vault." in page
     assert "cus_secret_9" not in page and "a@example.com" not in page
 
 
@@ -719,9 +864,13 @@ class Clock:
 @pytest.fixture
 def service(api):
     clock = Clock()
+    store = MemoryStore()
+    vault = ItemVault(
+        store, ENCRYPTION_KEY, owner=lambda: current_actor.get() or "owner@example.com"
+    )
     svc = KeysService(
-        MemoryStore(),
-        ENCRYPTION_KEY,
+        store,
+        vault,
         base_url="https://bot.example.com",
         lookup=lambda host: PUBLIC,
         sender=api,
@@ -735,7 +884,7 @@ def service(api):
 
 
 def test_a_key_stops_taking_new_endpoints_by_itself(service, api) -> None:
-    key = service.add("Example", BASE, SECRET)
+    key = service.add("EXAMPLE", "", BASE, SECRET)
     service.call(key.id, "GET", "/a")
     service.test_clock.now += LEARN_SECONDS + 1
     assert service.list_keys()["keys"][0]["locked"] is True
@@ -750,37 +899,54 @@ def test_a_key_stops_taking_new_endpoints_by_itself(service, api) -> None:
 
 
 def test_a_saved_key_opens_only_where_it_was_saved_for(service, api) -> None:
-    key = service.add("Example", BASE, SECRET)
-    raw = json.loads(service.store.hget("api_keys", key.id))
-    # Someone who can write to the store points the key at another host.
-    service.store.hset("api_keys", key.id, json.dumps({**raw, "host": "evil.example.com"}))
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    stored = service.store.hget(INDEX_KEY, key.id)
+    raw = json.loads(stored)
+
+    def tampered(**api_change) -> None:
+        changed = {**raw, "api": {**raw["api"], **api_change}}
+        service.store.hset(INDEX_KEY, key.id, json.dumps(changed))
+        with pytest.raises(PayloadToolError) as exc:
+            service.call(key.id, "GET", "/a")
+        assert exc.value.payload["error"] == "keys_unreadable"
+
+    # Someone who can write to the store points the key at another host,
+    tampered(host="evil.example.com")
+    # or at another path on its host, or changes which header it goes out in.
+    tampered(base="/admin")
+    tampered(auth="x-api-key")
+    # Or turns it into an item that is read: it is no key then, and does not open
+    # for vault_read either.
+    service.store.hset(INDEX_KEY, key.id, json.dumps({**raw, "api": None}))
     with pytest.raises(PayloadToolError) as exc:
         service.call(key.id, "GET", "/a")
-    assert exc.value.payload["error"] == "keys_unreadable"
-    # Or copies it under another key's id.
-    service.store.hset("api_keys", "k111111111111", json.dumps({**raw, "id": "k111111111111"}))
-    with pytest.raises(PayloadToolError) as exc:
-        service.call("k111111111111", "GET", "/a")
-    assert exc.value.payload["error"] == "keys_unreadable"
-    # Or changes which header it goes out in.
-    service.store.hset("api_keys", key.id, json.dumps({**raw, "auth": "x-api-key"}))
-    with pytest.raises(PayloadToolError):
-        service.call(key.id, "GET", "/a")
-    assert api.requests == []
+    assert exc.value.payload["error"] == "keys_not_found"
+    from scoped_drive_mcp.item_vault import Caller, VaultError
+
+    with pytest.raises(VaultError) as refused_read:
+        service.vault.read_for_assistant(key.id, "try", Caller("Bot", grant="g"))
+    assert refused_read.value.code == "vault_item_unreadable"
+    # A use-only item whose target cannot be told is no item at all.
+    service.store.hset(INDEX_KEY, key.id, json.dumps({**raw, "api": {"host": ""}}))
+    assert service.vault.get(key.id) is None and service.get(key.id) is None
+    # Put back as it was, it works.
+    service.store.hset(INDEX_KEY, key.id, stored)
+    assert service.call(key.id, "GET", "/a")["status"] == 200
+    assert len(api.requests) == 1
 
 
 def test_a_key_sealed_for_one_person_does_not_open_for_another(service, api) -> None:
     token = current_actor.set("ann@example.com")
     try:
-        key = service.add("Example", BASE, SECRET)
-        raw = service.store.hget("api_keys", key.id)
+        key = service.add("EXAMPLE", "", BASE, SECRET)
+        raw = service.store.hget(INDEX_KEY, key.id)
     finally:
         current_actor.reset(token)
     token = current_actor.set("bob@example.com")
     try:
         # A plain MemoryStore has no per-person keys, so Bob finds Ann's record, as he
         # would if it were copied into his own in a real store.
-        assert service.store.hget("api_keys", key.id) == raw
+        assert service.store.hget(INDEX_KEY, key.id) == raw
         with pytest.raises(PayloadToolError) as exc:
             service.call(key.id, "GET", "/a")
         assert exc.value.payload["error"] == "keys_unreadable"
@@ -790,8 +956,8 @@ def test_a_key_sealed_for_one_person_does_not_open_for_another(service, api) -> 
 
 
 def test_an_endpoint_record_under_another_keys_name_is_not_its_endpoint(service) -> None:
-    one = service.add("One", BASE, SECRET)
-    two = service.add("Two", "https://api.other.example/v2", SECRET)
+    one = service.add("One", "", BASE, SECRET)
+    two = service.add("Two", "", "https://api.other.example/v2", SECRET)
     service.set_limits(one.id, "all", 100)
     service.call(one.id, "POST", "/charges")
     (found,) = service.endpoints(one.id)
@@ -803,7 +969,7 @@ def test_an_endpoint_record_under_another_keys_name_is_not_its_endpoint(service)
 
 
 def test_wrong_arguments_are_invalid_input(service) -> None:
-    key = service.add("Example", BASE, SECRET)
+    key = service.add("EXAMPLE", "", BASE, SECRET)
     with pytest.raises(InvalidInputError):
         service.call(key.id, "GET", "/a", query={"bad name": 1})
     with pytest.raises(InvalidInputError):

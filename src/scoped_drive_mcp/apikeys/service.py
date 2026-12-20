@@ -11,9 +11,12 @@ The assistant decides what to call. This module decides whether the call goes ou
 4. Anything else (a write on a read-only key, anything new on a locked key) is saved as
    waiting and answered with `access_required` and a link for the person.
 
-The key's value is sealed for its owner, its id, its host and how it is sent. It leaves
-this module only inside the one request header of a call to that host, and is taken out of
-whatever the host answers before an assistant sees it.
+A key is an item in the person's Vault (item_vault.py) that is used and never read: the
+Vault holds its value, name, description, who may use it, and whether it is paused or
+ended. This module keeps what is particular to calling an API with it, and gets the value
+from the Vault for one call at a time. The value leaves the server only inside the one
+request header of a call to the key's host, and is taken out of whatever the host answers
+before an assistant sees it.
 """
 
 from __future__ import annotations
@@ -24,16 +27,15 @@ import logging
 import secrets
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-from cryptography.fernet import InvalidToken
-
-from ..auth import current_actor, current_principal
+from ..auth import current_principal
 from ..config import Role
+from ..item_vault import ItemVault, VaultItem
 from ..policy import PayloadToolError
 from ..scope import InvalidInputError
-from ..store import KeyValueStore, purpose_fernet
+from ..store import KeyValueStore
 from ..store.keys import API_KEY_ENDPOINTS_KEY, API_KEY_NOTES_KEY, API_KEYS_KEY
 from ..untrusted import register, wrap
 from . import shape
@@ -74,18 +76,26 @@ _TEXT_TYPES = ("text/", "application/json", "application/xml", "application/x-nd
 
 @dataclass(frozen=True)
 class ApiKey:
+    """A Vault item used for API calls, together with what Keys keeps about it."""
+
+    # From the Vault item: its id, name, description, target, state and who may use it.
     id: str
     name: str
     host: str
     base_path: str
     auth: str
-    limit: str
-    daily_cap: int
-    locked: bool
-    learn_until: int
-    hint: str
-    ciphertext: str
-    created_at: int
+    # Kept here (SETTINGS): the limits, the lock and when it was added.
+    limit: str = READ
+    daily_cap: int = 200
+    locked: bool = False
+    learn_until: int = 0
+    created_at: int = 0
+    description: str = ""
+    # "on", or why it takes no calls now: "paused", "expired", "erased".
+    state: str = "on"
+    version: int = 1
+    # The grant ids of the apps that may use it. None: every app with Keys on.
+    readers: tuple[str, ...] | None = None
 
     @property
     def base_url(self) -> str:
@@ -103,23 +113,9 @@ class ApiKey:
             return "Authorization: Bearer"
         return self.auth
 
-    @classmethod
-    def from_json(cls, raw: str) -> ApiKey:
-        data = json.loads(raw)
-        return cls(
-            id=str(data["id"]),
-            name=str(data["name"]),
-            host=str(data["host"]),
-            base_path=str(data.get("base_path") or ""),
-            auth=shape.clean_auth(data.get("auth")),
-            limit=ALL if data.get("limit") == ALL else READ,
-            daily_cap=int(data["daily_cap"]),
-            locked=bool(data.get("locked")),
-            learn_until=int(data.get("learn_until") or 0),
-            hint=str(data.get("hint") or ""),
-            ciphertext=str(data["ciphertext"]),
-            created_at=int(data.get("created_at") or 0),
-        )
+
+# What the Keys record of a key holds. Everything else about it is the Vault item's.
+SETTINGS = ("limit", "daily_cap", "locked", "learn_until", "created_at")
 
 
 @dataclass(frozen=True)
@@ -198,10 +194,9 @@ class KeysService:
     def __init__(
         self,
         store: KeyValueStore,
-        encryption_key: str,
+        vault: ItemVault,
         *,
         base_url: str | None,
-        admin_email: str | None = None,
         default_daily_cap: int = 200,
         timeout: float = 20.0,
         max_chars: int = 100_000,
@@ -210,90 +205,101 @@ class KeysService:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.store = store
+        # Where every key's value lives. Nothing here stores or encrypts one.
+        self.vault = vault
         self.base_url = (base_url or "").rstrip("/")
-        self.admin_email = admin_email
         self.default_daily_cap = default_daily_cap
         self.timeout = timeout
         self.max_chars = max_chars
         self.lookup = lookup
         self.sender = sender
         self.clock = clock
-        # Its own key, made the way every other feature's is (store.purpose_fernet), so
-        # nothing else that encrypts can open a saved API key or make one.
-        self._fernet = purpose_fernet(encryption_key, "api keys")
-
-    # ---- sealing -----------------------------------------------------------------
-
-    def _owner(self) -> str:
-        actor = current_actor.get()
-        return "" if not actor or actor == self.admin_email else actor
-
-    def _seal(self, secret: str, key_id: str, host: str, base_path: str, auth: str) -> str:
-        """The key's value, encrypted together with what it was saved for."""
-        record = {
-            "id": key_id,
-            "owner": self._owner(),
-            "host": host,
-            "base": base_path,
-            "auth": auth,
-            "v": secret,
-        }
-        return str(self._fernet.encrypt(json.dumps(record).encode()).decode())
 
     def _open(self, key: ApiKey) -> str:
-        """The key's value. It opens only for the person, id, host, path and header it
-        was saved with: a record copied or edited in the store stays shut."""
-        try:
-            record = json.loads(self._fernet.decrypt(key.ciphertext.encode()))
-        except (InvalidToken, ValueError):
-            record = None
-        if (
-            not isinstance(record, dict)
-            or record.get("id") != key.id
-            or record.get("owner") != self._owner()
-            or record.get("host") != key.host
-            or record.get("base") != key.base_path
-            or record.get("auth") != key.auth
-            or not isinstance(record.get("v"), str)
-        ):
+        """The key's value, from the Vault. The Vault hands it over only while the item
+        is the person's own, at its current version and still for this host, path and
+        header: a record copied or edited in the store stays shut."""
+        value = self.vault.value_for_use(key.id)
+        if value is None:
             raise _refusal(
                 "keys_unreadable",
                 "This key can’t be opened any more (the server’s encryption key changed, or "
-                "the saved record did). Its owner has to remove it and add it again.",
+                "the saved record did). Its owner has to save a new value for it in the "
+                "Bot RBAC Vault.",
             )
-        return str(record["v"])
+        return value
 
     # ---- the saved keys ----------------------------------------------------------
 
-    def saved(self) -> list[ApiKey]:
-        out: list[ApiKey] = []
-        for raw in self.store.hgetall(API_KEYS_KEY).values():
-            try:
-                out.append(ApiKey.from_json(raw))
-            except (ValueError, KeyError, TypeError):
-                continue
-        return sorted(out, key=lambda k: (k.name.lower(), k.id))
-
-    def get(self, key_id: object) -> ApiKey | None:
-        if not isinstance(key_id, str) or not key_id or len(key_id) > 40:
-            return None
+    def _settings(self, key_id: str) -> dict[str, Any]:
         raw = self.store.hget(API_KEYS_KEY, key_id)
-        if not raw:
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict) or data.get("id") != key_id:
+            # No record of its own: the narrowest key there is. Read calls, and nothing
+            # that is not already listed.
+            return {"daily_cap": self.default_daily_cap}
+        try:
+            return {
+                "limit": ALL if data.get("limit") == ALL else READ,
+                "daily_cap": max(1, min(MAX_DAILY_CAP, int(data.get("daily_cap") or 0))),
+                "locked": bool(data.get("locked")),
+                "learn_until": int(data.get("learn_until") or 0),
+                "created_at": int(data.get("created_at") or 0),
+            }
+        except (TypeError, ValueError):
+            return {"daily_cap": self.default_daily_cap}
+
+    def _key(self, item: VaultItem) -> ApiKey | None:
+        api = item.api
+        if api is None:
             return None
         try:
-            key = ApiKey.from_json(raw)
-        except (ValueError, KeyError, TypeError):
+            auth = shape.clean_auth(api.get("auth"))
+        except shape.ShapeError:
             return None
-        return key if key.id == key_id else None
+        return ApiKey(
+            id=item.id,
+            name=item.name,
+            description=item.description,
+            host=api["host"],
+            base_path=api["base"],
+            auth=auth,
+            state=item.state(),
+            version=item.version,
+            readers=None if item.readers is None else tuple(item.readers),
+            **self._settings(item.id),
+        )
+
+    def saved(self) -> list[ApiKey]:
+        """Every Vault item that is an API key, by name."""
+        keys = [self._key(item) for item in self.vault.items()]
+        return [key for key in keys if key is not None]
+
+    def get(self, key_id: object) -> ApiKey | None:
+        if not isinstance(key_id, str):
+            return None
+        item = self.vault.get(key_id)
+        return self._key(item) if item is not None else None
 
     def _save(self, key: ApiKey) -> None:
-        self.store.hset(API_KEYS_KEY, key.id, json.dumps(asdict(key), separators=(",", ":")))
+        record = {"id": key.id, **{name: getattr(key, name) for name in SETTINGS}}
+        self.store.hset(API_KEYS_KEY, key.id, json.dumps(record, separators=(",", ":")))
 
-    def add(self, name: str, base_url: str, secret: str, auth: str = shape.BEARER) -> ApiKey:
-        """Save a key. Raises ShapeError with words for the person when something is off."""
-        label = " ".join((name or "").split())[:MAX_NAME]
-        if not label:
-            raise shape.ShapeError("Give the key a name, such as “Stripe test key”.")
+    def add(
+        self,
+        name: str,
+        description: str,
+        base_url: str,
+        secret: str,
+        auth: str = shape.BEARER,
+        *,
+        expires_at: str | None = None,
+    ) -> ApiKey:
+        """Save an API key as a Vault item that is used and never read. Raises ShapeError
+        or item_vault.VaultError, each with words for the person, when something is off."""
         base = shape.parse_base_url(base_url)
         how = shape.clean_auth(auth)
         value = (secret or "").strip()
@@ -301,8 +307,10 @@ class KeysService:
             raise shape.ShapeError(
                 "Paste the key itself: one line of letters, digits and symbols, no spaces."
             )
-        if len(self.store.hgetall(API_KEYS_KEY)) >= MAX_KEYS:
-            raise shape.ShapeError(f"You can save at most {MAX_KEYS} keys. Remove one first.")
+        if len(self.saved()) >= MAX_KEYS:
+            raise shape.ShapeError(
+                f"You can keep at most {MAX_KEYS} API keys for calls. Delete one first."
+            )
         try:
             public_address(base.host, self.lookup)
         except KeyCallError as exc:
@@ -313,11 +321,18 @@ class KeysService:
             raise shape.ShapeError(
                 f"{base.host} doesn’t exist, or couldn’t be looked up. Check the base URL."
             ) from None
-        key_id = "k" + secrets.token_hex(6)
+        item = self.vault.add(
+            name,
+            description,
+            text=value,
+            expires_at=expires_at,
+            api={"host": base.host, "base": base.path, "auth": how},
+        )
         now = int(self.clock())
         key = ApiKey(
-            id=key_id,
-            name=label,
+            id=item.id,
+            name=item.name,
+            description=item.description,
             host=base.host,
             base_path=base.path,
             auth=how,
@@ -325,22 +340,20 @@ class KeysService:
             daily_cap=self.default_daily_cap,
             locked=False,
             learn_until=now + LEARN_SECONDS,
-            hint=value[-4:] if len(value) >= 12 else "",
             created_at=now,
-            ciphertext=self._seal(value, key_id, base.host, base.path, how),
         )
         self._save(key)
         return key
 
-    def remove(self, key_id: str) -> ApiKey | None:
-        key = self.get(key_id)
-        if key is None:
-            return None
-        self.store.hdel(API_KEYS_KEY, key.id)
-        for endpoint in self.endpoints(key.id):
-            self.store.hdel(API_KEY_ENDPOINTS_KEY, f"{key.id}:{endpoint.id}")
-        self.store.hdel(API_KEY_NOTES_KEY, key.id)
-        return key
+    def forget(self, key_id: str) -> None:
+        """Drop what Keys kept about an item that was deleted from the Vault: its
+        limits, its endpoints and its notes."""
+        self.store.hdel(API_KEYS_KEY, key_id)
+        prefix = f"{key_id}:"
+        for name in self.store.hgetall(API_KEY_ENDPOINTS_KEY):
+            if name.startswith(prefix):
+                self.store.hdel(API_KEY_ENDPOINTS_KEY, name)
+        self.store.hdel(API_KEY_NOTES_KEY, key_id)
 
     def set_limits(self, key_id: str, limit: str, daily_cap: object) -> ApiKey | None:
         key = self.get(key_id)
@@ -354,7 +367,7 @@ class KeysService:
             raise shape.ShapeError("The daily limit must be a whole number.") from None
         if not 1 <= cap <= MAX_DAILY_CAP:
             raise shape.ShapeError(f"The daily limit must be between 1 and {MAX_DAILY_CAP}.")
-        changed = ApiKey(**{**asdict(key), "limit": limit, "daily_cap": cap})
+        changed = replace(key, limit=limit, daily_cap=cap)
         self._save(changed)
         if limit == READ and key.limit == ALL:
             # Write endpoints found while every method was allowed were never decided one
@@ -373,7 +386,7 @@ class KeysService:
         if key is None:
             return None
         learn_until = key.learn_until if locked else int(self.clock()) + LEARN_SECONDS
-        changed = ApiKey(**{**asdict(key), "locked": locked, "learn_until": learn_until})
+        changed = replace(key, locked=locked, learn_until=learn_until)
         self._save(changed)
         return changed
 
@@ -456,12 +469,26 @@ class KeysService:
 
     # ---- what the tools return ---------------------------------------------------
 
+    def _may_use(self, key: ApiKey) -> bool:
+        """Whether the calling assistant may use this key now: it is not paused or
+        ended, and its owner did not leave this app out under Who can use."""
+        if key.state != "on":
+            return False
+        if key.readers is None:
+            return True
+        principal = current_principal.get()
+        grant = principal.grant_id if principal else None
+        return grant is not None and grant in key.readers
+
     def _need(self, key_id: object) -> ApiKey:
+        """The key an assistant named. One answer whether it does not exist, is paused or
+        ended, or is not for this app, so the tool does not say which."""
         key = self.get(key_id)
-        if key is None:
+        if key is None or not self._may_use(key):
             raise _refusal(
                 "keys_not_found",
-                "No saved key has that key_id. Call keys_list for the keys your human saved.",
+                "No key with that key_id is available to you. Call keys_list for the keys "
+                "you can use; your human adds and removes them in the Bot RBAC Vault.",
             )
         return key
 
@@ -479,6 +506,7 @@ class KeysService:
         return {
             "key_id": key.id,
             "name": key.name,
+            "description": key.description,
             "base_url": key.base_url,
             "sent_as": key.sent_as(),
             "methods": list(shape.METHODS if key.limit == ALL else shape.READ_METHODS),
@@ -488,15 +516,15 @@ class KeysService:
         }
 
     def list_keys(self) -> dict[str, Any]:
-        keys = [self._describe(key) for key in self.saved()]
+        keys = [self._describe(key) for key in self.saved() if self._may_use(key)]
         return {
             "keys": keys,
             "note": (
                 "You never see a key’s value: keys_call sends it for you, only to the "
                 "key’s base_url. keys_list_endpoints shows what is already known to work."
                 if keys
-                else "Your human has not saved any API keys. They add one on the Bot "
-                f"RBAC Keys page: {self.base_url}/keys"
+                else "No API key is available to you. Your human adds one in the Bot RBAC "
+                f"Vault, as an item used for API calls: {self.base_url}/files?tab=vault"
             ),
         }
 

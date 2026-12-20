@@ -639,14 +639,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
         Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),
         Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),
-        Route("/keys", owner_only(key_pages.keys_page), methods=["GET"]),
-        Route("/keys/add", csrf_protected(key_pages.keys_add), methods=["POST"]),
+        Route("/keys", owner_only(key_pages.keys_home), methods=["GET"]),
         Route("/keys/{key_id}", owner_only(key_pages.key_page), methods=["GET"]),
         Route("/keys/{key_id}/limits", csrf_protected(key_pages.key_limits), methods=["POST"]),
         Route("/keys/{key_id}/lock", csrf_protected(key_pages.key_lock), methods=["POST"]),
         Route("/keys/{key_id}/endpoint", csrf_protected(key_pages.key_endpoint), methods=["POST"]),
         Route("/keys/{key_id}/note", csrf_protected(key_pages.key_note_remove), methods=["POST"]),
-        Route("/keys/{key_id}/remove", csrf_protected(key_pages.key_remove), methods=["POST"]),
         Route("/vault/add", csrf_protected(kept.vault_add), methods=["POST"]),
         Route("/vault/{item_id}/replace", csrf_protected(kept.vault_replace), methods=["POST"]),
         Route("/vault/{item_id}/{action}", csrf_protected(kept.vault_act), methods=["POST"]),
@@ -814,7 +812,6 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     )
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
-    app.state.keys_tab = ctx.keys is not None
     app.state.notion_create = ctx.notion_create
     app.state.twitter_post = ctx.twitter_post
     app.state.twitter_engage = ctx.twitter_engage

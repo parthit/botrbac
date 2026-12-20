@@ -74,6 +74,24 @@ to **Read and edit**.
 Who can read is kept per connection. If you disconnect an app and connect it again it is a new
 connection: tick it again on the items it should read, including the ones it saved before.
 
+## API keys that are used, never read
+
+Where the server has Keys turned on (`KEYS_ENABLED=1`), **Add an item** has one more choice, **Assistants
+can**: *Read it* (everything above) or *Use it for API calls, never read it*. The second is for an API
+key: you give the API's base URL and how the key is sent, and an assistant with **Keys** on calls that
+API through Bot RBAC, which adds the key and sends it only to that base URL. [keys.md](keys.md) has the
+rest: the limits, the approvals, what is remembered.
+
+Such an item is still one of your Vault's items, with a name, a description, versions, **Pause**,
+**Keep it for**, **Delete** and **Who can use**. What differs:
+
+- No assistant can read it. `vault_list` leaves it out, `vault_read` refuses it with the same
+  `vault_item_unavailable` as an id that does not exist, and the try is in the log.
+- The **Vault** switch gives an app nothing for it; the **Keys** switch does.
+- It is typed as text, has no number of reads, and assistants cannot add one with `vault_save`.
+- The choice is made when you add the item. It cannot be changed later, in either direction: a key
+  that was never readable cannot be made readable.
+
 ## The tools
 
 | Tool | What it returns |
@@ -110,7 +128,9 @@ Each item also shows how many times it was read, and when and by which assistant
 | `items:value:<id>` | The value, encrypted (Fernet: AES-128-CBC with HMAC-SHA256) with a key derived from `ENCRYPTION_KEY` for the Vault alone, so no other feature's key opens it. Also signed |
 | `items:log` | The log rows above |
 
-The encrypted record names its item, its owner and its version, and a read checks all three. So a value
+The encrypted record names its item, its owner and its version, and a read checks all three. For an API
+key that is used and never read it also names the host, base path and header the key goes to, and
+"none" for every other item, so an item changed from one kind to the other in the store does not open. So a value
 copied onto another item or into another person's Vault is refused, and so is an older value put back
 after you replaced it. Losing or changing `ENCRYPTION_KEY` makes every stored value unreadable.
 
@@ -150,9 +170,8 @@ is rebuilt here from scratch, the second is not built.
 
 - **Approval for each read** ("ask me first"): the assistant's request waits in your Inbox, as a request
   for a file does.
-- **Using a Vault item without the assistant seeing it.** For an API key there is a separate feature,
-  [Keys](keys.md): the assistant calls the API through Bot RBAC and never reads the key. It keeps its
-  own keys; it does not take them from the Vault. The sandbox VM does the same for a key in an
+- **Using a password or a file without the assistant seeing it.** Only an API key can be used unread
+  ([above](#api-keys-that-are-used-never-read)). The sandbox VM does the same for a key in an
   environment variable ([Secrets the agent never holds](sandbox-vm.md#secrets-the-agent-never-holds)).
 - **Older versions.** A new value overwrites the old one; nothing can be rolled back.
 - **Files over 64 KB**, and a log that can be exported or cannot be altered.

@@ -283,7 +283,7 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # "gmail_drafts": saving drafts in it, which the person sends themselves.
     "gmail": GMAIL_TOOLS | GMAIL_DRAFT_TOOLS,
     "gmail_drafts": GMAIL_DRAFT_TOOLS,
-    # "keys": calling APIs with the keys the person saved (Keys page), for this app.
+    # "keys": calling APIs with the keys the person keeps in the Vault for that, for this app.
     "keys": KEYS_TOOLS,
     # "vault": the items the person stored in their Vault, for this app.
     "vault": VAULT_TOOLS | {VAULT_ALL},

@@ -375,7 +375,7 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
             )
         return FILES_FIX_HREF, "Choose what is allowed"
     if reason.startswith("keys_") or reason == "access_required":
-        return "/keys", "Open Keys"
+        return "/files?tab=vault", "Open the Vault"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
     if reason.startswith("role ") or "may not call" in reason:
@@ -466,14 +466,14 @@ _REFUSALS = {
     "gmail_error": "Gmail returned an error",
     "gmail_rate_limited": "Gmail was limiting calls",
     "gmail_unavailable": "Google didn’t answer",
-    "access_required": "it needs your approval first, on the key’s page under Keys",
+    "access_required": "it needs your approval first, on the key’s page in the Vault",
     "keys_read_only": "this assistant is read only, and that call changes data",
     "keys_endpoint_blocked": "you blocked that endpoint for the key",
     "keys_daily_limit": "the key reached its limit of calls for the day",
     "keys_too_many_waiting": "too many of the key’s endpoints are already waiting for you",
-    "keys_not_found": "no saved key has that id",
+    "keys_not_found": "no key with that id is available to it",
     "keys_host_failed": "the API’s host could not be reached",
-    "keys_unreadable": "the saved key can’t be opened; remove it and add it again",
+    "keys_unreadable": "the key’s stored value can’t be opened; save a new value for it",
     "keys_notes_full": "the key already has as many notes as it can hold",
     "keys_endpoints_full": "the key already has as many endpoints as it can hold",
     "vault_item_unavailable": "that Vault item is paused, ended or not there",
@@ -711,11 +711,6 @@ def _owner_row(
             f"You removed the X account or list {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
-        "keys_add": (
-            f"You saved the API key {notion_name} for {record.get('host') or 'an API'}.",
-            Badge("ok", "Saved", "✓"),
-        ),
-        "keys_remove": (f"You removed the API key {notion_name}.", Badge("", "Removed", "–")),
         "keys_limits": (
             f"You changed what the API key {notion_name} takes: "
             + ("every method" if record.get("limit") == "all" else "read calls")

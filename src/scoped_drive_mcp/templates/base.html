@@ -89,7 +89,6 @@
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
       {#- Terminal sits beside Connections: both say what an assistant may use. -#}
       {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>{{ icon("terminal") }}Terminal</a>{% endif %}
-      {% if keys_tab %}<a href="/keys" {{ current(nav.startswith('/keys')) }}>{{ icon("key") }}Keys</a>{% endif %}
       <a href="/sharing" {{ current(nav.startswith('/shar')) }}>{{ icon("sharing") }}Sharing</a>
       <a href="/activity" {{ current(nav == '/activity') }}>{{ icon("activity") }}Activity</a>
       {% endif %}

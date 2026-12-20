@@ -1167,22 +1167,6 @@ def build_app(
     notion = _notion_service(settings, vault, actor_kv, notion_api_factory, notion_oauth)
     twitter = _twitter_service(settings, vault, actor_kv, twitter_api_factory, twitter_oauth)
     gmail = _gmail_service(settings, vault, actor_kv, gmail_api_factory, gmail_oauth)
-    # Keys: offered only when the deployment turned it on and can seal what is saved.
-    keys = (
-        KeysService(
-            actor_kv,
-            enc_key,
-            base_url=settings.app_base_url,
-            admin_email=settings.owner_email,
-            default_daily_cap=settings.keys_daily_calls,
-            timeout=settings.keys_timeout_seconds,
-            max_chars=settings.max_chars,
-            lookup=keys_lookup,
-            sender=keys_sender,
-        )
-        if settings.keys_configured and enc_key
-        else None
-    )
     # The Vault needs a key to encrypt with: without ENCRYPTION_KEY it is not offered.
     item_vault = (
         ItemVault(
@@ -1191,6 +1175,22 @@ def build_app(
             owner=lambda: current_actor.get() or settings.owner_email or "",
         )
         if enc_key
+        else None
+    )
+    # Keys: API keys kept in the Vault that assistants use and never read. Offered only
+    # when the deployment turned it on, and only where there is a Vault to keep them in.
+    keys = (
+        KeysService(
+            actor_kv,
+            item_vault,
+            base_url=settings.app_base_url,
+            default_daily_cap=settings.keys_daily_calls,
+            timeout=settings.keys_timeout_seconds,
+            max_chars=settings.max_chars,
+            lookup=keys_lookup,
+            sender=keys_sender,
+        )
+        if settings.keys_configured and item_vault is not None
         else None
     )
     # Upload links (start_upload with direct): the same Blob store and signer as held

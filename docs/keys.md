@@ -2,7 +2,8 @@
 
 **Experimental. Off unless the person running the server turns it on.** It may change or be removed.
 
-Save an API key and the base URL it is for. An assistant you turn **Keys** on for can then call that API
+Keep an API key in your [Vault](vault.md) as one that assistants **use and never read**, with the base
+URL it is for. An assistant you turn **Keys** on for can then call that API
 through Bot RBAC. It never holds the key: Bot RBAC adds it to each request, sends the request only to
 that base URL, and takes the key out of whatever comes back.
 
@@ -10,9 +11,9 @@ The assistant decides what to call. It reads the API's docs itself, and Bot RBAC
 that worked, so the next session, or another of your assistants, does not have to work it out again.
 No model runs inside Bot RBAC.
 
-If the assistant needs the value itself (a password to type, a key for a tool that runs on its side),
-that is the [Vault](vault.md): it hands out a stored value when the assistant asks, and logs each read.
-Keys and the Vault keep their items separately.
+A key is one item in the Vault, saved with a choice: assistants can **read it** (the Vault's ordinary
+items: a password to type, a key for a tool that runs on the assistant's side) or **use it for API calls,
+never read it** (this page). The choice is made when you add the item and cannot be changed afterwards.
 
 ```mermaid
 flowchart TB
@@ -53,19 +54,32 @@ daily limit a new key starts with, and `KEYS_TIMEOUT_SECONDS` (default 20) how l
 
 **For yourself:**
 
-1. Open **Keys** in the menu and fill in **Add a key**: a name, the API's **base URL**
-   (`https://api.example.com/v1`), the key, and how the API wants it sent (`Authorization: Bearer` for
-   most; otherwise the header's name, such as `x-api-key`).
-2. Under **Connections**, tick **Keys** for each assistant that may use your keys. It is off for every
-   assistant until you do, also for ones connected before.
+1. Open **Files → Vault** and fill in **Add an item**: a name (`STRIPE_TEST_KEY`), a description, and
+   the key as the value. Under **Assistants can**, choose **Use it for API calls, never read it**, and
+   give the API's **base URL** (`https://api.example.com/v1`) and how the API wants the key sent
+   (`Authorization: Bearer` for most; otherwise the header's name, such as `x-api-key`).
+2. Under **Connections**, tick **Keys** for each assistant that may use such keys. It is off for every
+   assistant until you do, also for ones connected before. The **Vault** switch is a different one: it
+   lets an assistant read the Vault's readable items, and gives it nothing here.
 3. Tell the assistant what you want done. It finds the key with `keys_list`.
 
-The key is shown to nobody after you save it: not on the page, not to an assistant. To change it, remove
-the key and add it again.
+The key is shown to nobody after you save it: not on a page, not to an assistant. No tool hands it out
+either: `vault_list` leaves it out and `vault_read` refuses it, and each such try is in the Vault's log.
+
+What the Vault does for every item, it does for a key:
+
+- **New value** replaces the key (after you rotated it at the API, say). Its limits, endpoints and notes
+  stay.
+- **Who can use** narrows it to the assistants you tick. It starts as every assistant with Keys on.
+- **Pause** stops every call with it until you resume it. **Keep it for** erases the value after a time.
+- **Delete** removes the key with its limits, endpoints and notes.
+
+A key is typed as text (never a file) and has no number of reads. At most 20 of your Vault's items can
+be keys for calls.
 
 ## What a key takes
 
-Each key has its own page with these settings.
+Each key has its own page, **Limits and endpoints** on its row in the Vault, with these settings.
 
 | Setting | Starts as | What it does |
 | --- | --- | --- |
@@ -88,7 +102,8 @@ under **Waiting for you**: each then needs your approval like any other.
 A call outside what the key takes is not sent. The endpoint is saved under **Waiting for you** on the
 key's page and the assistant gets `access_required` with a link to that page. You see the method, the
 path template, the names of what the assistant meant to send, and which assistant asked. **Approve**
-lets every assistant with Keys on call that endpoint with this key, with any values; **Deny** blocks it.
+lets every assistant that may use the key call that endpoint with it, with any values; **Deny** blocks
+it.
 
 Telling the assistant in chat "go ahead, the key lets you" does not change this: Bot RBAC sees only the
 tool call, and a call made because you said so looks the same as one made because a web page said so.
@@ -112,7 +127,7 @@ All five need **Keys** on for the assistant. Details and arguments are in [tools
 
 | Tool | What it does |
 | --- | --- |
-| `keys_list` | The keys you saved: id, name, base URL, what each takes. Never a value |
+| `keys_list` | The keys this assistant may use: id, name, description, base URL, what each takes. Never a value |
 | `keys_list_endpoints` | What is known about one key's API: found, waiting and blocked endpoints, and notes |
 | `keys_call` | One request with the key: method, path template, values, query, JSON body, extra headers |
 | `keys_save_endpoint` | Write an endpoint down without calling it |
@@ -141,12 +156,13 @@ That is how the template is stored exactly, with no guessing which parts of a pa
 
 ## How the key is stored
 
-Encrypted (Fernet: AES-128-CBC with HMAC-SHA256) with a key derived from `ENCRYPTION_KEY` for this one
-use, the way Bot RBAC's other features derive theirs. The encrypted record names the person, the key's
-id, its host, its base path and the header it is sent in, and every use checks all five, so a saved
-record that is copied to another person or another key, or whose host or header is edited in the store,
-does not open. The records that say where a key goes and which endpoints pass are [signed](security.md#signed-records).
-Removing a key deletes it, its endpoints and its notes.
+In the Vault, like every item there ([How a value is stored](vault.md#how-a-value-is-stored)):
+encrypted with a key derived from `ENCRYPTION_KEY` for the Vault alone. The encrypted record names the
+person, the item, its version, and for a key also its host, its base path and the header it is sent in.
+Every call checks all of them, so a record that is copied to another person or another item, or whose
+host, path or header is edited in the store, does not open; neither does a key whose record was changed
+to look like an item that is read. Keys itself stores no key: it keeps each key's limits, its endpoints
+and its notes, and the first two are [signed](security.md#signed-records) like the Vault's own record.
 
 ## Known limits
 
@@ -156,8 +172,9 @@ Removing a key deletes it, its endpoints and its notes.
 - **A found endpoint is a method and a template.** After you lock a key, an assistant can still call a
   found endpoint with any values and any parameters. Limits on parameter names and values are not built
   yet.
-- **Which assistant may use which key is all or nothing:** an assistant with Keys on can use every key
-  you saved. Connections made with a file list's address (`/mcp/role/…`) never get Keys.
+- **Connections made with a file list's address (`/mcp/role/…`) never get Keys.**
+- **Who can use a key is kept per connection.** Disconnect an app and connect it again and it is a new
+  connection: tick it again on the keys it should use.
 - **Pre-shared `API_TOKENS` never get Keys.** They are not connected apps, so they have no Keys switch
   to turn on. Connect the assistant by signing in instead.
 - **No streaming, no file uploads, no request signing** (AWS SigV4 and the like), and no keys sent in the
@@ -174,8 +191,8 @@ Removing a key deletes it, its endpoints and its notes.
 | `keys_endpoint_blocked` | the person blocked this endpoint | do not try another way; tell the human |
 | `keys_daily_limit` | the key reached its calls for the day | stop; tell the human |
 | `keys_too_many_waiting` | 20 endpoints of this key already wait for the person | tell the human to decide them |
-| `keys_not_found` | no saved key has that `key_id` | call `keys_list` |
+| `keys_not_found` | no key with that `key_id` is available to this assistant: it does not exist, is paused or ended, or the person did not tick this assistant for it. The answer is the same for all of them | call `keys_list` |
 | `keys_host_failed` | the host could not be looked up or reached, or is not public (`reason` says which) | after a timeout, check before repeating a write |
-| `keys_unreadable` | the saved key can no longer be opened | tell the human to remove it and add it again |
+| `keys_unreadable` | the key's stored value can no longer be opened | tell the human to save a new value for it in the Vault |
 | `keys_endpoints_full`, `keys_notes_full` | the key holds 200 endpoints or 50 notes | tell the human to remove some |
 | `invalid_input` | the method, path, a value or a header is not one Bot RBAC sends | fix it and call again |
