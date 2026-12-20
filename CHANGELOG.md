@@ -27,6 +27,17 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Vault (experimental): keep an API key, a password or a small file for your assistants.** On
+  **Files → Vault** you save an item under a name and a description. An assistant sees those, never the
+  value (`vault_list`), until it asks for that one item and says why (`vault_read`); every request is in
+  the Vault's log with the assistant, the item's version and its reason, and every read stays on
+  Activity. The value is encrypted with a key of its own and is never shown again on any page: you can
+  replace it (a new version) or delete it. A value can carry an end date and a number of reads, after
+  which it is erased. An assistant allowed to edit can also save an item (`vault_save`, behind its own
+  **Save to Vault** switch): it can read what it saved at once, and your other assistants cannot until
+  you turn that item on for them under **Who can read**. Each app has its own **Vault** switch, off
+  until you turn it on; API tokens and named roles never get it. Offered wherever `ENCRYPTION_KEY` is set. The design borrows from
+  Infisical's open-source one. [docs/vault.md](docs/vault.md)
 - **Docs for teams, everyday problems, and what data it touches.** [docs/teams.md](docs/teams.md) covers
   running one copy for several people: who may sign in, adding and removing a person, the Google
   settings that fit a team, and the admin page. [docs/faq.md](docs/faq.md) answers everyday questions
@@ -338,6 +349,10 @@ From a red-team self-review of every feature after the first PyPI release
   A host that reads a bare LF as a line end would have seen a header the proxy never checked.
 - Sandbox network: a plain-HTTP connection carries one request. Bytes after it (a second request,
   perhaps with another `Host`) used to go to the host unchecked; now they end the connection.
+- Terminal `cmd/git`: a long git option that runs a program is blocked however far it is written out.
+  git reads any unambiguous start of an option, so `git rebase --exe=…` and `git fetch --upload-pac=…`
+  ran a program under a role that allowed only git. `git clone --conf …` and `git config --ed` are read
+  the same way.
 
 From a later red-team run against the Terminal's hook:
 
@@ -349,6 +364,10 @@ From a later red-team run against the Terminal's hook:
   `{1..9}`), nested braces and braces inside `bash -c '…'` or `eval` are followed; a command whose
   braces make more than about a thousand names is refused with "write the names out". Braces the
   shell leaves alone (quoted, `{}`, `HEAD@{1}`, `${VAR}`) read as before.
+- Terminal: Protected files refuses braces it cannot follow. A brace word over 4,096 characters was
+  not written out and passed, so `cat {~/.config/botrbac/credentials.json,xxxx…}` printed botrbac's
+  login tokens; braces nested about a thousand deep ended the check with an error instead of the
+  "write the names out" refusal.
 - Terminal: Protected files reads `$'…'` quoting as the text it stands for. Before, with a role that
   allows everything, `cat ~/.config/botrba$'c'/credentials.json` (or `$'\x63'`) printed botrbac's login
   tokens. A `cmd/` role already refused `$'…'`. A path built when the command runs (`$(…)`, a variable)

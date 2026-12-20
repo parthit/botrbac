@@ -366,6 +366,10 @@ def test_refusal_says_what_matched_and_follows_paths_with_spaces(home) -> None:
         "X=~/.bashrc; echo x | tee $X",
         'export F=~/.claude/settings.json; echo x > "$F"',
         "D=.claude; echo x > ~/$D/settings.json",
+        # Outside quotes the shell splits a value into words, and reads its globs.
+        'X="x ~/.bashrc"; echo hi | tee $X',
+        'X="~/.bashrc x"; echo hi | tee $X',
+        "X='.bashr*'; echo hi | tee ~/$X",
         # Text only known when the command runs, in a word that says where it goes,
         # is read as any text.
         "echo x | tee ~/.bashr${X:-c}",
@@ -471,7 +475,9 @@ def test_the_refusal_for_too_many_names_says_the_limit() -> None:
     ("command", "words"),
     [
         ("X=c; tee ~/.bashr$X", ["X=c", ";", "tee", "~/.bashrc"]),
-        ('X="a b"; cat "f $X" g${X}', ["X=a b", ";", "cat", "f a b", "ga b"]),
+        ('X="a b"; cat "f $X" g${X}', ["X=a b", ";", "cat", "f a b", "ga", "b"]),
+        ('X="a b"; cat f$X$X', ["X=a b", ";", "cat", "fa", "ba", "b"]),
+        ('X=" a "; cat f${X}g', ["X= a ", ";", "cat", "f", "a", "g"]),
         ("tee ~/.bashr$X", ["tee", "~/.bashr\ue000"]),
         ("tee ~/.bashr$X{,x}", ["tee", "~/.bashr\ue000", "~/.bashr\ue000x"]),
         ('tee $X ~/$X "$(cat f)"', ["tee", "$X", "~/$X", "$(cat f)"]),

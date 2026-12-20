@@ -778,7 +778,9 @@ def git_config_writes(words: list[str]) -> list[str]:
             options.append(word)
         else:
             plain.append(word)
-    if plain[:1] == ["edit"] or any(w in ("-e", "--edit") for w in options):
+    if plain[:1] == ["edit"] or any(
+        w == "-e" or (len(w) > 2 and "--edit".startswith(w)) for w in options
+    ):
         return ["git config --edit"]
     if any(w in _GIT_CONFIG_READS or w.startswith("--get") for w in options):
         return []
@@ -801,12 +803,15 @@ def _git_refuse(what: str) -> CommandError:
 
 def _git_option(word: str, options: tuple[str, ...], takes_value: str) -> tuple[str, str]:
     """(which of `options` a word gives, its value written in the same word): `--exec=x`,
-    `--exec`, `-x`, `-xcmd`, or a run of short flags with one in it (`-ix`). A short
-    option that takes a value ends the run: the rest of the word is that value."""
+    `--exec`, `-x`, `-xcmd`, or a run of short flags with one in it (`-ix`). A long
+    option counts however far it is written out (`--exe`, `--upload-pac`), as git reads
+    it. A short option that takes a value ends the run: the rest of the word is that value."""
+    name, _, value = word.partition("=")
     for option in options:
         if option.startswith("--"):
-            if word == option or word.startswith(option + "="):
-                return option, word.partition("=")[2]
+            # git takes any unambiguous start of a long option (`--exe=x` is `--exec=x`).
+            if len(name) > 2 and option.startswith(name):
+                return option, value
         elif word[:1] == "-" and word[1:2] != "-":
             for i, letter in enumerate(word[1:], 2):
                 if letter == option[1]:

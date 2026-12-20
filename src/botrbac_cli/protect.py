@@ -366,7 +366,7 @@ def _spellings(word: str) -> list[str]:
         return [word]
     try:
         return _braces(word, "1" * len(word))
-    except _TooManyNames:
+    except (_TooManyNames, RecursionError):
         return [word]
 
 
@@ -445,7 +445,9 @@ _DECLARING = frozenset({"export", "declare", "typeset", "local", "readonly"})
 def _assigned(tokens: list[str]) -> dict[str, str]:
     """Variables the command itself sets to fixed text, once (`X=c; tee ~/.bashr$X`).
     Not one set only for a program (`X=c tee …`), set twice, added to, handed to a
-    builtin by name (`read X`), or set from text only known when the command runs."""
+    builtin by name (`read X`), or set from text only known when the command runs.
+    Where in the command it is set does not count: in `tee f$X; X=c` the first `$X` is
+    read as `c` although the shell has not set it yet, which only checks more."""
     values: dict[str, set[str]] = {}
     unknown: set[str] = {"HOME"}
     segments: list[list[str]] = [[]]
@@ -542,10 +544,18 @@ def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, b
             text = "".join(a + b for a, b in zip(parts, [*filled, ""], strict=True))
             marks = "0" * len(text)
         spelled = [text]
-        if "{" in text and len(text) <= _BRACE_WORD:
+        if "{" in text and len(text) > _BRACE_WORD:
+            # Too long to write out. With a brace the shell reads it could still become
+            # a protected name next to a long one (`{~/.claude/settings.json,xxxx…}`).
+            many = many or any(
+                marks[at] == "1" and (text[at - 1 : at] != "$" or marks[at - 1 : at] != "1")
+                for at in range(len(text))
+                if text[at] == "{"
+            )
+        elif "{" in text:
             try:
                 spelled = _braces(text, marks)
-            except _TooManyNames:
+            except (_TooManyNames, RecursionError):  # braces nested too deep to follow
                 many = True
             if len(spelled) > 1:
                 names += len(spelled)  # only what braces made: a long command is fine
@@ -568,11 +578,21 @@ def _expanded(command: str, known: dict[str, str] | None = None) -> tuple[str, b
                 if known and name in known:
                     value = known[name]
                     if quote:
-                        value = re.sub(r'([\\"$`])', r"\\\1", value)
-                    elif value:
-                        value = shlex.quote(value)
-                    word += list(value)
-                    live += ["0"] * len(value)
+                        pieces = [re.sub(r'([\\"$`])', r"\\\1", value)]
+                    else:
+                        # Outside quotes the shell splits the value into words
+                        # (`X="x ~/.bashrc"; tee $X` writes two files).
+                        pieces = [shlex.quote(p) for p in value.split()]
+                        if value[:1].isspace():
+                            pieces.insert(0, "")
+                        if value[-1:].isspace():
+                            pieces.append("")
+                    for index, piece in enumerate(pieces):
+                        if index:
+                            flush()
+                            out.append(" ")
+                        word += list(piece)
+                        live += ["0"] * len(piece)
                 else:
                     word.append(_ANY)
                     live.append("0")
