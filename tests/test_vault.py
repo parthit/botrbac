@@ -4,6 +4,7 @@ request for one is."""
 
 import base64
 import json
+from dataclasses import replace
 
 import pytest
 from cryptography.fernet import Fernet
@@ -359,6 +360,53 @@ def test_a_file_that_cannot_be_handed_over_uses_no_read(vault, monkeypatch) -> N
     after = vault.get(item.id)
     assert after.reads == 0 and after.reads_left == 1
     assert vault.log()[0]["decision"] != "allow"
+
+
+def test_an_edit_made_during_a_read_keeps_the_count(vault) -> None:
+    item = vault.add("K", text="v", max_reads=2)
+    real_get, done = vault._get, []
+
+    def get_then_read(item_id):
+        found = real_get(item_id)
+        if not done:
+            done.append(1)
+            # An assistant reads between the edit's look at the item and its write.
+            vault.read_for_assistant(item.id, "during the edit", BOT)
+        return found
+
+    vault._require(item.id)
+    vault._get = get_then_read
+    vault.describe(item.id, "new words")
+    vault._get = real_get
+    after = vault.get(item.id)
+    assert after.description == "new words" and after.reads == 1 and after.reads_left == 1
+
+
+def test_a_value_replaced_during_a_read_is_not_handed_out(vault) -> None:
+    item = vault.add("K", text="old", max_reads=1)
+    real_open, done = vault._open, []
+
+    def open_then_replace(found):
+        value = real_open(found)
+        if not done:
+            done.append(1)
+            vault.replace_value(item.id, text="new", max_reads=1)
+        return value
+
+    vault._open = open_then_replace
+    assert refused(vault, item.id) == "vault_item_unavailable"
+    vault._open = real_open
+    after = vault.get(item.id)
+    assert after.version == 2 and after.reads_left == 1 and after.erased is None
+    assert vault.read_for_assistant(item.id, "the new one", BOT)["value"] == "new"
+
+
+def test_erasing_an_old_value_leaves_a_new_one(vault) -> None:
+    item = vault.add("K", text="old", max_reads=1)
+    vault.replace_value(item.id, text="new")
+    # The item as it was before the new value: used up, to whoever still holds it.
+    vault._erase(replace(item, reads_left=0), "used_up")
+    assert vault.read_for_assistant(item.id, "still there", BOT)["value"] == "new"
 
 
 def test_readers_that_cannot_be_read_mean_nobody(vault, store) -> None:

@@ -64,8 +64,9 @@ to **Read and edit**.
 - **Every other assistant waits.** The item starts readable by the saving app alone, even for apps with
   the Vault switch on. You turn it on for others under **Who can read** on the item.
 - **Saving only adds.** An assistant cannot replace, describe, pause or delete an item, its own
-  included, and a name already in use is refused. It cannot set an expiry or a read limit; you can,
-  by saving a new value.
+  included, and a name already in use is refused. That refusal tells the app the name exists,
+  even for an item it cannot see; the hourly limit below caps how many names it can try. It cannot
+  set an expiry or a read limit; you can, by saving a new value.
 - The item shows **Saved by** and the app's name, and the save is in the Vault's log and on Activity.
 - One app can save at most 10 items an hour, and at most 50 of your 100 items can be ones assistants
   saved, so they cannot fill the Vault.

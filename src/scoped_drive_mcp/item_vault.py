@@ -288,6 +288,28 @@ class ItemVault:
     def _save(self, item: VaultItem) -> None:
         self.store.hset(INDEX_KEY, item.id, item.to_json())
 
+    def _update(
+        self, item_id: str, change: Callable[[VaultItem], VaultItem | None]
+    ) -> VaultItem | None:
+        """Change an item's facts in one step with reading them, so a read counted
+        meanwhile is never written over. `change` gets the item as it is now and returns
+        it changed, or None to leave it. Returns what was written, or None."""
+        # ActorStore and SignedStore check and sign in `hreplace`; a bare store has `hswap`.
+        swap = getattr(self.store, "hreplace", None) or getattr(self.store, "hswap", None)
+        for _ in range(8):
+            current = self._get(item_id)
+            if current is None:
+                return None
+            changed = change(current)
+            if changed is None:
+                return None
+            if swap is None:
+                self._save(changed)
+                return changed
+            if swap(INDEX_KEY, item_id, current.to_json(), changed.to_json()):
+                return changed
+        raise VaultError("busy", "This item is in use right now. Try again in a moment.")
+
     def _seal(self, item: VaultItem, value: str) -> str:
         record = {
             "id": item.id,
@@ -324,10 +346,33 @@ class ItemVault:
     def _erase(self, item: VaultItem, why: str) -> VaultItem:
         """Delete the value of an item that expired or ran out of reads. Its facts stay,
         so the person sees what happened to it."""
-        self.store.delete(VALUE_PREFIX + item.id)
-        erased = replace(item, erased=why)
-        self._save(erased)
+
+        def mark(current: VaultItem) -> VaultItem | None:
+            # A value saved since then is a new one: it is not this one to erase.
+            if current.version != item.version or current.erased:
+                return None
+            return replace(current, erased=why)
+
+        erased = self._update(item.id, mark)
+        if erased is None:
+            return self._get(item.id) or item
+        # Only this version's value goes, should a new one have been saved just now.
+        if self._stored_version(item.id) == item.version:
+            self.store.delete(VALUE_PREFIX + item.id)
         return erased
+
+    def _stored_version(self, item_id: str) -> int | None:
+        raw = self.store.get(VALUE_PREFIX + item_id)
+        if not raw:
+            return None
+        from cryptography.fernet import InvalidToken
+
+        try:
+            record = json.loads(self._fernet.decrypt(raw.encode()))
+        except (InvalidToken, ValueError):
+            return None
+        ver = record.get("ver") if isinstance(record, dict) else None
+        return ver if isinstance(ver, int) else None
 
     def _settled(self, item: VaultItem) -> VaultItem:
         """The item, with its value erased if its time or its reads have run out."""
@@ -445,48 +490,52 @@ class ItemVault:
     ) -> VaultItem:
         """Save a new value as the item's next version. The old one is overwritten, and
         the end date and read limit are the ones given now."""
-        item = self._require(item_id)
+        self._require(item_id)
         kind, value, size, filename, mime = self._value(text, data, filename, mime)
-        changed = replace(
-            item,
-            kind=kind,
-            filename=filename,
-            mime=mime,
-            size=size,
-            version=item.version + 1,
-            updated_at=self._now(),
-            expires_at=expires_at,
-            reads_left=max_reads,
-            erased=None,
-        )
+        now = self._now()
         # The facts first: between the two writes the old value no longer matches the
         # item's version, so it is refused, never handed out as the new one.
-        self._save(changed)
-        self.store.set(VALUE_PREFIX + item.id, self._seal(changed, value))
+        changed = self._update(
+            item_id,
+            lambda item: replace(
+                item,
+                kind=kind,
+                filename=filename,
+                mime=mime,
+                size=size,
+                version=item.version + 1,
+                updated_at=now,
+                expires_at=expires_at,
+                reads_left=max_reads,
+                erased=None,
+            ),
+        )
+        if changed is None:
+            raise VaultError("not_found", "That item is no longer in your Vault.")
+        self.store.set(VALUE_PREFIX + item_id, self._seal(changed, value))
         return changed
 
     def describe(self, item_id: str, description: str) -> VaultItem:
-        item = self._require(item_id)
-        changed = replace(item, description=_clean(description, MAX_DESCRIPTION))
-        self._save(changed)
-        return changed
+        text = _clean(description, MAX_DESCRIPTION)
+        return self._changed(item_id, lambda item: replace(item, description=text))
 
     def set_paused(self, item_id: str, paused: bool) -> VaultItem:
-        item = self._require(item_id)
-        changed = replace(item, paused=bool(paused))
-        self._save(changed)
-        return changed
+        return self._changed(item_id, lambda item: replace(item, paused=bool(paused)))
 
     def set_readers(self, item_id: str, readers: list[str] | None) -> VaultItem:
         """Who may read the item: None for every app with its Vault switch on, or the
         grant ids of the apps chosen (an empty list: no app)."""
-        item = self._require(item_id)
         if readers is not None:
             readers = sorted({r for r in readers if isinstance(r, str) and 0 < len(r) <= 200})
             if len(readers) > MAX_READERS:
                 raise VaultError("invalid_input", f"Choose at most {MAX_READERS} assistants.")
-        changed = replace(item, readers=readers)
-        self._save(changed)
+        return self._changed(item_id, lambda item: replace(item, readers=readers))
+
+    def _changed(self, item_id: str, change: Callable[[VaultItem], VaultItem]) -> VaultItem:
+        self._require(item_id)
+        changed = self._update(item_id, change)
+        if changed is None:
+            raise VaultError("not_found", "That item is no longer in your Vault.")
         return changed
 
     def delete(self, item_id: str) -> VaultItem | None:
@@ -588,6 +637,9 @@ class ItemVault:
         current: VaultItem | None = item
         for _ in range(5):
             if current is None or current.state(self._now()) != "on":
+                return None
+            if current.version != item.version:
+                # A new value was saved meanwhile: the one in hand is not it.
                 return None
             taken = replace(
                 current,

@@ -45,7 +45,7 @@ def register(mcp: FastMCP, vault: ItemVault | None) -> None:
     def caller() -> Caller:
         principal = current_principal.get()
         if principal is None:
-            return Caller("unknown")
+            return Caller("unknown", sees_all=False)
         name = principal.client_name or principal.token_name
         return Caller(
             name,
