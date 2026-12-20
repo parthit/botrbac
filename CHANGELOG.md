@@ -222,6 +222,14 @@ A summary; each item is described in full below.
 
 ### Security
 
+- **Vault: a value that ended is erased without anyone looking, and an item an assistant saved says
+  so.** A value with an end date is now stored with that expiry, and `vault_list` erases ended values
+  too; before, the encrypted value stayed in storage until you opened Files → Vault or an assistant
+  asked for that item. `vault_list` and `vault_read` now give `saved_by` for an item an assistant
+  saved, so another assistant you turn it on for does not take it for yours.
+  [docs/vault.md](docs/vault.md#how-a-value-is-stored) now says what signing does not stop: someone
+  who can write to the store can put an item's earlier state back (un-paused, or with reads left).
+
 From a red-team self-review of every feature after the first PyPI release
 ([docs/audits/AUDIT-2026-12-17.md](docs/audits/AUDIT-2026-12-17.md)).
 
