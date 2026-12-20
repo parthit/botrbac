@@ -115,8 +115,9 @@ For each endpoint: the method, the path template, the names of the query paramet
 extra headers that were sent, when it was first and last used, and how often. **Never a value**: not a
 path value, not a query value, not a body.
 
-Assistants can also save short notes about an API ("`limit` is at most 100"). You can read and remove
-them on the key's page. Other assistants get them marked as untrusted data.
+Assistants can also save short notes about an API ("`limit` is at most 100"), and a line describing an
+endpoint. You can read them on the key's page and remove the notes. Other assistants get both marked as
+untrusted data.
 
 Every call is on **Activity**, with the assistant, the method, the path template and whether it passed.
 A call that went out is never folded together with others or dropped from Activity to make room.

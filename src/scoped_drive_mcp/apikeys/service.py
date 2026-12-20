@@ -178,7 +178,9 @@ class Endpoint:
         if self.shape:
             out["shape"] = self.shape
         if self.description:
-            out["description"] = self.description
+            # An assistant's own words, which another assistant will read: marked as
+            # data, like the notes.
+            out["description"] = wrap(self.description, NOTES_START, NOTES_END)
         return out
 
 

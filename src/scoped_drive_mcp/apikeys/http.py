@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import socket
 import ssl
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.client import HTTPException, HTTPSConnection
@@ -71,6 +72,9 @@ def public_address(host: str, lookup: Lookup | None = None) -> str:
     return addresses[0]
 
 
+_PIECE = 64 * 1024
+
+
 def send(request: KeyRequest, timeout: float) -> KeyResponse:
     """Send it and read the answer. The certificate is checked for the host's name; the
     socket goes to the address that was checked, so a second lookup cannot change it."""
@@ -82,11 +86,29 @@ def send(request: KeyRequest, timeout: float) -> KeyResponse:
             context.minimum_version = ssl.TLSVersion.TLSv1_2
             self.sock = context.wrap_socket(raw, server_hostname=self.host)
 
+    # `timeout` is for the whole call. A socket timeout alone covers one wait at a time,
+    # so a host that sends a byte now and then could hold the worker for hours.
+    deadline = time.monotonic() + timeout
+
+    def left() -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        return remaining
+
     conn = Pinned(request.host, timeout=timeout)
     try:
         conn.request(request.method, request.target, body=request.body, headers=request.headers)
+        conn.sock.settimeout(left())
         response = conn.getresponse()
-        data = response.read(MAX_RESPONSE_BYTES + 1)
+        data = b""
+        while len(data) <= MAX_RESPONSE_BYTES:
+            conn.sock.settimeout(left())
+            # read1 returns what one wait brought, so the clock is checked between waits.
+            piece = response.read1(min(_PIECE, MAX_RESPONSE_BYTES + 1 - len(data)))
+            if not piece:
+                break
+            data += piece
         headers = {
             name: value
             for name in PASSED_HEADERS
