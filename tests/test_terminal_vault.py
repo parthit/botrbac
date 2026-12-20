@@ -1,0 +1,122 @@
+"""The Vault from a computer: an agent behind `botrbac gateway` lists and reads the items
+its owner chose that computer for, and nothing else (docs/vault.md)."""
+
+import json
+
+import pytest
+
+from botrbac_cli import identity, policy, state
+from botrbac_cli.api import Api
+from botrbac_cli.gateway import Gateway
+from botrbac_cli.main import main
+from botrbac_cli.queue import AuditQueue
+from scoped_drive_mcp.item_vault import terminal_reader
+from tests import dash
+from tests.conftest import BASE_URL, OWNER_EMAIL
+from tests.terminal_helpers import bearer, connect_terminal, http_client, terminal_app
+from tests.test_terminal_cli import botrbac_home, logged_in  # noqa: F401 - fixtures
+
+SECRET = "sk_live_TERMINAL_SECRET_42"
+
+
+def _add_item(browser, name="DEPLOY_KEY") -> str:
+    r = browser.post(
+        "/vault/add",
+        data={"csrf": dash.csrf(browser), "name": name, "description": "For CI", "value": SECRET},
+    )
+    assert r.status_code == 303, r.text
+    vault = browser.app.state.dashboard.item_vault
+    from scoped_drive_mcp.auth import current_actor
+
+    token = current_actor.set(OWNER_EMAIL)
+    try:
+        return next(i.id for i in vault.items() if i.name == name)
+    finally:
+        current_actor.reset(token)
+
+
+def _choose(browser, item_id: str, *readers: str) -> None:
+    r = browser.post(
+        f"/vault/{item_id}/readers",
+        data={"csrf": dash.csrf(browser), "who": "chosen", "reader": list(readers)},
+    )
+    assert r.status_code == 303, r.text
+
+
+def _full_access(app, monkeypatch) -> str:
+    """Give the logged-in computer the Full access role, and fetch it."""
+    terminal_id = state.read_json("credentials.json")["terminal_id"]
+    feature = app.state.dashboard.terminal
+    assert feature.terminals.update(OWNER_EMAIL, terminal_id, role_id="full") is not None
+    assert main(["sync"]) == 0
+    return terminal_id
+
+
+@pytest.mark.anyio
+async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
+    logged_in,  # noqa: F811
+    monkeypatch,
+) -> None:
+    app, browser, _ = logged_in
+    item_id = _add_item(browser)
+    api = Api(BASE_URL, client=http_client(app))
+    queue = AuditQueue()
+    gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
+
+    # Read-only, the role a new computer has, carries neither tool.
+    assert gateway.visible_tools() == []
+    blocked = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "ci"})
+    assert blocked.isError and "Blocked by Bot RBAC" in blocked.content[0].text
+
+    terminal_id = _full_access(app, monkeypatch)
+    gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
+    assert [t.name for t in gateway.visible_tools()] == [
+        "botrbac__vault_list",
+        "botrbac__vault_read",
+    ]
+    # The role allows the tools; the item still does not name this computer.
+    listed = await gateway.call("botrbac__vault_list", {})
+    assert listed.structuredContent["items"] == []
+    waits = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "ci"})
+    assert waits.isError and waits.structuredContent["error"] == "vault_item_unavailable"
+
+    page = browser.get("/files?tab=vault").text
+    assert "(computer)" in page
+    _choose(browser, item_id, terminal_reader(terminal_id))
+    assert "(computer)" in browser.get("/files?tab=vault").text.split("Readable only by", 1)[1][:80]
+
+    listed = await gateway.call("botrbac__vault_list", {})
+    assert [i["name"] for i in listed.structuredContent["items"]] == ["DEPLOY_KEY"]
+    assert SECRET not in json.dumps(listed.structuredContent)
+    got = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "deploy"})
+    assert not got.isError and got.structuredContent["value"] == SECRET
+    no_reason = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": ""})
+    assert no_reason.isError and no_reason.structuredContent["error"] == "invalid_input"
+
+    # What is written down: who and why, never the value.
+    rows = queue.pending()
+    assert {r["tool"] for r in rows} == {"botrbac/vault_list", "botrbac/vault_read"}
+    assert SECRET not in json.dumps(rows)
+    page = browser.get("/files?tab=vault").text
+    assert "claude-code on" in page and "deploy" in page and SECRET not in page
+    activity = browser.get("/activity").text
+    assert "read DEPLOY_KEY from your Vault" in activity and SECRET not in activity
+
+
+def test_the_vault_answers_only_the_computers_own_key(world, memstore, oauth) -> None:
+    app = terminal_app(world, memstore, oauth)
+    browser = dash.client(app)
+    dash.login(browser)
+    issued = connect_terminal(browser, role_id="full")
+    item_id = _add_item(browser)
+    _choose(browser, item_id, terminal_reader(issued["terminal_id"]))
+    body = json.dumps({"item_id": item_id, "reason": "copied token"}).encode()
+    headers = {**bearer(issued), "content-type": "application/json"}
+
+    # A computer with no signing key, or a request that is not signed: nothing.
+    r = browser.post(identity.VAULT_READ_PATH, content=body, headers=headers)
+    assert r.status_code == 401 and SECRET not in r.text
+    r = browser.post(identity.VAULT_LIST_PATH, content=b"{}", headers=headers)
+    assert r.status_code == 401
+    # No token at all.
+    assert browser.post(identity.VAULT_READ_PATH, content=body).status_code == 401

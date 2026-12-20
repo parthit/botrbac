@@ -1280,6 +1280,7 @@ def build_app(
         source_repo=settings.source_repo_url,
         install_ref=settings.install_ref,
         install_from_pypi=settings.terminal_install_from_pypi,
+        item_vault=item_vault,
     )
     ctx = DashboardContext(
         settings=settings,

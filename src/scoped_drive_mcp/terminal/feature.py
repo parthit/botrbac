@@ -26,12 +26,14 @@ from starlette.routing import Route
 
 from botrbac_cli import chain, sealing, signing
 from botrbac_cli.api import DEFAULT_SERVER
+from botrbac_cli.identity import VAULT_LIST_PATH, VAULT_READ_PATH
 from botrbac_cli.patterns import validate as validate_pattern
 from botrbac_cli.patterns import validate_all as validate_patterns
 
 from ..audit import audit_owner
 from ..auth import current_actor, extract_token
 from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
+from ..item_vault import Caller, VaultError, terminal_reader
 from ..ratelimit import allow, ip_identity
 from . import backtest, identity, present
 from . import export as otlp_export
@@ -70,6 +72,16 @@ class Kit:
     flash: Callable[[Request, str, str], None]
 
 
+def vault_caller(terminal: Terminal, agent: Any = "") -> Caller:
+    """Who the Vault's log names for a read from a computer. It reads only the items
+    that name it: a computer has no "whole Vault" switch."""
+    said = _AGENT_NAME.sub("", agent if isinstance(agent, str) else "")[:40].strip()
+    computer = terminal.name or "a computer"
+    # The agent's name is its own word for itself; the computer's is the owner's.
+    name = f"{said} on {computer}" if said else computer
+    return Caller(name, "terminal", grant=terminal_reader(terminal.id), sees_all=False)
+
+
 async def _run(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     return await anyio.to_thread.run_sync(lambda: fn(*args, **kwargs))
 
@@ -105,6 +117,9 @@ TERMINAL_LIMIT = 240
 # per agent process at most when several start together.
 REFRESH_LIMIT = 30
 MAX_BODY = 2 * 1024 * 1024
+# A Vault request is an id, a reason and an agent's name.
+VAULT_BODY = 4096
+_AGENT_NAME = re.compile(r"[^A-Za-z0-9 _.-]")
 MAX_UNGUARDED = 50
 # Activity links that narrow the page to one thing by its id: one prompt, one agent
 # session, one helper agent (subagent), or the helpers one agent started.
@@ -316,6 +331,9 @@ class TerminalFeature:
     install_ref: str | None = None
     # TERMINAL_INSTALL_FROM_PYPI: try PyPI first for a pinned upstream release.
     install_from_pypi: bool = False
+    # The Vault (item_vault.ItemVault), where the deployment has one. A computer reads
+    # only the items its owner chose it for (docs/vault.md).
+    item_vault: Any = None
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
@@ -648,6 +666,76 @@ class TerminalFeature:
             body = await _run(self.checkpoint_for, terminal.email, terminal.id)
             return JSONResponse({"checkpoint": body}, headers={"cache-control": "no-store"})
 
+        async def vault(request: Request) -> Response:
+            """vault_list and vault_read for an agent on this computer (the CLI's
+            gateway calls this). Signed with the computer's own key, so a copied access
+            token alone reads nothing."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            if self.item_vault is None:
+                return JSONResponse({"error": "vault_unavailable"}, status_code=404)
+            raw = await _read_capped(request, VAULT_BODY)
+            if raw is None:
+                return JSONResponse({"error": "too_large"}, status_code=413)
+            public_key = await _run(self.terminals.public_key, terminal.id)
+            try:
+                signed = await _run(
+                    identity.verify_request,
+                    self.store,
+                    public_key,
+                    terminal.id,
+                    request.url.path,
+                    request.headers,
+                    raw,
+                    time.time(),
+                )
+            except identity.SignatureRejected as exc:
+                return JSONResponse({"error": exc.code}, status_code=401)
+            if not signed:
+                # Logged in before computers had keys: `botrbac login` again gives it one.
+                return JSONResponse({"error": "signature_required"}, status_code=401)
+            try:
+                data = json.loads(raw or b"{}")
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+            who = vault_caller(terminal, data.get("agent"))
+            reading = request.url.path == VAULT_READ_PATH
+
+            def work() -> dict[str, Any]:
+                # The Vault is kept per person: this computer's owner, nobody else.
+                actor = current_actor.set(terminal.email)
+                try:
+                    if not reading:
+                        return dict(self.item_vault.list_for_assistant(who))
+                    item_id = str(data.get("item_id") or "")
+                    out = dict(
+                        self.item_vault.read_for_assistant(
+                            item_id, str(data.get("reason") or ""), who
+                        )
+                    )
+                    # A refusal is in the Vault's own log; a value handed out is on
+                    # the person's Activity too, as an app's read is.
+                    audit_owner(
+                        "vault_terminal_read",
+                        item=item_id,
+                        name=str(out.get("name") or ""),
+                        computer=who.name,
+                    )
+                    return out
+                finally:
+                    current_actor.reset(actor)
+
+            try:
+                body = await _run(work)
+            except VaultError as exc:
+                # 200 with the refusal inside, as the MCP tools answer: the agent is
+                # told why in words.
+                body = exc.payload()
+            return JSONResponse(body, headers={"cache-control": "no-store"})
+
         def no_address() -> Response:
             return PlainTextResponse(
                 "This site's address cannot be written into the installer. Whoever runs "
@@ -688,6 +776,8 @@ class TerminalFeature:
             Route("/api/terminal/policy", policy, methods=["GET"]),
             Route("/api/terminal/audit", audit, methods=["POST"]),
             Route("/api/terminal/checkpoint", checkpoint, methods=["GET"]),
+            Route(VAULT_LIST_PATH, vault, methods=["POST"]),
+            Route(VAULT_READ_PATH, vault, methods=["POST"]),
         ]
 
     def page_routes(self, kit: Kit) -> list[Route]:

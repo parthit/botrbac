@@ -29,6 +29,11 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Vault from a computer.** An agent behind `botrbac gateway` can list and read Vault items
+  (`botrbac/vault_list`, `botrbac/vault_read`) once the computer's role allows those tools and you
+  tick the computer under **Who can read** on the item. Both are off to begin with. Reads are signed
+  with the computer's key and logged with the agent, the computer and the reason.
+  [docs/vault.md](docs/vault.md#from-a-computer-bot-rbac-terminal)
 - **Keys: an assistant calls an API with a key it never holds (experimental).** Off unless the server
   sets `KEYS_ENABLED=1`. On **Files → Vault**, an API key can be saved as one that assistants **use and
   never read**, with the base URL it is for. Assistants you turn **Keys** on for under Connections get

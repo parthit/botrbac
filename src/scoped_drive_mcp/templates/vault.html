@@ -89,11 +89,12 @@
         <form class="stack" method="post" action="/vault/{{ i.id }}/readers">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <label class="check"><input type="radio" name="who" value="all"{% if i.readers is none %} checked{% endif %}> <span>Every assistant with {{ 'Keys' if i.api else 'Vault' }} on</span></label>
-          <label class="check"><input type="radio" name="who" value="chosen"{% if i.readers is not none %} checked{% endif %}> <span>Only these assistants</span></label>
-          {% for a in apps %}
+          <label class="check"><input type="radio" name="who" value="chosen"{% if i.readers is not none %} checked{% endif %}> <span>Only these assistants{{ '' if i.api else ' and computers' }}</span></label>
+          {# A computer reads items; it has no way to use a key that is never read. #}
+          {% for a in apps if not (i.api and a.computer) %}
           <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}"{% if i.readers is not none and a.id in i.readers %} checked{% endif %}> <span>{{ a.name }}</span></label>
           {% else %}
-          <p class="muted small">No assistant is connected yet.</p>
+          <p class="muted small">No assistant or computer is connected yet.</p>
           {% endfor %}
           <div class="actions"><button type="submit">Save who can {{ 'use' if i.api else 'read' }}</button></div>
         </form>

@@ -22,6 +22,7 @@ from ..item_vault import (
     VaultError,
     expiry_for,
     reads_limit,
+    terminal_reader,
 )
 from .kit import FormHandler, Handler, Kit
 
@@ -73,11 +74,22 @@ def vault_pages(kit: Kit) -> VaultPages:
 
         def gather() -> dict[str, Any]:
             items = ctx.item_vault.items()
-            apps = (
+            apps: list[dict[str, Any]] = (
                 [{"id": g.id, "name": g.client_name} for g in ctx.mcp_oauth.list_grants(email)]
                 if ctx.mcp_oauth is not None
                 else []
             )
+            if ctx.terminal is not None:
+                # The person's computers (Bot RBAC Terminal): an agent on one reads an
+                # item only when the computer is chosen for it here.
+                apps += [
+                    {
+                        "id": terminal_reader(t.id),
+                        "name": f"{t.name or 'Computer'} (computer)",
+                        "computer": True,
+                    }
+                    for t in ctx.terminal.terminals.for_person(email)
+                ]
             names = {a["id"]: a["name"] for a in apps}
             rows = [
                 {

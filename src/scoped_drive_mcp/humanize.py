@@ -748,6 +748,11 @@ def _owner_row(
             f"You removed the Gmail label {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
+        "vault_terminal_read": (
+            f"{record.get('computer') or 'An agent on one of your computers'} read "
+            f"{vault_name} from your Vault.",
+            Badge("", "Read", "✓"),
+        ),
         "vault_add": (f"You added {vault_name} to your Vault.", _DONE),
         "vault_replace": (f"You saved a new value for {vault_name} in your Vault.", _DONE),
         "vault_describe": (f"You changed the description of {vault_name} in your Vault.", _DONE),

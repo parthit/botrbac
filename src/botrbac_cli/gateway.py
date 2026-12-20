@@ -8,6 +8,7 @@ forwarding it, and writes one audit row per call (identifiers and decisions only
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import re
@@ -54,6 +55,38 @@ class Route:
     tool_id: str
 
 
+# botrbac's own tools: the person's Vault on the website, for an agent on this computer.
+# Checked against the role like any other tool, under these ids.
+OWN = "botrbac"
+_VAULT_TOOLS = (
+    types.Tool(
+        name="vault_list",
+        description=(
+            "List the items in your human's Bot RBAC Vault that this computer may read: "
+            "id, name and description. Never a value."
+        ),
+        inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+    ),
+    types.Tool(
+        name="vault_read",
+        description=(
+            "Read one Vault item's value by id (from vault_list). Give a reason in a few "
+            "words: your human sees it, and every read is logged. Use the value only for "
+            "the task you were given; do not print it or write it to a file."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "item_id": {"type": "string", "description": "The item's id from vault_list."},
+                "reason": {"type": "string", "description": "Why you need it, in a few words."},
+            },
+            "required": ["item_id", "reason"],
+            "additionalProperties": False,
+        },
+    ),
+)
+
+
 class Gateway:
     def __init__(
         self,
@@ -68,6 +101,13 @@ class Gateway:
         self.api = api
         self.routes: dict[str, Route] = {}
         self.failed: dict[str, str] = {}
+        # Exposed name -> botrbac's own tool. Only with a login to ask the website with.
+        self.own: dict[str, types.Tool] = {}
+        if api is not None:
+            for tool in _VAULT_TOOLS:
+                self.own[f"{OWN}{SEPARATOR}{tool.name}"] = tool
+            state.note_seen(tools=[f"{OWN}/{t.name}" for t in _VAULT_TOOLS])
+            state.note_routes(list(self.own))
 
     # ---- upstream servers ------------------------------------------------------
 
@@ -86,7 +126,7 @@ class Gateway:
         for tool in upstream.tools:
             exposed = f"{upstream.name}{SEPARATOR}{safe_tool(tool.name)}"[:128]
             tool_id = f"{upstream.name}/{safe_tool(tool.name)}"
-            if exposed in self.routes:
+            if exposed in self.routes or exposed in self.own:
                 # Two names that clean up the same ("a b" and "a_b"): keep the first, so
                 # a role written for one never quietly applies to the other.
                 print(
@@ -97,12 +137,20 @@ class Gateway:
                 continue
             self.routes[exposed] = Route(upstream, tool, tool_id)
         state.note_seen(tools=[r.tool_id for r in self.routes.values()])
-        state.note_routes(list(self.routes))
+        state.note_routes([*self.routes, *self.own])
 
     # ---- MCP handlers ----------------------------------------------------------
 
     def visible_tools(self) -> list[types.Tool]:
-        out = []
+        out = [
+            types.Tool(
+                name=exposed,
+                description=f"[{OWN}] {tool.description}",
+                inputSchema=tool.inputSchema,
+            )
+            for exposed, tool in sorted(self.own.items())
+            if self.enforcer.decide(f"{OWN}/{tool.name}").allowed
+        ]
         for exposed, route in sorted(self.routes.items()):
             if not self.enforcer.decide(route.tool_id).allowed:
                 continue
@@ -125,6 +173,8 @@ class Gateway:
         # The agent's ids (session, prompt, call, subagent), left by its PreToolUse hook.
         # Provenance only: they never change the decision below.
         ids: dict[str, Any] = await asyncio.to_thread(handoff.take, exposed, arguments, tool_use_id)
+        if exposed in self.own:
+            return await self._call_own(self.own[exposed], arguments, ids)
         route = self.routes.get(exposed)
         if route is None:
             self.queue.add(
@@ -162,6 +212,47 @@ class Gateway:
             return _error(f"{route.upstream.name} failed: {type(exc).__name__}")
         self.queue.add(decision="allow", reason="error" if result.isError else "ok", **row)
         return result
+
+    async def _call_own(
+        self, tool: types.Tool, arguments: dict[str, Any], ids: dict[str, Any]
+    ) -> types.CallToolResult:
+        """vault_list and vault_read: the role decides here, the website decides which
+        items this computer may read, and the value is in no audit row."""
+        tool_id = f"{OWN}/{tool.name}"
+        decision = self.enforcer.decide(tool_id)
+        agent = self.agent or "mcp-client"
+        row = {
+            "tool": tool_id,
+            "agent": agent,
+            "role": decision.role,
+            "via": "gateway",
+            "command": describe(arguments),
+            **policy.session_fields(),
+            **ids,
+        }
+        if not decision.allowed:
+            self.queue.add(decision="deny", reason=decision.reason, **row)
+            return _error(policy.blocked_text(tool_id, decision))
+        try:
+            if tool.name == "vault_list":
+                body = await asyncio.to_thread(self.api.vault_list, agent)
+            else:
+                body = await asyncio.to_thread(
+                    self.api.vault_read,
+                    str(arguments.get("item_id") or ""),
+                    str(arguments.get("reason") or ""),
+                    agent,
+                )
+        except Exception as exc:  # noqa: BLE001 - report to the agent, keep the gateway up
+            self.queue.add(decision="error", reason=type(exc).__name__, **row)
+            return _error(f"The Vault could not be reached: {_vault_trouble(exc)}")
+        refused = isinstance(body.get("error"), str)
+        self.queue.add(decision="allow", reason="error" if refused else "ok", **row)
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=json.dumps(body))],
+            structuredContent=body,
+            isError=refused,
+        )
 
     # ---- background sync -------------------------------------------------------
 
@@ -210,6 +301,15 @@ def _tool_use_id(app: Server) -> str | None:
             if isinstance(extra.get(key), str):
                 return str(extra[key])
     return None
+
+
+def _vault_trouble(exc: BaseException) -> str:
+    code = str(getattr(exc, "code", "") or "")
+    if code == "vault_unavailable":
+        return "this Bot RBAC site has no Vault."
+    if code == "signature_required":
+        return "this computer has no signing key yet. Run: botrbac login"
+    return code or type(exc).__name__
 
 
 def _error(message: str) -> types.CallToolResult:
