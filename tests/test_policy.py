@@ -122,9 +122,15 @@ KEYS_TOOLS = {
     "keys_save_endpoint",
     "keys_save_note",
 }
+# The Vault: registered only where ENCRYPTION_KEY is set, and only ever listed for a
+# connected app whose owner turned Vault on (test_vault.py), never for these tokens.
+VAULT_TOOLS = {"vault_list", "vault_read"}
+VAULT_SAVE_TOOLS = {"vault_save"}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
     | KEYS_TOOLS
+    | VAULT_TOOLS
+    | VAULT_SAVE_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -159,6 +165,7 @@ VIEWER_EXPECTED = (
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
     | KEYS_TOOLS
+    | VAULT_TOOLS
     | DROP_READ_TOOLS
 )
 EXPECTED = {
@@ -176,6 +183,7 @@ EXPECTED = {
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
+    | VAULT_SAVE_TOOLS
     | GMAIL_DRAFT_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
     | {"list_checkouts"}
@@ -187,12 +195,14 @@ EXPECTED = {
     | ONEDRIVE_READ_TOOLS
     | TWITTER_READ_TOOLS
     | GMAIL_READ_TOOLS
+    | VAULT_TOOLS
     | DROP_READ_TOOLS
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
-    | KEYS_TOOLS,
+    | KEYS_TOOLS
+    | VAULT_SAVE_TOOLS,
 }
 
 FORBIDDEN_TOOL_WORDS = ("move", "share", "permission", "delete", "parent")

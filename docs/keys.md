@@ -10,6 +10,10 @@ The assistant decides what to call. It reads the API's docs itself, and Bot RBAC
 that worked, so the next session, or another of your assistants, does not have to work it out again.
 No model runs inside Bot RBAC.
 
+If the assistant needs the value itself (a password to type, a key for a tool that runs on its side),
+that is the [Vault](vault.md): it hands out a stored value when the assistant asks, and logs each read.
+Keys and the Vault keep their items separately.
+
 ```mermaid
 flowchart TB
     A([Assistant calls keys_call<br/>with a method and a path]) --> R{Keys on for this assistant?<br/>A write call: may it edit?}

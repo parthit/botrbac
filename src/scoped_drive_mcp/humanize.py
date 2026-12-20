@@ -206,6 +206,9 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     ),
     "gmail_create_draft": ("saved an email draft", "save an email draft"),
     "gmail_draft_reply": ("saved a reply draft", "save a reply draft"),
+    "vault_list": ("looked at the names in your Vault", "look at your Vault"),
+    "vault_read": ("read a value from your Vault", "read a value from your Vault"),
+    "vault_save": ("saved an item in your Vault", "save an item in your Vault"),
     "create_shared_doc": ("created a doc in {item}", "create a doc in {item}"),
     "create_shared_folder": ("created a folder in {item}", "create a folder in {item}"),
     "upload_shared_file": ("uploaded a file to {item}", "upload a file to {item}"),
@@ -473,6 +476,9 @@ _REFUSALS = {
     "keys_unreadable": "the saved key can’t be opened; remove it and add it again",
     "keys_notes_full": "the key already has as many notes as it can hold",
     "keys_endpoints_full": "the key already has as many endpoints as it can hold",
+    "vault_item_unavailable": "that Vault item is paused, ended or not there",
+    "vault_rate_limited": "that Vault item was read too often this hour",
+    "vault_item_unreadable": "that Vault item’s stored value couldn’t be read",
 }
 
 
@@ -589,6 +595,7 @@ def _owner_row(
     client = str(record.get("client") or "an assistant")
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
+    vault_name = str(record.get("name") or "an item")
     person = str(record.get("person") or "Someone you are paired with")
     terminals = str(record.get("terminals") or "0")
     terminals_part = f", {terminals} terminals" if terminals != "0" else ""
@@ -745,6 +752,19 @@ def _owner_row(
         "gmail_remove": (
             f"You removed the Gmail label {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
+        ),
+        "vault_add": (f"You added {vault_name} to your Vault.", _DONE),
+        "vault_replace": (f"You saved a new value for {vault_name} in your Vault.", _DONE),
+        "vault_describe": (f"You changed the description of {vault_name} in your Vault.", _DONE),
+        "vault_pause": (f"You paused {vault_name} in your Vault.", Badge("", "Paused", "–")),
+        "vault_resume": (f"You made {vault_name} in your Vault available again.", _DONE),
+        "vault_readers": (
+            f"You changed which assistants can read {vault_name} in your Vault.",
+            _DONE,
+        ),
+        "vault_delete": (
+            f"You deleted {vault_name} from your Vault.",
+            Badge("", "Deleted", "–"),
         ),
         "twitter_import": (
             f"You allowed {record.get('added') or 0} X accounts from "

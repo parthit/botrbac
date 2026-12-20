@@ -886,6 +886,8 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "gmail": False,
         "gmail_drafts": False,
         "keys": False,
+        "vault": False,
+        "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
     }
@@ -911,6 +913,8 @@ def test_switches_that_are_missing_or_unreadable_turn_every_part_off() -> None:
         "gmail": False,
         "gmail_drafts": False,
         "keys": False,
+        "vault": False,
+        "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
     }
@@ -932,6 +936,8 @@ def test_an_app_from_before_the_switches_has_them_all_as_they_were() -> None:
         "gmail": False,
         "gmail_drafts": False,
         "keys": False,
+        "vault": False,
+        "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
     }

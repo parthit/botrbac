@@ -84,6 +84,7 @@ from .pages.settings import settings_pages
 from .pages.sharing import sharing_pages
 from .pages.signin import signin_pages
 from .pages.twitter import twitter_pages
+from .pages.vault import vault_pages
 from .peer_request_pages import Kit as PeerRequestKit
 from .peer_request_pages import page_routes as peer_request_routes
 from .peer_requests import PeerRequestService
@@ -565,6 +566,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     x_pages = twitter_pages(kit)
     mail_pages = gmail_pages(kit)
     key_pages = keys_pages(kit)
+    kept = vault_pages(kit)
     conn = connection_pages(
         kit,
         start_oauth=signin.start_oauth,
@@ -589,6 +591,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         onedrive_files=conn.onedrive_files,
         twitter_files=x_pages.twitter_files,
         gmail_files=mail_pages.gmail_files,
+        vault_files=kept.vault_files,
         sharing=share.sharing,
         shared_overview=drops.shared_overview,
         activity=reqs.activity,
@@ -644,6 +647,9 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/keys/{key_id}/endpoint", csrf_protected(key_pages.key_endpoint), methods=["POST"]),
         Route("/keys/{key_id}/note", csrf_protected(key_pages.key_note_remove), methods=["POST"]),
         Route("/keys/{key_id}/remove", csrf_protected(key_pages.key_remove), methods=["POST"]),
+        Route("/vault/add", csrf_protected(kept.vault_add), methods=["POST"]),
+        Route("/vault/{item_id}/replace", csrf_protected(kept.vault_replace), methods=["POST"]),
+        Route("/vault/{item_id}/{action}", csrf_protected(kept.vault_act), methods=["POST"]),
         Route("/logout", csrf_protected(signin.logout), methods=["POST"]),
         Route("/", safely(files.home), methods=["GET"]),
         Route(

@@ -39,8 +39,12 @@ SHELL_TOOLS: dict[str, frozenset[str]] = {
 # Both must be allowed: `sudo gh` needs cmd/sudo and cmd/gh.
 WRAPPERS = frozenset(
     {"sudo", "env", "time", "nohup", "xargs", "command", "exec", "nice", "ionice", "setsid",
-     "stdbuf"}
+     "stdbuf", "timeout", "flock", "taskset", "unbuffer", "systemd-run", "pkexec"}
 )  # fmt: skip
+# Wrappers that take words of their own before the program: `timeout 5 gh` (the time),
+# `flock FILE gh` (the lock file), `taskset 0x3 gh` (the CPUs). After them the program
+# must come: these wrappers read no option there, so `timeout 5 -k 1 gh` is refused.
+_WRAPPER_OPERANDS = {"timeout": 1, "flock": 1, "taskset": 1}
 # Each wrapper's options: (short flags taking a value, short flags without one, long
 # options taking a value, long options without one). An option not listed here makes
 # the command unreadable (blocked): `sudo -u gh rm` must not read `gh` as the program.
@@ -73,6 +77,26 @@ _WRAPPER_OPTIONS: dict[str, tuple[str, str, frozenset[str], frozenset[str]]] = {
     "ionice": ("cn", "t", frozenset({"class", "classdata"}), frozenset({"ignore"})),
     "setsid": ("", "cfw", frozenset(), frozenset({"ctty", "fork", "wait"})),
     "stdbuf": ("ioe", "", frozenset({"input", "output", "error"}), frozenset()),
+    "timeout": ("ks", "fpv", frozenset({"kill-after", "signal"}),
+                frozenset({"foreground", "preserve-status", "verbose"})),
+    # Not `-c`/`--command`: that hands a script to a shell.
+    "flock": ("wE", "sxenouF", frozenset({"timeout", "wait", "conflict-exit-code"}),
+              frozenset({"shared", "exclusive", "nonblock", "nb", "unlock", "close",
+                         "no-fork", "verbose"})),
+    # Not `-p`/`--pid`: that changes a running process and starts none.
+    "taskset": ("", "ac", frozenset(), frozenset({"all-tasks", "cpu-list"})),
+    "unbuffer": ("", "p", frozenset(), frozenset()),
+    # Not `-p`/`--property` (ExecStartPre= and the like run other programs), `-E`/
+    # `--setenv`, `-S`/`--shell`, or the timer and path options.
+    "systemd-run": (
+        "uHM",
+        "tPqGdr",
+        frozenset({"unit", "description", "slice", "uid", "gid", "nice",
+                   "working-directory", "host", "machine"}),
+        frozenset({"scope", "user", "system", "wait", "pty", "pipe", "quiet", "collect",
+                   "no-block", "same-dir", "remain-after-exit", "no-ask-password"}),
+    ),
+    "pkexec": ("", "", frozenset({"user"}), frozenset({"disable-internal-agent", "keep-cwd"})),
 }  # fmt: skip
 
 
@@ -746,7 +770,9 @@ def git_config_writes(words: list[str]) -> list[str]:
             options.append(word)
         else:
             plain.append(word)
-    if plain[:1] == ["edit"] or any(w in ("-e", "--edit") for w in options):
+    if plain[:1] == ["edit"] or any(
+        w == "-e" or (len(w) > 2 and "--edit".startswith(w)) for w in options
+    ):
         return ["git config --edit"]
     if any(w in _GIT_CONFIG_READS or w.startswith("--get") for w in options):
         return []
@@ -769,12 +795,15 @@ def _git_refuse(what: str) -> CommandError:
 
 def _git_option(word: str, options: tuple[str, ...], takes_value: str) -> tuple[str, str]:
     """(which of `options` a word gives, its value written in the same word): `--exec=x`,
-    `--exec`, `-x`, `-xcmd`, or a run of short flags with one in it (`-ix`). A short
-    option that takes a value ends the run: the rest of the word is that value."""
+    `--exec`, `-x`, `-xcmd`, or a run of short flags with one in it (`-ix`). A long
+    option counts however far it is written out (`--exe`, `--upload-pac`), as git reads
+    it. A short option that takes a value ends the run: the rest of the word is that value."""
+    name, _, value = word.partition("=")
     for option in options:
         if option.startswith("--"):
-            if word == option or word.startswith(option + "="):
-                return option, word.partition("=")[2]
+            # git takes any unambiguous start of a long option (`--exe=x` is `--exec=x`).
+            if len(name) > 2 and option.startswith(name):
+                return option, value
         elif word[:1] == "-" and word[1:2] != "-":
             for i, letter in enumerate(word[1:], 2):
                 if letter == option[1]:
@@ -869,6 +898,8 @@ def programs(command: str) -> list[str]:
     builtin = ""  # the builtin whose arguments come next, if it may evaluate them
     in_wrapper: str | None = None  # the wrapper whose options come next
     wrapper_skip = 0  # option values still to skip
+    operands = 0  # the wrapper's own words still to come before its program
+    operand_read = False  # one was read: the program comes next, not an option
     shell_running: str | None = None
     git_words: list[_Token] | None = None  # the words after `git`, until the command ends
     fed = ""  # how xargs adds words to the program: "end", or "replace" with -I/-i
@@ -912,7 +943,7 @@ def programs(command: str) -> list[str]:
                         _git(git_words, fed)
                     git_words, fed = None, ""
                     expect_program, in_wrapper, shell_running = True, None, None
-                    wrapper_skip = 0
+                    wrapper_skip, operands, operand_read = 0, 0, False
                     skip_next, declaring, builtin = "", False, ""
                 else:
                     skip_next = op  # a redirect: the next word is a file name
@@ -956,6 +987,8 @@ def programs(command: str) -> list[str]:
         if in_wrapper and word == "--":
             in_wrapper = None  # end of the wrapper's options: the program is next
             continue
+        if in_wrapper and operand_read and word.startswith("-"):
+            raise CommandError(f"botrbac cannot tell which program {in_wrapper} runs")
         if in_wrapper and word.startswith("-"):
             _wrapper_word(exposed)
             wrapper_skip = _wrapper_option(in_wrapper, word)
@@ -963,6 +996,11 @@ def programs(command: str) -> list[str]:
                 word.startswith("--replace") or (word[1:2] != "-" and set(word) & {"I", "i"})
             ):
                 fed = "replace"  # `xargs -I X git X status`: X can be any word
+            continue
+        if operands:
+            _wrapper_word(exposed)
+            operands -= 1  # timeout 5, flock FILE
+            operand_read = True
             continue
         name = _base(word)
         if "$" in word or not _PROGRAM.fullmatch(name):
@@ -972,6 +1010,7 @@ def programs(command: str) -> list[str]:
             if name not in found:
                 found.append(name)
             in_wrapper = name
+            operands, operand_read = _WRAPPER_OPERANDS.get(name, 0), False
             if name == "xargs" and not fed:
                 fed = "end"
             continue
@@ -983,6 +1022,7 @@ def programs(command: str) -> list[str]:
         if name not in found:
             found.append(name)
         expect_program, in_wrapper = False, None
+        operands, operand_read = 0, False
         git_words = [] if name == "git" else None
         shell_running = name if name in SHELLS else None
         declaring = name in _DECLARATIONS

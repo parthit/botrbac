@@ -87,10 +87,24 @@ KEYS_TOOLS: frozenset[str] = frozenset(
     {"keys_list", "keys_list_endpoints", "keys_call", "keys_save_endpoint", "keys_save_note"}
 )
 
-# Tools that use a secret the person stored, so they are only for a connected app whose
-# owner turned the feature's switch on. A pre-shared API token has no switch to turn on
-# and never gets them; a named role does not carry them (AGENT_ROLE_TOOLS).
-APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS
+# The Vault (item_vault.py): items the person stored for their assistants. vault_list
+# gives names and descriptions only; vault_read hands out one value and is logged every
+# time. Each app has its own switch for both ("vault"), which starts off; a pre-shared API
+# token and a named role never get them.
+VAULT_TOOLS: frozenset[str] = frozenset({"vault_list", "vault_read"})
+# Adding an item to the Vault (never changing or deleting one). For a connection that may
+# edit, with its own switch ("vault_save", off). An app with that switch on can list and
+# read the items that name it, which the ones it saved do, even with "vault" off.
+VAULT_SAVE_TOOLS: frozenset[str] = frozenset({"vault_save"})
+# Not a tool: in a connection's tools_off when its "vault" switch is off, so the Vault
+# can tell an app that reads every item from one that reads only the items naming it.
+VAULT_ALL = "vault:all"
+
+# Tools that use or hand out a secret the person stored (Keys, the Vault), so they are
+# only for a connected app whose owner turned the feature's switch on. A pre-shared API
+# token has no switch to turn on and never gets them; a named role does not carry them
+# (AGENT_ROLE_TOOLS).
+APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS
 
 # Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
 # app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
@@ -109,6 +123,7 @@ VIEWER_TOOLS: frozenset[str] = (
     | TWITTER_TOOLS
     | GMAIL_TOOLS
     | KEYS_TOOLS
+    | VAULT_TOOLS
     | frozenset(
         {
             # What this connection can reach, in one call (tools/discovery.py).
@@ -198,6 +213,7 @@ EDITOR_TOOLS: frozenset[str] = (
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
+    | VAULT_SAVE_TOOLS
     | {
         "create_folder",
         "create_doc",
@@ -269,6 +285,10 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "gmail_drafts": GMAIL_DRAFT_TOOLS,
     # "keys": calling APIs with the keys the person saved (Keys page), for this app.
     "keys": KEYS_TOOLS,
+    # "vault": the items the person stored in their Vault, for this app.
+    "vault": VAULT_TOOLS | {VAULT_ALL},
+    # "vault_save": adding items to the Vault, for this app.
+    "vault_save": VAULT_SAVE_TOOLS,
     # Files on mailbox messages: sending them, and opening them. Both need "mailbox" too.
     "attachments_send": frozenset({ATTACHMENT_SEND}),
     "attachments_read": ATTACHMENT_READ_TOOLS | {ATTACHMENT_READ},
@@ -284,6 +304,9 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "x_write": False,
     "gmail": False,
     "gmail_drafts": False,
+    # Handing an app stored secrets is chosen per app, never assumed.
+    "vault": False,
+    "vault_save": False,
     "attachments_send": False,
     "attachments_read": False,
 }
@@ -301,6 +324,9 @@ def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
     for name, tools in FEATURE_TOOLS.items():
         if features.get(name) is False:
             off |= tools
+    if features.get("vault_save") is True:
+        # An app that may save still lists and reads the items that name it.
+        off -= VAULT_TOOLS
     return off
 
 
@@ -423,6 +449,8 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "keys_call",
         "keys_save_endpoint",
         "keys_save_note",
+        # A value handed out of the Vault: every one stays on Activity.
+        "vault_read",
     }
 )
 
@@ -447,6 +475,9 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
         "keys_endpoint_blocked",
         "keys_daily_limit",
         "keys_too_many_waiting",
+        # The Vault said no: the item is paused, ended, used up or not there.
+        "vault_item_unavailable",
+        "vault_rate_limited",
     }
 )
 
@@ -478,6 +509,8 @@ _AUDITED_ID_ARGS = (
     "key_id",
     "method",
     "path",
+    # The Vault: which item a value was asked for.
+    "item_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -843,6 +876,10 @@ def require(
                 fid = result.get("id")
                 if isinstance(fid, str) and not ids.get("file_id"):
                     ids["file_id"] = fid
+            if tool == "vault_save" and isinstance(result, dict):
+                # The new item, so the row says which one was saved.
+                saved = result.get("id")
+                ids["item_id"] = saved if isinstance(saved, str) else None
             if tool == "notion_create_page" and isinstance(result, dict):
                 # The new page, next to the parent it was asked for (parent_page_id).
                 pid = result.get("id")

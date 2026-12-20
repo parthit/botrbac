@@ -139,6 +139,8 @@ def consent_pages(kit: Kit) -> ConsentPages:
             # Gmail always starts unticked: reading mail is a deliberate choice per app.
             gmail_on = agent_role is None and await blocking(ctx.gmail_offered)
             keys_on = agent_role is None and ctx.keys is not None
+            # The Vault always starts unticked too: stored secrets are chosen per app.
+            vault_on = agent_role is None and ctx.item_vault is not None
             consent_id = secrets.token_urlsafe(16)
             request.session["mcp_auth"] = {**pending.to_dict(), "consent_id": consent_id}
             await remember_pending(request)
@@ -175,6 +177,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 x_default=x_default,
                 gmail_on=gmail_on,
                 keys_on=keys_on,
+                vault_on=vault_on,
                 features_shown=",".join(
                     name
                     for name, shown in (
@@ -185,6 +188,8 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         ("gmail", gmail_on),
                         ("gmail_drafts", gmail_on),
                         ("keys", keys_on),
+                        ("vault", vault_on),
+                        ("vault_save", vault_on),
                     )
                     if shown
                 ),

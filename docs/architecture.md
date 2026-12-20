@@ -156,6 +156,7 @@ Optional features, each offered only when it is configured
   twitter/      Experimental   X (Twitter)                           docs/twitter.md
   gmail/        Experimental   Gmail, read-only                      docs/gmail.md
   apikeys/      Experimental   Keys: calling APIs with saved keys    docs/keys.md
+  item_vault.py Experimental   the Vault: stored items, read by asking docs/vault.md
 ```
 
 A connection package holds `service.py` (the allowlist and what each tool returns) and
@@ -194,6 +195,7 @@ that handles one person's data cannot name another's.
 | Access requests | `req:<id>`, pending index | TTL; deduplicated per file |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
+| Vault | `items:index` (hash), `items:value:<id>`, `items:log` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
 | Terminal | `term:*` | **Signed.** Roles, terminals, tokens, revoked sessions |
 | Rate limits, idempotency marks, upload pieces | `rl:*`, `once:*`, `upload:*` | TTL only |
 

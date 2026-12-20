@@ -393,8 +393,11 @@ never count as `cmd/` patterns.
 
 The command is read conservatively. It is split on `;`, `&&`, `||`, `|`, `&` and new lines; each part's
 program is its first word after `VAR=value` assignments, and `/usr/bin/gh` counts as `gh`. A wrapper
-(`sudo`, `env`, `time`, `nohup`, `xargs`, `command`, `exec`) must be allowed itself **and** so must the
-program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`. The call is **blocked** when the command uses
+(`sudo`, `env`, `time`, `nohup`, `xargs`, `command`, `exec`, `nice`, `ionice`, `setsid`, `stdbuf`,
+`timeout`, `flock`, `taskset`, `unbuffer`, `systemd-run`, `pkexec`) must be allowed itself **and** so
+must the program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`, and `timeout 5 gh` needs
+`cmd/timeout` and `cmd/gh`. A form of these that botrbac cannot follow is blocked (`flock FILE -c '…'`,
+`taskset -p`, `systemd-run -p …`, an option after `timeout`'s time). The call is **blocked** when the command uses
 `$(…)`, backticks, `<(…)`, `>(…)`, `eval`, `bash -c`/`sh -c`, a `( … )` subshell, shell control flow
 (`if`, `for`, `while`, `case`, `!` …), a variable as the program, or anything else it cannot read; the
 reason says why. Also blocked: heredocs (`<<`, `<<-`; `<<<` is fine), ANSI-C and locale quoting (`$'…'`,
@@ -459,7 +462,9 @@ option botrbac does not know, `rebase --exec`/`-x`, `bisect run`, `submodule for
 `difftool --extcmd`, `grep -O<pager>`, `--upload-pack`, `--receive-pack`, `--exec`, `git clone` and `git
 init` with `--template`, `send-email`'s `--…-cmd` options, `xargs git` without a git command or with one
 that takes such options, `xargs -I … git`, and a git option, `-C` value or git command the shell could
-split or expand (`git -C $dir`; `git -C "$dir"` is fine). Setting `GIT_DIR`, `GIT_WORK_TREE`,
+split or expand (`git -C $dir`; `git -C "$dir"` is fine). A long option counts however far it is
+written out, since git reads any unambiguous start of one: `rebase --exe=…` and `fetch --upload-pac=…`
+are blocked like `--exec` and `--upload-pack`. Setting `GIT_DIR`, `GIT_WORK_TREE`,
 `GIT_COMMON_DIR`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` (except to `/dev/null`),
 `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n`, `GIT_EXEC_PATH` or
 `GIT_TEMPLATE_DIR` is blocked, in front of a command, with `env`, `export` or `declare`, or by reading it
@@ -474,8 +479,9 @@ folder from yours by the command's text; `git config --global safe.bareRepositor
 computer stops git from using bare repositories it finds on its own.
 
 This protects against the agent, not the computer's owner, and goes by name: a program that starts others
-(`make`, `npm run`, `find -exec`, `timeout`, `nice`, git aliases you set up, scripts) runs whatever it
-runs, so allowing `cmd/timeout` allows anything `timeout` can start. Environment variables or options
+(`make`, `npm run`, `find -exec`, `watch`, `strace`, git aliases you set up, scripts) runs whatever it
+runs, so allowing `cmd/make` allows anything `make` can start. Only the wrappers listed above are
+followed to the program they run. Environment variables or options
 an allowed program reads can make it run something else too (`LD_PRELOAD=…`, `tar --to-command`,
 `rsync -e`), so `cmd/git` is a limit on names, not a sandbox.
 
@@ -689,7 +695,9 @@ cover that, from strongest to weakest:
   stay allowed.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
-  project folder. Globs, split quotes, `cd DIR && …` and `sh -c` are followed; looking (`ls`, `find`,
+  project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting
+  (`botrba$'\x63'`), `cd DIR && …` and `sh -c` are followed, and a command whose braces make more than about a thousand names, nest too deep to follow, or sit in
+  a word over 4,096 characters is refused (write the names out); looking (`ls`, `find`,
   `grep`) and `mkdir` stay allowed. This reads the call's text, so it is a speed bump: a path built at run
   time (variables, a script written elsewhere) gets past it.
 - **Noticing.** `botrbac doctor` says when the hook is missing or switched off by `disableAllHooks` (or

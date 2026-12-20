@@ -78,6 +78,7 @@ from .drops import DropBox, drop_partition
 from .external import ExternalShares, acting_as
 from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
 from .gmail.service import GmailService
+from .item_vault import ItemVault
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
@@ -142,6 +143,7 @@ from .tools import onedrive as onedrive_tools
 from .tools import shared as shared_tools
 from .tools import twitter as twitter_tools
 from .tools import uploads as upload_tools
+from .tools import vault as vault_tools
 from .tools.instructions import (
     GMAIL_INSTRUCTIONS,
     INSTRUCTIONS,
@@ -324,6 +326,7 @@ def create_mcp(
     twitter_engage: bool = False,
     gmail: GmailService | None = None,
     keys: KeysService | None = None,
+    item_vault: ItemVault | None = None,
 ) -> ScopedFastMCP:
     mcp = ScopedFastMCP(
         "scoped-drive",
@@ -374,6 +377,7 @@ def create_mcp(
     twitter_tools.register(mcp, twitter, twitter_post, twitter_engage)
     gmail_tools.register(mcp, gmail)
     keys_tools.register(mcp, keys)
+    vault_tools.register(mcp, item_vault)
 
     return mcp
 
@@ -1179,6 +1183,16 @@ def build_app(
         if settings.keys_configured and enc_key
         else None
     )
+    # The Vault needs a key to encrypt with: without ENCRYPTION_KEY it is not offered.
+    item_vault = (
+        ItemVault(
+            actor_kv,
+            enc_key,
+            owner=lambda: current_actor.get() or settings.owner_email or "",
+        )
+        if enc_key
+        else None
+    )
     # Upload links (start_upload with direct): the same Blob store and signer as held
     # files, inside the same free-tier budget.
     direct_uploads = (
@@ -1206,6 +1220,7 @@ def build_app(
         twitter_engage=settings.twitter_allow_engage,
         gmail=gmail,
         keys=keys,
+        item_vault=item_vault,
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
@@ -1296,6 +1311,7 @@ def build_app(
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
         gmail=gmail,
         keys=keys,
+        item_vault=item_vault,
         drops=drop_box,
         terminal=terminal,
         notifier=notifier,
