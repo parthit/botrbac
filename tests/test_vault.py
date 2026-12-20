@@ -340,6 +340,27 @@ def test_an_app_saves_only_so_many_items_an_hour(vault) -> None:
     vault.save_for_assistant("THEIRS", "", OTHER, text="v")
 
 
+def test_assistants_cannot_fill_the_vault(vault, monkeypatch) -> None:
+    monkeypatch.setattr("scoped_drive_mcp.item_vault.MAX_SAVED", 2)
+    vault.save_for_assistant("A", "", SAVER, text="v")
+    vault.save_for_assistant("B", "", OTHER, text="v")
+    with pytest.raises(VaultError) as exc:
+        vault.save_for_assistant("C", "", SAVER, text="v")
+    assert exc.value.code == "vault_full"
+    vault.add("MINE", text="v")  # the person still can
+
+
+def test_a_file_that_cannot_be_handed_over_uses_no_read(vault, monkeypatch) -> None:
+    item = vault.add("BLOB", data=b"\x00\x01", filename="k.bin", max_reads=1)
+    monkeypatch.setattr(vault, "_open", lambda _item: "not base64!")
+    with pytest.raises(VaultError) as exc:
+        vault.read_for_assistant(item.id, "need it", BOT)
+    assert exc.value.code == "vault_item_unreadable"
+    after = vault.get(item.id)
+    assert after.reads == 0 and after.reads_left == 1
+    assert vault.log()[0]["decision"] != "allow"
+
+
 def test_readers_that_cannot_be_read_mean_nobody(vault, store) -> None:
     item = vault.add("K", text="v")
     raw = json.loads(store.hget(INDEX_KEY, item.id))

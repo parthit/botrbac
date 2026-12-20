@@ -67,7 +67,8 @@ to **Read and edit**.
   included, and a name already in use is refused. It cannot set an expiry or a read limit; you can,
   by saving a new value.
 - The item shows **Saved by** and the app's name, and the save is in the Vault's log and on Activity.
-- One app can save at most 10 items an hour.
+- One app can save at most 10 items an hour, and at most 50 of your 100 items can be ones assistants
+  saved, so they cannot fill the Vault.
 
 Who can read is kept per connection. If you disconnect an app and connect it again it is a new
 connection: tick it again on the items it should read, including the ones it saved before.

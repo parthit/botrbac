@@ -58,6 +58,8 @@ READS_PER_HOUR = 30
 # One app saves at most this many items an hour, and an item names at most this many apps.
 SAVES_PER_HOUR = 10
 MAX_READERS = 50
+# Of the items a person may have, how many their assistants may have saved.
+MAX_SAVED = 50
 _HOUR = 3600
 # How long a value may be kept, as offered on the page. "" keeps it until it is deleted.
 KEEP_FOR: dict[str, timedelta | None] = {
@@ -630,6 +632,13 @@ class ItemVault:
                 "the most allowed. Use the value you already have, or try again later.",
             )
         value = self._open(item)
+        if value is not None and item.kind == KIND_FILE:
+            # Checked before the read is counted: a file that cannot be handed over
+            # uses up no read and is not logged as one.
+            try:
+                base64.b64decode(value, validate=True)
+            except (binascii.Error, ValueError):
+                value = None
         if value is None:
             self._log_refusal(caller, REFUSED_UNREADABLE, item, why)
             raise VaultError(
@@ -647,14 +656,6 @@ class ItemVault:
         out: dict[str, Any] = {"id": item.id, "name": item.name, "version": item.version}
         if item.kind == KIND_FILE:
             out.update({"filename": item.filename, "mime_type": item.mime, "content_base64": value})
-            try:
-                base64.b64decode(value, validate=True)
-            except (binascii.Error, ValueError):
-                raise VaultError(
-                    "vault_item_unreadable",
-                    "This item's stored value can't be read. Tell your human to save it "
-                    "again on the Bot RBAC Vault page.",
-                ) from None
         else:
             out["value"] = value
         if taken.reads_left is not None:
@@ -688,6 +689,14 @@ class ItemVault:
                 data = base64.b64decode(content_base64, validate=True)
             except (binascii.Error, ValueError):
                 raise VaultError("invalid_input", "content_base64 is not valid base64.") from None
+        if sum(1 for i in self._load().values() if i.saved_by is not None) >= MAX_SAVED:
+            # Room is kept for the person's own items, whatever their assistants save.
+            raise VaultError(
+                "vault_full",
+                f"Assistants can keep at most {MAX_SAVED} items in the Vault. Ask your "
+                "human to delete one on the Bot RBAC Vault page.",
+            )
+        # Counted before the name is checked, so guessing at names in use is limited too.
         digest = hashlib.sha256(caller.grant.encode()).hexdigest()[:32]
         if self.store.incr(f"rl:vaultsave:{digest}", _HOUR) > SAVES_PER_HOUR:
             raise VaultError(
