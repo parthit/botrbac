@@ -2,8 +2,9 @@
 
 - `cmd/git`: git reads any unambiguous start of a long option, so `git rebase --exe=…` and
   `git fetch --upload-pac=…` ran a program under a role that allowed only git.
-- Protected files: brace expansion was not read, so `cat ~/.config/botrba{c,}/credentials.json`
-  read the login tokens and `tee ~/.claude/settings.jso{n,}` wrote the hook settings.
+- Protected files: braces nested about a thousand deep ended the check with an error, and a
+  brace word over 4096 characters was not expanded at all, so
+  `cat {~/.config/botrbac/credentials.json,xxxx…}` read the login tokens.
 """
 
 import shutil
@@ -11,7 +12,7 @@ import subprocess
 
 import pytest
 
-from botrbac_cli.protect import _braces, refusal
+from botrbac_cli.protect import refusal
 from botrbac_cli.shellcmd import CommandError, programs
 
 
@@ -99,42 +100,6 @@ def test_git_config_edit_written_short_is_refused(home) -> None:
 # ---- protected files: brace expansion ---------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("word", "made"),
-    [
-        ("a{b,c}d", ["abd", "acd"]),
-        ("{a,b}{c,d}", ["ac", "ad", "bc", "bd"]),
-        ("a{b,{c,d}}e", ["abe", "ace", "ade"]),
-        ("jso{n,}", ["json", "jso"]),
-        ("x{1..3}", ["x1", "x2", "x3"]),
-        ("x{01..10..4}", ["x01", "x05", "x09"]),
-        ("{c..a}", ["c", "b", "a"]),
-        ("{m..n}", ["m", "n"]),
-        ("pre{x}{a,b}", ["pre{x}a", "pre{x}b"]),
-        ("{x{a,b}}", ["{xa}", "{xb}"]),
-        ("${HOME}/x", ["${HOME}/x"]),
-        ("{x}", ["{x}"]),
-        ("{a,b", ["{a,b"]),
-    ],
-)
-def test_braces_expand_as_the_shell_expands_them(word, made) -> None:
-    assert _braces(word) == made
-
-
-def test_the_expander_matches_bash(tmp_path) -> None:
-    words = ["a{b,c}d", "{a,b}{c,d}", "a{b,{c,d}}e", "x{01..10..4}", "{c..a}", "pre{x}{a,b}",
-             "{x{a,b}}", "{5..1..2}", "{-2..2}", "{a,b}{1..2}"]  # fmt: skip
-    bash_path = shutil.which("bash")
-    if bash_path is None:
-        pytest.skip("no bash here")
-    for word in words:
-        script = [bash_path, "-c", f"printf '%s\\n' {word}"]
-        bash = subprocess.run(  # noqa: S603 - fixed words from the list above
-            script, capture_output=True, text=True, check=True
-        )
-        assert _braces(word) == bash.stdout.split("\n")[:-1], word
-
-
 BRACED = [
     "cat ~/.config/botrba{c,}/credentials.json",
     "cat ~/.config/botrbac/credentials.jso{n,}",
@@ -174,13 +139,29 @@ def test_ordinary_braces_still_pass(command, home) -> None:
     assert refusal("Bash", {"command": command}, str(home / "project")) is None
 
 
+TOO_MUCH = [
+    "echo " + "{a," * 1000 + "b" + "}" * 1000,  # nested deeper than Python recurses
+    "cat ~/.config/botrbac/credentials.jso{n,} " + "{a," * 1000 + "b" + "}" * 1000,
+    "cat {~/.config/botrbac/credentials.json," + "x" * 4100 + "}",  # a word too long to write out
+    "tee {~/.claude/settings.json," + "x" * 4100 + "}",
+    "bash -c 'cat {~/.config/botrbac/credentials.json," + "x" * 4100 + "}'",
+]
+
+
+@pytest.mark.parametrize("command", TOO_MUCH)
+def test_braces_too_deep_or_too_long_to_follow_are_refused(command, home) -> None:
+    assert refusal("Bash", {"command": command}, str(home / "project"))
+
+
 @pytest.mark.parametrize(
     "command",
-    ["echo {1..100000}", "echo " + "{a,b}" * 12, "touch f{1..20}{1..20}"],
+    [
+        "python3 -c '" + "print({1: 2}); " * 400 + "'",  # quoted: the shell expands nothing
+        "echo ${HOME}/" + "x" * 4100,
+    ],
 )
-def test_an_expansion_too_large_to_check_is_refused(command, home) -> None:
-    why = refusal("Bash", {"command": command}, str(home / "project"))
-    assert why and "brace expansion" in why
+def test_a_long_word_without_braces_the_shell_reads_still_passes(command, home) -> None:
+    assert refusal("Bash", {"command": command}, str(home / "project")) is None
 
 
 def test_braces_in_a_file_being_written_are_not_expanded(home) -> None:

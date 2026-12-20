@@ -342,11 +342,30 @@ From a red-team self-review of every feature after the first PyPI release
   git reads any unambiguous start of an option, so `git rebase --exe=…` and `git fetch --upload-pac=…`
   ran a program under a role that allowed only git. `git clone --conf …` and `git config --ed` are read
   the same way.
-- Terminal protected files: brace expansion in a shell command is written out before paths are checked.
-  `cat ~/.config/botrba{c,}/credentials.json` read botrbac's login tokens and
-  `tee ~/.claude/settings.jso{n,}` wrote Claude Code's hook settings. An expansion that makes more than
-  256 words of one word (`echo {1..100000}`) is refused.
 
+From a later red-team run against the Terminal's hook:
+
+- Terminal: Protected files now reads brace expansion the way the shell writes it out. Before,
+  `cat ~/.config/botrba{c,}/credentials.json` printed botrbac's login tokens and
+  `tee ~/.claude/settings.jso{n,}` (also `>`, `cp`, `sed -i`, and the same for `~/.bashrc`,
+  `~/.gitconfig` and the other agents' settings) replaced a protected file, whatever the role, because
+  the protected name never appeared in the command's text. Lists (`{a,b}`), sequences (`{a..c}`,
+  `{1..9}`), nested braces and braces inside `bash -c '…'` or `eval` are followed; a command whose
+  braces make more than about a thousand names is refused with "write the names out". Braces the
+  shell leaves alone (quoted, `{}`, `HEAD@{1}`, `${VAR}`) read as before.
+- Terminal: Protected files refuses braces it cannot follow. A brace word over 4,096 characters was
+  not written out and passed, so `cat {~/.config/botrbac/credentials.json,xxxx…}` printed botrbac's
+  login tokens; braces nested about a thousand deep ended the check with an error instead of the
+  "write the names out" refusal.
+- Terminal: Protected files reads `$'…'` quoting as the text it stands for. Before, with a role that
+  allows everything, `cat ~/.config/botrba$'c'/credentials.json` (or `$'\x63'`) printed botrbac's login
+  tokens. A `cmd/` role already refused `$'…'`. A path built when the command runs (`$(…)`, a variable)
+  is still not seen; that limit is unchanged.
+- Terminal: `timeout`, `flock`, `taskset`, `unbuffer`, `systemd-run` and `pkexec` are wrappers now, like
+  `sudo` and `nice`: `timeout 5 rm x` needs `cmd/timeout` **and** `cmd/rm`. Before, a role that allowed
+  one of them allowed any program run through it. **If a role allows one of these, add the programs it
+  should start.** Forms that hide the program are blocked: `flock FILE -c '…'`, `taskset -p`,
+  `systemd-run -p …` or `--setenv`, an option after `timeout`'s time.
 
 ## [0.3.0] - 2026-12-16
 

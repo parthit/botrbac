@@ -1010,10 +1010,10 @@ or `--config-env` with a setting such as `core.fsmonitor`, `core.sshCommand` or 
 `--work-tree`, `GIT_DIR`, `GIT_CONFIG_*` and the other variables that point it at another config,
 `rebase --exec`, `bisect run`, `submodule foreach`), with `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER` and
 the like checked as commands of their own; and
-only program names go in the row's reason (the command itself only sealed, with Record commands on). Wrappers such as `sudo`, `env`, `xargs`, `nice` and `stdbuf` must be allowed themselves as well
+only program names go in the row's reason (the command itself only sealed, with Record commands on). Wrappers such as `sudo`, `env`, `xargs`, `nice`, `stdbuf`, `timeout` and `flock` must be allowed themselves as well
 as the program they run. This too
 protects against the agent, not the machine's owner, and it goes by name: a file called `gh` anywhere counts
-as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `timeout`, `git` aliases, a
+as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `watch`, `git` aliases, a
 script) runs what it runs. git run inside a bare repository the agent filled in, or a repository it
 copied in with its `.git`, reads that repository's config; `safe.bareRepository=explicit` in the person's
 git config closes the first. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the

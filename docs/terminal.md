@@ -393,8 +393,11 @@ never count as `cmd/` patterns.
 
 The command is read conservatively. It is split on `;`, `&&`, `||`, `|`, `&` and new lines; each part's
 program is its first word after `VAR=value` assignments, and `/usr/bin/gh` counts as `gh`. A wrapper
-(`sudo`, `env`, `time`, `nohup`, `xargs`, `command`, `exec`) must be allowed itself **and** so must the
-program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`. The call is **blocked** when the command uses
+(`sudo`, `env`, `time`, `nohup`, `xargs`, `command`, `exec`, `nice`, `ionice`, `setsid`, `stdbuf`,
+`timeout`, `flock`, `taskset`, `unbuffer`, `systemd-run`, `pkexec`) must be allowed itself **and** so
+must the program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`, and `timeout 5 gh` needs
+`cmd/timeout` and `cmd/gh`. A form of these that botrbac cannot follow is blocked (`flock FILE -c '…'`,
+`taskset -p`, `systemd-run -p …`, an option after `timeout`'s time). The call is **blocked** when the command uses
 `$(…)`, backticks, `<(…)`, `>(…)`, `eval`, `bash -c`/`sh -c`, a `( … )` subshell, shell control flow
 (`if`, `for`, `while`, `case`, `!` …), a variable as the program, or anything else it cannot read; the
 reason says why. Also blocked: heredocs (`<<`, `<<-`; `<<<` is fine), ANSI-C and locale quoting (`$'…'`,
@@ -476,8 +479,9 @@ folder from yours by the command's text; `git config --global safe.bareRepositor
 computer stops git from using bare repositories it finds on its own.
 
 This protects against the agent, not the computer's owner, and goes by name: a program that starts others
-(`make`, `npm run`, `find -exec`, `timeout`, `nice`, git aliases you set up, scripts) runs whatever it
-runs, so allowing `cmd/timeout` allows anything `timeout` can start. Environment variables or options
+(`make`, `npm run`, `find -exec`, `watch`, `strace`, git aliases you set up, scripts) runs whatever it
+runs, so allowing `cmd/make` allows anything `make` can start. Only the wrappers listed above are
+followed to the program they run. Environment variables or options
 an allowed program reads can make it run something else too (`LD_PRELOAD=…`, `tar --to-command`,
 `rsync -e`), so `cmd/git` is a limit on names, not a sandbox.
 
@@ -621,9 +625,7 @@ cover that, from strongest to weakest:
   any command that names `botrbac` and then `login` or `logout` is refused, so a commit message such as
   `-m "document botrbac login"` is too).
   Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
-  working folder. In a shell command, brace expansion is written out first, so
-  `~/.claude/settings.jso{n,}` and `~/.config/botrba{c,}/credentials.json` are read as the files they
-  name; an expansion that makes more than 256 words of one word (`{1..100000}`) is refused. Reading those files is allowed, except botrbac's login file and the terminal's signing
+  working folder. Reading those files is allowed, except botrbac's login file and the terminal's signing
   key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
   refused too: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`, `find`, `fd`, `cp -r`, `rsync`, `tar` or
   `zip` over `~`, `~/.config` or botrbac's folder (a search with no folder counts as the working folder).
@@ -693,7 +695,9 @@ cover that, from strongest to weakest:
   stay allowed.
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
-  project folder. Globs, split quotes, `cd DIR && …` and `sh -c` are followed; looking (`ls`, `find`,
+  project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting
+  (`botrba$'\x63'`), `cd DIR && …` and `sh -c` are followed, and a command whose braces make more than about a thousand names, nest too deep to follow, or sit in
+  a word over 4,096 characters is refused (write the names out); looking (`ls`, `find`,
   `grep`) and `mkdir` stay allowed. This reads the call's text, so it is a speed bump: a path built at run
   time (variables, a script written elsewhere) gets past it.
 - **Noticing.** `botrbac doctor` says when the hook is missing or switched off by `disableAllHooks` (or
