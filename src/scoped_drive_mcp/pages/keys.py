@@ -28,6 +28,20 @@ def _iso(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, UTC).isoformat(timespec="seconds") if epoch else ""
 
 
+def key_users(ctx: Any, email: str, readers: tuple[str, ...] | list[str] | None) -> dict[str, Any]:
+    """Which connected assistants can use a key now (`using`: Keys is on for them), and
+    which could once the person ticks Keys for them under Connections (`could`). Both
+    leave out an assistant the key is not for (`readers`) and one on a file list's
+    address, which has no Keys switch. Each is {"id", "name"}."""
+    grants = ctx.mcp_oauth.list_grants(email) if ctx.mcp_oauth is not None else []
+    apps = [g for g in grants if not g.agent_role and (readers is None or g.id in readers)]
+    return {
+        "using": [{"id": g.id, "name": g.client_name} for g in apps if g.features.get("keys")],
+        "could": [{"id": g.id, "name": g.client_name} for g in apps if not g.features.get("keys")],
+        "chosen": readers is not None,
+    }
+
+
 @dataclass(frozen=True)
 class KeysPages:
     keys_home: Handler
@@ -60,6 +74,8 @@ def keys_pages(kit: Kit) -> KeysPages:
             return render(request, "error.html", 404, message=OFF)
         key_id = request.path_params["key_id"]
 
+        email = str(request.session.get("owner") or "")
+
         def gather() -> dict[str, Any] | None:
             key = ctx.keys.get(key_id)
             if key is None:
@@ -67,6 +83,7 @@ def keys_pages(kit: Kit) -> KeysPages:
             endpoints = ctx.keys.endpoints(key.id)
             return {
                 "key": key,
+                "users": key_users(ctx, email, key.readers),
                 "closed": key.closed(ctx.keys.clock()),
                 "learn_until": key.learn_until,
                 "calls_today": ctx.keys.calls_today(key.id),
