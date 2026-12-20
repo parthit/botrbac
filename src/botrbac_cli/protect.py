@@ -350,7 +350,7 @@ def _spellings(word: str) -> list[str]:
         return [word]
     try:
         return _braces(word, "1" * len(word))
-    except _TooManyNames:
+    except (_TooManyNames, RecursionError):
         return [word]
 
 
@@ -443,10 +443,19 @@ def _expanded(command: str) -> tuple[str, bool]:
             return
         text = "".join(word)
         spelled = [text]
-        if "{" in text and len(text) <= _BRACE_WORD:
+        if "{" in text and len(text) > _BRACE_WORD:
+            # Too long to write out. With a brace the shell reads it could still become
+            # a protected name next to a long one (`{~/.claude/settings.json,xxxx…}`).
+            marks = "".join(live)
+            many = many or any(
+                marks[at] == "1" and (text[at - 1 : at] != "$" or marks[at - 1 : at] != "1")
+                for at in range(len(text))
+                if text[at] == "{"
+            )
+        elif "{" in text:
             try:
                 spelled = _braces(text, "".join(live))
-            except _TooManyNames:
+            except (_TooManyNames, RecursionError):  # braces nested too deep to follow
                 many = True
             if len(spelled) > 1:
                 names += len(spelled)  # only what braces made: a long command is fine

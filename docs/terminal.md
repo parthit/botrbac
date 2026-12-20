@@ -462,7 +462,9 @@ option botrbac does not know, `rebase --exec`/`-x`, `bisect run`, `submodule for
 `difftool --extcmd`, `grep -O<pager>`, `--upload-pack`, `--receive-pack`, `--exec`, `git clone` and `git
 init` with `--template`, `send-email`'s `--…-cmd` options, `xargs git` without a git command or with one
 that takes such options, `xargs -I … git`, and a git option, `-C` value or git command the shell could
-split or expand (`git -C $dir`; `git -C "$dir"` is fine). Setting `GIT_DIR`, `GIT_WORK_TREE`,
+split or expand (`git -C $dir`; `git -C "$dir"` is fine). A long option counts however far it is
+written out, since git reads any unambiguous start of one: `rebase --exe=…` and `fetch --upload-pac=…`
+are blocked like `--exec` and `--upload-pack`. Setting `GIT_DIR`, `GIT_WORK_TREE`,
 `GIT_COMMON_DIR`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` (except to `/dev/null`),
 `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n`, `GIT_EXEC_PATH` or
 `GIT_TEMPLATE_DIR` is blocked, in front of a command, with `env`, `export` or `declare`, or by reading it
@@ -694,8 +696,8 @@ cover that, from strongest to weakest:
   Removing, moving or changing the folders that hold these files (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting
-  (`botrba$'\x63'`), `cd DIR && …` and `sh -c` are followed, and a command whose braces make more than about a thousand names is
-  refused (write the names out); looking (`ls`, `find`,
+  (`botrba$'\x63'`), `cd DIR && …` and `sh -c` are followed, and a command whose braces make more than about a thousand names, nest too deep to follow, or sit in
+  a word over 4,096 characters is refused (write the names out); looking (`ls`, `find`,
   `grep`) and `mkdir` stay allowed. This reads the call's text, so it is a speed bump: a path built at run
   time (variables, a script written elsewhere) gets past it.
 - **Noticing.** `botrbac doctor` says when the hook is missing or switched off by `disableAllHooks` (or
