@@ -49,8 +49,28 @@ Two kinds of caller never get the Vault: a pre-shared `API_TOKENS` entry (it has
 and a call through a named role (`/mcp/role/<role>`). Any level can read once switched on: reading a
 value is a read, so **Read only** is enough.
 
-The switch is for the whole Vault. An app with it on can read every item that is not paused; there is
-no per-item list of apps yet ([what is not built](#what-is-not-built-yet)).
+An app with the **Vault** switch on can read every item you added yourself, unless you narrowed that
+item. Each item has **Who can read**: *every assistant with Vault on* (how your own items start), or
+only the apps you tick. Ticking no app means no assistant can read it.
+
+## Assistants saving items
+
+An assistant can put something into the Vault too, with `vault_save`: a key it just created for you, say.
+This has its own switch per app, **Save to Vault**, also off to begin with, and the app must be allowed
+to **Read and edit**.
+
+- **The app that saved an item can read it straight away.** It needs no other switch for that: with
+  only Save to Vault on, it sees and reads the items it saved (and any you ticked it for), nothing else.
+- **Every other assistant waits.** The item starts readable by the saving app alone, even for apps with
+  the Vault switch on. You turn it on for others under **Who can read** on the item.
+- **Saving only adds.** An assistant cannot replace, describe, pause or delete an item, its own
+  included, and a name already in use is refused. It cannot set an expiry or a read limit; you can,
+  by saving a new value.
+- The item shows **Saved by** and the app's name, and the save is in the Vault's log and on Activity.
+- One app can save at most 10 items an hour.
+
+Who can read is kept per connection. If you disconnect an app and connect it again it is a new
+connection: tick it again on the items it should read, including the ones it saved before.
 
 ## The tools
 
@@ -58,8 +78,10 @@ no per-item list of apps yet ([what is not built](#what-is-not-built-yet)).
 |---|---|
 | `vault_list()` | Each available item's `id`, `name`, `description`, `kind` (`text` or `file`), `size`, `version`, `updated_at`, and `expires_at` / `reads_left` when set. Never a value. Paused, ended and used-up items are left out |
 | `vault_read(item_id, reason)` | One item's value: `value` for text, or `filename`, `mime_type` and `content_base64` for a file, with `version` and `reads_left`. `reason` is required: a few words on why, which you see in the log |
+| `vault_save(name, description, value \| content_base64, filename?, mime_type?)` | Adds one item and returns its `id` and metadata, not the value. Needs **Save to Vault** and Read and edit |
 
-An id that does not exist, and an item that is paused, ended or used up, all get the same answer,
+`vault_list` shows an app only the items it may read. An id that does not exist, an item that app may
+not read, and an item that is paused, ended or used up, all get the same answer,
 `vault_item_unavailable`, so the tool does not tell an assistant which it was. Too many reads in an hour
 is `vault_rate_limited`.
 
@@ -67,7 +89,7 @@ is `vault_rate_limited`.
 
 - **The Vault's own log**, at the bottom of Files → Vault: the newest 100 of the last 1000 requests for a
   real item. Each row has the time, the assistant, the item's name and the **version** it asked for,
-  whether it got the value, and the reason it gave. Refusals of one item for one reason are written once
+  whether it got the value, and the reason it gave. A save by an assistant is a row too. Refusals of one item for one reason are written once
   an hour, so they cannot push the reads out.
 - **Activity**: every allowed `vault_read` is kept as its own row (it is never folded into "repeated
   calls" the way file reads are), next to your own adds, new values, pauses and deletes. Refused calls,
@@ -126,7 +148,6 @@ is rebuilt here from scratch, the second is not built.
 
 - **Approval for each read** ("ask me first"): the assistant's request waits in your Inbox, as a request
   for a file does.
-- **Choosing apps per item**, instead of one switch for the whole Vault.
 - **Using a secret without the assistant seeing it.** The sandbox VM already does this for a key in an
   environment variable ([Secrets the agent never holds](sandbox-vm.md#secrets-the-agent-never-holds));
   feeding it from the Vault would let an agent call an API with a key it never reads.

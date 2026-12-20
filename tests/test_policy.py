@@ -117,9 +117,11 @@ ATTACHMENT_TOOLS = {"list_attachments", "get_attachment"}
 # The Vault: registered only where ENCRYPTION_KEY is set, and only ever listed for a
 # connected app whose owner turned Vault on (test_vault.py), never for these tokens.
 VAULT_TOOLS = {"vault_list", "vault_read"}
+VAULT_SAVE_TOOLS = {"vault_save"}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
     | VAULT_TOOLS
+    | VAULT_SAVE_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -171,6 +173,7 @@ EXPECTED = {
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
+    | VAULT_SAVE_TOOLS
     | GMAIL_DRAFT_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
     | {"list_checkouts"}
@@ -187,6 +190,7 @@ EXPECTED = {
     | DROP_SEND_TOOLS
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
+    | VAULT_SAVE_TOOLS
     | GMAIL_DRAFT_TOOLS,
 }
 

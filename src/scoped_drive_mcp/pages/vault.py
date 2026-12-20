@@ -33,6 +33,7 @@ REFUSED_WORDS = {
     "used_up": "refused: its reads were used up",
     "too_many_reads": "refused: too many reads in an hour",
     "unreadable": "failed: the stored value could not be read",
+    "not_allowed": "refused: you haven’t turned this item on for it",
 }
 STATE_WORDS = {
     "on": "Available",
@@ -66,11 +67,23 @@ def vault_pages(kit: Kit) -> VaultPages:
         return refused(request, 404, "The Vault is not set up on this server.")
 
     async def vault_files(request: Request) -> Response:
+        email = str(request.session.get("owner") or "")
+
         def gather() -> dict[str, Any]:
             items = ctx.item_vault.items()
+            apps = (
+                [{"id": g.id, "name": g.client_name} for g in ctx.mcp_oauth.list_grants(email)]
+                if ctx.mcp_oauth is not None
+                else []
+            )
+            names = {a["id"]: a["name"] for a in apps}
             rows = [
                 {
                     "item": item,
+                    # Who may read it, in words: None when every app with Vault on may.
+                    "reader_names": None
+                    if item.readers is None
+                    else [names[r] for r in item.readers if r in names],
                     "state": item.state(),
                     "state_words": STATE_WORDS.get(item.state(), item.state()),
                     "erased_why": STATE_WORDS.get(item.erased or "", ""),
@@ -80,13 +93,15 @@ def vault_pages(kit: Kit) -> VaultPages:
             log = [
                 {
                     **row,
-                    "outcome": "read it"
+                    "outcome": "Read it"
                     if row.get("decision") == "allow"
+                    else "Saved it"
+                    if row.get("decision") == "save"
                     else REFUSED_WORDS.get(str(row.get("reason")), "refused"),
                 }
                 for row in ctx.item_vault.log(100)
             ]
-            return {"rows": rows, "log": log}
+            return {"rows": rows, "log": log, "apps": apps}
 
         data = await blocking(gather)
         return render(
@@ -178,6 +193,19 @@ def vault_pages(kit: Kit) -> VaultPages:
                     f"Paused {item.name}. Assistants can’t see or read it."
                     if action == "pause"
                     else f"{item.name} is available to your assistants again.",
+                )
+            if action == "readers":
+                full = await request.form()
+                chosen = [str(v) for v in full.getlist("reader") if isinstance(v, str)]
+                everyone = form.get("who") == "all"
+                item = await blocking(vault.set_readers, item_id, None if everyone else chosen)
+                audit_owner("vault_readers", item=item.id, name=item.name)
+                return done(
+                    request,
+                    "ok",
+                    f"Every assistant with Vault on can read {item.name}."
+                    if everyone
+                    else f"Saved which assistants can read {item.name}.",
                 )
             if action == "describe":
                 item = await blocking(vault.describe, item_id, form.get("description") or "")

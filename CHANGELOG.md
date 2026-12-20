@@ -33,8 +33,10 @@ A summary; each item is described in full below.
   the Vault's log with the assistant, the item's version and its reason, and every read stays on
   Activity. The value is encrypted with a key of its own and is never shown again on any page: you can
   replace it (a new version) or delete it. A value can carry an end date and a number of reads, after
-  which it is erased. Each app has its own **Vault** switch, off until you turn it on; API tokens and
-  named roles never get it. Offered wherever `ENCRYPTION_KEY` is set. The design borrows from
+  which it is erased. An assistant allowed to edit can also save an item (`vault_save`, behind its own
+  **Save to Vault** switch): it can read what it saved at once, and your other assistants cannot until
+  you turn that item on for them under **Who can read**. Each app has its own **Vault** switch, off
+  until you turn it on; API tokens and named roles never get it. Offered wherever `ENCRYPTION_KEY` is set. The design borrows from
   Infisical's open-source one. [docs/vault.md](docs/vault.md)
 - **Docs for teams, everyday problems, and what data it touches.** [docs/teams.md](docs/teams.md) covers
   running one copy for several people: who may sign in, adding and removing a person, the Google

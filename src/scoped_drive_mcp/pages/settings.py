@@ -302,6 +302,7 @@ def settings_pages(
                         ("gmail", ctx.gmail_offered()),
                         ("gmail_drafts", ctx.gmail_offered()),
                         ("vault", ctx.item_vault is not None),
+                        ("vault_save", ctx.item_vault is not None),
                         ("attachments_send", ctx.mailbox is not None),
                         ("attachments_read", ctx.mailbox is not None),
                     )

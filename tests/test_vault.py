@@ -14,6 +14,7 @@ from scoped_drive_mcp.item_vault import (
     MAX_ITEMS,
     MAX_VALUE_BYTES,
     READS_PER_HOUR,
+    SAVES_PER_HOUR,
     VALUE_PREFIX,
     Caller,
     ItemVault,
@@ -21,7 +22,14 @@ from scoped_drive_mcp.item_vault import (
     expiry_for,
     reads_limit,
 )
-from scoped_drive_mcp.policy import FEATURE_DEFAULTS, VAULT_TOOLS, changes_something
+from scoped_drive_mcp.policy import (
+    FEATURE_DEFAULTS,
+    VAULT_ALL,
+    VAULT_TOOLS,
+    changes_something,
+    is_allowed,
+    tools_off,
+)
 from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.store.wrappers import signs
 from tests.conftest import TOKENS
@@ -30,7 +38,11 @@ from tests.test_mcp_oauth import call_tool, connect, tool_names
 
 SECRET = "sk-test-51Hxyz-do-not-show"
 KEY = Fernet.generate_key().decode()
-BOT = Caller("Grok Bot", "abc123")
+BOT = Caller("Grok Bot", "abc123", grant="grant-grok")
+# Another app of the same person, with its Vault switch on too.
+OTHER = Caller("Claude", "def456", grant="grant-claude")
+# An app with only Save to Vault on: it reads the items that name it, and no others.
+SAVER = Caller("Builder", "aaa111", grant="grant-builder", sees_all=False)
 
 
 class Clock:
@@ -70,7 +82,7 @@ def test_a_value_is_encrypted_and_never_listed(vault, store) -> None:
     assert item.version == 1 and item.size == len(SECRET)
     everything = json.dumps([store.hgetall(INDEX_KEY), store.get(VALUE_PREFIX + item.id)])
     assert SECRET not in everything
-    listed = vault.list_for_assistant()
+    listed = vault.list_for_assistant(BOT)
     assert listed["values_hidden"] is True
     assert listed["items"] == [
         {
@@ -177,7 +189,7 @@ def test_an_unknown_id_is_refused_and_kept_out_of_the_vault_log(vault) -> None:
 def test_a_paused_item_is_hidden_and_refused_and_logged_once(vault) -> None:
     item = vault.add("K", text="v")
     vault.set_paused(item.id, True)
-    assert vault.list_for_assistant()["items"] == []
+    assert vault.list_for_assistant(BOT)["items"] == []
     assert refused(vault, item.id) == "vault_item_unavailable"
     assert refused(vault, item.id) == "vault_item_unavailable"
     (row,) = vault.log()
@@ -193,7 +205,7 @@ def test_reads_run_out_and_the_value_is_erased(vault, store) -> None:
     assert store.get(VALUE_PREFIX + item.id) is None
     assert vault.get(item.id).erased == "used_up"
     assert refused(vault, item.id) == "vault_item_unavailable"
-    assert vault.list_for_assistant()["items"] == []
+    assert vault.list_for_assistant(BOT)["items"] == []
     assert [r["reason"] for r in vault.log()] == ["used_up", "ok", "ok"]
 
 
@@ -201,7 +213,7 @@ def test_an_item_ends_and_its_value_is_erased(vault, store, clock) -> None:
     item = vault.add("SOON", text=SECRET, expires_at="2026-12-19T11:00:00+00:00")
     assert vault.read_for_assistant(item.id, "in time", BOT)["value"] == SECRET
     clock.now = "2026-12-19T11:00:01+00:00"
-    assert vault.list_for_assistant()["items"] == []
+    assert vault.list_for_assistant(BOT)["items"] == []
     assert refused(vault, item.id) == "vault_item_unavailable"
     assert store.get(VALUE_PREFIX + item.id) is None
     (shown,) = vault.items()
@@ -260,12 +272,97 @@ def test_delete_removes_the_value_and_keeps_the_log(vault, store) -> None:
     assert len(vault.log()) == 1  # the log outlives the item
 
 
+# ---- saved by an assistant, and who may read an item ----------------------------------------
+
+
+def test_an_assistant_saves_an_item_only_it_can_read(vault, store) -> None:
+    saved = vault.save_for_assistant("NEW_KEY", "Key I made for the sandbox", SAVER, text=SECRET)
+    assert saved["name"] == "NEW_KEY" and "value" not in saved and SECRET not in json.dumps(saved)
+    item = vault.get(saved["id"])
+    assert item.saved_by == "Builder" and item.readers == ["grant-builder"]
+    assert SECRET not in json.dumps([store.hgetall(INDEX_KEY), store.lrange(LOG_KEY, 0, -1)])
+    assert vault.log()[0]["decision"] == "save" and vault.log()[0]["who"] == "Builder"
+    # The app that saved it reads it at once, with its read switch off.
+    assert [i["id"] for i in vault.list_for_assistant(SAVER)["items"]] == [item.id]
+    assert vault.read_for_assistant(item.id, "use it", SAVER)["value"] == SECRET
+    # The person's other apps, Vault switch on or not, wait to be turned on.
+    for other in (BOT, OTHER):
+        assert vault.list_for_assistant(other)["items"] == []
+        with pytest.raises(VaultError) as exc:
+            vault.read_for_assistant(item.id, "want it", other)
+        assert exc.value.code == "vault_item_unavailable"
+    assert vault.log(1)[0]["reason"] == "not_allowed"
+    assert vault.get(item.id).reads == 1
+
+
+def test_the_person_turns_an_item_on_for_other_assistants(vault) -> None:
+    item = vault.get(vault.save_for_assistant("K", "", SAVER, text="v")["id"])
+    vault.set_readers(item.id, ["grant-builder", "grant-claude", "grant-claude"])
+    assert vault.get(item.id).readers == ["grant-builder", "grant-claude"]
+    assert vault.read_for_assistant(item.id, "now allowed", OTHER)["value"] == "v"
+    assert refused(vault, item.id) == "vault_item_unavailable"  # Grok Bot still waits
+    vault.set_readers(item.id, None)
+    assert vault.read_for_assistant(item.id, "everyone with Vault on", BOT)["value"] == "v"
+    vault.set_readers(item.id, [])
+    assert vault.list_for_assistant(SAVER)["items"] == []
+    with pytest.raises(VaultError):
+        vault.set_readers(item.id, [f"g{n}" for n in range(51)])
+
+
+def test_an_app_with_only_the_save_switch_sees_nothing_it_was_not_given(vault) -> None:
+    mine = vault.add("OWNERS", text="v")
+    assert vault.list_for_assistant(SAVER)["items"] == []
+    with pytest.raises(VaultError):
+        vault.read_for_assistant(mine.id, "peek", SAVER)
+
+
+def test_saving_only_adds(vault) -> None:
+    vault.add("TAKEN", text="original")
+    with pytest.raises(VaultError) as exc:
+        vault.save_for_assistant("taken", "", SAVER, text="replacement")
+    assert exc.value.code == "name_taken"
+    with pytest.raises(VaultError):
+        vault.save_for_assistant("BAD", "", SAVER, content_base64="not base64!")
+    with pytest.raises(VaultError):
+        vault.save_for_assistant("NOBODY", "", Caller("token"), text="v")
+    data = base64.b64encode(b"\x00\x01").decode()
+    saved = vault.save_for_assistant("BLOB", "", SAVER, content_base64=data, filename="k.bin")
+    assert saved["kind"] == "file" and saved["filename"] == "k.bin"
+
+
+def test_an_app_saves_only_so_many_items_an_hour(vault) -> None:
+    for n in range(SAVES_PER_HOUR):
+        vault.save_for_assistant(f"K{n}", "", SAVER, text="v")
+    with pytest.raises(VaultError) as exc:
+        vault.save_for_assistant("ONE_MORE", "", SAVER, text="v")
+    assert exc.value.code == "vault_rate_limited"
+    # Another app's budget is its own.
+    vault.save_for_assistant("THEIRS", "", OTHER, text="v")
+
+
+def test_readers_that_cannot_be_read_mean_nobody(vault, store) -> None:
+    item = vault.add("K", text="v")
+    raw = json.loads(store.hget(INDEX_KEY, item.id))
+    store.hset(INDEX_KEY, item.id, json.dumps({**raw, "readers": "everyone"}))
+    assert vault.get(item.id).readers == []
+    assert refused(vault, item.id) == "vault_item_unavailable"
+
+
 # ---- the role map -------------------------------------------------------------------------
 
 
 def test_the_vault_is_off_for_an_app_until_chosen_and_every_read_is_kept() -> None:
     assert FEATURE_DEFAULTS["vault"] is False
+    assert FEATURE_DEFAULTS["vault_save"] is False
     assert changes_something("vault_read") and not changes_something("vault_list")
+    assert changes_something("vault_save")
+    assert is_allowed("editor", "vault_save") and not is_allowed("viewer", "vault_save")
+    # The save switch alone opens list and read (for the items naming the app), and the
+    # marker says it does not read everything.
+    only_save = tools_off({"vault": False, "vault_save": True})
+    assert not only_save & VAULT_TOOLS and VAULT_ALL in only_save
+    assert VAULT_TOOLS | {"vault_save"} <= tools_off({"vault": False, "vault_save": False})
+    assert "vault_save" in tools_off({"vault": True, "vault_save": False})
 
 
 # ---- through the app: switches, tools and the page ----------------------------------------
@@ -440,3 +537,67 @@ def test_without_an_encryption_key_there_is_no_vault(world, memstore, oauth) -> 
     settings = make_settings(root_folder_id=None, allowlist_cache_ttl=0, encryption_key=None)
     app = build_app(settings, world.as_user("owner@example.com"), store=memstore, oauth=oauth)
     assert app.state.dashboard.item_vault is None
+
+
+def test_an_app_saves_through_the_tool_and_others_wait(owner_c, p2_app) -> None:
+    from tests.test_mcp_oauth import CLAUDE
+
+    # Two apps: one may edit and save, the other has the whole Vault to read.
+    _c1, saver = connect(
+        owner_c,
+        name="Builder",
+        role="editor",
+        features_shown="vault,vault_save",
+        feature_vault_save="on",
+    )
+    _c2, reader = connect(
+        owner_c, CLAUDE, name="Reader", features_shown="vault,vault_save", feature_vault="on"
+    )
+    s_tok, r_tok = saver["access_token"], reader["access_token"]
+    assert tool_names(owner_c, s_tok) >= VAULT_TOOLS | {"vault_save"}
+    assert "vault_save" not in tool_names(owner_c, r_tok)
+    refused_save = call_tool(owner_c, r_tok, "vault_save", name="X", description="", value="v")
+    assert refused_save.get("isError") is True
+
+    saved = call_tool(
+        owner_c, s_tok, "vault_save", name="DEPLOY_KEY", description="Made for CI", value=SECRET
+    )
+    assert saved.get("isError") is not True and SECRET not in text_of(saved)
+    item_id = saved["structuredContent"]["id"]
+    got = call_tool(owner_c, s_tok, "vault_read", item_id=item_id, reason="check it works")
+    assert got["structuredContent"]["value"] == SECRET
+    # The reader has the whole-Vault switch on, and still waits for this item.
+    assert call_tool(owner_c, r_tok, "vault_list")["structuredContent"]["items"] == []
+    waits = call_tool(owner_c, r_tok, "vault_read", item_id=item_id, reason="want it")
+    assert waits["structuredContent"]["error"] == "vault_item_unavailable"
+
+    page = owner_c.get("/files?tab=vault").text
+    assert "Saved by Builder" in page and "Readable only by Builder" in page
+    assert "Saved it" in page and SECRET not in page
+    assert "saved an item in your Vault" in owner_c.get("/activity").text
+
+    # The person turns the item on for the reader.
+    grants = {
+        g.client_name: g.id
+        for g in p2_app.state.dashboard.mcp_oauth.list_grants("owner@example.com")
+    }
+    token = csrf(owner_c)
+    r = owner_c.post(
+        f"/vault/{item_id}/readers",
+        data={"csrf": token, "who": "chosen", "reader": [grants["Builder"], grants["Reader"]]},
+    )
+    assert r.status_code == 303
+    ok = call_tool(owner_c, r_tok, "vault_read", item_id=item_id, reason="now allowed")
+    assert ok["structuredContent"]["value"] == SECRET
+    post(owner_c, f"/vault/{item_id}/readers", who="all")
+    assert "Readable by every assistant with Vault on" in owner_c.get("/files?tab=vault").text
+
+
+def test_a_read_only_app_cannot_save_even_with_the_switch(owner_c) -> None:
+    _c, token = connect(
+        owner_c, name="Viewer", features_shown="vault,vault_save", feature_vault_save="on"
+    )
+    access = token["access_token"]
+    assert "vault_save" not in tool_names(owner_c, access)
+    r = call_tool(owner_c, access, "vault_save", name="K", description="", value="v")
+    assert r.get("isError") is True and "may not call" in text_of(r)

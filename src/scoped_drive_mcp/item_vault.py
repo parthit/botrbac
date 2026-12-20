@@ -55,6 +55,9 @@ MAX_READS_LIMIT = 1000
 # One item is handed out at most this often an hour, to all assistants together: a bot
 # stuck in a loop cannot fill the log and push the older rows out.
 READS_PER_HOUR = 30
+# One app saves at most this many items an hour, and an item names at most this many apps.
+SAVES_PER_HOUR = 10
+MAX_READERS = 50
 _HOUR = 3600
 # How long a value may be kept, as offered on the page. "" keeps it until it is deleted.
 KEEP_FOR: dict[str, timedelta | None] = {
@@ -80,6 +83,7 @@ REFUSED_EXPIRED = "expired"
 REFUSED_USED_UP = "used_up"
 REFUSED_BUSY = "too_many_reads"
 REFUSED_UNREADABLE = "unreadable"
+REFUSED_NOT_ALLOWED = "not_allowed"
 
 
 class VaultError(Exception):
@@ -119,6 +123,12 @@ class VaultItem:
     last_read_by: str | None = None
     # Set once the value was erased because it expired or its reads ran out.
     erased: str | None = None
+    # The assistant that saved the item (vault_save), by the name its connection went by.
+    # None: the person added it on the page.
+    saved_by: str | None = None
+    # Which connected apps may read it, by grant id. None: every app whose owner turned
+    # its Vault switch on. An item an assistant saved starts as that one app only.
+    readers: list[str] | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), separators=(",", ":"), sort_keys=True)
@@ -133,6 +143,12 @@ class VaultItem:
             return None
         if not isinstance(data.get("id"), str) or not isinstance(data.get("name"), str):
             return None
+        readers = data.get("readers")
+        if readers is not None and (
+            not isinstance(readers, list) or not all(isinstance(r, str) for r in readers)
+        ):
+            # Who may read it cannot be told: nobody may, until the person says again.
+            data["readers"] = []
         known = {k: data[k] for k in cls.__dataclass_fields__ if k in data}
         try:
             return cls(**known)
@@ -180,6 +196,16 @@ class Caller:
 
     name: str
     app: str | None = None
+    # The connected app's grant id: what an item's `readers` names.
+    grant: str | None = None
+    # Its owner turned the app's Vault switch on, so it reads every item that names no
+    # readers. Off, it reads only the items that name it (the ones it saved, at first).
+    sees_all: bool = True
+
+    def may_read(self, item: "VaultItem") -> bool:
+        if item.readers is None:
+            return self.sees_all
+        return self.grant is not None and self.grant in item.readers
 
 
 def _clean(text: str, limit: int) -> str:
@@ -373,6 +399,8 @@ class ItemVault:
         mime: str = "",
         expires_at: str | None = None,
         max_reads: int | None = None,
+        saved_by: str | None = None,
+        readers: list[str] | None = None,
     ) -> VaultItem:
         existing = self._load()
         if len(existing) >= MAX_ITEMS:
@@ -394,6 +422,8 @@ class ItemVault:
             updated_at=now,
             expires_at=expires_at,
             reads_left=max_reads,
+            saved_by=saved_by,
+            readers=readers,
         )
         # The value first: an item whose value is not there yet is never listed.
         self.store.set(VALUE_PREFIX + item.id, self._seal(item, value))
@@ -442,6 +472,18 @@ class ItemVault:
     def set_paused(self, item_id: str, paused: bool) -> VaultItem:
         item = self._require(item_id)
         changed = replace(item, paused=bool(paused))
+        self._save(changed)
+        return changed
+
+    def set_readers(self, item_id: str, readers: list[str] | None) -> VaultItem:
+        """Who may read the item: None for every app with its Vault switch on, or the
+        grant ids of the apps chosen (an empty list: no app)."""
+        item = self._require(item_id)
+        if readers is not None:
+            readers = sorted({r for r in readers if isinstance(r, str) and 0 < len(r) <= 200})
+            if len(readers) > MAX_READERS:
+                raise VaultError("invalid_input", f"Choose at most {MAX_READERS} assistants.")
+        changed = replace(item, readers=readers)
         self._save(changed)
         return changed
 
@@ -513,10 +555,10 @@ class ItemVault:
 
     # ---- what an assistant may do ---------------------------------------------------
 
-    def list_for_assistant(self) -> dict[str, Any]:
-        """The items an assistant could ask for now: names and descriptions, no values."""
+    def list_for_assistant(self, caller: Caller) -> dict[str, Any]:
+        """The items this assistant could ask for now: names and descriptions, no values."""
         now = self._now()
-        listed = [i for i in self._load().values() if i.state(now) == "on"]
+        listed = [i for i in self._load().values() if i.state(now) == "on" and caller.may_read(i)]
         listed.sort(key=lambda i: (i.name.lower(), i.id))
         return {
             "items": [i.for_assistant() for i in listed],
@@ -571,6 +613,10 @@ class ItemVault:
             # Not written to the Vault's log: ids can be made up in any number. The
             # refusal is on Activity and in the server log (policy.require).
             raise self._unavailable()
+        if not caller.may_read(item):
+            # Its owner has not turned this item on for this app.
+            self._log_refusal(caller, REFUSED_NOT_ALLOWED, item, why)
+            raise self._unavailable()
         item = self._settled(item)
         state = item.state(self._now())
         if state != "on":
@@ -619,3 +665,53 @@ class ItemVault:
             "they asked for."
         )
         return out
+
+    def save_for_assistant(
+        self,
+        name: str,
+        description: str,
+        caller: Caller,
+        *,
+        text: str | None = None,
+        content_base64: str | None = None,
+        filename: str = "",
+        mime: str = "",
+    ) -> dict[str, Any]:
+        """A new item saved by an assistant. It can only add: never change, replace or
+        delete. The app that saved it may read it at once; every other app waits until
+        the person turns the item on for it."""
+        if caller.grant is None:
+            raise VaultError("vault_item_unavailable", "Only a connected app can save an item.")
+        data: bytes | None = None
+        if content_base64 is not None:
+            try:
+                data = base64.b64decode(content_base64, validate=True)
+            except (binascii.Error, ValueError):
+                raise VaultError("invalid_input", "content_base64 is not valid base64.") from None
+        digest = hashlib.sha256(caller.grant.encode()).hexdigest()[:32]
+        if self.store.incr(f"rl:vaultsave:{digest}", _HOUR) > SAVES_PER_HOUR:
+            raise VaultError(
+                "vault_rate_limited",
+                f"You saved {SAVES_PER_HOUR} items in the last hour, which is the most "
+                "allowed. Try again later.",
+            )
+        item = self.add(
+            name,
+            description,
+            text=text,
+            data=data,
+            filename=filename,
+            mime=mime,
+            saved_by=caller.name[:MAX_REASON],
+            readers=[caller.grant],
+        )
+        self._log(caller, "save", "ok", item, "")
+        return {
+            **item.for_assistant(),
+            "readable_by": "you",
+            "note": (
+                "Saved. You can read it back with vault_read. Your human's other "
+                "assistants cannot, until your human turns it on for them on the Bot "
+                "RBAC Vault page. You cannot change or delete it."
+            ),
+        }

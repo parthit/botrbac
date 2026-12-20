@@ -194,6 +194,7 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "gmail_draft_reply": ("saved a reply draft", "save a reply draft"),
     "vault_list": ("looked at the names in your Vault", "look at your Vault"),
     "vault_read": ("read a value from your Vault", "read a value from your Vault"),
+    "vault_save": ("saved an item in your Vault", "save an item in your Vault"),
     "create_shared_doc": ("created a doc in {item}", "create a doc in {item}"),
     "create_shared_folder": ("created a folder in {item}", "create a folder in {item}"),
     "upload_shared_file": ("uploaded a file to {item}", "upload a file to {item}"),
@@ -688,6 +689,10 @@ def _owner_row(
         "vault_describe": (f"You changed the description of {vault_name} in your Vault.", _DONE),
         "vault_pause": (f"You paused {vault_name} in your Vault.", Badge("", "Paused", "–")),
         "vault_resume": (f"You made {vault_name} in your Vault available again.", _DONE),
+        "vault_readers": (
+            f"You changed which assistants can read {vault_name} in your Vault.",
+            _DONE,
+        ),
         "vault_delete": (
             f"You deleted {vault_name} from your Vault.",
             Badge("", "Deleted", "–"),
