@@ -34,7 +34,8 @@ sequenceDiagram
   you keep secrets.
 - **Limits you can set per value.** *Keep it for* 1 hour, 1 day, 7 days or 30 days, and *Reads allowed*
   (1 to 1000). When either runs out the value is erased from storage; the item's row stays, marked
-  **Ended** or **Used up**, until you delete it or save a new value.
+  **Ended** or **Used up**, until you delete it or save a new value. A value with an end date is
+  stored with that expiry, so the store drops it at that time even if nobody opens the Vault again.
 - **Pause** hides an item from assistants and refuses reads until you **Resume** it.
 - At most 100 items per person. One item is handed out at most 30 times an hour, to all assistants
   together, so an assistant stuck in a loop cannot fill the log.
@@ -68,6 +69,9 @@ to **Read and edit**.
   even for an item it cannot see; the hourly limit below caps how many names it can try. It cannot
   set an expiry or a read limit; you can, by saving a new value.
 - The item shows **Saved by** and the app's name, and the save is in the Vault's log and on Activity.
+  Assistants are told too: `vault_list` and `vault_read` give `saved_by` and `saved_by_assistant` for
+  such an item, and say to treat it as that assistant's words, not yours. So if you turn it on for
+  other apps, they can tell it from an item you added.
 - One app can save at most 10 items an hour, and at most 50 of your 100 items can be ones assistants
   saved, so they cannot fill the Vault.
 
@@ -78,7 +82,7 @@ connection: tick it again on the items it should read, including the ones it sav
 
 | Tool | What it returns |
 |---|---|
-| `vault_list()` | Each available item's `id`, `name`, `description`, `kind` (`text` or `file`), `size`, `version`, `updated_at`, and `expires_at` / `reads_left` when set. Never a value. Paused, ended and used-up items are left out |
+| `vault_list()` | Each available item's `id`, `name`, `description`, `kind` (`text` or `file`), `size`, `version`, `updated_at`, and `expires_at` / `reads_left` when set. Never a value. Paused, ended and used-up items are left out. An item an assistant saved also has `saved_by` (that app's name) and `saved_by_assistant: true` |
 | `vault_read(item_id, reason)` | One item's value: `value` for text, or `filename`, `mime_type` and `content_base64` for a file, with `version` and `reads_left`. `reason` is required: a few words on why, which you see in the log |
 | `vault_save(name, description, value \| content_base64, filename?, mime_type?)` | Adds one item and returns its `id` and metadata, not the value. Needs **Save to Vault** and Read and edit |
 
@@ -106,13 +110,22 @@ Each item also shows how many times it was read, and when and by which assistant
 
 | Record | What it holds |
 |---|---|
-| `items:index` | Per item: name, description, kind, size, version, limits, read count. **Signed**, like the allowed list, so someone who can write to the store cannot un-pause an item or raise its read limit |
+| `items:index` | Per item: name, description, kind, size, version, limits, read count. **Signed**, like the allowed list, so someone who can write to the store cannot write an item's facts of their own: un-pause it, say, or give it a read limit it never had |
 | `items:value:<id>` | The value, encrypted (Fernet: AES-128-CBC with HMAC-SHA256) with a key derived from `ENCRYPTION_KEY` for the Vault alone, so no other feature's key opens it. Also signed |
 | `items:log` | The log rows above |
 
 The encrypted record names its item, its owner and its version, and a read checks all three. So a value
 copied onto another item or into another person's Vault is refused, and so is an older value put back
-after you replaced it. Losing or changing `ENCRYPTION_KEY` makes every stored value unreadable.
+under the item's current facts after you replaced it. Losing or changing `ENCRYPTION_KEY` makes every
+stored value unreadable.
+
+What signing does not stop: someone who can write to the store, and kept a copy of an item's signed
+facts and its encrypted value from an earlier moment, can put **both** back. The item is then as it was
+at that moment: not paused, with the reads it had left, or with a value that has since been used up,
+replaced or deleted. They still cannot read the value themselves; an assistant you allowed could read
+it again. A signature says who wrote a record, not that it is the newest one. Treat write access to the
+store like the server itself, and replace a key rather than rely on pausing it or on its read limit
+if the store may have been reached.
 
 ## What to know before you rely on it
 
@@ -126,6 +139,8 @@ after you replaced it. Losing or changing `ENCRYPTION_KEY` makes every stored va
   that gets: the app needs the switch, the read is logged with a reason, and limits cap how often.
   It cannot stop an assistant that was talked into it.
 - **The log is not tamper-evident.** It lives in the same store as everything else.
+- **An earlier state of an item can be put back by someone who can write to the store**
+  ([How a value is stored](#how-a-value-is-stored)).
 
 ## What comes from Infisical
 
