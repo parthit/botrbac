@@ -115,6 +115,10 @@ def test_bare_word_says_use_cmd() -> None:
         ("unbuffer -p rm x", ["unbuffer", "rm"]),
         ("systemd-run --user --wait -u job rm x", ["systemd-run", "rm"]),
         ("pkexec --user root rm x", ["pkexec", "rm"]),
+        ("doas -u root rm x", ["doas", "rm"]),
+        ("chroot --userspec=a:b /srv rm x", ["chroot", "rm"]),
+        ("busybox rm x", ["busybox", "rm"]),
+        ("chronic -e rm x", ["chronic", "rm"]),
     ],
 )
 def test_programs(command, found) -> None:
@@ -135,6 +139,9 @@ def test_programs(command, found) -> None:
         "systemd-run --setenv=LD_PRELOAD=/tmp/x.so gh",
         "systemd-run --shell",
         "timeout 5 bash -c 'rm x'",
+        "doas -s",
+        "chroot /srv --userspec=a:b rm x",
+        "busybox sh -c 'rm x'",
     ],
 )
 def test_wrapper_words_that_hide_the_program_are_refused(command) -> None:

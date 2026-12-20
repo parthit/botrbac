@@ -155,6 +155,7 @@ Optional features, each offered only when it is configured
                                assistants (Experimental)             docs/sharing.md
   twitter/      Experimental   X (Twitter)                           docs/twitter.md
   gmail/        Experimental   Gmail, read-only                      docs/gmail.md
+  apikeys/      Experimental   Keys: calling APIs with saved keys    docs/keys.md
   item_vault.py Experimental   the Vault: stored items, read by asking docs/vault.md
 ```
 

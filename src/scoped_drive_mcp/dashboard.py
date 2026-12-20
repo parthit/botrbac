@@ -75,6 +75,7 @@ from .pages.drops import drop_pages
 from .pages.files import file_pages
 from .pages.gmail import gmail_pages
 from .pages.inbox import inbox_pages
+from .pages.keys import keys_pages
 from .pages.kit import Handler, Kit
 from .pages.metrics import metrics_pages
 from .pages.push import push_pages
@@ -564,6 +565,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     signin = signin_pages(kit, picked)
     x_pages = twitter_pages(kit)
     mail_pages = gmail_pages(kit)
+    key_pages = keys_pages(kit)
     kept = vault_pages(kit)
     conn = connection_pages(
         kit,
@@ -637,6 +639,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
         Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),
         Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),
+        Route("/keys", owner_only(key_pages.keys_home), methods=["GET"]),
+        Route("/keys/{key_id}", owner_only(key_pages.key_page), methods=["GET"]),
+        Route("/keys/{key_id}/limits", csrf_protected(key_pages.key_limits), methods=["POST"]),
+        Route("/keys/{key_id}/lock", csrf_protected(key_pages.key_lock), methods=["POST"]),
+        Route("/keys/{key_id}/endpoint", csrf_protected(key_pages.key_endpoint), methods=["POST"]),
+        Route("/keys/{key_id}/note", csrf_protected(key_pages.key_note_remove), methods=["POST"]),
         Route("/vault/add", csrf_protected(kept.vault_add), methods=["POST"]),
         Route("/vault/{item_id}/replace", csrf_protected(kept.vault_replace), methods=["POST"]),
         Route("/vault/{item_id}/{action}", csrf_protected(kept.vault_act), methods=["POST"]),

@@ -24,6 +24,8 @@ A summary; each item is described in full below.
 - **More pictures:** diagrams of how a request is checked, a team's setup, pairing, and the Terminal's
   checks, and screenshots of the admin page, assistants, file lists, sharing and setup.
 - **Security:** fixes from a red-team self-review; see **Security**.
+- **Keys (experimental, off by default):** keep an API key in the Vault as one assistants use and never
+  read, and let an assistant call its API without ever holding the key.
 
 ### Added
 
@@ -32,6 +34,19 @@ A summary; each item is described in full below.
   tick the computer under **Who can read** on the item. Both are off to begin with. Reads are signed
   with the computer's key and logged with the agent, the computer and the reason.
   [docs/vault.md](docs/vault.md#from-a-computer-bot-rbac-terminal)
+- **Keys: an assistant calls an API with a key it never holds (experimental).** Off unless the server
+  sets `KEYS_ENABLED=1`. On **Files → Vault**, an API key can be saved as one that assistants **use and
+  never read**, with the base URL it is for. Assistants you turn **Keys** on for under Connections get
+  five tools (`keys_list`, `keys_list_endpoints`, `keys_call`, `keys_save_endpoint`, `keys_save_note`).
+  Bot RBAC adds the key, sends the request only to that base URL, and takes the key out of the answer;
+  `vault_read` never hands such a key out. A new key takes read calls only, at most 200 a day; a call
+  that changes data waits for your approval on the key's page, once per endpoint. Each endpoint that
+  worked is remembered (method, path template and parameter names, never values), so other sessions and
+  assistants can reuse it, and you can lock a key to what was found or block an endpoint. Like any Vault
+  item, a key can be paused, given a new value, kept for a set time, or limited to the assistants you
+  tick. Every call is on Activity. Whoever runs the server can use a saved key, so read
+  [docs/keys.md](docs/keys.md#what-to-know-before-you-use-it) first.
+
 - **Vault (experimental): keep an API key, a password or a small file for your assistants.** On
   **Files → Vault** you save an item under a name and a description. An assistant sees those, never the
   value (`vault_list`), until it asks for that one item and says why (`vault_read`); every request is in
@@ -212,6 +227,14 @@ A summary; each item is described in full below.
 
 ### Security
 
+- **Vault: a value that ended is erased without anyone looking, and an item an assistant saved says
+  so.** A value with an end date is now stored with that expiry, and `vault_list` erases ended values
+  too; before, the encrypted value stayed in storage until you opened Files → Vault or an assistant
+  asked for that item. `vault_list` and `vault_read` now give `saved_by` for an item an assistant
+  saved, so another assistant you turn it on for does not take it for yours.
+  [docs/vault.md](docs/vault.md#how-a-value-is-stored) now says what signing does not stop: someone
+  who can write to the store can put an item's earlier state back (un-paused, or with reads left).
+
 From a red-team self-review of every feature after the first PyPI release
 ([docs/audits/AUDIT-2026-12-17.md](docs/audits/AUDIT-2026-12-17.md)).
 
@@ -382,6 +405,27 @@ From a later red-team run against the Terminal's hook:
   one of them allowed any program run through it. **If a role allows one of these, add the programs it
   should start.** Forms that hide the program are blocked: `flock FILE -c '…'`, `taskset -p`,
   `systemd-run -p …` or `--setenv`, an option after `timeout`'s time.
+- Terminal: Protected files reads text the shell fills in when the command runs, as far as the command
+  shows it. Before, `X=c; tee ~/.bashr$X`, `tee ~/.bashr${X:-c}` and `tee ~/.bashr$(echo c)` replaced a
+  protected file under any role. A variable the command sets itself is read as its value; any other
+  variable, `$(…)` or backticks inside a word that has text of its own is read as any text, as if `*`
+  stood there. So `rm .claude/$f` is refused, and so is `echo x > $OUT/settings.json` in a project with
+  a `.claude/settings.json`.
+- Terminal: Protected files refuses a write to a name that is only known when the command runs:
+  `tee $X`, `echo x > "$OUT"`, `rm $(find …)`, `cp a "$DEST"`, `sed -i … $F`, `dd of=$X`,
+  `while read f; do rm "$f"; done`. Nothing in such a command says it is not a protected file.
+  **This blocks commands that passed before.** Still read, and allowed: a variable set in the same
+  command (`F=out.txt; echo x > "$F"`), a loop over fixed words (`for f in a b; do rm "$f"; done`),
+  `$(mktemp)`, and a variable botrbac's own environment has. Commands that do not write the file they
+  name (`kill $(pgrep x)`, `cd $(…)`, `cat "$f"`) are unchanged.
+- Terminal: a tool whose name starts like a read but says it does more (`list_and_overwrite`,
+  `listoverwrite`, `get_exec`, `get_shell`, `view_run`, `read_and_send`) is no longer treated as
+  read-only by Protected files. Plain read names (`list_commits`, `get_dataset`) are unchanged.
+- Terminal: `doas`, `chroot`, `busybox` and `chronic` are wrappers too: `busybox rm x` needs
+  `cmd/busybox` **and** `cmd/rm`. **If a role allows one of these, add the programs it should start.**
+  `doas -s` is blocked.
+- Terminal: the refusal for a brace expansion with too many names says the limit (1,024 from one
+  word).
 
 ## [0.3.0] - 2026-12-16
 

@@ -15,6 +15,8 @@ from . import page_reads
 from .keys import (
     AGENT_ROLES_KEY,
     ALLOWLIST_KEY,
+    API_KEY_ENDPOINTS_KEY,
+    API_KEYS_KEY,
     EXTERNAL_ALLOWLIST_KEY,
     GMAIL_ALLOWLIST_KEY,
     KEY_PREFIX,
@@ -133,6 +135,9 @@ _SIGNED_HASHES = frozenset(
         TWITTER_ACTIONS_KEY,
         GMAIL_ALLOWLIST_KEY,
         AGENT_ROLES_KEY,
+        # Keys: where a saved API key may be sent, and which endpoints pass.
+        API_KEYS_KEY,
+        API_KEY_ENDPOINTS_KEY,
         # The Vault (item_vault.py): each item's facts, among them whether it is paused,
         # when it ends and how many reads it has left.
         "items:index",

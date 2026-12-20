@@ -288,6 +288,7 @@ def settings_pages(
                 "x_write_feature": ctx.twitter is not None
                 and (ctx.twitter_post or ctx.twitter_engage),
                 "gmail_feature": ctx.gmail_offered(),
+                "keys_feature": ctx.keys is not None,
                 "vault_feature": ctx.item_vault is not None,
                 "features_shown": ",".join(
                     name
@@ -301,6 +302,7 @@ def settings_pages(
                         ),
                         ("gmail", ctx.gmail_offered()),
                         ("gmail_drafts", ctx.gmail_offered()),
+                        ("keys", ctx.keys is not None),
                         ("vault", ctx.item_vault is not None),
                         ("vault_save", ctx.item_vault is not None),
                         ("attachments_send", ctx.mailbox is not None),

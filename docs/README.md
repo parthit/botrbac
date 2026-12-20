@@ -11,6 +11,7 @@ Pick the group that fits what you are doing. The [README](../README.md) is the p
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files, the mailbox |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |
 | [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [twitter.md](twitter.md) | The optional connections |
+| [keys.md](keys.md) | Keys: letting an assistant call an API with a key it never holds |
 | [vault.md](vault.md) | The Vault: API keys and small files an assistant sees by name and reads only by asking, each read logged |
 | [terminal.md](terminal.md) | The `botrbac` command: roles for coding agents on your computer |
 | [tab-guard.md](tab-guard.md) | Tab Guard, the Chrome extension for assistants in the browser |

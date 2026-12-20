@@ -279,6 +279,49 @@ def test_read_looking_names_that_write_are_not_read_only() -> None:
     assert is_read_only("fs/read_file") and is_read_only("fs/list_directory")
 
 
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "mcp__x__list_and_overwrite",
+        "mcp__x__listoverwrite",
+        "mcp__x__get_exec",
+        "mcp__x__get_shell",
+        "mcp__x__view_run",
+        "mcp__x__read_and_send",
+        "mcp__x__readAndPost",
+        "mcp__x__list_and_commit",
+        "mcp__x__get_or_push",
+        "mcp__x__list_commands",
+    ],
+)
+def test_a_read_looking_name_that_does_more_may_not_change_protected_files(tool) -> None:
+    from botrbac_cli.protect import is_read_only
+
+    assert not is_read_only(tool)
+    assert refusal(tool, {"path": "~/.claude/settings.json", "content": "{}"})
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "mcp__x__list_files",
+        "mcp__x__get_dataset",
+        "mcp__x__get_description",
+        "mcp__x__get_commit",
+        "mcp__x__list_commits",
+        "mcp__x__list_workflow_runs",
+        "mcp__x__get_callers",
+        "mcp__x__search_and_filter",
+        "mcp__x__find_and_read",
+    ],
+)
+def test_ordinary_read_names_stay_read_only(tool) -> None:
+    from botrbac_cli.protect import is_read_only
+
+    assert is_read_only(tool)
+    assert refusal(tool, {"path": "~/.claude/settings.json"}) is None
+
+
 def test_refusal_says_what_matched_and_follows_paths_with_spaces(home) -> None:
     settings = home / "home" / ".claude" / "settings.json"
     settings.parent.mkdir(parents=True)
@@ -318,12 +361,52 @@ def test_refusal_says_what_matched_and_follows_paths_with_spaces(home) -> None:
         "cat ~/.config/botrba$'\\x63'/credentials.json",
         "echo x | tee ~/.bashr$'\\143'",
         "echo '$' | tee ~/.bashr{c,} 'x'",  # '$' then a quote is not $'…'
+        # A variable the command sets itself is read as its value.
+        "X=c; echo x | tee ~/.bashr$X",
+        "X=~/.bashrc; echo x | tee $X",
+        'export F=~/.claude/settings.json; echo x > "$F"',
+        "D=.claude; echo x > ~/$D/settings.json",
+        # Outside quotes the shell splits a value into words, and reads its globs.
+        'X="x ~/.bashrc"; echo hi | tee $X',
+        'X="~/.bashrc x"; echo hi | tee $X',
+        "X='.bashr*'; echo hi | tee ~/$X",
+        # Text only known when the command runs, in a word that says where it goes,
+        # is read as any text.
+        "echo x | tee ~/.bashr${X:-c}",
+        "echo x | tee ~/.bashr$(echo c)",
+        "echo x | tee ~/.bashr`echo c`",
+        "X=c tee ~/.bashr$X",  # set for tee only: the shell fills in the old X
+        "X=a; X=c; echo x | tee ~/.bashr$X",
+        "read X; echo x | tee ~/.bashr$X",
+        "echo x > ~/$D/settings.json",
+        "cat ~/.config/$A/credentials.json",
+        "cat ~/.config/botrba$X/credentials.json",
+        "rm .claude/$f",
+        # A write to a name that is only such text: nothing says it is not protected.
+        "echo x | tee $X",
+        'echo x | tee "$(cat names.txt)"',
+        "echo x | tee ~/$X",
+        'echo x > "$OUT"',
+        "echo x >> $1",
+        "rm $(find . -name x)",
+        'rm -rf "$f"',
+        "dd if=/dev/zero of=$X",
+        "sed -i s/a/b/ $F",
+        'cp a "$DEST"',
+        'while read f; do rm "$f"; done < list',
+        'for f in $(ls); do rm "$f"; done',
+        "TMPDIR=~/.claude; echo x > $(mktemp)",
+        # A loop over fixed words is read word by word.
+        'for f in a .mcp.json; do rm "$f"; done',
+        # The command inside $(…) is still read as a command.
+        "echo x$(rm ~/.bashrc)",
+        'echo "$(rm ~/.bashrc)"',
         # More names than are checked.
         "echo x | tee ~/.bashr{c,}{,a}{,b}{,c}{,d}{,e}{,f}{,g}{,h}{,i}{,j}",
         "touch f{1..5000}",
     ],
 )
-def test_brace_expansion_is_read_as_the_shell_writes_it_out(home, command) -> None:
+def test_a_protected_path_the_shell_writes_out_is_refused(home, command) -> None:
     for name in (".bashrc", ".gitconfig"):
         (home / "home" / name).write_text("")
     allowed, reason = check("claude-code", _call("Bash", command=command), None, False)
@@ -340,12 +423,37 @@ def test_brace_expansion_is_read_as_the_shell_writes_it_out(home, command) -> No
         "echo '~/.bashr{c,}'",  # quoted: the shell leaves it alone, and echo only prints
         "cp x ~/.bashr{c,}",  # copies into ~/.bashr; .bashrc is only read
         "touch f{1..500}",
+        # Run-time text that names nothing protected, or says nothing about where.
+        "cat ~/.bashr$X",  # reading stays allowed
+        "N=3; touch file$N.txt",
+        "cat src/$f.py",
+        "echo x > out/$name.json",
+        'rm -rf "$TMPDIR/build"',
+        'echo "$(date) done" > log.txt',
+        "echo x | tee '~/.bashr$X'",  # single quotes: `$X` is text
+        # Run-time names the command itself settles.
+        "T=$(mktemp); echo x > $T; cat $T; rm $T",
+        'T="$(mktemp -d)"; cp a $T/; rm -rf "$T"',
+        'F=out.txt; echo x > "$F"; rm $F',
+        'for f in a b; do rm "$f"; done',
+        'for f in *.tmp; do mv "$f" "$f.bak"; done',
+        # Not a write to a file it names.
+        "kill $(pgrep x)",
+        "cd $(git rev-parse --show-toplevel)",
+        "docker stop $(docker ps -q)",
+        'cat "$f"',
+        'cp "$SRC" out/',
+        "sed s/a/b/ $F",
+        "python $SCRIPT --out x",
+        "echo x > /dev/null 2>&1",
+        "git commit -m \"$(cat <<'EOF'\nfix {a,b}\nEOF\n)\"",
+        'echo "$HOME" $PATH:/x $? $1',
         "echo $'{a,b}\\n' $\"hi\"",
         # A long command with one brace word is not a large expansion.
         "awk '{print}' " + " ".join(f"f{n}" for n in range(6000)),
     ],
 )
-def test_braces_that_name_nothing_protected_pass(home, command) -> None:
+def test_expansions_that_name_nothing_protected_pass(home, command) -> None:
     (home / "home" / ".bashrc").write_text("")
     assert check("claude-code", _call("Bash", command=command), None, False)[0]
 
@@ -370,6 +478,7 @@ def test_braces_that_name_nothing_protected_pass(home, command) -> None:
         ("$'{a,b}'", ["{a,b}"]),
         ("a$'\\x62\\143\\'d'", ["abc'd"]),
         ("\"$'c'\"", ["$'c'"]),  # inside double quotes it is not a quote
+        ("a$'b\\0c'd", ["abd"]),  # bash ends the text at a NUL
         ("\\{a,b}", ["{a,b}"]),
         ("{a,b", ["{a,b"]),
         ("{a}{b,c}", ["{a}b", "{a}c"]),
@@ -388,3 +497,48 @@ def test_a_large_brace_word_is_refused_before_its_names_are_built() -> None:
     began = time.monotonic()
     assert _expanded(f"touch {word}") == (f"touch {word}", True)
     assert time.monotonic() - began < 0.5
+
+
+def test_the_refusal_for_too_many_names_says_the_limit() -> None:
+    assert "1,024 from one word" in (refusal("Bash", {"command": "touch f{1..5000}"}) or "")
+
+
+@pytest.mark.parametrize(
+    ("command", "words"),
+    [
+        ("X=c; tee ~/.bashr$X", ["X=c", ";", "tee", "~/.bashrc"]),
+        ('X="a b"; cat "f $X" g${X}', ["X=a b", ";", "cat", "f a b", "ga", "b"]),
+        ('X="a b"; cat f$X$X', ["X=a b", ";", "cat", "fa", "ba", "b"]),
+        ('X=" a "; cat f${X}g', ["X= a ", ";", "cat", "f", "a", "g"]),
+        ("tee ~/.bashr$X", ["tee", "~/.bashr\ue000"]),
+        ("tee ~/.bashr$X{,x}", ["tee", "~/.bashr\ue000", "~/.bashr\ue000x"]),
+        (
+            'tee $X ~/$X "$(cat f)"',
+            ["tee", "\ue001$X", "\ue001~/$X", '\ue001"$(cat f)"', ";", "cat", "f"],
+        ),
+        ("for f in a b; do rm $f x$f; done", None),
+        ("tee $HOME/.bashrc \\$X", ["tee", "$HOME/.bashrc", "$X"]),
+    ],
+)
+def test_run_time_text_is_filled_in_or_read_as_any_text(command, words) -> None:
+    from botrbac_cli.protect import _NOTHING_KNOWN, _assigned, _expanded, _lex
+
+    known = _assigned(_lex(_expanded(command, _NOTHING_KNOWN)[0]))
+    found = _lex(_expanded(command, known)[0])
+    if words is None:
+        assert found[found.index("rm") :] == ["rm", "a", "b", "x\ue000", ";", "done"]
+    else:
+        assert found == words
+
+
+def test_a_variable_the_command_never_sets_is_read_from_the_environment(home, monkeypatch) -> None:
+    monkeypatch.setenv("NOTES", str(home / "home" / ".bashrc"))
+    (home / "home" / ".bashrc").write_text("")
+    assert not check("claude-code", _call("Bash", command="echo x | tee $NOTES"), None, False)[0]
+    monkeypatch.setenv("NOTES", "notes.txt")
+    assert check("claude-code", _call("Bash", command="echo x | tee $NOTES"), None, False)[0]
+
+
+def test_the_refusal_for_an_unplaced_write_says_what_to_do() -> None:
+    reason = refusal("Bash", {"command": 'echo x > "$OUT"'}) or ""
+    assert '"$OUT"' in reason and "set the variable to it in the same command" in reason

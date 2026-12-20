@@ -190,6 +190,20 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "gmail_search": ("searched your allowed Gmail labels", "search your Gmail"),
     "gmail_read_message": ("read an email", "read an email"),
     "gmail_read_thread": ("read an email conversation", "read an email conversation"),
+    "keys_list": ("listed your saved API keys", "list your saved API keys"),
+    "keys_list_endpoints": (
+        "looked at what one of your saved keys can call",
+        "look at what one of your saved keys can call",
+    ),
+    "keys_call": ("called {item} with one of your saved keys", "call {item} with a saved key"),
+    "keys_save_endpoint": (
+        "wrote down the endpoint {item} for a saved key",
+        "write down the endpoint {item} for a saved key",
+    ),
+    "keys_save_note": (
+        "saved a note about a saved key’s API",
+        "save a note about a saved key’s API",
+    ),
     "gmail_create_draft": ("saved an email draft", "save an email draft"),
     "gmail_draft_reply": ("saved a reply draft", "save a reply draft"),
     "vault_list": ("looked at the names in your Vault", "look at your Vault"),
@@ -317,6 +331,12 @@ def _item_text(
     tool: str = "",
 ) -> str:
     filename = record.get("name")
+    if tool in ("keys_call", "keys_save_endpoint"):
+        # The method and the path template the assistant named: names, never values.
+        method, path = record.get("method"), record.get("path")
+        if isinstance(method, str) and isinstance(path, str) and method and path:
+            return f"{method} {path}"
+        return "an API"
     if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
         # The file's own (cleaned) name, written on the person's Activity only.
         return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
@@ -354,6 +374,8 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
                 f"Change the files in the role {named_role}",
             )
         return FILES_FIX_HREF, "Choose what is allowed"
+    if reason.startswith("keys_") or reason == "access_required":
+        return "/files?tab=vault", "Open the Vault"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
     if reason.startswith("role ") or "may not call" in reason:
@@ -370,6 +392,8 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that part is switched off for this assistant"
     if reason in ("out_of_scope",):
         return "it isn’t on your list"
+    if reason == "access_required" or reason.startswith("keys_"):
+        return _REFUSALS.get(reason, "it isn’t allowed")
     if reason == "not_shared":
         return "it isn’t on your Sharing list"
     if reason == "not_linked":
@@ -442,6 +466,16 @@ _REFUSALS = {
     "gmail_error": "Gmail returned an error",
     "gmail_rate_limited": "Gmail was limiting calls",
     "gmail_unavailable": "Google didn’t answer",
+    "access_required": "it needs your approval first, on the key’s page in the Vault",
+    "keys_read_only": "this assistant is read only, and that call changes data",
+    "keys_endpoint_blocked": "you blocked that endpoint for the key",
+    "keys_daily_limit": "the key reached its limit of calls for the day",
+    "keys_too_many_waiting": "too many of the key’s endpoints are already waiting for you",
+    "keys_not_found": "no key with that id is available to it",
+    "keys_host_failed": "the API’s host could not be reached",
+    "keys_unreadable": "the key’s stored value can’t be opened; save a new value for it",
+    "keys_notes_full": "the key already has as many notes as it can hold",
+    "keys_endpoints_full": "the key already has as many endpoints as it can hold",
     "vault_item_unavailable": "that Vault item is paused, ended or not there",
     "vault_rate_limited": "that Vault item was read too often this hour",
     "vault_item_unreadable": "that Vault item’s stored value couldn’t be read",
@@ -565,6 +599,9 @@ def _owner_row(
     person = str(record.get("person") or "Someone you are paired with")
     terminals = str(record.get("terminals") or "0")
     terminals_part = f", {terminals} terminals" if terminals != "0" else ""
+    key_endpoint = (
+        f"{record.get('method') or ''} {record.get('path') or ''}".strip() or "an endpoint"
+    )
     texts: dict[str, tuple[str, Badge]] = {
         "login": ("You signed in.", _DONE),
         "logout": ("You signed out.", _DONE),
@@ -672,6 +709,33 @@ def _owner_row(
         ),
         "twitter_remove": (
             f"You removed the X account or list {notion_name} from your assistants’ list.",
+            Badge("", "Removed", "–"),
+        ),
+        "keys_limits": (
+            f"You changed what the API key {notion_name} takes: "
+            + ("every method" if record.get("limit") == "all" else "read calls")
+            + f", at most {record.get('cap') or '?'} calls a day.",
+            Badge("", "Changed", "✎"),
+        ),
+        "keys_lock": (
+            f"You locked the API key {notion_name} to the endpoints already found.",
+            Badge("", "Changed", "✎"),
+        ),
+        "keys_unlock": (
+            f"You unlocked the API key {notion_name} for new endpoints.",
+            Badge("", "Changed", "✎"),
+        ),
+        "keys_endpoint_approve": (f"You approved {key_endpoint} for a saved key.", _ALLOWED),
+        "keys_endpoint_block": (
+            f"You blocked {key_endpoint} for a saved key.",
+            Badge("", "Blocked", "–"),
+        ),
+        "keys_endpoint_forget": (
+            f"You forgot the blocked endpoint {key_endpoint} of a saved key.",
+            Badge("", "Removed", "–"),
+        ),
+        "keys_note_remove": (
+            "You removed an assistant’s note from a saved key.",
             Badge("", "Removed", "–"),
         ),
         "gmail_connect": ("You connected Gmail.", Badge("ok", "Connected", "✓")),

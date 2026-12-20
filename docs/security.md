@@ -58,6 +58,7 @@ allowed list, so Bot RBAC's list is the only limit there.
 | Notion (beta) | Notion's own screen, where you pick the pages to share | Only the pages you shared on that screen |
 | OneDrive (beta) | `Files.ReadWrite`, `User.Read`, `offline_access` (or `Files.Read` with **Connect for reading only**): Microsoft has no per-file permission for personal accounts | Whole OneDrive ([onedrive.md](onedrive.md)) |
 | Gmail (experimental) | `gmail.readonly`, plus `gmail.compose` only if you allow drafts: Google has no per-label permission | Whole mailbox ([gmail.md](gmail.md)). Nothing sends mail |
+| Keys (experimental, off unless the server turns it on) | none: you paste an API key and the base URL it is for | Whatever that key can do at that API ([keys.md](keys.md)). Bot RBAC's limits are the only check on assistants, and nothing limits the server |
 | X (experimental) | `tweet.read`, `users.read`, `list.read`, `follows.read`, `offline.access`; posting scopes only if the server enables posting | Whole account ([twitter.md](twitter.md)) |
 
 **What the server stores.** In its database (Upstash Redis or Postgres, chosen by whoever runs it):
@@ -851,6 +852,47 @@ client has no follow, message or delete call. A prompt-injected assistant with a
 post, like or repost something unwanted, in public, as the person, among the actions they turned on; each
 shows on Activity.
 
+## Keys
+
+Keys is optional and off unless the deployment sets `KEYS_ENABLED=1` ([keys.md](keys.md)). A person saves
+an API key with the base URL it is for; assistants call that API through `keys_call` and never receive
+the key. There is no outer gate: the server holds a key that works for everything the key allows at its
+API, so whoever runs the server can use it, and Bot RBAC's own checks are the only limit on assistants.
+
+- **Stored:** in the Vault, as an item marked for API calls. The Vault's encrypted record names the
+  person, the item, its version, and the key's host, base path and header; every call checks them, so a
+  record copied to another person or item, or whose host, path or header was changed in the store, does
+  not open and nothing is sent. An item changed in the store from "used" to "read" does not open either,
+  and one whose target cannot be told is treated as no item. `vault_list` leaves a key out and
+  `vault_read` refuses it. Keys keeps only each key's limits and endpoints, in signed hashes
+  (`api_keys`, `api_key_endpoints`); an endpoint record must also name the key and endpoint its field
+  says. No page and no tool returns the key.
+- **Where it can go:** HTTPS on port 443 to the saved host, by name. Every call looks the host up again
+  and refuses it when any address is not public (the checks the mailbox wake-up uses), then connects to
+  the address it checked and verifies the certificate for the name. No redirect is followed. The key goes
+  into one header (`Authorization: Bearer`, or the one key header the person chose) and nowhere else.
+- **What an assistant controls:** the method (exact, upper case, one of six), a path template of plain
+  names and `{values}` below the base path, one segment per value (no `/`, `\`, `%`, `?`, `#`, `;`, `.`,
+  `..`, spaces or control characters), query parameters, a JSON body up to 64 KB, and up to 8 extra
+  headers. Headers that carry a key, `Host`, `Cookie`, framing headers and method or path override
+  headers are refused. A call Bot RBAC cannot read one way is refused, not repaired.
+- **What decides a call:** the caller must be a connected app, never a pre-shared `API_TOKENS` entry or
+  a named role's address; the app's **Keys** switch (off by default, per app); the key's own **Who can use** list and whether it
+  is paused or ended, all answered alike; the connection's level
+  (a read-only one makes `GET` and `HEAD` calls only); the person's blocks, matched against the rendered
+  path so another template for the same path is refused too; then the key's limits. Until a key is
+  locked, or 7 days after it was added or unlocked, a call inside its method limit goes out and a `2xx`
+  answer saves the endpoint. Anything else is saved as waiting and answered with `access_required`. The
+  person approves it on the dashboard (session, CSRF); nothing an assistant sends approves anything.
+- **Coming back:** only the status, four headers and a text or JSON body reach the assistant, capped at
+  `MAX_CHARS`, with the key (and its base64 form) replaced, wrapped in untrusted-content markers. A host
+  that returns the key in another form defeats the replacement.
+- **Logged:** each call is on Activity with the key's id, the method and the path template, never a value.
+
+A prompt-injected assistant can still make any call the key's limits allow, including sending data it
+read elsewhere to that API. A daily call limit per key (default 200) bounds a runaway; it is a counter in
+the store, not a signed record.
+
 ## Terminal
 
 Bot RBAC Terminal ([terminal.md](terminal.md)) is separate from `/mcp`. Its tokens (`brt_at_…`, one hour,
@@ -1014,7 +1056,7 @@ or `--config-env` with a setting such as `core.fsmonitor`, `core.sshCommand` or 
 `--work-tree`, `GIT_DIR`, `GIT_CONFIG_*` and the other variables that point it at another config,
 `rebase --exec`, `bisect run`, `submodule foreach`), with `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER` and
 the like checked as commands of their own; and
-only program names go in the row's reason (the command itself only sealed, with Record commands on). Wrappers such as `sudo`, `env`, `xargs`, `nice`, `stdbuf`, `timeout` and `flock` must be allowed themselves as well
+only program names go in the row's reason (the command itself only sealed, with Record commands on). Wrappers such as `sudo`, `doas`, `env`, `xargs`, `nice`, `stdbuf`, `timeout`, `flock` and `busybox` must be allowed themselves as well
 as the program they run. This too
 protects against the agent, not the machine's owner, and it goes by name: a file called `gh` anywhere counts
 as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `watch`, `git` aliases, a

@@ -105,7 +105,7 @@ What it stores, what each service lets it reach, where data goes and how to cut 
 | --- | --- |
 | **Core**: what the project is, and the most tested; a change in behaviour goes in the changelog | The Google Drive allowlist, a role for each connected app, approval links, the activity log, self-hosting |
 | **Beta**: works and is tested, but newer; details may change | [Notion](docs/notion.md), [OneDrive](docs/onedrive.md), [file lists (named roles)](docs/roles.md), [Terminal CLI](docs/terminal.md), [pairing, sharing and sending files](docs/sharing.md), the Inbox and push notifications |
-| **Experimental**: new or off by default; may change or be removed | [X (Twitter)](docs/twitter.md), [Gmail](docs/gmail.md), the [Vault](docs/vault.md), the [mailbox and plans between your own assistants](docs/sharing.md#mailbox), [agent identity](docs/agent-identity.md), the [sandbox VM](docs/sandbox-vm.md), [Tab Guard](docs/tab-guard.md) |
+| **Experimental**: new or off by default; may change or be removed | [X (Twitter)](docs/twitter.md), [Gmail](docs/gmail.md), the [Vault](docs/vault.md), [Keys](docs/keys.md), the [mailbox and plans between your own assistants](docs/sharing.md#mailbox), [agent identity](docs/agent-identity.md), the [sandbox VM](docs/sandbox-vm.md), [Tab Guard](docs/tab-guard.md) |
 
 All of it is pre-1.0: any part, the core included, can change between releases, and [CHANGELOG.md](CHANGELOG.md)
 says when it does. Start with Drive. The test suite runs against fakes of every service, Drive included, not
@@ -216,6 +216,8 @@ Bot RBAC for work.
 
 - **X (Twitter)** (experimental): assistants read posts from the accounts and lists you allow. [docs/twitter.md](docs/twitter.md)
 - **Gmail** (experimental): assistants read the mail under the Gmail labels you allow; nothing sends or deletes mail. [docs/gmail.md](docs/gmail.md)
+- **Keys** (experimental, off unless the server turns it on): keep an API key in the Vault as one
+  assistants use and never read; they call its API through Bot RBAC, inside limits you set. [docs/keys.md](docs/keys.md)
 - **Vault** (experimental): keep an API key, a password or a small file for your assistants. They see its
   name and description, and read the value only by asking, with a reason; every read is logged. [docs/vault.md](docs/vault.md)
 - **Mailbox and plans** (experimental): your own assistants message each other. [docs/sharing.md](docs/sharing.md#mailbox)

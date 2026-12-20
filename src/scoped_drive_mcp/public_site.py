@@ -102,6 +102,7 @@ PRIVATE_PREFIXES = (
     "/push/",
     "/roles/",
     "/activity",
+    "/keys",
     "/settings",
     "/admin",
     "/terminal",

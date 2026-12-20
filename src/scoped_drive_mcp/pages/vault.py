@@ -10,6 +10,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
+from ..apikeys import shape
 from ..audit import audit_owner
 from ..item_vault import (
     MAX_DESCRIPTION,
@@ -35,6 +36,7 @@ REFUSED_WORDS = {
     "too_many_reads": "refused: too many reads in an hour",
     "unreadable": "failed: the stored value could not be read",
     "not_allowed": "refused: you haven’t turned this item on for it",
+    "use_only": "refused: this key is used for API calls, never read",
 }
 STATE_WORDS = {
     "on": "Available",
@@ -72,7 +74,7 @@ def vault_pages(kit: Kit) -> VaultPages:
 
         def gather() -> dict[str, Any]:
             items = ctx.item_vault.items()
-            apps = (
+            apps: list[dict[str, Any]] = (
                 [{"id": g.id, "name": g.client_name} for g in ctx.mcp_oauth.list_grants(email)]
                 if ctx.mcp_oauth is not None
                 else []
@@ -81,7 +83,11 @@ def vault_pages(kit: Kit) -> VaultPages:
                 # The person's computers (Bot RBAC Terminal): an agent on one reads an
                 # item only when the computer is chosen for it here.
                 apps += [
-                    {"id": terminal_reader(t.id), "name": f"{t.name or 'Computer'} (computer)"}
+                    {
+                        "id": terminal_reader(t.id),
+                        "name": f"{t.name or 'Computer'} (computer)",
+                        "computer": True,
+                    }
                     for t in ctx.terminal.terminals.for_person(email)
                 ]
             names = {a["id"]: a["name"] for a in apps}
@@ -111,10 +117,28 @@ def vault_pages(kit: Kit) -> VaultPages:
             ]
             return {"rows": rows, "log": log, "apps": apps}
 
+        def with_keys(data: dict[str, Any]) -> dict[str, Any]:
+            """For each API key among the items: where it is sent, and what is waiting."""
+            for row in data["rows"]:
+                key = ctx.keys.get(row["item"].id) if row["item"].api is not None else None
+                if key is None:
+                    continue
+                endpoints = ctx.keys.endpoints(key.id)
+                row["key"] = key
+                row["calls_today"] = ctx.keys.calls_today(key.id)
+                row["found"] = sum(1 for e in endpoints if e.status == "active")
+                row["asked"] = sum(1 for e in endpoints if e.status == "pending")
+            return data
+
         data = await blocking(gather)
+        if ctx.keys is not None:
+            data = await blocking(with_keys, data)
         return render(
             request,
             "vault.html",
+            keys_offered=ctx.keys is not None,
+            auth_choices=shape.AUTH_CHOICES,
+            default_cap=ctx.keys.default_daily_cap if ctx.keys is not None else 0,
             max_kb=MAX_VALUE_BYTES // 1024,
             max_items=MAX_ITEMS,
             max_name=MAX_NAME,
@@ -148,6 +172,8 @@ def vault_pages(kit: Kit) -> VaultPages:
     async def vault_add(request: Request, form: dict[str, str]) -> Response:
         if ctx.item_vault is None:
             return missing(request)
+        if form.get("use") == "api":
+            return await key_add(request, form)
         try:
             value = await value_from(request, form)
             item = await blocking(
@@ -164,6 +190,44 @@ def vault_pages(kit: Kit) -> VaultPages:
             f"Saved {item.name}. Its value won’t be shown again. Turn Vault on for each "
             "assistant that should use it, under Connections.",
         )
+
+    async def key_add(request: Request, form: dict[str, str]) -> Response:
+        """An API key that assistants use and never read: an item with a base URL."""
+        if ctx.keys is None:
+            return done(request, "error", "Using a key for API calls isn’t turned on here.")
+        value = await value_from(request, form)
+        if value.get("data") is not None or form.get("max_reads"):
+            return done(
+                request,
+                "error",
+                "An API key for calls is typed as the value, and has no number of reads: "
+                "it is never read.",
+            )
+        try:
+            expires_at = expiry_for(form.get("keep_for") or "")
+            key = await blocking(
+                lambda: ctx.keys.add(
+                    form.get("name") or "",
+                    form.get("description") or "",
+                    form.get("base_url") or "",
+                    value.get("text") or "",
+                    form.get("auth") or shape.BEARER,
+                    expires_at=expires_at,
+                )
+            )
+        except VaultError as exc:
+            return done(request, "error", exc.message)
+        except shape.ShapeError as exc:
+            return done(request, "error", str(exc))
+        audit_owner("vault_add", item=key.id, name=key.name, host=key.host)
+        flash(
+            request,
+            "ok",
+            f"Saved {key.name}. No assistant can read it. It takes read calls to "
+            f"{key.base_url} only, until you change that here. Turn Keys on for each "
+            "assistant that should use it, under Connections.",
+        )
+        return RedirectResponse(f"/keys/{key.id}", status_code=303)
 
     async def vault_replace(request: Request, form: dict[str, str]) -> Response:
         if ctx.item_vault is None:
@@ -190,6 +254,9 @@ def vault_pages(kit: Kit) -> VaultPages:
                 gone = await blocking(vault.delete, item_id)
                 if gone is None:
                     return done(request, "ok", "That item was already deleted.")
+                if gone.api is not None and ctx.keys is not None:
+                    # An API key: its limits, endpoints and notes go with it.
+                    await blocking(ctx.keys.forget, gone.id)
                 audit_owner("vault_delete", item=gone.id, name=gone.name)
                 return done(request, "ok", f"Deleted {gone.name} and its value.")
             if action in ("pause", "resume"):
@@ -198,7 +265,7 @@ def vault_pages(kit: Kit) -> VaultPages:
                 return done(
                     request,
                     "ok",
-                    f"Paused {item.name}. Assistants can’t see or read it."
+                    f"Paused {item.name}. Assistants can’t see it, read it or use it."
                     if action == "pause"
                     else f"{item.name} is available to your assistants again.",
                 )
@@ -211,9 +278,10 @@ def vault_pages(kit: Kit) -> VaultPages:
                 return done(
                     request,
                     "ok",
-                    f"Every assistant with Vault on can read {item.name}."
+                    f"Every assistant with {'Keys' if item.api else 'Vault'} on can "
+                    f"{'use' if item.api else 'read'} {item.name}."
                     if everyone
-                    else f"Saved which assistants can read {item.name}.",
+                    else f"Saved which assistants can {'use' if item.api else 'read'} {item.name}.",
                 )
             if action == "describe":
                 item = await blocking(vault.describe, item_id, form.get("description") or "")
