@@ -855,9 +855,9 @@ an API key with the base URL it is for; assistants call that API through `keys_c
 the key. There is no outer gate: the server holds a key that works for everything the key allows at its
 API, so whoever runs the server can use it, and Bot RBAC's own checks are the only limit on assistants.
 
-- **Stored:** the key is encrypted with AES-256-GCM under a key derived from `ENCRYPTION_KEY` for this use
-  only. The associated data names the person, the key's id, its host, its base path and the header it is
-  sent in, so a record copied to another person or key, or whose host or header was changed in the store,
+- **Stored:** the key is encrypted (Fernet) under a key derived from `ENCRYPTION_KEY` for this use only.
+  The encrypted record names the person, the key's id, its host, its base path and the header it is sent
+  in, and every use checks them, so a record copied to another person or key, or whose host or header was changed in the store,
   does not open and nothing is sent. The key records and the endpoint records are signed hashes
   (`api_keys`, `api_key_endpoints`); an endpoint record must also name the key and endpoint its field
   says. No page and no tool returns the key.
@@ -870,7 +870,8 @@ API, so whoever runs the server can use it, and Bot RBAC's own checks are the on
   `..`, spaces or control characters), query parameters, a JSON body up to 64 KB, and up to 8 extra
   headers. Headers that carry a key, `Host`, `Cookie`, framing headers and method or path override
   headers are refused. A call Bot RBAC cannot read one way is refused, not repaired.
-- **What decides a call:** the app's **Keys** switch (off by default, per app); the connection's level
+- **What decides a call:** the caller must be a connected app, never a pre-shared `API_TOKENS` entry or
+  a named role's address; the app's **Keys** switch (off by default, per app); the connection's level
   (a read-only one makes `GET` and `HEAD` calls only); the person's blocks, matched against the rendered
   path so another template for the same path is refused too; then the key's limits. Until a key is
   locked, or 7 days after it was added or unlocked, a call inside its method limit goes out and a `2xx`

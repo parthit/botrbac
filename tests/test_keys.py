@@ -18,13 +18,15 @@ from scoped_drive_mcp.policy import (
     PayloadToolError,
     feature_default,
     is_allowed,
+    may_call,
     tools_off,
 )
 from scoped_drive_mcp.scope import InvalidInputError
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import ENCRYPTION_KEY, OWNER_EMAIL, TOKENS, make_settings
-from tests.dash import MCP_HEADERS, client, csrf, login, mcp_call
+from tests.dash import client, csrf, login
+from tests.test_mcp_oauth import CHATGPT, CLAUDE, GROK, call_tool, connect, tool_names
 
 # Made up for each run, so nothing here looks like a real credential.
 SECRET = "sk_test_" + secrets.token_hex(16)
@@ -89,8 +91,28 @@ def post(c, path: str, **form):
     return r
 
 
+REDIRECTS = {"viewer": GROK, "editor": CLAUDE, "admin": CHATGPT}
+
+
+def app_token(c, role: str = "viewer") -> str:
+    """The access token of an app connected at this level with Keys turned on: one per
+    level and client. Only a connected app gets the Keys tools."""
+    tokens = c.__dict__.setdefault("_keys_apps", {})
+    if role not in tokens:
+        _client, granted = connect(
+            c,
+            REDIRECTS[role],
+            name=f"{role} app",
+            role=role,
+            features_shown="keys",
+            feature_keys="on",
+        )
+        tokens[role] = granted["access_token"]
+    return tokens[role]
+
+
 def call(c, tool: str, role: str = "viewer", **args) -> dict:
-    return mcp_call(c, tool, role=role, **args)
+    return call_tool(c, app_token(c, role), tool, **args)
 
 
 def ok(result: dict) -> dict:
@@ -104,12 +126,7 @@ def refused(result: dict) -> dict:
 
 
 def listed(c, role: str = "viewer") -> set[str]:
-    r = c.post(
-        "/mcp",
-        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-        headers={**MCP_HEADERS, "Authorization": f"Bearer {TOKENS[role]}"},
-    )
-    return {t["name"] for t in r.json()["result"]["tools"]}
+    return tool_names(c, app_token(c, role))
 
 
 def endpoint_id(c, key_id: str, method: str, path: str) -> str:
@@ -149,6 +166,22 @@ def test_role_map_and_per_app_switch() -> None:
     assert feature_default("keys") is False
     assert KEYS_TOOLS <= tools_off({"keys": False})
     assert not KEYS_TOOLS & tools_off({"keys": True})
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor", "admin"])
+def test_an_api_token_never_gets_keys(c, api, role) -> None:
+    """A pre-shared API token is not a connected app: it has no Keys switch to turn on."""
+    key_id = add_key(c)
+    assert not {name for name in tool_names(c, TOKENS[role]) if name.startswith("keys_")}
+    for tool, args in (
+        ("keys_list", {}),
+        ("keys_call", {"key_id": key_id, "method": "GET", "path": "/customers"}),
+    ):
+        denied = call_tool(c, TOKENS[role], tool, **args)
+        assert denied["isError"] is True
+        assert "an API token cannot use it" in denied["content"][0]["text"]
+    assert api.requests == []
+    assert may_call(Principal(token_name="t", role=Role.ADMIN), "keys_call") is False
 
 
 # ---- reading a base URL, a method and a path -----------------------------------------

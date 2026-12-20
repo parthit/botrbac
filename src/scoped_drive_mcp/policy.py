@@ -87,6 +87,11 @@ KEYS_TOOLS: frozenset[str] = frozenset(
     {"keys_list", "keys_list_endpoints", "keys_call", "keys_save_endpoint", "keys_save_note"}
 )
 
+# Tools that use a secret the person stored, so they are only for a connected app whose
+# owner turned the feature's switch on. A pre-shared API token has no switch to turn on
+# and never gets them; a named role does not carry them (AGENT_ROLE_TOOLS).
+APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS
+
 # Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
 # app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
 # attachments:send, to attach files to send_message and reply (and overflow="attach");
@@ -372,6 +377,11 @@ def _needs_permission(principal: Principal, tool: str) -> str | None:
     return None
 
 
+def _app_only(principal: Principal, tool: str) -> bool:
+    """A tool for connected apps alone (APP_ONLY_TOOLS), called with an API token."""
+    return tool in APP_ONLY_TOOLS and principal.grant_id is None
+
+
 def outside_its_role(principal: Principal, tool: str) -> bool:
     """A call made through a named role, for a tool that role does not carry."""
     if principal.agent_role is None or tool in AGENT_ROLE_TOOLS:
@@ -518,7 +528,7 @@ def may_call(principal: Principal | None, tool: str) -> bool:
         return False
     if _switched_off(principal, tool):
         return False
-    if _needs_permission(principal, tool):
+    if _needs_permission(principal, tool) or _app_only(principal, tool):
         return False
     return is_allowed(principal.role, tool)
 
@@ -541,6 +551,11 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
         )
     if not is_allowed(principal.role, tool):
         raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
+    if _app_only(principal, tool):
+        raise PermissionDeniedError(
+            f"'{tool}' is only for an app connected by signing in, with its switch turned "
+            "on for it in Bot RBAC Connections; an API token cannot use it"
+        )
     missing = _needs_permission(principal, tool)
     if missing:
         raise PermissionDeniedError(

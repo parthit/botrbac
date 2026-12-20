@@ -137,10 +137,11 @@ That is how the template is stored exactly, with no guessing which parts of a pa
 
 ## How the key is stored
 
-Encrypted (AES-256-GCM) with a key derived from `ENCRYPTION_KEY` for this one use. The encryption names
-the person, the key's id, its host, its base path and the header it is sent in, so a saved record that
-is copied to another person or another key, or whose host or header is edited in the store, does not
-open. The records that say where a key goes and which endpoints pass are [signed](security.md#signed-records).
+Encrypted (Fernet: AES-128-CBC with HMAC-SHA256) with a key derived from `ENCRYPTION_KEY` for this one
+use, the way Bot RBAC's other features derive theirs. The encrypted record names the person, the key's
+id, its host, its base path and the header it is sent in, and every use checks all five, so a saved
+record that is copied to another person or another key, or whose host or header is edited in the store,
+does not open. The records that say where a key goes and which endpoints pass are [signed](security.md#signed-records).
 Removing a key deletes it, its endpoints and its notes.
 
 ## Known limits
@@ -153,8 +154,8 @@ Removing a key deletes it, its endpoints and its notes.
   yet.
 - **Which assistant may use which key is all or nothing:** an assistant with Keys on can use every key
   you saved. Connections made with a file list's address (`/mcp/role/…`) never get Keys.
-- **Pre-shared `API_TOKENS`** are the admin's own tokens, not connected apps, so they have no Keys
-  switch: on a server with Keys on, they can use the admin's keys.
+- **Pre-shared `API_TOKENS` never get Keys.** They are not connected apps, so they have no Keys switch
+  to turn on. Connect the assistant by signing in instead.
 - **No streaming, no file uploads, no request signing** (AWS SigV4 and the like), and no keys sent in the
   query string or the body.
 - **The daily count can be reset by someone who can write to the store.** It is a guard against a

@@ -19,25 +19,21 @@ whatever the host answers before an assistant sees it.
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import json
 import logging
-import os
 import secrets
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.fernet import InvalidToken
 
 from ..auth import current_actor, current_principal
 from ..config import Role
 from ..policy import PayloadToolError
 from ..scope import InvalidInputError
-from ..store import KeyValueStore
+from ..store import KeyValueStore, purpose_fernet
 from ..store.keys import API_KEY_ENDPOINTS_KEY, API_KEY_NOTES_KEY, API_KEYS_KEY
 from ..untrusted import register, wrap
 from . import shape
@@ -89,7 +85,6 @@ class ApiKey:
     learn_until: int
     hint: str
     ciphertext: str
-    nonce: str
     created_at: int
 
     @property
@@ -123,7 +118,6 @@ class ApiKey:
             learn_until=int(data.get("learn_until") or 0),
             hint=str(data.get("hint") or ""),
             ciphertext=str(data["ciphertext"]),
-            nonce=str(data["nonce"]),
             created_at=int(data.get("created_at") or 0),
         )
 
@@ -224,10 +218,9 @@ class KeysService:
         self.lookup = lookup
         self.sender = sender
         self.clock = clock
-        # Its own key, so nothing else that encrypts can open a saved API key or make one.
-        self._kek = hmac.new(
-            encryption_key.strip().encode(), b"botrbac api keys encryption v1", hashlib.sha256
-        ).digest()
+        # Its own key, made the way every other feature's is (store.purpose_fernet), so
+        # nothing else that encrypts can open a saved API key or make one.
+        self._fernet = purpose_fernet(encryption_key, "api keys")
 
     # ---- sealing -----------------------------------------------------------------
 
@@ -235,41 +228,40 @@ class KeysService:
         actor = current_actor.get()
         return "" if not actor or actor == self.admin_email else actor
 
-    def _tag(self, key_id: str, host: str, base_path: str, auth: str) -> bytes:
-        target = json.dumps([self._owner(), key_id, host, base_path, auth], separators=(",", ":"))
-        return f"botrbac api key v1:{target}".encode()
-
-    def _seal(
-        self, secret: str, key_id: str, host: str, base_path: str, auth: str
-    ) -> dict[str, str]:
-        nonce = os.urandom(12)
-        sealed = AESGCM(self._kek).encrypt(
-            nonce, secret.encode(), self._tag(key_id, host, base_path, auth)
-        )
-        return {
-            "ciphertext": base64.b64encode(sealed).decode(),
-            "nonce": base64.b64encode(nonce).decode(),
+    def _seal(self, secret: str, key_id: str, host: str, base_path: str, auth: str) -> str:
+        """The key's value, encrypted together with what it was saved for."""
+        record = {
+            "id": key_id,
+            "owner": self._owner(),
+            "host": host,
+            "base": base_path,
+            "auth": auth,
+            "v": secret,
         }
+        return str(self._fernet.encrypt(json.dumps(record).encode()).decode())
 
     def _open(self, key: ApiKey) -> str:
         """The key's value. It opens only for the person, id, host, path and header it
         was saved with: a record copied or edited in the store stays shut."""
         try:
-            return (
-                AESGCM(self._kek)
-                .decrypt(
-                    base64.b64decode(key.nonce),
-                    base64.b64decode(key.ciphertext),
-                    self._tag(key.id, key.host, key.base_path, key.auth),
-                )
-                .decode()
-            )
-        except (InvalidTag, ValueError):
+            record = json.loads(self._fernet.decrypt(key.ciphertext.encode()))
+        except (InvalidToken, ValueError):
+            record = None
+        if (
+            not isinstance(record, dict)
+            or record.get("id") != key.id
+            or record.get("owner") != self._owner()
+            or record.get("host") != key.host
+            or record.get("base") != key.base_path
+            or record.get("auth") != key.auth
+            or not isinstance(record.get("v"), str)
+        ):
             raise _refusal(
                 "keys_unreadable",
                 "This key can’t be opened any more (the server’s encryption key changed, or "
                 "the saved record did). Its owner has to remove it and add it again.",
-            ) from None
+            )
+        return str(record["v"])
 
     # ---- the saved keys ----------------------------------------------------------
 
@@ -335,7 +327,7 @@ class KeysService:
             learn_until=now + LEARN_SECONDS,
             hint=value[-4:] if len(value) >= 12 else "",
             created_at=now,
-            **self._seal(value, key_id, base.host, base.path, how),
+            ciphertext=self._seal(value, key_id, base.host, base.path, how),
         )
         self._save(key)
         return key

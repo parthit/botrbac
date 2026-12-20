@@ -91,7 +91,7 @@ the tool is offered at that level; an empty cell means it is not, and the assist
 | `gmail_read_thread(thread_id)` | ✓ | ✓ | ✓ |
 | `gmail_create_draft(to, subject, body, cc?)` (only once the person allowed drafts; saved, never sent, [gmail.md](gmail.md#drafts)) |  | ✓ | ✓ |
 | `gmail_draft_reply(message_id, body, reply_all?)` (a reply to a message under an allowed label; saved, never sent) |  | ✓ | ✓ |
-| `keys_list()` (only with `KEYS_ENABLED=1`, and only for an assistant with **Keys** on, [keys.md](keys.md)) | ✓ | ✓ | ✓ |
+| `keys_list()` (only with `KEYS_ENABLED=1`, and only for an app connected by signing in with **Keys** on, never an `API_TOKENS` entry, [keys.md](keys.md)) | ✓ | ✓ | ✓ |
 | `keys_list_endpoints(key_id)` | ✓ | ✓ | ✓ |
 | `keys_call(key_id, method, path, path_params?, query?, body?, headers?)` (`viewer`: `GET` and `HEAD` only; other methods need a connection that may edit and the key's limits or the person's approval) | ✓ | ✓ | ✓ |
 | `keys_save_endpoint(key_id, method, path, description?, query_params?, body_params?, header_names?)` | ✓ | ✓ | ✓ |
