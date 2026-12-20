@@ -221,6 +221,51 @@ def test_an_item_ends_and_its_value_is_erased(vault, store, clock) -> None:
     assert shown.state() == "erased" and shown.erased == "expired"
 
 
+def test_listing_erases_a_value_that_ended(vault, store, clock) -> None:
+    """Nobody opened the page or asked for the item: the listing still erases it."""
+    item = vault.add("SOON", text=SECRET, expires_at="2026-12-19T11:00:00+00:00")
+    clock.now = "2026-12-19T11:00:01+00:00"
+    assert vault.list_for_assistant(BOT)["items"] == []
+    assert store.get(VALUE_PREFIX + item.id) is None
+    assert vault.get(item.id).erased == "expired"
+
+
+def test_a_value_with_an_end_date_expires_in_the_store_too(clock) -> None:
+    """The store drops the value at the end date by itself, and a new value without one
+    is kept."""
+
+    class Recording(MemoryStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.expiries: list[int | None] = []
+
+        def set(self, key: str, value: str, ex: int | None = None) -> None:
+            if key.startswith(VALUE_PREFIX):
+                self.expiries.append(ex)
+            super().set(key, value, ex)
+
+    store = Recording()
+    vault = ItemVault(store, KEY, owner=lambda: "a@example.com", now=clock)
+    item = vault.add("SOON", text=SECRET, expires_at="2026-12-19T11:00:00+00:00")
+    vault.add("KEPT", text=SECRET)
+    vault.replace_value(item.id, text="new")
+    assert store.expiries == [3601, None, None]
+    assert vault.read_for_assistant(item.id, "after", BOT)["value"] == "new"
+
+
+def test_an_item_an_assistant_saved_says_so_to_whoever_lists_it(vault) -> None:
+    mine = vault.add("MINE", text="v")
+    saved = vault.save_for_assistant("THEIRS", "a key", SAVER, text="v")
+    assert saved["saved_by"] == "Builder" and saved["saved_by_assistant"] is True
+    vault.set_readers(saved["id"], None)
+    listed = {i["name"]: i for i in vault.list_for_assistant(BOT)["items"]}
+    assert listed["THEIRS"]["saved_by"] == "Builder"
+    assert listed["THEIRS"]["saved_by_assistant"] is True
+    assert "saved_by" not in listed["MINE"] and mine.saved_by is None
+    assert vault.read_for_assistant(saved["id"], "need it", BOT)["saved_by"] == "Builder"
+    assert "saved_by" not in vault.read_for_assistant(mine.id, "need it", BOT)
+
+
 def test_one_item_is_handed_out_only_so_often_an_hour(vault) -> None:
     item = vault.add("K", text="v")
     for _ in range(READS_PER_HOUR):
