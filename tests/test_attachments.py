@@ -692,7 +692,9 @@ def _pair_apps(c, a: str, b: str, call) -> str:
     return link_id
 
 
-def test_apps_get_the_tools_only_once_switched_on_and_refusals_are_audited(owner_c, capsys) -> None:
+def test_apps_get_the_tools_only_once_switched_on_and_refusals_are_audited(
+    owner_c, capsys, everything_set_up
+) -> None:
     mail_only = {
         "features_shown": "mailbox,attachments_send,attachments_read",
         "feature_mailbox": "on",
@@ -770,7 +772,7 @@ def test_a_download_link_stops_once_the_app_may_no_longer_read(owner_c, p2_app) 
     assert owner_c.get("/" + path).status_code == 403
 
 
-def test_two_roles_hand_over_a_file_within_their_own_limits(owner_c) -> None:
+def test_two_roles_hand_over_a_file_within_their_own_limits(owner_c, everything_set_up) -> None:
     def save(name, item, **att):
         form = {
             "mailbox_shown": "1",

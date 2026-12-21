@@ -904,13 +904,13 @@ def test_turning_reading_off_refuses_before_calling_x(allowed, x) -> None:
         ("twitter_read_post", {"post_id": "1001"}),
     ):
         body = call(allowed, tool, **args)["structuredContent"]
-        assert body["error"] == "twitter_action_off" and body["action"] == "read"
+        assert body["error"] == "twitter_action_off" and body["x_action"] == "read"
         assert "Read posts" in body["message"]
     assert x.calls == []
     assert call(allowed, "twitter_search", query="hi")["structuredContent"]["posts"]
     set_actions(allowed, "read")
     body = call(allowed, "twitter_search", query="hi")["structuredContent"]
-    assert body["error"] == "twitter_action_off" and body["action"] == "search"
+    assert body["error"] == "twitter_action_off" and body["x_action"] == "search"
     assert call(allowed, "twitter_list_allowed")["structuredContent"]["actions"] == {
         "read": True,
         "search": False,
@@ -959,7 +959,7 @@ def test_posting_and_replying_are_separate_choices(c, x, x_oauth) -> None:
     connect(c)
     allow(c, "@bob")
     out = call(c, "twitter_create_post", role="editor", text="hello")["structuredContent"]
-    assert out["error"] == "twitter_action_off" and out["action"] == "post"
+    assert out["error"] == "twitter_action_off" and out["x_action"] == "post"
     set_actions(c, "read", "reply")
     out = call(c, "twitter_create_post", role="editor", text="hello")["structuredContent"]
     assert out["error"] == "twitter_action_off"
@@ -967,7 +967,7 @@ def test_posting_and_replying_are_separate_choices(c, x, x_oauth) -> None:
     assert ok["structuredContent"]["reply_to"] == "1001"
     set_actions(c, "read", "post")
     out = call(c, "twitter_create_post", role="editor", text="re", reply_to="1001")
-    assert out["structuredContent"]["action"] == "reply"
+    assert out["structuredContent"]["x_action"] == "reply"
     assert call(c, "twitter_create_post", role="editor", text="new")["structuredContent"]["id"]
     assert [p["reply_to"] for p in x.created] == ["1001", None]
     assert "twitter_like" not in listed(c, "admin")

@@ -14,7 +14,7 @@ from cryptography.exceptions import InvalidTag
 
 from scoped_drive_mcp import wake as wake_module
 from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.server import INSTRUCTIONS, WATCH_MAIL
+from scoped_drive_mcp.server import MAILBOX_INSTRUCTIONS, WATCH_MAIL
 from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.wake import (
     TARGET_BOUND,
@@ -843,9 +843,9 @@ def test_get_webhook_does_not_show_the_assistant_its_url_or_key(app) -> None:
 
 def test_watch_prompt_does_not_ask_for_a_pasted_url() -> None:
     assert "check_messages" in WATCH_MAIL
-    assert "Do not ask the human to paste a webhook URL" in WATCH_MAIL
-    assert "watch_mailbox" in INSTRUCTIONS
-    assert "Do not ask the human to paste a webhook URL" in INSTRUCTIONS
+    assert "Do not ask your human to paste a webhook URL" in WATCH_MAIL
+    assert "watch_mailbox" in MAILBOX_INSTRUCTIONS
+    assert "Do not ask your human to paste a webhook URL" in MAILBOX_INSTRUCTIONS
 
 
 def test_kek_must_be_32_bytes_of_base64() -> None:

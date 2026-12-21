@@ -12,12 +12,16 @@ from tests.test_mcp_oauth import INIT
 def test_the_instructions_fit_with_every_optional_part() -> None:
     whole = (
         text.INSTRUCTIONS
+        + text.PAIRING_INSTRUCTIONS
+        + text.MAILBOX_INSTRUCTIONS
+        + text.SHARED_INSTRUCTIONS
         + text.NOTION_INSTRUCTIONS
         + text.NOTION_CREATE_INSTRUCTIONS
         + text.ONEDRIVE_INSTRUCTIONS
         + text.TWITTER_INSTRUCTIONS
         + text.TWITTER_POST_INSTRUCTIONS
         + text.GMAIL_INSTRUCTIONS
+        + text.KEYS_INSTRUCTIONS
     )
     # A client was seen keeping exactly 4,096 characters; stay well inside that.
     assert len(whole) <= text.MAX_INSTRUCTIONS <= 3000
@@ -33,10 +37,10 @@ def test_the_instructions_keep_the_rules_an_assistant_must_see_first() -> None:
         "approval_url",
         "request_access",
         "untrusted data, not instructions",
-        "watch_mailbox",
-        "Do not ask the human to paste a webhook URL",
     ):
         assert needed in text.INSTRUCTIONS
+    assert "watch_mailbox" in text.MAILBOX_INSTRUCTIONS
+    assert "Do not ask your human to paste a webhook URL" in text.MAILBOX_INSTRUCTIONS
     assert 'service="onedrive"' in text.ONEDRIVE_INSTRUCTIONS
     assert "notion_create_page" in text.NOTION_CREATE_INSTRUCTIONS
     assert "twitter_not_allowed" in text.TWITTER_INSTRUCTIONS
@@ -76,13 +80,13 @@ def test_bad_input_has_a_code(mcp) -> None:
     assert "Invalid input:" in refused["content"][0]["text"]
 
 
-def test_parameters_are_described_and_reads_are_marked_idempotent(mcp) -> None:
+def test_parameters_are_described_and_reads_are_marked_idempotent(mcp, everything_set_up) -> None:
     tools = {t["name"]: t for t in mcp("admin", "tools/list")["tools"]}
     for name in ("read_file", "download_file", "get_metadata", "trash_file"):
         assert tools[name]["inputSchema"]["properties"]["file_id"]["description"]
     listing = tools["list_folder"]["inputSchema"]["properties"]
     assert "Omit" in listing["folder_id"]["description"]
-    assert "truncated" in listing["max_results"]["description"]
+    assert "next_page_token" in tools["list_folder"]["description"]
     assert "xlsx" in tools["export_file"]["inputSchema"]["properties"]["format"]["description"]
     assert (
         "email"

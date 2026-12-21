@@ -12,8 +12,10 @@ own assistants ([roles.md](roles.md#roles-that-message-each-other)). Files on th
 own **Send attachments** and **Open attachments** boxes too ([below](#files-on-messages-attachments)).
 
 The columns are the three access levels you choose for an assistant on the dashboard: **viewer** is
-**Read only**, **editor** is **Read and edit**, and **admin** is **Full** (read, edit and trash). ✓ means
-the tool is offered at that level; an empty cell means it is not, and the assistant does not see it.
+**Read only**, **editor** is **Read and edit**, and **admin** is **Full** (read, edit and trash). The short
+words are the stored names, used in `API_TOKENS` and in `role`; assistants are told the dashboard's words. ✓
+means the tool is offered at that level; an empty cell means it is not, and the assistant does not see it.
+A tool that is offered is listed only once its feature is set up ([below](#which-tools-are-listed)).
 
 | Tool | viewer | editor | admin |
 | --- | :---: | :---: | :---: |
@@ -148,18 +150,43 @@ to it. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed. 
 `trashed` (no approval link: approving would not bring it back).
 
 There are deliberately **no** tools to move files, share files, change permissions or permanently delete.
-A client only sees the tools its role allows (`tools/list` is filtered), and calls to anything else are refused.
-The list is sent without what says nothing: the `title` annotations Pydantic adds to every argument, and an
-output schema that only says "an object". Names, descriptions, arguments, required arguments and hints are
-unchanged; an assistant reads the whole list each time it connects, so this is about 15% less to read.
 Items you granted directly can't be renamed or trashed by an assistant (a directly granted *file* can still have its
 content edited by an editor token); things inside a granted folder can.
+
+### Which tools are listed
+
+An assistant reads the whole tool list each time it connects, so the list holds only what is of use to this
+person now:
+
+- the tools its access level, its switches and its role allow (calls to anything else are refused);
+- Notion, OneDrive, X and Gmail tools once that service is connected, and the Keys tools once an API key is
+  saved;
+- the mailbox, board, plan, checkout, attachment and webhook tools once two of your own assistants are paired.
+  Before that only `request_link` and `list_links` are listed, to start a pairing;
+- the shared-file tools and `send_file` once you are paired with another person, and the tools for received files
+  then too, or while someone's file is waiting for you.
+
+With only Drive in use a **Read only** app gets 11 tools and a **Read and edit** app 21, instead of over 50 and 75.
+[`list_allowed`](#what-can-i-reach-list_allowed) names the features left out and how you turn each one on. An app
+usually keeps the tool list it read when it connected: after you connect a service or approve a pairing, start a
+new chat, or disconnect and connect Bot RBAC in the app, to see the new tools.
+
+This is about size, not permission. A tool that is left out still answers a call by its name exactly as it would
+if it were listed: with the same checks, and with the same refusal when nothing is connected. If the store cannot
+be read, every tool the connection may use is listed.
+
+The list is also sent without what says nothing: the `title` annotations Pydantic adds to every argument, `null`
+defaults, and an output schema that only says "an object". Every argument has a description, with its limits and
+its allowed values.
+
+### When a tool is refused
 
 When a tool is refused because the item isn't shared (not because of the role), the result is an error like:
 
 ```json
 {"error": "access_required", "request_id": "…", "approval_url": "https://<project>.vercel.app/requests/…",
- "file_id": "…", "message": "This item is not on the owner's Allowed list. Show the user this approval link …"}
+ "file_id": "…", "message": "This item is not on your human's Allowed list. Show your human this approval link …",
+ "retryable": false, "action": "show_url"}
 ```
 
 The assistant shows you the link; after you approve, it retries (or calls `check_access_request`). A refused
@@ -175,16 +202,25 @@ words. The description is the assistant's own: Google's picker still decides whi
 ### Error codes
 
 Every refusal keeps its text (`Error executing tool <name>: …`) and also carries a payload in the result's
-`structuredContent`, so an assistant can branch on `error` instead of reading prose:
+`structuredContent`, so an assistant can branch on it instead of reading prose. Every error, from any tool, has these four fields
+(and sometimes more, such as `approval_url`, `file_id` or `service`):
 
 ```json
-{"error": "permission_denied", "message": "Permission denied: role 'viewer' may not call 'trash_file'", "retryable": false}
+{"error": "permission_denied", "message": "Permission denied: 'trash_file' needs Full access, and this connection has Read only access. Your human can change it in Bot RBAC under Connections, Assistants, on this app",
+ "retryable": false, "action": "tell_human"}
 ```
+
+- `error`: the code. `message`: the same thing in words.
+- `retryable`: true when the same call may work later, with nothing changed.
+- `action`: what to do, one of five words: `show_url` (show the human the `approval_url` and wait),
+  `tell_human` (only they can change it; do not retry), `fix_arguments` (change the call and send it again),
+  `retry_later` (the same call, in a moment) and `reauthorize` (the human connects, or reconnects, the
+  service).
 
 | `error` | Meaning | What the assistant should do |
 | --- | --- | --- |
 | `access_required` | the item is not on the Allowed list, or (Keys) the endpoint is outside what the saved key takes | show `approval_url`, wait, retry |
-| `permission_denied` | the connection's role (or a switched-off tool) does not allow this tool | tell the human; do not retry |
+| `permission_denied` | the connection's access level (or a switched-off tool) does not allow this tool; the message names the level it needs and where it is set | tell the human; do not retry |
 | `role_scope` | a named role does not include this item | tell the human; the owner edits the role, there is no approval link |
 | `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
 | `access_denied` | the owner denied a request for this item (also from `request_access`) | do not ask again; tell the human |
@@ -193,6 +229,8 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Connections**, under **Services** |
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
 | `upstream_error` | Notion, OneDrive, X or Gmail failed (`retryable: true`) | try again in a moment |
+| `unknown_tool` | there is no tool with that name | use a name from the tool list |
+| `tool_error` | the call failed in a way with no code of its own | tell the human |
 | `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |
 | `attachments_not_allowed` | the connection may not send attachments (`attachments:send` is off) | send the message without them, or tell the human |
 | `attachment_blocked` | the connection may not open this kind or size of file (`reason` says which) | tell the human; the owner sets the kinds and size in **Connections** |
@@ -202,18 +240,23 @@ The Keys tools' own codes (`keys_read_only`, `keys_endpoint_blocked`, `keys_dail
 listed in [keys.md](keys.md#errors).
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
-`onedrive_read_only`, `gmail_not_allowed`) in the same `{"error", "message"}` shape; those have no
-`retryable` field.
+`onedrive_read_only`, `gmail_not_allowed`) in the same shape.
 
 ## What can I reach: `list_allowed`
 
 `list_allowed()` is the call to start with. It returns, for the connection that asks:
 
-- `role`: `viewer`, `editor` or `admin` (and `named_role` through a named role's address);
+- `access_level`: **Read only**, **Read and edit** or **Full**, the dashboard's words, and below Full
+  `change_access_level`: what a higher level adds and where you change it;
+- `role`: the stored name of the same level, `viewer`, `editor` or `admin` (and `named_role` through a named
+  role's address);
+- `more_features`: what this server offers that this connection does not have now, each with `status`
+  (`not_set_up`, or `off_for_this_app` when only the app's own switch is off), what it `lets_you` do, and `how`
+  you turn it on. Left out when there is nothing to add;
 - `services`: one entry for each service this connection can use. `google_drive`, `onedrive`, `notion`,
   `x` (allowed X accounts and lists, when X is configured) and `gmail` (allowed Gmail labels, when Gmail is
   configured) each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`, the tool that lists them all. `shared_with_me` is
-  only a pointer to `list_shared_with_me`;
+  only a pointer to `list_shared_with_me`, once you are paired with someone;
 - `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
 
 It shows nothing the per-service list tools would not show the same caller: a service whose list tool the
@@ -228,7 +271,8 @@ too, folders first and then by name), `search_files`, `list_shared_folder`, `sea
 `owner` is given), `list_drops`, `onedrive_list_folder`, `onedrive_search` and `notion_search`. A search
 looks inside at most 5,000 shared folders; past that, `search_files` says `folder_limit_reached` and matches
 in the other folders are missing (browse them with `list_folder`). `truncated` without a token means the listing cannot be continued further. A Drive folder with nothing to list carries a `note`: Google opens a picked folder but not the files already inside it, so the folder may not be empty in Drive, and its owner picks those files on the Files page. The X tools
-have no further pages: `twitter_read_timeline` and `twitter_search` return up to 100 posts in one call.
+and `gmail_search` have no further pages: they always say `truncated`, and when it is true a `note` says how to
+reach the rest (a higher `max_results`, up to 100 posts, or a narrower query).
 
 A page token is not a cursor from Google, Microsoft or Notion, and it is not a pass:
 

@@ -384,7 +384,7 @@ def test_placeholder_secret_does_not_turn_onedrive_on() -> None:
     assert s.onedrive_configured
 
 
-def test_tools_are_listed_and_read_only_when_configured(c) -> None:
+def test_tools_are_listed_and_read_only_when_configured(c, everything_set_up) -> None:
     listed = c.post(
         "/mcp",
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
@@ -1022,7 +1022,7 @@ def test_scopes_for_writing() -> None:
     assert not any(s.endswith(".All") for s in SCOPES + READ_SCOPES)
 
 
-def test_write_tools_are_for_editors_and_admins_only(c) -> None:
+def test_write_tools_are_for_editors_and_admins_only(c, everything_set_up) -> None:
     def listed(role: str) -> dict:
         r = c.post(
             "/mcp",

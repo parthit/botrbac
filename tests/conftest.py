@@ -11,6 +11,7 @@ from scoped_drive_mcp.scope import ScopeGuard
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME, DriveService
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+from scoped_drive_mcp.tool_listing import ToolListing
 from tests.fake_drive import FakeDrive
 
 ROOT = "root-folder-0001"
@@ -95,6 +96,13 @@ def make_settings(**overrides) -> Settings:
     }
     values.update(overrides)
     return Settings(**values)
+
+
+@pytest.fixture
+def everything_set_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """tools/list as for a person who has set up every feature: for tests about what an
+    access level, a role or a switch lists (what is set up: test_tool_surface.py)."""
+    monkeypatch.setattr(ToolListing, "missing", lambda self, principal, registered: frozenset())
 
 
 @pytest.fixture

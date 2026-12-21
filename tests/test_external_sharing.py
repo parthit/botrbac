@@ -297,7 +297,7 @@ def test_wrapper_cannot_be_closed_early() -> None:
     assert wrapped.count(SHARED_END) == 1 and wrapped.endswith(SHARED_END)
 
 
-def test_guest_tools_are_listed_for_every_role(people) -> None:
+def test_guest_tools_are_listed_for_every_role(people, everything_set_up) -> None:
     _app_, owner, _eve, _token = people
     for role in TOKENS:
         names = {

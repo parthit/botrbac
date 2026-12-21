@@ -566,6 +566,45 @@ def may_call(principal: Principal | None, tool: str) -> bool:
     return is_allowed(principal.role, tool)
 
 
+# What the dashboard calls each level. Assistants are told these names, never the stored
+# ones; tests/test_tool_surface.py checks them against the dashboard's own labels.
+LEVEL_NAMES: dict[Role, str] = {
+    Role.VIEWER: "Read only",
+    Role.EDITOR: "Read and edit",
+    Role.ADMIN: "Full",
+}
+
+
+def level_name(role: Role | str | None) -> str | None:
+    try:
+        return None if role is None else LEVEL_NAMES[Role(role)]
+    except ValueError:
+        return None
+
+
+def where_level_is_set(principal: Principal) -> str:
+    """Where the human changes this connection's level."""
+    if principal.agent_role is not None:
+        return (
+            f"in Bot RBAC under Connections, on the role '{principal.agent_role}' and on "
+            "this app under Assistants (the lower of the two counts)"
+        )
+    if principal.grant_id is None:
+        return "in the server's API_TOKENS setting: this connection uses an API token"
+    return "in Bot RBAC under Connections, Assistants, on this app"
+
+
+def _level_refusal(principal: Principal, tool: str) -> str:
+    needed = next((LEVEL_NAMES[r] for r in LEVEL_NAMES if is_allowed(r, tool)), None)
+    if needed is None:
+        return f"'{tool}' is not available"
+    return (
+        f"'{tool}' needs {needed} access, and this connection has "
+        f"{level_name(principal.role) or 'no'} access. Your human can change it "
+        f"{where_level_is_set(principal)}"
+    )
+
+
 def check_permission(principal: Principal | None, tool: str) -> Principal:
     if principal is None:
         raise PermissionDeniedError("not authenticated")
@@ -574,16 +613,17 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
     if outside_its_role(principal, tool):
         if tool in AGENT_ROLE_MAIL_TOOLS and principal.grant_id is not None:
             raise PermissionDeniedError(
-                f"'{tool}' is not available through a named role unless its owner lets the "
+                f"'{tool}' is not available through a named role unless your human lets the "
                 "role message their other assistants (Bot RBAC Connections, Roles)"
             )
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
     if _switched_off(principal, tool):
         raise PermissionDeniedError(
-            f"'{tool}' is switched off for this app; its owner can turn it on in Connections"
+            f"'{tool}' is switched off for this app; your human can turn it on in Bot RBAC "
+            "under Connections, Assistants"
         )
     if not is_allowed(principal.role, tool):
-        raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
+        raise PermissionDeniedError(_level_refusal(principal, tool))
     if _app_only(principal, tool):
         raise PermissionDeniedError(
             f"'{tool}' is only for an app connected by signing in, with its switch turned "
@@ -593,9 +633,116 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
     if missing:
         raise PermissionDeniedError(
             f"'{tool}' needs the {missing} permission, which is off for this connection; "
-            "its owner can turn it on in Bot RBAC Connections"
+            "your human can turn it on in Bot RBAC Connections"
         )
     return principal
+
+
+# What an assistant does about an error, beside its `error` code: one word to act on.
+SHOW_URL = "show_url"  # show approval_url to the human, wait, then retry
+TELL_HUMAN = "tell_human"  # only the human (or nobody) can change this: say what happened
+FIX_ARGUMENTS = "fix_arguments"  # change the call, or use the tool the message names
+RETRY_LATER = "retry_later"  # the same call may work after a wait
+REAUTHORIZE = "reauthorize"  # the human connects the service, or signs in, again
+ERROR_ACTIONS: tuple[str, ...] = (SHOW_URL, TELL_HUMAN, FIX_ARGUMENTS, RETRY_LATER, REAUTHORIZE)
+
+_CODE_ACTIONS: dict[str, str] = {
+    "access_required": SHOW_URL,
+    "gmail_drafts_not_granted": REAUTHORIZE,
+    "notion_cannot_create": REAUTHORIZE,
+    "onedrive_read_only": REAUTHORIZE,
+    "not_connected": REAUTHORIZE,
+    "twitter_cannot_engage": REAUTHORIZE,
+    "twitter_cannot_post": REAUTHORIZE,
+    "unauthenticated": REAUTHORIZE,
+    **dict.fromkeys(
+        (
+            "busy",
+            "checked_out",
+            "checkout_unknown",
+            "gmail_unavailable",
+            "keys_daily_limit",
+            "onedrive_locked",
+            "onedrive_unavailable",
+            "retry",
+            "unavailable",
+            "upload_busy",
+            "upload_unavailable",
+            "upstream_error",
+            "vault_unavailable",
+            "drive_unavailable",
+        ),
+        RETRY_LATER,
+    ),
+    **dict.fromkeys(
+        (
+            "already_paired",
+            "ambiguous",
+            "attachment_too_large",
+            "attachment_type_mismatch",
+            "attachment_type_unsupported",
+            "attachments_too_large",
+            "body_too_large",
+            "chunk_conflict",
+            "direct_unavailable",
+            "idempotency_conflict",
+            "integrity_mismatch",
+            "invalid_chunk",
+            "invalid_cursor",
+            "invalid_input",
+            "invalid_state",
+            "invalid_webhook_url",
+            "invite_not_found",
+            "missing_chunks",
+            "name_taken",
+            "not_a_request",
+            "not_found",
+            "not_your_step",
+            "note_exists",
+            "onedrive_changed",
+            "own_drive",
+            "plan_closed",
+            "read_only",
+            "shared_with_you",
+            "task_closed",
+            "task_exists",
+            "thread_mismatch",
+            "too_large",
+            "too_many_attachments",
+            "too_many_checkouts",
+            "too_many_uploads",
+            "unknown_tool",
+            "upload_not_found",
+            "upload_not_received",
+            "version_conflict",
+            "keys_not_found",
+        ),
+        FIX_ARGUMENTS,
+    ),
+}
+
+
+def complete_error(payload: dict[str, Any]) -> dict[str, Any]:
+    """`payload` with the four fields every error carries: `error`, `message`, `retryable`
+    and `action`. What the payload already says is kept. `retryable` means the same call,
+    unchanged and with nobody doing anything, may work later. A code with no action of
+    its own is the human's to hear about: never a reason to loop."""
+    code = str(payload.get("error") or "error")
+    action = payload.get("action") or _CODE_ACTIONS.get(code)
+    if action is None:
+        if code.endswith(("_not_connected", "_reconnect")):
+            action = REAUTHORIZE
+        elif code.endswith("rate_limited"):
+            action = RETRY_LATER
+        else:
+            action = TELL_HUMAN
+    retryable = bool(payload.get("retryable", action == RETRY_LATER))
+    if retryable and action == TELL_HUMAN:
+        action = RETRY_LATER
+    elif not retryable and action == RETRY_LATER:
+        action = TELL_HUMAN  # it may have been done: a blind retry could do it twice
+    message = payload.get("message") or f"The call failed ({code})."
+    return {**payload, "error": code, "message": message, "retryable": retryable, "action": action}
 
 
 class PayloadToolError(ToolError):
@@ -622,7 +769,9 @@ class CodedToolError(ToolError):
         self.retryable = retryable
 
     def payload(self) -> dict[str, Any]:
-        return {"error": self.code, "message": str(self), "retryable": self.retryable}
+        return complete_error(
+            {"error": self.code, "message": str(self), "retryable": self.retryable}
+        )
 
 
 def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
@@ -636,6 +785,7 @@ def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
 
 
 def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
+    payload = complete_error(payload)
     return CallToolResult(
         content=[
             TextContent(type="text", text=f"Error executing tool {tool}: {json.dumps(payload)}")
@@ -646,6 +796,7 @@ def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
 
 
 def access_required_result(payload: dict[str, Any]) -> CallToolResult:
+    payload = complete_error(payload)
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload))],
         structuredContent=payload,
@@ -755,7 +906,7 @@ def require(
                     raise CodedToolError(
                         "role_scope",
                         f"Forbidden: not available to the role '{named_role}'. "
-                        "Its owner chooses the role's files in Bot RBAC Connections.",
+                        "Your human chooses the role's files in Bot RBAC Connections.",
                     ) from None
                 if on_scope_denied is None:
                     raise CodedToolError("forbidden", f"Forbidden: {exc}") from None

@@ -225,7 +225,7 @@ def _page_offset(offset: object, furthest: int, what: str) -> int:
 
 
 TOP_LEVEL_NOTE = (
-    "These are the items the user allowed you to use. Call list_folder with a folder's id "
+    "These are the items your human allowed you to use. Call list_folder with a folder's id "
     "to see inside it."
 )
 

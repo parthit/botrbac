@@ -48,7 +48,7 @@ def test_messaging_and_shared_start_unticked(owner_c) -> None:
     assert 'name="feature_shared" value="on" checked' not in page
 
 
-def test_unticked_parts_are_neither_listed_nor_callable(owner_c, p2_app) -> None:
+def test_unticked_parts_are_neither_listed_nor_callable(owner_c, p2_app, everything_set_up) -> None:
     _client, token = connect(owner_c, features_shown="mailbox,shared")
     names = tool_names(owner_c, token["access_token"])
     assert not names & MAILBOX
@@ -73,7 +73,7 @@ def test_unticked_parts_are_neither_listed_nor_callable(owner_c, p2_app) -> None
     assert call_tool(owner_c, token["access_token"], "check_messages").get("isError") is not True
 
 
-def test_ticked_parts_stay_on(owner_c) -> None:
+def test_ticked_parts_stay_on(owner_c, everything_set_up) -> None:
     _client, token = connect(
         owner_c, features_shown="mailbox,shared", feature_mailbox="on", feature_shared="on"
     )
@@ -81,7 +81,9 @@ def test_ticked_parts_stay_on(owner_c) -> None:
     assert MAILBOX <= names and SHARED <= names
 
 
-def test_a_consent_page_from_before_the_switches_leaves_everything_on(owner_c) -> None:
+def test_a_consent_page_from_before_the_switches_leaves_everything_on(
+    owner_c, everything_set_up
+) -> None:
     # No features_shown: the page did not offer the boxes, so nothing is switched off.
     _client, token = connect(owner_c)
     names = tool_names(owner_c, token["access_token"])

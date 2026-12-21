@@ -168,7 +168,7 @@ def test_a_scoped_assistant_sees_only_its_own_pairings_and_mail() -> None:
 # ---- through the server ----------------------------------------------------
 
 
-def test_two_roles_message_each_other_and_keep_their_own_files(owner_c) -> None:
+def test_two_roles_message_each_other_and_keep_their_own_files(owner_c, everything_set_up) -> None:
     save_role(owner_c, "Folder A", "loose-doc")
     save_role(owner_c, "Folder B", "proj")
     _c, grok = role_connect(owner_c, "folder-a", role="admin")

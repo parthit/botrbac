@@ -65,7 +65,7 @@ def test_tools_md_error_codes_exist_in_code() -> None:
     section = text.split("### Error codes", 1)[1].split("\n## ", 1)[0]
     codes = set(re.findall(r"^\| `([a-z_]+)` \|", section, re.M))
     codes |= set(re.findall(r"`([a-z_]+)`", section.split("Other tools add", 1)[-1]))
-    codes -= {"error", "message", "retryable"}
+    codes -= {"error", "message", "retryable", "action"}
     assert codes, "could not find the error-code table in docs/tools.md"
     source = "\n".join(p.read_text() for p in SRC.rglob("*.py"))
     missing = sorted(c for c in codes if f'"{c}"' not in source)

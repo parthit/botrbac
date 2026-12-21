@@ -714,4 +714,4 @@ def test_a_read_only_app_cannot_save_even_with_the_switch(owner_c) -> None:
     access = token["access_token"]
     assert "vault_save" not in tool_names(owner_c, access)
     r = call_tool(owner_c, access, "vault_save", name="K", description="", value="v")
-    assert r.get("isError") is True and "may not call" in text_of(r)
+    assert r.get("isError") is True and "needs Read and edit access" in text_of(r)

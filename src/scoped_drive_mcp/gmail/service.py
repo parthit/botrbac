@@ -508,6 +508,7 @@ class GmailService:
 
         def run(api: GmailApi) -> dict[str, Any]:
             ids: list[str] = []
+            more = False
             for label_id in searched:
                 try:
                     page = api.list_messages(query, label_id, limit)
@@ -515,6 +516,7 @@ class GmailService:
                     # A label deleted in Gmail, or a query Gmail could not read.
                     continue
                 found = page.get("messages")
+                more = more or bool(page.get("nextPageToken"))
                 for item in found if isinstance(found, list) else []:
                     mid = valid_id(item.get("id")) if isinstance(item, dict) else None
                     if mid and mid not in ids:
@@ -530,8 +532,13 @@ class GmailService:
                     fetched.append(message)
             fetched.sort(key=lambda m: int(str(m.get("internalDate") or 0) or 0), reverse=True)
             entries = [self._entry(m, allowed, full=False) for m in fetched[:limit]]
-            messages, content, truncated = self._blocks(entries)
-            out: dict[str, Any] = {"messages": messages, "content": content}
+            messages, content, cut = self._blocks(entries)
+            truncated = cut or more or len(fetched) > limit
+            out: dict[str, Any] = {
+                "messages": messages,
+                "truncated": truncated,
+                "content": content,
+            }
             notes = ["Each result shows the start of the message; read it with gmail_read_message."]
             if not label and len(allowed) > len(searched):
                 notes.append(
@@ -539,7 +546,10 @@ class GmailService:
                     "Pass label (an id from gmail_list_allowed) to search one of the others."
                 )
             if truncated:
-                out["truncated"] = True
+                notes.append(
+                    "More mail matches than is shown, and there is no next page: narrow the "
+                    "query (from:, subject:, before:YYYY/MM/DD) to reach the rest."
+                )
             out["note"] = " ".join(notes)
             return out
 
