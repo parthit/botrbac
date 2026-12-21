@@ -65,7 +65,7 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   the Requests table, `/requests/<id>`): `request_pill`/`status_pill`, `reason_quote` for an assistant's
   own words, and `quick_decide` for Approve / Deny / More choices. Change them there, not per page; the
   Inbox's facts (`inbox.py`) keep the request page's order.
-- The header menu reads Overview, Inbox, Files, Connections, Activity, Terminal, Sharing, then **Help**
+- The header menu reads Overview, Inbox, Files, Connections, Activity, **More** (Sharing, Mailbox, Vault, Terminal), then **Help**
   (the public guides) and **Settings** as round icon buttons at the right, then the account menu (Manage
   people for admins, Sign out). Their names are tooltips and visually hidden labels on wide screens and
   written out in the phone menu. Icons come from `icon()` in `_icons.html`: line drawings in
