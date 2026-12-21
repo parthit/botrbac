@@ -1,14 +1,17 @@
 // node tests/browser/dashboard/run.mjs
 //
 // The dashboard in a real Chromium, on the demo site (scripts/demo.py: made-up data, no
-// Google). Every page linked from the menu, at desktop and phone width, light and dark:
-// it answers 200, logs no error (a blocked script or style counts), has a language, a
-// title and one h1, does not scroll sideways, and passes axe's WCAG 2.2 AA rules.
+// Google). Every page linked from the menu, the pages an assistant or a computer sends a
+// person to (consent, request, device), a new account's empty pages and a copy that offers
+// every service, at desktop and phone width, light and dark: it answers 200, logs no error
+// (a blocked script or style counts), has a language, a title and one h1, does not scroll
+// sideways, cuts off no button or link text, and passes axe's WCAG 2.2 AA rules.
 // Then the clicks a person relies on: a file is allowed and removed, a request approved,
 // an assistant disconnected and refused from its next call, and a signed-out visitor sent
 // to sign in.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -22,27 +25,53 @@ const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const PAGES = [
   "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
-  "/connections", "/connections#assistants", "/connections#roles", "/terminal", "/terminal/roles",
-  "/terminal/roles/new", "/terminal/activity", "/sharing", "/sharing?tab=by-me",
-  "/sharing?tab=with-me", "/activity", "/activity?tab=mailbox", "/settings", "/admin", "/docs",
-  "/privacy", "/terms",
+  "/connections", "/connections#assistants", "/connections#roles", "/connect", "/terminal",
+  "/terminal/roles", "/terminal/roles/new", "/terminal/activity", "/sharing", "/sharing?tab=by-me",
+  "/sharing?tab=with-me", "/activity", "/activity?tab=mailbox", "/settings", "/settings/delete",
+  "/admin", "/docs", "/device", "/privacy", "/terms",
+];
+// What a person sees before anything is connected, allowed or asked for.
+const NEW_ACCOUNT = [
+  "/connect", "/overview", "/inbox", "/requests", "/files", "/files?tab=allowed", "/files?tab=vault",
+  "/connections", "/connections#assistants", "/connections#roles", "/terminal", "/terminal/activity",
+  "/sharing", "/sharing?tab=by-me", "/activity", "/activity?tab=mailbox", "/settings", "/device",
+];
+// Where the optional services show.
+const EVERY_SERVICE = [
+  "/overview", "/connect", "/connections", "/connections#assistants", "/files", "/files?tab=allowed",
+  "/files?tab=x", "/files?tab=gmail", "/files?tab=onedrive", "/files?tab=notion", "/settings",
+];
+const SIGNED_OUT = ["/", "/login", "/docs/connect", "/faq"];
+const SIZES = [
+  ["desktop, light", { viewport: { width: 1280, height: 800 }, colorScheme: "light" }],
+  ["desktop, dark", { viewport: { width: 1280, height: 800 }, colorScheme: "dark" }],
+  ["small desktop, light", { viewport: { width: 1000, height: 800 }, colorScheme: "light" }],
+  ["phone, light", { viewport: { width: 390, height: 844 }, colorScheme: "light" }],
+  ["phone, dark", { viewport: { width: 390, height: 844 }, colorScheme: "dark" }],
 ];
 
-const port = await new Promise((resolve) => {
-  const s = createServer().listen(0, "127.0.0.1", () => {
-    const { port } = s.address();
-    s.close(() => resolve(port));
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
   });
-});
-const base = `http://127.0.0.1:${port}`;
-const demo = spawn("uv", ["run", "-q", "python", "scripts/demo.py", "--port", String(port)], {
-  cwd: REPO,
-  stdio: ["ignore", "pipe", "inherit"],
-  detached: true,
-});
-let said = "";
-demo.stdout.on("data", (d) => (said += d));
-for (let i = 0; !said.includes("Ctrl+C") && i < 240; i++) await new Promise((r) => setTimeout(r, 250));
+const demos = [];
+async function startDemo(...flags) {
+  const port = await freePort();
+  const child = spawn("uv", ["run", "-q", "python", "scripts/demo.py", "--port", String(port), ...flags], {
+    cwd: REPO,
+    stdio: ["ignore", "pipe", "inherit"],
+    detached: true,
+  });
+  demos.push(child);
+  let said = "";
+  child.stdout.on("data", (d) => (said += d));
+  for (let i = 0; !said.includes("Ctrl+C") && i < 240; i++) await new Promise((r) => setTimeout(r, 250));
+  assert.match(said, /Ctrl\+C/, `the demo site did not start (${flags.join(" ") || "no flags"})`);
+  return { base: `http://127.0.0.1:${port}`, said };
+}
 
 let failed = 0;
 async function step(name, fn) {
@@ -56,54 +85,161 @@ async function step(name, fn) {
 }
 
 const browser = await chromium.launch();
-async function signedIn(options) {
+async function visitor(options) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   page.problems = [];
   page.on("console", (m) => m.type() === "error" && page.problems.push(m.text()));
   page.on("pageerror", (e) => page.problems.push(String(e)));
+  return page;
+}
+async function signedIn(base, options) {
+  const page = await visitor(options);
   await page.goto(`${base}/auth/login`);
   return page;
 }
 
+// Text of a button, link or summary that its own box, or a box around it, cuts off. Text
+// kept for screen readers (a 1px box) is not looked at, nor what a person can scroll to.
+function cutOff() {
+  const found = [];
+  for (const el of document.querySelectorAll("a, button, summary, [role=button], .btn")) {
+    if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.data.trim() || !node.parentElement.checkVisibility({ visibilityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const text = range.getBoundingClientRect();
+      let lost = 0;
+      for (let box = node.parentElement; box && box !== document.body; box = box.parentElement) {
+        const style = getComputedStyle(box);
+        if (style.display === "inline" || style.display === "contents") continue;
+        const edge = box.getBoundingClientRect();
+        if (edge.width <= 1 || edge.height <= 1) { lost = 0; break; }
+        if (/auto|scroll/.test(style.overflowX + style.overflowY)) break;
+        const own = el.contains(box);
+        if (own || /hidden|clip/.test(style.overflowX)) lost = Math.max(lost, text.right - edge.right, edge.left - text.left);
+        if (/hidden|clip/.test(style.overflowY)) lost = Math.max(lost, text.bottom - edge.bottom, edge.top - text.top);
+        if (style.position === "fixed") break;
+      }
+      if (lost > 1.5) found.push(`"${node.data.trim().slice(0, 60)}" by ${Math.round(lost)}px`);
+    }
+  }
+  return found;
+}
+
+async function check(page, url) {
+  page.problems.length = 0;
+  // A different address first: going from one #tab to another would not load the page.
+  await page.goto("about:blank");
+  const answer = await page.goto(url);
+  assert.equal(answer.status(), 200);
+  const seen = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    title: document.title,
+    h1: document.querySelectorAll("h1").length,
+    sideways: document.documentElement.scrollWidth - innerWidth,
+  }));
+  assert.ok(seen.lang && seen.title, "no language or title");
+  assert.equal(seen.h1, 1, `${seen.h1} h1 headings`);
+  assert.ok(seen.sideways <= 0, `scrolls sideways by ${seen.sideways}px`);
+  assert.deepEqual(await page.evaluate(cutOff), [], "text is cut off");
+  await page.evaluate(axe);
+  const axeRun = () =>
+    page.evaluate(async (runOnly) => {
+      const { violations } = await window.axe.run(document, { runOnly });
+      return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
+    }, RULES);
+  assert.deepEqual(await axeRun(), []);
+  // What a fold holds has to pass too, and fit.
+  const folds = await page.evaluate(() => {
+    const closed = document.querySelectorAll("main details:not([open])");
+    closed.forEach((d) => (d.open = true));
+    return closed.length;
+  });
+  if (folds) {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "scrolls sideways with every fold open");
+    assert.deepEqual(await page.evaluate(cutOff), [], "text is cut off with every fold open");
+    assert.deepEqual(await axeRun(), []);
+  }
+  assert.deepEqual(page.problems, []);
+}
+
+const RETURN_TO = "https://claude.ai/api/mcp/auth_callback";
+const post = async (url, body) =>
+  (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+// The address an assistant opens to ask for access, and the one `botrbac login` prints.
+async function consentUrl(base) {
+  const { client_id } = await post(`${base}/oauth/register`, {
+    client_name: "Claude",
+    redirect_uris: [RETURN_TO],
+    token_endpoint_auth_method: "none",
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+  });
+  return `${base}/oauth/authorize?${new URLSearchParams({
+    response_type: "code",
+    client_id,
+    redirect_uri: RETURN_TO,
+    code_challenge: createHash("sha256").update("a".repeat(50)).digest("base64url"),
+    code_challenge_method: "S256",
+    state: "state-from-the-app",
+    resource: `${base}/mcp`,
+  })}`;
+}
+const deviceUrl = async (base) =>
+  (await post(`${base}/api/terminal/device`, { hostname: "laptop", os: "linux" })).verification_uri_complete;
+
 try {
-  assert.match(said, /Ctrl\+C/, "the demo site did not start");
+  const { base, said } = await startDemo();
   const token = said.match(/Bearer (\S+)/)[1];
 
-  for (const [name, options] of [
-    ["desktop, light", { viewport: { width: 1280, height: 800 }, colorScheme: "light" }],
-    ["desktop, dark", { viewport: { width: 1280, height: 800 }, colorScheme: "dark" }],
-    ["phone, light", { viewport: { width: 390, height: 844 }, colorScheme: "light" }],
-    ["phone, dark", { viewport: { width: 390, height: 844 }, colorScheme: "dark" }],
-  ]) {
-    const page = await signedIn(options);
-    for (const at of PAGES) {
-      await step(`${at} (${name})`, async () => {
-        page.problems.length = 0;
-        // A different address first: going from one #tab to another would not load the page.
-        await page.goto("about:blank");
-        const answer = await page.goto(base + at);
-        assert.equal(answer.status(), 200);
-        const seen = await page.evaluate(() => ({
-          lang: document.documentElement.lang,
-          title: document.title,
-          h1: document.querySelectorAll("h1").length,
-          sideways: document.documentElement.scrollWidth - innerWidth,
-        }));
-        assert.ok(seen.lang && seen.title, "no language or title");
-        assert.equal(seen.h1, 1, `${seen.h1} h1 headings`);
-        assert.ok(seen.sideways <= 0, `scrolls sideways by ${seen.sideways}px`);
-        await page.evaluate(axe);
-        const wrong = await page.evaluate(async (runOnly) => {
-          const { violations } = await window.axe.run(document, { runOnly });
-          return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`);
-        }, RULES);
-        assert.deepEqual(wrong, []);
-        assert.deepEqual(page.problems, []);
+  const fresh = await startDemo("--new-account");
+  const every = await startDemo("--every-service");
+
+  const consents = [["", base], ["new account, ", fresh.base], ["every service, ", every.base]];
+  for (const consent of consents) consent.push(await consentUrl(consent[1]));
+  const code = new URL(await deviceUrl(base)).search;
+  for (const [name, options] of SIZES) {
+    for (const [label, site, pages] of [
+      ["", base, PAGES], ["new account, ", fresh.base, NEW_ACCOUNT], ["every service, ", every.base, EVERY_SERVICE],
+    ]) {
+      const page = await signedIn(site, options);
+      for (const at of pages) await step(`${at} (${label}${name})`, () => check(page, site + at));
+      const [, , consent] = consents.find(([l]) => l === label);
+      await step(`consent page (${label}${name})`, async () => {
+        await check(page, consent);
+        // Without Drive, connecting it comes first and the assistant waits.
+        const next = site === fresh.base ? page.locator("#waiting-client") : page.getByRole("button", { name: "Allow" });
+        assert.ok(await next.count(), "nothing to go on with");
       });
+      if (site === base) {
+        await step(`a request (${name})`, async () => {
+          await page.goto(`${base}/requests`);
+          const at = await page.locator('main a[href^="/requests/"]').first().getAttribute("href");
+          await check(page, base + at);
+        });
+        await step(`a computer's code (${name})`, async () => {
+          await check(page, `${base}/device${code}`);
+          assert.ok(await page.getByRole("button", { name: /Approve/ }).count(), "no Approve button");
+        });
+      }
+      await page.context().close();
     }
-    await page.context().close();
+    const guest = await visitor(options);
+    for (const at of SIGNED_OUT) await step(`${at} (signed out, ${name})`, () => check(guest, base + at));
+    await guest.context().close();
   }
+
+  await step("A new account goes from Overview to Google in one click, then to Files", async () => {
+    const page = await signedIn(fresh.base, SIZES[0][1]);
+    await page.goto(`${fresh.base}/overview`);
+    assert.equal(await page.locator("#site-nav").getByRole("link", { name: "Connections" }).count(), 1);
+    await page.getByRole("button", { name: "Connect Google Drive" }).click();
+    await page.waitForURL((url) => url.pathname === "/files");
+    await page.context().close();
+  });
 
   const call = async (name, args = {}) => {
     const r = await fetch(`${base}/mcp`, {
@@ -117,7 +253,7 @@ try {
     });
     return { status: r.status, body: await r.text() };
   };
-  const page = await signedIn({ viewport: { width: 1280, height: 800 } });
+  const page = await signedIn(base, { viewport: { width: 1280, height: 800 } });
   const row = (name) => page.locator("li, tr, .row").filter({ hasText: name }).last();
 
   await step("Allow gives an assistant a file, Remove takes it away", async () => {
@@ -161,7 +297,7 @@ try {
   console.log("FAIL ", error.message);
 } finally {
   await browser.close();
-  process.kill(-demo.pid, "SIGTERM"); // uv and the Python it started
+  for (const demo of demos) process.kill(-demo.pid, "SIGTERM"); // uv and the Python it started
 }
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

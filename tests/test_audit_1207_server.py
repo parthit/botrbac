@@ -114,7 +114,7 @@ def test_inbox_is_one_pane_wherever_two_do_not_fit() -> None:
 
 def test_long_button_labels_wrap_on_phones_and_wide_tables_scroll_in_place() -> None:
     css = (TEMPLATES_DIR / "app.css").read_text()
-    assert ".card form > button.primary { white-space: normal;" in css
+    assert ".card form > button { white-space: normal;" in css
     # The three-column table of agents is wider than a phone: it scrolls inside its box.
     page = (TEMPLATES_DIR / "site" / "terminal.html").read_text()
     wrap = page.index('<div class="gtable-wrap"')

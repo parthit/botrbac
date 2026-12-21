@@ -9,6 +9,9 @@ On this page: [Pair your own assistants](#pair-your-own-assistants) · [Mailbox]
 
 ## Pair your own assistants
 
+Pairings between your own assistants are on **Activity → Mailbox**. Pairings with other people are on
+**Sharing → Pairings** ([sharing.md](sharing.md)). Each page links to the other.
+
 Start a pairing in one assistant and join with the code from the other. Each
 assistant gets its own inbox. One approval on the Activity page (Mailbox) turns it on, and disconnecting either
 app turns it off. It shares nothing new, because both assistants already see the same Drive. Each connected

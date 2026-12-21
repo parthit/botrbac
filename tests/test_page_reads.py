@@ -334,10 +334,11 @@ def connected(p2_app, memstore):
 
 # Round trips for one page of a person with one folder allowed and one app connected.
 # Before page_reads: 16, 12, 17, 16, 10 and 15. One of them, on every page, is the
-# account's rate limit, counted beside the others.
+# account's rate limit, counted beside the others. /files reads whether the Vault holds
+# anything beside the rest, to show its tab or fold it under Extras.
 PAGE_TRIPS = {
     "/overview": 16,
-    "/files": 10,
+    "/files": 11,
     "/connections": 13,
     "/activity": 14,
     "/sharing": 9,

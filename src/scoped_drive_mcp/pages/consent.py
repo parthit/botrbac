@@ -14,7 +14,14 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from ..audit import audit_owner
 from ..auth import current_actor
-from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE, SCOPE, AuthorizeError, QueryMapping
+from ..mcp_oauth import (
+    APP_ROLES,
+    DEFAULT_APP_ROLE,
+    SCOPE,
+    UNKNOWN_CLIENT,
+    AuthorizeError,
+    QueryMapping,
+)
 from ..policy import FEATURES, feature_default
 from .kit import FormHandler, Handler, Kit
 
@@ -54,6 +61,18 @@ def consent_pages(kit: Kit) -> ConsentPages:
                     return _parked_redirect(request, target)
                 return RedirectResponse(target, status_code=303)
         status = 403 if exc.error == "access_denied" else 400
+        if exc.description == UNKNOWN_CLIENT:
+            return render(
+                request,
+                "error.html",
+                status,
+                title="This assistant needs to be added again",
+                message=exc.description,
+                actions=[
+                    {"href": "/docs/connect", "label": "How to add an assistant", "primary": True},
+                    {"href": "/", "label": "Back to home"},
+                ],
+            )
         return render(request, "error.html", status, message=exc.description)
 
     def _parked_redirect(request: Request, url: str) -> Response:

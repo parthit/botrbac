@@ -188,7 +188,7 @@ def test_login_page_is_public(c) -> None:
         (
             "/",
             (
-                "Give each AI agent a role",
+                "You pick what each AI agent may use; everything else is refused.",
                 "OneDrive files you allow",
                 "Google Drive",
                 ">Privacy policy</a>",

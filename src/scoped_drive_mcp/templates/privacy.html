@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Privacy policy{% endblock %}
 {% block canonical_path %}/privacy{% endblock %}
-{% block description %}How Bot RBAC handles your data: sign-in shares only your email, AI agents see only the files you allow, and contents are never sold or used to train models.{% endblock %}
+{% block description %}How Bot RBAC handles your data: sign-in shares only your email, AI agents see only the files you allow, and Bot RBAC does not sell them or train on them.{% endblock %}
 {% block content %}
 <div class="card">
   <h1>Privacy policy</h1>
@@ -16,7 +16,7 @@
      the features of the app.</p>
   <p>This deployment is run by the person who set it up. Any verified Google account can
      sign in, unless that person limited sign-in to a list of addresses. You sign in with
-     your own Google account and tick your own files. The assistant uses that same account.
+     your own Google account and choose your own files. The assistant uses that same account.
      Each person’s files stay separate. The support email shown on the
      Google sign-in screen is the contact for this app.</p>
 
@@ -37,7 +37,7 @@
         closed to this app. This server further limits an assistant to the items you
         have allowed. Files the assistant creates inside an allowed folder are included.</li>
   </ul>
-  <p>We do not ask for your name, contacts, Gmail, or other Google products.</p>
+  <p>Neither sign-in nor Google Drive asks for your name, contacts, email messages, or other Google products. Gmail is a separate, optional connection, described <a href="#gmail-data">below</a>; nothing in your mail is reachable unless this site offers it and you connect it.</p>
   <p>What an assistant can do depends on the access level you gave it: search,
      reading text, creating files and folders, editing, renaming, and moving an item to
      Drive’s trash. This app has no tool to permanently delete a file, to change who a
@@ -84,8 +84,8 @@
      Connections to delete the tokens and ask X to revoke them, or remove Bot RBAC on X under
      Settings → Security and account access → Apps and sessions.</p>
 
-  <h2>Gmail data we access</h2>
-  <p>Connecting Gmail is optional, and only offered to the accounts this deployment lists.
+  <h2 id="gmail-data">Gmail data we access</h2>
+  <p>Connecting Gmail is optional, and only offered where this deployment has set it up.
      Google then asks you to let Bot RBAC read your email. Google can’t limit that to some
      messages, so this app lets an assistant read only mail under the Gmail labels you allow
      on Files, never mail in spam or trash, and only for the assistants you turn Gmail on
@@ -124,7 +124,7 @@
     <li>The Google refresh token from connecting Google Drive, encrypted at rest, so the server can keep calling Drive
         after you close the browser. It is stored in Redis (Upstash) or Postgres, whichever
         this deployment uses.</li>
-    <li>The list you ticked: the Drive file and folder ids.</li>
+    <li>Your Allowed list: the Drive file and folder ids.</li>
     <li>Access requests, kept for 7 days: a request id, the file id, a short description,
         the tool name, the connection name, your decision, and the file name only when your
         sign-in can already see that file.</li>
@@ -136,7 +136,7 @@
     <li>A signed session cookie in your browser for about 8 hours. Signing out deletes
         that cookie. The server keeps a matching record for the same time, so you can sign out
         everywhere. It does not contain your files, and signing out does not delete the
-        stored refresh token or the list you ticked.</li>
+        stored refresh token or your Allowed list.</li>
     <li>If an assistant connects with OAuth: the name it registered and the tokens for
         that connection, so you can disconnect it.</li>
   </ul>
@@ -178,11 +178,13 @@
   <p>Google holds your files and handles sign-in. The assistant you connect receives the
      tool result for items you allowed, including file text when it reads a file. That
      assistant is a separate service. Sending the result there is the feature you turned
-     on by connecting it and ticking those items. What the assistant does next is covered
+     on by connecting it and allowing those items. What the assistant does next is covered
      by its own terms.</p>
-  <p>The app runs on Vercel. The encrypted token, the list you ticked, requests, activity log, and
+  <p>The app runs on Vercel. The encrypted token, your Allowed list, requests, activity log, and
      mailbox text are stored in Upstash Redis or Postgres so the gateway can run. Files held for a
-     while are kept there or in Vercel Blob, encrypted.</p>
+     while are kept there or in Vercel Blob. They are encrypted, except a file being uploaded in
+     parts, which waits there without our encryption until the upload is finished or cancelled,
+     or for at most 15 minutes.</p>
   <p>If you turn on push notifications, your browser’s maker (Google, Apple, Mozilla or Microsoft)
      delivers them. If this server sends email, its mail provider delivers it.</p>
   <p>Vercel also measures how fast pages load and how many times each page is viewed
@@ -205,7 +207,8 @@
   <p>We do not sell Google user data. We do not transfer it to advertising platforms, data
      brokers, or information resellers. We do not use it for advertising or to determine
      credit-worthiness or for lending. We do not use it to create, train, or improve a
-     machine learning or artificial intelligence model.</p>
+     machine learning or artificial intelligence model. The assistant you connected receives what it
+     reads: what its maker does with that is set by its own terms and settings, not by us.</p>
   <p>We do not pass Google user data to anyone other than the assistant you connected,
      except to keep the service secure, to comply with the law, or as part of a transfer
      of this deployment after you agree. People do not read your file contents through

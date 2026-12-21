@@ -67,7 +67,7 @@ The extension's icon shows the rules, the role they come from, and a log that st
 
 ![The popup: status, the role's rules, and the local log](images/tab-guard-popup.png)
 
-Terminal → Activity on the website gets a row for each thing that was blocked, with the rule that blocked
+Terminal → Agent activity on the website gets a row for each thing that was blocked, with the rule that blocked
 it:
 
 ![Activity: An assistant tried to use a website; An assistant tried to send or change something](images/tab-guard-activity.png)

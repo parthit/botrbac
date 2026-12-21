@@ -65,7 +65,7 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   the Requests table, `/requests/<id>`): `request_pill`/`status_pill`, `reason_quote` for an assistant's
   own words, and `quick_decide` for Approve / Deny / More choices. Change them there, not per page; the
   Inbox's facts (`inbox.py`) keep the request page's order.
-- The header menu reads Overview, Inbox, Files, Connections, Terminal, Sharing, Activity, then **Help**
+- The header menu reads Overview, Inbox, Files, Connections, Activity, Terminal, Sharing, then **Help**
   (the public guides) and **Settings** as round icon buttons at the right, then the account menu (Manage
   people for admins, Sign out). Their names are tooltips and visually hidden labels on wide screens and
   written out in the phone menu. Icons come from `icon()` in `_icons.html`: line drawings in
@@ -77,6 +77,10 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   is set up again after a live search swaps the results in.
 - Connections → Services names the services this server could offer but doesn't (their keys are not set)
   in one **Not on this server** card, from `DashboardContext.unoffered_connections()`.
+- The menu is on every signed-in page, `/connect` included. Core parts come first; the rest are extras: a
+  part that is not Core carries its **Beta** or **Experimental** mark from `_stage.html`, and an extra nobody
+  has used yet sits in a folded `<details>` (“Add another service”, “Extras”) that is open or gone once it is
+  in use. `maturity.py` holds the marks and a guard test keeps it equal to README.md's tables.
 - Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
   page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
   on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files

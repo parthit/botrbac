@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from scoped_drive_mcp.config import Role
+from scoped_drive_mcp.maturity import MATURITY
 from scoped_drive_mcp.policy import OPT_IN_TOOLS, ROLE_TOOLS
 
 REPO = Path(__file__).resolve().parent.parent
@@ -37,10 +38,21 @@ _ROW = re.compile(r"^\| (?P<tools>.+?) \|(?P<v>[^|]*)\|(?P<e>[^|]*)\|(?P<a>[^|]*
 
 def _tools_md_table() -> dict[str, set[str]]:
     by_role: dict[str, set[str]] = {"viewer": set(), "editor": set(), "admin": set()}
+    rows = 0
     for line in (REPO / "docs" / "tools.md").read_text().splitlines():
         m = _ROW.match(line)
+        if m and m["tools"] == "Tool":
+            # The dashboard's words come first, and the columns are read in this order below.
+            headers = [m[c].strip() for c in "vea"]
+            assert headers == [
+                "Read only (`viewer`)",
+                "Read and edit (`editor`)",
+                "Full (`admin`)",
+            ], f"docs/tools.md: name the access levels as the dashboard does, got {headers}"
+            rows += 1
         if not m or not m["tools"].startswith("`"):
             continue
+        assert rows, "docs/tools.md: a tool table needs its header row"
         # A row names one or more tools as `name(...)`; descriptions in parentheses follow.
         names = re.findall(r"`([a-z_]+)\(", m["tools"])
         for role in by_role:
@@ -347,3 +359,95 @@ def test_vercelignore_keeps_every_file_the_deploy_needs() -> None:
     assert not dropped, f".vercelignore would leave files out of the deploy: {dropped}"
     for needed in ("vercel.json", "requirements.txt", "api/index.py", "pyproject.toml"):
         assert not _ignored(needed, patterns), needed
+
+
+# --- One word for each thing (docs/glossary.md), and claims the code can keep --------------------
+
+_PUBLIC_TEXT = (
+    "README.md",
+    "docs/*.md",
+    "src/scoped_drive_mcp/site_pages.py",
+    "src/scoped_drive_mcp/templates/**/*.html",
+    "src/scoped_drive_mcp/templates/**/*.txt",
+)
+
+_NOT_AGAIN: tuple[tuple[str, str], ...] = (
+    (r"\bunticks? (?:it|a|an|the) (?:file|folder|item)?\b", "the dashboard's button says Remove"),
+    (r"give (?:each|every|an?) (?:AI )?(?:agent|assistant) (?:a|its) role", "say access level"),
+    (r"Allow Bot RBAC to access", "the button says Connect Google Drive, Connect Notion, ..."),
+    (r"\bUnknown client\b", "say what happened and what to do"),
+    (
+        r"(?:never|not) (?:\w+ ){0,8}?used to train a model",
+        "only true of Bot RBAC, not of the assistant's maker",
+    ),
+    (r"Terminal (?:→|›|>) Activity\b", "the tab is called Agent activity"),
+)
+
+
+@pytest.mark.parametrize(("pattern", "why"), _NOT_AGAIN)
+def test_replaced_words_do_not_come_back(pattern: str, why: str) -> None:
+    found = []
+    for glob in _PUBLIC_TEXT:
+        paths = sorted(REPO.glob(glob))
+        assert paths, f"nothing matches {glob}: update _PUBLIC_TEXT"
+        for path in paths:
+            text = re.sub(r"\s+", " ", path.read_text())
+            found += [
+                f"{path.relative_to(REPO)}: …{text[max(0, m.start() - 40) : m.end() + 40]}…"
+                for m in re.finditer(pattern, text, re.IGNORECASE)
+            ]
+    assert not found, f"{why}:\n" + "\n".join(found)
+
+
+def test_an_assistant_has_an_access_level_not_a_role() -> None:
+    """A role is a tool role, on Terminal pages (docs/glossary.md)."""
+    phrase = re.compile(
+        r"(?:app|assistant|connection)(?:’|')s (?:own )?role\b"
+        r"|\broles? (?:for|of|per) (?:(?:each|every|an|the) )?(?:connected )?"
+        r"(?:assistant|app|connection)\b"
+        r"|(?:app|assistant)s? (?:gets? |has |have )?(?:a|its|their) role\b",
+        re.IGNORECASE,
+    )
+    # Explains RBAC in general, and says that Bot RBAC calls the role an access level.
+    explainer = SRC / "templates" / "site" / "access_control.html"
+    assert "Bot RBAC calls it the access level" in explainer.read_text()
+    found = []
+    for path in sorted((SRC / "templates").rglob("*.html")):
+        if path != explainer:
+            text = re.sub(r"\{#.*?#\}|<[^>]+>", "", path.read_text(), flags=re.DOTALL)
+            found += [f"{path.name}: {m[0]}" for m in phrase.finditer(re.sub(r"\s+", " ", text))]
+    assert not found, f"say access level or file list: {found}"
+
+
+_PART_IN_README = {
+    "Terminal": "terminal",
+    "Notion": "notion",
+    "OneDrive": "onedrive",
+    "File lists": "file_lists",
+    "Sharing": "sharing",
+    "Gmail": "gmail",
+    "X": "twitter",
+    "Vault": "vault",
+    "Keys": "keys",
+    "Mailbox": "mailbox",
+    "Tab Guard": "tab_guard",
+    "Sandbox VM": "sandbox_vm",
+    "Agent identity": "agent_identity",
+}
+
+
+def test_maturity_marks_match_the_readme() -> None:
+    """The dashboard's Beta and Experimental marks (maturity.py) and README.md say the same."""
+    text = (REPO / "README.md").read_text()
+    table = text.split("## How mature each part is", 1)[1].split("\n## ", 1)[0]
+    beta = next(line for line in table.splitlines() if line.startswith("| **Beta**"))
+    documented = {"Terminal": "Beta"} if "[Terminal]" in beta else {}
+    extras = text.split("## Also included", 1)[1].split("\n## ", 1)[0]
+    for line in extras.splitlines():
+        cells = [c.strip() for c in line.strip("| ").split(" | ")]
+        if len(cells) == 3 and cells[0].startswith("["):
+            for name in re.findall(r"\[([^\]]+)\]", cells[0]):
+                documented[name[0].upper() + name[1:]] = cells[2]
+    documented["Mailbox"] = documented.pop("Mailbox and plans")
+    assert set(documented) == set(_PART_IN_README), "name the new part in _PART_IN_README"
+    assert {_PART_IN_README[name]: status for name, status in documented.items()} == MATURITY

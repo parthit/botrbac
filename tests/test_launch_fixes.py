@@ -275,13 +275,14 @@ def test_contact_email_must_be_one_address() -> None:
         make_settings(contact_email="a@b.com, c@d.com")
 
 
-def test_nav_has_assistants_and_hides_while_connecting_drive(p2_app) -> None:
+def test_the_menu_stays_while_connecting_drive(p2_app) -> None:
     from tests.dash import sign_in
 
     c = client(p2_app)
     sign_in(c)
     connect_page = c.get("/connect").text
-    assert 'href="/files"' not in connect_page.split("</nav>")[0]
+    for place in ("/overview", "/files", "/connections", "/activity"):
+        assert f'href="{place}"' in connect_page.split("</nav>")[0], place
     assert login(c).status_code in (200, 303)
     page = c.get("/overview").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]

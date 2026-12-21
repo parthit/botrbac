@@ -60,7 +60,7 @@ and you choose **Allow** once more.
 | An agent says "Blocked by Bot RBAC: … not in role …" | The computer's role does not list that tool. The message names the pattern to add; add it on **Terminal → Tool roles** if you want to allow it ([terminal.md](terminal.md#roles)) |
 | "Blocked by Bot RBAC: not logged in" for every tool | Run `botrbac login` on that computer. `botrbac doctor` lists anything else that is missing, each with its fix |
 | Every tool is blocked after a while offline | The computer could not check in for longer than the role's offline grace. Reconnect, then run `botrbac sync` ([Offline](terminal-reference.md#offline)) |
-| A computer's calls don't show on **Terminal → Activity** | They are sent every minute from a running gateway, after `botrbac run`, and on `botrbac sync`. Run `botrbac status` to see how many rows are waiting |
+| A computer's calls don't show on **Terminal → Agent activity** | They are sent every minute from a running gateway, after `botrbac run`, and on `botrbac sync`. Run `botrbac status` to see how many rows are waiting |
 | The Tab Guard icon shows **!** | The extension cannot reach `botrbac` on this computer. Run `botrbac tab-guard install` again; the popup says what it last heard. The last rules it got stay in force |
 | Tab Guard limits nothing | A role with no browser sites limits nothing. Add sites under **Terminal → Tool roles → Assistants in the browser** ([tab-guard.md](tab-guard.md#set-it-up)) |
 

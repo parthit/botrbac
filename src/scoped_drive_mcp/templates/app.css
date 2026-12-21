@@ -2672,7 +2672,8 @@ details.extras > summary .muted { font-weight: 400; font-size: 15px; }
 .tabs-extras[open] > summary::after { transform: rotate(90deg); }
 .tabs-extras > summary:focus-visible { outline-offset: -3px; border-radius: 6px; }
 @media (max-width: 720px) {
-  .tabs-extras { display: block; }
+  .tabs-extras { display: block; max-width: 100%; }
+  .tabs-extras[open] { flex: 1 1 100%; }
   .tabs-extras > summary { box-shadow: inset 0 -1px 0 var(--line); }
 }
 details.card.advanced > summary h2 { margin: 0; }
@@ -2708,3 +2709,4 @@ details.card.advanced[open] > summary { margin-bottom: 12px; }
   table.allowed-table:has(> thead th.pick) td.pick { position: absolute; top: 14px; left: 14px; }
   table.allowed-table .pill { padding: 1px 8px; }
 }
+p#extras { margin-top: 20px; }

@@ -177,7 +177,7 @@ def settings_pages(
         role_items: dict[str, int] = {}
         if ctx.agent_roles is not None:
             # What a role reaches: its own items and the ones marked for every assistant.
-            shared = ctx.agent_roles.shared()
+            shared = ctx.agent_roles.shared(listed=True)
             role_items = {
                 r.slug: sum(1 for i in dict.fromkeys([*r.items, *shared]) if i in entries)
                 for r in ctx.agent_roles.all()
@@ -326,7 +326,7 @@ def settings_pages(
                 "roles": [{"role": r, "live": [i for i in r.items if i in entries]} for r in roles],
                 # Marked for every assistant on Files, Allowed: each role reaches these too.
                 "shared_count": (
-                    sum(1 for i in ctx.agent_roles.shared() if i in entries)
+                    sum(1 for i in ctx.agent_roles.shared(listed=True) if i in entries)
                     if ctx.agent_roles is not None
                     else 0
                 ),
