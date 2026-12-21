@@ -137,6 +137,8 @@
     var programs = editor.querySelector("#programs");
     var sum = editor.querySelector("#role-sum");
     var shellOpen = editor.querySelector("#shell-open");
+    var anything = editor.querySelector("#shell-anything");
+    var anyNames = anything ? anything.getAttribute("data-names").split(" ") : [];
     var toolBoxes = editor.querySelectorAll("input[data-tool]");
     var lines = function (text) {
       return (text || "").split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
@@ -177,6 +179,15 @@
       (programs ? programs.value : "").split(/[,\s]+/).forEach(function (n) { if (n) names.push(n.replace(/^cmd\//, "")); });
       lines(area && area.value).forEach(function (p) { if (p.indexOf("cmd/") === 0) names.push(p.slice(4)); });
       if (shellOpen) shellOpen.hidden = names.length > 0;
+      if (anything) {
+        var free = names.filter(function (n, i) {
+          if (names.indexOf(n) !== i) return false;
+          if (n.slice(-1) === "*") return anyNames.some(function (k) { return k.indexOf(n.slice(0, -1)) === 0; });
+          return anyNames.indexOf(n.replace(/-?[0-9][0-9.]*$/, "")) !== -1 || anyNames.indexOf(n) !== -1;
+        });
+        anything.hidden = !free.length;
+        anything.querySelector("[data-which]").textContent = free.join(", ");
+      }
       if (sum) {
         var everything = lines(area && area.value).indexOf("*") !== -1;
         var text = everything ? "Allows every tool." : "Allows " + allowed + " of the " + toolBoxes.length + " tools listed.";

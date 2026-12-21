@@ -88,7 +88,7 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
     `--user-data-dir=${profile}`,
     `--disable-extensions-except=${GUARD},${AGENT}`,
     `--load-extension=${GUARD},${AGENT}`,
-    "--host-resolver-rules=MAP *.test 127.0.0.1",
+    "--host-resolver-rules=MAP *.test 127.0.0.1,MAP *.test. 127.0.0.1",
     `--window-size=${size}`,
     "--no-first-run",
     "--no-sandbox",
@@ -107,10 +107,11 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
       // A worker the browser is still starting (or restarting) can refuse: try again.
       const open = await new Promise((ok) => { ws.onopen = () => ok(true); ws.onerror = () => ok(false); });
       if (!open) continue;
-      seen.add(target.id);
       const worker = new Worker(ws);
       // Chromium's own component extensions have workers too, some without `chrome`.
       const name = await worker.call(() => globalThis.chrome?.runtime?.getManifest().name || "").catch(() => "");
+      // Asked too early, a worker has no name yet: ask again on the next round.
+      if (name) seen.add(target.id);
       worker.id = new URL(target.url).hostname;
       if (name.startsWith("Bot RBAC")) workers.guard = worker;
       else if (name.startsWith("Stand-in")) workers.agent = worker;
@@ -123,9 +124,16 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
   };
   if (!workers.guard || !workers.agent) {
     close();
-    throw new Error("the extensions did not start");
+    const missing = ["guard", "agent"].filter((name) => !workers[name]);
+    throw new Error(`the extensions did not start (no worker: ${missing.join(", ")})`);
   }
-  return { ...workers, close };
+  // Ends Tab Guard's worker the way Chrome does when it wants the memory back.
+  const stopGuard = async () => {
+    const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
+    const target = list.find((t) => t.type === "service_worker" && t.url.includes(workers.guard.id));
+    await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`);
+  };
+  return { ...workers, close, stopGuard, profile };
 }
 
 // A port nobody is listening on, so a second run (or anything else) never collides.

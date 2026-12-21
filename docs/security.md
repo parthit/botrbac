@@ -1110,18 +1110,24 @@ is anything the shell evaluates as arithmetic or expands later (an assignment to
 another integer variable other than a plain number, `declare -i`/`-n`, `let`, a subscript or a prompt
 variable such as `PS4` handed to a builtin), a wrapper option the shell could split into more words
 (`env -u{X,} …`, `xargs -E $v …`), and a redirect to `/dev/tcp` or `/dev/udp` (or to a variable or `~`
-that could become one), which bash opens as a network connection; git told to run another program (`git -c`
-or `--config-env` with a setting such as `core.fsmonitor`, `core.sshCommand` or `alias.*`, `--git-dir`,
-`--work-tree`, `GIT_DIR`, `GIT_CONFIG_*` and the other variables that point it at another config,
-`rebase --exec`, `bisect run`, `submodule foreach`), with `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER` and
-the like checked as commands of their own; and
+that could become one), which bash opens as a network connection. git is held to allowlists of commands, options before the
+command, settings and `GIT_*` variables (`src/botrbac_cli/gitcmd.py`), with the options that name a program
+and `ext::` or `name::` addresses refused. Variables that choose which program or library runs (`HOME`,
+`PATH` with a folder an agent can write to, `LD_*`, `DYLD_*`, `BASH_ENV`, `XDG_*` …) are refused, as are
+options of common programs that start another one (`tar --to-command`, `sed e`, `curl -K`), and `find -exec`,
+`rsync -e`, `GIT_SSH_COMMAND`, `GIT_EDITOR`, `PAGER` and the like are checked as commands of their own.
+The check refuses the call if it is not done in 15 seconds; and
 only program names go in the row's reason (the command itself only sealed, with Record commands on). Wrappers such as `sudo`, `doas`, `env`, `xargs`, `nice`, `stdbuf`, `timeout`, `flock` and `busybox` must be allowed themselves as well
 as the program they run. This too
-protects against the agent, not the machine's owner, and it goes by name: a file called `gh` anywhere counts
-as `gh`, and a program that starts others (`make`, `npm run`, `find -exec`, `watch`, `git` aliases, a
-script) runs what it runs. git run inside a bare repository the agent filled in, or a repository it
-copied in with its `.git`, reads that repository's config; `safe.bareRepository=explicit` in the person's
-git config closes the first. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
+protects against the agent, not the machine's owner, and it goes by name. `cmd/gh` means the `gh` in a
+system folder or a folder agents may not write to, not a file called `gh` anywhere, but a program that runs
+what it is given (`make`, `npm`, `node`, `python3`, `docker`, a script) runs anything, so a role that allows
+one allows everything; `botrbac doctor` and the role page say so. A program outside botrbac's lists is
+trusted by its name, a repository's own hooks run on git commands, and an agent running as root can replace
+programs. A bare repository the agent laid out as files brings its own config: botrbac refuses one it
+finds when the hook runs, and `safe.bareRepository=explicit` in the person's git config closes the case where
+it appears while the command runs. A repository unpacked from an archive with its `.git` is taken for the
+person's own. Allow such programs only when that is acceptable. A role without `cmd/` patterns leaves the
 shell tool all or nothing, as before.
 
 `/terminal/setup.md` and `/terminal/install.sh` are public and hold no secrets. Three values are baked into

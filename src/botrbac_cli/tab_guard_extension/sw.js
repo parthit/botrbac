@@ -8,10 +8,13 @@
 // (declarativeNetRequest rules for the tabs it holds, and for the service workers of
 // the sites open in them); another extension cannot remove them.
 importScripts("rules.js");
-const { NO_RULES, hostOf, covering, siteBlock, readOnly, tabRules, workerRules } = TabGuardRules;
+const { NO_RULES, hostOf, covering, siteBlock, readOnly, limits, tabRules, workerRules } = TabGuardRules;
 
 const HOST = "com.botrbac.tab_guard";
-const POLL_MS = 300;
+// How long an assistant can have a tab before it is held. Chrome has no event for another
+// extension attaching a debugger, so this worker asks, often while the role has rules.
+const POLL_MS = 100;
+const IDLE_POLL_MS = 500; // while the role limits nothing
 const RULES_EVERY_MS = 30_000;
 const REPORT_EVERY_MS = 60_000; // one Activity row a minute for the same rule on a tab
 const LOG_MAX = 200;
@@ -54,7 +57,7 @@ async function refresh() {
   const before = JSON.stringify(rules);
   try {
     const reply = await chrome.runtime.sendNativeMessage(HOST, { type: "rules" });
-    if (reply?.ok) {
+    if (reply?.ok && reply.rules && typeof reply.rules === "object") {
       rules = { ...NO_RULES, ...reply.rules };
       status = { linked: true, error: "", role: reply.role || "", site: reply.site || "", at: Date.now() };
     } else {
@@ -75,11 +78,11 @@ async function refresh() {
 // One change to Chrome's rules at a time, each made from the state as it is when it
 // runs. Two at once would both add rules, and only one set would be remembered and
 // removed later.
-let ruleWork = Promise.resolve();
+let ruleWork = inherit().catch((error) => console.warn("Tab Guard: could not read its rules", error));
 let retry = false;
 function sync() {
   const run = ruleWork.then(async () => {
-    const made = [];
+    let made = [];
     if (guarded.size) {
       made.push(...tabRules(rules, { excludedTabIds: [NO_TAB, ...free] }, nextRule));
       const hosts = [...new Set([...guarded.values()].flatMap((e) => [...e.hosts]))];
@@ -87,12 +90,18 @@ function sync() {
     }
     nextRule += made.length;
     try {
-      await chrome.declarativeNetRequest.updateSessionRules({
-        removeRuleIds: [...live.keys()],
-        addRules: made.map((m) => m.rule),
+      const apply = () =>
+        chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [...live.keys()], addRules: made.map((m) => m.rule) });
+      await apply().catch((error) => {
+        // One pattern this Chrome does not take would refuse them all: the rules for whole
+        // sites, which have none, still go in.
+        console.warn("Tab Guard: rules without patterns only", error);
+        made = made.filter((m) => !m.rule.condition.regexFilter);
+        return apply();
       });
       live = new Map(made.map((m) => [m.rule.id, m.note]));
       retry = false;
+      chrome.storage.session.set({ notes: Object.fromEntries(live) }).catch(() => {});
     } catch (error) {
       // Chrome refused the change (its rule limit, say). Chrome applies a change whole
       // or not at all, so the old rules stand; the next poll tries again.
@@ -102,6 +111,21 @@ function sync() {
   });
   ruleWork = run;
   return run;
+}
+
+// The rules a worker the browser stopped left in Chrome. They stay in force until this one
+// has looked at the tabs itself and replaced them, so a restart lets nothing through. The
+// tabs they leave alone are the ones that were the person's.
+async function inherit() {
+  const old = await chrome.declarativeNetRequest.getSessionRules().catch(() => []);
+  const { notes = {} } = await chrome.storage.session.get("notes").catch(() => ({}));
+  live = new Map(old.map((r) => [r.id, notes[r.id] || null]));
+  nextRule = Math.max(0, ...live.keys()) + 1;
+  const skipped = old.find((r) => r.condition.excludedTabIds)?.condition.excludedTabIds;
+  const held = Boolean(skipped);
+  for (const tab of await chrome.tabs.query({})) {
+    if (!guarded.has(tab.id) && (!held || skipped.includes(tab.id))) free.add(tab.id);
+  }
 }
 
 // Whether an assistant has a tab right now (not only tabs that one of its pages opened).
@@ -124,7 +148,7 @@ async function show(tabId) {
   chrome.action.setBadgeBackgroundColor({ tabId, color: "#b8411b" }).catch(() => {});
   if (!hostOf(tab.url || "")) return;
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["guard.js"] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["guard.js"], injectImmediately: true });
     await chrome.tabs.sendMessage(tabId, { botrbac: look ? "bar" : "clear" });
   } catch {
     // A page extensions cannot script (the Web Store): no bar there, the rules still hold.
@@ -177,7 +201,8 @@ async function take(tabId, url) {
   } else {
     await log("taken", { tabId, host, look: Boolean(readOnly(rules, host)) });
   }
-  await show(tabId);
+  // Not waited for: a page that never finishes loading must not hold up the next look.
+  show(tabId);
 }
 
 // A page in a held tab opened this one: hold it too.
@@ -269,33 +294,38 @@ async function tick() {
   if (retry) await sync();
 }
 
+let looking = null;
+function poll() {
+  looking ??= tick()
+    .catch((error) => console.warn("Tab Guard: could not look at the tabs", error))
+    .finally(() => (looking = null));
+  return looking;
+}
+function keepPolling() {
+  setTimeout(() => poll().finally(keepPolling), limits(rules) ? POLL_MS : IDLE_POLL_MS);
+}
+
 function start() {
   ready ??= (async () => {
-    // Rules from a worker the browser stopped would stay behind with nobody to remove them.
-    const old = await chrome.declarativeNetRequest.getSessionRules();
-    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: old.map((r) => r.id) });
     const kept = await chrome.storage.local.get(["rules", "status"]);
     if (kept.rules) rules = { ...NO_RULES, ...kept.rules };
     if (kept.status) status = kept.status;
-    for (const tab of await chrome.tabs.query({})) if (!guarded.has(tab.id)) free.add(tab.id);
+    await ruleWork; // inherit
     // Tabs a page opened before the restart; let go at the first poll if their opener is not held.
     const { held = [] } = await chrome.storage.session.get("held").catch(() => ({}));
     for (const [tabId, opener] of held) {
-      if (free.delete(tabId)) guarded.set(tabId, newEntry({ opener }));
+      if (!free.has(tabId) && !guarded.has(tabId)) guarded.set(tabId, newEntry({ opener }));
     }
+    await poll();
+    await sync(); // the inherited rules go, or are replaced by today's
+    keepPolling();
+    // botrbac takes a moment to start: the tabs are held by the last rules meanwhile.
     await refresh();
     setInterval(refresh, RULES_EVERY_MS);
-    let busy = false;
-    setInterval(async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        await tick();
-      } finally {
-        busy = false;
-      }
-    }, POLL_MS);
-  })();
+  })().catch((error) => {
+    ready = null; // the next alarm tries again
+    throw error;
+  });
   return ready;
 }
 

@@ -91,7 +91,7 @@ def test_hook_blocks_the_bypasses(command) -> None:
     ("command", "found"),
     [
         # Spaced from the redirect, the number is the program, as in bash.
-        ("PATH=./d:$PATH 2 >/dev/null; git --version", ["2", "git"]),
+        ("FOO=./d:$PATH 2 >/dev/null; git --version", ["2", "git"]),
         ("2 >f rm x", ["2"]),
         ('"2">f rm', ["2"]),
         # Touching it, it is a file descriptor.

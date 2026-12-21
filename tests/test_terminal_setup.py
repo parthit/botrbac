@@ -397,10 +397,17 @@ def test_pages_explain_how_roles_tie_to_computers(world, memstore, oauth) -> Non
     assert 'id="roles-how"' in roles and "never widen" in roles
     new = c.get("/terminal/roles/new").text
     assert 'id="starters"' in new
-    for name in ("Reviewer", "Coding", "Coding, limited shell"):
+    for name in ("Reviewer", "Coding", "Coding, limited shell", "Coding, strict shell"):
         assert f'data-name="{name}"' in new
     starter = new.split('data-name="Coding"', 1)[0].rsplit("data-insert=", 1)[1]
     assert "claude-code/Bash\n" in starter and "cmd/" not in starter
+    # The strict template lists nothing that runs any code; the note that says so is hidden
+    # until such a program is listed.
+    from botrbac_cli.runs import open_ended
+
+    strict = new.split('data-name="Coding, strict shell"', 1)[0].rsplit("data-insert=", 1)[1]
+    assert "cmd/git" in strict and not open_ended(strict.strip(' "').split())
+    assert 'id="shell-anything"' in new
     # An existing role is edited as is, without templates.
     assert 'id="starters"' not in c.get("/terminal/roles/read-only").text
 

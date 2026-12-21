@@ -47,8 +47,10 @@
    ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "*/read*", "*/get*", "*/list*", "*/search*"]),
   ("Coding", "Claude Code can read, edit and run any shell command. MCP servers: read tools only.",
    ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "*/read*", "*/get*", "*/list*", "*/search*"]),
-  ("Coding, limited shell", "Like Coding, but the shell may run only the programs listed below. Add more as Activity shows them.",
+  ("Coding, limited shell", "Like Coding, but the shell may run only listed programs. npm, node, python3 and uv are among them and run any code, so this keeps habits in check; it does not contain an agent.",
    ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo", "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test", "cmd/npm", "cmd/node", "cmd/python3", "cmd/uv", "*/read*", "*/get*", "*/list*", "*/search*"]),
+  ("Coding, strict shell", "Edits files; the shell may run git, gh and programs that only look. No npm, node or python, so agents cannot run tests or builds.",
+   ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo", "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test", "*/read*", "*/get*", "*/list*", "*/search*"]),
 ] %}
 {% if not role %}
 <section class="card term-starters" id="starters" aria-labelledby="starters-title">
@@ -107,6 +109,7 @@
     <input type="text" id="programs" name="programs" value="{{ editor.more_programs }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="{{ 'programs-error ' if f.field == 'programs' }}programs-help"{% if f.field == 'programs' %} aria-invalid="true" autofocus{% endif %}>
     <p class="muted small" id="programs-help">For example <code>git gh npm</code>. End a name with <code>*</code> to match its start.</p>
     <p class="warn small" id="shell-open"{% if editor.more_programs or editor.programs | selectattr('checked') | list %} hidden{% endif %}><b>No programs listed.</b> If this role allows a shell tool, the shell can run any program.</p>
+    <p class="warn small" id="shell-anything" data-names="{{ editor.runs_anything_names }}"{% if not editor.runs_anything %} hidden{% endif %}><b>Allowing <span data-which>{{ editor.runs_anything | join(", ") }}</span> allows anything.</b> These programs run whatever code or commands they are given, so the rest of the list does not hold an agent that uses them. <a href="{{ site.repo_url }}/blob/main/docs/terminal.md#programs-that-run-anything">More</a></p>
     <p class="muted small">Programs are checked only on computers with the agent’s hook installed (<code>botrbac doctor</code> says whether it is).</p>
   </fieldset>
   <fieldset id="browser">
@@ -119,7 +122,7 @@
     <label for="sites_read">Look only on these sites</label>
     <textarea id="sites_read" name="sites_read" rows="{{ [2, editor.sites_read.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-read-help">{{ editor.sites_read }}</textarea>
     <label class="term-later"><input type="checkbox" name="read_all" value="1"{% if editor.read_all %} checked{% endif %}> <span>Look only on every site</span></label>
-    <p class="muted small" id="sites-read-help">An assistant can read these sites, but what it sends, saves or deletes there is blocked. It goes by the kind of request: a plain link that changes something (some “unsubscribe” or “log out” links) is not stopped. This part needs the Tab Guard extension.</p>
+    <p class="muted small" id="sites-read-help">An assistant can read these sites, but what it sends, saves or deletes there is blocked. It goes by the kind of request: a plain link that changes something is stopped only if its address says so (<code>/unsubscribe</code>, <code>/logout</code>). This part needs the Tab Guard extension.</p>
     <details class="term-more"{% if editor.sites_only %} open{% endif %}>
       <summary>Hold assistants to a few sites</summary>
       <label for="sites_only">Only on these sites</label>

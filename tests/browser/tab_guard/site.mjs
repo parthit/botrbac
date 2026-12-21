@@ -2,6 +2,7 @@
 // a plain form that POSTs by navigating, and a link to another site. /worker.js is a
 // service worker of the kind many sites have: it sends the page's POSTs on itself, and
 // /relay?to=ADDRESS has it send something to another site.
+import { createHash } from "node:crypto";
 import http from "node:http";
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Inbox · Example Mail</title>
@@ -58,5 +59,13 @@ export function serve(port) {
     const page = PAGE.replaceAll("PORT", String(port));
     res.end(req.url === "/with-worker" ? page + "<script>navigator.serviceWorker.register('/worker.js')</script>" : page);
   });
-  return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok({ server, posts, hits })));
+  // Enough of a WebSocket to say it opened: the handshake, and nothing after it.
+  const sockets = [];
+  server.on("upgrade", (req, socket) => {
+    sockets.push(req.headers.host);
+    const key = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    socket.on("error", () => {});
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
+  });
+  return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok({ server, posts, hits, sockets })));
 }

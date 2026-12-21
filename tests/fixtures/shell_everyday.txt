@@ -1,0 +1,263 @@
+# Everyday commands a role that lists programs must keep reading (tests/test_terminal_allowlists.py).
+git status
+git status -sb
+git status --porcelain=v2 --branch
+git diff
+git diff --stat HEAD~3
+git diff --cached --name-only
+git diff main...HEAD -- src/app.py
+git diff --word-diff --text a b
+git log --oneline -20
+git log --graph --all --decorate --oneline
+git log -p -S 'std::vector' -- src
+git log --since='2 weeks ago' --author=me --format='%h %an %s'
+git log --exit-code
+git show HEAD:README.md
+git show --stat HEAD
+git add -A
+git add -p src/a.py
+git add *.py
+git add "$FILE"
+git commit -m 'Fix it (#123)'
+git commit -am "Fix std::vector bug"
+git commit --amend --no-edit
+git commit -m "run --exec and ext::x" -m body
+git commit --fixup=HEAD~2 --no-verify
+git commit -F msg.txt --author='A <a@b>'
+git branch -a
+git branch -D old
+git branch --show-current
+git checkout -b feature/x
+git checkout main -- src/a.py
+git checkout "$BRANCH"
+git switch -c new origin/main
+git restore --staged .
+git stash push -u -m "wip: x"
+git stash list
+git stash pop
+git fetch --all --prune
+git fetch origin main:main
+git fetch origin pull/12/head:pr-12
+git pull --rebase origin main
+git pull --ff-only
+git push -u origin HEAD
+git push --force-with-lease origin feature
+git push origin --delete old
+git push origin v1.2.3 --follow-tags
+git merge --no-ff -m "Merge x" feature
+git merge -s ours old
+git merge -X theirs main
+git merge --abort
+git rebase main
+git rebase -i HEAD~3
+git rebase --onto main a b
+git rebase --autosquash --keep-empty main
+git rebase --continue
+git rebase -s recursive -X ours main
+git cherry-pick -x abc123
+git cherry-pick -s abc123 def456
+git revert --no-edit HEAD
+git revert -m 1 abc
+git tag -a v1 -m 'one'
+git tag -l 'v*'
+git tag -s v2 -m x
+git blame -L 10,20 src/a.py
+git grep -n "TODO" -- '*.py'
+git grep -nE 'foo|bar' src/
+git ls-files -m
+git ls-files '*.py' | xargs wc -l
+git ls-files | xargs git add
+git ls-files -z | xargs -0 git blame
+git rev-parse --show-toplevel
+git rev-parse --abbrev-ref HEAD
+git remote -v
+git remote add up https://github.com/a/b.git
+git remote add up git@github.com:a/b.git
+git remote set-url origin ssh://git@host:22/a/b.git
+git remote add local ../b
+git remote add f file:///srv/git/b.git
+git remote show origin
+git remote prune origin
+git clone https://github.com/a/b.git
+git clone --depth 1 --branch v1 git@github.com:a/b.git dest
+git clone --filter=blob:none --no-checkout https://x/y z
+git clone "https://github.com/$OWNER/repo" d
+git init -b main
+git worktree add ../wt feature
+git worktree list --porcelain
+git worktree remove ../wt
+git config --get user.email
+git config user.name 'Me You'
+git config --global init.defaultBranch main
+git config pull.rebase false
+git config --list --show-origin
+git config remote.origin.url
+git config --unset core.pager
+git config branch.main.remote origin
+git config core.autocrlf input
+git config -f .gitmodules submodule.x.url https://x/y
+git reflog -5
+git describe --tags --always --dirty
+git shortlog -sne
+git clean -fdx
+git clean -n
+git reset --hard HEAD~1
+git reset HEAD -- a
+git rm --cached x
+git mv a b
+git apply --check x.patch
+git am < x.patch
+git am --3way x.patch
+git format-patch -1 HEAD --stdout
+git format-patch main -o out
+git bisect start HEAD v1
+git bisect good
+git bisect bad abc
+git bisect reset
+git submodule status
+git submodule update --init --recursive
+git submodule add https://x/y lib/y
+git cat-file -p HEAD
+git cat-file --batch-check
+git diff-tree --no-commit-id --name-only -r HEAD
+git merge-base main HEAD
+git for-each-ref --sort=-committerdate --format='%(refname:short)' refs/heads
+git rev-list --count HEAD
+git symbolic-ref refs/remotes/origin/HEAD
+git update-index --assume-unchanged a
+git archive --format=tar.gz -o x.tgz HEAD
+git archive --format zip HEAD
+git archive HEAD src
+git notes add -m x
+git gc --prune=now
+git fsck --full
+git count-objects -vH
+git help log
+git --help
+git -c core.pager=cat log -3
+git -c core.editor=true rebase --continue
+git -c core.quotePath=false ls-files
+git -c advice.detachedHead=false checkout abc
+git -c commit.gpgsign=false commit -m x
+git -c protocol.version=2 fetch
+git -c http.extraheader="AUTHORIZATION: basic $T" fetch origin
+git -c url.https://github.com/.insteadOf=git@github.com: fetch
+git -c diff.external= diff
+git -c core.hooksPath=/dev/null commit -m x
+git -c credential.helper= fetch
+git ls-remote --heads origin
+git ls-remote https://github.com/a/b HEAD
+git sparse-checkout set src
+git check-ignore -v x
+git hash-object -w f
+git bundle create x.bundle HEAD
+git range-diff a...b
+git show-ref --tags
+git ls-tree -r HEAD --name-only
+git var GIT_EDITOR
+git version
+GIT_AUTHOR_DATE='2026-01-01' GIT_COMMITTER_DATE='2026-01-01' git commit -m x
+GIT_SEQUENCE_EDITOR="sed -i -e '2s/^pick/squash/'" git rebase -i HEAD~3
+GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash main
+GIT_PAGER=cat git diff
+GIT_TRACE=1 git fetch
+GIT_LFS_SKIP_SMUDGE=1 git clone https://x/y
+GIT_EDITOR="sed -i 1s/a/b/" git commit --amend
+LESS=-FRX git log
+BRANCH=feature; git push origin "$BRANCH"
+cd "$HOME/src" && git status
+cd sub && git log && cd - && git status
+FOO=1 BAR="x y" CI=true git status
+NODE_ENV=test npm test
+API_URL=https://x DEBUG=* node server.js
+PYTHONPATH=src python3 -m pytest -q
+NODE_OPTIONS=--max-old-space-size=4096 npm run build
+HOME=/tmp/h npm ci
+export FOO=bar; ls
+export PATH="$PATH:/usr/local/go/bin" && ls
+export PATH="$HOME/.local/bin:$PATH" && uv run pytest
+PATH="$HOME/.cargo/bin:$PATH" cargo build
+export NODE_OPTIONS=--trace-warnings && npm start
+PYTHONUNBUFFERED=1 ls
+AWS_PROFILE=dev AWS_REGION=eu-west-1 aws s3 ls
+DATABASE_URL=postgres://x ls
+TZ=UTC date
+LANG=C LC_ALL=C sort x
+GIT_SHA=abc docker build .
+GH_TOKEN=x gh pr list
+GH_PAGER=cat gh pr view 3
+GH_PAGER= gh pr diff 3
+.venv/bin/python -m pytest
+./gradlew build
+scripts/test.sh
+/usr/bin/env ls
+/usr/bin/git status
+~/.local/bin/uv sync
+./node_modules/.bin/eslint src
+gh pr list --state open
+gh pr create --title 'x' --body 'y'
+gh pr view 3 --json title,body --jq '.title'
+gh -R o/r issue list
+gh api repos/o/r/pulls --paginate
+gh run watch 123
+gh repo clone o/r
+gh repo clone o/r dest -- --depth 1
+gh repo view --web
+gh config get editor
+gh config set git_protocol ssh
+gh auth status
+gh release create v1 --notes x
+gh alias list
+gh issue list | xargs -n1 gh issue view
+ls | xargs -I{} gh pr view {}
+find . -name '*.py' -not -path './venv/*'
+find . -type f -exec grep -l foo {} +
+find . -name '*.pyc' -delete
+find src -name '*.ts' | xargs grep -n foo
+find . -name x -print0 | xargs -0 rm
+find ./a -exec cat {} \;
+sed -n '1,20p' f
+sed -i 's/foo/bar/g' src/a.py
+sed -i.bak -E 's/(a|b)+/\1/' f
+sed -i '' 's/a/b/' f
+sed -e 's/a/b/' -e '/x/d' f
+sed 's|/usr|/opt|g; s,a,b,' f
+sed ':a;N;$!ba;s/\n/ /g' f
+sed -n '/start/,/end/p' f
+sed '1i\header' f
+sed -n '$p' f
+sed '/^#/d;/^$/d' f
+sed 's/[^a-z]//g' f
+sed 's/[[:space:]]*$//' f
+ls | xargs sed -i 's/a/b/' --
+tar xzf a.tgz -C out
+tar -czf out.tgz --exclude=node_modules .
+tar -I zstd -xf a.tar.zst
+tar --checkpoint=100 -cf x .
+rsync -av --delete src/ dst/
+rsync -avz -e 'ssh -p 22' a h:b
+sort -t, -k2 -n f
+sort -u f | uniq -c
+rg -n --pretty foo src
+rg --files -g '*.py'
+curl -fsSL -o x https://x/y
+curl -X POST -H 'A: b' -d '{}' https://x
+wget -q -e robots=off https://x
+man -P cat git
+less +G f
+split -l 100 f
+fd -e py foo
+test -f x && echo yes
+echo "$PATH" "$HOME" | tr : '\n'
+unset PYTHONPATH && ls
+ls -la "$HOME"/x
+sudo -u me ls
+timeout 60 git fetch
+env FOO=1 git status
+npx tsc --noEmit
+xargs -I{} git show {} < shas
+printf '%s\n' a b
+grep -rn 'GIT_DIR=/x' src
+ls GIT_DIR
+echo 'PATH=/tmp/x git status'
+git log --format='%H' | xargs -I{} git diff-tree {}

@@ -392,7 +392,8 @@ not read this way: it is allowed or blocked as a whole, by its own name. A role 
 never count as `cmd/` patterns.
 
 The command is read conservatively. It is split on `;`, `&&`, `||`, `|`, `&` and new lines; each part's
-program is its first word after `VAR=value` assignments, and `/usr/bin/gh` counts as `gh`. A wrapper
+program is its first word after `VAR=value` assignments (and see [below](#programs-that-run-anything) for
+what this cannot hold). A wrapper
 (`sudo`, `env`, `time`, `nohup`, `xargs`, `command`, `exec`, `nice`, `ionice`, `setsid`, `stdbuf`,
 `timeout`, `flock`, `taskset`, `unbuffer`, `systemd-run`, `pkexec`, `doas`, `chroot`, `busybox`,
 `chronic`) must be allowed itself **and** so must the program it runs: `sudo gh` needs `cmd/sudo` and `cmd/gh`, and `timeout 5 gh` needs
@@ -451,43 +452,96 @@ the redirect (`2>f`); in `2 >f`, `2` is the program. An MCP server named `cmd` i
 `cmd-upstream/<tool>`, so it can never match `cmd/` patterns. The row's reason names programs only; the command itself is recorded
 only with [Record commands](#record-commands) on, and then sealed.
 
-git is read more closely, since it runs programs its config names. Blocked: `git -c` and
-`--config-env` with a setting that names a program, a config file or another place to work
-(`core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, `core.hooksPath`, `core.worktree`,
-`alias.*`, `include.*`, `includeIf.*`, `filter.*`, `diff.external`, diff drivers' `command` and
-`textconv`, `credential.*`, `gpg.*`, `pager.*`, `sequence.editor`, `protocol.*`, `safe.*` and the rest;
-`-c user.name=…` and `-c color.ui=false` are fine), the same settings in `git clone -c`, `--git-dir`,
-`--work-tree` and `--bare` (another repository brings its own config and hooks), `--exec-path=…`, a git
-option botrbac does not know, `rebase --exec`/`-x`, `bisect run`, `submodule foreach`, `filter-branch`,
-`difftool --extcmd`, `grep -O<pager>`, `--upload-pack`, `--receive-pack`, `--exec`, `git clone` and `git
-init` with `--template`, `send-email`'s `--…-cmd` options, `xargs git` without a git command or with one
-that takes such options, `xargs -I … git`, and a git option, `-C` value or git command the shell could
-split or expand (`git -C $dir`; `git -C "$dir"` is fine). A long option counts however far it is
-written out, since git reads any unambiguous start of one: `rebase --exe=…` and `fetch --upload-pac=…`
-are blocked like `--exec` and `--upload-pack`. Setting `GIT_DIR`, `GIT_WORK_TREE`,
-`GIT_COMMON_DIR`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` (except to `/dev/null`),
-`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n`, `GIT_EXEC_PATH` or
-`GIT_TEMPLATE_DIR` is blocked, in front of a command, with `env`, `export` or `declare`, or by reading it
-(`read GIT_DIR < f`). `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`,
-`GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_EXTERNAL_DIFF`, `GIT_PROXY_COMMAND`, `EDITOR`, `VISUAL` and `PAGER` are
-read as a command of their own, whose programs the role must allow: `GIT_EDITOR=true git rebase
---continue` needs `cmd/true`, `GIT_SSH_COMMAND='ssh -i key' git fetch` needs `cmd/ssh`, and `:` or an
-empty value need nothing. `git -C DIR` and `cd DIR` stay allowed, and git run in a folder reads that
-folder's repository: a bare repository the agent filled in itself (`HEAD`, `config`, `objects/`,
-`refs/`), or a repository it copied in with its `.git`, brings its own config. botrbac cannot tell such a
-folder from yours by the command's text; `git config --global safe.bareRepository explicit` on your
-computer stops git from using bare repositories it finds on its own.
+**A program named by a path.** `cmd/git` means the git this computer has: `git`, or the same name in a
+system folder (`/usr/bin/git`, `/usr/local/bin`, Homebrew's and similar) or in one of the folders under
+your home that agents may not write to (`~/.local/bin`, `~/bin`, `~/.cargo/bin`, `~/go/bin` …;
+`HOME_FOLDERS` in `src/botrbac_cli/envvars.py`). `./git` or `/tmp/x/git` is blocked: a file the agent
+made could be anything. A script only the project has is checked by its own name, so `./gradlew` needs
+`cmd/gradlew` and `scripts/test.sh` needs `cmd/test.sh`, whatever is in it and whichever folder it is in.
+So does a program that runs anything anyway (`.venv/bin/python` needs `cmd/python`).
 
-This protects against the agent, not the computer's owner, and goes by name: a program that starts others
-(`make`, `npm run`, `find -exec`, `watch`, `strace`, git aliases you set up, scripts) runs whatever it
-runs, so allowing `cmd/make` allows anything `make` can start. Only the wrappers listed above are
-followed to the program they run. Environment variables or options
-an allowed program reads can make it run something else too (`LD_PRELOAD=…`, `tar --to-command`,
-`rsync -e`), so `cmd/git` is a limit on names, not a sandbox.
+**Variables that choose the program** are blocked in front of a command, with `env`, `export` or
+`declare`, on their own, or read into (`read HOME < f`): `HOME`, `XDG_…`, `LD_…`, `DYLD_…`, `BASH_ENV`,
+`ENV`, `IFS`, `LESSOPEN`, `GH_CONFIG_DIR`, `TAR_OPTIONS` and others that programs take a config, a library
+or a command from. This part is a list of what is blocked, since programs make up names of their own
+(`DEBUG=1`, `NODE_ENV=test`, `API_URL=…` are fine), so a program with an unusual variable of this kind can
+be missed. `PATH` may keep what it has and add folders agents cannot write to:
+`export PATH="$HOME/.local/bin:$PATH"` passes, `PATH=/tmp/x:$PATH` does not. An interpreter's own
+(`PYTHONPATH`, `NODE_OPTIONS`, `PERL5OPT`, `RUBYOPT` …) pass only in front of a program that runs
+anything anyway: `PYTHONPATH=src python3 x.py` works, `PYTHONPATH=src git status` does not.
+
+**git** runs programs that its command line, config and environment name, so it is held to lists of what is
+known to be harmless (`src/botrbac_cli/gitcmd.py`):
+
+- *Commands:* the everyday ones and the plumbing that only touches the repository. Those that exist to run
+  a program or a transport are blocked whatever the role lists: `filter-branch`, `difftool`, `mergetool`,
+  `send-email`, `credential`, `maintenance`, `hook`, `fetch-pack`, `send-pack`, `remote-ext`, `shell` and
+  the like, `bisect run` and `submodule foreach`. Any other name is a program or an alias of its own:
+  `git lfs` needs `cmd/git-lfs`, an alias `git st` needs `cmd/git-st`. List an alias only if you know
+  what it runs.
+- *Settings* (`-c`, `--config-env`, `clone -c`, `git config`): `user.*`, `color.*`, `push.*`,
+  `init.defaultBranch`, `http.extraHeader` and others that name no program. A setting not on the list is
+  blocked, so a new one in git is too. `core.pager=cat`, `core.editor=true`, `core.hooksPath=/dev/null`
+  and a few more pass with that value only.
+- *git's own options:* `-C`, `--no-pager` and other plain ones. `--git-dir`, `--work-tree`, `--bare` and
+  `--exec-path=…` are blocked: another repository brings its own config and hooks.
+- *Variables:* `GIT_AUTHOR_NAME`, `GIT_TERMINAL_PROMPT` and others known to be harmless; any other
+  `GIT_…` is blocked. `GIT_EDITOR`, `GIT_SSH_COMMAND`, `EDITOR`, `PAGER` and the like are read as a command,
+  whose programs the role must allow: `GIT_EDITOR=true git rebase --continue` needs `cmd/true`.
+- *Options that name a program* are blocked however far they are written out (`--upload-pack`,
+  `--upload-pac`, `--receive-pack`, `--exec`, `rebase -x`, `grep -O`, `--ext-diff`, `--textconv`,
+  `clone --template`), and so are `--separate-git-dir` and addresses that start one (`ext::…`, any `name::…`). `merge -s NAME`
+  with a strategy git does not know needs `cmd/git-merge-NAME`.
+
+A word the shell could turn into an option (`git fetch $X`, `git -C $dir`) is blocked; `git -C "$dir"` is
+fine, and so is a variable set to fixed text in the same command.
+
+git also reads the config and hooks of the repository it runs in. An agent cannot write a `.git` folder's
+config or hooks ([below](#what-it-can-and-cannot-guarantee)), but it can lay out a *bare* repository (`HEAD`, `config`,
+`objects/`, `refs/`) as ordinary files. botrbac looks for one in the folder git runs in and in local
+addresses (`git push ./x`), and blocks the call when its config or hooks would run something. A repository
+that appears only while the command runs (`git checkout x && cd planted && git status`) is not there to be
+seen, so also set `git config --global safe.bareRepository explicit`, which stops git from using such
+folders on its own; `botrbac doctor` says so when it is missing.
+
+**Options of other programs.** For `find`, `fd`, `tar`, `rsync`, `scp`, `sort`, `split`, `sed`, `rg`, `ag`,
+`ack`, `bat`, `man`, `less`, `curl`, `wget`, `zip`, `tcpdump` and `gh`, an option that starts a program is
+read or blocked: `find . -exec rm {} \;` needs `cmd/rm`, `rsync -e ssh` needs `cmd/ssh`,
+`tar --to-command=…`, `tar --checkpoint-action=…`, `sed 's/a/b/e'`, `sed`'s `w` and `curl -K` are blocked.
+`gh alias set`, `gh extension install` and `gh codespace` are blocked, and an extension or alias
+(`gh dash`) needs `cmd/gh-dash`. Under `xargs` such a program needs a closing `--`
+(`xargs grep` is fine, `… | xargs sed -i s/a/b/ --`), since a file name could be an option. Programs that are
+not in this list are checked by name only.
+
+#### Programs that run anything
+
+Some programs run whatever they are given: `npm`, `npx`, `node`, `python3`, `uv`, `pip`, `make`, `cargo`,
+`go`, `docker`, `ssh`, `awk`, `bash`, `vim`, test runners and build tools (`src/botrbac_cli/runs.py` has the
+list). **A role that allows one of them allows anything**: an agent can write a script and run it with
+`node`, or put a command in `package.json` and run `npm test`. botrbac does not pretend to check them.
+`botrbac doctor`, `botrbac roles` and the role page name the ones your role lists. The template “Coding,
+limited shell” includes `npm`, `node`, `python3` and `uv`, because most work needs them; “Coding, strict
+shell” leaves them out.
+
+Even without them, `cmd/` limits which programs an agent starts from its shell. It is not a sandbox:
+
+- Hooks and filters you set up in a repository run on git commands (husky and pre-commit keep the scripts
+  as ordinary project files, which an agent can edit).
+- Programs outside the lists above are trusted by name.
+- A repository unpacked from an archive with its `.git` (by a `tar` or `unzip` the role lists) brings its own
+  config and hooks, and botrbac takes it for yours.
+- An agent that runs as root can replace programs in ways a hook does not see.
+
+For a limit the operating system enforces, use your agent's own sandbox, or see the
+[sandbox VM prototype](sandbox-vm.md).
+
+#### Another agent's hook
 
 For an agent botrbac does not set up, make its pre-tool hook run `botrbac check --agent <name>` with the
 tool call as JSON on stdin (it reads `tool_name`, `toolName`, `tool` or `name`). Exit code 0 allows and 2 blocks, with
-the reason on stderr; any error inside the check also exits 2. `--format json` prints
+the reason on stderr; any error inside the check also exits 2. So does a check that
+takes over 15 seconds (a very long call, a disk that does not answer): most agents let a call through when
+its hook runs out of the time they give it, 60 seconds or so, and the check ends itself before that. `--format json` prints
 `{"decision": "allow"|"deny", "reason": …}` and always exits 0, so a caller using it must read
 `decision`. `--tool NAME` skips stdin.
 
@@ -653,9 +707,11 @@ cover that, from strongest to weakest:
   Changing the shell's startup files and git's config is refused too: `~/.bashrc`, `~/.bash_profile`,
   `~/.bash_login`, `~/.bash_logout`, `~/.profile`, `~/.bashrc.d`, `~/.zshrc`, `~/.zshenv`, `~/.zprofile`,
   `~/.zlogin`, `~/.zlogout` (also under `$ZDOTDIR`), `~/.config/fish/config.fish` and `conf.d`,
-  `~/.gitconfig`, `~/.config/git/config` (also under `$XDG_CONFIG_HOME`), and in any repository
+  `~/.gitconfig`, `~/.config/git/config` (also under `$XDG_CONFIG_HOME`), `~/.config/gh/config.yml` and gh's
+  extensions, and in any repository
   `.git/config`, `.git/commondir` (it moves where git takes config and hooks from), anything under
-  `.git/hooks`, and a `.git` file or folder itself. A shell runs its startup
+  `.git/hooks`, the to-do list of an unfinished rebase, and a `.git` file or folder itself; the same files in a
+  bare repository under any name. A shell runs its startup
   file before the command the hook checked (Codex runs `bash -lc`; Claude Code reads your `~/.bashrc` or
   `~/.zshrc` when a session starts), and git runs what its config names (`core.fsmonitor`, `core.pager`,
   hooks) on an allowed `git status`, so with these open a `cmd/` role would limit nothing. This applies
@@ -672,9 +728,11 @@ cover that, from strongest to weakest:
   starts unchecked the next time the agent starts. Reading them stays allowed. To have an agent write
   skills, run it outside a limited role, or write them yourself.
   Folders on PATH are protected from new programs: a file the agent puts in `~/.local/bin`, `~/bin`, or
-  any folder on the hook's PATH under your home or the project (such as `~/.cargo/bin`, or a project's
-  `node_modules/.bin` when it is on PATH) would run in place of an allowed program of the same name. A
-  write, copy, move, link or `chmod` there is refused; running what is there is not. A project's own
+  the other folders under your home that [a program may be named from](#shell-commands-cmdprogram), any
+  folder on the hook's PATH under your home or the project (such as a project's `node_modules/.bin`), or any
+  other folder on PATH that you can write to without being root (Homebrew's) would run in place of an allowed program of the same name. A
+  write, copy, move, link or `chmod` there is refused; running what is there is not. A file named
+  like a common program (`git`, `ls`) cannot be written to a system folder either. A project's own
   `bin` or `node_modules/.bin` that is not on PATH is an ordinary folder. Installers that write there
   themselves (`uv tool install`, `npm install -g`, `cargo install`) are not seen by this check.
   A copy that spills a folder's or an archive's contents into your home, the project or a folder above
@@ -697,7 +755,8 @@ cover that, from strongest to weakest:
   `~/.cursor`, the project's own, botrbac's folder) is refused too, as is `rm` or `mv` of your home or
   project folder. Globs, brace expansion (`settings.jso{n,}`, `{a..c}`), split quotes and `$'…'` quoting
   (`botrba$'\x63'`), `cd DIR && …` and `sh -c` are followed, and a command whose braces make more than about a thousand names, nest too deep to follow, or sit in
-  a word over 4,096 characters is refused (write the names out); looking (`ls`, `find`,
+  a word over 4,096 characters is refused (write the names out), as is a command with more than about
+  20,000 words, not counting a file's text in a heredoc (`cat > a.py <<'EOF'`; use the file tool for a long file); looking (`ls`, `find`,
   `grep`) and `mkdir` stay allowed.
   Text the shell fills in when the command runs is read as far as the command shows it:
   - A variable the command sets itself, once and to fixed text, is read as its value

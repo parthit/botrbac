@@ -16,6 +16,7 @@ each message, hands it one JSON message on stdin and reads one back.
 the person's own profile folder; nothing here needs an administrator.
 """
 
+import ipaddress
 import json
 import shlex
 import struct
@@ -36,6 +37,7 @@ HOST_NAME = "com.botrbac.tab_guard"
 EXTENSION_ID = "nlpchjpaacoffmkghnocpogpljjbhecd"
 WRAPPER = "tab-guard-host"
 MAX_MESSAGE = 64 * 1024
+NUMERIC = "a server named by its number"  # in a row's reason, in place of a site
 SYNC_EVERY = 60  # seconds between check-ins with the website, at most
 ROW_EVERY = 60  # seconds between Activity rows for the same rule, at least
 
@@ -188,10 +190,14 @@ def _reason(rules: dict[str, Any], kind: str, family: str, host: str) -> str | N
     if kind == "write" and family == "site-read":
         if host == "*":
             return "site-read every site" if rules["read_all"] else None
+        if host == "number":
+            return f"site-read {NUMERIC}" if rules["read"] else None
         return f"site-read {host}" if host in rules["read"] else None
     if kind == "open" and family == "site-off":
         if host == "*":
             return "site-off every site" if rules["off_all"] else None
+        if host == "number":
+            return f"site-off {NUMERIC}" if rules["off"] else None
         return f"site-off {host}" if host in rules["off"] else None
     if kind == "open" and family == "site":
         return "not on the role's site list" if rules["only"] is not None else None
@@ -292,7 +298,37 @@ def site_blocked(rules: dict[str, Any], host: str) -> bool:
     """Whether an assistant may not use this host. The extension decides the same way."""
     if rules["off_all"] or host_in(host, rules["off"]):
         return True
-    return rules["only"] is not None and not host_in(host, rules["only"])
+    if rules["only"] is not None:
+        return not host_in(host, rules["only"])
+    return bool(rules["off"]) and public_number(host)
+
+
+def look_only(rules: dict[str, Any], host: str) -> bool:
+    """Whether an assistant may only look at this host, decided as the extension does."""
+    if rules["read_all"] or host_in(host, rules["read"]):
+        return True
+    return bool(rules["read"]) and rules["only"] is None and public_number(host)
+
+
+# Addresses of this computer and of private networks, where a number is the usual name.
+_PRIVATE = [
+    ipaddress.ip_network(n)
+    for n in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+              "172.16.0.0/12", "192.168.0.0/16")
+]  # fmt: skip
+_PUBLIC_6 = [ipaddress.ip_network(n) for n in ("2000::/3", "::ffff:0:0/96", "64:ff9b::/96")]
+
+
+def public_number(host: str) -> bool:
+    """A server on the internet named by its number: no rule for a site can tell which
+    site it is."""
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    if address.version == 6:
+        return any(address in n for n in _PUBLIC_6)
+    return not any(address in n for n in _PRIVATE)
 
 
 def doctor_lines() -> list[str]:
