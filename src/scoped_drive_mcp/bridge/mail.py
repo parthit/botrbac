@@ -859,6 +859,12 @@ class MailMixin:
                 "That idempotency key was already used with a different message.",
             )
         already_queued = self._queued(peer, msg_id)
+        if files and not already_queued:
+            if self._now() - created < 120:
+                raise MailboxError(
+                    "retry", "That send is still finishing. Retry the same idempotency key."
+                )
+            self._charge_attachments(you, files)
         try:
             self._charge_once(you, link["link_id"], msg_id)
         except MailboxError as exc:
