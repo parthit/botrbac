@@ -121,14 +121,14 @@ def test_checking_a_bearer_is_three_round_trips(connected, memstore) -> None:
     assert c.post("/mcp", json=INIT, headers=bearer(token)).status_code == 200  # notes the use
     trips = _trips(memstore, lambda: c.post("/mcp", json=LIST, headers=bearer(token)))
     # The token, then the grant with its role, name and switches, then the Drive sign-in;
-    # and one more for the rate limit. Then what this person has set up, for the list
-    # (tool_listing.py): their pairings, and with none, the files sent to them.
-    assert [t.split()[0] for t in trips[:4]] == ["get", "read_many", "get", "incr"], trips
-    assert [t.split()[0] for t in trips[4:]] == ["hgetall", "hgetall"], trips
+    # and one each for the app's and the person's rate limit. Then what this person has set
+    # up, for the list (tool_listing.py): their pairings, and with none, the files sent to them.
+    assert [t.split()[0] for t in trips[:5]] == ["get", "read_many", "get", "incr", "incr"], trips
+    assert [t.split()[0] for t in trips[5:]] == ["hgetall", "hgetall"], trips
     # `initialize` reads the same; no other request reads any of it.
     ping = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
     trips = _trips(memstore, lambda: c.post("/mcp", json=ping, headers=bearer(token)))
-    assert [t.split()[0] for t in trips] == ["get", "read_many", "get", "incr"], trips
+    assert [t.split()[0] for t in trips] == ["get", "read_many", "get", "incr", "incr"], trips
 
 
 def test_the_list_costs_the_same_however_many_pairings(connected, memstore, p2_app) -> None:
@@ -139,7 +139,7 @@ def test_the_list_costs_the_same_however_many_pairings(connected, memstore, p2_a
         for n in range(count):
             cross_pair(p2_app.state.mailbox, b=f"friend{count}{n}@example.com")
         trips = _trips(memstore, lambda: c.post("/mcp", json=LIST, headers=bearer(token)))
-        seen.append([t.split()[0] for t in trips[4:]])
+        seen.append([t.split()[0] for t in trips[5:]])
     # The person's list of pairings, then every pairing's records together.
     assert seen == [["hgetall", "read_many"]] * 2, seen
 
@@ -148,13 +148,13 @@ def test_a_tool_call_is_a_handful_of_round_trips(connected, memstore) -> None:
     c, token = connected
     assert c.post("/mcp", json=INIT, headers=bearer(token)).status_code == 200
     first = _trips(memstore, lambda: call_tool(c, token, "read_file", file_id="proj-notes"))
-    # Four as for any request, the allowlist, one for the Activity row, and one counter
+    # Five as for any request, the allowlist, one for the Activity row, and one counter
     # for the admin's Operations numbers (metrics.py), written after the answer was sent.
-    assert len(first) <= 7, first
+    assert len(first) <= 8, first
     assert first[-2] == "log_row" and first[-1].startswith("incr sdm:metrics:")
     # A repeat within the hour is folded into the row above: still one round trip.
     again = _trips(memstore, lambda: call_tool(c, token, "read_file", file_id="proj-notes"))
-    assert len(again) <= 7, again
+    assert len(again) <= 8, again
     assert again.count("log_row") == 1
 
 

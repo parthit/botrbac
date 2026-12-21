@@ -25,6 +25,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import CallToolResult, TextContent
 from mcp.types import Tool as MCPTool
 from pydantic import ValidationError
 from starlette.applications import Starlette
@@ -110,6 +111,7 @@ from .policy import (
     guarded_tool,
     has_permission,
     may_call,
+    record_bad_arguments,
     require,
 )
 from .public_site import legal_routes
@@ -147,7 +149,7 @@ from .store import (
 )
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
-from .tool_families import FAMILIES, FOLDED, asked_as, left_out, merged, route
+from .tool_families import FAMILIES, FOLDED, as_called, asked_as, left_out, merged, route
 from .tool_listing import TeamworkUse, ToolListing, hidden_tools, not_set_up
 from .tools import access as access_tools
 from .tools import checkouts as checkout_tools
@@ -424,13 +426,66 @@ class ScopedFastMCP(FastMCP):
                 raise ToolError(f"Permission denied: '{name}' is not available")
             # The same job on another service is another registered tool, with its own
             # role check and Activity row (tool_families.py).
-            tool, arguments = route(name, arguments, self._guarded)
             try:
-                return seen.done(await super().call_tool(tool, arguments))
-            except ToolError as exc:
-                if isinstance(exc.__cause__, ValidationError):
-                    raise self._bad_arguments(name, tool, arguments, exc.__cause__) from None
+                tool, arguments = route(name, arguments, self._guarded)
+            except CodedToolError:
+                await record_bad_arguments(name)
                 raise
+            unknown = self._unknown_arguments(name, tool, arguments)
+            if unknown is not None:
+                await record_bad_arguments(tool)
+                raise unknown
+            try:
+                result: Any = await super().call_tool(tool, arguments)
+            except ToolError as exc:
+                cause = exc.__cause__
+                if isinstance(cause, ValidationError):
+                    await record_bad_arguments(tool)
+                    raise self._bad_arguments(name, tool, arguments, cause) from None
+                if tool == name:
+                    raise
+                if isinstance(cause, CodedToolError):
+                    said = as_called(str(cause), tool, name)
+                    cause = CodedToolError(cause.code, said, retryable=cause.retryable)
+                raise ToolError(as_called(str(exc), tool, name)) from cause
+            if tool != name and isinstance(result, CallToolResult) and result.isError:
+                result = _refused_as(result, tool, name)
+            return seen.done(result)
+
+    def _unknown_arguments(
+        self, called: str, name: str, arguments: dict[str, Any]
+    ) -> CodedToolError | None:
+        """A refusal when `arguments` holds something the tool does not take, or None. Left
+        alone, it would be ignored: an assistant that asks for OneDrive where only Drive is
+        possible would act on Drive and not know. Left out are an argument sent as null and,
+        when the service behind has none, one of the listed tool's that is at its default or
+        that the list requires (`mime_type` for OneDrive, which goes by the file's name)."""
+        tool = self._tool_manager.get_tool(name)
+        if tool is None or not isinstance(arguments, dict):
+            return None
+        takes = tool.parameters.get("properties", {})
+        listed = self._tool_manager.get_tool(called) if called != name else None
+        usual = listed.parameters.get("properties", {}) if listed else {}
+        asked_for = listed.parameters.get("required", ()) if listed else ()
+        extra = [
+            arg
+            for arg, value in arguments.items()
+            if arg not in takes
+            and value is not None
+            and arg not in asked_for
+            and not (arg in usual and value == usual[arg].get("default"))
+        ]
+        if not extra:
+            return None
+        # Only names of this server's own are said back: another was made up by the caller.
+        ours = {"service", "owner"}.union(
+            *(t.parameters.get("properties", {}) for t in self._tool_manager.list_tools())
+        )
+        named = [arg for arg in extra if arg in ours]
+        if len(named) < len(extra):
+            named.append("some of the arguments it was sent")
+        text = f"does not take {' or '.join(filter(None, [', '.join(named[:-1]), named[-1]]))}."
+        return self._argument_error(called, name, text)
 
     def _bad_arguments(
         self, called: str, name: str, arguments: Any, exc: ValidationError
@@ -443,10 +498,15 @@ class ScopedFastMCP(FastMCP):
             (asked_as(name, called, str(arg)), kind, choices)
             for arg, kind, choices in bad_arguments(exc, takes)
         ]
+        return self._argument_error(called, name, in_words(problems))
+
+    def _argument_error(self, called: str, name: str, said: str) -> CodedToolError:
+        tool = self._tool_manager.get_tool(name)
+        takes = list((tool.parameters if tool else {}).get("properties", {}))
         by = called
         if name != called:
             by += f' with service "{FOLDED[name][1]}"'
-        text = f"Invalid input: {by} {in_words(problems)}"
+        text = f"Invalid input: {by} {said}"
         known = [asked_as(name, called, arg) for arg in takes]
         return CodedToolError("invalid_input", f"{text} It takes: {', '.join(known)}.")
 
@@ -487,6 +547,20 @@ class ScopedFastMCP(FastMCP):
                 code = "tool_error" if known else "unknown_tool"
                 cause = CodedToolError(code, str(exc))
             return coded_error_result(str(exc), cause)
+
+
+def _refused_as(result: CallToolResult, tool: str, called: str) -> CallToolResult:
+    """An error result of `tool`, in the words of the client that called `called`."""
+    content = [
+        c.model_copy(update={"text": as_called(c.text, tool, called)})
+        if isinstance(c, TextContent)
+        else c
+        for c in result.content
+    ]
+    data = result.structuredContent
+    if isinstance(data, dict) and isinstance(data.get("message"), str):
+        data = {**data, "message": as_called(data["message"], tool, called)}
+    return result.model_copy(update={"content": content, "structuredContent": data})
 
 
 # What an argument of the wrong type must be, by the start of Pydantic's error type. Its own
@@ -1068,7 +1142,8 @@ def _mcp_endpoint(
         resource_metadata = protected_resource_metadata_url(base_url)
     # Outside auth: bearers that are refused (401) are counted per address, and only
     # those are turned away once an address keeps failing. Inside auth: every accepted
-    # caller is counted per connection, so a shared address never throttles a valid token.
+    # caller is counted per connection, so a shared address never throttles a valid token,
+    # and all of one person's connections together (`account_limit`).
     return AuthFailureLimitApp(
         BearerAuthMiddleware(
             RateLimitApp(
@@ -1077,6 +1152,7 @@ def _mcp_endpoint(
                 name="mcp",
                 limit=settings.mcp_rate_limit,
                 window=settings.mcp_rate_window_seconds,
+                account_limit=max(settings.mcp_account_rate_limit, settings.mcp_rate_limit),
             ),
             tokens=settings.api_tokens,
             exempt_paths=(),

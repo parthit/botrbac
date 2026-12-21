@@ -477,14 +477,17 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   no amount of reading or refused calls can push out. Reads and refusals by one app or one paired person
   are kept once an hour per call and item, at most 120 an hour and 300 a day; one row says when that ran
   out. Refusals the server notices (a reused token, a form from another site) are kept once an hour per
-  kind. The server log has every call. A sign-in is written to the
+  kind. The server log has every call, also one refused for its arguments before the
+  tool ran (`invalid_input`, never with what was sent). A sign-in is written to the
   Activity of the person who signed in, never to the admin's; a sign-in that was refused (an account
   that is not let in) is kept in the admin's once an hour.
 - **Rate limits use the caller's real address.** On Vercel that is the address Vercel reports. Elsewhere it
   is the socket peer unless `TRUSTED_PROXY_HOPS` says how many proxies in front of the server add to
   `X-Forwarded-For`. An address the caller typed into that header is ignored. IPv6 callers are counted
   per /64, and an IPv4-mapped IPv6 address as its IPv4 address. On `/mcp`, each connection (an OAuth app
-  or an `API_TOKENS` entry) has its own allowance, which refreshing tokens does not reset. Refused bearers
+  or an `API_TOKENS` entry) has its own allowance (300 a minute), which refreshing tokens does not reset,
+  and all of one person's connections together have another (1,200, `MCP_ACCOUNT_RATE_LIMIT`). Calls one app is refused do not use up
+  the person's, so a looping app does not lock out their others. Refused bearers
   are counted per address, and once an address is over the limit only its refused bearers get 429
   (still carrying `error="invalid_token"`, so a client with an expired token refreshes). Valid tokens
   from it keep working, and a request with no token always gets its 401, so clients can always find
@@ -494,6 +497,9 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   (`DASHBOARD_RATE_LIMIT`), and less for what costs the most: file search 40, Google picker sessions 30,
   changes to several files at once 30, downloads of your data 6. Over it, the page says to wait and how long
   (`429` with `Retry-After`). One account going too fast does not slow anybody else.
+- **Deleting an account does not reset its limits.** Its counters for requests, messages, board notes and
+  attached files are kept under a digest, without the address, until they expire (at most 15 days). The room its
+  attached files took from what everyone shares is given back.
 
 ### Sharing with other people
 

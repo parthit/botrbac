@@ -176,6 +176,13 @@ A summary; each item is described in full below.
 - When Terminal refuses a forced or all-tools install, or a shell command that reads an agent's settings file, the
   message says why and what to do instead.
 - The sandbox container may run at most 8,192 processes and threads at once.
+- An argument a tool does not take is refused with a plain sentence instead of ignored. Before, asking `get_metadata`
+  for a OneDrive item looked it up in Drive.
+- Errors and hints name the tool the assistant called and the listed way to reach a shared item, not a tool its list
+  does not show.
+- Activity also shows a call refused for its arguments (never what was sent), and says which received file was read.
+- One person's assistants share a limit on `/mcp`: 1,200 calls a minute together, beside 300 each
+  (`MCP_ACCOUNT_RATE_LIMIT`).
 - **X starts unticked when you approve a new assistant.** Assistants already connected keep their setting.
 - Overview's first step goes straight to Google's Drive sign-in; other services are under **Add another service**. The
   main menu stays while you connect, and a new account no longer shows tiles at zero.
@@ -371,6 +378,8 @@ A summary; each item is described in full below.
   fake the end of its block. Names with hidden characters or line breaks are cleaned.
 - What an API puts in its headers, the descriptions of Vault items an assistant saved, and other assistants' status
   lines and checkout notes are marked as untrusted text too.
+- Deleting an account and signing up again no longer resets its limits on requests, messages, board notes and attached
+  files, and can no longer use up the room for attached files that everyone on a server shares.
 - Sandbox: the container drops every capability it does not use, and its base image and packages are pinned.
 - Reading a person's records without an account now fails instead of using the admin's.
 - Pages send `Cross-Origin-Opener-Policy`.

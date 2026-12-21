@@ -544,6 +544,8 @@ _AUDITED_ID_ARGS = (
     "path",
     # The Vault: which item a value was asked for.
     "item_id",
+    # A file a paired person sent.
+    "drop_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -871,6 +873,30 @@ def _audit_row(row: dict[str, Any]) -> None:
     audit(**row)
 
 
+def _caller(principal: Principal | None) -> dict[str, str | None]:
+    """Who made a call, for its Activity row."""
+    who = {
+        "token_name": principal.token_name if principal else None,
+        "role": str(principal.role) if principal else None,
+    }
+    if principal and principal.grant_id:
+        # Which connection made the call: two apps may register the same name.
+        who["app"] = app_tag(principal.grant_id)
+    if principal and principal.workload:
+        # Which agent of a trusted issuer (WAG): many agents share one connection.
+        who["agent"] = principal.workload
+    if principal and principal.agent_role:
+        who["agent_role"] = principal.agent_role
+    return who
+
+
+async def record_bad_arguments(tool: str) -> None:
+    """The Activity row of a call refused for its arguments before the tool's own wrapper ran
+    (server.py). Nothing the caller sent is in it."""
+    who = _caller(current_principal.get())
+    await _record(tool=tool, decision="error", reason="invalid_input", **who)
+
+
 def require(
     tool: str,
     *,
@@ -899,19 +925,8 @@ def require(
                 k: kwargs.get(k) if isinstance(kwargs.get(k), str) else None
                 for k in _AUDITED_ID_ARGS
             }
-            who = {
-                "token_name": principal.token_name if principal else None,
-                "role": str(principal.role) if principal else None,
-            }
-            if principal and principal.grant_id:
-                # Which connection made the call: two apps may register the same name.
-                who["app"] = app_tag(principal.grant_id)
-            if principal and principal.workload:
-                # Which agent of a trusted issuer (WAG): many agents share one connection.
-                who["agent"] = principal.workload
+            who = _caller(principal)
             named_role = principal.agent_role if principal else None
-            if named_role:
-                who["agent_role"] = named_role
             try:
                 check_permission(principal, tool)
             except PermissionDeniedError as exc:

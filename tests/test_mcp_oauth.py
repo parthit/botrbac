@@ -1001,6 +1001,29 @@ def test_refreshing_an_oauth_token_does_not_reset_the_mcp_limit(world, memstore,
     assert _mcp(c, TOKENS["viewer"]).status_code == 200
 
 
+def test_one_persons_connections_share_a_limit_too(world, memstore, oauth) -> None:
+    limits = {"mcp_rate_limit": 4, "mcp_account_rate_limit": 6, "mcp_rate_window_seconds": 600}
+    c = client(_app(world, memstore, oauth, **limits))
+    assert login(c).status_code == 303
+    apps = [connect(c)[1]["access_token"] for _ in range(3)]
+    # One looping app stops at its own limit, and what it is refused uses up nothing else.
+    codes = [_mcp(c, apps[0]).status_code for _ in range(10)]
+    assert codes == [200] * 4 + [429] * 6
+    assert [_mcp(c, apps[1]).status_code for _ in range(3)] == [200, 200, 429]
+    assert _mcp(c, apps[2]).status_code == 429
+    # Somebody else is not affected, and no key holds an address.
+    other = client(c.app)
+    assert login(other, "eve-code").status_code == 303
+    assert _mcp(other, connect(other)[1]["access_token"]).status_code == 200
+    assert not [k for k in memstore.scan_keys("") if ":rl:" in k and "@" in k]
+
+
+def test_raising_the_limit_of_one_connection_is_enough(world, memstore, oauth) -> None:
+    limits = {"mcp_rate_limit": 4, "mcp_account_rate_limit": 1}
+    c = client(_app(world, memstore, oauth, **limits))
+    assert [_mcp(c, TOKENS["viewer"]).status_code for _ in range(4)] == [200] * 4
+
+
 def _scope(host: str) -> dict:
     return {"type": "http", "client": (host, 1234), "headers": []}
 

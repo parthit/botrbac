@@ -78,7 +78,7 @@ def drop_pages(kit: Kit) -> DropPages:
         if exc.code == "own_drive":
             # The MCP wording names tools. A person opens their own files from Browse.
             message = "This is in your own Drive. Open it from Browse."
-        elif exc.code == "invalid_input" and ("_shared_" in message or "read_file" in message):
+        elif exc.code == "invalid_input" and ("service=" in message or "read_file" in message):
             # Drive's wording for an assistant (it names tools). Say it for a person.
             message = (
                 "This item can't be opened that way. If it is a folder, open it from the list."

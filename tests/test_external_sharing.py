@@ -316,19 +316,17 @@ def test_guest_tools_are_listed_for_every_role(people, everything_set_up) -> Non
         assert {"list_shared_with_me", "read_shared_file"} <= names, role
 
 
-def test_guest_hints_name_the_shared_tools(people) -> None:
+def test_guest_hints_say_how_the_listed_tool_reaches_a_share(people) -> None:
     app, owner, eve, token = people
     _pair(app, OWNER_EMAIL, EVE)
     assert post(owner, "/sharing/add", file_id="proj").status_code == 303
 
     top = _mcp(eve, token, "list_shared_folder", owner=OWNER_EMAIL)["structuredContent"]
-    assert "list_shared_folder (with owner)" in top["note"]
-    assert "Call list_folder" not in top["note"]
+    assert 'Call list_folder (with service="shared" and owner)' in top["note"]
 
     folder = _error(_mcp(eve, token, "read_shared_file", owner=OWNER_EMAIL, file_id="proj-sub"))
     assert folder["error"] == "invalid_input"
-    assert "list_shared_folder" in folder["message"]
-    assert "use list_folder" not in folder["message"]
+    assert 'use list_folder (with service="shared" and owner)' in folder["message"]
 
 
 def test_browse_marks_items_inside_a_shared_folder(people) -> None:

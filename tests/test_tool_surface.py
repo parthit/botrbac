@@ -4,8 +4,10 @@ up, how much there is to read, and the words, hints and errors a tool comes with
 Listing is about size. Permission is tested in test_policy.py and must not depend on it:
 the tests here call hidden tools and compare."""
 
+import ast
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -31,7 +33,7 @@ from scoped_drive_mcp.policy import (
     complete_error,
 )
 from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.tool_families import DRIVE, FOLDED
+from scoped_drive_mcp.tool_families import DRIVE, FOLDED, as_called
 from scoped_drive_mcp.tool_families import FAMILIES as SAME_JOB
 from scoped_drive_mcp.tool_listing import (
     FEATURES,
@@ -392,6 +394,8 @@ def test_a_service_is_checked_as_the_tool_behind_it(c, monkeypatch, listed, serv
     if service == "shared":
         args["owner"] = "eve@example.com"
     old = {variant.renames.get(k, k): v for k, v in args.items() if k != "service"}
+    if service == "onedrive":
+        old.pop("mime_type", None)  # the listed tool requires it; OneDrive's does not have it
     rows: list[dict] = []
     monkeypatch.setattr(policy, "audit", lambda **row: rows.append(row))
     tokens = [app_token(c, "viewer"), app_token(c, "admin")]
@@ -402,7 +406,11 @@ def test_a_service_is_checked_as_the_tool_behind_it(c, monkeypatch, listed, serv
         old_way = call_tool(c, token, variant.tool, **old)
         assert [row["tool"] for row in rows] == [variant.tool] * 2
         assert rows[0] == rows[1]
-        assert new_way["structuredContent"] == old_way["structuredContent"]
+        # The same refusal, in the words of the tool each call named.
+        body = old_way["structuredContent"]
+        said = as_called(body["message"], variant.tool, listed)
+        assert new_way["structuredContent"] == {**body, "message": said}
+        assert variant.tool not in json.dumps(new_way)
     if variant.tool in policy.GUEST_TOOLS | policy.GUEST_WRITE_TOOLS | RECEIVED_TOOLS:
         assert rows[0]["decision"] == "deny" and "switched off" in rows[0]["reason"]
 
@@ -431,6 +439,107 @@ def test_a_service_that_does_not_fit_is_said_plainly(full_app, c) -> None:
     assert "needs owner" in said(
         "start_upload", name="x", mime_type="text/plain", size=1, sha256="0", service="shared"
     )
+
+
+def test_an_argument_a_tool_does_not_take_is_refused_not_ignored(full_app, c, monkeypatch) -> None:
+    rows: list[dict] = []
+    monkeypatch.setattr(policy, "audit", lambda **row: rows.append(row))
+    token = app_token(c)
+
+    def said(tool: str, **args) -> str:
+        rows.clear()
+        out = call_tool(c, token, tool, **args)
+        body = out["structuredContent"]
+        assert (body["error"], body["action"]) == ("invalid_input", "fix_arguments")
+        # On Activity, with nothing of what was sent.
+        assert [(r["decision"], r["reason"]) for r in rows] == [("error", "invalid_input")]
+        assert "private" not in json.dumps([out, rows])
+        return body["message"]
+
+    # Once ignored: the assistant asked for OneDrive and got the Drive file.
+    text = said("get_metadata", file_id="private", service="onedrive", owner="private@x.example")
+    assert "get_metadata does not take service or owner. It takes: file_id." in text
+    assert "does not take service." in said("trash_file", file_id="private", service="shared")
+    # A name the caller made up is not repeated either.
+    text = said("read_file", file_id="x", private_words="private")
+    assert "read_file does not take some of the arguments it was sent." in text
+    # One the listed tool has, but not for this service.
+    text = said("read_file", file_id="private", service="received", offset=9)
+    assert 'read_file with service "received" does not take offset.' in text
+    assert "does not take content_base64" in said(
+        "update_file_content", file_id="private", content_base64="private"
+    )
+    # Refusals of the other checks before a tool runs are on Activity too.
+    said("read_file", file_id="private", service="private")
+    said("read_file")
+    assert rows[0]["tool"] == "read_file" and rows[0]["app"]
+
+
+def test_arguments_filled_in_with_nothing_are_left_out(full_app, c) -> None:
+    """Some clients send every argument of the list, at null or at its default."""
+    token = app_token(c)
+    for nothing in (None, ""):
+        out = call_tool(c, token, "read_file", file_id="x", service=nothing, owner=nothing)
+        assert out["structuredContent"]["error"] == "access_required"
+    args = {"file_id": "x", "service": "received", "offset": 0, "max_chars": None, "owner": None}
+    assert call_tool(c, token, "read_file", **args)["structuredContent"]["error"] == "not_found"
+
+
+def test_a_refusal_names_the_tool_that_was_called(full_app, c) -> None:
+    token = app_token(c)
+    out = call_tool(c, token, "read_file", file_id="x", service="received")
+    assert out["content"][0]["text"].startswith("Error executing tool read_file: {")
+    out = call_tool(
+        c,
+        app_token(c, "viewer"),
+        "upload_file",
+        name="x",
+        mime_type="text/plain",
+        content_text="x",
+        service="onedrive",
+    )
+    assert "'upload_file' (service onedrive) needs Read and edit access" in str(out)
+    # Called by its own name, it keeps that name.
+    out = call_tool(c, token, "read_drop", drop_id="x")
+    assert out["content"][0]["text"].startswith("Error executing tool read_drop: ")
+
+
+def test_what_the_server_says_never_names_a_tool_that_is_not_listed(full_app, c) -> None:
+    """In the list itself, the instructions, and every sentence in the source."""
+    everything_on(full_app, c)
+    token = app_token(c, **TEAM)
+    unlisted = re.compile(r"\b(" + "|".join(FOLDED) + r")\b")
+    assert not unlisted.search(json.dumps(listing(c, token)[0])) and not unlisted.search(
+        told(c, token)
+    )
+    found = []
+    for path in sorted(Path(policy.__file__).parent.rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        # A docstring is for whoever reads the code; a tool's is in the list, seen above.
+        docs = {
+            id(node.body[0].value)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+        }
+        found += [
+            f"{path.name}:{node.lineno}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in docs
+            and " " in node.value
+            and unlisted.search(node.value)
+        ]
+    assert not found, f"name the listed tool and its service instead: {found}"
+
+
+def test_the_row_of_a_received_file_says_which_file(full_app, c, monkeypatch) -> None:
+    rows: list[dict] = []
+    monkeypatch.setattr(policy, "audit", lambda **row: rows.append(row))
+    call_tool(c, app_token(c), "read_file", file_id="drop1", service="received")
+    assert (rows[-1]["tool"], rows[-1]["drop_id"]) == ("read_drop", "drop1")
 
 
 # ---- plans, the board, checkouts and wake-ups -------------------------------------------

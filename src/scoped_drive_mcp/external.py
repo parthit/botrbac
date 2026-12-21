@@ -61,18 +61,14 @@ _EMAIL = re.compile(r"^[^@:\s\x00-\x1f\x7f*?\[\]\\]{1,100}@[^@:\s\x00-\x1f\x7f*?
 
 # DriveService notes and errors name the caller's own-Drive tools. A guest following those
 # would act on their own Drive (and could file an access request there), so guest results
-# name the shared tool instead.
-_GUEST_TOOL_NAMES = {
-    "list_folder": "list_shared_folder",
-    "read_file": "read_shared_file",
-    "download_file": "download_shared_file",
-}
-_OWN_TOOL = re.compile(r"\b(" + "|".join(_GUEST_TOOL_NAMES) + r")\b")
+# say how the listed tool reaches a shared item (tool_families.py). They do not name the tool
+# behind it: tools/list does not show that one, and some clients call only what it shows.
+_OWN_TOOL = re.compile(r"\b(list_folder|read_file|download_file)\b")
 
 
 def guest_text(text: str) -> str:
-    """Point a DriveService note or error at the guest tools (which also need `owner`)."""
-    return _OWN_TOOL.sub(lambda m: f"{_GUEST_TOOL_NAMES[m.group(1)]} (with owner)", text)
+    """Point a DriveService note or error at the shared items."""
+    return _OWN_TOOL.sub(r'\1 (with service="shared" and owner)', text)
 
 
 def _guest_notes(result: Any) -> Any:

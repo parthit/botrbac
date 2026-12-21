@@ -19,12 +19,14 @@ and counters that hold no address (rate limits, the Blob budget), which expire.
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from .auth import current_actor
+from .bridge.attachments import give_back_held
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
     SIGNED_MARK,
@@ -66,7 +68,8 @@ SHARED_PREFIXES = (
 _PERSON_COUNTERS = ("rl:vault:", "rl:vaultsave:")
 # Counters of what someone already used of a shared allowance. They carry a digest, not an
 # address, and expire. Deleting them would hand a new allowance to anyone who deletes their
-# account and signs up again.
+# account and signs up again. The counters kept under a digest that is nobody's id
+# (bridge/common.py `counted_as`, ratelimit.py) stay by themselves for the same reason.
 _KEPT_COUNTERS = ("drops:blob:",)
 # Shared records whose value is never read here: counters, pieces of files (their keys
 # carry the file's id) and text people wrote, which may mention anyone.
@@ -271,6 +274,9 @@ class _Records:
         return 0
 
     def _delete(self, key: str) -> None:
+        if key.startswith("bridge:att:"):
+            # A file on a message: what every account holds together gets its bytes back.
+            give_back_held(self.directory.store, key, time.time())
         self.raw.delete(key)
         self.done.removed += 1
 
