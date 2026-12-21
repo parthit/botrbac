@@ -476,7 +476,7 @@ class AccessService:
             "approval_url": self.approval_url(req.id),
             "file_id": req.file_id,
             "message": (
-                "This item is not on the owner's Allowed list. Show the user this approval link "
+                "This item is not on your human's Allowed list. Show your human this approval link "
                 f"and ask them to approve access: {self.approval_url(req.id)} . After they "
                 "approve, retry the same call (or check with check_access_request using "
                 "request_id)."
@@ -487,13 +487,13 @@ class AccessService:
             # sign-in can open from a made-up id (audit 2026-12-11).
             out["message"] += (
                 " If you know what it is, call request_access with this file_id and a short "
-                "description so the user knows what they are approving."
+                "description so your human knows what they are approving."
             )
         if req.is_onedrive:
             out["service"] = SOURCE_ONEDRIVE
             out["message"] = (
                 "That OneDrive item is not allowed for assistants, or does not exist. Show "
-                f"the user this approval link: {self.approval_url(req.id)} . If they approve, "
+                f"your human this approval link: {self.approval_url(req.id)} . If they approve, "
                 "retry the same call (or check with check_access_request using request_id)."
             )
         return out
@@ -505,8 +505,8 @@ class AccessService:
             "request_id": req.id,
             "file_id": req.file_id,
             "message": (
-                "The owner denied access to this item. Do not retry it or ask again. "
-                "Tell the user you cannot open it. If they change their mind, they can "
+                "Your human denied access to this item. Do not retry it or ask again. "
+                "Tell your human you cannot open it. If they change their mind, they can "
                 "allow it themselves on the dashboard."
             ),
         }
@@ -536,7 +536,7 @@ class AccessService:
                 "file_id": file_id,
                 "owner": owner,
                 "message": (
-                    f"This file is not in the user's own Drive. {owner} shares it with them "
+                    f"This file is not in your human's own Drive. {owner} shares it with them "
                     f'through a pairing. Use read_shared_file(owner="{owner}", '
                     f'file_id="{file_id}") or download_shared_file with the same owner. '
                     "No approval is needed, and none was requested."
@@ -548,7 +548,7 @@ class AccessService:
             "error": "not_found",
             "file_id": file_id,
             "message": (
-                "No file with this id is in the user's Google Drive, or their account cannot "
+                "No file with this id is in your human's Google Drive, or their account cannot "
                 "open it, so there is nothing to approve and no approval link was created. "
                 "Check the id with search_files or list_folder, or call request_access "
                 "without file_id and describe what you need."
@@ -609,8 +609,8 @@ class AccessService:
         out: dict[str, Any] = {
             "error": "too_many_requests",
             "message": (
-                f"This app already has {limit} access requests waiting for the user, so no "
-                "new one was created and there is no approval link. Ask the user to approve "
+                f"This app already has {limit} access requests waiting for your human, so no "
+                "new one was created and there is no approval link. Ask your human to approve "
                 "or deny the waiting requests on the dashboard's Requests page, then try again."
             ),
         }
@@ -678,7 +678,7 @@ class AccessService:
             "request_id": req.id,
             "approval_url": self.approval_url(req.id),
             "message": (
-                "Show the user this link so they can approve or deny the request: "
+                "Show your human this link so they can approve or deny the request: "
                 f"{self.approval_url(req.id)} . Then call check_access_request with request_id."
             ),
         }
@@ -735,14 +735,14 @@ class AccessService:
                 label = f"\u201c{req.granted_name}\u201d" if req.granted_name else "the item"
                 lister = "onedrive_list_folder" if req.is_onedrive else "list_folder"
                 out["message"] = (
-                    f"Approved. The user shared {label} (id {req.granted_id}) with you. "
+                    f"Approved. Your human shared {label} (id {req.granted_id}) with you. "
                     f"Retry your call; if they shared a folder, use {lister} with that id."
                 )
             else:
                 out["message"] = "Approved. Retry your call."
         elif req.status == DENIED:
-            out["message"] = "The user denied this request. Do not retry it."
+            out["message"] = "Your human denied this request. Do not retry it."
         else:
-            out["message"] = "Still waiting for the user. Remind them of the approval link."
+            out["message"] = "Still waiting for your human. Remind them of the approval link."
             out["approval_url"] = self.approval_url(req.id)
         return out

@@ -11,13 +11,16 @@ depend on lifespan at all.
 
 import hashlib
 import hmac
+import inspect
 import logging
 import os
 import re
 from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from functools import partial
 from typing import Any
 
+import anyio.to_thread
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -29,7 +32,7 @@ from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
-from starlette.types import Receive, Scope, Send
+from starlette.types import Message, Receive, Scope, Send
 
 from botrbac_cli import __version__
 
@@ -139,6 +142,7 @@ from .store import (
 )
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
+from .tool_listing import ToolListing, hidden_tools, not_set_up
 from .tools import access as access_tools
 from .tools import checkouts as checkout_tools
 from .tools import discovery as discovery_tools
@@ -157,9 +161,12 @@ from .tools.instructions import (
     GMAIL_INSTRUCTIONS,
     INSTRUCTIONS,
     KEYS_INSTRUCTIONS,
+    MAILBOX_INSTRUCTIONS,
     NOTION_CREATE_INSTRUCTIONS,
     NOTION_INSTRUCTIONS,
     ONEDRIVE_INSTRUCTIONS,
+    PAIRING_INSTRUCTIONS,
+    SHARED_INSTRUCTIONS,
     TWITTER_INSTRUCTIONS,
     TWITTER_POST_INSTRUCTIONS,
 )
@@ -198,7 +205,8 @@ _SCHEMA_MAP = ("properties", "$defs", "definitions", "patternProperties")
 
 
 def _without_titles(schema: Any) -> Any:
-    """A JSON schema without its `title` annotations. Pydantic writes one on every
+    """A JSON schema without its `title` annotations, and without a `null` default: an
+    argument that is not required and may be null already says so. Pydantic writes one on every
     argument ("File Id" for `file_id`) and on the schema itself; they repeat the names
     and no client checks arguments against them. An argument that is itself called
     `title` is a key under `properties`, not an annotation, and stays."""
@@ -206,7 +214,7 @@ def _without_titles(schema: Any) -> Any:
         return schema
     lean: dict[str, Any] = {}
     for key, value in schema.items():
-        if key == "title" and isinstance(value, str):
+        if (key == "title" and isinstance(value, str)) or (key == "default" and value is None):
             continue
         if key in _SCHEMA_MAP and isinstance(value, dict):
             lean[key] = {name: _without_titles(sub) for name, sub in value.items()}
@@ -224,9 +232,9 @@ def lean_tool(tool: MCPTool) -> MCPTool:
     without what says nothing. Every assistant reads the whole list into its context each
     time it connects, so its size is paid on every session.
 
-    Left out: the `title` annotations in the argument schema, and an output schema that
-    only says "an object" (what every tool here returns). What a tool accepts, requires
-    and returns is unchanged; a tool with a real output schema keeps it."""
+    Left out: the `title` annotations and `null` defaults in the argument schema, and an
+    output schema that only says "an object" (what every tool here returns). What a tool
+    accepts, requires and returns is unchanged; a tool with a real output schema keeps it."""
     update: dict[str, Any] = {"inputSchema": _without_titles(tool.inputSchema)}
     output = tool.outputSchema
     if (
@@ -239,9 +247,27 @@ def lean_tool(tool: MCPTool) -> MCPTool:
     return tool.model_copy(update=update)
 
 
+def _description(fn: Callable[..., Any], given: str | None) -> str | None:
+    """A tool's docstring as an assistant reads it: no source indentation, and each
+    paragraph on one line."""
+    text = given if given is not None else fn.__doc__
+    if not text:
+        return None
+    return "\n\n".join(" ".join(part.split()) for part in inspect.cleandoc(text).split("\n\n"))
+
+
+# What this person has not set up (tool_listing.py), read before an `initialize` is
+# answered: the instructions are put together in synchronous SDK code on the event loop,
+# where a store read would hold up every other request.
+_missing_now: ContextVar[frozenset[str]] = ContextVar("missing_now", default=frozenset())
+
+
 class ScopedFastMCP(FastMCP):
-    """FastMCP that only lists the tools the caller's role may use, and only registers
-    tools that check that role.
+    """FastMCP that only lists the tools the caller's role may use and this person has
+    set up, and only registers tools that check that role.
+
+    What is listed is about size, not safety: a tool left out because its service is not
+    connected answers a call by name exactly as if it had been listed.
 
     The role check, the audit row and the error mapping all live in `policy.require`.
     Registration is the one place every tool passes through, so it is where a tool
@@ -255,6 +281,8 @@ class ScopedFastMCP(FastMCP):
         self._lean: dict[str, tuple[dict[str, Any], MCPTool]] = {}
         # (the tools a part is about, its text); empty means the text as it was given.
         self.instruction_parts: tuple[tuple[frozenset[str], str], ...] = ()
+        # What this person has set up, to list only that. None lists all a role allows.
+        self.listing: ToolListing | None = None
         # `initialize` answers with the instructions for the connection that asked.
         # `create_initialization_options` is the SDK's, called once per request with the
         # caller already signed in; tests/test_instructions.py fails if that changes.
@@ -262,22 +290,38 @@ class ScopedFastMCP(FastMCP):
 
         def for_caller(*args: Any, **kwargs: Any) -> Any:
             made = options(*args, **kwargs)
-            text = self.instructions_for(current_principal.get())
+            text = self.instructions_for(current_principal.get(), _missing_now.get())
             return made if text is None else made.model_copy(update={"instructions": text})
 
         self._mcp_server.create_initialization_options = for_caller  # type: ignore[method-assign]
 
-    def instructions_for(self, principal: Principal | None) -> str | None:
-        """The instructions without the parts about tools this connection is not shown
-        (a part switched off for the app, such as Keys): it is told about a tool only
-        when tools/list gives it one. None: the whole text, as for a call with no sign-in."""
+    def instructions_for(
+        self, principal: Principal | None, missing: frozenset[str] = frozenset()
+    ) -> str | None:
+        """The instructions without the parts about tools this connection is not shown (a
+        part switched off for the app, or `missing`: not set up): it is told about a tool
+        only when tools/list gives it one. None: the whole text, as for a call with no
+        sign-in."""
         if principal is None or not self.instruction_parts:
             return None
+        hidden = hidden_tools(missing)
         return "".join(
             text
             for tools, text in self.instruction_parts
-            if not tools or any(self._guarded(t) and may_call(principal, t) for t in tools)
+            if not tools or any(self._guarded(t) and may_call(principal, t) for t in tools - hidden)
         )
+
+    def missing_for(self, principal: Principal | None) -> frozenset[str]:
+        """What `principal` could use here and has not set up. Reads the store."""
+        if self.listing is None:
+            return frozenset()
+        return self.listing.missing(principal, self._guarded)
+
+    def not_set_up(self, principal: Principal | None) -> list[dict[str, str]]:
+        """The same for list_allowed, in words for the human. Reads the store."""
+        if self.listing is None:
+            return []
+        return not_set_up(principal, self.missing_for(principal), self._guarded)
 
     # The rest of FastMCP.add_tool's keywords pass through as they are.
     def add_tool(  # type: ignore[override]
@@ -289,6 +333,7 @@ class ScopedFastMCP(FastMCP):
                 f"tool {tool!r} must be wrapped with policy.require({tool!r}) "
                 "below @mcp.tool, so its role check and audit row cannot be skipped"
             )
+        kwargs["description"] = _description(fn, kwargs.get("description"))
         super().add_tool(fn, name=name, **kwargs)
 
     def _guarded(self, name: str) -> bool:
@@ -302,8 +347,13 @@ class ScopedFastMCP(FastMCP):
         tools = await super().list_tools()
         if principal is None:
             return []
+        hidden: frozenset[str] = frozenset()
+        if self.listing is not None:
+            hidden = hidden_tools(await anyio.to_thread.run_sync(self.missing_for, principal))
         return [
-            self._listed(t) for t in tools if self._guarded(t.name) and may_call(principal, t.name)
+            self._listed(t)
+            for t in tools
+            if t.name not in hidden and self._guarded(t.name) and may_call(principal, t.name)
         ]
 
     def _listed(self, tool: MCPTool) -> MCPTool:
@@ -332,6 +382,18 @@ class ScopedFastMCP(FastMCP):
         # is on `exc.__cause__`. If an SDK upgrade changes either, refusals lose their
         # structuredContent; tests/test_instructions.py fails when that happens.
         self._mcp_server.call_tool(validate_input=False)(self._call_tool_for_client)
+        # Before each call the SDK looks the tool up in the last list it sent, and builds
+        # a new list when the tool is not in it: store reads on every call of a tool that
+        # is not listed. It wants only the output schema, which `_listed` has at hand.
+        self._mcp_server._get_cached_tool_definition = self._definition  # type: ignore[method-assign]
+
+    async def _definition(self, tool_name: str) -> MCPTool | None:
+        tool = self._tool_manager.get_tool(tool_name)
+        if tool is None:
+            return None
+        return self._listed(
+            MCPTool(name=tool.name, inputSchema=tool.parameters, outputSchema=tool.output_schema)
+        )
 
     async def _call_tool_for_client(self, name: str, arguments: dict[str, Any]) -> Any:
         try:
@@ -340,9 +402,15 @@ class ScopedFastMCP(FastMCP):
             # FastMCP wraps what a tool raised ("Error executing tool <name>: ..."). Keep
             # that text and add the stable code for clients that read structuredContent.
             cause = exc.__cause__
-            if isinstance(cause, CodedToolError):
-                return coded_error_result(str(exc), cause)
-            raise
+            if not isinstance(cause, CodedToolError):
+                if self._tool_manager.get_tool(name) is None:
+                    code = "unknown_tool"
+                elif isinstance(cause, ValidationError):
+                    code = "invalid_input"  # an argument of the wrong type, or missing
+                else:
+                    code = "tool_error"
+                cause = CodedToolError(code, str(exc))
+            return coded_error_result(str(exc), cause)
 
 
 def create_mcp(
@@ -361,10 +429,16 @@ def create_mcp(
     gmail: GmailService | None = None,
     keys: KeysService | None = None,
     item_vault: ItemVault | None = None,
+    listing: ToolListing | None = None,
 ) -> ScopedFastMCP:
     # Each optional part of the instructions, with the tools it is about: a connection is
     # told about a part only when it may call one of them (ScopedFastMCP.instructions_for).
-    parts: list[tuple[frozenset[str], str]] = [(frozenset(), INSTRUCTIONS)]
+    parts: list[tuple[frozenset[str], str]] = [
+        (frozenset(), INSTRUCTIONS),
+        (frozenset({"request_link"}), PAIRING_INSTRUCTIONS),
+        (frozenset({"send_message"}), MAILBOX_INSTRUCTIONS),
+        (frozenset({"list_shared_with_me"}), SHARED_INSTRUCTIONS),
+    ]
     if notion is not None:
         parts.append((frozenset({"notion_list_pages"}), NOTION_INSTRUCTIONS))
         if notion_create:
@@ -395,6 +469,7 @@ def create_mcp(
     # serverInfo.version, so an SDK upgrade that moves it fails there, not silently.
     mcp._mcp_server.version = __version__
     mcp.instruction_parts = tuple(parts)
+    mcp.listing = listing
 
     handler = access.handle_denial if access is not None else None
     onedrive_handler = access.onedrive_denial if access is not None else None
@@ -423,11 +498,37 @@ def create_mcp(
     return mcp
 
 
+# How far into a request `initialize` is looked for: it comes first in a small body.
+_INITIALIZE_BYTES = 16 * 1024
+
+
 class StatelessMCPEndpoint:
     """ASGI endpoint that runs a one-shot stateless session manager per request."""
 
-    def __init__(self, mcp: FastMCP):
+    def __init__(self, mcp: ScopedFastMCP):
         self.mcp = mcp
+
+    async def _before_initialize(self, receive: Receive) -> Receive:
+        """Read the body, note what this person has not set up when it is an `initialize`
+        (see `_missing_now`), and hand the same body on. The transport would read the
+        whole of it before answering anyway."""
+        messages = []
+        while True:
+            message = await receive()
+            messages.append(message)
+            if message["type"] != "http.request" or not message.get("more_body"):
+                break
+        head = b"".join(m.get("body", b"") for m in messages[:4])[:_INITIALIZE_BYTES]
+        missing: frozenset[str] = frozenset()
+        if b'"initialize"' in head and self.mcp.listing is not None:
+            missing = await anyio.to_thread.run_sync(self.mcp.missing_for, current_principal.get())
+        _missing_now.set(missing)
+        waiting = iter(messages)
+
+        async def replay() -> Message:
+            return next(waiting, None) or await receive()
+
+        return replay
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         # A stateless server has no stream to resume (GET) or session to end (DELETE); a
@@ -440,6 +541,7 @@ class StatelessMCPEndpoint:
             )
             await response(scope, receive, send)
             return
+        receive = await self._before_initialize(receive)
         manager = StreamableHTTPSessionManager(
             app=self.mcp._mcp_server,
             json_response=True,
@@ -816,7 +918,7 @@ def _onedrive_service(
 
 
 def _mcp_endpoint(
-    mcp: FastMCP,
+    mcp: ScopedFastMCP,
     settings: Settings,
     kv: KeyValueStore,
     agent_roles: AgentRoles,
@@ -1269,6 +1371,7 @@ def build_app(
         gmail=gmail,
         keys=keys,
         item_vault=item_vault,
+        listing=ToolListing(vault, mailbox, drop_box, item_vault),
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:

@@ -7,7 +7,6 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from ..auth import current_principal
@@ -16,6 +15,7 @@ from ..bridge.attachments import MAX_ATTACHMENT_BYTES, TYPES, clean_filename, no
 from ..onedrive.service import OneDriveService
 from ..policy import (
     ATTACHMENT_SEND,
+    CodedToolError,
     PayloadToolError,
     PermissionDeniedError,
     check_permission,
@@ -23,43 +23,41 @@ from ..policy import (
     require,
 )
 from ..service import DriveService
-from ..uploads import DEFAULT_CHUNK, UploadError, UploadSessions
-from .common import WRITE, Guarded, _run
+from ..uploads import DEFAULT_CHUNK, MAX_CHUNK, MIN_CHUNK, UploadError, UploadSessions
+from .common import PARENT_ID, WRITE, Guarded, _run, limits
 from .shared import RunShared
 
 # Parameter descriptions shown in each tool's input schema.
 P_NAME = Field(description=("The file's name, with its extension."))
 P_MIME_TYPE = Field(description=("The file's media type, e.g. application/pdf."))
-P_SIZE = Field(description=("The whole file's exact size in bytes."))
-P_SHA256 = Field(description=("The whole file's SHA-256, as 64 hex characters."))
-P_PARENT_ID = Field(
-    description=(
-        "Id of the folder to create the file in. May be omitted only when "
-        "exactly one folder is allowed."
-    )
+P_SIZE = Field(
+    description="The whole file's exact size in bytes.", json_schema_extra=limits(minimum=1)
 )
-P_CHUNK_SIZE = Field(description=("Bytes in each piece but the last (1024 to 524288)."))
+P_SHA256 = Field(
+    description="The whole file's SHA-256, as 64 hex characters (sha256sum prints it).",
+    json_schema_extra=limits(minLength=64, maxLength=64),
+)
+P_CHUNK_SIZE = Field(
+    description="Bytes in each piece but the last.",
+    json_schema_extra=limits(minimum=MIN_CHUNK, maximum=MAX_CHUNK),
+)
 P_OWNER = Field(
-    description=(
-        "Email of the paired person whose shared, editable folder this goes "
-        "into. Omit for your human's own files."
-    )
+    description="Email of the person whose shared, editable folder this goes into. Omit for "
+    "your human's own files."
 )
 P_DIRECT = Field(
-    description=(
-        "True if you can run a command that reaches the internet (curl): the "
-        "answer then has upload_command."
-    )
+    description="True if you can run curl: the answer has upload_command, which sends the "
+    "whole file at once. On direct_unavailable, start again without it."
 )
 P_FOR_MESSAGE = Field(
-    description=(
-        "True to attach the file to a mailbox message instead of writing it to Drive: no "
-        "parent_id, up to 10 MB, and after finish_upload pass the upload_id in "
-        "send_message or reply attachments. Needs attachments:send."
-    )
+    description="True to attach the file to a mailbox message, not write it to Drive: no "
+    "parent_id, up to 10 MB; after finish_upload pass upload_id in send_message or reply "
+    "attachments. Needs Send attachments turned on for this app."
 )
 P_UPLOAD_ID = Field(description=("The upload_id that start_upload returned."))
-P_INDEX = Field(description=("Which piece this is, counting from 0."))
+P_INDEX = Field(
+    description="Which piece this is, counting from 0.", json_schema_extra=limits(minimum=0)
+)
 P_CONTENT_BASE64 = Field(description=("This piece's bytes, base64-encoded."))
 
 
@@ -69,7 +67,7 @@ def _shared_write_allowed() -> None:
     try:
         check_permission(current_principal.get(), "upload_shared_file")
     except PermissionDeniedError as exc:
-        raise ToolError(f"Permission denied: {exc}") from None
+        raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None
 
 
 def register(
@@ -161,7 +159,7 @@ def register(
             raise PayloadToolError(
                 {
                     "error": "attachments_not_allowed",
-                    "message": "This connection may not send attachments. Its owner can "
+                    "message": "This connection may not send attachments. Your human can "
                     "allow it in Connections (Send attachments).",
                 }
             )
@@ -238,12 +236,13 @@ def register(
         try:
             check_permission(current_principal.get(), "onedrive_start_upload")
         except PermissionDeniedError as exc:
-            raise ToolError(f"Permission denied: {exc}") from None
+            raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None
         if onedrive is None:
             # OneDrive was turned off on the server after this upload started.
             raise PayloadToolError(
                 {
                     "error": "onedrive_unavailable",
+                    "retryable": False,
                     "message": "OneDrive is not set up on this server any more. "
                     "Call cancel_upload.",
                 }
@@ -300,37 +299,24 @@ def register(
             "sha256": meta["sha256"],
         }
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Upload: start (big files)", annotations=WRITE)
     @guarded("start_upload")
     async def start_upload(
         name: Annotated[str, P_NAME],
         mime_type: Annotated[str, P_MIME_TYPE],
         size: Annotated[int, P_SIZE],
         sha256: Annotated[str, P_SHA256],
-        parent_id: Annotated[str | None, P_PARENT_ID] = None,
+        parent_id: Annotated[str | None, PARENT_ID] = None,
         chunk_size: Annotated[int, P_CHUNK_SIZE] = DEFAULT_CHUNK,
         owner: Annotated[str | None, P_OWNER] = None,
         direct: Annotated[bool, P_DIRECT] = False,
         for_message: Annotated[bool, P_FOR_MESSAGE] = False,
     ) -> dict[str, Any]:
-        """Start uploading a file too big to pass inline to upload_file (a PDF, DOCX or
-        image you made). Give its exact size in bytes and its SHA-256 (64 hex chars), e.g.
-        from `sha256sum`. Then send the bytes in order-independent pieces with append_chunk:
-        piece i is bytes [i*chunk_size, (i+1)*chunk_size) of the file, base64-encoded
-        (e.g. `split -b 6144 -d`). Every piece but the last is exactly chunk_size bytes
-        (default 6144, i.e. 8192 base64 chars; 1024 to 524288). Then call finish_upload,
-        which writes the file only if the size and hash match. Same folder checks as
-        upload_file. To write into a folder another person shares with you and lets you
-        edit, pass their email as owner. The upload expires after 15 minutes. For
-        OneDrive, use onedrive_start_upload instead.
-
-        If you can run commands that reach the internet (curl), pass direct=true: the
-        answer then has upload_command, which uploads the whole file in one request, so
-        you don't copy its bytes into append_chunk calls. Then call finish_upload. On
-        direct_unavailable, start again without direct.
-
-        With for_message=true the file is for a mailbox message, not Drive: after
-        finish_upload, pass the upload_id in send_message or reply attachments."""
+        """Start uploading a file too big for upload_file. Give its exact size and SHA-256. Then
+        either send its pieces with append_chunk, or, if you can run commands that reach the
+        internet, pass direct=true and run the returned upload_command. finish_upload then checks
+        size and hash and creates the file. It expires after 15 minutes. For OneDrive use
+        onedrive_start_upload."""
         return await _run(
             begin_upload,
             name,
@@ -344,60 +330,50 @@ def register(
             for_message,
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Upload: send a piece", annotations=WRITE)
     @guarded("append_chunk")
     async def append_chunk(
         upload_id: Annotated[str, P_UPLOAD_ID],
         index: Annotated[int, P_INDEX],
         content_base64: Annotated[str, P_CONTENT_BASE64],
     ) -> dict[str, Any]:
-        """Send piece `index` (0-based) of an upload started with start_upload (or
-        onedrive_start_upload), as base64.
-        Sending the same piece again is harmless; a different piece under the same index is
-        refused."""
+        """Send one piece of an upload, as base64: piece index is bytes index*chunk_size up to
+        (index+1)*chunk_size, in any order. Every piece but the last is exactly chunk_size bytes.
+        Sending the same piece again is harmless."""
         return await _run(
             run_upload, lambda: sessions.append(upload_who(), upload_id, index, content_base64)
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Upload: finish", annotations=WRITE)
     @guarded("finish_upload")
     async def finish_upload(upload_id: Annotated[str, P_UPLOAD_ID]) -> dict[str, Any]:
-        """Check the uploaded file (sent through upload_command, or as pieces) against the
-        declared size and SHA-256 and create the file in Drive (or in OneDrive, for an
-        upload started with onedrive_start_upload).
-        Missing pieces are listed in the error (send them and call again). On a mismatch
-        nothing is written and the upload is discarded."""
+        """Check the uploaded bytes against the declared size and SHA-256 and create the file.
+        Missing pieces are named in the error: send them and call again. On a mismatch nothing is
+        written and the upload is discarded."""
         return await _run(complete_upload, upload_id)
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Upload: cancel", annotations=WRITE)
     @guarded("cancel_upload")
     async def cancel_upload(upload_id: Annotated[str, P_UPLOAD_ID]) -> dict[str, Any]:
-        """Discard an unfinished upload and the pieces sent so far. Nothing is written."""
+        """Discard an unfinished upload. Nothing is written."""
         return await _run(run_upload, lambda: sessions.cancel(upload_who(), upload_id))
 
     if onedrive is not None:
         onedrive_service = onedrive
 
-        @mcp.tool(annotations=WRITE)
+        @mcp.tool(title="OneDrive: start an upload (big files)", annotations=WRITE)
         @require("onedrive_start_upload")
         async def onedrive_start_upload(
             name: Annotated[str, P_NAME],
             size: Annotated[int, P_SIZE],
             sha256: Annotated[str, P_SHA256],
-            parent_id: Annotated[str | None, P_PARENT_ID] = None,
+            parent_id: Annotated[str | None, PARENT_ID] = None,
             chunk_size: Annotated[int, P_CHUNK_SIZE] = DEFAULT_CHUNK,
             direct: Annotated[bool, P_DIRECT] = False,
         ) -> dict[str, Any]:
-            """Start uploading a new OneDrive file too big to pass inline to
-            onedrive_upload_file (a PDF, DOCX or image you made). Works like start_upload:
-            give the exact size in bytes and the SHA-256 (64 hex chars), send the pieces
-            with append_chunk, then call finish_upload, which creates the file in the
-            allowed OneDrive folder only if the size and hash match. The type comes from
-            the name's extension. A taken name fails with name_taken; nothing is
-            overwritten. Omit parent_id only when exactly one OneDrive folder is allowed.
-            The upload expires after 15 minutes. With direct=true (you can run curl), the
-            answer has upload_command, which uploads the whole file in one request
-            instead of append_chunk calls."""
+            """OneDrive: start uploading a new file too big for onedrive_upload_file. It works
+            like start_upload: then append_chunk or direct=true, then finish_upload. The type
+            comes from the name's extension; a taken name fails with name_taken."""
             return await _run(
                 begin_onedrive_upload,
                 onedrive_service,

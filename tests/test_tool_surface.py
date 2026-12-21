@@ -1,0 +1,504 @@
+"""What an assistant is shown and told: which tools are listed for what this person has set
+up, how much there is to read, and the words, hints and errors a tool comes with.
+
+Listing is about size. Permission is tested in test_policy.py and must not depend on it:
+the tests here call hidden tools and compare."""
+
+import json
+import re
+
+import pytest
+
+from scoped_drive_mcp.external import acting_as
+from scoped_drive_mcp.gmail.client import SCOPES as GMAIL_SCOPES
+from scoped_drive_mcp.pages.common import ROLE_LABELS
+from scoped_drive_mcp.policy import (
+    ERROR_ACTIONS,
+    GMAIL_TOOLS,
+    GUEST_TOOLS,
+    KEYS_TOOLS,
+    LEVEL_NAMES,
+    NOTION_TOOLS,
+    ONEDRIVE_TOOLS,
+    TWITTER_TOOLS,
+    VAULT_TOOLS,
+    complete_error,
+)
+from scoped_drive_mcp.server import build_app
+from scoped_drive_mcp.tool_listing import (
+    CHECKOUT_TOOLS,
+    FEATURES,
+    PAIRING_TOOLS,
+    RECEIVED_TOOLS,
+    ToolListing,
+)
+from tests.conftest import OWNER_EMAIL, make_settings
+from tests.dash import client, login, post
+from tests.mail import cross_pair, self_pair
+from tests.test_keys import PUBLIC, add_key
+from tests.test_mcp_oauth import INIT, LIST, bearer, call_tool, connect, tool_names
+from tests.test_role_mailbox import role_connect, save_role, tools_at
+
+MAILBOX = next(f for f in FEATURES if f.key == "mailbox").tools
+PEOPLE = next(f for f in FEATURES if f.key == "people").tools
+# The attachment tools have switches of their own, off to start.
+ATTACHMENTS = {"list_attachments", "get_attachment"}
+EVERY_SWITCH = {
+    "features_shown": "mailbox,shared,twitter,gmail,gmail_drafts,keys,vault,vault_save,"
+    "attachments_send,attachments_read",
+    **{
+        f"feature_{key}": "on"
+        for key in (
+            "mailbox",
+            "shared",
+            "twitter",
+            "gmail",
+            "gmail_drafts",
+            "keys",
+            "vault",
+            "vault_save",
+            "attachments_send",
+            "attachments_read",
+        )
+    },
+}
+
+
+@pytest.fixture
+def full_app(world, memstore, oauth):
+    """A server that offers everything, for a person who has set up only Drive."""
+    client_id = "11111111-2222-3333-4444-555555555555"
+    settings = make_settings(
+        root_folder_id=None,
+        allowlist_cache_ttl=0,
+        keys_enabled=True,
+        notion_allow_create=True,
+        twitter_allow_post=True,
+        twitter_allow_engage=True,
+        **{
+            f"{name}_oauth_client_{part}": value
+            for name in ("notion", "onedrive", "twitter", "gmail")
+            for part, value in (("id", client_id), ("secret", "a-real~secret-value"))
+        },
+    )
+    return build_app(
+        settings,
+        world.as_user(OWNER_EMAIL),
+        store=memstore,
+        owner_drive_factory=lambda _token: world.as_user(OWNER_EMAIL),
+        oauth=oauth,
+        keys_lookup=lambda host: PUBLIC,
+    )
+
+
+@pytest.fixture
+def c(full_app):
+    browser = client(full_app)
+    assert login(browser).status_code == 303
+    return browser
+
+
+def app_token(c, role: str = "admin", **switches) -> str:
+    return connect(c, role=role, **(switches or EVERY_SWITCH))[1]["access_token"]
+
+
+def listing(c, token: str) -> tuple[list[dict], int]:
+    r = c.post("/mcp", json=LIST, headers=bearer(token))
+    assert r.status_code == 200, r.text
+    return r.json()["result"]["tools"], len(r.content)
+
+
+def told(c, token: str) -> str:
+    r = c.post("/mcp", json=INIT, headers=bearer(token))
+    assert r.status_code == 200, r.text
+    return r.json()["result"]["instructions"]
+
+
+def connect_service(app, service: str) -> None:
+    vault = app.state.dashboard.vault
+    with acting_as(OWNER_EMAIL):
+        if service == "notion":
+            vault.set_notion("t", None, OWNER_EMAIL)
+        elif service == "gmail":
+            vault.set_gmail("t", "r", OWNER_EMAIL, 4e9, " ".join(GMAIL_SCOPES))
+        else:
+            getattr(vault, f"set_{service}")("t", "r", OWNER_EMAIL, 4e9)
+
+
+def everything_on(app, c) -> None:
+    for service in ("notion", "onedrive", "twitter", "gmail"):
+        connect_service(app, service)
+    add_key(c)
+    self_pair(app.state.mailbox)
+    cross_pair(app.state.mailbox)
+
+
+# ---- how much an assistant reads --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("role", "most", "most_bytes"), [("viewer", 14, 10_000), ("editor", 24, 18_000)]
+)
+def test_with_only_drive_set_up_the_list_is_short(c, role, most, most_bytes) -> None:
+    # Every service is offered here, none is connected: over 50 and 75 tools, 53 and 76 KB,
+    # before the list followed what is set up. An app has its first consent's switches.
+    token = connect(c, role=role)[1]["access_token"]
+    tools, size = listing(c, token)
+    assert len(tools) <= most and size <= most_bytes, (len(tools), size)
+    # A new tool that needs nothing but Drive raises these; say so in the commit.
+    assert len(told(c, token)) <= 1_300
+
+
+# A new tool changes the count on purpose, and may raise the bytes by about its own size.
+@pytest.mark.parametrize(
+    ("role", "count", "most_bytes"), [("viewer", 65, 52_500), ("editor", 93, 75_500)]
+)
+def test_the_whole_list_has_a_budget(full_app, c, role, count, most_bytes) -> None:
+    everything_on(full_app, c)
+    tools, size = listing(c, app_token(c, role))
+    assert len(tools) == count, f"{role} sees {len(tools)} tools with everything on"
+    assert size <= most_bytes, f"{role}: {size} bytes"
+
+
+# ---- what is listed follows what is set up ----------------------------------------------
+
+
+def test_with_nothing_set_up_only_the_way_to_pair_is_listed(c) -> None:
+    names = tool_names(c, app_token(c))
+    assert names >= PAIRING_TOOLS | VAULT_TOOLS | {"read_file", "trash_file", "start_upload"}
+    for feature in FEATURES:
+        if feature.key != "vault":
+            assert not names & feature.tools, feature.key
+
+
+@pytest.mark.parametrize(
+    ("service", "tools", "says"),
+    [
+        ("notion", NOTION_TOOLS, "Notion:"),
+        ("onedrive", ONEDRIVE_TOOLS, "OneDrive:"),
+        ("twitter", TWITTER_TOOLS, "X:"),
+        ("gmail", GMAIL_TOOLS, "Gmail:"),
+    ],
+)
+def test_connecting_a_service_lists_its_tools(full_app, c, service, tools, says) -> None:
+    token = app_token(c)
+    before = tool_names(c, token)
+    assert not before & tools and f" {says}" not in told(c, token)
+    connect_service(full_app, service)
+    after = tool_names(c, token)
+    assert tools <= after and f" {says}" in told(c, token)
+    family = {"twitter": "twitter_"}.get(service, f"{service}_")
+    assert all(name.startswith(family) for name in after - before)
+
+
+def test_a_saved_api_key_lists_the_keys_tools(c) -> None:
+    token = app_token(c)
+    assert not tool_names(c, token) & KEYS_TOOLS and "keys_list" not in told(c, token)
+    add_key(c)
+    assert tool_names(c, token) >= KEYS_TOOLS and "keys_list" in told(c, token)
+
+
+def test_an_approved_pair_of_your_own_assistants_lists_the_mailbox(full_app, c) -> None:
+    token = app_token(c)
+    link_id = self_pair(full_app.state.mailbox, approve=False)
+    assert not tool_names(c, token) & MAILBOX  # waiting for the person is not on
+    assert "Mailbox (" not in told(c, token)
+    full_app.state.mailbox.decide(OWNER_EMAIL, link_id, "approve")
+    names = tool_names(c, token)
+    assert names >= MAILBOX and not names & PEOPLE
+    assert "Mailbox (" in told(c, token) and "Shared with me" not in told(c, token)
+    # A pairing that ended takes them away again.
+    full_app.state.mailbox.revoke(OWNER_EMAIL, link_id)
+    assert not tool_names(c, token) & MAILBOX
+
+
+def test_an_approved_pair_with_a_person_lists_sharing_not_mail(full_app, c) -> None:
+    token = app_token(c)
+    cross_pair(full_app.state.mailbox)
+    names = tool_names(c, token)
+    assert names >= PEOPLE | RECEIVED_TOOLS | GUEST_TOOLS and not names & MAILBOX
+    assert "Shared with me" in told(c, token) and "Mailbox (" not in told(c, token)
+
+
+def test_a_file_already_sent_stays_reachable_without_a_pairing(full_app, c, monkeypatch) -> None:
+    token = app_token(c)
+    monkeypatch.setattr(full_app.state.drops, "received", lambda limit=None: [{"id": "d"}])
+    names = tool_names(c, token)
+    assert names >= RECEIVED_TOOLS and not names & PEOPLE
+
+
+def test_a_named_role_gets_mail_tools_once_its_own_app_is_paired(full_app, c) -> None:
+    assert post(c, "/grant", file_id="proj").status_code == 303
+    save_role(c, "Reader", "proj")
+    token = role_connect(c, "reader")[1]["access_token"]
+    names = tools_at(c, "reader", token)
+    assert "read_file" in names and names >= PAIRING_TOOLS and "send_message" not in names
+    # A pairing of two other apps is not the role's.
+    self_pair(full_app.state.mailbox)
+    assert "send_message" not in tools_at(c, "reader", token)
+
+
+# ---- listing is not permission ----------------------------------------------------------
+
+
+def test_a_tool_that_is_not_listed_answers_as_if_it_were(c, monkeypatch) -> None:
+    token = app_token(c)
+    calls = {
+        "notion_search": {"query": "x"},
+        "onedrive_list_folder": {},
+        "gmail_search": {"query": "x"},
+        "keys_list": {},
+        "check_messages": {},
+        "list_shared_with_me": {},
+        "send_message": {"link_id": "lnk_x", "body": "x"},
+    }
+    hidden = tool_names(c, token)
+    assert not hidden & set(calls)
+    unlisted = {name: call_tool(c, token, name, **args) for name, args in calls.items()}
+    monkeypatch.setattr(ToolListing, "missing", lambda self, principal, registered: frozenset())
+    assert set(calls) <= tool_names(c, token)
+    assert {n: call_tool(c, token, n, **a) for n, a in calls.items()} == unlisted
+    assert unlisted["notion_search"]["structuredContent"]["action"] == "reauthorize"
+    assert not unlisted["check_messages"].get("isError")
+
+
+def test_the_list_never_adds_what_the_level_does_not_allow(full_app, c) -> None:
+    everything_on(full_app, c)
+    names = tool_names(c, app_token(c, "viewer"))
+    assert not names & {"trash_file", "create_doc", "onedrive_upload_file", "gmail_create_draft"}
+    quiet = app_token(c, "admin", features_shown="mailbox,shared,twitter,gmail,keys,vault")
+    names = tool_names(c, quiet)
+    mail = MAILBOX - CHECKOUT_TOOLS  # checkouts have no switch
+    assert not names & (mail | GUEST_TOOLS | GMAIL_TOOLS | KEYS_TOOLS | VAULT_TOOLS)
+
+
+def test_a_store_error_lists_everything_the_level_allows(full_app, c, monkeypatch) -> None:
+    token = app_token(c)
+
+    def down(self, principal, asked):
+        raise ConnectionError("store unavailable")
+
+    monkeypatch.setattr(ToolListing, "_present", down)
+    names = tool_names(c, token)
+    assert names >= MAILBOX | PEOPLE | NOTION_TOOLS | ONEDRIVE_TOOLS | GMAIL_TOOLS
+    assert "Mailbox (" in told(c, token)
+
+
+def test_calling_a_tool_does_not_read_what_is_set_up(c, monkeypatch) -> None:
+    token = app_token(c)
+
+    def asked(self, principal, registered):
+        raise AssertionError("read what is set up for a call")
+
+    monkeypatch.setattr(ToolListing, "missing", asked)
+    assert call_tool(c, token, "check_messages").get("isError") is not True
+
+
+def test_one_persons_setup_does_not_show_in_another_request(full_app, c) -> None:
+    connect_service(full_app, "notion")
+    with_notion = app_token(c)
+    without = app_token(c, features_shown="mailbox")
+    for _ in range(2):
+        assert "Notion:" in told(c, with_notion)
+        assert "Mailbox (" not in told(c, without)
+
+
+# ---- list_allowed says what is left out -------------------------------------------------
+
+
+def test_list_allowed_names_what_could_be_turned_on(full_app, c) -> None:
+    token = app_token(c, "viewer")
+    out = call_tool(c, token, "list_allowed")["structuredContent"]
+    assert (out["access_level"], out["role"]) == ("Read only", "viewer")
+    assert "Read and edit" in out["change_access_level"]
+    assert "Connections, Assistants" in out["change_access_level"]
+    more = {m["feature"]: m for m in out["more_features"]}
+    assert set(more) == {"OneDrive", "Notion", "X", "Gmail", "Keys", "Mailbox", "Shared with me"}
+    assert all(m["status"] == "not_set_up" and "Your human can" in m["how"] for m in more.values())
+    assert "request_link" in more["Mailbox"]["how"]
+    assert "refresh" in out["more_features_note"]
+    assert "shared_with_me" not in out["services"]
+
+    everything_on(full_app, c)
+    out = call_tool(c, token, "list_allowed")["structuredContent"]
+    assert "more_features" not in out and "shared_with_me" in out["services"]
+    full = call_tool(c, app_token(c, "admin"), "list_allowed")["structuredContent"]
+    assert full["access_level"] == "Full" and "change_access_level" not in full
+
+
+def test_list_allowed_says_when_only_the_apps_switch_is_off(full_app, c) -> None:
+    everything_on(full_app, c)
+    token = app_token(c, "admin", features_shown="gmail,keys")
+    out = call_tool(c, token, "list_allowed")["structuredContent"]
+    more = {m["feature"]: m for m in out["more_features"]}
+    assert more["Gmail"]["status"] == more["Keys"]["status"] == "off_for_this_app"
+    assert "turn on Gmail for this app" in more["Gmail"]["how"]
+
+
+# ---- the words, hints and arguments of every tool ---------------------------------------
+
+
+@pytest.fixture
+def tools(full_app) -> dict[str, dict]:
+    mcp = full_app.state.mcp
+    registered = mcp._tool_manager.list_tools()
+    return {
+        t.name: {
+            "title": t.title,
+            "description": t.description,
+            "schema": t.parameters,
+            "hints": t.annotations,
+        }
+        for t in registered
+    }
+
+
+def test_every_argument_has_a_description(tools) -> None:
+    assert len(tools) > 90
+    bare = [
+        f"{name}.{arg}"
+        for name, tool in tools.items()
+        for arg, schema in tool["schema"].get("properties", {}).items()
+        if len(schema.get("description") or "") < 8
+    ]
+    assert not bare
+
+
+def test_every_tool_has_a_short_title_and_a_tidy_description(tools) -> None:
+    titles = [t["title"] for t in tools.values()]
+    assert all(title and len(title) <= 60 for title in titles)
+    assert len(set(titles)) == len(titles)
+    for name, tool in tools.items():
+        text = tool["description"]
+        assert 20 <= len(text) <= 900, (name, len(text))
+        assert "\n " not in text and "  " not in text, name
+
+
+FAMILIES = {
+    "notion_": "Notion",
+    "onedrive_": "OneDrive",
+    "twitter_": "X",
+    "gmail_": "Gmail",
+    "keys_": "Keys",
+    "vault_": "Vault",
+}
+
+
+def test_a_tools_family_is_in_its_title_and_opens_its_description(tools) -> None:
+    for name, tool in tools.items():
+        for prefix, family in FAMILIES.items():
+            if name.startswith(prefix):
+                assert tool["title"].startswith(f"{family}: "), name
+                assert re.match(rf"{family}\b", tool["description"]), name
+
+
+def test_assistants_read_the_dashboards_words_not_the_stored_ones(full_app, c, tools) -> None:
+    for role, label in LEVEL_NAMES.items():
+        assert ROLE_LABELS[str(role)].startswith(label)
+    everything_on(full_app, c)
+    text = json.dumps([[t["title"], t["description"], t["schema"]] for t in tools.values()])
+    text += told(c, app_token(c))
+    assert not re.search(r"\b([Vv]iewer|[Ee]ditor|[Aa]dmin)s?\b", text)
+    # One word for the person: "your human".
+    assert not re.search(r"\b[Tt]he (human|user|owner)\b", text)
+
+
+def test_hints_tell_a_client_what_a_tool_can_do(tools) -> None:
+    hints = {name: tool["hints"] for name, tool in tools.items()}
+    assert all(h is not None and h.readOnlyHint is not None for h in hints.values())
+    reaches_out = {
+        "twitter_create_post",
+        "twitter_like",
+        "twitter_repost",
+        "gmail_create_draft",
+        "send_file",
+        "set_webhook",
+        "request_link",
+        "keys_call",
+    }
+    for name in reaches_out:
+        assert hints[name].openWorldHint is True and hints[name].readOnlyHint is False, name
+    for name in ("trash_file", "erase_board", "clear_webhook", "update_file_content"):
+        assert hints[name].destructiveHint is True, name
+    # Hands a secret's value to the assistant: never a call to approve without looking.
+    assert hints["vault_read"].readOnlyHint is False
+    # A local write is not marked as reaching out, so the hint still tells them apart.
+    assert hints["create_doc"].openWorldHint is False
+
+
+def test_tools_that_look_alike_say_which_is_which(tools) -> None:
+    """The words that tell an assistant which of two similar tools it wants."""
+    for name, words in {
+        "read_file": ("text",),
+        "download_file": ("base64",),
+        "export_file": ("google doc, sheet",),
+        "save_export": ("new file",),
+        "read_shared_file": ("shared",),
+        "read_drop": ("sent",),
+        "list_folder": ("allowed",),
+        "list_shared_folder": ("shared",),
+        "list_inbox": ("message",),
+        "check_messages": ("unread",),
+        "search_messages": ("find messages",),
+        "gmail_create_draft": ("it is not sent",),
+        "start_upload": ("upload_file",),
+        "send_file": ("person",),
+        "send_message": ("assistant",),
+        "vault_read": ("secret",),
+        "keys_call": ("key",),
+    }.items():
+        text = tools[name]["description"].lower()
+        for word in words:
+            assert word.lower() in text, (name, word)
+    openings = [t["description"].split(". ")[0] for t in tools.values()]
+    assert len(set(openings)) == len(openings)
+
+
+def test_fixed_values_are_enums_and_limits_are_in_the_schema(full_app, c, tools) -> None:
+    # A value the server lowers or reads loosely still works: the schema only informs.
+    allowed = tools["request_access"]["schema"]["properties"]["service"]
+    assert "enum" in json.dumps(allowed)
+    token = app_token(c)
+    out = call_tool(c, token, "list_folder", max_results=100_000)
+    assert not out.get("isError"), out
+
+
+# ---- errors -----------------------------------------------------------------------------
+
+
+def test_every_error_carries_the_same_four_fields(c) -> None:
+    viewer = app_token(c, "viewer")
+    cases = [
+        ("read_file", {"file_id": "loose-doc"}, "access_required", "show_url"),
+        ("trash_file", {"file_id": "x"}, "permission_denied", "tell_human"),
+        ("search_files", {"query": "q" * 201}, "invalid_input", "fix_arguments"),
+        ("read_file", {}, "invalid_input", "fix_arguments"),
+        ("no_such_tool", {}, "unknown_tool", "fix_arguments"),
+        ("notion_search", {"query": "x"}, None, "reauthorize"),
+        ("send_message", {"link_id": "lnk_x", "body": "x"}, None, None),
+    ]
+    for name, args, code, action in cases:
+        out = call_tool(c, viewer, name, **args)
+        assert out["isError"] is True, name
+        body = out["structuredContent"]
+        assert {"error", "message", "retryable", "action"} <= set(body), (name, body)
+        assert isinstance(body["retryable"], bool) and body["action"] in ERROR_ACTIONS
+        assert body["message"] and out["content"][0]["text"]
+        assert code is None or body["error"] == code, body
+        assert action is None or body["action"] == action, body
+
+
+def test_a_level_refusal_names_the_level_and_where_to_change_it(c) -> None:
+    out = call_tool(c, app_token(c, "viewer"), "trash_file", file_id="x")
+    message = out["structuredContent"]["message"]
+    assert "'trash_file' needs Full access" in message and "has Read only access" in message
+    assert "Connections, Assistants" in message
+    assert "viewer" not in json.dumps(out) and "admin" not in json.dumps(out)
+
+
+def test_an_error_that_may_not_be_retried_never_says_retry() -> None:
+    kept = complete_error({"error": "upstream_error", "message": "m", "retryable": False})
+    assert kept["action"] == "tell_human"
+    assert complete_error({"error": "upstream_error", "message": "m"})["action"] == "retry_later"
+    odd = complete_error({"error": "something_new", "message": "m"})
+    assert odd["action"] == "tell_human" and odd["retryable"] is False

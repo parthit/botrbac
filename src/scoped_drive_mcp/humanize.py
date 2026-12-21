@@ -378,7 +378,11 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         return "/files?tab=vault", "Open the Vault"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
-    if reason.startswith("role ") or "may not call" in reason:
+    if (
+        reason.startswith("role ")
+        or "may not call" in reason
+        or " access, and this connection has " in reason
+    ):
         return "/connections#assistants", "Change what this assistant can do"
     return "", ""
 
@@ -402,7 +406,11 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that is this account’s own Drive (use the normal tools)"
     if reason == "invalid_input":
         return "the request was not valid"
-    if reason.startswith("role ") or "may not call" in reason:
+    if (
+        reason.startswith("role ")
+        or "may not call" in reason
+        or " access, and this connection has " in reason
+    ):
         return "that connection isn’t allowed to do that"
     if guest:
         return "it isn’t shared"

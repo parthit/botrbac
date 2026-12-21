@@ -78,7 +78,9 @@ def test_an_output_schema_that_says_something_is_kept() -> None:
     assert lean_tool(MCPTool(**base)).outputSchema is None
 
 
-def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(connected, p2_app) -> None:
+def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(
+    connected, p2_app, everything_set_up
+) -> None:
     c, token = connected
     tools, size = _listed(c, token)
     registered = {t.name: t for t in p2_app.state.mcp._tool_manager.list_tools()}
@@ -97,7 +99,7 @@ def test_the_listed_tools_keep_their_arguments_and_lose_the_padding(connected, p
         assert tool["annotations"]
     plan = next(t for t in tools if t["name"] == "start_plan")
     assert "title" in plan["inputSchema"]["properties"]
-    # 48.4 KB before this audit for the same connection.
+    # 48.4 KB before that audit for the same connection, with everything set up.
     assert size < 42_500, (
         f"tools/list is {size} bytes, over its 42,500-byte budget: shorten tool descriptions, "
         "or raise the budget here and say why in the commit"

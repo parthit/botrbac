@@ -810,6 +810,8 @@ class OneDriveService:
                 raise PayloadToolError(
                     {
                         "error": "onedrive_unavailable",
+                        # Not to be sent again blindly: it may have been done.
+                        "retryable": False,
                         "message": (
                             "Microsoft didn’t answer, so the change may or may not have been "
                             "made. Check with onedrive_list_folder before trying again."

@@ -222,7 +222,9 @@ def test_an_api_token_never_gets_keys(c, api, role) -> None:
     assert may_call(Principal(token_name="t", role=Role.ADMIN), "keys_call") is False
 
 
-def test_the_instructions_name_keys_only_to_a_connection_that_lists_them(c) -> None:
+def test_the_instructions_name_keys_only_to_a_connection_that_lists_them(
+    c, everything_set_up
+) -> None:
     """An app with Keys off was told to call keys_list and found no such tool."""
 
     def told(token: str) -> str:

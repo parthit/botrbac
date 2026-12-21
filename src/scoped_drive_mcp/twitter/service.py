@@ -265,6 +265,12 @@ def _balanced(query: str) -> bool:
     return depth == 0 and not quoted
 
 
+def _has_more(page: dict[str, Any]) -> bool:
+    """X has further results after this page."""
+    meta = page.get("meta")
+    return isinstance(meta, dict) and bool(meta.get("next_token"))
+
+
 class TwitterService:
     """The X tools, for whoever `current_actor` is."""
 
@@ -349,7 +355,7 @@ class TwitterService:
         raise PayloadToolError(
             {
                 "error": "twitter_action_off",
-                "action": key,
+                "x_action": key,
                 "message": (
                     f"The person has not allowed assistants to {action.verb} on X, so "
                     "nothing was done. Don't try another way. If they want it, they turn "
@@ -450,6 +456,7 @@ class TwitterService:
             raise PayloadToolError(
                 {
                     "error": "twitter_unavailable",
+                    "retryable": True,
                     "message": "X isn’t answering right now. Try again in a minute.",
                 }
             ) from None
@@ -740,17 +747,23 @@ class TwitterService:
             except (TwitterNotFoundError, TwitterForbiddenError):
                 # Gone, suspended, protected or private now: the same as not allowed.
                 raise self._not_allowed(str(source)) from None
-            posts, content, truncated = self._posts(page, limit=limit)
+            posts, content, cut = self._posts(page, limit=limit)
             out = {
                 "source": entry.id,
                 "name": entry.name,
                 "type": kind,
                 "posts": posts[:limit],
-                "truncated": truncated,
+                "truncated": cut or _has_more(page),
                 "content": content,
             }
-            if truncated:
+            if cut:
                 out["note"] = self._cut_note(posts)
+            elif out["truncated"]:
+                out["note"] = "Older posts exist; there is no next page here. " + (
+                    f"Ask for more at once with max_results (up to {MAX_POSTS})."
+                    if limit < MAX_POSTS
+                    else "This is the most one call returns."
+                )
             return out
 
         return self._run(run)
@@ -852,10 +865,15 @@ class TwitterService:
                     raise _invalid("X could not read that query. Try a simpler one.") from None
                 raise
             # Checked again: only posts whose author is one of the allowed accounts.
-            posts, content, truncated = self._posts(
+            posts, content, cut = self._posts(
                 page, keep=lambda p: str(p.get("author_id") or "") in permitted, limit=limit
             )
-            out: dict[str, Any] = {"posts": posts[:limit], "content": content}
+            truncated = cut or _has_more(page)
+            out: dict[str, Any] = {
+                "posts": posts[:limit],
+                "truncated": truncated,
+                "content": content,
+            }
             notes = []
             if len(included) < len(allowed):
                 notes.append(
@@ -863,10 +881,14 @@ class TwitterService:
                     "search. Read the others with twitter_read_timeline."
                 )
             notes.append("X's recent search covers about the last seven days.")
+            if cut:
+                notes.append(self._cut_note(posts))
+            elif truncated:
+                notes.append(
+                    "More posts match, and there is no next page: narrow the query, or raise "
+                    "max_results."
+                )
             out["note"] = " ".join(notes)
-            if truncated:
-                out["truncated"] = True
-                out["note"] += " " + self._cut_note(posts)
             return out
 
         return self._run(run)
@@ -1004,6 +1026,7 @@ class TwitterService:
                 raise PayloadToolError(
                     {
                         "error": "twitter_unavailable",
+                        "retryable": True,
                         "message": (
                             "X didn’t give a clear answer, so it may or may not have been "
                             f"done. Doing it again changes nothing at X, so one more {key} "

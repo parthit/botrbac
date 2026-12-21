@@ -437,6 +437,7 @@ class NotionService:
         return PayloadToolError(
             {
                 "error": "not_allowed",
+                "service": "notion",
                 "page_id": page_id,
                 "message": (
                     "That Notion page is not allowed for assistants, or does not exist. "

@@ -69,12 +69,13 @@ async def _initialize(client, role: str) -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("role", "count"), [("viewer", 41), ("editor", 60), ("admin", 61)])
+@pytest.mark.parametrize(("role", "count"), [("viewer", 11), ("editor", 21), ("admin", 22)])
 async def test_initialize_and_list_tools(client, role: str, count: int) -> None:
     await _initialize(client, role)
     r = await client.post("/mcp", json=rpc("tools/list"), headers=auth(role))
     assert r.status_code == 200, r.text
     tools = {t["name"] for t in r.json()["result"]["tools"]}
+    # Nothing but Drive is set up here; test_tool_surface.py pins the list with everything on.
     # Pinned on purpose: a new tool must change these counts (CONTRIBUTING, "Adding an MCP tool").
     assert len(tools) == count, (
         f"{role} sees {len(tools)} tools; update the counts above if you added one"
@@ -110,7 +111,7 @@ async def test_principal_does_not_leak_between_requests(client) -> None:
     await _initialize(client, "admin")
     r = await client.post("/mcp", json=rpc("tools/list"), headers=auth("viewer"))
     tools = r.json()["result"]["tools"]
-    assert len(tools) == 41, f"viewer sees {len(tools)} tools; update this count if you added one"
+    assert len(tools) == 11, f"viewer sees {len(tools)} tools; update this count if you added one"
 
 
 def test_starlette_testclient_with_lifespan(app) -> None:
@@ -123,7 +124,7 @@ def test_starlette_testclient_with_lifespan(app) -> None:
         assert r.status_code == 200
         r = tc.post("/mcp", json=rpc("tools/list"), headers=auth("editor"))
         tools = r.json()["result"]["tools"]
-        assert len(tools) == 60, (
+        assert len(tools) == 21, (
             f"editor sees {len(tools)} tools; update this count if you added one"
         )
 

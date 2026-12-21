@@ -392,7 +392,7 @@ def test_not_linked_message_names_the_mailbox_page(world, memstore, oauth) -> No
 
 def test_list_folder_note_and_consent_deny_wording(owner_c) -> None:
     listed = mcp_call(owner_c, "list_folder")["structuredContent"]
-    assert listed["note"].startswith("These are the items the user allowed you to use.")
+    assert listed["note"].startswith("These are the items your human allowed you to use.")
     client_id = register(owner_c, GROK).json()["client_id"]
     _, params = auth_params(client_id, GROK)
     assert owner_c.get("/oauth/authorize", params=params).status_code == 200
