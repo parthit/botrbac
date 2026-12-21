@@ -81,7 +81,25 @@ _VALUE_SKIP = (
     "bridge:plan:",
     "bridge:task:",
     "bridge:card:",
+    "bridge:hookerr:",
+    "oauth:label:",
     "oauth:wagjwks",
+)
+# The fields of a shared record that say whose it is, or which record of theirs it belongs
+# to. Only these count: any other text in it (a message's subject, the name an app gave
+# itself) can be someone else's address, and must never get that other person's or this
+# person's records deleted.
+_OWNER_FIELDS = (
+    "email",
+    "email_a",
+    "email_b",
+    "from",
+    "to",
+    "grant_id",
+    "link_id",
+    "msg_id",
+    "att_id",
+    "terminal_id",
 )
 # `prefix:{id}`: once one of these is the person's, so is every record named after its id.
 # In the order they are deleted: a link leads to its messages, a message to its files.
@@ -112,12 +130,15 @@ def _record(raw: str) -> Any:
 
 
 def _names(raw: str) -> set[str]:
-    """What a stored value says it is about: itself, or the strings at the top level of a
-    JSON object. Nothing deeper, so words inside a message never count."""
+    """Whose a stored value says it is: itself, or a JSON object's _OWNER_FIELDS."""
     text = _plain(raw)
     data = _record(text)
     if isinstance(data, dict):
-        return {value.partition("#")[0] for value in data.values() if isinstance(value, str)}
+        return {
+            value.partition("#")[0]
+            for name in _OWNER_FIELDS
+            if isinstance(value := data.get(name), str)
+        }
     return {text.partition("#")[0]}
 
 

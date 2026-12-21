@@ -1832,20 +1832,44 @@ def is_read_only(tool: str) -> bool:
     return not any(w in lower for w in _WRITE_INSIDE)
 
 
+# Files whose text nothing runs (not .txt: CMakeLists.txt is a program), and the tools
+# that write them, by exact name, with the arguments that hold the text.
+_PROSE = frozenset({".md", ".rst", ".adoc"})
+_PROSE_EDITS = {
+    "Write": frozenset({"content"}),
+    "Edit": frozenset({"old_string", "new_string"}),
+    "MultiEdit": frozenset({"edits"}),
+}
+
 _TOO_LONG = (
     "it is a command too long for botrbac to check. Split it into shorter commands; to write "
     "a file, use the file tool, not the shell"
 )
 
 
+def _without_prose(tool: str, arguments: Any, base: Path) -> Any:
+    """The arguments without the text an agent's own edit tool puts in a prose file: a
+    README may say `botrbac login` or `.mcp.json`, and nothing runs it. The file's path is
+    still checked, and so is every other tool and every other kind of file."""
+    keys = _PROSE_EDITS.get(tool)
+    if keys is None or not isinstance(arguments, dict):
+        return arguments
+    path = arguments.get("file_path")
+    real = _resolved(path, base) if isinstance(path, str) else None
+    if real is None or Path(str(path)).suffix.lower() not in _PROSE or real.suffix not in _PROSE:
+        return arguments
+    return {k: v for k, v in arguments.items() if k not in keys}
+
+
 def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     """Why this call must be refused, or None. `arguments` is the tool's input; `cwd`
     the agent's working folder, which relative paths are read against (the hook's own
     folder when the agent does not say)."""
+    base_dir = Path(cwd) if cwd and os.path.isabs(cwd) else Path.cwd()
+    arguments = _without_prose(tool, arguments, base_dir)
     raw = _strings(arguments)
     if not raw:
         return None
-    base_dir = Path(cwd) if cwd and os.path.isabs(cwd) else Path.cwd()
     texts = _normalised(raw)
     protected, login = markers()
     targets, secrets = _targets(base_dir)
@@ -1900,6 +1924,8 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
                 )
         if read_only or found is not None:
             continue
+        if kind == "look" and _GLOB.search(word) and not re.search(r"\w", word):
+            continue  # `.*` in a search (`grep 'def .*'`) or an edit's text names no file
         hit = next((p for p in paths for t in targets if _within(p, t)), None)
         if hit is None:
             # An agent's settings file under any folder, whatever the working folder is

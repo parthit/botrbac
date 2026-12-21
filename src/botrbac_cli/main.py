@@ -671,8 +671,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             say("    fix: botrbac sync (needs internet), then run doctor again")
     else:
         say("✗ no policy cached: every tool is blocked")
-        if creds:
-            say("    fix: botrbac sync (needs internet)")
+        say(
+            f"    fix: {'botrbac sync (needs internet)' if creds else 'botrbac login, then botrbac sync'}"
+        )
         problems += 1
     for line in _shell_lines():
         say(line)

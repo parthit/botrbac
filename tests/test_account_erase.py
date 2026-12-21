@@ -394,6 +394,23 @@ def test_what_other_people_hold_about_the_person_goes_too():
     assert store.lrange(f"bridge:inbox:{CAROL}", 0, -1) == ["m2|other|2026|9999|0"]
 
 
+def test_an_address_in_someone_elses_text_deletes_nothing_of_theirs():
+    """Another person's app may be named after the leaving address, and their message may
+    have it as its subject: neither makes the pairing or the message the leaver's."""
+    store = MemoryStore()
+    carol = shared(CAROL, "3")
+    link = json.loads(carol["bridge:link:*"][0][2]) | {"label_a": EVE, "label_b": EVE}
+    message = json.loads(carol["bridge:msg:*"][0][2]) | {"subject": EVE}
+    carol["bridge:link:*"] = [("bridge:link:link3", "string", json.dumps(link))]
+    carol["bridge:msg:*"] = [("bridge:msg:msg3", "string", json.dumps(message))]
+    carol["oauth:label:*"] = [("oauth:label:grant3", "string", EVE)]
+    carol["bridge:hookerr:*"] = [(f"bridge:hookerr:{CAROL}#grant3", "string", EVE)]
+    put(store, carol)
+    before = snapshot(store)
+    assert erase_records(directory_of(store), EVE).complete
+    assert snapshot(store) == before
+
+
 def test_a_failed_delete_keeps_the_address_tied_to_its_google_account(monkeypatch):
     store = MemoryStore()
     directory = directory_of(store)

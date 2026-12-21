@@ -463,9 +463,11 @@ cover that, from strongest to weakest:
   `.gemini/settings.json`, `.cursor/hooks.json`, `.cursor/mcp.json`) or botrbac's own folder is refused, as is one that mentions `disableAllHooks`,
   `botrbac hooks remove`, `botrbac login` or `botrbac logout` (only you switch this computer's login;
   any command that names `botrbac` and then `login` or `logout` is refused, so a commit message such as
-  `-m "document botrbac login"` is too).
+  `-m "document botrbac login"` is too). Text that Claude Code's Write, Edit or MultiEdit puts into a `.md`, `.rst` or
+  `.adoc` file may mention any of these, since nothing runs it.
   Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
-  working folder. Reading those files is allowed, except botrbac's login file and the terminal's signing
+  working folder. Reading those files with the agent's read tool is allowed (a shell command that names one is
+  refused, even `cat`: words alone do not show what a command does with a file), except botrbac's login file and the terminal's signing
   key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is
   refused too: the Grep tool, `grep -r`, `rg`, `ag`, `git grep`, `find`, `fd`, `cp -r`, `rsync`, `tar` or
   `zip` over `~`, `~/.config` or botrbac's folder (a search with no folder counts as the working folder).
