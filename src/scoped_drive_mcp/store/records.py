@@ -105,6 +105,80 @@ def _audience(value: Any) -> str | tuple[str, ...] | None:
     return value if value is None else str(value)
 
 
+# Fields of a list's hash that are not entries: `kept:{id}` is an item the owner took out
+# of a folder on that list. A Drive id never holds a colon, so the two cannot collide.
+KEPT_OUT_FIELD = "kept:"
+
+
+@dataclass(frozen=True)
+class KeptOutEntry:
+    id: str
+    name: str
+    mime_type: str
+    since: str = field(default_factory=utc_now)
+
+    def to_json(self) -> str:
+        # No "id" in the record: the field name carries it. (A version of this code from
+        # before kept-out items would skip such a record instead of reading it as an entry.)
+        data = {"kept": True, "name": self.name, "mime_type": self.mime_type, "since": self.since}
+        return json.dumps(data, separators=(",", ":"))
+
+    @classmethod
+    def from_json(cls, file_id: str, raw: str) -> "KeptOutEntry":
+        try:
+            data = json.loads(raw)
+            return cls(
+                id=file_id,
+                name=str(data.get("name", "")),
+                mime_type=str(data.get("mime_type", "")),
+                since=str(data.get("since", "")),
+            )
+        except (ValueError, AttributeError, TypeError):
+            # Unreadable, but someone kept this id out: it stays out.
+            return cls(id=file_id, name="", mime_type="", since="")
+
+
+class KeptOut:
+    """Items the owner took out of a folder that is on a list: the folder stays on the
+    list, and these (with everything inside them) are refused all the same.
+
+    One per list (`Allowlist.kept_out`), stored in the list's own hash, so the list and
+    what is kept out of it are read together in one round trip and never disagree, and
+    the records are signed and copied with the list's. A store writer cannot add one or
+    move one to another person. They can still delete one; the item is then reachable
+    again through the folder its owner allowed, and through nothing else.
+    """
+
+    def __init__(self, store: KeyValueStore, key: str):
+        self.store = store
+        self.key = key
+
+    def entries(self) -> dict[str, KeptOutEntry]:
+        out: dict[str, KeptOutEntry] = {}
+        for name, raw in self.store.hgetall(self.key).items():
+            if name.startswith(KEPT_OUT_FIELD):
+                file_id = name[len(KEPT_OUT_FIELD) :]
+                out[file_id] = KeptOutEntry.from_json(file_id, raw)
+        return out
+
+    def ids(self) -> frozenset[str]:
+        return frozenset(self.entries())
+
+    def get(self, file_id: str) -> KeptOutEntry | None:
+        raw = self.store.hget(self.key, KEPT_OUT_FIELD + file_id)
+        return KeptOutEntry.from_json(file_id, raw) if raw else None
+
+    def add(self, entry: KeptOutEntry) -> None:
+        self.store.hset(self.key, KEPT_OUT_FIELD + entry.id, entry.to_json())
+
+    def remove(self, file_id: str) -> bool:
+        """Whether `file_id` was in here."""
+        if self.store.hget(self.key, KEPT_OUT_FIELD + file_id) is None:
+            return False
+        self.store.hdel(self.key, KEPT_OUT_FIELD + file_id)
+        return True
+
+
 class Allowlist:
     """A hash of AllowEntry records. `key` picks which list: the owner's own-bot list
     (ALLOWLIST_KEY) or the list shared with paired people (EXTERNAL_ALLOWLIST_KEY)."""
@@ -112,15 +186,44 @@ class Allowlist:
     def __init__(self, store: KeyValueStore, key: str = ALLOWLIST_KEY):
         self.store = store
         self.key = key
+        # What the owner took out of a folder on this list. Read by the Google Drive
+        # scope guards; the other sources' lists never hold any.
+        self.kept_out = KeptOut(store, key)
 
-    def entries(self) -> dict[str, AllowEntry]:
-        out: dict[str, AllowEntry] = {}
-        for file_id, raw in self.store.hgetall(self.key).items():
+    def read(self) -> tuple[dict[str, AllowEntry], frozenset[str]]:
+        """The entries and the kept-out ids, from one read of the list."""
+        entries: dict[str, AllowEntry] = {}
+        kept: set[str] = set()
+        for name, raw in self.store.hgetall(self.key).items():
+            if name.startswith(KEPT_OUT_FIELD):
+                kept.add(name[len(KEPT_OUT_FIELD) :])
+                continue
             try:
-                out[file_id] = AllowEntry.from_json(raw)
+                entries[name] = AllowEntry.from_json(raw)
             except (ValueError, KeyError, TypeError):
                 continue
-        return out
+        return entries, frozenset(kept)
+
+    def lists(self) -> tuple[dict[str, str], frozenset[str]]:
+        """For a scope guard: id -> mime type of every entry, and the kept-out ids."""
+        entries, kept = self.read()
+        return {fid: e.mime_type for fid, e in entries.items()}, kept
+
+    def lists_for(
+        self, guest: str | None, *, edit: bool = False
+    ) -> tuple[dict[str, str], frozenset[str]]:
+        """For a guest's scope guard: what `guest` may read (or, with `edit`, write into)
+        now, and the kept-out ids, which hold for every guest."""
+        entries, kept = self.read()
+        now = utc_now()
+        return {
+            fid: e.mime_type
+            for fid, e in entries.items()
+            if (e.editable_by(guest, now) if edit else e.readable_by(guest, now))
+        }, kept
+
+    def entries(self) -> dict[str, AllowEntry]:
+        return self.read()[0]
 
     def get(self, file_id: str) -> AllowEntry | None:
         raw = self.store.hget(self.key, file_id)

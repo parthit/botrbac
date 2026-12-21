@@ -1433,25 +1433,35 @@
       var message = ask.replace("{n}", items(chosen.length)) + " " + list + ".";
       var note = button.getAttribute("data-batch-note");
       if (note) message += " " + note;
-      // An item inside a folder that stays on the list is still reachable. Say so, unless
-      // that folder is being removed in the same go.
+      // An item that is on the list itself and also inside a folder that stays on the list
+      // loses only its own entry, so it is still reachable. Say so, unless that folder is
+      // being removed in the same go. Where the bar keeps items out of their folder (Files),
+      // an item reached only through a folder is cut off, and a second go does the same
+      // for the ones named here.
       var warn = button.getAttribute("data-batch-warn");
       if (warn) {
         var attr = warn === "shared" ? "data-shared-by" : "data-covered-by";
+        var state = warn === "shared" ? "data-share" : "data-access";
+        var keepsOut = !!form.querySelector("input[name=keep_out]");
+        var again = warn === "shared" ? "Stop sharing" : "Remove";
         var going = chosen.map(function (b) { return b.getAttribute("data-name"); });
         var still = chosen.filter(function (b) {
           var folder = b.getAttribute(attr);
+          var row = b.closest("[data-row]");
+          if (keepsOut && row && row.getAttribute(state) !== "on") return false;
           return folder && going.indexOf(folder) === -1;
         });
         if (still.length === 1) {
           var f = still[0].getAttribute(attr);
           message += " “" + still[0].getAttribute("data-name") + "” will still be " +
             (warn === "shared" ? "readable" : "available") + " because “" + f + "” " +
-            (warn === "shared" ? "stays shared" : "stays allowed") + ". Include “" + f +
-            "” too to cut it off.";
+            (warn === "shared" ? "stays shared" : "stays allowed") + ". " +
+            (keepsOut ? "Choose " + again + " on it again to keep it out of “" + f + "”."
+              : "Include “" + f + "” too to cut it off.");
         } else if (still.length > 1) {
           message += " " + still.length + " of these will still be " +
-            (warn === "shared" ? "readable through folders that stay shared." : "available through folders that stay allowed.");
+            (warn === "shared" ? "readable through folders that stay shared." : "available through folders that stay allowed.") +
+            (keepsOut ? " Choose " + again + " on them again to keep them out." : "");
         }
       }
       form.setAttribute("data-confirm", message);

@@ -60,6 +60,9 @@
     {% if options %}
     <form method="post" action="/requests/{{ req.id }}/approve" id="approve-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if kept_out %}
+      <div id="request-kept-out" class="warn" role="status">You removed this item from an allowed folder. Allowing its folder won’t open it. Choose “{{ options[0].label }}” if you want your assistants to use it again.</div>
+      {% endif %}
       <fieldset class="choices">
         <legend>What should your assistants be allowed to use?</legend>
         {% for o in options %}

@@ -24,6 +24,11 @@ Rules:
   trash something the owner granted. Trash also refuses a folder that is an ancestor
   of an allowlisted item (`assert_not_above_allowed`), since trashing a folder trashes
   what is inside it.
+- Kept out: the owner can take one item out of an allowlisted folder while the folder
+  stays on the list (`kept_out`). Such an item is out of scope, and it ends every walk
+  that reaches it, so what is inside it is out of scope too. The nearest decision wins:
+  an item allowlisted on its own below a kept-out folder is in scope. An id on both
+  lists counts as kept out. Kept-out ids are read and cached with the allowlist.
 - Shortcuts are ordinary files here: the guard never follows `shortcutDetails`.
 - Search never forwards user-written Drive queries: the user text is escaped and
   placed into a fixed template restricted to folders in scope, and every result is
@@ -53,6 +58,7 @@ REF_FIELDS = "id,parents,trashed,mimeType"
 NOT_IN_SCOPE = "file not found or not shared with the assistant"
 PROTECTED = "items the owner granted directly cannot be renamed or trashed"
 HOLDS_PROTECTED = "this folder holds an item the owner granted directly, so it cannot be trashed"
+HOLDS_KEPT_OUT = "this folder holds an item the owner keeps out of reach, so it cannot be trashed"
 # Cache partitions (an actor, or an actor and a guest) a guard keeps; the least recently
 # stored goes first. Each keeps at most max_folders + max_lookups folders.
 MAX_PARTITIONS = 64
@@ -149,6 +155,9 @@ class FileRef:
 AllowlistSource = Callable[[], Mapping[str, str]]
 # Ids that must not be renamed or trashed even though they are not in `allowed()`.
 ProtectedSource = Callable[[], Collection[str]]
+# The allowlist and the ids the owner took out of an allowlisted folder (store.KeptOut),
+# from one read, so the two always belong together.
+ListsSource = Callable[[], tuple[Mapping[str, str], Collection[str]]]
 
 
 class ScopeGuard:
@@ -168,6 +177,7 @@ class ScopeGuard:
         parents_chunk_size: int = 40,
         max_individual_files: int = 200,
         partition: Callable[[], str] | None = None,
+        lists: ListsSource | None = None,
     ):
         self.drive = drive
         # Which cache a call uses. Default: the actor. The guest guard partitions by
@@ -176,6 +186,8 @@ class ScopeGuard:
         self.root_id = root_folder_id
         self.ttl = ttl
         self.allowlist_source = allowlist
+        # Used in place of `allowlist` when given: it also says what is kept out.
+        self.lists_source = lists
         self.allowlist_ttl = allowlist_ttl
         self.admin_email = admin_email
         self._clock = clock
@@ -194,10 +206,12 @@ class ScopeGuard:
         self._ancestors: OrderedDict[str, OrderedDict[str, tuple[float, FileRef | None]]] = (
             OrderedDict()
         )
-        self._folders: OrderedDict[str, tuple[float, frozenset[str], tuple[str, ...]]] = (
+        self._folders: OrderedDict[
+            str, tuple[float, tuple[frozenset[str], frozenset[str]], tuple[str, ...]]
+        ] = OrderedDict()
+        self._allowed: OrderedDict[str, tuple[float, dict[str, str], frozenset[str]]] = (
             OrderedDict()
         )
-        self._allowed: OrderedDict[str, tuple[float, dict[str, str]]] = OrderedDict()
         self.max_partitions = MAX_PARTITIONS
 
     def partition_by(
@@ -260,22 +274,39 @@ class ScopeGuard:
         return self.root_id if not actor or actor == self.admin_email else None
 
     def allowed(self) -> dict[str, str]:
-        """Allowlisted id -> mime type, plus the admin's ROOT_FOLDER_ID, cached."""
+        """Allowlisted id -> mime type, plus the admin's ROOT_FOLDER_ID, cached. An id
+        that is also kept out is left out: it gives no access."""
+        return self._lists()[0]
+
+    def kept_out(self) -> frozenset[str]:
+        """Ids the owner took out of an allowlisted folder, cached with the allowlist."""
+        return self._lists()[1]
+
+    def _lists(self) -> tuple[dict[str, str], frozenset[str]]:
         who = self._who()
         now = self._clock()
         with self._lock:
             cached = self._allowed.get(who)
             if cached is not None and cached[0] > now:
-                return cached[1]
+                return cached[1], cached[2]
         items: dict[str, str] = {}
-        if self.allowlist_source is not None:
+        out: frozenset[str] = frozenset()
+        if self.lists_source is not None:
+            listed, kept = self.lists_source()
+            items.update(listed)
+            out = frozenset(kept)
+        elif self.allowlist_source is not None:
             items.update(self.allowlist_source())
         root = self._root_for_actor()
         if root:
             items[root] = FOLDER_MIME
+        for file_id in out:
+            items.pop(file_id, None)
         with self._lock:
-            _lru_put(self._allowed, who, (now + self.allowlist_ttl, items), self.max_partitions)
-        return items
+            _lru_put(
+                self._allowed, who, (now + self.allowlist_ttl, items, out), self.max_partitions
+            )
+        return items, out
 
     def invalidate_allowlist(self) -> None:
         with self._lock:
@@ -378,11 +409,18 @@ class ScopeGuard:
     # ---- scope checks --------------------------------------------------
 
     def _reaches_allowed(
-        self, ref: FileRef, allowed: Mapping[str, str], *, through_trash: bool = False
+        self,
+        ref: FileRef,
+        allowed: Mapping[str, str],
+        kept_out: Collection[str],
+        *,
+        through_trash: bool = False,
     ) -> bool:
         """`through_trash` also walks through trashed folders (and trashed allowlisted
         anchors). Only for telling a trashed in-scope item from one outside the scope;
-        it never grants access."""
+        it never grants access. A kept-out id ends its chain, in either mode."""
+        if ref.id in kept_out:
+            return False
         if ref.id in allowed:
             return True
         visited = {ref.id}
@@ -396,6 +434,9 @@ class ScopeGuard:
                 if parent_id in visited:
                     continue
                 visited.add(parent_id)
+                if parent_id in kept_out:
+                    # Taken out of the folder above it, with everything inside it.
+                    continue
                 if parent_id in allowed:
                     if through_trash or not self._allowlisted_anchor_unusable(parent_id):
                         return True
@@ -427,7 +468,9 @@ class ScopeGuard:
     def parent_in_scope(self, parent_id: str) -> bool:
         """Whether a folder id may be shown to the assistant (it is allowed or inside an
         allowed item). Ids outside the scope would leak the owner's folder structure."""
-        allowed = self.allowed()
+        allowed, kept_out = self._lists()
+        if parent_id in kept_out:
+            return False
         if parent_id in allowed:
             # Same rule as the scope walk: a trashed allowlisted folder, or an id Drive
             # rewrites to a different item, must not be shown as an in-scope parent.
@@ -435,7 +478,7 @@ class ScopeGuard:
         ref = self._ancestor(parent_id)
         if ref is None or ref.trashed or ref.id != parent_id:
             return False
-        return self._reaches_allowed(ref, allowed)
+        return self._reaches_allowed(ref, allowed, kept_out)
 
     def assert_in_scope(
         self, file_id: str, *, allow_root: bool = True, ref: FileRef | None = None
@@ -452,18 +495,21 @@ class ScopeGuard:
             # for the owner. Report the canonical id so an access request is not filed
             # under the alias (which the owner would load as their own My Drive).
             raise OutOfScopeError(ref.id)
-        allowed = self.allowed()
+        allowed, kept_out = self._lists()
+        if ref.id in kept_out:
+            # Taken out of an allowed folder: the same answer as any item outside the list.
+            raise OutOfScopeError(file_id)
         if ref.trashed:
             # In the trash inside the scope: say so, instead of filing a request nobody
             # can approve. Outside the scope it stays "not found or not shared".
-            if self._reaches_allowed(ref, allowed, through_trash=True):
+            if self._reaches_allowed(ref, allowed, kept_out, through_trash=True):
                 raise TrashedError(file_id)
             raise OutOfScopeError(file_id)
         if ref.id in allowed:
             if not allow_root:
                 raise ForbiddenError(PROTECTED)
             return ref
-        if not self._reaches_allowed(ref, allowed):
+        if not self._reaches_allowed(ref, allowed, kept_out):
             raise OutOfScopeError(file_id)
         if not allow_root and self._protected is not None and ref.id in self._protected():
             raise ForbiddenError(PROTECTED)
@@ -491,14 +537,16 @@ class ScopeGuard:
             items.add(root)
         if folder_id in items:
             raise ForbiddenError(PROTECTED)
+        # A kept-out item is not the assistant's to trash either, alone or with its folder.
+        kept_out = self.kept_out() - items
         # Folders whose whole ancestry is known not to contain folder_id.
         cleared: set[str] = set()
-        for item_id in sorted(items):
+        for item_id in sorted(items | kept_out):
             ref = self._fetch(item_id)
             if ref is None or ref.trashed or ref.id != item_id:
                 continue
             if self._chain_may_reach(ref, folder_id, cleared):
-                raise ForbiddenError(HOLDS_PROTECTED)
+                raise ForbiddenError(HOLDS_KEPT_OUT if item_id in kept_out else HOLDS_PROTECTED)
 
     def _chain_may_reach(self, ref: FileRef, target: str, cleared: set[str]) -> bool:
         """True if walking up from `ref` reaches `target`, or the walk hit a cap."""
@@ -560,9 +608,9 @@ class ScopeGuard:
     def folders_in_scope(self) -> tuple[str, ...]:
         """All non-trashed folders under allowlisted folders (included), BFS, cached for `ttl`."""
         who = self._who()
-        allowed = self.allowed()
+        allowed, kept_out = self._lists()
         roots = [fid for fid, mime in allowed.items() if mime in (FOLDER_MIME, "")]
-        key = frozenset(roots)
+        key = (frozenset(roots), kept_out)
         now = self._clock()
         with self._lock:
             cached = self._folders.get(who)
@@ -597,6 +645,9 @@ class ScopeGuard:
                             break
                         ref = FileRef.from_api(item)
                         if ref.id in seen or not ref.is_folder or ref.trashed:
+                            continue
+                        if ref.id in kept_out:
+                            # Not searched, and nothing below it is reached through it.
                             continue
                         if not any(p in seen for p in ref.parents):
                             continue

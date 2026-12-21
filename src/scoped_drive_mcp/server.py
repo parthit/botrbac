@@ -612,7 +612,8 @@ def _guest_read_guard(
         ttl=settings.scope_cache_ttl,
         # Only what this guest may read: shared with everyone paired, or with them by
         # name, and not expired. Cached per (owner, guest).
-        allowlist=lambda: ext_allowlist.mime_map_for(current_guest.get()),
+        # What the owner took out of a shared folder is closed to every paired person.
+        lists=lambda: ext_allowlist.lists_for(current_guest.get()),
         allowlist_ttl=settings.allowlist_cache_ttl,
         admin_email=settings.owner_email,
         partition=lambda: guest_partition(current_actor.get(), current_guest.get()),
@@ -629,7 +630,7 @@ def _guest_write_guard(
         routed,
         None,
         ttl=settings.scope_cache_ttl,
-        allowlist=lambda: ext_allowlist.edit_map_for(current_guest.get()),
+        lists=lambda: ext_allowlist.lists_for(current_guest.get(), edit=True),
         allowlist_ttl=settings.allowlist_cache_ttl,
         admin_email=settings.owner_email,
         partition=lambda: guest_partition(current_actor.get(), f"w:{current_guest.get() or ''}"),
@@ -978,13 +979,17 @@ def build_app(
     allowlist = Allowlist(actor_kv)
     agent_roles = AgentRoles(actor_kv)
 
-    def own_allowlist() -> dict[str, str]:
-        """The allowlist, or under a named role only the entries that role lists."""
-        items = allowlist.mime_map()
+    def own_lists() -> tuple[dict[str, str], frozenset[str]]:
+        """The allowlist, or under a named role only the entries that role lists; and
+        what the owner took out of an allowed folder, which is closed under every role."""
+        items, kept_out = allowlist.lists()
         role = current_agent_role.get()
         if role is None:
-            return items
-        return {fid: mime for fid, mime in items.items() if fid in role.items}
+            return items, kept_out
+        return {fid: mime for fid, mime in items.items() if fid in role.items}, kept_out
+
+    def own_allowlist() -> dict[str, str]:
+        return own_lists()[0]
 
     def own_partition() -> str:
         actor = current_actor.get() or ""
@@ -1063,6 +1068,8 @@ def build_app(
         )
     else:
         guard = guard_factory(routed, settings, own_allowlist)
+    # One read for the list and what is kept out of it (also for a guard a test built).
+    guard.lists_source = own_lists
     # A role sees part of the list, so it must not share the whole list's cache.
     guard.partition_by(own_partition, protected=own_protected)
     service = DriveService(routed, guard, settings)

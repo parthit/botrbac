@@ -50,14 +50,15 @@
   {% endfor %}
   {% if current and not is_root %}
     {% if current_granted %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed</span>
-    {% elif covered_by %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed through {{ covered_by }}</span>{% endif %}
+    {% elif covered_by %}<span class="pill ok"><span aria-hidden="true">✓</span> Allowed through {{ covered_by }}</span>
+    {% elif own_cut %}<span class="pill"><span aria-hidden="true">–</span> Kept out</span>{% endif %}
     {% if shared_by %}<span class="pill ok"><span aria-hidden="true">✓</span> Shared with paired people through {{ shared_by }}</span>{% endif %}
   {% endif %}
 </p>
 {% if current and not is_root and rows %}<p class="muted" id="folder-partial-note">Only files you picked, or that Bot RBAC created, are listed. Google keeps the folder’s other files closed until you pick them.{% if picker_ready and not picking and not peer_picking %} <button type="button" data-pick data-parent="{{ current.id }}" data-next="{{ here }}">Pick files in this folder</button>{% endif %}</p>{% endif %}
 {% if covered_by %}
 <div class="actions covered">
-  <p class="muted">Everything in this folder is available to the assistant because “{{ covered_by }}” is allowed.</p>
+  <p class="muted">Everything in this folder is available to the assistant because “{{ covered_by }}” is allowed.{% if rows | selectattr("kept_from") | list %} <span id="kept-out-exception">Items marked <b>Kept out</b> are the exception: you removed them from it.</span>{% endif %}</p>
   {% if covered_id and not picking and not peer_picking %}
   <form class="inline" method="post" action="/revoke" data-confirm="Remove “{{ covered_by }}” and everything in it from the assistant?">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -68,7 +69,9 @@
   {% endif %}
 </div>
 {% endif %}
-{% if shared_by %}<p class="muted">Everything in this folder can be read by the assistants of people you are paired with, because “{{ shared_by }}” is on your <a href="/sharing?tab=by-me">Shared by me</a> list.</p>{% endif %}
+{% if shared_by %}<p class="muted">Everything in this folder can be read by the assistants of people you are paired with, because “{{ shared_by }}” is on your <a href="/sharing?tab=by-me">Shared by me</a> list.{% if rows | selectattr("share_kept_from") | list %} Items marked <b>Not shared</b> are the exception.{% endif %}</p>{% endif %}
+{% if own_cut and not current_granted %}<p class="muted" id="kept-out-note">You removed this folder, or one above it, from an allowed folder, so your assistants can’t open what is in it. An item you allow here on its own still works.</p>{% endif %}
+{% if share_cut and not shared_by %}<p class="muted" id="share-kept-out-note">You stopped sharing this folder, or one above it, while the folder around it stays shared, so paired people’s assistants can’t read what is in it.</p>{% endif %}
 {% else %}
 <p class="muted">Search results for “{{ q }}”.</p>
 {% endif %}
@@ -103,18 +106,21 @@
 {% if not picking and not peer_picking %}
 {%- set forget_here = is_root or q %}
 {% call batch_bar("batch-files", here, "Change several") %}
+  {#- On Files, Remove and Stop sharing also work on an item that is only reached through
+      a folder: it is kept out of that folder, which stays on the list. -#}
+  <input type="hidden" name="keep_out" value="1">
   <span class="act-who">Your assistant</span>
   <button class="soft" type="submit" name="action" value="allow" data-batch-needs='[data-access="off"]:not([data-covered])'>Allow<span data-batch-n></span></button>
-  <button class="danger" type="submit" name="action" value="remove" data-batch-needs='[data-access="on"]'
+  <button class="danger" type="submit" name="action" value="remove" data-batch-needs='[data-access="on"], [data-covered]'
     data-batch-ask="Remove {n} from your assistants?"
-    data-batch-note="Your assistants can no longer open them. Sharing with paired people doesn’t change."
+    data-batch-note="Your assistants can no longer open them. A folder they are in stays allowed. Sharing with paired people doesn’t change."
     data-batch-warn="allowed">Remove<span data-batch-n></span></button>
   {% if has_pairing %}
   <span class="act-who">Paired people</span>
   <button class="soft" type="submit" name="action" value="share" data-batch-needs='[data-share="off"]:not([data-shared-under])'>Share<span data-batch-n></span></button>
-  <button class="danger" type="submit" name="action" value="unshare" data-batch-needs='[data-share="on"]'
+  <button class="danger" type="submit" name="action" value="unshare" data-batch-needs='[data-share="on"], [data-shared-under]'
     data-batch-ask="Stop sharing {n} with paired people?"
-    data-batch-note="Paired people’s assistants can no longer read them. What your own assistants can use doesn’t change."
+    data-batch-note="Paired people’s assistants can no longer read them. A folder they are in stays shared. What your own assistants can use doesn’t change."
     data-batch-warn="shared">Stop sharing<span data-batch-n></span></button>
   {% endif %}
   {% if forget_here %}
@@ -135,7 +141,7 @@
   {%- set t = r.target %}
   {#- Allow / Remove on a folder posts normally (no data-async): it changes the state of
       every row inside that folder, so the whole list is drawn again. -#}
-  <li class="file" data-row data-access="{{ 'on' if r.granted else 'off' }}" data-share="{{ 'on' if r.ext_shared else 'off' }}" data-acts-on="{{ r.acts_on }}"{% if r.covered_by %} data-covered{% endif %}{% if r.shared_by %} data-shared-under{% endif %}>
+  <li class="file" data-row data-access="{{ 'on' if r.granted else 'off' }}" data-share="{{ 'on' if r.ext_shared else 'off' }}" data-acts-on="{{ r.acts_on }}"{% if r.covered_by %} data-covered{% endif %}{% if r.shared_by %} data-shared-under{% endif %}{% if r.kept_from %} data-kept-out{% endif %}{% if r.share_kept_from %} data-share-kept-out{% endif %}>
     <div class="file-name">
       {% if not picking and not peer_picking %}{{ batch_check("batch-files", r.acts_on, r.name, r.covered_by, r.shared_by) }}{% endif %}
       {{ file_icon(r.icon or ("folder" if r.is_folder else "file")) }}
@@ -151,6 +157,7 @@
       {#- The file name stays outside the pill, which is set in capitals. -#}
       <span class="pill ok" data-access-when="on"{% if not r.granted %} hidden{% endif %}><span aria-hidden="true">✓</span> Target allowed:</span>
       {% if r.covered_by %}<span class="pill ok" data-access-when="off"{% if r.granted %} hidden{% endif %}><span aria-hidden="true">✓</span> Target allowed via folder “{{ r.covered_by }}”:</span>
+      {% elif r.kept_from %}<span class="pill" data-access-when="off"{% if r.granted %} hidden{% endif %}><span aria-hidden="true">–</span> Target kept out of “{{ r.kept_from }}”:</span>
       {% else %}<span class="pill" data-access-when="off"{% if r.granted %} hidden{% endif %}><span aria-hidden="true">–</span> Target not allowed:</span>{% endif %}
       <span class="shortcut-target">{{ t.name }} (in {{ t.folder }}{% if t.elsewhere %}, a different folder{% endif %})</span>
       {% else %}
@@ -159,10 +166,12 @@
       {% else %}<span class="pill ok" data-access-when="on"{% if not r.granted %} hidden{% endif %}><span aria-hidden="true">✓</span> Allowed</span>
       {% if r.unsure %}<span class="muted" data-access-when="off"{% if r.granted %} hidden{% endif %}>Open its folder to check whether a folder already allows it.</span>
       {% else %}<span class="sr-only" data-access-when="off"{% if r.granted %} hidden{% endif %}>Not allowed</span>{% endif %}
+      {% if r.kept_from %}<span class="pill" data-access-when="off"{% if r.granted %} hidden{% endif %}><span aria-hidden="true">–</span> Kept out of “{{ r.kept_from }}”</span>{% endif %}
       {% endif %}
       {% endif %}
       <span class="pill ok" data-share-when="on"{% if not r.ext_shared %} hidden{% endif %}><span aria-hidden="true">✓</span> Shared</span>
       {% if r.shared_by %}<span class="pill ok" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}><span aria-hidden="true">✓</span> Shared via folder “{{ r.shared_by }}”</span>{% endif %}
+      {% if r.share_kept_from %}<span class="pill" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}><span aria-hidden="true">–</span> Not shared: kept out of “{{ r.share_kept_from }}”</span>{% endif %}
     </div>
     <div class="file-actions">
       {% if peer_picking %}
@@ -182,26 +191,44 @@
         </form>
       {% else %}
         <div class="act-line"><span class="act-who">Your assistant</span>
-        {#- Under an allowed folder the item stays available after Remove, so the confirm
-            says so; and Allow is not offered, because it is already available. -#}
+        {#- Under an allowed folder the item stays available after its own entry is
+            removed, so the confirm says so; and Allow is not offered, because it is
+            already available. A second Remove then keeps it out of that folder. -#}
         <form class="inline" method="post" action="/revoke"{% if not r.is_folder %} data-async{% endif %} data-flip="access" data-access-when="on" data-confirm="{% if r.covered_by %}Remove this item’s own entry? It stays available through “{{ r.covered_by }}”.{% elif t %}Remove the target “{{ t.name }}” from the assistant?{% else %}Remove “{{ r.name }}”{% if r.is_folder %} and everything inside it{% endif %}? None of your assistants can open {{ "them" if r.is_folder else "it" }} from their next request. Anything already read is not recalled.{% endif %}"{% if not r.granted %} hidden{% endif %}>
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="file_id" value="{{ r.acts_on }}">
           <input type="hidden" name="next" value="{{ here }}">
           <button class="danger" type="submit">{{ "Remove the target" if t else "Remove" }}<span class="sr-only"> {{ t.name if t else r.name }}</span></button>
         </form>
-        {% if not r.covered_by %}
+        {% if r.kept_from %}
+        {#- Kept out of an allowed folder: Allow puts it back under that folder. It posts
+            normally, like the two forms below it, so the whole row is drawn again. -#}
+        <form class="inline" method="post" action="/grant" data-access-when="off"{% if r.granted %} hidden{% endif %}>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="file_id" value="{{ r.acts_on }}">
+          <input type="hidden" name="put_back" value="1">
+          <input type="hidden" name="next" value="{{ here }}">
+          <button class="soft" type="submit">{{ "Allow the target" if r.is_shortcut else "Allow" }}<span class="sr-only"> {{ r.name }} through “{{ r.kept_from }}” again</span></button>
+        </form>
+        {% elif not r.covered_by %}
         <form class="inline" method="post" action="/grant"{% if not r.is_folder %} data-async{% endif %} data-flip="access" data-access-when="off"{% if r.granted %} hidden{% endif %}>
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="file_id" value="{{ r.id }}">
           <input type="hidden" name="next" value="{{ here }}">
           <button class="soft" type="submit">{{ "Allow the target" if r.is_shortcut else "Allow" }}<span class="sr-only"> {{ r.name }}</span></button>
         </form>
+        {% else %}
+        {#- Allowed only through a folder: Remove keeps this one item out of it. -#}
+        <form class="inline" method="post" action="/revoke" data-access-when="off" data-confirm="Remove {% if t %}the target “{{ t.name }}”{% else %}“{{ r.name }}”{% endif %}{% if r.is_folder %} and everything inside it{% endif %}? None of your assistants can open {{ "them" if r.is_folder else "it" }} from their next request. “{{ r.covered_by }}” stays allowed. Anything already read is not recalled." data-confirm-action="Remove"{% if r.granted %} hidden{% endif %}>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="file_id" value="{{ r.acts_on }}">
+          <input type="hidden" name="keep_out" value="1">
+          <input type="hidden" name="next" value="{{ here }}">
+          <button class="danger" type="submit">{{ "Remove the target" if t else "Remove" }}<span class="sr-only"> {{ t.name if t else r.name }} from “{{ r.covered_by }}”</span></button>
+        </form>
         {% endif %}
-        {#- Repeats the pill above, so phones (one column) leave it out. -#}
-        {% if r.covered_by %}<span class="muted covered-note" data-access-when="off"{% if r.granted %} hidden{% endif %}>Allowed via folder</span>{% endif %}
         </div>
-        {% if has_pairing or r.ext_shared or r.shared_by %}
+        {% if has_pairing or r.ext_shared or r.shared_by or r.share_kept_from %}
         <div class="act-line"><span class="act-who">Paired people</span>
         <form class="inline" method="post" action="/sharing/remove" data-async data-flip="share" data-share-when="on" data-confirm="{% if r.shared_by %}Stop sharing this item on its own? It stays shared through “{{ r.shared_by }}”.{% else %}Stop sharing this with other people’s assistants?{% endif %}"{% if not r.ext_shared %} hidden{% endif %}>
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -209,7 +236,15 @@
           <input type="hidden" name="next" value="{{ here }}">
           <button class="danger" type="submit">Stop sharing<span class="sr-only"> {{ r.name }}</span></button>
         </form>
-        {% if not r.shared_by %}
+        {% if r.share_kept_from %}
+        <form class="inline" method="post" action="/sharing/add" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="file_id" value="{{ r.acts_on }}">
+          <input type="hidden" name="put_back" value="1">
+          <input type="hidden" name="next" value="{{ here }}">
+          <button class="soft" type="submit">{{ "Share the target" if r.is_shortcut else "Share" }}<span class="sr-only"> {{ r.name }} through “{{ r.share_kept_from }}” again</span></button>
+        </form>
+        {% elif not r.shared_by %}
         <form class="inline" method="post" action="/sharing/add" data-async data-flip="share" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}>
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="file_id" value="{{ r.id }}">
@@ -217,8 +252,14 @@
           <button class="soft" type="submit">{{ "Share the target" if r.is_shortcut else "Share" }}<span class="sr-only"> {{ r.name }} with paired people</span></button>
         </form>
         {% else %}
-        {#- Shared through a folder above it: nothing to do on this row, so say why. -#}
-        <span class="muted" data-share-when="off"{% if r.ext_shared %} hidden{% endif %}>Shared via folder “{{ r.shared_by }}”</span>
+        {#- Shared only through a folder: Stop sharing keeps this one item out of it. -#}
+        <form class="inline" method="post" action="/sharing/remove" data-share-when="off" data-confirm="Stop sharing “{{ r.name }}”{% if r.is_folder %} and everything inside it{% endif %} with other people’s assistants? “{{ r.shared_by }}” stays shared." data-confirm-action="Stop sharing"{% if r.ext_shared %} hidden{% endif %}>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="file_id" value="{{ r.acts_on }}">
+          <input type="hidden" name="keep_out" value="1">
+          <input type="hidden" name="next" value="{{ here }}">
+          <button class="danger" type="submit">Stop sharing<span class="sr-only"> {{ r.name }} through “{{ r.shared_by }}”</span></button>
+        </form>
         {% endif %}
         </div>
         {% endif %}
