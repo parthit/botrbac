@@ -29,6 +29,11 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **A public Server Card for MCP directories.** `GET /mcp/server-card` says what this server is and
+  where to connect (name, description, version, website, repository, icon, protocol versions), and
+  `GET /.well-known/ai-catalog.json` points at it. Both follow the MCP Server Card extension
+  (SEP-2127), need no sign-in, list no tools and say nothing about any account. `/mcp` itself still
+  refuses a caller with no key. [docs/listings.md](docs/listings.md#what-a-directorys-crawler-reads-without-signing-in)
 - **Vault from a computer.** An agent behind `botrbac gateway` can list and read Vault items
   (`botrbac/vault_list`, `botrbac/vault_read`) once the computer's role allows those tools and you
   tick the computer under **Who can read** on the item. Both are off to begin with. Reads are signed
