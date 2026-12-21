@@ -315,14 +315,31 @@ def test_removing_the_folder_does_not_forget_what_was_kept_out(grants: GrantServ
     assert grants.allowlist.kept_out.ids() == {"proj-notes"}
 
 
-def test_approving_a_request_through_its_folder_opens_the_item(grants: GrantService) -> None:
-    grants.grant("proj")
-    grants.keep_out("proj-notes")
+def _ask_for_notes(grants: GrantService):
     req, _new = grants.requests.create(
         tool="read_file", token_name="app", reason="need", file_id="proj-notes"
     )
+    return req
+
+
+def test_approving_the_folder_leaves_the_item_kept_out(grants: GrantService) -> None:
+    grants.grant("proj")
+    grants.keep_out("proj-notes")
+    req = _ask_for_notes(grants)
+    assert grants.kept_out_item(req) is not None
     grants.approve(req, "proj")
+    assert grants.allowlist.kept_out.ids() == {"proj-notes"}
+    assert grants.allowlist.get("proj-notes") is None
+
+
+def test_approving_the_item_itself_opens_it(grants: GrantService) -> None:
+    grants.grant("proj")
+    grants.keep_out("proj-notes")
+    req = _ask_for_notes(grants)
+    grants.approve(req, "proj-notes")
     assert grants.allowlist.kept_out.ids() == frozenset()
+    assert grants.allowlist.get("proj-notes") is not None
+    assert grants.kept_out_item(req) is None
 
 
 # ---- the dashboard and the tools together ------------------------------------------
@@ -491,6 +508,34 @@ def test_what_was_kept_out_stays_out_when_the_folder_comes_back(c) -> None:
     assert post(c, "/grant", file_id="proj").status_code == 303
     assert _read(c, "proj-notes")["isError"] is True
     assert _read(c, "proj-deep-doc")["isError"] is False
+
+
+def _request_for(c, file_id: str) -> str:
+    refused = _read(c, file_id)
+    assert refused["isError"] is True
+    return re.search(r"/requests/([A-Za-z0-9_-]+)", json.dumps(refused)).group(1)
+
+
+def test_the_request_page_says_the_folder_will_not_open_a_kept_out_item(c) -> None:
+    assert post(c, "/revoke", file_id="proj-notes", keep_out="1").status_code == 303
+    rid = _request_for(c, "proj-notes")
+    page = c.get(f"/requests/{rid}").text
+    assert 'id="request-kept-out"' in page
+    assert "Allowing its folder won’t open it" in page and "“Allow just this item”" in page
+
+    assert post(c, f"/requests/{rid}/approve", target_id="proj").status_code == 303
+    said = _flash(c, f"/requests/{rid}")
+    assert "“notes.txt” is still kept out" in said
+    assert _read(c, "proj-notes")["isError"] is True
+    assert _read(c, "proj-deep-doc")["isError"] is False
+
+
+def test_approving_a_kept_out_item_itself_on_the_request_page_opens_it(c) -> None:
+    assert post(c, "/revoke", file_id="proj-notes", keep_out="1").status_code == 303
+    rid = _request_for(c, "proj-notes")
+    assert post(c, f"/requests/{rid}/approve", target_id="proj-notes").status_code == 303
+    assert "still kept out" not in _flash(c, f"/requests/{rid}")
+    assert _read(c, "proj-notes")["isError"] is False
 
 
 def test_activity_says_what_happened(c) -> None:

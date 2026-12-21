@@ -260,11 +260,13 @@ def request_pages(kit: Kit) -> RequestPages:
         drive_error = False
         drive_ended = False
         shared_by = None
+        kept_out = None
         if req.file_id and req.status == PENDING:
             grants = ctx.grants()
             try:
                 options = await blocking(grants.approval_options, req)
                 owner_meta = await blocking(grants.owner_meta, req.file_id)
+                kept_out = await blocking(grants.kept_out_item, req)
             except (InvalidInputError, OwnerNotConnectedError):
                 raise
             except Exception as exc:
@@ -285,6 +287,7 @@ def request_pages(kit: Kit) -> RequestPages:
             drive_error=drive_error,
             drive_ended=drive_ended,
             shared_by=shared_by,
+            kept_out=kept_out,
             apps=await blocking(my_app_names),
             picker_ready=settings.picker_configured,
             describe_mime=describe_mime,
@@ -321,13 +324,19 @@ def request_pages(kit: Kit) -> RequestPages:
             flash(request, "error", "Pick an item to share first.")
             return RedirectResponse(f"/files?request={quote(req.id)}", status_code=303)
         try:
-            entry = await blocking(ctx.grants().approve, req, validate_drive_id(target))
-            flash(
-                request,
-                "ok",
+            grants = ctx.grants()
+            entry = await blocking(grants.approve, req, validate_drive_id(target))
+            said = (
                 f"Approved: \u201c{entry.name}\u201d is on your Allowed list, which every "
-                "assistant you connected can use.",
+                "assistant you connected can use."
             )
+            still_out = await blocking(grants.kept_out_item, req)
+            if still_out is not None:
+                said += (
+                    f" \u201c{still_out.name or 'The requested item'}\u201d is still kept out "
+                    "of it. Choose Allow on that item in Files to open it."
+                )
+            flash(request, "ok", said)
         except GrantError as exc:
             flash(request, "error", str(exc))
             return after_decision(form, req, ok=False)

@@ -36,7 +36,9 @@ A summary; each item is described in full below.
   **Kept out of “Folder”**, and **Allow** (or **Share**) puts it back; **Files → Allowed** and
   **Sharing → Shared by me** list everything kept out. It applies to every assistant, under every file
   list, from the next call: the item is refused, left out of folder listings and search, and can't be
-  written into. An item you allow on its own inside a kept-out folder still works. Google Drive only.
+  written into. An item you allow on its own inside a kept-out folder still works. If an assistant asks
+  for a kept-out item, approving the item itself opens it again; approving its folder does not, and
+  the request page says so. Google Drive only.
   [docs/security.md](docs/security.md#what-an-assistant-can-reach)
 - **A public Server Card for MCP directories.** `GET /mcp/server-card` says what this server is and
   where to connect (name, description, version, website, repository, icon, protocol versions), and

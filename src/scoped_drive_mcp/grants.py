@@ -328,6 +328,19 @@ class GrantService:
         audit_owner(self._keep_out_action, file_id=item_id)
         return entry, cover[1]
 
+    def kept_out_item(self, req: AccessRequest) -> KeptOutEntry | None:
+        """The kept-out record for the item a request names (a shortcut's target), if the
+        owner keeps it out of a folder on this list."""
+        if not req.file_id:
+            return None
+        meta = self.owner_meta(req.file_id)
+        if meta is None:
+            return None
+        item_id = str(meta["id"])
+        if meta.get("mimeType") == SHORTCUT_MIME:
+            item_id = str((meta.get("shortcutDetails") or {}).get("targetId") or item_id)
+        return self.allowlist.kept_out.get(item_id)
+
     def put_back(self, file_id: str) -> bool:
         """Stop keeping an item out: the folders on the list include it again. Whether it
         was being kept out."""
@@ -523,12 +536,10 @@ class GrantService:
             # parent is still the only thing that may be approved for that request.
             if allowed and target_id not in allowed:
                 raise GrantError("Pick the requested item or its parent folder.")
+        # Approving the item itself stops keeping it out (grant does that). Approving its
+        # folder does not: what the owner removed from a folder stays out of that folder
+        # until they allow the item itself.
         entry = self.grant(target_id, request_id=req.id)
-        # The owner said yes to this very item: approving through its folder, when the
-        # item was being kept out of that folder, must not leave it closed.
-        if req.file_id and req.file_id != entry.id and self._drop_kept_out(req.file_id):
-            self._on_change()
-            audit_owner(self._put_back_action, file_id=req.file_id, request_id=req.id)
         self.requests.decide(req, APPROVED, granted_id=entry.id, granted_name=entry.name)
         audit_owner("approve_request", request_id=req.id, file_id=entry.id)
         return entry
