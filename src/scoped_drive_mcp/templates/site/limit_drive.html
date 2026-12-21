@@ -42,8 +42,8 @@
 </table>
 
 <h2 id="two-assistants">Can two assistants get different folders?</h2>
-<p class="answer">Yes. Each assistant you connect is its own connection with its own role, so Claude can have Read and edit while ChatGPT has Read only. To narrow one assistant to part of your list, such as a single project folder, give it a named role that lists only those items. Calls outside its part are refused.</p>
-<p>Named roles are explained in the <a href="/docs/roles">roles guide</a>. They suit coding subagents too: one role per job, each with the smallest list that works.</p>
+<p class="answer">Yes. Each assistant you connect is its own connection with its own access level, so Claude can have Read and edit while ChatGPT has Read only. To narrow one assistant to part of your list, such as a single project folder, give it a file list that holds only those items. Calls outside it are refused.</p>
+<p>File lists are explained in the <a href="/docs/roles#named">access level guide</a>. They suit coding subagents too: one list per job, each with the smallest list that works.</p>
 
 <h2 id="folder-contents">Does allowing a folder include the files already in it?</h2>
 <p class="answer">On Bot RBAC’s list, yes: a folder includes everything inside it, and files an assistant creates there stay reachable. Google is stricter. Picking a folder in Google’s file picker may not open every file already inside it, and Google then answers “not found” for those files until you pick them as well.</p>

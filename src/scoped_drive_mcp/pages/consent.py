@@ -70,7 +70,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
             "<!doctype html><html><head><meta charset=utf-8>"
             f'<meta http-equiv="refresh" content="0;url={safe}">'
             "<title>Returning to the app</title></head><body>"
-            "<p>Returning to the app.</p>"
+            "<p>Returning to the assistant.</p>"
             f'<p><a href="{safe}">Continue</a></p>'
             "</body></html>"
         )
@@ -84,14 +84,17 @@ def consent_pages(kit: Kit) -> ConsentPages:
         except AuthorizeError as exc:
             return _oauth_error(request, exc)
         signed_in = await signed_in_user(request)
-        if request.session.get("owner") and not signed_in:
+        owner = request.session.get("owner")
+        if isinstance(owner, str) and owner and not kit.settings.sign_in_allowed(owner):
             return render(
                 request,
                 "error.html",
                 403,
-                message="This Google account is not allowed to connect apps.",
+                message="This Google account is not allowed to connect assistants.",
             )
         if not signed_in:
+            # Also a browser whose session ran out: signing in again brings it back here
+            # with what the app asked for.
             target = request.url.path
             if request.url.query:
                 target += "?" + request.url.query
@@ -115,8 +118,8 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         request,
                         "error.html",
                         404,
-                        message=f"You have no role named “{role_slug}”. Make it in Settings, "
-                        "under Roles, then connect again.",
+                        message=f"You have no file list named “{role_slug}”. Make it in "
+                        "Connections, under File lists, then connect again.",
                     )
             # Every extra starts unticked unless it only reads what someone already shares
             # with this person: least access by default. Messaging the person's other
@@ -209,7 +212,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 request,
                 "error.html",
                 400,
-                message="This approval expired. Start the connection again from the app.",
+                message="This approval expired. Start the connection again from the assistant.",
             )
         expected = str(raw.get("consent_id") or "")
         if not expected or not hmac.compare_digest(
@@ -222,7 +225,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 400,
                 message=(
                     "A newer connection request replaced this page, so nothing was approved. "
-                    "Use the newest page, or start the connection again from the app."
+                    "Use the newest page, or start the connection again from the assistant."
                 ),
             )
         try:
@@ -238,7 +241,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
             else:
                 role = form.get("role") or DEFAULT_APP_ROLE
                 if role not in APP_ROLES:
-                    raise AuthorizeError("invalid_request", "Choose what this app may do.")
+                    raise AuthorizeError("invalid_request", "Choose what this assistant may do.")
                 # An unticked box is absent from the form: that part is off for this app.
                 # Only a page that showed the boxes says so (features_shown); a page loaded
                 # before they existed leaves every part on, as it promised.
@@ -273,7 +276,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 request,
                 "error.html",
                 400,
-                message="This return link expired. Start the connection again from the app.",
+                message="This return link expired. Start the connection again from the assistant.",
             )
         return _completion_page(url)
 

@@ -620,8 +620,8 @@ def test_one_failing_step_stops_neither_the_others_nor_the_reset(
     # The steps after the failures still ran, and the address was still reset.
     assert not ctx.directory.has_owner_refresh(EVE)
     assert memstore.get(_key(EVE)) is None
-    # The step that failed left its records as they were (the app is still listed).
-    assert len(ctx.mcp_oauth.store.hgetall("oauth:grants")) == 1
+    # Erasing the records ends the connection whatever that step did.
+    assert ctx.mcp_oauth.store.hgetall("oauth:grants") == {}
     with as_actor(OWNER_EMAIL):
         (row,) = [r for r in ctx.activity.recent() if r.get("action") == "reset_account_id"]
     assert row["failed"] == "sessions,apps" and row["drive"] == "unconfirmed"
@@ -689,7 +689,7 @@ def test_a_session_opened_while_a_reset_runs_is_ended_too(
 
     monkeypatch.setattr(ctx.directory, "reset_account_id", sign_in_just_before)
     page = _reset(admin, EVE)
-    assert "Its signed-in sessions were ended" in page and "8 hours at most" in page
+    assert "Its signed-in sessions were ended" in page
     for browser in (eve, late):
         assert browser.get("/connections").headers["location"].startswith("/login")
     with as_actor(OWNER_EMAIL):

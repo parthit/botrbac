@@ -98,7 +98,7 @@
 <div class="activity-filters file-filter" role="group" aria-label="Show" data-file-filter hidden>
   <span class="filter-label">Show</span>
   <button type="button" class="chip" data-show="all" aria-pressed="true">All <span class="muted" data-n></span></button>
-  <button type="button" class="chip" data-show="on" aria-pressed="false">Assistants can open <span class="muted" data-n></span></button>
+  <button type="button" class="chip" data-show="on" aria-pressed="false"><span class="wide-only">Assistants can open </span><span class="phone-only">Can open </span><span class="muted" data-n></span></button>
   <button type="button" class="chip" data-show="off" aria-pressed="false">Can’t open <span class="muted" data-n></span></button>
 </div>
 <p class="muted" data-file-filter-empty hidden>Nothing on this page matches.</p>
@@ -147,7 +147,7 @@
       {{ file_icon(r.icon or ("folder" if r.is_folder else "file")) }}
       {% if r.is_folder %}<a class="folder-link" href="/files?folder={{ r.id | urlencode }}{{ keep('') }}">{{ r.name }}<span class="chev" aria-hidden="true">›</span></a>
       {% elif r.link %}<a href="{{ r.link }}" target="_blank" rel="noopener noreferrer">{{ r.name }}</a>
-      {% else %}{{ r.name }}{% endif %}
+      {% else %}<span class="file-label">{{ r.name }}</span>{% endif %}
       {% if r.path %}<span class="muted file-path">in <a href="/files?folder={{ r.parent_id | urlencode }}{{ keep('') }}">{{ r.path }}</a></span>{% endif %}
     </div>
     <div class="file-meta">

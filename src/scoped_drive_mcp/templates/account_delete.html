@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Delete your account{% endblock %}
+{% block content %}
+<p class="back"><a href="/settings#your-data">Back to Settings</a></p>
+<h1>Delete your account</h1>
+<p class="muted lead">This deletes what Bot RBAC stores for <b>{{ owner }}</b>. It cannot be undone.</p>
+{% if problem %}<div class="flash error" role="alert" id="delete-problem">{{ problem }}</div>{% endif %}
+<section class="card" aria-labelledby="what-h">
+  <h2 id="what-h">What happens</h2>
+  <dl class="outcome">
+    <dt>Deleted</dt>
+    <dd>Your {{ counts.allowed }} allowed item{{ "" if counts.allowed == 1 else "s" }}{% if counts.vault %}, {{ counts.vault }} Vault item{{ "" if counts.vault == 1 else "s" }}{% endif %}, API keys, file lists, sharing and pairings, requests, messages between your assistants, files waiting for you here, activity and settings.</dd>
+    <dt>Disconnected</dt>
+    <dd>{{ counts.assistants }} assistant{{ "" if counts.assistants == 1 else "s" }} and {{ counts.computers }} computer{{ "" if counts.computers == 1 else "s" }}. They are refused from now on.</dd>
+    <dt>Ended</dt>
+    <dd>{% if services %}Bot RBAC’s access to {{ services | join(", ") }}, and every{% else %}Every{% endif %} browser signed in here, including this one.{% if onedrive_on and "OneDrive" in services %} Microsoft lists the permission until you remove it in your Microsoft account.{% endif %}</dd>
+    <dt>Not touched</dt>
+    <dd>Your files in Google Drive{% if onedrive_on %}, OneDrive{% endif %} and Notion stay exactly as they are, with any changes your assistants already made.</dd>
+    <dt>Kept</dt>
+    <dd>People you paired with keep the lines in their own activity that mention you, and any file you sent them that they saved.</dd>
+  </dl>
+  {% if is_owner %}
+  <p class="warn" id="owner-note">You run this server. Deleting your account removes your own records only: other people’s accounts and the server stay, and you can sign in again as its admin and start empty. To shut the server down, delete the deployment and its database.</p>
+  {% endif %}
+</section>
+<section class="card" aria-labelledby="confirm-h">
+  <h2 id="confirm-h">Confirm</h2>
+  <p>Want a copy first? <a href="/settings/data.json" download>Download your data</a>.</p>
+  <form class="stack" method="post" action="/settings/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="delete-email"><span>Type <b>{{ owner }}</b> to confirm</span></label>
+    <input id="delete-email" name="email" type="email" required autocomplete="off" autocapitalize="none" spellcheck="false">
+    <div class="actions">
+      <button class="danger solid" type="submit">Delete my account</button>
+      <a class="btn" href="/settings">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

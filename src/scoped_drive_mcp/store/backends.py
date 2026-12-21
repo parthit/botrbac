@@ -712,6 +712,24 @@ class PostgresStore:
 
         self._run(write)
 
+    def scan_keys(self, prefix: str, kind: str | None = None) -> list[str]:
+        tables = {
+            "string": "SELECT key FROM sdm_kv WHERE starts_with(key, %s) "
+            "AND (expires_at IS NULL OR expires_at > NOW())",
+            "hash": "SELECT DISTINCT key FROM sdm_hash WHERE starts_with(key, %s)",
+            "list": "SELECT DISTINCT key FROM sdm_list WHERE starts_with(key, %s)",
+        }
+        wanted = [kind] if kind is not None else list(tables)
+
+        def read(conn: Any) -> list[str]:
+            found: dict[str, None] = {}
+            for name in wanted:
+                rows = conn.execute(tables[name], (prefix,)).fetchall()
+                found.update(dict.fromkeys(str(row[0]) for row in rows))
+            return list(found)
+
+        return list(self._read(read))
+
     def read_many(self, reads: list[Read]) -> list[str | None]:
         if not reads:
             return []

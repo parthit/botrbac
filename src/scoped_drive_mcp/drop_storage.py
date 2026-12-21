@@ -46,7 +46,7 @@ from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
 from .errors import report_exception
-from .store import KeyValueStore, purpose_fernet
+from .store import KeyValueStore, previous_keys, purpose_fernet
 
 logger = logging.getLogger(__name__)
 
@@ -242,12 +242,14 @@ class BlobParts:
     def __init__(self, api: BlobApi, encryption_key: str | None):
         self.api = api
         self._aead: Any = None
+        self._aead_earlier: list[Any] = []  # from ENCRYPTION_KEY_PREVIOUS: these only open
         # Encrypts the per-file keys of pieces the browser sealed (ENC_CLIENT rows).
         self._wrap: Any = None
         if encryption_key:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
             self._aead = AESGCM(_blob_key(encryption_key))
+            self._aead_earlier = [AESGCM(_blob_key(k)) for k in previous_keys(encryption_key)]
             self._wrap = purpose_fernet(encryption_key, "drop file keys")
 
     @property
@@ -297,7 +299,10 @@ class BlobParts:
         if raw[:1] == b"\x00" and self._aead is None:
             return raw[1:]
         if self._aead is not None:
-            return self._unseal(self._aead, path, raw)
+            for aead in (self._aead, *self._aead_earlier):
+                opened = self._unseal(aead, path, raw)
+                if opened is not None:
+                    return opened
         return None
 
     def _open_client(self, row: dict[str, Any], path: str, raw: bytes) -> bytes | None:

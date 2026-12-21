@@ -83,6 +83,7 @@ from .external import ExternalShares, acting_as
 from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
 from .gmail.service import GmailService
 from .item_vault import ItemVault
+from .key_rotation import KeyRotation
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
@@ -117,7 +118,9 @@ from .scope import ScopeGuard
 from .security_headers import SecurityHeadersMiddleware, TimingMiddleware
 from .server_card import server_card_routes
 from .service import DriveService
+from .setup_check import setup_steps
 from .shared_sources import DriveSharedSource, SharedWithMe
+from .site_notice import SiteNotice
 from .store import (
     EXTERNAL_ALLOWLIST_KEY,
     GMAIL_ALLOWLIST_KEY,
@@ -590,7 +593,10 @@ def _misconfigured_app(exc: ValidationError) -> Starlette:
             *legal_routes(),
             Route("/{path:path}", dashboard_unavailable, methods=["GET", "POST"]),
         ],
-        middleware=[Middleware(ObservabilityMiddleware, on_vercel=running_on_vercel)],
+        middleware=[
+            Middleware(ObservabilityMiddleware, on_vercel=running_on_vercel),
+            Middleware(SecurityHeadersMiddleware),
+        ],
         exception_handlers={500: server_error},
     )
 
@@ -633,7 +639,15 @@ def _storage_missing_app(settings: Settings) -> Starlette:
         )
 
     async def dashboard_unavailable(_: Request) -> Response:
-        return render_plain("setup.html", status_code=503, missing=[], problem=STORAGE_MISSING)
+        # The page lists every step, so whoever sets the site up is not told of one variable
+        # after another across several deployments.
+        return render_plain(
+            "setup.html",
+            status_code=503,
+            steps=setup_steps(settings, on_vercel=True),
+            on_vercel=True,
+            problem=STORAGE_MISSING,
+        )
 
     return Starlette(
         routes=[
@@ -642,7 +656,10 @@ def _storage_missing_app(settings: Settings) -> Starlette:
             *legal_routes(),
             Route("/{path:path}", dashboard_unavailable, methods=["GET", "POST"]),
         ],
-        middleware=[Middleware(ObservabilityMiddleware, on_vercel=running_on_vercel)],
+        middleware=[
+            Middleware(ObservabilityMiddleware, on_vercel=running_on_vercel),
+            Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies),
+        ],
         exception_handlers={500: server_error},
     )
 
@@ -1069,15 +1086,23 @@ def build_app(
     prefixed = PrefixedStore(store) if store is not None else build_store(settings)
     backend = prefixed.inner  # the store itself, under the key prefix and the signing
     kv: KeyValueStore = prefixed
-    enc_key = settings.encryption_key.get_secret_value() if settings.encryption_key else None
+    # The current key; it also carries the ones it replaced (ENCRYPTION_KEY_PREVIOUS).
+    enc_key = settings.key_ring()
     if enc_key:
         # Everything below reads and writes through this, whichever account it is for.
-        kv = SignedStore(kv, signing_key(enc_key), require=settings.require_signed_records)
+        kv = SignedStore(
+            kv,
+            signing_key(enc_key),
+            require=settings.require_signed_records,
+            previous=tuple(signing_key(key) for key in enc_key.previous),
+        )
     # Operational counters (metrics.py): numbers only, under the app's own key prefix.
     metrics = Metrics(kv, enabled=settings.metrics_counters)
     install_log_record_ids()
     directory = TenantDirectory(kv, settings.owner_email, enc_key)
-    actor_kv = directory.actor_store()
+    # Who the call is for must always be said once there is an admin to mistake it for.
+    strict_actor = bool(settings.owner_email)
+    actor_kv = directory.actor_store(strict=strict_actor)
     allowlist = Allowlist(actor_kv)
     agent_roles = AgentRoles(actor_kv)
 
@@ -1127,7 +1152,10 @@ def build_app(
     activity = ActivityLog(actor_kv)
     first_reads = FirstReads(actor_kv)
     hidden_files = HiddenFiles(actor_kv)
-    audit_module.set_sinks([activity])
+    # A refusal with nobody signed in (an account that may not sign in) has no person of
+    # its own: it goes to the admin's list, on purpose and nowhere else.
+    nobody_log = ActivityLog(directory.store_for(settings.owner_email))
+    audit_module.set_sinks([lambda rec: (activity if current_actor.get() else nobody_log)(rec)])
 
     drive_noted = _drive_noter_for_actor(directory)
 
@@ -1157,6 +1185,7 @@ def build_app(
         user_owner_token,
         bot_drive_factory or _bot_factory(settings, drive_noted),
         not_connected_message=not_connected,
+        strict=strict_actor,
     )
 
     if guard_factory is None:
@@ -1437,6 +1466,12 @@ def build_app(
         install_from_pypi=settings.terminal_install_from_pypi,
         item_vault=item_vault,
     )
+    # Only while ENCRYPTION_KEY_PREVIOUS names an old key.
+    rotation = (
+        KeyRotation(kv, enc_key)
+        if enc_key is not None and enc_key.previous and isinstance(kv, SignedStore)
+        else None
+    )
     ctx = DashboardContext(
         settings=settings,
         store=kv,
@@ -1473,6 +1508,8 @@ def build_app(
         notifier=notifier,
         pusher=pusher,
         folder_memo_ttl=settings.scope_cache_ttl,
+        notice=SiteNotice(kv),
+        key_rotation=rotation,
     )
     dashboard = build_dashboard(ctx)
     dashboard.state.metrics = metrics  # /admin's Operations section and /admin/metrics.json
@@ -1511,6 +1548,8 @@ def build_app(
             jobs["held_file_pieces"] = drop_budget.sweep_now
         if mcp_oauth is not None:
             jobs["unused_approvals"] = mcp_oauth.prune
+        if rotation is not None:
+            jobs["old_key_records"] = rotation.job
         routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
     metrics_token = usable_metrics_token(
         settings.metrics_token.get_secret_value() if settings.metrics_token else None

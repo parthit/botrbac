@@ -426,6 +426,17 @@ button.danger:hover, .btn.danger:hover {
   border-color: var(--bad);
   filter: none;
 }
+/* The last step before something is taken away or deleted (the confirm dialog, Delete my
+   account): the button that does it is the heavy one, and Cancel is the outline. */
+button.danger.solid, dialog.confirm button.danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--on-accent);
+}
+button.danger.solid:hover, dialog.confirm button.danger:hover {
+  background: color-mix(in srgb, var(--bad) 85%, var(--ink));
+  color: var(--on-accent);
+}
 /* The positive choice in a list of rows (Allow, Share): tinted, so it reads as the main
    action without a page of solid buttons. Solid .primary stays for one decision a page. */
 button.soft, .btn.soft {
@@ -437,7 +448,7 @@ button.soft:hover, .btn.soft:hover { background: var(--accent); border-color: va
 .btn.ghost { background: transparent; }
 .btn[aria-disabled="true"], button:disabled { opacity: 0.45; pointer-events: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-input[type="text"], input[type="search"], input[type="url"], input[type="password"], select {
+input[type="text"], input[type="email"], input[type="search"], input[type="url"], input[type="password"], select {
   font: 400 16px/1.4 var(--font);
   padding: 0 12px;
   height: 42px;
@@ -617,7 +628,7 @@ table.cards th {
   white-space: nowrap;
 }
 /* A row heading (the label column of a key/value table) may wrap. */
-table.cards th[scope="row"] { white-space: normal; }
+table.cards th[scope="row"] { white-space: normal; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--line); }
 table.cards tr:last-child td { border-bottom: 1px solid var(--line); }
 footer {
   max-width: 1120px;
@@ -777,8 +788,8 @@ footer .brand { color: var(--ink2); margin: 0; font-size: 15px; }
 details { margin-top: 12px; border-top: 1px solid var(--line); }
 details summary { cursor: pointer; font-weight: 600; padding: 14px 0; }
 details summary:hover { color: var(--accent); }
-dl { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px 16px; margin: 8px 0 0; }
-dt { color: var(--ink3); font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding-top: 4px; }
+dl { align-items: baseline; display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px 16px; margin: 8px 0 0; }
+dt { color: var(--ink3); font: 500 13px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
 dd { margin: 0; }
 .gsi-button {
   display: inline-flex;
@@ -894,6 +905,9 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   table.cards td:has(> code:only-child:empty) { display: none; }
   table.cards tr td:first-child { border-top: 0; }
   table.cards tr td, table.cards tr:last-child td { border-bottom: 0; }
+  /* A row whose label is its heading: the label sits on its own line, with one divider. */
+  table.cards th[scope="row"] { display: block; padding: 8px 0 0; border-bottom: 0; }
+  table.cards th[scope="row"] + td { border-top: 0; padding-top: 2px; justify-content: flex-start; text-align: left; }
   table.cards td::before {
     content: attr(data-label);
     color: var(--ink3);
@@ -1191,6 +1205,8 @@ button.dismiss:hover { background: color-mix(in srgb, currentColor 12%, transpar
 
 /* Files rows: SVG icons on the text's centre line, steady button widths. */
 .file-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+/* The name keeps its line beside the icon and wraps inside itself, however long it is. */
+.file-name > a, .file-name > .file-label { flex: 1 1 0; min-width: 0; }
 .file-name .file-path { flex-basis: 100%; padding-left: 28px; }
 svg.file-icon { flex: none; width: 20px; height: 20px; color: var(--ink2); }
 .icon-folder { color: var(--c-pick); }
@@ -1488,6 +1504,8 @@ form.searching input[type="search"] { border-color: var(--accent); }
   .grid.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .grid.stats .stat b { font-size: 40px; }
   .grid.stats .stat { gap: 6px; }
+  /* An odd last card takes the whole row instead of leaving a hole beside it. */
+  .grid.stats .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .grid.stats .stat { font-size: 15px; }
   .grid.stats .stat a { font-size: 14px; }
   .grid.stats .stat a::after { content: "\00a0→"; }
@@ -1762,7 +1780,7 @@ textarea:focus-visible, input[type="number"]:focus-visible { outline: 2px solid 
 .term-programs { margin: 0 0 12px; }
 .term-advanced { margin: 0 0 8px; }
 .term-advanced[open] > summary { margin-bottom: 12px; }
-.term-save { position: sticky; bottom: 0; padding: 12px 0; background: var(--paper); border-top: 1px solid var(--line); z-index: 1; }
+.term-save { position: sticky; bottom: 0; margin: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); z-index: 1; }
 .term-unsaved { color: var(--warn); font-weight: 600; }
 .term-help p { margin: 0 0 6px; }
 .term-examples { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
@@ -1847,10 +1865,13 @@ p a:not([class]), span.muted a:not([class]) { padding-block: 10px; }
 .action-banner p { margin: 0; }
 /* Overview: the first-run checklist. */
 .setup-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; }
-.setup-steps li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start; }
-.setup-steps li p { margin: 6px 0 0; }
+.setup-steps > li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start; }
+.setup-steps li p, .setup-steps li ul { margin: 6px 0 0; }
+.setup-steps li ul { padding-left: 1.2em; }
+.setup-steps + p { margin-top: 18px; }
+.setup-steps li form { margin-top: 12px; }
 .setup-steps .tick { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 600 14px/1 var(--font); background: var(--wash); color: var(--ink2); }
-.setup-steps li.done .tick { background: color-mix(in srgb, var(--ok) 16%, var(--card)); color: var(--ok); }
+.setup-steps > li.done .tick { background: color-mix(in srgb, var(--ok) 16%, var(--card)); color: var(--ok); }
 .setup-steps li.done b { color: var(--ink2); font-weight: 500; }
 /* Request page: each option is one full-width, 44px row. */
 fieldset.choices { border: 0; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
@@ -2488,13 +2509,18 @@ button.chip { background: transparent; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
 .chip[aria-pressed="true"] .muted { color: inherit; opacity: 0.75; }
 .file-filter { margin: 8px 0 4px; }
+.phone-only { display: none; }
+@media (max-width: 640px) { .phone-only { display: inline; } .wide-only { display: none; } }
 /* Phones: a row of filter chips scrolls sideways instead of wrapping one chip onto a line. */
 @media (max-width: 640px) {
   .activity-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
   .activity-filters::-webkit-scrollbar { display: none; }
   .activity-filters > * { flex: 0 0 auto; }
   /* Files has three chips: wrapped, the last one is not hidden past the edge. */
-  .file-filter { flex-wrap: wrap; overflow-x: visible; margin-right: 0; padding-right: 0; }
+  .file-filter { flex-wrap: wrap; overflow-x: visible; margin-right: 0; padding-right: 0; gap: 6px; }
+  /* "Show" goes above them, so the chips have the whole width. */
+  .file-filter .filter-label { flex-basis: 100%; }
+  .file-filter .chip { font-size: 14px; }
 }
 details.card.advanced > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
 details.card.advanced > summary h3 { margin: 0; }
@@ -2546,8 +2572,8 @@ details.term-tech > summary { font-size: 14px; }
 .small code, .hint code { font-size: 13px; }
 /* Text inside cards keeps a comfortable line length. */
 .card p, .card li, .card dd { max-width: 75ch; }
-/* "Waiting for you" chips: darker text on the tint. */
-.pill.pending { color: #8a2f12; }
+/* "Waiting for you" chips: darker text on the tint. Dark mode keeps the light accent. */
+@media (prefers-color-scheme: light) { .pill.pending { color: #8a2f12; } }
 /* Tick boxes in lists get a 44px hit area around a 24px box. */
 .batch-check, .stack label.check input, .role-form label.check input, label.check input { width: 24px; height: 24px; }
 /* Unsaved-changes state on an assistant card. */
@@ -2558,6 +2584,8 @@ details.term-tech > summary { font-size: 14px; }
 /* Eyebrow labels in the product read as words, not code. */
 main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 /* Overview's four numbers: two by two on a tablet, never three and an orphan. */
+@media (min-width: 1061px) { .grid.stats:has(> .stat:nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (min-width: 721px) and (max-width: 1060px) { .grid.stats .stat:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @media (min-width: 721px) and (max-width: 1060px) { .grid.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .reason.inbox-quote { border-left: 1px dashed var(--line2); margin: 12px 0; }
@@ -2585,7 +2613,7 @@ main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size
 }
 .batch-hit { display: inline-grid; place-items: center; }
 /* Role page: "Test against past activity" and its result. */
-.term-test-ask { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.term-test-ask { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .term-test-ask select { width: auto; min-width: 0; }
 .term-test-sum { font-size: 17px; }
 .term-test-head { margin: 20px 0 0; font-size: 16px; }
@@ -2598,17 +2626,25 @@ main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size
    button, and on an approval before its buttons. The label sits above its text so the rows
    read the same in a narrow card. */
 dl.grant { display: block; margin: 12px 0 16px; }
-dl.grant dt { font: 600 13px/1.3 var(--font); color: var(--ink3); margin: 12px 0 0; }
+dl.grant dt { padding-top: 0; letter-spacing: 0; text-transform: none; font: 600 13px/1.3 var(--font); color: var(--ink3); margin: 12px 0 0; }
 dl.grant dt:first-child { margin-top: 0; }
 dl.grant dd { margin: 2px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink2); }
 dl.outcome {
   display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; align-items: baseline;
   margin: 12px 0 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px;
 }
-dl.outcome dt { margin: 0; font-weight: 600; font-size: 14px; color: var(--ink3); }
-dl.outcome dd { margin: 0; }
+dl.outcome dt { margin: 0; padding-top: 0; letter-spacing: 0; text-transform: none; font: 600 14px/1.5 var(--font); color: var(--ink3); }
+dl.outcome dd { margin: 0; line-height: 1.5; }
+dl.outcome:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 @media (max-width: 560px) { dl.outcome { grid-template-columns: minmax(0, 1fr); gap: 2px; } dl.outcome dd { margin-bottom: 8px; } }
 .grant-warning { margin-top: 0; }
 details.consent-more { margin: 8px 0 16px; }
 details.consent-more > summary { font-weight: 600; }
 details.consent-more > summary .muted { font-weight: 400; }
+
+/* Account pages: the way back above the title, and short lists inside a card. */
+.back { margin: 0 0 4px; font-size: 15px; }
+.plain-list { list-style: none; margin: 8px 0 14px; padding: 0; }
+.plain-list li { padding: 6px 0; border-top: 1px solid var(--line); }
+.plain-list li:first-child { border-top: 0; }
+form + p.small { margin-top: 10px; }

@@ -87,7 +87,7 @@ Each key has its own page, **Limits and endpoints** on its row in the Vault, wit
 | --- | --- | --- |
 | **Read calls** / **Every method** | Read calls | Read calls: `GET` and `HEAD` pass; a call that changes data (`POST`, `PUT`, `PATCH`, `DELETE`) waits for your approval, once per endpoint. Every method: those pass too, without asking |
 | **Calls a day, at most** | 200 (`KEYS_DAILY_CALLS`) | Counted per key and per day (UTC), including calls the API refused. Over it, calls are refused until the next day or until you raise it |
-| **Lock to what was found** | unlocked for 7 days | Locked: only the endpoints listed under **Found** pass, and anything new waits for your approval. A key locks by itself 7 days after you add or unlock it |
+| **Lock to what was found** | unlocked for 7 days | Locked: only the endpoints listed under **Found** pass, and anything new waits for your approval. A key locks by itself 7 days after you add or unlock it. An endpoint an assistant only wrote down (`keys_save_endpoint`) and never called waits for your approval once the key has locked by itself; if you press Lock, what the page lists then stays |
 
 Two more checks are not settings:
 
@@ -157,7 +157,10 @@ That is how the template is stored exactly, with no guessing which parts of a pa
   body if it is text or JSON, up to the server's text limit (`MAX_CHARS`). A longer answer is cut and
   says so; a binary answer is left out. There is no way to read the rest of a cut answer: ask the API
   for less.
-- **The key is taken out of the answer**, also in its base64 form, before the assistant sees it.
+- **One time limit for the whole call** (`KEYS_TIMEOUT_SECONDS`), from connecting to the last byte of
+  the answer. A host that sends slowly does not get more.
+- **The key is taken out of the answer** before the assistant sees it: as it is, escaped for JSON, HTML
+  or a URL, in hex, and in base64 with something before or after it (`Bearer …`, `user:…`).
 
 ## How the key is stored
 
@@ -171,7 +174,7 @@ and its notes, and the first two are [signed](security.md#signed-records) like t
 
 ## Known limits
 
-- **A host that sends the key back in a form Bot RBAC does not recognise** (reversed, hashed, split)
+- **A host that sends the key back in a form Bot RBAC does not recognise** (reversed, hashed, split, compressed)
   hands that form to the assistant. Save keys for the API hosts that need them, never for an echo or
   debug service.
 - **A found endpoint is a method and a template.** After you lock a key, an assistant can still call a

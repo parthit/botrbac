@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ "Account deleted" if outcome.complete else "Not everything was deleted" }}{% endblock %}
+{% block content %}
+<div class="card empty" role="status">
+  {% if outcome.complete %}
+  <h1>Your account is deleted</h1>
+  <p>What Bot RBAC stored for you is gone, your assistants are disconnected and you are signed out. Your files were not touched.</p>
+  {% else %}
+  <h1>Not everything was deleted</h1>
+  <p>Your assistants are disconnected and you are signed out, but some records could not be deleted. Sign in again and repeat it from Settings.{% if site.contact %} If it keeps failing, write to <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>.{% endif %}</p>
+  {% endif %}
+  {% if outcome.held %}<p>Some files people sent you could not be deleted just now. They are encrypted and delete themselves within days.</p>{% endif %}
+  {% if outcome.unconfirmed %}<p>{{ outcome.unconfirmed | join(", ") }} did not confirm that access ended. Bot RBAC no longer holds the sign-in. To be sure, remove Bot RBAC in that account’s own settings{% if "Google Drive" in outcome.unconfirmed or "Gmail" in outcome.unconfirmed %} (for Google, <a href="https://myaccount.google.com/permissions" rel="noopener">third-party access</a>){% endif %}.</p>{% endif %}
+  {% if outcome.owner %}<p>This server is still running and you are still its admin.</p>{% endif %}
+  <p class="muted">If you added Bot RBAC to an assistant, you can remove the connector there too.</p>
+  <div class="actions"><a class="btn primary" href="/">Go to the home page</a>{% if not outcome.complete %} <a class="btn" href="/login?next=/settings/delete">Sign in</a>{% endif %}</div>
+</div>
+{% endblock %}

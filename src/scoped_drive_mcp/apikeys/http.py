@@ -8,8 +8,10 @@ its own `lookup` and `sender` instead of the network.
 
 from __future__ import annotations
 
+import contextlib
 import socket
 import ssl
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -79,36 +81,59 @@ def send(request: KeyRequest, timeout: float) -> KeyResponse:
     """Send it and read the answer. The certificate is checked for the host's name; the
     socket goes to the address that was checked, so a second lookup cannot change it."""
 
-    class Pinned(HTTPSConnection):
-        def connect(self) -> None:
-            raw = socket.create_connection((request.address, 443), self.timeout)
-            context = ssl.create_default_context()
-            context.minimum_version = ssl.TLSVersion.TLSv1_2
-            self.sock = context.wrap_socket(raw, server_hostname=self.host)
-
-    # `timeout` is for the whole call. A socket timeout alone covers one wait at a time,
-    # so a host that sends a byte now and then could hold the worker for hours.
+    # `timeout` is for the whole call. A socket timeout covers one wait at a time, so a
+    # host that sends a byte now and then, in the TLS handshake, in the headers or in the
+    # body, could hold the worker for hours. So when the time is up the connection is shut
+    # from beside, and whatever was waiting on it ends.
     deadline = time.monotonic() + timeout
+    expired = threading.Event()
+    open_socket: list[socket.socket] = []
+
+    def shut() -> None:
+        expired.set()
+        for sock in open_socket:
+            # Not SSLSocket.shutdown, which takes the TLS state away under the reader.
+            with contextlib.suppress(OSError):
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)
 
     def left() -> float:
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if remaining <= 0 or expired.is_set():
             raise TimeoutError
         return remaining
 
+    class Pinned(HTTPSConnection):
+        def connect(self) -> None:
+            raw = socket.create_connection((request.address, 443), left())
+            context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            sock = context.wrap_socket(
+                raw, server_hostname=self.host, do_handshake_on_connect=False
+            )
+            self.sock = sock
+            open_socket.append(sock)
+            sock.settimeout(left())
+            sock.do_handshake()
+
+    watch = threading.Timer(timeout, shut)
+    watch.daemon = True
+    watch.start()
     conn = Pinned(request.host, timeout=timeout)
     try:
         conn.request(request.method, request.target, body=request.body, headers=request.headers)
-        conn.sock.settimeout(left())
+        # Kept beside `conn`, which lets go of it once a host says "Connection: close".
+        sock = conn.sock
+        sock.settimeout(left())
         response = conn.getresponse()
         data = b""
         while len(data) <= MAX_RESPONSE_BYTES:
-            conn.sock.settimeout(left())
+            sock.settimeout(left())
             # read1 returns what one wait brought, so the clock is checked between waits.
             piece = response.read1(min(_PIECE, MAX_RESPONSE_BYTES + 1 - len(data)))
             if not piece:
                 break
             data += piece
+        left()  # an answer that ended because its time was up is not an answer
         headers = {
             name: value
             for name in PASSED_HEADERS
@@ -122,9 +147,14 @@ def send(request: KeyRequest, timeout: float) -> KeyResponse:
         )
     except TimeoutError:
         raise KeyCallError("host_timeout") from None
-    except ssl.SSLError:
-        raise KeyCallError("host_certificate") from None
-    except (OSError, HTTPException):
-        raise KeyCallError("host_unreachable") from None
+    except (OSError, HTTPException, ValueError) as exc:
+        if expired.is_set():
+            raise KeyCallError("host_timeout") from None
+        if isinstance(exc, ssl.SSLError):
+            raise KeyCallError("host_certificate") from None
+        if isinstance(exc, OSError | HTTPException):
+            raise KeyCallError("host_unreachable") from None
+        raise
     finally:
+        watch.cancel()
         conn.close()

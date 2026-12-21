@@ -548,16 +548,32 @@ def test_authorize_without_session_redirects_to_login(c) -> None:
     assert DONE not in location
 
 
-def test_non_owner_session_cannot_open_or_post_consent(c) -> None:
+def test_an_ended_session_signs_in_again_and_comes_back_to_the_consent_page(c) -> None:
+    """The cookie still names an account, but the server ended (or never had) the session."""
+    created = register(c, GROK)
+    _verifier, params = auth_params(created.json()["client_id"], GROK)
+    c.cookies.set(SESSION_COOKIE, forge_session("eve@example.com"))
+    response = c.get("/oauth/authorize", params=params)
+    assert response.status_code == 303
+    location = urlparse(response.headers["location"])
+    assert location.path == "/login"
+    back = parse_qs(location.query)["next"][0]
+    assert back.startswith("/oauth/authorize?")
+    asked = {k: v[0] for k, v in parse_qs(urlparse(back).query).items()}
+    assert asked == {k: str(v) for k, v in params.items()}
+    response = c.post("/oauth/authorize", data={"decision": "allow", "csrf": "tok"})
+    assert response.status_code == 403
+    assert "location" not in response.headers
+
+
+def test_an_account_not_on_the_list_is_told_so_on_the_consent_page(world, memstore, oauth) -> None:
+    c = client(_app(world, memstore, oauth, allowed_emails=OWNER_EMAIL))
     created = register(c, GROK)
     _verifier, params = auth_params(created.json()["client_id"], GROK)
     c.cookies.set(SESSION_COOKIE, forge_session("eve@example.com"))
     response = c.get("/oauth/authorize", params=params)
     assert response.status_code == 403
     assert "not allowed" in response.text
-    assert "location" not in response.headers
-    response = c.post("/oauth/authorize", data={"decision": "allow", "csrf": "tok"})
-    assert response.status_code == 403
     assert "location" not in response.headers
 
 

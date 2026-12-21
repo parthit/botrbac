@@ -19,7 +19,7 @@
 
 <h2 id="role-check">What is the role check?</h2>
 <p class="answer">The role check decides which tools a connection may use. Every connected app has one of three roles: Read only, Read and edit, or Full. An app is only shown the tools its role allows, and a call to any other tool is refused with <code>permission_denied</code>. You pick the role when you approve the app.</p>
-<p>A <a href="/docs/roles#named">named role</a> narrows this further: an agent that connects to <code>/mcp/role/&lt;name&gt;</code> reaches only the items that role lists, at the lower of the connection’s level and the role’s.</p>
+<p>A <a href="/docs/roles#named">file list</a> narrows this further: an assistant that connects to <code>/mcp/role/&lt;name&gt;</code> reaches only the items on that list, at the lower of the connection’s access level and the list’s.</p>
 
 <h2 id="allowlist-check">What is the allowlist check?</h2>
 <p class="answer">The allowlist check decides which items a call may touch. Bot RBAC fetches the requested item fresh from the service and walks up its parent folders. If the item, or a folder above it, is on your Allowed list, the call goes ahead. If the walk cannot reach an allowed item, the call is refused and nothing is sent.</p>
@@ -31,14 +31,14 @@
 </ul>
 
 <h2 id="refused">What does an assistant get when a call is refused?</h2>
-<p class="answer">It gets a short error it can act on. For an item that is not on your list, the answer is <code>access_required</code> with an approval link. For a tool its role does not allow, it is <code>permission_denied</code>. A named role that does not include the item answers <code>role_scope</code>. None of these answers carries the item’s name or contents.</p>
+<p class="answer">It gets a short error it can act on. For an item not on your list, the answer is <code>access_required</code> with an approval link. For a tool its access level does not allow, it is <code>permission_denied</code>. A file list that does not hold the item answers <code>role_scope</code>. None of these answers carries the item’s name or contents.</p>
 <table class="gtable">
   <caption>The main refusals an assistant sees</caption>
   <thead><tr><th scope="col">Answer</th><th scope="col">Meaning</th><th scope="col">What happens next</th></tr></thead>
   <tbody>
     <tr><th scope="row"><code>access_required</code></th><td>The item is not on your Allowed list</td><td>The assistant shows you the approval link, waits, and retries once you approve</td></tr>
     <tr><th scope="row"><code>permission_denied</code></th><td>The connection’s role does not allow this tool</td><td>The assistant tells you; you can change the app’s role in Connections</td></tr>
-    <tr><th scope="row"><code>role_scope</code></th><td>A named role does not include this item</td><td>You add the item to the role; there is no approval link</td></tr>
+    <tr><th scope="row"><code>role_scope</code></th><td>The file list does not hold this item</td><td>You add the item to the list; there is no approval link</td></tr>
     <tr><th scope="row"><code>not_allowed</code></th><td>A Notion page is not on your Allowed list</td><td>You choose <b>Allow</b> on it under Files; Notion pages get no approval link</td></tr>
     <tr><th scope="row"><code>forbidden</code></th><td>The action is not allowed on this item, such as renaming an item you allowed directly</td><td>The assistant does not retry</td></tr>
   </tbody>

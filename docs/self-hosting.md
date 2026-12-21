@@ -153,7 +153,7 @@ In Vercel, **Settings → Environment Variables** (Production), add:
 | `OWNER_EMAIL` | your Google address. The admin, and the only account that can open `/admin` |
 | `APP_BASE_URL` | e.g. `https://botrbac-yourname.vercel.app`, no trailing `/`. Capitals in the host and a `:443` are tidied away at start-up, so forms still match the address the browser reports |
 | `SESSION_SECRET` | from `make_secrets.py` |
-| `ENCRYPTION_KEY` | from `make_secrets.py`. Keep it safe: changing it makes stored Drive tokens unreadable |
+| `ENCRYPTION_KEY` | from `make_secrets.py`. Keep it safe: without it nothing stored can be read. To change it later, follow [these steps](incident-response.md#replace-encryption_key) |
 | `GOOGLE_PICKER_API_KEY` | from step 1.5 |
 | `GOOGLE_CLOUD_PROJECT_NUMBER` | from step 1.6 |
 
@@ -175,10 +175,11 @@ Redeploy (**Deployments → ⋯ → Redeploy**, or push to `main`). Then check i
    means the server is up. It does not mean the setup is finished: it says ok while settings are still
    missing.
 2. **Is the setup finished?** Open `https://<your-domain>/`. If a required setting is missing you get the
-   **Setup incomplete** page, which names each one; add them and redeploy. If you see the home page with
+   **Setup incomplete** page. It lists every step in order, what is set and what is not, and what to do for
+   each; add what is missing and redeploy. If you see the home page with
    **Sign in with Google**, go on to step 5.
 
-<p align="center"><img src="images/setup-incomplete.png" width="640" alt="The Setup incomplete page: it lists GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and OWNER_EMAIL as missing, says where to add them and links to this guide"></p>
+<p align="center"><img src="images/setup-incomplete.png" width="640" alt="The Setup incomplete page: a numbered list of the six setup steps, the finished ones ticked, and for OWNER_EMAIL and the Google sign-in settings what to do, with a link to the step in this guide"></p>
 
 (This capture is from a server on a computer, so it says `.env`. On Vercel the page says to add the
 names under **Settings → Environment Variables** and redeploy.)
@@ -354,7 +355,7 @@ checks in [releasing.md](maintainers/releasing.md#after-the-first-release), whic
 | Option | What it does |
 | --- | --- |
 | `--init` | Writes a starter settings file with `SESSION_SECRET` and `ENCRYPTION_KEY` in it and stops. The file is readable only by you, values already in it are kept, and no secret is printed. A link, or a file that is not yours, is refused (name the real file with `--env-file`). `--cron` adds `CRON_SECRET`, `--push` a VAPID key pair ([push notifications](#push-notifications)). |
-| `--check` | Says which settings are missing or unusable, by name, and stops. Exit code 0 when the site can run. |
+| `--check` | Says which settings are missing or unusable, by name, and what to do for each missing step, and stops. Exit code 0 when the site can run. |
 | `--env-file FILE` | The settings file to read or write. Default: `.env` in the current folder, when there is one and it is a plain file that is yours and that nobody else can change; the command then prints that file's full path, because it decides who the admin is (`OWNER_EMAIL`). A variable set in the environment wins over the file. |
 | `--host`, `--port` | Where to listen. Default `127.0.0.1:8000`: this computer only. |
 
@@ -495,7 +496,7 @@ are off`.
 | Everyone got signed out | `SESSION_SECRET` changed. Expected |
 | Activity shows a refused sign-in with reason `account_unreadable` | The record tying that address to a Google account is in the store but failed its signature (it was written or changed by something other than this app, or `ENCRYPTION_KEY` changed). The person sees the same "different Google account" page. Look at who can write to the store, then reset the address on `/admin`, **Google accounts** |
 | "This address is now a different Google account" at sign-in | The address was first used here by another Google account (see the upgrade note below). If it really moved to a new account, the admin resets it on `/admin`, **Google accounts** |
-| "Reconnect Google Drive" after changing `ENCRYPTION_KEY` | Stored tokens can't be decrypted with the new key. Reconnect Drive |
+| "Reconnect Google Drive" after changing `ENCRYPTION_KEY` | Stored tokens can't be decrypted with the new key. Set `ENCRYPTION_KEY_PREVIOUS` to the old one and redeploy ([steps](incident-response.md#replace-encryption_key)); if you no longer have it, reconnect Drive |
 
 ## Upgrade note: addresses are tied to Google accounts
 
@@ -512,10 +513,10 @@ that includes you. Until someone has signed in once after the upgrade, their add
 
 - If an address later belongs to a different Google account, that account is refused. When that is
   expected (a person got a new Google account with the same address), open `/admin`, **Google
-  accounts**, pick the address and reset it. That signs the address out everywhere and disconnects
-  its assistants, terminals and Google Drive, Notion and OneDrive connections. Whoever signs in with
-  it next takes over what is still stored for it (allowed files, sharing, pairings), so do this only
-  when you know who that will be.
+  accounts**, pick the address and reset it. That signs the address out everywhere, disconnects its
+  assistants, terminals and services, and deletes what is stored for it, so whoever signs in with it next
+  starts with nothing. Tick **Keep what is stored** only when you are sure it is the same person: whoever
+  signs in next then gets all of it, the Vault included.
 - If it is your own `OWNER_EMAIL` that moved, you cannot reach `/admin`. Delete the key
   `sdm:acct:sub:<your address>` from the store (Redis: `DEL`; Postgres: delete that key from `sdm_kv`), then sign in.
 - Do not roll back to an older version and forward again expecting the ties to be gone: they stay in
@@ -535,7 +536,8 @@ common ones with comments; this table has all of them.
 | `OWNER_EMAIL` | required | the admin's Google address; only this account can open `/admin` |
 | `APP_BASE_URL` | required | public origin, no trailing `/`. `http://` only for `localhost` |
 | `SESSION_SECRET` | required | signs dashboard cookies (32+ characters) |
-| `ENCRYPTION_KEY` | required | Fernet key that encrypts stored Google tokens and signs records |
+| `ENCRYPTION_KEY` | required | Fernet key that encrypts stored Google tokens and signs records. Keep a copy apart from your backups ([why](operations.md#if-you-stop-running-it)) |
+| `ENCRYPTION_KEY_PREVIOUS` | unset | Only while you replace `ENCRYPTION_KEY`: the key it replaced (several, newest first, separated by commas). [Steps](incident-response.md#replace-encryption_key) |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) | required on Vercel, one store | Upstash Redis. Empty locally means in-memory |
 | `DATABASE_URL` or `POSTGRES_URL` | one store | Postgres instead of Redis. If both are set, Redis data is copied to Postgres once (only into a Postgres with no admin records yet) and Postgres is used; remove the Redis variables after the move ([operations.md](operations.md#back-up-and-restore-the-store)). With no `sslmode` in the URL, a connection to another computer uses `sslmode=require` (TLS, never plain text); a Unix socket or loopback address is left as it is. Put `sslmode=verify-full` in the URL to also check the server's certificate, or `sslmode=disable` for a trusted private network |
 | `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` | required to add files | Google's file picker, which is how files are added. The site starts without them, but has no **Add from Google Drive** button. Restrict the key by HTTP referrer and to the Picker API; it is visible in the page |
@@ -569,6 +571,7 @@ common ones with comments; this table has all of them.
 | `SMTP_HOST`, `NOTIFY_FROM` | unset | both set turns on [emails about access requests](#emails-about-access-requests): the mail server's host name, and the plain address the emails come from |
 | `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | 587 / unset / unset | the mail server's port and login. Port 465 uses TLS from the start; any other port must offer STARTTLS |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | all three set turns on [push notifications](#push-notifications) |
+| `DASHBOARD_RATE_LIMIT` | 240 | dashboard requests one signed-in account may make a minute, all its browsers together ([limits](security.md#activity-logs-and-rate-limits)) |
 | `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS` | 30 / 600 | sign-in attempts per IP |
 | `MCP_RATE_LIMIT`, `MCP_RATE_WINDOW_SECONDS` | 300 / 60 | `/mcp` calls per token |
 | `REQUIRE_SIGNED_RECORDS` | on | Unsigned allowlist, app and pairing records are ignored. A deployment from before records were signed sets `0`, runs **Sign existing records** on `/admin`, then removes it. See [security.md](security.md) |

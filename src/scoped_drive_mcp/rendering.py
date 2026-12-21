@@ -6,6 +6,7 @@ templates call (`request_headline`, `status_label`, `tool_label`) are here too, 
 registered on the environment at the bottom of the module.
 """
 
+import json
 import os
 import re
 import secrets
@@ -113,10 +114,32 @@ def _csrf_token(request: Request) -> str:
     return token
 
 
+# A flash waits in the session cookie, and a browser drops a cookie over 4,096 bytes whole:
+# the person would be signed out by a long file name. So a quoted name is cut, then the
+# message, and older messages go first when the cookie would still be too large. The limit
+# is on the session as JSON; base64 and the signature add about a third.
+FLASH_NAME_MAX = 80
+FLASH_MAX = 600
+SESSION_JSON_MAX = 2700
+_QUOTED = re.compile(rf"“([^”]{{{FLASH_NAME_MAX + 1},}})”")
+
+
+def shortened(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def flash(request: Request, kind: str, message: str) -> None:
-    messages = list(request.session.get("flash", []))
-    messages.append([kind, message])
-    request.session["flash"] = messages[-5:]
+    text = _QUOTED.sub(lambda m: f"“{shortened(m.group(1), FLASH_NAME_MAX)}”", message)
+    messages = [*request.session.get("flash", []), [kind, shortened(text, FLASH_MAX)]][-5:]
+    request.session["flash"] = messages
+
+    def too_large() -> bool:
+        return len(json.dumps(dict(request.session))) > SESSION_JSON_MAX
+
+    while len(messages) > 1 and too_large():
+        messages.pop(0)
+    if too_large():
+        messages[-1][1] = shortened(messages[-1][1], 160)
 
 
 def wants_json(request: Request) -> bool:

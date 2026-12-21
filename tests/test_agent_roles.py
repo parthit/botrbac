@@ -292,7 +292,7 @@ def test_activity_names_the_role(owner_c, p2_app) -> None:
     assert "agent_role" not in plain
     assert (allowed["agent_role"], allowed["decision"]) == ("researcher", "allow")
     assert (denied["agent_role"], denied["decision"]) == ("researcher", "deny")
-    assert "(role researcher)" in owner_c.get("/activity").text
+    assert "(file list researcher)" in owner_c.get("/activity").text
 
 
 # ---- a connection is bound to the role it signed in through -----------------
@@ -461,7 +461,7 @@ def test_consent_names_the_role_and_refuses_one_you_do_not_have(owner_c) -> None
     assert "Researcher" in page.text and "Use your Mailbox" not in page.text
     _v, params = auth_params(client_id, GROK, resource=ROLE_RESOURCE + "nobody")
     missing = owner_c.get("/oauth/authorize", params=params)
-    assert missing.status_code == 404 and "no role named" in missing.text
+    assert missing.status_code == 404 and "no file list named" in missing.text
     _v, params = auth_params(client_id, GROK, resource=ROLE_RESOURCE + "Bad_Slug")
     bad = owner_c.get("/oauth/authorize", params=params)
     assert bad.status_code == 303 and "invalid_target" in bad.headers["location"]

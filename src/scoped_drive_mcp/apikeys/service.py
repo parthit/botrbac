@@ -24,10 +24,12 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import secrets
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from typing import Any
 
 from ..auth import current_principal
@@ -410,6 +412,32 @@ class KeysService:
                 out.append(endpoint)
         return sorted(out, key=lambda e: (e.path, e.method))
 
+    def unproven(self, key: ApiKey, endpoint: Endpoint) -> bool:
+        """An endpoint an assistant wrote down and nothing ever called, on a key that has
+        locked by itself. It counts as waiting: nobody saw it work and the person never
+        chose it, so an assistant could otherwise list whatever it wants to keep before
+        the time runs out. A key the person locked keeps what its page showed them then."""
+        return (
+            endpoint.status == ACTIVE
+            and endpoint.source == "saved"
+            and not endpoint.calls
+            and not key.locked
+            and key.closed(self.clock())
+        )
+
+    def endpoints_of(self, key: ApiKey) -> list[Endpoint]:
+        """The key's endpoints as they count now (see `unproven`)."""
+        return [
+            replace(e, status=PENDING) if self.unproven(key, e) else e
+            for e in self.endpoints(key.id)
+        ]
+
+    def _endpoint_of(self, key: ApiKey, method: str, template: str) -> Endpoint | None:
+        found = self._endpoint(key.id, method, template)
+        if found is not None and self.unproven(key, found):
+            return replace(found, status=PENDING)
+        return found
+
     def _endpoint(self, key_id: str, method: str, template: str) -> Endpoint | None:
         raw = self.store.hget(
             API_KEY_ENDPOINTS_KEY, f"{key_id}:{shape.endpoint_id(method, template)}"
@@ -532,7 +560,7 @@ class KeysService:
 
     def list_endpoints(self, key_id: str) -> dict[str, Any]:
         key = self._need(key_id)
-        rows = self.endpoints(key.id)
+        rows = self.endpoints_of(key)
         notes = self.notes(key.id)
         out: dict[str, Any] = {
             **self._describe(key),
@@ -667,7 +695,7 @@ class KeysService:
         words = (
             " ".join(description.split())[:MAX_DESCRIPTION] if isinstance(description, str) else ""
         )
-        existing = self._endpoint(key.id, verb, template)
+        existing = self._endpoint_of(key, verb, template)
         if existing is not None and existing.status == BLOCKED:
             raise self._blocked(key, existing)
         if existing is not None and existing.status == PENDING:
@@ -729,7 +757,7 @@ class KeysService:
         blocked = self._blocked_by(key, verb, rendered)
         if blocked is not None:
             raise self._blocked(key, blocked)
-        endpoint = self._endpoint(key.id, verb, template)
+        endpoint = self._endpoint_of(key, verb, template)
         # Not a saved endpoint: it goes out only while the key is still learning and the
         # method is inside its limit. Otherwise the person is asked. One that is waiting
         # stays waiting.
@@ -845,9 +873,14 @@ class KeysService:
         if not response.body:
             return out
         if not content_type.startswith(_TEXT_TYPES) and "+json" not in content_type:
-            out["body_omitted"] = f"{len(response.body)} bytes of {content_type or 'unknown type'}"
+            kind = _scrub(content_type, secret)[:100] or "unknown type"
+            out["body_omitted"] = f"{len(response.body)} bytes of {kind}"
             return out
         text = _scrub(response.body.decode("utf-8", errors="replace"), secret)
+        if response.cut:
+            # The answer may have been cut in the middle of the key: drop what could be
+            # its first part, in the longest form it can take.
+            text = text[: -6 * len(secret)] if len(text) > 6 * len(secret) else ""
         cut = response.cut or len(text) > self.max_chars
         out["body"] = wrap(text[: self.max_chars], UNTRUSTED_START, UNTRUSTED_END)
         if cut:
@@ -859,13 +892,70 @@ class KeysService:
         return out
 
 
+# What a character of the key can look like in JSON, HTML and a URL, besides itself.
+_SHORT_ESCAPES = {
+    '"': (r"\\\"", "&quot;"),
+    "\\": (r"\\\\",),
+    "/": (r"\\/",),
+    "&": ("&amp;",),
+    "<": ("&lt;",),
+    ">": ("&gt;",),
+    "\t": (r"\\t",),
+    " ": (r"\+",),
+}
+# Fewer characters than this of an encoded key could be anything, and taking every match
+# out would only damage the answer.
+_MIN_ENCODED = 12
+
+
+def _any_escaping(text: str) -> str:
+    """A pattern for `text` with each character as it is or escaped, in any mixture."""
+    out = []
+    for char in text:
+        forms = [re.escape(char), *_SHORT_ESCAPES.get(char, ())]
+        code = ord(char)
+        if code < 0x10000:
+            forms.append(rf"\\u(?i:{code:04x})")
+        forms.append("".join(rf"%(?i:{byte:02x})" for byte in char.encode()))
+        forms.append(rf"&\#0*{code};")
+        forms.append(rf"&\#x0*(?i:{code:x});")
+        out.append(f"(?:{'|'.join(forms)})")
+    return "".join(out)
+
+
+def _base64_cores(secret: str) -> set[str]:
+    """The characters of base64 that depend on nothing but the key, for each place it can
+    start in what was encoded ("Bearer " or "user:" before it, ":" or more after it)."""
+    data = secret.encode()
+    cores = set()
+    for before in range(3):
+        text = base64.b64encode(b"\0" * before + data).decode().rstrip("=")
+        whole = (before + len(data)) * 8 // 6
+        core = text[-(-before * 8 // 6) : whole]
+        if len(core) >= _MIN_ENCODED:
+            cores |= {core, core.replace("+", "-").replace("/", "_")}
+    return cores
+
+
+@lru_cache(maxsize=8)
+def _patterns(secret: str) -> tuple[re.Pattern[str], ...]:
+    # The characters beside a core hold the rest of the key's first and last bytes.
+    edge = r"[A-Za-z0-9+/_-]{0,2}"
+    found = [re.compile(_any_escaping(secret))]
+    found += [
+        re.compile(edge + _any_escaping(core) + edge + "=*")
+        for core in sorted(_base64_cores(secret))
+    ]
+    if len(secret) * 2 >= _MIN_ENCODED:
+        found.append(re.compile(f"(?i:{secret.encode().hex()})"))
+    return tuple(found)
+
+
 def _scrub(text: str, secret: str) -> str:
-    """Take the key out of what a host sent back, also where it echoes the Basic or
-    base64 form of it."""
+    """Take the key out of what a host sent back, however it echoes it: as it is, escaped
+    for JSON, HTML or a URL, in hex, or in base64 with something before or after it."""
     if not secret:
         return text
-    out = text.replace(secret, REMOVED)
-    encoded = base64.b64encode(secret.encode()).decode().rstrip("=")
-    if len(encoded) >= 12:
-        out = out.replace(encoded, REMOVED)
-    return out
+    for pattern in _patterns(secret):
+        text = pattern.sub(REMOVED, text)
+    return text

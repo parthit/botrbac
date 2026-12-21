@@ -64,9 +64,37 @@ class Principal:
 
 
 current_principal: ContextVar[Principal | None] = ContextVar("current_principal", default=None)
-# Which tenant's allowlist, vault and Drive client the current call uses.
-# Unset means the admin's legacy keys (single-tenant tests and /health).
+# Which tenant's allowlist, vault and Drive client the current call uses. Every way in
+# sets it: the bearer check below (an API token acts as OWNER_EMAIL) and `owner_only` on
+# the dashboard. In a running app, a store read or Drive call with nobody set raises
+# NoActorError: code that forgot to say whose data it wants gets nobody's, not the admin's.
 current_actor: ContextVar[str | None] = ContextVar("current_actor", default=None)
+
+
+class NoActorError(RuntimeError):
+    """Per-person data was asked for and `current_actor` does not say whose."""
+
+    def __init__(self) -> None:
+        super().__init__("no account is set for this call (current_actor is unset)")
+
+
+# Tests look into a built app from outside any request, as its admin, and set this
+# (tests/conftest.py). Inside a request a missing actor raises even then.
+unset_actor_outside_requests = False
+
+
+def require_actor() -> str:
+    """The account this call is for. Raises NoActorError when nobody said."""
+    actor = current_actor.get()
+    if actor:
+        return actor
+    from .observability import current_request_id
+
+    if unset_actor_outside_requests and not current_request_id():
+        return ""
+    raise NoActorError
+
+
 # While another person's assistant (or that person on the dashboard) reads the actor's
 # Sharing list: that reader's email. It decides which shared items they may see.
 current_guest: ContextVar[str | None] = ContextVar("current_guest", default=None)

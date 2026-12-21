@@ -24,7 +24,7 @@ from .mcp_oauth import McpOAuth
 from .oauth import OAuthClient
 from .pages.common import FolderMemo, OwnerNotConnectedError
 from .request_memo import DRIVE_SIGN_IN, recall
-from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, TokenVault
+from .store import AUDIENCE_LINKED, ActivityLog, Allowlist, KeyValueStore, TokenVault
 
 
 @dataclass
@@ -90,6 +90,10 @@ class DashboardContext:
     # Browser push notifications (webpush.PushNotifier). None when VAPID keys are not set:
     # Settings then shows nothing about them.
     pusher: Any = None
+    # The admin's message to everyone (site_notice.SiteNotice), and moving stored records
+    # to a new ENCRYPTION_KEY (key_rotation.KeyRotation), only while an old one is set.
+    notice: Any = None
+    key_rotation: Any = None
     _owner_clients: dict[str, tuple[str, OwnerDriveClient]] = field(
         default_factory=dict, repr=False
     )
@@ -103,6 +107,12 @@ class DashboardContext:
     # actor -> (refresh token, that person's memo). Keyed like _owner_clients, so one
     # person's folder names never reach another, and a new connection starts empty.
     _folder_memos: dict[str, tuple[str, FolderMemo]] = field(default_factory=dict, repr=False)
+
+    def actor_store(self) -> KeyValueStore:
+        """The signed-in person's own store."""
+        if self.directory is None:
+            return self.store
+        return self.directory.actor_store(strict=bool(self.settings.owner_email))
 
     def _admin_actor(self) -> bool:
         actor = current_actor.get()

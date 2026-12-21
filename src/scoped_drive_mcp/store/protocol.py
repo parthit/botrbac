@@ -91,6 +91,17 @@ class KeyValueStore(Protocol):
         ...
 
 
+class ScannableStore(KeyValueStore, Protocol):
+    """A backend, which can also walk its keys. The views over it that act for one person
+    (`ActorStore`) cannot."""
+
+    def scan_keys(self, prefix: str, kind: str | None = None) -> list[str]:
+        """Every live key that starts with `prefix`; with `kind` ("string", "hash" or
+        "list") only keys of that kind. Walks the whole store: for erasing an account and
+        for key rotation, never for a page or a tool call."""
+        ...
+
+
 def read_many(store: Any, reads: list[Read]) -> list[str | None]:
     """`store.read_many`, or one read at a time on a store that has no batch."""
     batch = getattr(store, "read_many", None)

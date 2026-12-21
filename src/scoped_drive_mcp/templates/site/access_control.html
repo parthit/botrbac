@@ -21,8 +21,8 @@
 </table>
 
 <h2 id="example-roles">What do roles for an AI assistant look like?</h2>
-<p class="answer">A role is a fixed set of things one connection may do. In Bot RBAC, Read only lets an assistant list, search and read what is on your list; Read and edit adds creating, updating and renaming files inside allowed folders; Full adds moving those files to Drive’s trash. A named role narrows one agent to part of the list.</p>
-<p>A typical setup is Read only on a research folder for ChatGPT, Read and edit on one project folder for Claude, and a named role with a single folder for a coding subagent. The <a href="/docs/roles">Roles guide</a> lists every tool each role allows.</p>
+<p class="answer">A role is a fixed set of things one connection may do. Bot RBAC calls it the access level: Read only lets an assistant list, search and read what is on your list; Read and edit adds creating, updating and renaming files inside allowed folders; Full adds Drive’s trash. A file list narrows one agent to part of it.</p>
+<p>A typical setup is Read only on a research folder for ChatGPT, Read and edit on one project folder for Claude, and a file list with a single folder for a coding subagent. The <a href="/docs/roles">access level guide</a> lists every tool each level allows.</p>
 
 <h2 id="why-needed">Why can’t I just tell the assistant which files to use?</h2>
 <p class="answer">Because an instruction in a chat is a request, not a limit. A model can misread it, forget it in a long chat, or be steered by text inside a document it reads, which is called prompt injection. A check outside the model holds whatever the model was told, so a mistake or a trick ends in a refusal.</p>
@@ -31,7 +31,7 @@
 <h2 id="how-bot-rbac">How does Bot RBAC apply access control?</h2>
 <p class="answer">Bot RBAC is an open-source MCP server between your assistant and your services. Each assistant connects to one address and signs in, and you give that connection a role. Every call then passes two checks, the role and your Allowed list, before anything is read. Anything else is refused, and Drive and OneDrive refusals come with an approval link.</p>
 <ol class="guide-steps">
-  <li><b>Role check.</b> Read only, Read and edit or Full decide which tools the connection may call at all. <a href="/docs/roles">Named roles</a> narrow one agent to part of your list.</li>
+  <li><b>Role check.</b> Read only, Read and edit or Full decide which tools the connection may call at all. <a href="/docs/roles#named">File lists</a> narrow one agent to part of your list.</li>
   <li><b>Allowlist check.</b> The file, folder or page must be on your list for that service. A folder includes what is inside it.</li>
   <li><b>The service’s own wall.</b> For Google Drive, Google itself opens only the files you picked to Bot RBAC, through the <code>drive.file</code> permission. Notion opens only the pages you share with it.</li>
   <li><b>A log.</b> Every allowed and refused call is written to Activity, without file contents.</li>

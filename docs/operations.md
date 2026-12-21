@@ -229,9 +229,9 @@ The table of every secret, when to rotate it and what that costs is in
 [incident-response.md → Rotate secrets](incident-response.md#3-rotate-secrets-operator). The two
 that need care:
 
-- **`ENCRYPTION_KEY`** cannot be rotated in place: changing it makes every stored sign-in and signed
-  record unreadable, so everyone reconnects and allows again. Do it only when the store and the key
-  both leaked. See [security.md](security.md) on signed records.
+- **`ENCRYPTION_KEY`**: never change it on its own. With the old key in `ENCRYPTION_KEY_PREVIOUS`
+  everything keeps working while the stored records are written again
+  ([the steps](incident-response.md#replace-encryption_key)).
 - **`GOOGLE_OAUTH_CLIENT_SECRET`**: create a second secret on the same client in Google Cloud
   Console, put it in Vercel, redeploy, check sign-in works, then delete the old secret. Stored Drive
   sign-ins keep working because the client id did not change.
@@ -269,6 +269,43 @@ Below 1.0 a release can change things you rely on; such changes are called out u
   rollback to undo the tie between an address and its Google account
   ([self-hosting.md](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)).
 - Off Vercel: `git pull && uv sync --no-dev`, then restart the server process.
+
+## Tell people about a problem
+
+- **`/admin` → Notice to everyone** puts a short message on every signed-in person's Overview and on
+  `/status`. Use it for an outage at a service, planned work or an incident
+  ([what to write](incident-response.md#4-tell-people)).
+- **`/status`** is public and needs no sign-in: whether the site and its storage answer, the notice, and the
+  version. It is live, not a history, and it goes down with the site. If people depend on your copy, point an
+  outside monitor at `/health/ready` as well ([above](#health-checks)).
+
+## If you stop running it
+
+One person usually holds every key to a copy. If other people use it, settle this before you are away, ill or
+done with it.
+
+**Someone else can take over.** Name one person and check with them, once a year:
+
+- [ ] They know they are the one, and where this page is.
+- [ ] They can open the **hosting project** (Vercel team member, or a login to the server) and the **database**.
+- [ ] They can open the **Google Cloud project** (added as an owner under IAM), and the Notion, Microsoft and X
+      developer apps if you use them.
+- [ ] They can reach the **domain** and the mailbox in `CONTACT_EMAIL`.
+- [ ] They can get **`ENCRYPTION_KEY`** without you. Keep a copy outside the hosting project: a shared password
+      manager vault, or a sealed envelope. Without it the database and every backup are unreadable. With it and
+      the database one can act as your users, so give it to nobody who does not need it, and do not keep it
+      beside the backups.
+- [ ] They have opened a [backup](#back-up-and-restore-the-store) once, in an empty copy, with that key.
+
+**Handing over.** The new person sets `OWNER_EMAIL` to their address and redeploys. The admin's own records
+(lists, assistants, connected services, Vault) go with the setting, so before that you use **Settings →
+Delete my account**. Then [replace `ENCRYPTION_KEY`](incident-response.md#replace-encryption_key) and the other
+secrets you knew, and take yourself out of the projects above.
+
+**Closing it.** Post a notice with the date, at least two weeks ahead if you can. Point people to **Settings →
+Download (JSON)** and **Delete my account**. On the day: delete the OAuth clients (every stored sign-in stops
+working), then the database, its backups and the deployment. Leave the domain registered for a while, so
+nobody else can pick up the address people connected their assistants to.
 
 ## The hosted instance (botrbac.com)
 

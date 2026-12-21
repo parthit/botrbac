@@ -183,7 +183,7 @@ def test_connect_page_has_numbered_steps(c) -> None:
 def test_roles_table_has_header_cells(c) -> None:
     text = _get(c, "/docs/roles")
     table = text.split('<table class="gtable gtable-matrix">', 1)[1].split("</table>", 1)[0]
-    for role in ("Read only", "Read and edit", "Full", "Named role"):
+    for role in ("Read only", "Read and edit", "Full", "Through a file list"):
         assert f'<th scope="col">{role}</th>' in table
     assert table.count('<th scope="row">') >= 8
 

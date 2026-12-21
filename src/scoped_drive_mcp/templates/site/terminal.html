@@ -59,7 +59,7 @@
 <p>When a role lists any <code>cmd/</code> pattern, a shell call is allowed only if the shell tool itself is allowed and every program in the command is listed. Commands the check cannot read, such as ones with <code>$(…)</code>, loops or heredocs, are blocked, and the agent is told to run them as plain commands.</p>
 
 <h2 id="narrow">How do I narrow one session further?</h2>
-<p class="answer">Start the agent with a named role for that run, for example <code>claude --botrbac --role reviewer</code> after adding one line to your shell’s startup file. The session’s tools are what both the computer’s role and the named role allow. Subagents and child processes inherit it, and a session started inside another can only narrow, never widen.</p>
+<p class="answer">Start the agent with a tool role for that run, for example <code>claude --botrbac --role reviewer</code> after adding one line to your shell’s startup file. The session’s tools are what both the computer’s tool role and that one allow. Subagents and child processes inherit it, and a session started inside another can only narrow, never widen.</p>
 <pre class="guide-code"><code>eval "$(botrbac shell-init)"          # bash or zsh
 claude --botrbac --role reviewer</code></pre>
 <p>Without <code>--botrbac</code>, the agent starts exactly as before. Each session is linked on <b>Terminal › Activity</b>, where you can revoke it; a revoked session and everything under it is blocked the next time the computer checks in, about a minute while online.</p>

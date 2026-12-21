@@ -27,7 +27,8 @@ from ..bridge.attachments import GROUP_LABELS
 from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import FEATURES
 from ..wag import WagError
-from .common import ROLE_LABELS, WAKE_HOME, describe_mime
+from .account import browser_rows
+from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, describe_mime
 from .kit import FormHandler, Handler, Kit
 
 # Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
@@ -274,6 +275,7 @@ def settings_pages(
 
     async def settings_page(request: Request) -> Response:
         email = str(request.session.get("owner") or "")
+        on_settings = not request.url.path.startswith("/connections")
 
         def gather() -> dict[str, Any]:
             entries = ctx.allowlist.entries()
@@ -335,14 +337,14 @@ def settings_pages(
                     if ctx.pusher is not None
                     else ""
                 ),
+                "browsers": browser_rows(kit, request, email) if on_settings else [],
+                "session_hours": SESSION_MAX_AGE // 3600,
                 "notify_on": ctx.notifier is not None,
                 "notify_requests": ctx.notifier is not None and ctx.notifier.enabled(),
             }
 
         data = await blocking(gather)
-        page = (
-            "connections.html" if request.url.path.startswith("/connections") else "settings.html"
-        )
+        page = "settings.html" if on_settings else "connections.html"
         return render(
             request,
             page,
@@ -1064,7 +1066,7 @@ def settings_pages(
         if agent_role is not None and (
             ctx.agent_roles is None or await blocking(ctx.agent_roles.get, agent_role) is None
         ):
-            return action_done(request, "error", "That role was not found.", back)
+            return action_done(request, "error", "That file list was not found.", back)
         try:
             grant = await blocking(
                 ctx.mcp_oauth.trust_issuer,
@@ -1122,7 +1124,7 @@ def settings_pages(
             terminals=str(terminals),
             failed=str(failed) if failed else None,
         )
-        parts = [f"{apps} app{'' if apps == 1 else 's'}"]
+        parts = [f"{apps} assistant{'' if apps == 1 else 's'}"]
         if terminals:
             parts.append(f"{terminals} terminal{'' if terminals == 1 else 's'}")
         if failed:

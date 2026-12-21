@@ -401,7 +401,7 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         if named_role:
             return (
                 f"/connections#role-card-{named_role}",
-                f"Change the files in the role {named_role}",
+                f"Change the files on the list {named_role}",
             )
         return FILES_FIX_HREF, "Choose what is allowed"
     if reason.startswith("keys_") or reason == "access_required":
@@ -419,9 +419,9 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
 
 def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
     if reason == "out_of_scope" and named_role:
-        return f"it isn’t in the role {named_role}"
+        return f"it isn’t on the file list {named_role}"
     if "not available through a named role" in reason:
-        return "that tool can’t be used through a named role"
+        return "that tool can’t be used through a file list"
     if "switched off for this app" in reason:
         return "that part is switched off for this assistant"
     if reason in ("out_of_scope",):
@@ -551,7 +551,7 @@ def _tool_row(
     named_role = record.get("agent_role")
     if isinstance(named_role, str) and named_role:
         # The call came in through a named role's address (agent_roles.py).
-        who = f"{who} (role {named_role})"
+        who = f"{who} (file list {named_role})"
     done, attempt = _TOOL_TEXT.get(tool, ("used {item}", "use {item}"))
     item = _item_text(record, names, request_names, tool)
     owner = record.get("owner")
@@ -646,6 +646,22 @@ def _owner_row(
     )
     texts: dict[str, tuple[str, Badge]] = {
         "login": ("You signed in.", _DONE),
+        "sign_out_everywhere": ("You signed out of every browser.", _DONE),
+        "download_data": ("You downloaded a copy of your data.", _DONE),
+        "own_connector_off": (
+            "You said your assistants’ own Google Drive connectors are off.",
+            _DONE,
+        ),
+        "site_notice": (
+            "You took down the notice to everyone."
+            if record.get("state") == "removed"
+            else "You posted a notice to everyone.",
+            _DONE,
+        ),
+        "re_encrypt": (
+            f"You moved {record.get('count') or 0} stored records to the current key.",
+            _DONE,
+        ),
         "logout": ("You signed out.", _DONE),
         "connect": ("You connected Google Drive.", Badge("ok", "Connected", "✓")),
         "disconnect": ("You disconnected Google Drive.", Badge("", "Disconnected", "–")),
@@ -698,7 +714,7 @@ def _owner_row(
         ),
         "oauth_approve": (f"You connected {client}.", Badge("ok", "Connected", "✓")),
         "oauth_deny": (f"You declined to connect {client}.", Badge("bad", "Declined", "✕")),
-        "oauth_revoke": ("You disconnected an app.", Badge("", "Disconnected", "–")),
+        "oauth_revoke": ("You disconnected an assistant.", Badge("", "Disconnected", "–")),
         "revoke_all": (
             f"You disconnected all your assistants ({record.get('apps') or 0} apps"
             f"{terminals_part}).",
@@ -748,9 +764,9 @@ def _owner_row(
             f"{'off' if record.get('state') == 'off' else 'on'}.",
             _DONE,
         ),
-        "role_save": (f"You saved the role {record.get('name') or 'a role'}.", _DONE),
+        "role_save": (f"You saved the file list {record.get('name') or 'without a name'}.", _DONE),
         "role_delete": (
-            f"You deleted the role {record.get('name') or 'a role'}.",
+            f"You deleted the file list {record.get('name') or 'without a name'}.",
             Badge("", "Deleted", "–"),
         ),
         "notion_connect": ("You connected Notion.", Badge("ok", "Connected", "✓")),
@@ -988,7 +1004,7 @@ def describe(
         return _owner_row(record, names, request_names)
     if event == "auth":
         role_text = {
-            "unknown_role": "An assistant asked for a role that does not exist. "
+            "unknown_role": "An assistant asked for a file list that does not exist. "
             "The call was refused.",
             "role_mismatch": "An assistant used its connection at an address it was not "
             "approved for. The call was refused.",

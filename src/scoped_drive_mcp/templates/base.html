@@ -144,6 +144,7 @@
       <a href="/about">About</a>
       <a href="/docs/security">Security</a>
       {% endif %}
+      {% if not focused %}<a href="/status">Status</a>{% endif %}
       <a href="/privacy">Privacy policy</a>
       <a href="/terms">Terms of service</a>
       <a href="{{ site.repo_url }}" rel="noopener">{{ site.repo_name }}</a>

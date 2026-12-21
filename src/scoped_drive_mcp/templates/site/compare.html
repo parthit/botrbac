@@ -8,18 +8,18 @@
 <p>This page was checked on December 10, 2026. Products change quickly, so confirm anything important on each vendor’s own documentation before you rely on it. Where a vendor does not document something, the table says so rather than guessing.</p>
 
 <h2 id="table">How do the options compare?</h2>
-<p class="answer">The table compares what the assistant can reach, whether you can narrow that to a folder, whether each assistant gets its own role, and what running it takes. The main difference is where the limit lives: in your Google account’s sharing, in the assistant platform, or in a gateway that checks every call before Google answers.</p>
+<p class="answer">The table compares what the assistant can reach, whether you can narrow that to a folder, whether each assistant gets its own access level, and what running it takes. The main difference is where the limit lives: in your Google account’s sharing, in the assistant platform, or in a gateway that checks every call before Google answers.</p>
 <div class="gtable-wrap" tabindex="0" role="region" aria-labelledby="options-caption">
 <table class="gtable">
   <caption id="options-caption">Options for limiting an assistant’s Google Drive access, as documented on December 10, 2026</caption>
-  <thead><tr><th scope="col">Option</th><th scope="col">What the assistant can reach</th><th scope="col">One folder only?</th><th scope="col">Role per assistant</th><th scope="col">Effort and cost</th></tr></thead>
+  <thead><tr><th scope="col">Option</th><th scope="col">What the assistant can reach</th><th scope="col">One folder only?</th><th scope="col">Access level per assistant</th><th scope="col">Effort and cost</th></tr></thead>
   <tbody>
     <tr><th scope="row">Built-in Drive connector (<a href="https://support.claude.com/en/articles/10166901-use-google-workspace-connectors" rel="noopener">Claude</a>, <a href="https://help.openai.com/en/articles/10929079-google-drive-app-and-setup-in-chatgpt" rel="noopener">ChatGPT</a>)</th><td>Files your Google account can open, per each vendor’s documentation</td><td>Not offered for personal use</td><td>No</td><td>None; included in the plan</td></tr>
     <tr><th scope="row"><a href="https://developers.google.com/workspace/drive/api/guides/configure-mcp-server" rel="noopener">Google’s Drive MCP server</a></th><td>Files your account can read, through Google’s own remote MCP server</td><td>Not described in Google’s documentation</td><td>No; it acts as you</td><td>A paid Claude plan; a Google Cloud project and OAuth client for a personal account</td></tr>
     <tr><th scope="row">Upload files into the chat</th><td>Only the copies you upload</td><td>Yes, by hand</td><td>Not applicable</td><td>None, but copies go stale and nothing is written back</td></tr>
     <tr><th scope="row">A second Google account with one shared folder</th><td>The folder you share with that account</td><td>Yes</td><td>No; one account per boundary</td><td>Another account to sign in to and keep tidy</td></tr>
     <tr><th scope="row">Hosted scoped-Drive gateways (PortEden is one)</th><td>Depends on the product</td><td>Check the vendor’s documentation</td><td>Check the vendor’s documentation</td><td>See the vendor’s pricing</td></tr>
-    <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you tick, and Google opens only the files you picked</td><td>Yes</td><td>Yes: Read only, Read and edit, Full, or a named role</td><td>Free and open source; hosted, or self-hosted on Vercel’s free plan</td></tr>
+    <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you tick, and Google opens only the files you picked</td><td>Yes</td><td>Yes: Read only, Read and edit, Full, or a file list of its own</td><td>Free and open source; hosted, or self-hosted on Vercel’s free plan</td></tr>
   </tbody>
 </table>
 </div>

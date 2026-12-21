@@ -29,6 +29,7 @@ from .envfile import (
     read_own_file,
     write_env,
 )
+from .setup_check import setup_steps
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -230,6 +231,9 @@ def check(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, env_path: Path | N
     later = [name for name in settings.missing_settings() if name not in needed]
     for name in needed:
         print(f"✗ {name} is not set")
+    for step in setup_steps(settings, on_vercel=False):
+        if not step.optional and not step.done:
+            print(f"  {step.title} ({', '.join(step.names)}): {step.todo}")
     picker = [name for name in later if name.startswith("GOOGLE_")]
     for name in picker:
         print(f"! {name} is not set: people cannot add files until it is")

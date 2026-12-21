@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Status{% endblock %}
+{% block content %}
+<h1>Status</h1>
+<p class="muted lead">Whether this copy of Bot RBAC is working right now.</p>
+{% if notice %}
+<div class="warn" id="site-notice"><p><b>Notice.</b> {{ notice.text }}</p><p class="muted small">Posted {{ notice.at | when }}</p></div>
+{% endif %}
+<section class="card" aria-label="Current state">
+  <dl class="outcome">
+    <dt>Website</dt><dd><span class="pill ok"><span aria-hidden="true">✓</span> Running</span></dd>
+    <dt>Storage</dt><dd>{% if storage_ok %}<span class="pill ok"><span aria-hidden="true">✓</span> Working</span>{% else %}<span class="pill bad"><span aria-hidden="true">✕</span> Not answering</span> Sign-in and assistants are refused until it is back. Nothing opens up while it is down.{% endif %}</dd>
+    <dt>Notice</dt><dd>{{ "See above" if notice else "None" }}</dd>
+    <dt>Version</dt><dd>{{ version }}</dd>
+  </dl>
+</section>
+<p class="muted">Google, Notion, Microsoft and X have their own status pages; a problem there is not shown here.{% if site.contact %} To report a problem, write to <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>.{% endif %}</p>
+{% endblock %}

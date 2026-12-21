@@ -92,10 +92,20 @@ off is in [data and permissions at a glance](security.md#data-and-permissions-at
 assistant, and that can make it misuse the other files it may reach. Give assistants **Read only** unless
 they need to write, and allow only what they need ([prompt injection](security.md#prompt-injection)).
 
-**How do I delete my data?** Disconnect each service and assistant (above), remove your items, and
-remove Bot RBAC from your Google account at <https://myaccount.google.com/permissions>. There is no
-single **Delete my account** button yet; what remains (your address, list and activity) stays until the
-person running the server removes it.
+**How do I delete my data?** **Settings → Delete my account**. The page says what goes, what is not
+touched and what is kept, and asks you to type your address. It then disconnects your assistants and
+computers, asks each service to end Bot RBAC's access, deletes what is stored for you and signs you out
+everywhere. Your files in Google Drive, OneDrive and Notion stay as they are. If a service did not confirm,
+the last page says which one, so you can remove Bot RBAC there yourself. Backups the person running the
+server has made keep an old copy until they are deleted.
+
+**Can I have a copy first?** Yes: **Settings → Download (JSON)** gives your lists, connections,
+requests, messages, activity and the names in your Vault. It never holds a password, a token or a saved
+value.
+
+**I left myself signed in on another computer.** **Settings → Signed-in browsers** says how many are
+signed in and since when. **Sign out everywhere** ends all of them, this one included. Your assistants stay
+connected; end those under **Connections**.
 
 ## Getting help
 

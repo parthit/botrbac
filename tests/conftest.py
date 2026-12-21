@@ -4,6 +4,7 @@ import secrets
 import pytest
 from cryptography.fernet import Fernet
 
+from scoped_drive_mcp import auth as _auth
 from scoped_drive_mcp.access import AccessRequests, AccessService
 from scoped_drive_mcp.config import Settings
 from scoped_drive_mcp.drive_client import FOLDER_MIME, SHORTCUT_MIME
@@ -13,6 +14,10 @@ from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME, DriveService
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
 from scoped_drive_mcp.tool_listing import ToolListing
 from tests.fake_drive import FakeDrive
+
+# Tests look into a built app (`app.state.dashboard...`) from outside any request, as its
+# admin. Inside a request the app still raises when nobody said whose data it is after.
+_auth.unset_actor_outside_requests = True
 
 ROOT = "root-folder-0001"
 BASE_URL = "https://drive-test.example.com"

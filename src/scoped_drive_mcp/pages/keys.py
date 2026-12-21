@@ -80,7 +80,7 @@ def keys_pages(kit: Kit) -> KeysPages:
             key = ctx.keys.get(key_id)
             if key is None:
                 return None
-            endpoints = ctx.keys.endpoints(key.id)
+            endpoints = ctx.keys.endpoints_of(key)
             return {
                 "key": key,
                 "users": key_users(ctx, email, key.readers),

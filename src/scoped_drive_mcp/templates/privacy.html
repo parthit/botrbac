@@ -37,7 +37,7 @@
         have allowed. Files the assistant creates inside an allowed folder are included.</li>
   </ul>
   <p>We do not ask for your name, contacts, Gmail, or other Google products.</p>
-  <p>What an assistant can do depends on the role of the connection you gave it: search,
+  <p>What an assistant can do depends on the access level you gave it: search,
      reading text, creating files and folders, editing, renaming, and moving an item to
      Drive’s trash. This app has no tool to permanently delete a file, to change who a
      file is shared with, or to move a file between folders.</p>
@@ -175,6 +175,14 @@
 
   <h2>Manage or delete your data</h2>
   <ul>
+    <li>Delete your account in Settings. That disconnects your assistants and computers, asks
+        each connected service to end this server’s access, signs you out everywhere and
+        deletes what is stored for you: your lists, pairings, requests, messages, Vault,
+        held files, activity and settings. People you were paired with keep the lines in
+        their own activity that mention you and the files they saved, and backups made by
+        the person running this server keep an old copy until those are deleted.</li>
+    <li>Download your data in Settings, as one JSON file. It holds no password, token or
+        value from your Vault.</li>
     <li>Remove an item in the dashboard to take it off your list. If that item was
         shared with an older assistant account, the share is removed too.</li>
     <li>Disconnect an assistant on the dashboard overview. That deletes the tokens stored
@@ -194,6 +202,6 @@
   <p>Bot RBAC is not directed at children under 13 and does not knowingly collect
      their information.</p>
   <p>See also the <a href="/terms">terms of service</a>.</p>
-  <p class="muted">Last updated December 16, 2026.</p>
+  <p class="muted">Last updated December 21, 2026.</p>
 </div>
 {% endblock %}

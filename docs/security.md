@@ -98,10 +98,16 @@ the maintainer, on your own copy it is you ([what it does not protect against](#
 | Everything, even if the server is gone | Remove Bot RBAC at each service: Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) (Drive and Gmail), Notion under Settings → Connections, Microsoft and X as in [operations.md](operations.md#the-hosted-instance-botrbaccom). The tokens the server holds stop working |
 | A person on your own copy | Take their address out of `ALLOWED_EMAILS` and redeploy, then **Reset** it on `/admin` ([teams.md](teams.md#remove-a-person)) |
 
-There is no **Delete my account** button yet. Disconnecting every service and assistant ends all access;
-your address, list and Activity stay in the store until the operator removes them
-([how](teams.md#delete-what-is-stored-for-them)). The privacy policy
-at `/privacy` on each server is the full statement for that server.
+| Every browser you are signed in with | **Settings → Sign out everywhere** |
+| Your whole account | **Settings → Delete my account**: ends all of the above and deletes what is stored for you |
+
+**Deleting an account**, whether its person does it or the admin with **Reset**, runs one routine. It ends
+the sessions, assistants, terminals and service connections, then deletes every record kept for that
+address, the account's link in other people's pairings, and its tie to a Google account last. If a step
+fails the page says so, and running it again goes on where it stopped. A test fails when a new kind of
+record is added to the store and that routine does not know it. What stays: lines in other people's Activity,
+files they saved, a digest of the address on the count of Blob uploads until it expires, and backups the
+operator made. The privacy policy at `/privacy` on each server is the full statement for that server.
 
 ## Threat model in one page
 
@@ -430,7 +436,7 @@ Who can sign in, and how the web pages are protected.
     running dashboard has (it does not start without `ENCRYPTION_KEY`); given any other, it ties
     nothing and refuses the sign-in. If Google does not confirm that the refused account's token was
     revoked, the sign-in is still refused and the server log says so.
-  - **After `ENCRYPTION_KEY` changes.** Every binding then fails its signature, which would otherwise
+  - **After `ENCRYPTION_KEY` changes with no `ENCRYPTION_KEY_PREVIOUS`.** Every binding then fails its signature, which would otherwise
     lock everyone out, the admin included. So a binding also records a short id of the key that signed
     it (derived from the key; it reveals nothing about it). One that fails and names an earlier key is
     treated like a reset: the next sign-in with that address binds it again, first come, and from then on
@@ -444,12 +450,14 @@ Who can sign in, and how the web pages are protected.
     sessions, disconnects its assistants and its terminals, removes its stored Google Drive sign-in
     (and asks Google to revoke it) and its Notion, OneDrive and X connections (Notion's and X's
     tokens are revoked; Microsoft has no call for that, so they are deleted here; X's allowed
-    accounts and lists are cleared with its connection), and only then unties the
-    address. Each step runs whatever happened to the one before, the address is untied in any case,
-    and one row on the admin's Activity says how many of each were ended and which steps failed
-    (never the address or a token). **The next Google account to sign in with that address takes
-    over what is still stored for it**: allowed files, sharing, pairings with other people and
-    activity. It has to connect its own services.
+    accounts and lists are cleared with its connection), deletes what is stored for the address, and only
+    then unties it. If a deletion fails, the address stays tied and the page asks for another try. One row
+    on the admin's Activity says how many of each were ended and which steps failed (never the address or a
+    token). The next Google account to sign in with that address starts with nothing. The admin can choose
+    **Keep what is stored** for the same person on a new Google account: **whoever signs in next then takes
+    over all of it**, the Vault and API keys included. It still has to connect its own services.
+  - A person can end their own sessions the same way: **Settings → Sign out everywhere**, which also shows how
+    many browsers are signed in and since when. No browser name or address is kept for this.
   - Open sessions are found through a list kept per address at sign-in and trimmed at sign-out
     (at most 50 at once; past that the ones ending soonest are ended), so nothing is read for it
     when a page loads. A session opened before this version is not on the list and lasts until it
@@ -473,6 +481,9 @@ Who can sign in, and how the web pages are protected.
   the Picker is configured, get the looser policy the Picker needs (Google's script hosts with
   `unsafe-eval`, Google frames and `googleapis.com` connections). The MCP bearer
   tokens don't work on the dashboard, and the dashboard cookie doesn't work on `/mcp`.
+- **A page that opened this one cannot reach into it.** Every page sends `Cross-Origin-Opener-Policy`:
+  `same-origin-allow-popups`, so Google's file picker still opens. The pages of the sign-in and Allow steps
+  are left out, because an assistant opens them in a pop-up and waits for it to close.
 - **Names shown as written.** Every value a dashboard page prints is HTML-escaped, and the characters that
   reorder the text around them (the bidi embeddings, overrides and isolates, U+202A to U+202E and U+2066 to
   U+2069) are taken out first, also from the messages a row action answers with, so a file name cannot be made to read as another one on the page where you
@@ -519,6 +530,13 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   names the host. Moving it to another address later, also after clearing it, waits for your approval on
   the dashboard, and the old one stays until then. Neither `get_webhook` nor `set_webhook` shows an
   assistant the URL or the key's last characters.
+- **No account, no answer.** Every person's records are read through the account of the request at hand. If
+  code ever ran without one, the store refuses instead of falling back to the admin's records.
+- <a id="key-rotation"></a>**`ENCRYPTION_KEY` can be replaced.** `ENCRYPTION_KEY_PREVIOUS` holds the key it
+  replaced: that one still opens and checks what is stored, and everything new is written with the current
+  key. `/admin` and the daily clean-up write the rest again, and `/admin` says when the old key can go
+  ([steps](incident-response.md#replace-encryption_key)). While the old key is set, whoever has it can still
+  write records the server accepts, so after a leak finish quickly.
 - <a id="signed-records"></a>**Records that decide access are signed.** Allowlist and Sharing entries, connected apps (their roles,
   tokens and codes) and pairings are stored with a signature made from `ENCRYPTION_KEY`, over the record and
   the place it is stored. Someone who can write to Redis or Postgres but does not have that key cannot add
@@ -565,8 +583,8 @@ What is kept in the store, how it is encrypted, and why a copied record does not
     delete records, which removes access but never adds it. For up to 30 days after you turn the variable
     on, reusing a refresh token that an app replaced before signing does not disconnect that app, because
     the note that it was replaced is from before signing and cannot be found to sign.
-  - Changing `ENCRYPTION_KEY` makes every signed record unreadable, as it already does for stored Drive
-    sign-ins. A version of the server from before signing cannot read signed records, so do not roll back
+  - Changing `ENCRYPTION_KEY` without `ENCRYPTION_KEY_PREVIOUS` makes every signed record unreadable, as it
+    does stored Drive sign-ins ([how to change it](#key-rotation)). A version of the server from before signing cannot read signed records, so do not roll back
     to one.
 
 ### Activity, logs and rate limits
@@ -611,6 +629,10 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   from it keep working, and a request with no token always gets its 401, so clients can always find
   where to sign in. Counters use a fixed window on every store (Redis, Postgres,
   memory).
+- **The dashboard has a limit per account too**, all its browsers together: 240 requests a minute
+  (`DASHBOARD_RATE_LIMIT`), and less for what costs the most: file search 40, Google picker sessions 30,
+  changes to several files at once 30, downloads of your data 6. Over it, the page says to wait and how long
+  (`429` with `Retry-After`). One account going too fast does not slow anybody else.
 
 ### Sharing with other people
 
