@@ -37,6 +37,8 @@ from tests.test_mcp_oauth import (
     CHATGPT,
     CLAUDE,
     GROK,
+    INIT,
+    bearer,
     call_tool,
     connect,
     tool_names,
@@ -218,6 +220,40 @@ def test_an_api_token_never_gets_keys(c, api, role) -> None:
         assert "an API token cannot use it" in denied["content"][0]["text"]
     assert api.requests == []
     assert may_call(Principal(token_name="t", role=Role.ADMIN), "keys_call") is False
+
+
+def test_the_instructions_name_keys_only_to_a_connection_that_lists_them(c) -> None:
+    """An app with Keys off was told to call keys_list and found no such tool."""
+
+    def told(token: str) -> str:
+        r = c.post("/mcp", json=INIT, headers=bearer(token))
+        assert r.status_code == 200, r.text
+        return r.json()["result"]["instructions"]
+
+    _client, without = connect(c, CLAUDE, name="No keys", role="admin", features_shown="keys")
+    assert "keys_list" not in tool_names(c, without["access_token"])
+    for token in (without["access_token"], TOKENS["admin"]):
+        assert "keys_list" not in told(token) and "list_allowed" in told(token)
+    assert "keys_list" in tool_names(c, app_token(c))
+    assert "keys_list lists the API keys" in told(app_token(c))
+
+
+def test_a_key_says_which_assistants_can_use_it_and_links_to_the_switch(c) -> None:
+    """The Keys switch is one box among many on a card: the key points at it."""
+    key_id = add_key(c)
+    page = c.get(f"/keys/{key_id}").text
+    assert 'id="key-no-users"' in page and "none is connected" in page
+    _client, off = connect(c, CLAUDE, name="No keys", role="admin", features_shown="keys")
+    grant = re.search(r'id="features-([^"]+)"', c.get("/connections").text).group(1)
+    link = f'<a href="/connections#features-{grant}">No keys</a>'
+    page = c.get(f"/keys/{key_id}").text
+    assert 'id="key-no-users"' in page and link in page
+    assert "data-keys-off" in c.get(VAULT).text and link in c.get(VAULT).text
+    app_token(c)
+    page = c.get(f"/keys/{key_id}").text
+    assert 'id="key-no-users"' not in page
+    assert "Usable by <b>viewer app</b>" in page and link in page
+    assert "data-keys-off" not in c.get(VAULT).text
 
 
 # ---- reading a base URL, a method and a path -----------------------------------------
