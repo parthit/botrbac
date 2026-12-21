@@ -235,6 +235,13 @@ def _browser_block(reason: str, role: str) -> dict[str, Any] | None:
     browser. The fix is taking the rule out, so there is no one-click "allow"."""
     named = f"The role “{_unquote(role)}”" if role else "The role"
     family, _, site = reason.partition(" ")
+    if family in ("site-off", "site-read") and site == "a server named by its number":
+        return {
+            "text": f"{named} limits assistants on some sites, and this address is a number, "
+            "so Tab Guard cannot tell which site it is.",
+            "fix": "open the site by its name",
+            "role_fix": False,
+        }
     if family == "site-read" and site:
         where = "any site" if site == "every site" else site
         return {

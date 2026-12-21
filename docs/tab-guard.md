@@ -12,7 +12,7 @@ You add the sites it must stay off, or may only look at, when you want them.
 | You add to the role | What happens in a tab an assistant is using |
 | --- | --- |
 | **Never on these sites** (`site-off/<host>`) | The tab is taken away from it there (unless it is already on its way to another page), and no request from that tab reaches the site |
-| **Look only on these sites** (`site-read/<host>`, or every site) | It can read the page; what it sends, saves or deletes there is blocked |
+| **Look only on these sites** (`site-read/<host>`, or every site) | It can read the page; what it sends, saves or deletes there is blocked, by [the kind of request](#what-it-does-not-do) |
 | **Only these sites** (`site/<host>`) | It cannot leave the list, and a page on the list can load or send nothing anywhere else |
 
 **What it is for.** Tab Guard limits what an assistant does *through the tabs it drives*: the clicks,
@@ -87,8 +87,11 @@ it:
 
 Chrome tells every extension which tabs have a debugger attached. Attaching one is how an assistant's
 extension clicks, types and reads a page, so that is how Tab Guard knows a tab is in an assistant's hands.
-It looks about three times a second. For a tab that is taken it adds Chrome request rules, and removes them
-when the debugger goes. Chrome enforces those rules, not the page and not the assistant.
+While the role has website rules it looks about ten times a second (Chrome has no event for this). For a tab
+that is taken it adds Chrome request rules, and removes them when the debugger goes. Chrome enforces those
+rules, not the page and not the assistant, and a site that is off is refused before anything of it loads.
+Chrome also stops and restarts an extension's worker when it likes: the rules stay in force meanwhile, and the
+restarted worker replaces them only once it has looked at the tabs itself.
 
 While an assistant holds a tab, the rules cover every tab except the ones Tab Guard knows are yours, so a
 tab that has only just opened is held before anything can load in it. Chrome then says which tab opened
@@ -150,10 +153,11 @@ Read this before relying on it.
   [`botrbac chrome-policy`](terminal.md#browser-extensions-sitehost) installed, the extension's
   background read and write, its scripts in other tabs and its debugger were all refused on the site
   when tried in Chromium. Look only has no such second layer.
-- **There is a gap of up to a third of a second** between an assistant taking a tab and the rules
-  applying. In that moment it can read the whole page it took, on a never-site too, and one request it
-  sends on a look-only site can go out. The same moment follows a restart of the extension (Chrome
-  stops and starts it) while an assistant holds a tab. The Chrome policy has no gap, for never-sites.
+- **There is a gap of about a tenth of a second** between an assistant taking a tab and the rules
+  applying (30 to 160 milliseconds when measured in Chromium on Linux; longer on a busy computer). In that
+  moment it can read the whole page it took, on a never-site too, and requests it sends on a look-only
+  site can go out. A tab it already holds has no such gap when it goes to another page. The Chrome policy
+  has none at all, for never-sites.
 - **Only these sites is strict.** A page on the list can load nothing from a site that is not: no
   pictures, fonts or scripts from elsewhere, because any of those could carry what the page shows out
   in an address. Many sites keep those on other hosts, and look broken until you add them. The popup's
@@ -161,12 +165,21 @@ Read this before relying on it.
 - **WebRTC is not held.** Chrome's blocking rules never see WebRTC, so a script in the held tab (the
   page's own, or one the assistant runs) can still send what the page shows to any server with
   `RTCPeerConnection`, for example in a TURN user name. This holds under Only these sites and Look only.
-- **A site is a name.** The same server reached by its number (an IP address) is not covered by a rule
-  that names the host.
-- **Look only goes by the kind of request.** Every method but GET, HEAD and OPTIONS is blocked (POST,
-  PUT, PATCH, DELETE, and WebDAV's MOVE, COPY, PROPPATCH and the like). A site that changes
-  something with a plain link (GET), or over a WebSocket, is not stopped. Most sites
-  send and save with POST; some "unsubscribe" or "delete" links do not.
+  Chrome's page policy against it (`webrtc 'block'`) had no effect when tried.
+- **A site is a name.** However it is written (`chase.com.`, `CHASE.com`, `view-source:`), a name is
+  matched. A server reached by its number (an IP address) could be any site, so when the role has a never
+  list, assistants' tabs cannot open a public number, and when it has look-only sites they can send nothing
+  to one. Numbers of this computer and of private networks (`127.0.0.1`, `192.168.…`) are left alone, so a
+  site inside your own network that you name in the role can still be reached by its number. So can a site
+  that also answers to a name that is not in the role.
+- **Look only goes by the kind of request.** Blocked are every method but GET, HEAD and OPTIONS (POST,
+  PUT, PATCH, DELETE, and WebDAV's MOVE, COPY, PROPPATCH and the like), opening a WebSocket or WebTransport
+  connection (Chrome cannot tell what is sent over one from what is read, so live parts of a page may stop
+  updating), and an address that names a common action as its last part or its `action=` (`/unsubscribe`,
+  `/logout`, `?action=delete`, and `opt-out`, `sign-out`, `destroy`, `remove`, `approve`, `reject`,
+  `confirm`, `accept`, `decline`, `vote`). A site that changes something with any other plain link (GET) is
+  not stopped: an "unsubscribe" link is often a coded address that says nothing. Neither is a WebSocket the
+  page had open before the assistant took the tab.
 - **Your tabs that a page can reach.** A page in the assistant's tab can talk to your other tabs of the
   same site (a site's own scripts can pass messages between its tabs), and can send a tab of yours that
   opened it, if a page of yours did, to another address. Those tabs are not held, so what they send is
@@ -194,8 +207,8 @@ Read this before relying on it.
   Guard then adds what the policy cannot do: look only, the bar, and the Activity rows.
 - **Unlinked means unlimited.** Until `botrbac tab-guard install` has run and the computer is logged in,
   the extension has no rules and limits nothing. Its icon shows **!** while it is not linked, and
-  `botrbac doctor` says when the role has website rules and no link. If the link breaks later, it keeps the last rules it
-  was given.
+  `botrbac doctor` says when the role has website rules and no link. If the link breaks later, or the saved role cannot be read, it keeps the last rules it
+  was given, also after the browser starts again.
 - **Linux and macOS.** On Windows Chrome reads the link from the registry, which `botrbac` does not write
   yet. The macOS folders are the documented ones but were not tried; the tests ran in Chromium on Linux.
 - **At most 100 sites** in each of the three lists.

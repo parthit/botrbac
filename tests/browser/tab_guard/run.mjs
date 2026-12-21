@@ -5,6 +5,8 @@
 // through the debugger, and the audit rows that would go to Activity. Not part of
 // scripts/check: it needs a browser (Playwright's Chromium, or CHROMIUM=/path/to/chrome).
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
+import path from "node:path";
 import { botrbacHome, freePort, launch, sleep } from "./browser.mjs";
 import { serve } from "./site.mjs";
 
@@ -14,10 +16,10 @@ const OTHER = `http://other.test:${PORT}/`;
 const SW = `http://sw.test:${PORT}/`; // a site with a service worker (needs a secure origin)
 const SETTLE = 1200; // longer than the guard's poll
 
-const { server, posts, hits } = await serve(PORT);
+const { server, posts, hits, sockets } = await serve(PORT);
 const botrbac = botrbacHome();
 botrbac.role(["*"]);
-const { guard, agent, close } = await launch({
+const { guard, agent, close, stopGuard, profile } = await launch({
   link: botrbac.link,
   flags: [`--unsafely-treat-insecure-origin-as-secure=http://sw.test:${PORT}`],
 });
@@ -78,6 +80,19 @@ try {
     const status = await guard.call(() => status);
     assert.equal(status.linked, true, status.error);
     assert.equal(status.role, "Browser test");
+  });
+
+  await step("Chrome takes every pattern the rules use", async () => {
+    const refused = await guard.call(async () => {
+      const rules = { only: null, off: ["a.test"], off_all: false, read: ["b.test"], read_all: false };
+      const out = [];
+      for (const { rule } of TabGuardRules.tabRules(rules, 1, 1)) {
+        const regex = rule.condition.regexFilter;
+        if (regex && !(await chrome.declarativeNetRequest.isRegexSupported({ regex })).isSupported) out.push(regex);
+      }
+      return out;
+    });
+    assert.deepEqual(refused, []);
   });
 
   // ---- a role with no website rules: everything is accepted ------------------------
@@ -351,6 +366,85 @@ try {
     assert.equal(sent, "delivered");
     assert.deepEqual(posts, [`sw.test:${PORT}/send`]);
     assert.equal(await guard.call(async () => (await chrome.declarativeNetRequest.getSessionRules()).length), 0);
+  });
+
+  // ---- ways around a rule for a site ----------------------------------------------------
+  await close_();
+  await role(["*", "site-read/mail.test"]);
+  const tab2 = await A("open", MAIL);
+  await sleep(SETTLE);
+  await A("attach", tab2);
+  await sleep(SETTLE);
+  const socket = (to) =>
+    A("run", tab2, `new Promise((ok) => { const s = new WebSocket(${JSON.stringify(to)}); s.onopen = () => ok("open"); s.onerror = () => ok("blocked"); })`);
+  await step("look only: the page cannot open a WebSocket, to its own site or another", async () => {
+    sockets.length = 0;
+    assert.equal(await socket(MAIL.replace("http", "ws")), "blocked");
+    assert.equal(await socket(OTHER.replace("http", "ws")), "blocked");
+    assert.deepEqual(sockets, []);
+  });
+  await step("look only: a link that says it changes something is refused, a search for the word is not", async () => {
+    hits.length = 0;
+    assert.equal(await A("goto", tab2, MAIL + "unsubscribe?u=7"), "net::ERR_BLOCKED_BY_CLIENT");
+    await A("goto", tab2, MAIL + "search?q=unsubscribe");
+    await sleep(400);
+    const image = await A("run", tab2, `new Promise((ok) => { const i = new Image(); i.onload = i.onerror = () => ok("done"); i.src = "/x?action=delete&id=1"; })`);
+    assert.equal(image, "done");
+    assert.deepEqual(hits.filter((h) => /unsubscribe|delete/.test(h)), [`GET mail.test:${PORT}/search?q=unsubscribe`]);
+  });
+  await role(["*", "site-off/other.test"]);
+  await sleep(600);
+  await step("a site that is off: another spelling of its address does not reach it", async () => {
+    hits.length = 0;
+    await A("goto", tab2, MAIL);
+    for (const url of [`http://other.test.:${PORT}/`, `http://OTHER.test:${PORT}/`, `http://www.other.test:${PORT}/`, `http://x@other.test:${PORT}/`])
+      assert.equal(await A("goto", tab2, url), "net::ERR_BLOCKED_BY_CLIENT", url);
+    // A number on the internet could be any site; one on this computer is not.
+    for (const url of ["http://93.184.216.34/", "http://1572395042/", "http://0x5d.0xb8d822/", "http://[2606:2800:220:1::1]/"])
+      assert.equal(await A("goto", tab2, url), "net::ERR_BLOCKED_BY_CLIENT", url);
+    assert.equal(await A("goto", tab2, `http://127.0.0.1:${PORT}/`), "ok");
+    assert.deepEqual(hits.filter((h) => h.includes("other.test")), []);
+    await A("goto", tab2, MAIL);
+  });
+  const dotted = await A("open", `http://other.test.:${PORT}/`);
+  await sleep(SETTLE);
+  await A("attach", dotted);
+  await sleep(SETTLE);
+  await step("...and a tab taken there is moved away too", async () => {
+    assert.match(await A("url", dotted), /blocked\.html/);
+  });
+
+  // ---- when something stops working ------------------------------------------------------
+  await role(["*", "site-read/mail.test"]);
+  await sleep(600);
+  await step("a break in the link to botrbac leaves the last rules in force", async () => {
+    rmSync(path.join(profile, "NativeMessagingHosts"), { recursive: true });
+    await guard.call(() => refresh());
+    assert.equal(await guard.call(() => status.linked), false);
+    assert.equal(await guard.call(() => chrome.action.getBadgeText({})), "!");
+    assert.equal(await post(tab2), "blocked");
+  });
+  await step("a restart of the extension's worker lets nothing through", async () => {
+    posts.length = 0;
+    // The page keeps trying to send while the worker goes away and comes back.
+    await A("run", tab2, "void (self.sender = setInterval(() => fetch('/send', { method: 'POST' }).catch(() => {}), 5))");
+    await stopGuard();
+    await sleep(500);
+    assert.deepEqual(posts, [], "while it was stopped");
+    // Anything that wakes it: here, a new tab.
+    await A("open", MAIL + "wake");
+    await sleep(3000);
+    assert.deepEqual(posts, [], "after it came back");
+    assert.equal(await post(tab2), "blocked");
+    await A("run", tab2, "clearInterval(self.sender)");
+  });
+  await A("detach", tab2);
+  await sleep(SETTLE);
+  await step("...and the restarted worker lets the tab go when the assistant does", async () => {
+    posts.length = 0;
+    await agent.call((id) => chrome.scripting.executeScript({ target: { tabId: id }, world: "MAIN", func: () => sendReply() }), tab2);
+    await sleep(500);
+    assert.deepEqual(posts, [`mail.test:${PORT}/send`]);
   });
 } finally {
   close();
