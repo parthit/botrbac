@@ -245,6 +245,10 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- The privacy policy lists everything the server stores: it left out the Vault, Keys, Terminal activity,
+  files sent or attached, shared notes and plans, and browser notifications. It also no longer says it does not
+  ask for Gmail, which is an optional connection, and it says how to have an account's data removed.
+- Dark mode: the "Waiting for you" and "Asked" labels are readable again.
 - The instructions an assistant gets when it connects name Notion, OneDrive, X, Gmail and Keys only
   when that connection lists their tools. An assistant with **Keys** (or another part) off was told to
   call tools such as `keys_list` that it did not have.

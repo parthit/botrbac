@@ -76,10 +76,12 @@ allowed list, so Bot RBAC's list is the only limit there.
   from `ENCRYPTION_KEY` for the Vault alone, and the last 1000 requests for a value (who, which item,
   the reason given; never the value). A value with an end date or a read limit is erased when it runs
   out ([vault.md](vault.md#how-a-value-is-stored)).
-- Mailbox messages, requests between paired people and files sent between them, encrypted, kept up to
-  14 days, only if you use those features.
+- Mailbox messages with the files attached to them, and requests between paired people, encrypted, kept up to
+  14 days, only if you use those features. Shared notes last at most 30 days, and plans 30 days after their
+  last change. A file sent to a paired person is held for `DROP_HOLD_HOURS` (24 by default, 168 at most).
+- If you turn on browser notifications: the push address and keys your browser gives.
 
-It does **not** keep your files' contents. When an assistant reads a file, the contents pass through
+Apart from files you send or attach, it does **not** keep your files' contents. When an assistant reads a file, the contents pass through
 the server to that assistant and are not saved.
 
 **Where data goes.** From the service (Google, Notion, Microsoft, X) to the server, and from the server

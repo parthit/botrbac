@@ -813,6 +813,10 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
     app.state.notion_create = ctx.notion_create
+    # How long things are kept, as this server is set up: /privacy states them.
+    app.state.drop_hours = settings.drop_hold_hours
+    app.state.terminal_days = settings.terminal_activity_days
+    app.state.terminal_rows = settings.terminal_activity_max_rows
     app.state.twitter_post = ctx.twitter_post
     app.state.twitter_engage = ctx.twitter_engage
     # Mount("/") serves this app, so request.app is this app, not the outer one.

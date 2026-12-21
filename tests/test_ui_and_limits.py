@@ -94,6 +94,46 @@ def test_privacy_describes_per_file_access(c) -> None:
     assert "https://www.googleapis.com/auth/drive</code>" not in page.text
 
 
+def test_privacy_names_gmail_and_everything_stored(c) -> None:
+    page = c.get("/privacy").text
+    assert "We do not ask for your name, contacts, Gmail" not in page
+    assert 'href="#gmail"' in page and 'id="gmail"' in page
+    for kept in (
+        "Your email address",
+        "Vault and Keys",
+        "180 days",
+        "20,000 rows",
+        "Record commands",
+        "held for 24 hours",
+        "attach to messages",
+        "Shared notes and plans",
+        "Browser notifications",
+    ):
+        assert kept in page, kept
+    assert "no button yet that deletes your whole account" in page
+
+
+def test_privacy_states_this_servers_retention(c) -> None:
+    # The dashboard is mounted inside the outer app, and its state is the one /privacy reads.
+    state = next(
+        r.app.state
+        for r in c.app.routes
+        if hasattr(getattr(getattr(r, "app", None), "state", None), "terminal_days")
+    )
+    state.drop_hours, state.terminal_days, state.terminal_rows = 72, 30, 5_000
+    page = c.get("/privacy").text
+    assert "held for 72 hours" in page
+    assert "30 days or" in page and "5,000 rows" in page
+
+
+def test_waiting_pill_keeps_the_dark_theme_color(c) -> None:
+    """A fixed dark text color on every theme left it unreadable (1.8:1) in dark mode."""
+    css = c.get("/app.css").text
+    assert css.count(".pill.pending { color: #8a2f12; }") == 1
+    before = css.split(".pill.pending { color: #8a2f12; }")[0].rstrip()
+    assert before.endswith("@media not (prefers-color-scheme: dark) {")
+
+
 def test_opaque_drive_page_token_round_trips() -> None:
     token = "Cjx~!*|token"
     assert normalize_page_token(token) == token

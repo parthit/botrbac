@@ -2546,8 +2546,11 @@ details.term-tech > summary { font-size: 14px; }
 .small code, .hint code { font-size: 13px; }
 /* Text inside cards keeps a comfortable line length. */
 .card p, .card li, .card dd { max-width: 75ch; }
-/* "Waiting for you" chips: darker text on the tint. */
-.pill.pending { color: #8a2f12; }
+/* "Waiting for you" chips: darker text on the light tint. Dark mode keeps --accent, since
+   this color cannot be read on the dark tint. */
+@media not (prefers-color-scheme: dark) {
+  .pill.pending { color: #8a2f12; }
+}
 /* Tick boxes in lists get a 44px hit area around a 24px box. */
 .batch-check, .stack label.check input, .role-form label.check input, label.check input { width: 24px; height: 24px; }
 /* Unsaved-changes state on an assistant card. */
