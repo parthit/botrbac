@@ -170,6 +170,9 @@ A summary; each item is described in full below.
   holding it when the assistant lets go and takes it again at once.
 - `botrbac doctor`, `botrbac tab-guard install` and Tab Guard's popup say when the role has sites set to Never and this
   computer has no Chrome policy for them, with the command to run.
+- When Terminal refuses a forced or all-tools install, or a shell command that reads an agent's settings file, the
+  message says why and what to do instead.
+- The sandbox container may run at most 8,192 processes and threads at once.
 - **X starts unticked when you approve a new assistant.** Assistants already connected keep their setting.
 - Overview's first step goes straight to Google's Drive sign-in; other services are under **Add another service**. The
   main menu stays while you connect, and a new account no longer shows tiles at zero.

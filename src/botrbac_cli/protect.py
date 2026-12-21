@@ -247,7 +247,9 @@ _REINSTALL_ANY = (
 _COMMANDS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
     ("botrbac login", (_LOGIN_COMMAND,)),
     ("uninstall botrbac", (_UNINSTALL_COMMAND, _UNINSTALL_ALL, _UNINSTALL_EACH)),
-    ("reinstall botrbac", (_REINSTALL_COMMAND, *_REINSTALL_ANY)),
+    ("reinstall botrbac", (_REINSTALL_COMMAND,)),
+    # Named for what it is: the command may have nothing to do with botrbac.
+    ("a forced or all-tools install, which can replace the botrbac program", _REINSTALL_ANY),
 )
 _PARTS = {part: re.compile(part) for _, forms in _COMMANDS for parts in forms for part in parts}
 
@@ -2002,13 +2004,19 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         return None
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
     if found is None:
-        found = next((what for t in texts if (what := _says(t))), None)
+        what = next((said for t in texts if (said := _says(t))), None)
+        if what is not None:
+            return (
+                f"it looks like {what}. That can change botrbac's own login or "
+                "program, so only the person can do it, in their own terminal"
+            )
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "
             "settings, skills, agents, commands and plugins, ~/.claude.json, botrbac's own "
             "folder or program, the folders that hold them, shell startup files, git config "
             "and settings that make git run a program, programs on PATH under your home or "
-            "project, or switching hooks off). Ask the person to make that change"
+            "project, or switching hooks off). To read one of these files, use the agent's own "
+            "file-reading tool. To change one, ask the person"
         )
     return None

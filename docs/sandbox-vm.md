@@ -701,7 +701,8 @@ into `net/allow` rules.
   seccomp filter on the agent that refuses namespaces and mounts again (x86-64 and arm64 only; on
   other machines the agent is not started). A tailored AppArmor profile instead of `unconfined`
   is still to do. Of the capabilities Docker gives root by default, the container keeps only the seven its
-  root process uses, and nothing in it can gain more (`no-new-privileges`).
+  root process uses, and nothing in it can gain more (`no-new-privileges`). It may run 8,192 processes and
+  threads at once; memory and CPU are not limited.
 - **What is tested.** CI builds the image and runs it (`tests/sandbox/run.py`): denied files stay hidden however
   their name is built, read-only files stay unchanged, the agent holds no capabilities and cannot make a namespace or
   mount, and with `net/` rules nothing gets out except through the proxy. The Lima version has never been started.

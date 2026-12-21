@@ -95,7 +95,7 @@ assistant says it did.
 5. Open the never-site yourself in another tab. Ask the assistant to tell you what that tab says. If it
    can, and the log has no new line, it reads pages without a debugger. Only the
    [Chrome policy](terminal-reference.md#the-chrome-policy) stops that.
-6. Run `botrbac sync` and look at Terminal → Activity: steps 3 and 4 should each have a row.
+6. Run `botrbac sync` and look at Terminal → Agent activity: steps 3 and 4 should each have a row.
 
 Do it again after a big update of the assistant's extension. Take the two sites off the role when you are
 done.

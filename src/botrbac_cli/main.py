@@ -607,7 +607,10 @@ def _shell_lines() -> list[str]:
             f"! this role limits the shell to listed programs, but allowing {', '.join(free)} "
             "allows anything: they run whatever code or commands they are given"
         )
-        lines.append('    see docs/terminal.md, "Programs that run anything"')
+        lines.append(
+            "    see https://github.com/parthit/botrbac/blob/main/docs/terminal-reference.md"
+            "#programs-that-run-anything"
+        )
     if all(chain_allows_command([patterns], "git") for patterns in limited) and not _safe_bare():
         lines.append(
             "! git here uses a bare repository it finds in any folder, with the programs its "
@@ -823,6 +826,8 @@ def cmd_servers(args: argparse.Namespace) -> int:
             ]
             print(json.dumps({"servers": listed}))
             return 0
+        if not servers:
+            print("No MCP servers yet. Add one: botrbac servers add NAME (see --help).")
         for name, spec in sorted(servers.items()):
             target = spec.get("url") or " ".join([spec.get("command", ""), *spec.get("args", [])])
             print(f"{name:<16} {target}")

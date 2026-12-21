@@ -228,6 +228,7 @@ to wrap.
 - `cmd/` rules are not a sandbox. A program that can run anything (`python3`, `npm`, `make`) still can once a
   role allows it; `botrbac doctor` and the role page say which of yours do. For a hard boundary, run the agent
   in a container or a virtual machine.
+- If the `botrbac` program is missing or removed, most agents skip its hook and let calls through.
 - Offline, it uses the last role the site signed until the grace period ends. Then every tool is blocked.
 
 The full list, with what is done about each: [what it can and cannot guarantee](terminal-reference.md#what-it-can-and-cannot-guarantee).
