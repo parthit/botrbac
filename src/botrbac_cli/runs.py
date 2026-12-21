@@ -50,6 +50,11 @@ def runs_anything(program: str) -> str:
     return _REASONS.get(match[1] if match else program, "")
 
 
+def names() -> list[str]:
+    """Every program above, for the role page's own check as names are typed."""
+    return sorted(_REASONS)
+
+
 def open_ended(patterns: list[str]) -> list[str]:
     """What in a role's `cmd/` patterns lets the shell run anything: the programs named
     outright, and a pattern (`cmd/*`, `cmd/py*`) that covers one."""

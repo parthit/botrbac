@@ -399,3 +399,29 @@ def test_programs_that_run_anything_are_known() -> None:
         "py*",
     ]
     assert open_ended(["cmd/*"]) == ["*"]
+
+
+def test_doctor_and_roles_say_what_a_role_leaves_open(world, monkeypatch, capsys) -> None:
+    from botrbac_cli import main
+
+    monkeypatch.setattr(main, "_safe_bare", lambda: False)
+    cache_policy(["claude-code/Bash", "cmd/git", "cmd/npm", "cmd/python3"], name="Limited")
+    said = "\n".join(main._shell_lines())
+    assert "allowing npm, python3 allows anything" in said
+    assert "git config --global safe.bareRepository explicit" in said
+    assert "(npm, python3 can run anything)" in main._role_line(
+        ["cmd/git", "cmd/npm", "cmd/python3"]
+    )
+    cache_policy(["claude-code/Bash", "cmd/ls"], name="Strict")
+    assert main._shell_lines() == []
+    cache_policy(["claude-code/*"], name="Open")
+    assert main._shell_lines() == []
+
+
+@needs_git
+def test_doctor_asks_git_about_bare_repositories(world) -> None:
+    from botrbac_cli import main
+
+    assert not main._safe_bare()
+    (Path.home() / ".gitconfig").write_text("[safe]\n\tbareRepository = explicit\n")
+    assert main._safe_bare()

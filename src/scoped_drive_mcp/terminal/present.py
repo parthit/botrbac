@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import quote
 
-from botrbac_cli import patterns
+from botrbac_cli import patterns, runs
 
 AGENTS = {
     "claude-code": "Claude Code",
@@ -458,6 +458,8 @@ def role_editor(
         "more_programs": " ".join(p.removeprefix("cmd/") for p in left if p.startswith("cmd/")),
         "patterns": "\n".join(p for p in left if not p.startswith("cmd/")),
         "everything": "*" in chosen,
+        "runs_anything": runs.open_ended(chosen),
+        "runs_anything_names": " ".join(runs.names()),
     }
 
 
