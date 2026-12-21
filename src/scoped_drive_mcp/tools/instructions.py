@@ -31,14 +31,19 @@ PAIRING_INSTRUCTIONS = (
 
 MAILBOX_INSTRUCTIONS = (
     " Mailbox (send_message, check_messages, get_thread, reply): text between your human's "
-    "own assistants only. list_tasks and list_plans show what is open, read_board the notes. "
+    "own assistants only. list_tasks shows what is open. "
     "To watch mail, create a scheduled routine yourself with the watch_mailbox prompt. Do not "
     "ask your human to paste a webhook URL, a sender key, or a routine link."
 )
 
+TEAMWORK_INSTRUCTIONS = (
+    " list_plans shows plans you share with another assistant, read_board the shared notes."
+)
+
 SHARED_INSTRUCTIONS = (
-    " Shared with me: list_shared_with_me shows who shares files; the other shared tools take "
-    "that person's email as owner. Read-only unless that person marked an item editable."
+    ' Shared with me: list_shared_with_me shows who shares files; pass service="shared" and '
+    "that person's email as owner to the file tools. Read-only unless that person marked an "
+    "item editable."
 )
 
 NOTION_INSTRUCTIONS = (
@@ -53,10 +58,9 @@ NOTION_CREATE_INSTRUCTIONS = (
 )
 
 ONEDRIVE_INSTRUCTIONS = (
-    " OneDrive: onedrive_list_folder with no folder_id lists what your human allowed; the "
-    "onedrive_ tools mirror the Drive ones. For an item you cannot find, call "
-    "request_access with service=\"onedrive\". 'onedrive_read_only' means your human must "
-    "reconnect OneDrive and approve editing."
+    ' OneDrive: pass service="onedrive" to the file tools (list_folder with no folder_id '
+    "lists what your human allowed) and to request_access. 'onedrive_read_only' means your human "
+    "must reconnect OneDrive and approve editing."
 )
 
 WATCH_MAIL = (

@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from typing import Any
 
 import pytest
 from cryptography.fernet import Fernet
@@ -12,6 +13,7 @@ from scoped_drive_mcp.scope import ScopeGuard
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME, DriveService
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+from scoped_drive_mcp.tool_families import DRIVE, FAMILIES
 from scoped_drive_mcp.tool_listing import ToolListing
 from tests.fake_drive import FakeDrive
 
@@ -101,6 +103,18 @@ def make_settings(**overrides) -> Settings:
     }
     values.update(overrides)
     return Settings(**values)
+
+
+def offered(tools: list[dict[str, Any]]) -> set[str]:
+    """The tools a tools/list result offers: those it names, and those it offers as a
+    `service` of the Drive tool that does the same job (tool_families.py)."""
+    names = {tool["name"] for tool in tools}
+    for tool in tools:
+        service = tool["inputSchema"].get("properties", {}).get("service", {})
+        for value in service.get("enum", []) if tool["name"] in FAMILIES else []:
+            if value != DRIVE:
+                names.add(FAMILIES[tool["name"]][value].tool)
+    return names
 
 
 @pytest.fixture

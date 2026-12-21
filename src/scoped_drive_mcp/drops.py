@@ -77,7 +77,7 @@ from .external import (
     wrap_untrusted,
 )
 from .scope import InvalidInputError
-from .service import DOWNLOAD_BYTE_CAP, DriveService
+from .service import DOWNLOAD_BYTE_CAP, DriveService, byte_part, check_byte_offset
 from .store import AllowEntry, Allowlist, KeyValueStore, utc_now
 
 logger = logging.getLogger(__name__)
@@ -571,17 +571,25 @@ class DropBox:
             result["content"] = wrap_untrusted(result["content"])
         return {"drop": self._public(row), **result, "content_trust": "untrusted_peer"}
 
-    def download_for_assistant(self, drop_id: str) -> dict[str, Any]:
+    def download_for_assistant(self, drop_id: str, byte_offset: int = 0) -> dict[str, Any]:
+        start = check_byte_offset(byte_offset)
         self._for_assistant(drop_id)
-        # The cap is below one piece, so only the first piece is read.
-        row, data = self.piece(drop_id, 0)
         cap = min(DOWNLOAD_BYTE_CAP, self.service.max_bytes)
-        return {
-            "drop": self._public(row),
-            "content_base64": base64.b64encode(data[:cap]).decode(),
-            "truncated": int(row.get("size") or 0) > cap,
-            "content_trust": "untrusted_peer",
-        }
+        row = self._get(drop_id)
+        self._check_held(row)
+        pieces = self.pieces(row)
+        n, within = divmod(start, drop_storage.PIECE_BYTES)
+        data = self._piece(row, n)[within:] if n < pieces else b""
+        # The cap is below one piece, so a part needs two at most.
+        while len(data) <= cap and n + 1 < pieces:
+            n += 1
+            data += self._piece(row, n)
+        result: dict[str, Any] = {"drop": self._public(row), "truncated": False}
+        data = byte_part(result, data, start, cap)
+        result["content_base64"] = base64.b64encode(data).decode()
+        result["byte_count"] = len(data)
+        result["content_trust"] = "untrusted_peer"
+        return result
 
     # ---- saving to the recipient's Drive ---------------------------------
 

@@ -15,7 +15,8 @@ The columns are the three access levels you choose for an assistant on the dashb
 **Read only**, **editor** is **Read and edit**, and **admin** is **Full** (read, edit and trash). The short
 words are the stored names, used in `API_TOKENS` and in `role`; assistants are told the dashboard's words. ✓
 means the tool is offered at that level; an empty cell means it is not, and the assistant does not see it.
-A tool that is offered is listed only once its feature is set up ([below](#which-tools-are-listed)).
+A tool that is offered is listed only once its feature is set up, and the OneDrive and shared-file tools are
+listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 
 | Tool | viewer | editor | admin |
 | --- | :---: | :---: | :---: |
@@ -60,7 +61,7 @@ A tool that is offered is listed only once its feature is set up ([below](#which
 | `search_shared_files(query, owner?, max_results?, page_token?)` | ✓ | ✓ | ✓ |
 | `list_shared_folder(owner, folder_id?, max_results?, page_token?)` | ✓ | ✓ | ✓ |
 | `read_shared_file(owner, file_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
-| `download_shared_file(owner, file_id)` | ✓ | ✓ | ✓ |
+| `download_shared_file(owner, file_id, byte_offset?)` | ✓ | ✓ | ✓ |
 | `create_shared_doc(owner, title, content?, parent_id?)` (only inside an item its owner marked editable, [sharing.md](sharing.md)) |  | ✓ | ✓ |
 | `create_shared_folder(owner, name, parent_id?)` |  | ✓ | ✓ |
 | `upload_shared_file(owner, name, mime_type, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
@@ -68,13 +69,13 @@ A tool that is offered is listed only once its feature is set up ([below](#which
 | `rename_shared_file(owner, file_id, new_name)` |  | ✓ | ✓ |
 | `list_drops(max_results?, page_token?)` (files paired people sent you, [sharing.md](sharing.md#sending-a-file-to-a-paired-person)) | ✓ | ✓ | ✓ |
 | `read_drop(drop_id)` | ✓ | ✓ | ✓ |
-| `download_drop(drop_id)` | ✓ | ✓ | ✓ |
+| `download_drop(drop_id, byte_offset?)` | ✓ | ✓ | ✓ |
 | `notion_list_pages()` (only when Notion is configured, [notion.md](notion.md)) | ✓ | ✓ | ✓ |
 | `notion_read_page(page_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
 | `notion_search(query, max_results?, page_token?)` | ✓ | ✓ | ✓ |
 | `onedrive_list_folder(folder_id?, max_results?, page_token?)` (only when OneDrive is configured, [onedrive.md](onedrive.md)) | ✓ | ✓ | ✓ |
 | `onedrive_read_file(file_id, offset?, max_chars?)` | ✓ | ✓ | ✓ |
-| `onedrive_download_file(file_id)` | ✓ | ✓ | ✓ |
+| `onedrive_download_file(file_id, byte_offset?)` | ✓ | ✓ | ✓ |
 | `onedrive_search(query, max_results?, page_token?)` | ✓ | ✓ | ✓ |
 | `onedrive_create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `onedrive_upload_file(name, content_text \| content_base64, parent_id?)` |  | ✓ | ✓ |
@@ -146,7 +147,8 @@ layer come back empty of content, with a note to call `download_file`. Images, a
 that cannot be turned into text are not inlined; `download_file` returns those bytes as base64, 1 MiB at a
 time (and never above `MAX_BYTES`) so the response fits the host's body limit. When the file is longer,
 `truncated` is true and `next_byte_offset` says where the next part starts: call again with `byte_offset` set
-to it. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed. A file in the trash answers
+to it. The other download tools (`download_shared_file`, `download_drop`, `onedrive_download_file`) go on the
+same way, with the same fields. Text output is also capped by `MAX_CHARS`. Shortcuts are never followed. A file in the trash answers
 `trashed` (no approval link: approving would not bring it back).
 
 There are deliberately **no** tools to move files, share files, change permissions or permanently delete.
@@ -161,23 +163,63 @@ person now:
 - the tools its access level, its switches and its role allow (calls to anything else are refused);
 - Notion, OneDrive, X and Gmail tools once that service is connected, and the Keys tools once an API key is
   saved;
-- the mailbox, board, plan, checkout, attachment and webhook tools once two of your own assistants are paired.
-  Before that only `request_link` and `list_links` are listed, to start a pairing;
-- the shared-file tools and `send_file` once you are paired with another person, and the tools for received files
-  then too, or while someone's file is waiting for you.
+- the mailbox tools once two of your own assistants are paired. Before that only `request_link` and `list_links`
+  are listed, to start a pairing;
+- the plan, board, checkout and wake-up tools once your assistants have used one of them, or once you tick
+  **Plans, board and checkouts** for the app ([below](#plans-board-and-checkouts));
+- the attachment tools once the app may open attachments;
+- the shared files and `send_file` once you are paired with another person, and the files you received then too,
+  or while someone's file is waiting for you.
 
-With only Drive in use a **Read only** app gets 11 tools and a **Read and edit** app 21, instead of over 50 and 75.
+**One tool for each job on files.** Reading a file is the same job in every place, so the list has one tool for
+it, with a `service` argument for the places this connection has:
+
+| Listed tool | `service="onedrive"` | `service="shared"`, with `owner` | `service="received"` |
+| --- | --- | --- | --- |
+| `search_files` | `onedrive_search` | `search_shared_files` |  |
+| `list_folder` | `onedrive_list_folder` | `list_shared_folder` |  |
+| `read_file` | `onedrive_read_file` | `read_shared_file` | `read_drop` |
+| `download_file` | `onedrive_download_file` | `download_shared_file` | `download_drop` |
+| `create_folder` | `onedrive_create_folder` | `create_shared_folder` |  |
+| `create_doc` |  | `create_shared_doc` |  |
+| `upload_file` | `onedrive_upload_file` | `upload_shared_file` |  |
+| `update_file_content` | `onedrive_update_file` | `update_shared_file` |  |
+| `rename_file` | `onedrive_rename_file` | `rename_shared_file` |  |
+| `start_upload` | `onedrive_start_upload` | itself |  |
+
+Without `service` a call is for Google Drive, as always. `owner` is the other person's email (`search_files` can go
+without it, to search everyone's), and for a received file `file_id` is the `drop_id` from `list_drops`. Such a
+call runs the tool in the table, with that tool's own level, switch and sharing checks, and Activity shows that
+tool's name. The names in the table are not listed, but still work when an assistant calls them.
+
+With only Drive in use a **Read only** app gets 11 tools and a **Read and edit** app 21. With OneDrive, Notion, X,
+Gmail, Keys, the Vault, the mailbox and sharing all in use, a **Read only** app gets about 43 and a **Full** one
+about 60.
 [`list_allowed`](#what-can-i-reach-list_allowed) names the features left out and how you turn each one on. An app
-usually keeps the tool list it read when it connected: after you connect a service or approve a pairing, start a
-new chat, or disconnect and connect Bot RBAC in the app, to see the new tools.
+usually keeps the tool list it read when it connected: after you connect a service, approve a pairing or tick a
+switch, start a new chat, or disconnect and connect Bot RBAC in the app, to see the new tools.
 
 This is about size, not permission. A tool that is left out still answers a call by its name exactly as it would
 if it were listed: with the same checks, and with the same refusal when nothing is connected. If the store cannot
 be read, every tool the connection may use is listed.
 
 The list is also sent without what says nothing: the `title` annotations Pydantic adds to every argument, `null`
-defaults, and an output schema that only says "an object". Every argument has a description, with its limits and
-its allowed values.
+defaults, and an output schema that only says "an object". An argument that may be left out is not marked as one
+that takes `null` (a `null` is still accepted), and one this connection cannot use, such as `attachments` without
+**Send attachments**, is left out. Every argument has a description, with its limits and its allowed values.
+
+#### Plans, board and checkouts
+
+This switch is on the app's card in **Connections**, **Assistants**, and covers
+[plans](mailbox.md#plans-work-in-several-steps), the shared board,
+[checkouts](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file) and
+[wake-ups](mailbox.md#waking-an-assistant): 14 tools most people never need.
+
+- An app whose switch you never touched may use them, as before. They are listed once your assistants have used
+  one, and the box then shows as ticked. You do not have to do anything to keep what you already use.
+- Tick the box to have them listed from the start.
+- Clear a box that was ticked to turn them off for the app: a call is then refused with `permission_denied`.
+- File lists and API tokens have no such switch: they get these tools as their level and role allow.
 
 ### When a tool is refused
 
@@ -209,6 +251,9 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 {"error": "permission_denied", "message": "Permission denied: 'trash_file' needs Full access, and this connection has Read only access. Your human can change it in Bot RBAC under Connections, Assistants, on this app",
  "retryable": false, "action": "tell_human"}
 ```
+
+A call with a missing, unknown or wrong argument gets the same shape, with `invalid_input` and a plain sentence:
+"read_file needs file_id", with the arguments the tool takes. The value that was sent is never repeated back.
 
 - `error`: the code. `message`: the same thing in words.
 - `retryable`: true when the same call may work later, with nothing changed.
@@ -252,10 +297,12 @@ Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not
   role's address);
 - `more_features`: what this server offers that this connection does not have now, each with `status`
   (`not_set_up`, or `off_for_this_app` when only the app's own switch is off), what it `lets_you` do, and `how`
-  you turn it on. Left out when there is nothing to add;
+  you turn it on. This is also where plans, the board, checkouts and files on messages are named while they are
+  not listed. Left out when there is nothing to add;
 - `services`: one entry for each service this connection can use. `google_drive`, `onedrive`, `notion`,
   `x` (allowed X accounts and lists, when X is configured) and `gmail` (allowed Gmail labels, when Gmail is
-  configured) each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`, the tool that lists them all. `shared_with_me` is
+  configured) each say `connected`, the first 25 allowed items as `roots`, `more` when there are others, and `list_tool`, the tool that lists them all (with the
+  `service` to pass it, if any). `shared_with_me` is
   only a pointer to `list_shared_with_me`, once you are paired with someone;
 - `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
 
@@ -279,7 +326,7 @@ A page token is not a cursor from Google, Microsoft or Notion, and it is not a p
 - It only records how many items of that listing were already returned. Each page runs the whole call again,
   with the same allowlist, role and pairing checks as a first call, and skips that many. A folder taken off the
   Allowed list, or a pairing that ended, refuses the next page like any other call.
-- It is signed and tied to the tool, the caller (account, connection, role) and the listing (the folder, the
+- It is signed and tied to the tool (and its `service`), the caller (account, connection, role) and the listing (the folder, the
   query, the other person's email). A token that was edited, made up, or issued to another caller or for
   another listing is refused with `invalid_input`.
 - The signing key comes from `SESSION_SECRET` (or `ENCRYPTION_KEY`). A server with neither, which is only
@@ -297,7 +344,7 @@ with `offset` set to it. `max_chars` on the call can lower the limit, never rais
 `next_offset` means the rest cannot be read as text (the file is over the size limit, or too large or complex
 to extract). The file is checked against the Allowed list on every call, whatever the offset; text can be
 reached up to ten times `max_chars` into a file. Past that, the note names what the service has for the rest:
-`download_file` with `byte_offset` for Drive, opening the item in OneDrive or Notion for those. A Google
+`download_file` with `byte_offset` for a file, opening the page in Notion. A Google
 Sheet cut inside a tab carries on into the later tabs through `next_offset`.
 
 ## Saving files an assistant made

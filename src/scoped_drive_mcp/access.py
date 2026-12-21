@@ -586,8 +586,8 @@ class AccessService:
                 "owner": owner,
                 "message": (
                     f"This file is not in your human's own Drive. {owner} shares it with them "
-                    f'through a pairing. Use read_shared_file(owner="{owner}", '
-                    f'file_id="{file_id}") or download_shared_file with the same owner. '
+                    f'through a pairing. Use read_file(service="shared", owner="{owner}", '
+                    f'file_id="{file_id}") or download_file with the same service and owner. '
                     "No approval is needed, and none was requested."
                 ),
             }, None
@@ -782,10 +782,13 @@ class AccessService:
             out["granted_name"] = req.granted_name
             if req.granted_id:
                 label = f"\u201c{req.granted_name}\u201d" if req.granted_name else "the item"
-                lister = "onedrive_list_folder" if req.is_onedrive else "list_folder"
+                lister = "list_folder"
+                if req.is_onedrive:
+                    lister += ' with service="onedrive"'
                 out["message"] = (
                     f"Approved. Your human shared {label} (id {req.granted_id}) with you. "
-                    f"Retry your call; if they shared a folder, use {lister} with that id."
+                    f"Retry your call; if they shared a folder, use {lister} and that id "
+                    "as folder_id."
                 )
             else:
                 out["message"] = "Approved. Retry your call."

@@ -19,7 +19,7 @@ from scoped_drive_mcp.policy import (
     may_call,
 )
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
-from tests.conftest import EVE, OWNER_EMAIL
+from tests.conftest import EVE, OWNER_EMAIL, offered
 from tests.dash import client, csrf, login, post
 from tests.mail import READER, SENDER, THIRD, cross_pair, legacy_peer_mail, self_pair
 from tests.test_agent_roles import (
@@ -55,7 +55,7 @@ def save_role(c, name: str, *items: str, mailbox: bool = True, level: str = "vie
 def tools_at(c, slug: str, token: str) -> set[str]:
     listed = c.post(f"/mcp/role/{slug}", json=LIST, headers=bearer(token))
     assert listed.status_code == 200, listed.text
-    return {item["name"] for item in listed.json()["result"]["tools"]}
+    return offered(listed.json()["result"]["tools"])
 
 
 def call_at(c, slug: str, token: str, tool: str, **arguments) -> dict:

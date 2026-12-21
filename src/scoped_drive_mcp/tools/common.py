@@ -26,39 +26,33 @@ def choice(*values: str | None, description: str) -> Any:
 
 def up_to(most: int) -> Any:
     """How many items a list or search returns, on a tool that lowers a larger number."""
-    return Field(description=f"Most items to return: 1 to {most} (a larger number means {most}).")
+    return Field(description=f"Most items to return, up to {most}.")
 
 
 # Parameter descriptions shown in each tool's input schema, shared so the same parameter
 # reads the same in every tool.
-FILE_ID = Field(description="The item's id, from a list or search tool.")
-FOLDER_ID = Field(description="A folder's id. Omit to list the top-level items your human allowed.")
-PARENT_ID = Field(
-    description="The folder to create it in. Omit only when exactly one folder is allowed."
-)
+FILE_ID = Field(description="Its id, from a list or search tool.")
+FOLDER_ID = Field(description="A folder's id. Omit to list the items your human allowed.")
+PARENT_ID = Field(description="Folder id. Omit only when one folder is allowed.")
 QUERY = Field(
     description="Words to look for (at most 200 characters).",
     json_schema_extra=limits(maxLength=200),
 )
 OWNER = Field(description="Email of the person who shares it, from list_shared_with_me.")
-NEW_NAME = Field(description="The name to give it, with its extension for a file.")
-CONTENT_TEXT = Field(description="The file's content as plain text. Give this or content_base64.")
-CONTENT_BASE64 = Field(description="The file's bytes, base64-encoded. Give this or content_text.")
-PAGE_TOKEN = Field(
-    description="next_page_token of the previous page, with the same other arguments."
-)
+NEW_NAME = Field(description="The new name, with a file's extension.")
+CONTENT_TEXT = Field(description="The content as plain text.")
+CONTENT_BASE64 = Field(description="Or its bytes, base64-encoded.")
+PAGE_TOKEN = Field(description="The last page's next_page_token. Keep the other arguments.")
 OFFSET = Field(
-    description="next_offset of the previous part. Omit to start at the beginning.",
+    description="next_offset of the previous part.",
     json_schema_extra=limits(minimum=0),
 )
 BYTE_OFFSET = Field(
-    description="next_byte_offset of the previous part. Omit to start at the beginning.",
+    description="next_byte_offset of the previous part.",
     json_schema_extra=limits(minimum=0),
 )
-MAX_CHARS = Field(
-    description="Most characters to return. It can only lower the server's limit (list_allowed)."
-)
-EXPORT_FORMAT = choice(
+MAX_CHARS = Field(description="Most characters to return, below the server's limit.")
+EXPORT_FORMATS = (
     "pdf",
     "docx",
     "odt",
@@ -73,9 +67,14 @@ EXPORT_FORMAT = choice(
     "tsv",
     "pptx",
     "odp",
+)
+EXPORT_FORMAT = choice(
+    *EXPORT_FORMATS,
     description="Docs: pdf, docx, odt, rtf, txt, md, html (a zip), epub. Sheets: pdf, xlsx, "
     "ods, csv, tsv. Slides: pdf, pptx, odp, txt.",
 )
+
+EXPORT_FORMAT_AGAIN = Field(description="As in export_file, e.g. pdf, docx, xlsx.")
 
 # `policy.require` with the access-request handler already bound (see server.create_mcp).
 Guarded = Callable[[str], Callable[[Callable[..., Any]], Callable[..., Any]]]

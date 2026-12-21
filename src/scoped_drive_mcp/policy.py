@@ -4,7 +4,7 @@ import functools
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, ParamSpec, TypeVar
 
 import anyio
@@ -237,6 +237,18 @@ ROLE_TOOLS: dict[Role, frozenset[str]] = {
 
 ALL_TOOLS = ADMIN_TOOLS
 
+# Working closely together: listed only once in use, or once the owner ticks the "teamwork"
+# switch for the app (tool_listing.py). The switch also turns them off.
+PLAN_TOOLS: frozenset[str] = frozenset(
+    {"start_plan", "list_plans", "get_plan", "update_step", "change_plan"}
+)
+BOARD_TOOLS: frozenset[str] = frozenset({"read_board", "write_board", "erase_board"})
+CHECKOUT_TOOLS: frozenset[str] = frozenset({"checkout", "checkin", "list_checkouts"})
+WAKEUP_TOOLS: frozenset[str] = frozenset({"get_webhook", "set_webhook", "clear_webhook"})
+TEAMWORK_TICKED = "teamwork_ticked"
+# Not a tool: in a connection's tools_off unless its owner ticked "teamwork".
+TEAMWORK_ALL = "teamwork:all"
+
 # Parts of a connection the owner can switch off for one app (consent page, Settings).
 # "mailbox": messages and pairings between the owner's own assistants, and wake-ups.
 # "shared": what paired people share with the owner, and files they send.
@@ -262,17 +274,10 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
             "read_board",
             "write_board",
             "erase_board",
-            # Work in several steps (bridge/plans.py).
-            "start_plan",
-            "list_plans",
-            "get_plan",
-            "update_step",
-            "change_plan",
-            "get_webhook",
-            "set_webhook",
-            "clear_webhook",
         }
-    ),
+    )
+    | PLAN_TOOLS
+    | WAKEUP_TOOLS,
     "shared": GUEST_TOOLS
     | GUEST_WRITE_TOOLS
     | frozenset({"list_drops", "read_drop", "download_drop", "send_file", "save_drop"}),
@@ -293,6 +298,12 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # Files on mailbox messages: sending them, and opening them. Both need "mailbox" too.
     "attachments_send": frozenset({ATTACHMENT_SEND}),
     "attachments_read": ATTACHMENT_READ_TOOLS | {ATTACHMENT_READ},
+    # "teamwork": plans, the board, checkouts and wake-ups, for this app. The first two and
+    # the last need "mailbox" too.
+    "teamwork": PLAN_TOOLS | BOARD_TOOLS | CHECKOUT_TOOLS | WAKEUP_TOOLS,
+    # Not a switch of its own: whether the owner ticked "teamwork" for this app, rather
+    # than never having been asked (chosen_features). It refuses nothing.
+    TEAMWORK_TICKED: frozenset({TEAMWORK_ALL}),
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # A part with no saved choice for an app is on, as for every app connected before the
@@ -310,11 +321,32 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "vault_save": False,
     "attachments_send": False,
     "attachments_read": False,
+    # Every app connected before the "teamwork" switch may still use those tools; what is
+    # not known is whether its owner wants them listed.
+    TEAMWORK_TICKED: False,
 }
 
 
 def feature_default(name: str) -> bool:
     return FEATURE_DEFAULTS.get(name, True)
+
+
+def chosen_features(form: Mapping[str, str], current: Mapping[str, bool]) -> dict[str, bool]:
+    """The parts of an app after a form with its switches: a part the form showed
+    (`features_shown`) is on when its box was ticked, and any other stays as it is."""
+    shown = set((form.get("features_shown") or "").split(","))
+    out = {
+        name: form.get(f"feature_{name}") == "on" if name in shown else current[name]
+        for name in FEATURES
+    }
+    if "teamwork" in shown:
+        out[TEAMWORK_TICKED] = out["teamwork"]
+    return out
+
+
+def switches_off(features: Mapping[str, bool]) -> str:
+    """The switches that are off, for an Activity row."""
+    return ",".join(n for n, on in features.items() if not on and n != TEAMWORK_TICKED) or "-"
 
 
 def tools_off(features: dict[str, bool] | None) -> frozenset[str]:

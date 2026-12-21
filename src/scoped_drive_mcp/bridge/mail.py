@@ -247,7 +247,9 @@ class MailMixin:
         if msg_id:
             message = self._message(msg_id)
             if message is None or not self._mine(you) & {message["from"], message["to"]}:
-                raise MailboxError("not_found", "No matching message for this person.")
+                raise MailboxError(
+                    "not_found", "No message of yours has that msg_id. list_inbox has them."
+                )
             if thread_id and thread_id != message["thread_id"]:
                 raise MailboxError("thread_mismatch", "That message is in a different thread.")
             sent = self._deliver(
@@ -381,7 +383,9 @@ class MailMixin:
                 "invalid_input", f"wait_seconds must be from 0 to {MAX_WAIT_SECONDS}."
             )
         if thread_id and not _TOKEN_SHAPE.fullmatch(thread_id):
-            raise MailboxError("not_found", "No matching thread for this person.")
+            raise MailboxError(
+                "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+            )
         after = _parse_since(since) if since else None
         out = self._check_once(you, after, full, thread_id)
         if not wait_seconds:
@@ -578,19 +582,25 @@ class MailMixin:
         if msg_id:
             found = self._message(msg_id)
             if found is None or not mine & {found["from"], found["to"]}:
-                raise MailboxError("not_found", "No matching message for this person.")
+                raise MailboxError(
+                    "not_found", "No message of yours has that msg_id. list_inbox has them."
+                )
             if thread_id and thread_id != found["thread_id"]:
                 raise MailboxError("thread_mismatch", "That message is in a different thread.")
             link_id, thread = str(found["link_id"]), str(found["thread_id"])
         else:
             assert thread_id is not None
             if not _TOKEN_SHAPE.fullmatch(thread_id):
-                raise MailboxError("not_found", "No matching thread for this person.")
+                raise MailboxError(
+                    "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+                )
             link_id, thread = self._link_for_thread(you, thread_id)["link_id"], thread_id
         link = self._require_party(you, link_id)
         if not link.get("same_account"):
             # Mail between two people is never shown (see `_inbox_index`).
-            raise MailboxError("not_found", "No matching thread for this person.")
+            raise MailboxError(
+                "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+            )
         # The thread list is in delivery order, newest first (lpush). That order is the
         # conversation's: created_at has whole seconds only, and a send finished on retry
         # keeps the second it was first tried. Ids stay listed after their message expires,
@@ -1230,7 +1240,9 @@ class MailMixin:
         if len(revoked) == 1:
             return revoked[0]
         if not revoked:
-            raise MailboxError("not_found", "No matching thread for this person.")
+            raise MailboxError(
+                "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+            )
         raise MailboxError(
             "thread_mismatch",
             "That thread id is in use on more than one of your links. Reply with msg_id.",

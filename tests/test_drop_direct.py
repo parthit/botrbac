@@ -171,7 +171,7 @@ def test_begin_hands_out_one_presigned_put_per_piece(setup, blob, signer) -> Non
     assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     read = mcp_call(owner, "download_drop", role="viewer", drop_id=row["id"])
     assert read["isError"] is False, read
-    assert base64.b64decode(read["structuredContent"]["content_base64"]) == data[:8]
+    assert base64.b64decode(read["structuredContent"]["content_base64"]) == data
 
 
 def test_a_direct_file_saves_to_drive_byte_for_byte(setup, blob, world) -> None:

@@ -24,17 +24,15 @@ def register(mcp: FastMCP, access: AccessService | None) -> None:
         description: Annotated[
             str, Field(description="What you need, in words your human will recognise.")
         ],
-        reason: Annotated[str, Field(description="Why you need it. Your human reads this.")],
-        file_id: Annotated[
-            str | None, Field(description="The item's id, if you know it. Omit otherwise.")
-        ] = None,
+        reason: Annotated[str, Field(description="Why you need it.")],
+        file_id: Annotated[str | None, Field(description="The item's id, if you know it.")] = None,
         service: Annotated[
             Literal["google_drive", "onedrive"],
-            Field(description="Where the item lives: google_drive (default) or onedrive."),
+            Field(description="Where the item is."),
         ] = "google_drive",
     ) -> dict[str, Any]:
-        """Ask your human for a file or folder you cannot see. Give file_id if you know it, and
-        service="onedrive" for a OneDrive item. Show the returned approval_url to your human."""
+        """Ask your human for a file or folder you cannot see. Show them the returned
+        approval_url."""
         if access is None:
             raise _not_configured()
         principal = current_principal.get()

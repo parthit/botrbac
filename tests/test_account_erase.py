@@ -31,6 +31,7 @@ def _digest(text: str) -> str:
 # Kinds kept in the person's own store: under `u:{email}:`, or at the root for the admin.
 # Where a record sits there is all that matters, so each only needs one key.
 OWN = {
+    "teamwork:used",
     "api_key_calls:*",
     "api_key_endpoints",
     "api_key_notes",

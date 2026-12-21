@@ -7,7 +7,7 @@ import pytest
 
 from scoped_drive_mcp.external import SHARED_END, SHARED_START, wrap_untrusted
 from scoped_drive_mcp.store import KEY_PREFIX
-from tests.conftest import EVE, OWNER_EMAIL, TOKENS
+from tests.conftest import EVE, OWNER_EMAIL, TOKENS, offered
 from tests.dash import client, csrf, login, mcp_call, post
 from tests.fences import plain
 from tests.test_multi_user import CAROL, EVE_DOC, _app, _grok, _mcp
@@ -302,9 +302,8 @@ def test_wrapper_cannot_be_closed_early() -> None:
 def test_guest_tools_are_listed_for_every_role(people, everything_set_up) -> None:
     _app_, owner, _eve, _token = people
     for role in TOKENS:
-        names = {
-            t["name"]
-            for t in owner.post(
+        names = offered(
+            owner.post(
                 "/mcp",
                 json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                 headers={
@@ -313,7 +312,7 @@ def test_guest_tools_are_listed_for_every_role(people, everything_set_up) -> Non
                     "Authorization": f"Bearer {TOKENS[role]}",
                 },
             ).json()["result"]["tools"]
-        }
+        )
         assert {"list_shared_with_me", "read_shared_file"} <= names, role
 
 

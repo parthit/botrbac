@@ -32,7 +32,7 @@ from scoped_drive_mcp.mcp_oauth import (
 from scoped_drive_mcp.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import MemoryStore
-from tests.conftest import BASE_URL, OWNER_EMAIL, SESSION_SECRET, TOKENS, make_settings
+from tests.conftest import BASE_URL, OWNER_EMAIL, SESSION_SECRET, TOKENS, make_settings, offered
 from tests.dash import MCP_HEADERS, client, login, pending_consent_id, post
 
 RESOURCE = f"{BASE_URL}/mcp"
@@ -122,7 +122,7 @@ def tool_names(c, token: str) -> set[str]:
     assert init.status_code == 200, init.text
     listed = c.post("/mcp", json=LIST, headers=bearer(token))
     assert listed.status_code == 200, listed.text
-    return {item["name"] for item in listed.json()["result"]["tools"]}
+    return offered(listed.json()["result"]["tools"])
 
 
 def call_tool(c, token: str, tool: str, **arguments) -> dict:

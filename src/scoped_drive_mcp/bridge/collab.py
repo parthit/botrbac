@@ -51,6 +51,7 @@ from .common import (
     _sent_as,
     current_assistant,
     handling_for,
+    no_such_pairing,
     one_line,
     present_untrusted,
     preview_untrusted,
@@ -175,7 +176,7 @@ class CollabMixin:
         link = self._require_party(you, self._resolve_link(you, link_id, to))
         side = self._side(link, you) if link.get("same_account") else None
         if side is None:
-            raise MailboxError("not_found", "No matching link for this assistant.")
+            raise MailboxError("not_found", no_such_pairing())
         if active and self._status(link) != "active":
             raise MailboxError(
                 "link_revoked" if self._revoked(link["link_id"], link) else "link_pending",
@@ -340,7 +341,7 @@ class CollabMixin:
         with self._lock:
             link = self._require_party(you, link_id)
             if not link.get("same_account") or you != link["email_a"]:
-                raise MailboxError("not_found", "No matching link for this person.")
+                raise MailboxError("not_found", no_such_pairing())
             if self._status(link) != "active":
                 raise MailboxError(
                     "invalid_state", "Approve the pairing first.", link_id=link["link_id"]
@@ -382,7 +383,7 @@ class CollabMixin:
         with self._lock:
             link = self._require_party(you, link_id)
             if not link.get("same_account") or you != link["email_a"]:
-                raise MailboxError("not_found", "No matching link for this person.")
+                raise MailboxError("not_found", no_such_pairing())
             if self._status(link) != "active":
                 raise MailboxError(
                     "invalid_state", "Approve the pairing first.", link_id=link["link_id"]
@@ -1016,7 +1017,7 @@ class CollabMixin:
         you = _email(email)
         link = self._require_party(you, link_id)
         if not link.get("same_account") or link.get("email_a") != you:
-            raise MailboxError("not_found", "No matching link for this person.")
+            raise MailboxError("not_found", no_such_pairing())
         return self._erase(link, key)
 
     def pair_details(self, email: str) -> dict[str, dict[str, Any]]:

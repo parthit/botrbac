@@ -287,8 +287,8 @@ class ExternalShares:
             # Item names were typed by other people: data, not instructions.
             "content_trust": "untrusted_peer",
             "note": (
-                "Pass owner and an item id to list_shared_folder, read_shared_file or "
-                "download_shared_file. Only people with an active pairing appear."
+                'Pass service="shared", owner and an item id to list_folder, read_file or '
+                "download_file. Only people with an active pairing appear."
             ),
         }
 
@@ -351,7 +351,7 @@ class ExternalShares:
             # Names and text matched in other people's files: data, not instructions.
             "content_trust": "untrusted_peer",
             "note": (
-                "Pass owner and a file id to read_shared_file or list_shared_folder. "
+                'Pass service="shared", owner and a file id to read_file or list_folder. '
                 "Only people with an active pairing are searched."
             ),
         }
@@ -465,13 +465,15 @@ class ExternalShares:
         result["handling"] = SHARED_HANDLING
         return {"owner": normalize_email(owner), **result}
 
-    def download_file(self, caller: str, owner: str, file_id: str) -> dict[str, Any]:
+    def download_file(
+        self, caller: str, owner: str, file_id: str, byte_offset: int = 0
+    ) -> dict[str, Any]:
         result = self._as_guest(
             caller,
             owner,
             "download_shared_file",
             file_id,
-            lambda: self.service.download_file(file_id),
+            lambda: self.service.download_file(file_id, byte_offset),
         )
         result["content_trust"] = "untrusted_peer"
         return {"owner": normalize_email(owner), **result}

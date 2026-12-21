@@ -27,7 +27,8 @@ from scoped_drive_mcp.onedrive.client import (
 from scoped_drive_mcp.paging import READ_TO_THE_END_ONEDRIVE
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import KEY_PREFIX, ONEDRIVE_ALLOWLIST_KEY, ONEDRIVE_TOKEN_KEY
-from tests.conftest import OWNER_EMAIL, TOKENS, make_settings
+from scoped_drive_mcp.tool_families import FOLDED
+from tests.conftest import OWNER_EMAIL, TOKENS, make_settings, offered
 from tests.dash import MCP_HEADERS, client, csrf, login, mcp_call
 from tests.fences import plain
 
@@ -186,9 +187,9 @@ class FakeOneDriveApi:
             ]
         }
 
-    def download(self, item_id: str, limit: int) -> bytes:
+    def download(self, item_id: str, limit: int, start: int = 0) -> bytes:
         self._check("download", item_id)
-        return self.world.content.get(item_id, b"")[:limit]
+        return self.world.content.get(item_id, b"")[start : start + limit]
 
     # Writes behave like Graph: a missing parent is 404, a taken name 409 and a stale
     # If-Match 412.
@@ -368,7 +369,7 @@ def test_onedrive_is_hidden_when_not_configured(world, p2_settings, memstore, oa
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
         headers={**MCP_HEADERS, "Authorization": f"Bearer {TOKENS['viewer']}"},
     )
-    names = {t["name"] for t in listed.json()["result"]["tools"]}
+    names = offered(listed.json()["result"]["tools"])
     assert not names & (ONEDRIVE_TOOLS | ONEDRIVE_WRITE_TOOLS)
 
 
@@ -392,9 +393,10 @@ def test_tools_are_listed_and_read_only_when_configured(c, everything_set_up) ->
         headers={**MCP_HEADERS, "Authorization": f"Bearer {TOKENS['viewer']}"},
     )
     tools = {t["name"]: t for t in listed.json()["result"]["tools"]}
-    assert ONEDRIVE_TOOLS <= set(tools)
+    # As a service of the tools for Drive, and not a second set of names.
+    assert offered(list(tools.values())) >= ONEDRIVE_TOOLS and not set(tools) & ONEDRIVE_TOOLS
     for name in ONEDRIVE_TOOLS:
-        assert tools[name]["annotations"]["readOnlyHint"] is True
+        assert tools[FOLDED[name][0]]["annotations"]["readOnlyHint"] is True
 
 
 def test_item_ids_and_scopes() -> None:
@@ -607,7 +609,7 @@ def test_read_files_inside_an_allowed_folder(allowed) -> None:
     report = result(allowed, "onedrive_read_file", file_id=REPORT)["structuredContent"]
     assert "lab report text" in report["content"]
     photo = result(allowed, "onedrive_read_file", file_id=PHOTO)["structuredContent"]
-    assert photo["content"] is None and "onedrive_download_file" in photo["note"]
+    assert photo["content"] is None and "Use download_file" in photo["note"]
 
 
 def test_download_an_allowed_file(allowed) -> None:
@@ -615,6 +617,27 @@ def test_download_an_allowed_file(allowed) -> None:
 
     out = result(allowed, "onedrive_download_file", file_id=PHOTO)["structuredContent"]
     assert base64.b64decode(out["content_base64"]) == b"\xff\xd8\xff\xe0jpegbytes"
+
+
+def test_a_long_onedrive_file_downloads_a_part_at_a_time(allowed, drive, monkeypatch) -> None:
+    import base64
+
+    monkeypatch.setattr("scoped_drive_mcp.onedrive.service.DOWNLOAD_BYTE_CAP", 100)
+    drive.content[PHOTO] = bytes(range(250))
+    got, args = b"", {}
+    for _ in range(3):
+        out = result(allowed, "download_file", service="onedrive", file_id=PHOTO, **args)
+        part = out["structuredContent"]
+        got += base64.b64decode(part["content_base64"])
+        args = {"byte_offset": part.get("next_byte_offset")}
+    assert got == drive.content[PHOTO]
+    assert part["truncated"] is False and "next_byte_offset" not in part
+    past = result(allowed, "onedrive_download_file", file_id=PHOTO, byte_offset=250)
+    assert past["structuredContent"]["byte_count"] == 0
+    assert "past the end" in past["structuredContent"]["note"]
+    # A later part is checked against the list like the first.
+    diary = result(allowed, "onedrive_download_file", file_id=DIARY, byte_offset=100)
+    assert diary["structuredContent"]["error"] in ONEDRIVE_REFUSED
 
 
 def test_items_outside_the_list_are_refused_the_same_way(allowed) -> None:
@@ -1032,13 +1055,13 @@ def test_write_tools_are_for_editors_and_admins_only(c, everything_set_up) -> No
         )
         return {t["name"]: t for t in r.json()["result"]["tools"]}
 
-    assert not set(listed("viewer")) & ONEDRIVE_WRITE_TOOLS
+    assert not offered(list(listed("viewer").values())) & ONEDRIVE_WRITE_TOOLS
     for role in ("editor", "admin"):
         tools = listed(role)
-        assert ONEDRIVE_WRITE_TOOLS <= set(tools)
+        assert offered(list(tools.values())) >= ONEDRIVE_WRITE_TOOLS
         for name in ONEDRIVE_WRITE_TOOLS:
-            assert tools[name]["annotations"]["readOnlyHint"] is False
-    assert listed("editor")["onedrive_update_file"]["annotations"]["destructiveHint"] is True
+            assert tools[FOLDED[name][0]]["annotations"]["readOnlyHint"] is False
+    assert listed("editor")["update_file_content"]["annotations"]["destructiveHint"] is True
 
 
 def test_a_viewer_cannot_write_even_by_name(allowed, drive) -> None:
@@ -1780,7 +1803,7 @@ def test_the_owner_approves_the_item_or_its_folder(diary_allowed, memstore) -> N
     assert text.get("error") is None
     status = result(diary_allowed, "check_access_request", request_id=rid)["structuredContent"]
     assert status["status"] == "approved" and status["granted_id"] == SCHOOL
-    assert "onedrive_list_folder" in status["message"]
+    assert 'list_folder with service="onedrive"' in status["message"]
     # The Requests list names the item once it is decided.
     assert "essay" in diary_allowed.get("/requests").text.lower()
 
@@ -2050,7 +2073,9 @@ def test_list_allowed_includes_onedrive_when_it_is_connected(allowed) -> None:
     part = seen["services"]["onedrive"]
     listed = result(allowed, "onedrive_list_folder")["structuredContent"]["items"]
     assert part["connected"] is True and part["roots"] == listed and part["more"] is False
-    assert part["list_tool"] == "onedrive_list_folder"
+    assert (part["list_tool"], part["service"]) == ("list_folder", "onedrive")
+    same = result(allowed, "list_folder", service=part["service"])["structuredContent"]
+    assert same["items"] == listed
     assert "diary" not in str(seen).lower()
 
 

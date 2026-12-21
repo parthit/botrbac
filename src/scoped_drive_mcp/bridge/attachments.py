@@ -675,10 +675,14 @@ class AttachmentMixin:
         assistants, the rule get_thread uses."""
         message = self._message(msg_id)
         if message is None or not self._mine(you) & {message["from"], message["to"]}:
-            raise MailboxError("not_found", "No matching message for this person.")
+            raise MailboxError(
+                "not_found", "No message of yours has that msg_id. list_inbox has them."
+            )
         link = self._link(str(message["link_id"]))
         if link is None or not link.get("same_account"):
-            raise MailboxError("not_found", "No matching message for this person.")
+            raise MailboxError(
+                "not_found", "No message of yours has that msg_id. list_inbox has them."
+            )
         return message
 
     def list_attachments(
@@ -696,10 +700,14 @@ class AttachmentMixin:
         else:
             assert thread_id is not None
             if not _TOKEN_SHAPE.fullmatch(thread_id):
-                raise MailboxError("not_found", "No matching thread for this person.")
+                raise MailboxError(
+                    "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+                )
             link = self._link_for_thread(you, thread_id)
             if not link.get("same_account"):
-                raise MailboxError("not_found", "No matching thread for this person.")
+                raise MailboxError(
+                    "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+                )
             mine = self._mine(you)
             ids = self.store.lrange(f"bridge:threadmsgs:{link['link_id']}:{thread_id}", 0, -1)
             messages = []
@@ -738,15 +746,21 @@ class AttachmentMixin:
         you = _email(email)
         parsed = parse_attachment_id(att)
         if parsed is None:
-            raise MailboxError("not_found", "No matching attachment for this person.")
+            raise MailboxError(
+                "not_found", "No file of yours has that attachment_id. list_attachments has them."
+            )
         msg_id, index = parsed
         try:
             message = self._visible_message(you, msg_id)
         except MailboxError:
-            raise MailboxError("not_found", "No matching attachment for this person.") from None
+            raise MailboxError(
+                "not_found", "No file of yours has that attachment_id. list_attachments has them."
+            ) from None
         shown = public_attachments(message)
         if index >= len(shown):
-            raise MailboxError("not_found", "No matching attachment for this person.")
+            raise MailboxError(
+                "not_found", "No file of yours has that attachment_id. list_attachments has them."
+            )
         return message, shown[index]
 
     def attachment_bytes(self, att: str, offset: int = 0, length: int | None = None) -> bytes:

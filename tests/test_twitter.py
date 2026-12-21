@@ -1383,7 +1383,8 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
                                       "gmail_drafts": False, "keys": False,
                                       "vault": False, "vault_save": False,
                                       "attachments_send": False,
-                                      "attachments_read": False}  # fmt: skip
+                                      "attachments_read": False,
+                                      "teamwork": True, "teamwork_ticked": False}  # fmt: skip
     assert "twitter_read_timeline" in _x_tools(c, token)
     assert "twitter_like" not in _x_tools(c, token)
 
