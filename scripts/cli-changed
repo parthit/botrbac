@@ -3,7 +3,7 @@
 # the botrbac CLI does on a Mac, 1 when none can. CI's "Package" job uses it to decide whether
 # a pull request needs the macOS job (.github/workflows/ci.yml).
 #
-#   git diff --name-only HEAD^1 HEAD | scripts/cli-changed
+#   git diff --name-only --no-renames HEAD^1 HEAD | scripts/cli-changed
 #
 # The list: the CLI and the server code its tests drive, those tests and what they share,
 # and everything that shapes the wheel or the job itself.
@@ -11,7 +11,11 @@ set -euo pipefail
 while IFS= read -r path; do
   case "$path" in
     src/botrbac_cli/* | src/scoped_drive_mcp/terminal/*) exit 0 ;;
-    tests/test_terminal_* | tests/terminal_helpers.py | tests/conftest.py | tests/__init__.py) exit 0 ;;
+    tests/test_terminal_*) exit 0 ;;
+    # Any other test file runs on Linux only; what is left in tests/ is shared by the tests
+    # above (dash.py, terminal_helpers.py, conftest.py).
+    tests/test_*) ;;
+    tests/*) exit 0 ;;
     scripts/smoke-install | scripts/cli-changed | scripts/release.py) exit 0 ;;
     pyproject.toml | uv.lock | hatch_build.py | .python-version) exit 0 ;;
     .github/workflows/ci.yml | .github/workflows/release.yml) exit 0 ;;

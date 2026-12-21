@@ -221,14 +221,14 @@ jobs:
 
       # Whether the macOS job has anything to prove. Always, except on a pull request that
       # leaves the CLI, its tests and the packaging alone (scripts/cli-changed has the list).
-      # A diff that cannot be read counts as changed.
+      # A diff that cannot be read counts as changed, and a moved file counts under both names.
       - name: Does this change the CLI?
         id: cli
         env:
           EVENT: ${{ github.event_name }}
         run: |
           changed=true
-          if [ "$EVENT" = pull_request ] && files="$(git diff --name-only HEAD^1 HEAD)"; then
+          if [ "$EVENT" = pull_request ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
             printf '%s\n' "$files" | scripts/cli-changed || { [ $? -eq 1 ] && changed=false; }
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"

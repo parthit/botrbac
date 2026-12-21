@@ -215,6 +215,7 @@ def test_a_pull_request_runs_the_macos_job_only_when_it_changes_the_cli() -> Non
         "src/scoped_drive_mcp/terminal/ingest.py",
         "tests/test_terminal_cli.py",
         "tests/terminal_helpers.py",
+        "tests/dash.py",
         "tests/conftest.py",
         "scripts/smoke-install",
         "scripts/cli-changed",
@@ -231,6 +232,19 @@ def test_a_pull_request_runs_the_macos_job_only_when_it_changes_the_cli() -> Non
         "docs/security.md",
         "CHANGELOG.md",
     )
+    assert "git diff --name-only --no-renames HEAD^1 HEAD" in package
+    # A test file of its own kind runs on Linux only.
+    assert not _cli_changed("tests/test_scope.py")
+    # Whatever the terminal tests import from tests/ is on the list.
+    shared: set[str] = set()
+    for path in (REPO / "tests").glob("test_terminal_*.py"):
+        text = path.read_text()
+        shared |= set(re.findall(r"^\s*from tests\.(\w+) import", text, re.M))
+        for names in re.findall(r"^\s*from tests import ([\w, ]+)", text, re.M):
+            shared |= {n.strip() for n in names.split(",")}
+    assert "dash" in shared and "terminal_helpers" in shared
+    for name in sorted(shared):
+        assert _cli_changed(f"tests/{name}.py"), name
     # Every test file the job runs is on the list.
     assert 'uv run pytest -q -n auto -m "not wall_clock" tests/test_terminal_*.py' in macos
 
