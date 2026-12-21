@@ -4,7 +4,7 @@
 {% block title %}Allowed files{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
+{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab, tabs_used) }}
 {% if roles %}
 <p class="muted lead" id="audience-lead">An assistant connected without a file list can use all of these. One connected through a <a href="/connections#roles">file list</a> uses only the items marked for that list or for every assistant. An allowed folder includes everything inside it. Tick items to change who can use them, or to remove them.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can pass on what its files say, including the ones marked for every assistant.</span>{% endif %}</p>
 {% else %}
@@ -69,7 +69,7 @@
 <label class="batch-all-row" data-batch-reveal hidden>{{ batch_all("batch-allowed") }} Select all</label>
 {% endif %}
 {% if rows or root_folder_id %}
-<table class="cards" data-list>
+<table class="cards allowed-table" data-list>
   <thead><tr><th class="pick"><span class="sr-only">Select</span></th><th>Name</th><th>Type</th>{% if roles %}<th>Who can use it</th>{% endif %}<th>Added</th><th>How</th><th>Action</th></tr></thead>
   <tbody>
   {% if root_folder_id %}
@@ -119,7 +119,7 @@
 <div id="kept-out">
 <h{{ 3 if multi else 2 }} id="kept-out-title">Kept out of allowed folders <span class="count neutral">{{ kept_out | length }}</span></h{{ 3 if multi else 2 }}>
 <p class="muted">You removed these from a folder that is still allowed. Your assistants can’t open them, or anything inside them, under any file list. <b>Allow again</b> puts an item back under its folder.</p>
-<table class="cards" aria-labelledby="kept-out-title">
+<table class="cards allowed-table" aria-labelledby="kept-out-title">
   <thead><tr><th>Name</th><th>Type</th><th>Kept out since</th><th>Action</th></tr></thead>
   <tbody>
   {% for k in kept_out %}
@@ -147,7 +147,7 @@
 <section id="allowed-onedrive" aria-labelledby="allowed-onedrive-title">
 <h2 id="allowed-onedrive-title">From OneDrive <span class="count neutral">{{ onedrive_allowed | length }}</span></h2>
 {% if onedrive_allowed %}
-<table class="cards">
+<table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
   <tbody>
   {% for e in onedrive_allowed %}
@@ -176,7 +176,7 @@
 <section id="allowed-notion" aria-labelledby="allowed-notion-title">
 <h2 id="allowed-notion-title">From Notion <span class="count neutral">{{ notion_allowed | length }}</span></h2>
 {% if notion_allowed %}
-<table class="cards">
+<table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
   <tbody>
   {% for e in notion_allowed %}

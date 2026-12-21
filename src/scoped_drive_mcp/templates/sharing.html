@@ -2,8 +2,9 @@
 {% from "_tabs.html" import sharing_tabs %}
 {% from "_batch.html" import batch_bar, batch_check, batch_all with context %}
 {% block title %}Shared by me{% endblock %}
+{% from "_stage.html" import stage %}
 {% block content %}
-<h1>Sharing</h1>
+<div class="title-row"><h1>Sharing</h1>{{ stage("sharing") }}</div>
 {{ sharing_tabs('by-me') }}
 <div class="card">
   <h2>Who can read these</h2>

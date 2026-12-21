@@ -1,0 +1,61 @@
+{#- Connecting a service, wherever it is offered: Overview, /connect and Connections. What
+    the provider opens to Bot RBAC is shown right by the button, as Google's policy asks. -#}
+{% from "_stage.html" import stage %}
+
+{#- Everything between the summary and the button: what is granted, then the button itself,
+    which goes straight to the provider's consent screen. -#}
+{% macro connect_form(row, next) -%}
+{% set conn = row.connection %}
+{% if row.needs_upgrade %}
+<p class="warn" id="old-connection">Your earlier connection could reach your whole Drive, so Bot RBAC no longer uses it. Reconnecting ends it at Google first, then asks for access to only the files you pick. Afterwards, add your files again with <b>Add from Google Drive</b> on Files.</p>
+{% endif %}
+<dl class="grant">
+  {% for label, text in conn.facts %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
+</dl>
+{% if conn.warning %}<p class="warn small grant-warning">{{ conn.warning }}</p>{% endif %}
+<form method="post" action="/connect/{{ conn.key }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <button class="{{ 'primary' if conn.key == 'google_drive' }}" type="submit">{% if row.needs_upgrade %}Reconnect{% else %}Connect{% endif %} {{ conn.name }}</button>
+</form>
+{% if conn.key == "onedrive" %}
+<form method="post" action="/connect/onedrive">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <input type="hidden" name="access" value="read">
+  <button type="submit">Connect for reading only</button>
+</form>
+{% endif %}
+{%- endmacro %}
+
+{#- Disconnect says what happens to the list: Drive's is kept, the others are cleared
+    (connect_remove and the *_disconnect handlers). -#}
+{% macro disconnect_form(row) -%}
+{% set conn = row.connection %}
+<form class="inline" method="post" action="/connect/{{ conn.key }}/disconnect" data-confirm="Disconnect {{ conn.name }}? Assistants lose access to it immediately. {% if conn.key == 'google_drive' %}Your Allowed list is kept and applies again if you connect Drive again. Google may ask you to pick some files again.{% else %}What you allowed from it is cleared: if you connect it again, you choose again.{% endif %}" data-confirm-action="Disconnect">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="danger" type="submit">Disconnect</button>
+</form>
+{%- endmacro %}
+
+{% macro service_card(row, next) -%}
+{% set conn = row.connection %}
+<article class="card" id="connection-{{ conn.key }}">
+  <div class="card-head"><h3>{{ conn.name }} {{ stage(conn.key) }}</h3>
+    {% if row.needs_reconnect %}<span class="pill bad"><span aria-hidden="true">!</span> Reconnect needed</span>
+    {% elif row.connected %}<span class="pill ok"><span aria-hidden="true">✓</span> Connected</span>
+    {% else %}<span class="pill">Not connected</span>{% endif %}
+  </div>
+  <p class="muted">{{ conn.summary }}</p>
+  {% if row.detail %}<p class="small">{{ row.detail }}</p>{% endif %}
+  {% if row.needs_reconnect %}
+  <p class="warn" id="drive-ended">Google ended this connection, so your assistants can’t open your files until you connect again. Your allowed list is kept.</p>
+  <form class="inline" method="post" action="/connect/{{ conn.key }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="primary" type="submit">Reconnect {{ conn.name }}</button>
+  </form>
+  {% endif %}
+  {% if row.connected %}{{ disconnect_form(row) }}{% else %}{{ connect_form(row, next) }}{% endif %}
+</article>
+{%- endmacro %}

@@ -5,7 +5,7 @@
 {% block content %}
 <h1>Activity</h1>
 {{ activity_tabs('log', mailbox_tab) }}
-<p class="muted lead">Everything done with your files, newest first. File contents and search text are never recorded.</p>
+<p class="muted lead">Everything done with your files, newest first. File contents and search text are never recorded.{% if terminal_tab %} What coding agents did on your computers is under <a href="/terminal/activity">Terminal › Agent activity</a>.{% endif %}</p>
 <nav class="activity-filters" aria-label="Filter activity">
   <span class="filter-label">Show</span>
   {% for key, label, href, count in filters %}

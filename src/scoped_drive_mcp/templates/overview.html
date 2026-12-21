@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Overview{% endblock %}
 {% from "_icons.html" import icon %}
+{% from "_connect.html" import connect_form with context %}
+{% from "_stage.html" import stage %}
 {% block content %}
 <h1>Overview</h1>
 {% if notice %}
@@ -24,8 +26,8 @@
   <ol class="setup-steps">
     <li class="{{ 'done' if step_drive }}"{% if not step_drive %} id="connect-drive"{% endif %}><span class="tick" aria-hidden="true">{{ "✓" if step_drive else "1" }}</span>
       <div><b>Connect Google Drive</b>{% if step_drive %} <span class="sr-only">(done)</span>{% else %}
-        <p class="muted">Google asks once. Bot RBAC only ever sees files you pick.</p>
-        <p><a class="btn primary" href="/connect">Connect Google Drive</a></p>{% endif %}</div></li>
+        <p class="muted">Google asks once, on its own page. Bot RBAC only ever sees files you pick.</p>
+        {% for row in connections if row.connection.key == "google_drive" %}{{ connect_form(row, "/files") }}{% endfor %}{% endif %}</div></li>
     <li class="{{ 'done' if step_allow }}"><span class="tick" aria-hidden="true">{{ "✓" if step_allow else "2" }}</span>
       <div><b>Allow a file or folder</b>{% if step_allow %} <span class="sr-only">(done)</span>{% elif step_drive %}
         <p class="muted">Anything you pick in Google’s file picker is allowed straight away. Everything else stays refused.</p>
@@ -70,6 +72,10 @@
   </div>
 </div>
 {% endif %}
+{#- Counts show once there is something to count; an add-on's only while it is in use. -#}
+{% set people = mailbox_summary and (mailbox_summary.people or mailbox_summary.own or mailbox_summary.needs_approval) %}
+{% set received = shared_summary and shared_summary.item_count %}
+{% if allow_count or pending_count or grants or people or received or vault_count %}
 <h2 class="sr-only">At a glance</h2>
 <div class="grid stats">
   <div class="card stat">
@@ -84,32 +90,33 @@
     <span class="muted">{% if pending_count %}waiting for you{% else %}nothing waiting{% endif %}</span>
     <a href="/inbox">Open Inbox</a>
   </div>
-  {% if mailbox_summary or shared_summary %}
-  <div class="card stat" id="mailbox-summary">
-    <span class="stat-label">{{ icon("sharing") }}Sharing</span>
-    <b>{{ mailbox_summary.people if mailbox_summary else 0 }}</b>
-    <span class="muted">{{ "person" if mailbox_summary and mailbox_summary.people == 1 else "people" }} paired{% if mailbox_summary and mailbox_summary.own %}, plus {{ mailbox_summary.own }} pairing of your own assistants{% endif %}{% if shared_summary and shared_summary.item_count %} · {{ shared_summary.item_count }} item{{ "" if shared_summary.item_count == 1 else "s" }} shared with you{% endif %}</span>
-    {% if mailbox_summary and mailbox_summary.needs_approval %}<span class="pill pending"><span aria-hidden="true">●</span> {{ mailbox_summary.needs_approval }} need{{ "s" if mailbox_summary.needs_approval == 1 }} your approval</span>{% endif %}
-    {% if mailbox_summary and (mailbox_summary.people or mailbox_summary.needs_approval or mailbox_summary.own) %}<a href="/sharing">View sharing</a>{% else %}<a href="/sharing#pair-start">Invite someone</a>{% endif %}
-  </div>
-  {% endif %}
   <div class="card stat">
     <span class="stat-label">{{ icon("assistant") }}Assistants</span>
     <b>{{ grants | length }}</b>
     <span class="muted">connected{% set unwoken = missing_wakeups | map(attribute="grant_id") | unique | list %}{% if unwoken %} · {{ unwoken | length }} can’t be woken{% endif %}</span>
     <a href="/connections#assistants">View assistants</a>
   </div>
-  {% if vault_count is not none %}
+  {% if people or received %}
+  <div class="card stat" id="mailbox-summary">
+    <span class="stat-label">{{ icon("sharing") }}Sharing {{ stage("sharing") }}</span>
+    <b>{{ mailbox_summary.people if mailbox_summary else 0 }}</b>
+    <span class="muted">{{ "person" if mailbox_summary and mailbox_summary.people == 1 else "people" }} paired{% if mailbox_summary and mailbox_summary.own %}, plus {{ mailbox_summary.own }} pairing of your own assistants{% endif %}{% if shared_summary and shared_summary.item_count %} · {{ shared_summary.item_count }} item{{ "" if shared_summary.item_count == 1 else "s" }} shared with you{% endif %}</span>
+    {% if mailbox_summary and mailbox_summary.needs_approval %}<span class="pill pending"><span aria-hidden="true">●</span> {{ mailbox_summary.needs_approval }} need{{ "s" if mailbox_summary.needs_approval == 1 }} your approval</span>{% endif %}
+    <a href="/sharing">View sharing</a>
+  </div>
+  {% endif %}
+  {% if vault_count %}
   <div class="card stat" id="vault-summary">
-    <span class="stat-label">{{ icon("lock") }}Vault</span>
+    <span class="stat-label">{{ icon("lock") }}Vault {{ stage("vault") }}</span>
     <b>{{ vault_count }}</b>
-    <span class="muted">{% if vault_count %}saved item{{ "" if vault_count == 1 else "s" }}, only for assistants you choose{% else %}Keep passwords, keys and small files for assistants you choose{% endif %}</span>
+    <span class="muted">saved item{{ "" if vault_count == 1 else "s" }}, only for assistants you choose</span>
     <a href="/files?tab=vault">Open Vault</a>
   </div>
   {% endif %}
 </div>
+{% endif %}
 
-<h2>Connect an assistant</h2>
+<h2>{{ "Connect another assistant" if step_connect else "Connect an assistant" }}</h2>
 <div class="card" id="mcp-address">
   <ol class="connect-steps">
     <li>Copy this address.</li>
@@ -121,7 +128,7 @@
     <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
     <button type="button" data-copy="{{ mcp_url }}">Copy address</button>
   </div>
-  <details class="disclosure-form clients-how"{% if not step_connect %} open{% endif %}><summary>Steps for Claude, ChatGPT, Grok and others</summary>
+  <details class="disclosure-form clients-how"{% if step_allow and not step_connect %} open{% endif %}><summary>Steps for Claude, ChatGPT, Grok and others</summary>
   <ul class="clients">
     <li><b>Claude</b> <span class="muted">Settings → Connectors → Add custom connector, paste the address, and leave the other fields empty. Works on web, desktop and mobile.</span></li>
     <li><b>ChatGPT</b> <span class="muted">Needs developer mode: Settings → Apps → Create, with OAuth.</span></li>

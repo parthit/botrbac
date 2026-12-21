@@ -28,7 +28,7 @@ from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import FEATURES
 from ..wag import WagError
 from .account import browser_rows
-from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, describe_mime
+from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, beside, describe_mime
 from .kit import FormHandler, Handler, Kit
 
 # Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
@@ -297,6 +297,7 @@ def settings_pages(
                 "gmail_feature": ctx.gmail_offered(),
                 "keys_feature": ctx.keys is not None,
                 "vault_feature": ctx.item_vault is not None,
+                "vault_used": ctx.item_vault is not None and bool(ctx.item_vault.items()),
                 "features_shown": ",".join(
                     name
                     for name, shown in (
@@ -364,8 +365,14 @@ def settings_pages(
         )
 
     async def files_counts(request: Request) -> None:
-        """The Allowed tab's count, for the route to read beside the nav badges."""
-        request.state.allow_count = await blocking(ctx.allowed_total)
+        """The Allowed tab's count and which optional tabs are in use, for the route to read
+        beside the nav badges."""
+
+        def read() -> tuple[int, frozenset[str]]:
+            used = beside(ctx.sources_in_use)
+            return ctx.allowed_total(), used.result()
+
+        request.state.allow_count, request.state.tabs_used = await blocking(read)
 
     async def files_page(request: Request) -> Response:
         if getattr(request.state, "allow_count", None) is None:

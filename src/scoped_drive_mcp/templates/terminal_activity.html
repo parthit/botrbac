@@ -60,10 +60,11 @@
   </div>
 </details>
 {%- endmacro %}
+{% from "_stage.html" import stage %}
 {% block content %}
-<h1>Terminal</h1>
+<div class="title-row"><h1>Terminal</h1>{{ stage("terminal") }}</div>
 {{ terminal_tabs('activity') }}
-<p class="muted lead">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took.</p>
+<p class="muted lead">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took. What assistants did with your files is under <a href="/activity">Activity</a>.</p>
 {% if can_record and not recording %}
 <section class="card term-nudge" id="record-nudge">
   <p><b>You're seeing which tools agents used, not what they did with them.</b> Turn on <b>Record commands</b> to also see your prompts and the exact command behind every step. Only you can read them.</p>

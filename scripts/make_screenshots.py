@@ -47,6 +47,8 @@ sys.path.insert(0, str(REPO))
 from scoped_drive_mcp import audit  # noqa: E402
 from scoped_drive_mcp.config import Settings  # noqa: E402
 from scoped_drive_mcp.drive_client import FOLDER_MIME  # noqa: E402
+from scoped_drive_mcp.external import acting_as  # noqa: E402
+from scoped_drive_mcp.gmail.client import SCOPES as GMAIL_SCOPES  # noqa: E402
 from scoped_drive_mcp.server import build_app  # noqa: E402
 from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME  # noqa: E402
 from scoped_drive_mcp.store import MemoryStore, protocol  # noqa: E402
@@ -111,7 +113,26 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def serve(base: str, port: int, picker: bool = True) -> uvicorn.Server:
+EVERY_SERVICE = ("notion", "onedrive", "twitter", "gmail")
+
+
+def every_service() -> dict[str, object]:
+    """Made-up app keys for every optional service, so the site offers all of them. Nothing
+    is sent to one: connecting it here only goes as far as its sign-in address."""
+    keys: dict[str, object] = {"keys_enabled": True, "notion_allow_create": True}
+    for name in EVERY_SERVICE:
+        keys[f"{name}_oauth_client_id"] = "11111111-2222-3333-4444-555555555555"
+        keys[f"{name}_oauth_client_secret"] = "demo-" + secrets.token_hex(12)
+    return keys | {"twitter_allow_post": True, "twitter_allow_engage": True}
+
+
+def serve(
+    base: str,
+    port: int,
+    picker: bool = True,
+    offer_services: bool = False,
+    connect_services: bool = False,
+) -> uvicorn.Server:
     """Build the app as the tests do and serve it from a thread.
 
     `picker=False` leaves Google's file picker out, as a copy without its key does: the
@@ -128,6 +149,7 @@ def serve(base: str, port: int, picker: bool = True) -> uvicorn.Server:
         google_picker_api_key="demo-picker-key" if picker else None,
         google_cloud_project_number="000000000000" if picker else None,
         allowlist_cache_ttl=0,
+        **(every_service() if offer_services or connect_services else {}),  # type: ignore[arg-type]
     )
     drive = demo_drive()
     oauth = LocalOAuth(base)
@@ -139,6 +161,14 @@ def serve(base: str, port: int, picker: bool = True) -> uvicorn.Server:
         owner_drive_factory=lambda _token: drive.as_user(OWNER),
         oauth=oauth,
     )
+    if connect_services:
+        # Connected, as after each service's own consent screen. Their tokens are made up.
+        vault = app.state.dashboard.vault
+        with acting_as(OWNER):
+            vault.set_notion("demo", None, OWNER)
+            vault.set_onedrive("demo", "demo", OWNER, 4e9)
+            vault.set_twitter("demo", "demo", OWNER, 4e9)
+            vault.set_gmail("demo", "demo", OWNER, 4e9, " ".join(GMAIL_SCOPES))
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):

@@ -1,67 +1,38 @@
 {% extends "base.html" %}
-{% block title %}Connections{% endblock %}
+{% from "_connect.html" import connect_form, disconnect_form, service_card with context %}
+{% block title %}Connect Google Drive{% endblock %}
 {% block content %}
-<section class="hero narrow app-hero">
-  {% if drive_connected %}
-  <h1>Services</h1>
-  <p class="sub">You are signed in as <b>{{ owner }}</b>. An assistant can only use the items you allow from a connected service.</p>
-  {% else %}
-  <p class="eye">One more step</p>
-  <h1>Connect your services</h1>
-  <p class="sub">You are signed in as <b>{{ owner }}</b>. Connect a service so you can choose what an assistant may use from it. Nothing is reachable until you connect it and allow specific items.</p>
-  {% endif %}
-</section>
+{% set drive = rows | selectattr("connection.key", "equalto", "google_drive") | first %}
+{% set others = rows | rejectattr("connection.key", "equalto", "google_drive") | list %}
+{% if drive_connected %}
+<h1>Services</h1>
+<p class="muted lead">You are signed in as <b>{{ owner }}</b>. An assistant can only use the items you allow from a connected service.</p>
+{% else %}
+<h1>Connect Google Drive</h1>
+<p class="muted lead">You are signed in as <b>{{ owner }}</b>. Connect Drive, then pick the files and folders your assistants may use. They can open nothing else.</p>
+{% endif %}
 {% if waiting_client and not drive_connected %}
 <div class="warn" role="status" id="waiting-client"><b>{{ waiting_client }} is waiting to connect.</b> Connect Google Drive first, then you’ll be asked to Allow it.</div>
 {% endif %}
-
-<div class="grid">
-  {% for row in rows %}
-  {% set conn = row.connection %}
-  <article class="card" id="connection-{{ conn.key }}">
-    <h2>{{ conn.name }}</h2>
-    <p>
-      {% if row.connected %}<span class="pill ok"><span aria-hidden="true">✓</span> Connected</span>
-      {% else %}<span class="pill bad"><span aria-hidden="true">!</span> Not connected</span>{% endif %}
-    </p>
-    <p class="muted">{{ conn.summary }}</p>
-    {% if row.connected %}
-    <form class="inline" method="post" action="/connect/{{ conn.key }}/disconnect" data-confirm="Disconnect {{ conn.name }}? Assistants lose access to it immediately.">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="danger" type="submit">Disconnect</button>
-    </form>
-    {% else %}
-    {% if row.needs_upgrade %}
-    <p class="warn" id="old-connection">Your earlier connection could reach your whole Drive, so Bot RBAC no longer uses it. Reconnecting ends it at Google first, then asks for access to only the files you pick. Afterwards, add your files again with <b>Add from Google Drive</b> on Files.</p>
-    {% endif %}
-    <dl class="grant">
-      {% for label, text in conn.facts %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
-    </dl>
-    {% if conn.warning %}<p class="warn small grant-warning">{{ conn.warning }}</p>{% endif %}
-    <form method="post" action="/connect/{{ conn.key }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="next" value="{{ next }}">
-      <button class="primary" type="submit">{% if row.needs_upgrade %}Reconnect {{ conn.name }}{% else %}Allow Bot RBAC to access {{ conn.name }}{% endif %}</button>
-    </form>
-    {% if conn.key == "onedrive" %}
-    <form method="post" action="/connect/onedrive">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="next" value="{{ next }}">
-      <input type="hidden" name="access" value="read">
-      <button type="submit">Connect for reading only</button>
-    </form>
-    {% endif %}
-    {% endif %}
-  </article>
-  {% endfor %}
-  <article class="card placeholder">
-    <h2>More services</h2>
-    <p class="muted">Other services will appear here as they are added. Each one is its own permission, asked for only when you connect it.</p>
-  </article>
-</div>
+<section class="card connect-first" id="connection-google_drive" aria-label="Google Drive">
+  {% if drive_connected %}
+  <div class="card-head"><h2>Google Drive</h2><span class="pill ok"><span aria-hidden="true">✓</span> Connected</span></div>
+  <p class="muted">{{ drive.connection.summary }}</p>
+  {{ disconnect_form(drive) }}
+  {% else %}
+  {{ connect_form(drive, next if next != "/" else "/files") }}
+  {% endif %}
+</section>
 {% if drive_connected and next and next != "/" %}
 <div class="actions" id="continue">
   <a class="btn primary" href="{{ next }}">{% if waiting_client %}Continue to {{ waiting_client }}{% else %}Continue where you left off{% endif %}</a>
 </div>
+{% endif %}
+{% if others %}
+<details class="extras" id="other-services">
+  <summary>Add another service <span class="muted">{{ others | map(attribute="connection.name") | join(", ") }}</span></summary>
+  <p class="muted">Optional, and separate from Drive: each one asks for its own permission, and assistants get only what you allow from it.</p>
+  <div class="grid">{% for row in others %}{{ service_card(row, next) }}{% endfor %}</div>
+</details>
 {% endif %}
 {% endblock %}
