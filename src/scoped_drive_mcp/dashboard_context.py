@@ -284,6 +284,18 @@ class DashboardContext:
             total += len(self.notion.allowlist.entries())
         return total
 
+    def sources_in_use(self) -> frozenset[str]:
+        """Which optional parts of Files this person uses: a connected service, or anything
+        in the Vault. The others stay folded under Extras."""
+        used = {
+            "notion": lambda: self.notion_record() is not None,
+            "onedrive": lambda: self.onedrive_record() is not None,
+            "twitter": lambda: self.twitter_record() is not None,
+            "gmail": lambda: self.gmail_record() is not None,
+            "vault": lambda: self.item_vault is not None and bool(self.item_vault.items()),
+        }
+        return frozenset(key for key, check in used.items() if check())
+
     def connection_rows(self) -> list[dict[str, Any]]:
         """Each connection offered here and whether this person has finished it."""
         rows = []

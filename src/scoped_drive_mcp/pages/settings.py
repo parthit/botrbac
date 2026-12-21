@@ -28,7 +28,7 @@ from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
 from ..policy import FEATURES
 from ..wag import WagError
 from .account import browser_rows
-from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, describe_mime
+from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, beside, describe_mime
 from .kit import FormHandler, Handler, Kit
 
 # Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
@@ -177,7 +177,7 @@ def settings_pages(
         role_items: dict[str, int] = {}
         if ctx.agent_roles is not None:
             # What a role reaches: its own items and the ones marked for every assistant.
-            shared = ctx.agent_roles.shared()
+            shared = ctx.agent_roles.shared(listed=True)
             role_items = {
                 r.slug: sum(1 for i in dict.fromkeys([*r.items, *shared]) if i in entries)
                 for r in ctx.agent_roles.all()
@@ -297,6 +297,7 @@ def settings_pages(
                 "gmail_feature": ctx.gmail_offered(),
                 "keys_feature": ctx.keys is not None,
                 "vault_feature": ctx.item_vault is not None,
+                "vault_used": ctx.item_vault is not None and bool(ctx.item_vault.items()),
                 "features_shown": ",".join(
                     name
                     for name, shown in (
@@ -325,7 +326,7 @@ def settings_pages(
                 "roles": [{"role": r, "live": [i for i in r.items if i in entries]} for r in roles],
                 # Marked for every assistant on Files, Allowed: each role reaches these too.
                 "shared_count": (
-                    sum(1 for i in ctx.agent_roles.shared() if i in entries)
+                    sum(1 for i in ctx.agent_roles.shared(listed=True) if i in entries)
                     if ctx.agent_roles is not None
                     else 0
                 ),
@@ -364,8 +365,14 @@ def settings_pages(
         )
 
     async def files_counts(request: Request) -> None:
-        """The Allowed tab's count, for the route to read beside the nav badges."""
-        request.state.allow_count = await blocking(ctx.allowed_total)
+        """The Allowed tab's count and which optional tabs are in use, for the route to read
+        beside the nav badges."""
+
+        def read() -> tuple[int, frozenset[str]]:
+            used = beside(ctx.sources_in_use)
+            return ctx.allowed_total(), used.result()
+
+        request.state.allow_count, request.state.tabs_used = await blocking(read)
 
     async def files_page(request: Request) -> Response:
         if getattr(request.state, "allow_count", None) is None:

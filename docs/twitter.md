@@ -30,16 +30,17 @@ assistants may take. Only actions this deployment offers are shown.
   the action's name, and the assistant is told to ask the person rather than try another way.
 - **Assistants can see the list.** `twitter_list_allowed` (and `list_allowed` under `services.x`) returns
   `actions`, e.g. `{"read": true, "search": true, "post": false, "reply": true}`. An action is `true` only
-  when it is ticked, the X connection was granted what it needs, and the calling assistant's role and own
+  when it is ticked, the X connection was granted what it needs, and the calling assistant's access level and own
   switches allow it.
-- **It adds to roles, never replaces them.** Writes still need an editing connection (**Read and edit** or
+- **It adds to the access level, never replaces it.** Writes still need an editing connection (**Read and edit** or
   **Full**). A ticked write does nothing for a read-only assistant.
 - **Then per assistant.** Under **Connections → Assistants**, each connected app has two switches (also on
   its consent page): **X (Twitter)**, whether it reaches X at all, and **Act on X for you**, whether it may
   use the write actions ticked here. So Claude can post while Cursor only reads and Grok can't see X.
   An app without **X (Twitter)** has no `twitter_` tools; one without **Act on X for you** has no
-  write tools. **Act on X for you** always starts unticked, also for apps connected before it existed.
-  Pre-shared `API_TOKENS` have no switches: only their role and this list apply.
+  write tools. Both start unticked when you approve a new assistant. Assistants approved before the switches existed keep
+  **X (Twitter)** and start without **Act on X for you**.
+  Pre-shared `API_TOKENS` have no switches: only their access level and this list apply.
 - **The allowed accounts and lists stay visible.** `twitter_list_allowed` lists them even with Read and
   Search off, so an assistant can tell the person what it could reach; it can't read any post.
 - **A choice outlives the setting.** If the operator turns `TWITTER_ALLOW_POST` or `TWITTER_ALLOW_ENGAGE`

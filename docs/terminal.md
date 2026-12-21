@@ -55,7 +55,7 @@ flowchart TB
         gw --> log
     end
     gw -- "allowed calls only" --> mcp["MCP servers<br/>(GitHub, Slack…)"]
-    log -. "sent each minute by the gateway,<br/>after botrbac run, on botrbac sync" .-> site["Bot RBAC website<br/>Terminal → Activity"]
+    log -. "sent each minute by the gateway,<br/>after botrbac run, on botrbac sync" .-> site["Bot RBAC website<br/>Terminal → Agent activity"]
     site -. "role refreshed" .-> role
 ```
 
@@ -216,7 +216,7 @@ to wrap.
   terminal's role itself narrow, or block the agent's shell tool with the hook below.
 - `--task "fix the flaky login test"` says what the session is for. It is recorded only sealed, with
   [Record commands](terminal-reference.md#record-commands) on, and shown on the session page.
-- **Terminal → Activity** links each call to its session. The session page shows the tree of sessions
+- **Terminal → Agent activity** links each call to its session. The session page shows the tree of sessions
   started under it and lets you **revoke** it, which blocks it and everything under it the next time the
   terminal checks in (about a minute while online). A session can be revoked, and its page opened, even
   after its rows have aged out of the log.
@@ -245,7 +245,7 @@ Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with t
 | "The code expired before it was approved" | The code is good for 10 minutes. Run `botrbac login` again and approve straight away |
 | `✗ no policy cached`, or `offline for more than N days` | `botrbac sync` while online. The role's offline grace sets N ([Offline](terminal-reference.md#offline)) |
 | The agent can read but not edit or run commands | New computers start as **Read-only**. Pick a wider role for the computer on **Terminal → Terminals** |
-| One tool you want is blocked | Open **Terminal → Activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
+| One tool you want is blocked | Open **Terminal → Agent activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
 | `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
 | `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded` (`--allow-unguarded` checks MCP tools outside the gateway against the role rather than blocking them; it turns no check off). In Codex, also run `/hooks` once to trust it |
 | Hooks stopped working after reinstalling or moving botrbac | The hook holds botrbac's full path. Run `botrbac hooks install <agent> --user` again, then `botrbac doctor` |

@@ -9,10 +9,11 @@ One word for each thing. The website, the docs and the messages an assistant get
 | **Allowed list** | What your assistants may use. A folder includes what is inside it | "allowlist" in the code |
 | **Access level** | What an assistant may do: **Read only**, **Read and edit**, **Full** (also move to trash) | `viewer`, `editor`, `admin` in the API and settings |
 | **File list** | A part of your Allowed list, with its own address, for an assistant that should not see all of it | "named role" and `/mcp/role/<name>` in the code |
-| **Tool role** | The tools and programs coding agents on a computer may use | "role" on the Terminal pages |
+| **Tool role** | The tools and programs coding agents on a computer may use | "role" on the Terminal pages, the only place the dashboard says it |
 | **Access request** | What you get when an assistant asks for something not on the list. It carries an **approval link** | |
 | **Pairing** | A link you approved between two of your assistants, or between you and another person | `request_link`, `link_id` in the tools |
 | **Sharing list** | What people you paired with may read. Separate from the Allowed list | |
+| **Extra** | A part beyond the core (Files, Connections, Activity): Mailbox, Vault, Keys, X, Gmail and others. Off or folded away until you use it, and marked **Beta** or **Experimental** on the dashboard | "feature", "switch" in the code |
 | **Vault item** | A stored value an assistant may read by asking, each read logged | |
 | **Key** | A Vault item an assistant can use and never read | |
 | **Admin** | The person who runs a copy of Bot RBAC (`OWNER_EMAIL`). Not an access level | "operator", "owner" in the settings |

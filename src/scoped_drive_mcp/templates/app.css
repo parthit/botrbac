@@ -2402,11 +2402,11 @@ button.is-busy::after, .btn.is-busy::after {
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; }
 }
 
-/* A long label on a narrow phone ("Allow Bot RBAC to access Google Drive") wraps inside
-   its card instead of pushing the page sideways. */
-.card form > button.primary { max-width: 100%; }
+/* A long label on a narrow phone ("Connect for reading only") wraps inside its card instead
+   of being cut off or pushing the page sideways. */
+.card form > button { max-width: 100%; }
 @media (max-width: 480px) {
-  .card form > button.primary { white-space: normal; height: auto; min-height: 44px; padding-block: 10px; line-height: 1.25; text-align: center; }
+  .card form > button { white-space: normal; height: auto; min-height: 44px; padding-block: 10px; line-height: 1.25; text-align: center; }
 }
 .pair-sides { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
 .board { margin: 12px 0; }
@@ -2486,7 +2486,7 @@ table.cards th, .gtable thead th, .role-table thead th, dt, .crumbs, .inbox-meta
 }
 table.cards td::before { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink2); }
 /* Page titles: confident, not shouting. */
-main > h1, main .inbox-head h1, .guide-head h1 { font-size: clamp(34px, 4vw, 48px); }
+main > h1, main .inbox-head h1, main .title-row h1, .guide-head h1 { font-size: clamp(34px, 4vw, 48px); }
 /* Every tick box and radio is at least 22px, beside its label. */
 input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; accent-color: var(--accent); flex: none; vertical-align: middle; }
 label.check, label.role { cursor: pointer; }
@@ -2648,3 +2648,65 @@ details.consent-more > summary .muted { font-weight: 400; }
 .plain-list li { padding: 6px 0; border-top: 1px solid var(--line); }
 .plain-list li:first-child { border-top: 0; }
 form + p.small { margin-top: 10px; }
+
+/* "Beta" / "Experimental" beside a part's name (_stage.html). Outlined, so it never looks
+   like a state such as Connected. */
+.pill.stage { background: transparent; border: 1px solid var(--line2); color: var(--ink2); padding: 1px 8px; vertical-align: middle; }
+h2 .pill.stage, h3 .pill.stage, dt .pill.stage { letter-spacing: 0; text-transform: none; }
+.lead .pill.stage { margin-right: 4px; }
+.title-row h1 { margin: 0; }
+.title-row { margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+
+/* Optional parts, folded under one line that says what is inside (or how many are on). */
+details.extras { margin: 12px 0; border-top: 1px solid var(--line); }
+details.extras > summary { list-style: none; cursor: pointer; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding: 8px 0 8px 18px; font-weight: 600; }
+details.extras > summary::-webkit-details-marker { display: none; }
+details.extras > summary::before { content: "›"; position: absolute; left: 2px; top: 10px; font-weight: 600; transition: transform 0.15s; }
+details[open].extras > summary::before { transform: rotate(90deg); }
+details.extras > summary .muted { font-weight: 400; font-size: 15px; }
+.card details.extras > :last-child { margin-bottom: 12px; }
+.tabs-extras { margin: 0; border: 0; display: inline-flex; flex: none; }
+.tabs-extras > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; color: var(--ink2); font-weight: 500; font-size: 15px; white-space: nowrap; }
+.tabs-extras > summary::-webkit-details-marker { display: none; }
+.tabs-extras > summary::after { content: "›"; font-weight: 600; transition: transform 0.15s; }
+.tabs-extras[open] > summary::after { transform: rotate(90deg); }
+.tabs-extras > summary:focus-visible { outline-offset: -3px; border-radius: 6px; }
+@media (max-width: 720px) {
+  .tabs-extras { display: block; max-width: 100%; }
+  .tabs-extras[open] { flex: 1 1 100%; }
+  .tabs-extras > summary { box-shadow: inset 0 -1px 0 var(--line); }
+}
+details.card.advanced > summary h2 { margin: 0; }
+details.card.advanced[open] > summary { margin-bottom: 12px; }
+
+/* /connect: Drive alone, at reading width. */
+.connect-first { max-width: 640px; }
+
+/* Settings: one card per topic, its parts as rows between hairlines. */
+.set-rows { padding-block: 0; }
+.set-row { padding: 20px 0; }
+.set-row + .set-row { border-top: 1px solid var(--line); }
+.set-row > :last-child { margin-bottom: 0; }
+
+/* Phones: activity filters wrap, so no chip runs off the edge. */
+@media (max-width: 640px) {
+  .activity-filters { flex-wrap: wrap; overflow-x: visible; margin-right: 0; padding-right: 0; gap: 6px; }
+  .activity-filters .filter-label { flex-basis: 100%; }
+  .activity-filters .chip { font-size: 14px; padding: 0 12px; max-width: 100%; }
+}
+/* Allowed items as cards: the name with Remove beside it, and the rest on one small line. */
+@media (max-width: 900px) {
+  table.allowed-table, table.allowed-table tbody { display: block; }
+  table.allowed-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.allowed-table tbody tr { position: relative; display: block; min-height: 68px; margin-bottom: 8px; padding: 10px 122px 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  table.allowed-table:has(> thead th.pick) tbody tr { padding-left: 50px; }
+  table.allowed-table tbody td, table.allowed-table:has(> thead th.pick) td.pick + td { display: inline; border: 0; padding: 0; text-align: left; font-size: 14px; color: var(--ink2); }
+  table.allowed-table tbody td::before, table.allowed-table:has(> thead th.pick) td.pick + td::before { display: none; }
+  table.allowed-table tbody td[data-label="Name"], table.allowed-table:has(> thead th.pick) td.pick + td { display: block; margin-bottom: 2px; font-size: 16px; font-weight: 500; color: var(--ink); }
+  table.allowed-table tbody td:not([data-label="Name"], .pick, [data-label="Action"]) + td:not([data-label="Action"])::before { display: inline; content: "· "; font: inherit; color: var(--ink3); letter-spacing: 0; }
+  table.allowed-table td[data-label="Name"] a { padding: 6px 0; }
+  table.allowed-table tbody td[data-label="Action"] { position: absolute; right: 14px; top: 12px; display: block; max-width: 104px; }
+  table.allowed-table:has(> thead th.pick) td.pick { position: absolute; top: 14px; left: 14px; }
+  table.allowed-table .pill { padding: 1px 8px; }
+}
+p#extras { margin-top: 20px; }

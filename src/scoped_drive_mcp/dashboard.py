@@ -693,7 +693,12 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
             "error.html", 404, message="This page doesn’t exist.", title="Page not found"
         )
 
-    connections_reads = warming(ctx.allowlist.entries, my_roles, ctx.connection_rows, my_grants)
+    def my_vault() -> Any:
+        return ctx.item_vault.items() if ctx.item_vault is not None else None
+
+    connections_reads = warming(
+        ctx.allowlist.entries, my_roles, ctx.connection_rows, my_grants, my_vault
+    )
     routes = [
         Route("/confirm.js", confirm_script, methods=["GET"]),
         Route("/login", safely(signin.login), methods=["GET"]),
@@ -742,7 +747,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     my_grants,
                     lambda: ctx.first_reads.recent() if ctx.first_reads else None,
                     files.own_connector_noted,
-                    lambda: ctx.item_vault.items() if ctx.item_vault is not None else None,
+                    my_vault,
                     lambda: ctx.notice.current() if ctx.notice is not None else None,
                 ),
             ),

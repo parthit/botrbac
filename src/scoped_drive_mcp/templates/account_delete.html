@@ -15,7 +15,7 @@
     <dt>Ended</dt>
     <dd>{% if services %}Bot RBAC’s access to {{ services | join(", ") }}, and every{% else %}Every{% endif %} browser signed in here, including this one.{% if onedrive_on and "OneDrive" in services %} Microsoft lists the permission until you remove it in your Microsoft account.{% endif %}</dd>
     <dt>Not touched</dt>
-    <dd>Your files in Google Drive{% if onedrive_on %}, OneDrive{% endif %} and Notion stay exactly as they are, with any changes your assistants already made.</dd>
+    <dd>Your files in Google Drive, OneDrive and Notion stay exactly as they are, with any changes your assistants already made.</dd>
     <dt>Kept</dt>
     <dd>People you paired with keep the lines in their own activity that mention you, and any file you sent them that they saved.</dd>
   </dl>

@@ -430,7 +430,7 @@ Every decision is written to `~/.config/botrbac/audit.db` and sent when the site
 minute from a running gateway, when a gateway or `botrbac run` ends, and on `botrbac sync`. Rows have an id,
 so a batch sent twice is stored once. An upload can be answered 409 (another upload from this terminal is
 under way) or 429 (the terminal's daily row budget, `TERMINAL_ACTIVITY_ROWS_PER_DAY`, is used up); the
-rows wait on the computer and are sent later. Only one sync runs at a time on a computer. **Terminal → Activity** marks rows that were recorded offline and
+rows wait on the computer and are sent later. Only one sync runs at a time on a computer. **Terminal → Agent activity** marks rows that were recorded offline and
 sent later. Rows are chained as they are written (below), so rows deleted or changed on the computer while
 it was offline show up as missing or altered once it syncs.
 
@@ -597,7 +597,7 @@ field are in the row (`src/botrbac_cli/chain.py`). A queue from before this star
 are sent as they were.
 
 The site works each hash out again over exactly what the computer sent, and checks it against the last
-row it accepted from that terminal. On **Terminal → Activity** a row that is not `ok` gets a badge:
+row it accepted from that terminal. On **Terminal → Agent activity** a row that is not `ok` gets a badge:
 
 - **rows missing before**: its seq jumps (`gap`). Rows were deleted on the computer, or have not been sent
   yet; a row that turns up later and links on both sides fills the gap.
@@ -616,7 +616,7 @@ checks its signature against the key pinned at login, and says whether the row t
 here, unchanged. It exits 1 if anything is wrong. If the checkpoint's row was already pruned locally, it
 says "Not verified" rather than "Record intact", and exits 1 when fewer sent rows remain than botrbac
 keeps. With no rows recorded yet it says "Nothing to verify yet". After `botrbac logout` it still checks
-the kept checkpoint, with the site's key that logout leaves in `state.json`. **Terminal → Activity → Checkpoints** downloads every
+the kept checkpoint, with the site's key that logout leaves in `state.json`. **Terminal → Agent activity → Checkpoints** downloads every
 terminal's checkpoint, with the site's public key, as JSON.
 
 What this shows and what it doesn't. Deleting, reordering or editing rows on the computer breaks the
@@ -653,7 +653,7 @@ there, so it would read like evidence without being any.
 
 ### Record commands
 
-Turn it on under **Terminal → Activity** to see the exact command each agent ran, secrets included: a
+Turn it on under **Terminal → Agent activity** to see the exact command each agent ran, secrets included: a
 shell tool's command line, another tool's input (for Write, the file it wrote), the MCP arguments the
 gateway passed on, and the whole `botrbac run` command line. Blocked calls are recorded too. Each one is
 cut at 8,000 characters. It is off until you turn it on, and applies to all your terminals.
@@ -697,9 +697,9 @@ ended.
 When a call fails, the hook counts how many times in a row that same call (same tool, same input) has now
 failed, for that agent session and helper agent. Any other call that finishes, or the same call
 succeeding, starts the count again. From the second failure the `result` row carries `repeat`, and
-**Terminal → Activity** says "The same call failed 4 times in a row."
+**Terminal → Agent activity** says "The same call failed 4 times in a row."
 
-That only shows it. To stop it, turn on **Stop repeats** under **Terminal → Activity** (Recording,
+That only shows it. To stop it, turn on **Stop repeats** under **Terminal → Agent activity** (Recording,
 exports and webhook). The signed policy then carries `repeat_limit` (5), and the check before a call
 blocks one that has already failed 5 times in a row. The agent is told to read the error and change the
 call or do something else; once any other call has finished, the same call may run again. The block is a
@@ -769,7 +769,7 @@ a helper agent.
 
 ### Export and webhook
 
-**Terminal → Activity** exports CSV, JSON lines, or OpenTelemetry logs
+**Terminal → Agent activity** exports CSV, JSON lines, or OpenTelemetry logs
 (`/terminal/activity/export?format=otlp`): OTLP/JSON with one `resourceLogs` → `scopeLogs` → `logRecords`
 entry per row, ready for an OTLP collector's file or HTTP receiver. Attributes follow OpenTelemetry semantic
 conventions 1.37.0 where one fits: `gen_ai.tool.name`, `gen_ai.tool.call.id` (from `tool_use_id`),

@@ -203,7 +203,7 @@ Preview deployments are usually behind Vercel's login, so use the production URL
 ## 5. Sign in and allow a test folder
 
 1. Open `https://<your-domain>/` → **Sign in with Google**. Google asks only for your email.
-2. The **Connect your services** page opens. Click **Allow Bot RBAC to access Google Drive** and allow it
+2. The **Connect your services** page opens. Click **Connect Google Drive** and allow it
    with the same account. That is a second Google screen, for Drive. (Later, this lives under
    **Connections → Services**.)
 3. In Drive, make a folder `Bot RBAC test` with a doc inside ("Test plan"). Put another doc ("Private note")
@@ -283,7 +283,8 @@ Google OAuth client from step 1 with `http://localhost:8000/auth/callback` as a 
 
 Without one, two things still work:
 
-- **The dashboard with made-up data:** `uv run python scripts/demo.py`, then open the sign-in address
+- **The dashboard with made-up data:** `uv run python scripts/demo.py` (`--new-account` for a new account's
+  empty pages, `--every-service` for a copy that offers every service), then open the sign-in address
   it prints: you are the demo person at once. Nothing is sent to Google; everything is lost when it stops.
 - **The MCP endpoint:** with only the two secrets in `.env`, `/mcp` answers a static token (see
   [MCP Inspector](#talking-to-it-from-an-assistant) below). Tools list and run; Drive tools say Drive is

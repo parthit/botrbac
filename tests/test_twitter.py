@@ -1281,7 +1281,7 @@ ALL_X = "mailbox,shared,x,x_write"
 
 
 @with_all
-def test_consent_offers_x_ticked_when_connected_and_acting_unticked(c, x, x_oauth) -> None:
+def test_consent_offers_x_unticked_even_when_connected(c, x, x_oauth) -> None:
     from tests.test_mcp_oauth import GROK, auth_params, register
 
     x_oauth.grant = WITH_ENGAGE
@@ -1289,7 +1289,7 @@ def test_consent_offers_x_ticked_when_connected_and_acting_unticked(c, x, x_oaut
     client_id = register(c, GROK).json()["client_id"]
     page = c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
     assert 'name="features_shown" value="mailbox,shared,x,x_write,vault,vault_save"' in page
-    assert 'name="feature_x" value="on" checked' in page
+    assert 'name="feature_x" value="on">' in page
     assert 'name="feature_x_write" value="on">' in page
     assert "Act on X for you" in page
 
@@ -1349,6 +1349,7 @@ def test_x_switches_change_in_settings_on_the_next_call(c, x, x_oauth) -> None:
     set_actions(c, "read", "like")
     gid, token = _oauth_app(c, "Claude", role="editor", features_shown=ALL_X, feature_x="on")
     page = c.get("/connections").text
+    # Connected with X on: it stays on, whatever a new approval starts with.
     assert 'name="feature_x" value="on" checked' in page
     assert 'name="feature_x_write" value="on">' in page
     assert "twitter_like" not in _x_tools(c, token)

@@ -11,7 +11,7 @@ running (health checks, the log schema, alerts, backups, upgrades) is in
 | --- | --- | --- |
 | One assistant is acting oddly | **Connections → Assistants → Disconnect** on that app | Its tokens, its wake-up, its pairings with your other assistants |
 | You are not sure which one | **Connections → Assistants → Disconnect all assistants** | Every connected app and terminal of your account at once, including approvals not yet used |
-| A file should not be reachable | **Files → Remove** (or untick it) | That item and everything under it, for every assistant, within `ALLOWLIST_CACHE_TTL` (2 s) |
+| A file should not be reachable | **Files → Remove** | That item and everything under it, for every assistant, within `ALLOWLIST_CACHE_TTL` (2 s) |
 | A paired person should not read your Sharing list | **Sharing → Pairings → Turn off** | Their reads of your Sharing list; their files to you (or use **Stop files from them**) |
 | You left a browser signed in, or a dashboard session may be stolen | **Settings → Sign out everywhere** | Every dashboard session of your account. Assistants stay connected |
 | Someone else's account on your server is misused (operator) | Take the address out of `ALLOWED_EMAILS` and redeploy. To delete what is stored for it as well, **Reset** it on `/admin` ([teams.md](teams.md#remove-a-person)) | Their sessions, assistants, terminals and connections |
@@ -82,7 +82,7 @@ If you do not know which row it is, take the first until you do.
    you keep backups made with it.
 
 What the steps do not carry over: **the Terminal audit webhook's secret** (make a new one under
-**Terminal → Activity → Recording, exports and webhook** and give it to the receiver), and **commands recorded earlier in Terminal activity**, which can no longer be
+**Terminal → Agent activity → Recording, exports and webhook** and give it to the receiver), and **commands recorded earlier in Terminal activity**, which can no longer be
 opened. Computers get the new policy key at their next sign-in refresh, within an hour, and block tools
 until then.
 

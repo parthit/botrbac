@@ -1,23 +1,23 @@
-# Tools and roles
+# Tools and access levels
 
-What a connected assistant can call, by role. Pairing, the mailbox and sharing between people are in [sharing.md](sharing.md).
+What a connected assistant can call, by access level. Pairing, the mailbox and sharing between people are in [sharing.md](sharing.md).
 
 Through a file list's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first seven tools, the
 write tools for your own files (`save_export`, `create_folder`, `create_doc`, `upload_file`,
 `update_file_content`, `rename_file`, `trash_file`) and the chunked upload tools (`start_upload`,
-`append_chunk`, `finish_upload`, `cancel_upload`, into the role's own folders only) are offered, at the lower
-of the connection's level and the role's. A role with
+`append_chunk`, `finish_upload`, `cancel_upload`, into the list's own folders only) are offered, at the lower
+of the connection's level and the list's. A list with
 **May message your other assistants** ticked also offers the mailbox tools, limited to pairings between your
-own assistants ([roles.md](roles.md#roles-that-message-each-other)). Files on those messages need the role's
+own assistants ([roles.md](roles.md#file-lists-that-message-each-other)). Files on those messages need the list's
 own **Send attachments** and **Open attachments** boxes too ([below](#files-on-messages-attachments)).
 
-The columns are the three access levels you choose for an assistant on the dashboard: **viewer** is
-**Read only**, **editor** is **Read and edit**, and **admin** is **Full** (read, edit and trash). The short
-words are the stored names, used in `API_TOKENS` and in `role`; assistants are told the dashboard's words. ✓
+The columns are the three access levels you choose for an assistant on the dashboard: **Read only**,
+**Read and edit**, and **Full** (read, edit and trash). The names in brackets, `viewer`, `editor` and
+`admin`, are the stored ones, used in `API_TOKENS` and in `role`; assistants are told the dashboard's words. ✓
 means the tool is offered at that level; an empty cell means it is not, and the assistant does not see it.
 A tool that is offered is listed only once its feature is set up ([below](#which-tools-are-listed)).
 
-| Tool | viewer | editor | admin |
+| Tool | Read only (`viewer`) | Read and edit (`editor`) | Full (`admin`) |
 | --- | :---: | :---: | :---: |
 | `list_allowed()` (role, connected services, first allowed items, limits; [below](#what-can-i-reach-list_allowed)) | ✓ | ✓ | ✓ |
 | `search_files(query, max_results?, page_token?)` | ✓ | ✓ | ✓ |
@@ -116,7 +116,7 @@ A tool that is offered is listed only once its feature is set up ([below](#which
 | `save_drop(drop_id)` |  | ✓ | ✓ |
 | `trash_file(file_id)` (recoverable from Drive's trash for 30 days) |  |  | ✓ |
 
-On top of the role, every X tool except `twitter_list_allowed` also needs the person to have turned that
+On top of the access level, every X tool except `twitter_list_allowed` also needs the person to have turned that
 action on for their assistants ([twitter.md](twitter.md#what-assistants-may-do)); otherwise it answers
 `twitter_action_off`.
 
@@ -158,7 +158,7 @@ content edited by an editor token); things inside a granted folder can.
 An assistant reads the whole tool list each time it connects, so the list holds only what is of use to this
 person now:
 
-- the tools its access level, its switches and its role allow (calls to anything else are refused);
+- the tools its access level, its switches and its file list allow (calls to anything else are refused);
 - Notion, OneDrive, X and Gmail tools once that service is connected, and the Keys tools once an API key is
   saved;
 - the mailbox, board, plan, checkout, attachment and webhook tools once two of your own assistants are paired.
@@ -181,7 +181,7 @@ its allowed values.
 
 ### When a tool is refused
 
-When a tool is refused because the item isn't shared (not because of the role), the result is an error like:
+When a tool is refused because the item isn't shared (not because of the access level), the result is an error like:
 
 ```json
 {"error": "access_required", "request_id": "…", "approval_url": "https://<project>.vercel.app/requests/…",
@@ -221,7 +221,7 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | --- | --- | --- |
 | `access_required` | the item is not on the Allowed list, or (Keys) the endpoint is outside what the saved key takes | show `approval_url`, wait, retry |
 | `permission_denied` | the connection's access level (or a switched-off tool) does not allow this tool; the message names the level it needs and where it is set | tell the human; do not retry |
-| `role_scope` | a file list does not include this item | tell the human; the owner edits the role, there is no approval link |
+| `role_scope` | a file list does not include this item | tell the human; the owner edits the file list, there is no approval link |
 | `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
 | `access_denied` | the owner denied a request for this item (also from `request_access`) | do not ask again; tell the human |
 | `forbidden` | the action is not allowed on this item (e.g. renaming an item granted directly), or the item is outside the Allowed list on a deployment without access requests | do not retry |
@@ -248,8 +248,8 @@ Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not
 
 - `access_level`: **Read only**, **Read and edit** or **Full**, the dashboard's words, and below Full
   `change_access_level`: what a higher level adds and where you change it;
-- `role`: the stored name of the same level, `viewer`, `editor` or `admin` (and `named_role` through a named
-  role's address);
+- `role`: the stored name of the same level, `viewer`, `editor` or `admin` (and `named_role` through a
+  file list's address);
 - `more_features`: what this server offers that this connection does not have now, each with `status`
   (`not_set_up`, or `off_for_this_app` when only the app's own switch is off), what it `lets_you` do, and `how`
   you turn it on. Left out when there is nothing to add;
@@ -260,7 +260,7 @@ Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not
 - `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
 
 It shows nothing the per-service list tools would not show the same caller: a service whose list tool the
-caller may not call is left out, a file list sees only the role's own items, and other people's names
+caller may not call is left out, a file list sees only its own items, and other people's names
 appear only in `list_shared_with_me`.
 
 ## Continuing a list, a search or a long read
@@ -277,7 +277,7 @@ reach the rest (a higher `max_results`, up to 100 posts, or a narrower query).
 A page token is not a cursor from Google, Microsoft or Notion, and it is not a pass:
 
 - It only records how many items of that listing were already returned. Each page runs the whole call again,
-  with the same allowlist, role and pairing checks as a first call, and skips that many. A folder taken off the
+  with the same allowlist, access level and pairing checks as a first call, and skips that many. A folder taken off the
   Allowed list, or a pairing that ended, refuses the next page like any other call.
 - It is signed and tied to the tool, the caller (account, connection, role) and the listing (the folder, the
   query, the other person's email). A token that was edited, made up, or issued to another caller or for
@@ -396,7 +396,7 @@ one message, oldest first, with `can_open` (and `blocked_reason` when the connec
 (`next_byte_offset` → `byte_offset`). When the server has `APP_BASE_URL`, the answer
 also has `download_url`, which fetches the whole file for 5 minutes. The link is an opaque random token
 (nothing in it names you or the app). Each time it is opened, the reader must still be able to see the
-message and still be allowed to open the file: switching **Open attachments** off, narrowing the role's
+message and still be allowed to open the file: switching **Open attachments** off, narrowing the file list's
 kinds or size, or disconnecting the app stops a link already handed out (403, logged as a refusal). Anyone
 holding the link can use it until it expires, so treat it like the file itself. Downloads are limited to 60
 per address every 5 minutes. The file is always served as a download (`application/octet-stream`,
@@ -406,11 +406,11 @@ per address every 5 minutes. The file is always served as a download (`applicati
 
 - for an app connected to `/mcp`, the owner ticks **Send attachments** and **Open attachments** on its card
   in **Connections**, **Assistants** (both need **Message your other assistants** too);
-- for a file list, the owner ticks them on the role ([roles.md](roles.md#files-on-messages)), and can also
-  limit which kinds of file (the table above) and how large a file (1, 5 or 10 MB) the role may open;
+- for a file list, the owner ticks them on the list ([roles.md](roles.md#files-on-messages)), and can also
+  limit which kinds of file (the table above) and how large a file (1, 5 or 10 MB) it may open;
 - API tokens never have them.
 
-The reader's own rights decide what it may open: a role limited to text gets `attachment_blocked` for a PNG
+The reader's own rights decide what it may open: a file list limited to text gets `attachment_blocked` for a PNG
 even if the sender could send it.
 
 **Safety.** Every file is untrusted data, like a message body. Its type must be on the list above and its

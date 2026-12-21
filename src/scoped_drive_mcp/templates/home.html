@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Roles for your AI agents{% endblock %}
+{% block title %}Access control for your AI agents{% endblock %}
 {#- The brand leads the homepage title, so it is not appended a second time. -#}
 {% block full_title %}Bot RBAC: Role-based access control for AI assistants{% endblock %}
 {% block og_title %}Bot RBAC: Pick what agents see. Refuse the rest.{% endblock %}
@@ -11,10 +11,11 @@
 {{ ld.software_app() }}
 {{ ld.speakable([".hero h1", ".hero .sub"]) }}
 {% endblock %}
+{% from "_stage.html" import stage %}
 {% block content %}
 <section class="hero">
   <h1>Pick what agents see.<br>Refuse the rest.</h1>
-  <p class="sub">Give each AI agent a role. Claude, ChatGPT, Grok or Cursor open only the Drive, Notion and OneDrive files you allow. Claude Code, Codex, Cursor or Gemini CLI use only the tools their role allows.</p>
+  <p class="sub">You pick what each AI agent may use; everything else is refused. Claude, ChatGPT or Grok open only the Drive, Notion and OneDrive files you allow. Claude Code or Codex use only tools you choose.</p>
   {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
   <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick. Each computer you add to Terminal is its own approval.</p>
   <div class="ctas">
@@ -29,7 +30,7 @@
   <p class="define" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools. Read what <a href="/docs/access-control-for-ai-assistants">RBAC for AI assistants</a> means.</p>
   <details class="disclosure exact" id="exactly" data-track="Exactly what Bot RBAC can see">
     <summary>Exactly what Bot RBAC can see</summary>
-    <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. Files an assistant reads go only to the assistants you connect. They are not stored here, sold, used for advertising, or used to train a model.</p>
+    <p>Signing in asks Google only for your email. Connecting Google Drive is a separate step: Google then lets Bot RBAC open only the files and folders you pick in Google’s file picker, plus files it creates for you. The rest of your Drive stays closed to it. Of the files you pick, your assistant can open only the ones on your Allowed list. Notion and OneDrive are optional, each with its own permission screen and its own list. Files an assistant reads go only to the assistants you connect. Bot RBAC does not keep, sell, use for ads or train AI models on them. The assistant’s maker receives what it reads, and its own terms and settings decide what happens to it there.</p>
     <p>Terminal is separate. The <code>botrbac</code> command on your computer checks each tool call against that computer’s role and sends the activity log to your account. A computer is added only when you approve its code in the browser.</p>
   </details>
 </section>
@@ -39,17 +40,18 @@
   <div class="products three">
     <article class="card product" id="files">
       <h3>People who connect assistants to their files</h3>
-      <p>Add one address to Claude, ChatGPT, Grok or Cursor. It opens only the Drive, Notion and OneDrive items on your list, and asks you for anything else.</p>
+      <p>Add one address to Claude, ChatGPT, Grok or Cursor. It opens only the Google Drive files on your list, and asks you for anything else.</p>
     </article>
     <article class="card product" id="terminal">
-      <h3>Developers running coding agents</h3>
+      <h3>Developers running coding agents {{ stage("terminal") }}</h3>
       <p>Claude Code, Codex, Cursor or Gemini CLI run behind a tool role you set here. Tools and programs outside it are blocked and logged.</p>
     </article>
     <article class="card product" id="people">
-      <h3>Teams that share with each other</h3>
+      <h3>Teams that share with each other {{ stage("sharing") }}</h3>
       <p>Pair with someone, and their assistant reads only what you put on your Sharing list.</p>
     </article>
   </div>
+  <p class="muted" id="extras"><b>Start with Google Drive.</b> The rest is optional and off until you set it up: Notion, OneDrive and file lists (Beta); Gmail, X, a vault for keys, and messages between your own assistants (Experimental).</p>
 </section>
 
 <section class="preview" id="how" aria-labelledby="preview-title">
@@ -80,13 +82,13 @@
 
 <section class="roles" aria-labelledby="roles-title">
   <h2 class="section-title" id="roles-title">What can each access level do?</h2>
-  <p class="lead">Each assistant you connect gets one of three levels. Every level reaches only the items on your list, and none can share files, change permissions or delete anything for good.</p>
+  <p class="lead">Each assistant you connect gets one of three levels. Every level reaches only the items on your list, and none can change who a file is shared with in Drive, or delete anything for good.</p>
   <table class="role-table">
     <caption class="sr-only">What a connected assistant can do at each access level</caption>
     <thead><tr><th scope="col">Access level</th><th scope="col">What the assistant can do</th></tr></thead>
     <tbody>
       <tr><th scope="row">Read only</th><td>List, search, read, download and export allowed items, and ask you for access to something else.</td></tr>
-      <tr><th scope="row">Read and edit</th><td>Everything in Read only, plus create folders and documents, upload, update and rename files, and send a file to someone you paired with.</td></tr>
+      <tr><th scope="row">Read and edit</th><td>Everything in Read only, plus create folders and documents, upload, update and rename files, and send a copy of an allowed file to someone you paired with.</td></tr>
       <tr><th scope="row">Full</th><td>Everything in Read and edit, plus move a file to Drive’s trash, where it can be recovered for 30 days.</td></tr>
     </tbody>
   </table>
@@ -96,7 +98,7 @@
   <h2 id="closing-title">Start with one file.</h2>
   <ol class="closing-steps" id="setup">
     <li><b>Sign in</b> with Google (only your email is shared).</li>
-    <li><b>Connect</b> Google Drive, then Notion or OneDrive if you like.</li>
+    <li><b>Connect</b> Google Drive.</li>
     <li><b>Allow</b> one file, and add one address to your assistant.</li>
   </ol>
   <p class="lead">Everything else stays closed, and you can take any of it back.</p>

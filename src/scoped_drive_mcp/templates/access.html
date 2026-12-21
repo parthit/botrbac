@@ -4,13 +4,16 @@
 {% block title %}Allowed files{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
+{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab, tabs_used) }}
 {% if roles %}
 <p class="muted lead" id="audience-lead">An assistant connected without a file list can use all of these. One connected through a <a href="/connections#roles">file list</a> uses only the items marked for that list or for every assistant. An allowed folder includes everything inside it. Tick items to change who can use them, or to remove them.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can pass on what its files say, including the ones marked for every assistant.</span>{% endif %}</p>
 {% else %}
 <p class="muted lead">Every assistant you connected can use these files and folders. An allowed folder includes everything inside it. Remove takes an item off the list. Tick several to remove them together.</p>
 {% endif %}
-{% set multi = onedrive_allowed is not none or notion_allowed is not none %}
+{#- A service nobody uses here has no empty section of its own. -#}
+{% set onedrive_shown = onedrive_allowed or (onedrive_allowed is not none and "onedrive" in tabs_used) %}
+{% set notion_shown = notion_allowed or (notion_allowed is not none and "notion" in tabs_used) %}
+{% set multi = onedrive_shown or notion_shown %}
 <section id="allowed-drive"{% if multi %} aria-labelledby="allowed-drive-title"{% endif %}>
 {% if multi %}<h2 id="allowed-drive-title">From Google Drive <span class="count neutral">{{ rows | length + (1 if root_folder_id else 0) }}</span></h2>{% endif %}
 {% if not drive_connected %}
@@ -69,7 +72,7 @@
 <label class="batch-all-row" data-batch-reveal hidden>{{ batch_all("batch-allowed") }} Select all</label>
 {% endif %}
 {% if rows or root_folder_id %}
-<table class="cards" data-list>
+<table class="cards allowed-table" data-list>
   <thead><tr><th class="pick"><span class="sr-only">Select</span></th><th>Name</th><th>Type</th>{% if roles %}<th>Who can use it</th>{% endif %}<th>Added</th><th>How</th><th>Action</th></tr></thead>
   <tbody>
   {% if root_folder_id %}
@@ -109,8 +112,9 @@
 {% endif %}
 <div class="card empty" data-empty{% if rows or root_folder_id or filtered %} hidden{% endif %}>
   {% if multi %}<h3>Nothing from Google Drive is allowed</h3>{% else %}<h2>Nothing is allowed</h2>{% endif %}
-  <p>Choose <b>Add from Google Drive</b> on Files and pick a file or folder. Your assistants can’t open anything until you do.</p>
+  {% if drive_connected %}<p>Choose <b>Add from Google Drive</b> on Files and pick a file or folder. Your assistants can’t open anything until you do.</p>
   <p><a class="btn primary" href="/files">Go to Files</a></p>
+  {% else %}<p>Once Google Drive is connected, pick the files and folders your assistants may open.</p>{% endif %}
 </div>
 </div>
 {% if kept_out %}
@@ -119,7 +123,7 @@
 <div id="kept-out">
 <h{{ 3 if multi else 2 }} id="kept-out-title">Kept out of allowed folders <span class="count neutral">{{ kept_out | length }}</span></h{{ 3 if multi else 2 }}>
 <p class="muted">You removed these from a folder that is still allowed. Your assistants can’t open them, or anything inside them, under any file list. <b>Allow again</b> puts an item back under its folder.</p>
-<table class="cards" aria-labelledby="kept-out-title">
+<table class="cards allowed-table" aria-labelledby="kept-out-title">
   <thead><tr><th>Name</th><th>Type</th><th>Kept out since</th><th>Action</th></tr></thead>
   <tbody>
   {% for k in kept_out %}
@@ -143,11 +147,11 @@
 </div>
 {% endif %}
 </section>
-{% if onedrive_allowed is not none %}
+{% if onedrive_shown %}
 <section id="allowed-onedrive" aria-labelledby="allowed-onedrive-title">
 <h2 id="allowed-onedrive-title">From OneDrive <span class="count neutral">{{ onedrive_allowed | length }}</span></h2>
 {% if onedrive_allowed %}
-<table class="cards">
+<table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
   <tbody>
   {% for e in onedrive_allowed %}
@@ -172,11 +176,11 @@
 {% endif %}
 </section>
 {% endif %}
-{% if notion_allowed is not none %}
+{% if notion_shown %}
 <section id="allowed-notion" aria-labelledby="allowed-notion-title">
 <h2 id="allowed-notion-title">From Notion <span class="count neutral">{{ notion_allowed | length }}</span></h2>
 {% if notion_allowed %}
-<table class="cards">
+<table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
   <tbody>
   {% for e in notion_allowed %}

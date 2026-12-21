@@ -210,6 +210,9 @@ def test_menu_items_have_icons_and_help_and_settings_stay_in_view(owner_c) -> No
 
 
 def test_overview_cards_and_empty_states_have_icons(owner_c) -> None:
+    # Nothing to count yet: no tiles, only what to do next.
+    assert 'class="stat-label"' not in owner_c.get("/overview").text
+    post(owner_c, "/grant", file_id="proj")
     page = owner_c.get("/overview").text
     assert page.count('<span class="stat-label"><svg class="icon"') >= 3
     empty = owner_c.get("/files?q=nothing-is-called-this").text

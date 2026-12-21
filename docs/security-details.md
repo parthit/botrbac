@@ -130,8 +130,8 @@ How an assistant proves who it is and what its role lets it call.
   command-line argument, so it doesn't land in shell history.
 - <a id="oauth-for-assistants"></a>**OAuth for assistants:** remote MCP clients that cannot hold a static bearer register themselves and send you
   through a consent page. Access tokens last about an hour and refresh tokens about 30 days; only their
-  SHA-256 hashes are stored. The connection acts on `/mcp` with the role you choose on the consent page
-  (Read only unless you pick more) and still cannot pass the allowlist. Under **Also allow**, the consent page has a box
+  SHA-256 hashes are stored. The connection acts on `/mcp` with the access level you choose on the consent page
+  (Read only unless you pick more) and still cannot pass the allowlist. Under **Extras**, the consent page has a box
   each for **Message your other assistants** (the Mailbox) and **Shared with me**; the section starts
   closed unless one of its boxes starts ticked. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
@@ -141,7 +141,7 @@ How an assistant proves who it is and what its role lets it call.
   apps on plain `/mcp`, as [sharing.md](sharing.md) describes; never a file list without its mailbox, and
   never one that cannot see the held item); Shared with me starts ticked only when someone already
   shares with you. Where X is set up there are two more: **X (Twitter)**
-  (every `twitter_` tool; starts ticked only when X is connected) and **Act on X for you** (posting,
+  (every `twitter_` tool; starts unticked, even when X is connected) and **Act on X for you** (posting,
   replying, liking and reposting; always starts unticked). All can be changed per app in Connections, where
   each change (or **Save changes** without JavaScript) sends the app's level and its boxes together to
   `/oauth/grants/features`, which logs only a real change; the level
@@ -178,7 +178,7 @@ How an assistant proves who it is and what its role lets it call.
   own metadata (never one carried in the grant), be addressed to this server, live 10 minutes at most,
   and be used once. The token it buys lasts five minutes and has no refresh token; disconnecting ends it
   at once. Issuers are limited to `WAG_ISSUER_HOSTS`, and keys are fetched only from public addresses on
-  those hosts. Every agent of one issuer shares that connection's role. The agent's id is in the
+  those hosts. Every agent of one issuer shares that connection's access level. The agent's id is in the
   activity log, but `nickname` is never used.
 
 ### Access requests, emails and notifications

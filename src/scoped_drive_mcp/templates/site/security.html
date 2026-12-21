@@ -23,9 +23,9 @@
 <p>Because the stored Drive token only carries <code>drive.file</code>, a leaked one reaches only the files you picked, not your Drive. The person who runs the server is in the same position. If you would rather hold that token yourself, <a href="/docs/self-hosting">run your own copy</a>.</p>
 
 <h2 id="checked">Is every call really checked?</h2>
-<p class="answer">Yes. For every tool call Bot RBAC fetches the requested item fresh from the service and walks up its parent folders until it reaches an allowed item; otherwise the call is refused. Searches only look inside allowed folders, and each result is checked again. A role or item that cannot be read refuses the call rather than allowing it.</p>
+<p class="answer">Yes. For every tool call Bot RBAC fetches the requested item fresh from the service and walks up its parent folders until it reaches an allowed item; otherwise the call is refused. Searches only look inside allowed folders, and each result is checked again. An access level or item that cannot be read refuses the call rather than allowing it.</p>
 <ul class="pts">
-  <li><b>No dangerous tools.</b> There is no tool to move, share, change permissions or permanently delete. Trash needs the Full role and can be undone for 30 days.</li>
+  <li><b>No dangerous tools.</b> There is no tool to move, share, change permissions or permanently delete. Trash needs Full access and can be undone for 30 days.</li>
   <li><b>No widening by structure.</b> Shortcuts are never followed, parents can never be changed, and a file with several parents is in scope only through a parent chain that reaches an allowed item.</li>
   <li><b>No probing.</b> An unknown id gets the same approval link as an unpicked file, carrying no name or content.</li>
   <li><b>Strict web pages.</b> Pages are served with a strict Content-Security-Policy and cannot be framed; dashboard cookies do not work on the MCP address and assistant tokens do not work on the dashboard.</li>
@@ -37,10 +37,10 @@
 
 <h2 id="injection">Can a document make my assistant misbehave?</h2>
 <p class="answer">It can try. Text in a file can be written to steer an assistant, which the <a href="https://genai.owasp.org/llm-top-10/" rel="noopener">OWASP Top 10 for LLM Applications</a> lists as prompt injection. Bot RBAC marks file contents as untrusted and wraps them in markers a document cannot fake, but it cannot control what a model does with the text it reads.</p>
-<p>What limits the damage is what the assistant can reach: only allowed items, and only the tools its role allows. So give an app <b>Read only</b> unless it really needs to write, allow only folders whose contents you trust, and use the client’s own tool filter where it has one. Prompt injection within the allowlist is a known limit, not a bug the project can fix on its own.</p>
+<p>What limits the damage is what the assistant can reach: only allowed items, and only the tools its access level allows. So give an app <b>Read only</b> unless it really needs to write, allow only folders whose contents you trust, and use the client’s own tool filter where it has one. Prompt injection within the allowlist is a known limit, not a bug the project can fix on its own.</p>
 
 <h2 id="not-recalled">What can Bot RBAC not undo?</h2>
-<p class="answer">Anything an assistant already received. Revoking stops the next call within about two seconds, but a file an assistant read is now with that assistant’s provider under its own terms. Bot RBAC cannot recall it. That is why the safest defaults are a short Allowed list, Read only roles, and disconnecting apps you no longer use.</p>
+<p class="answer">Anything an assistant already received. Revoking stops the next call within about two seconds, but a file an assistant read is now with that assistant’s provider under its own terms. Bot RBAC cannot recall it. That is why the safest defaults are a short Allowed list, Read only access, and disconnecting apps you no longer use.</p>
 <ul class="pts">
   <li><b>Forget</b> (on Files) takes an item off every list, but Google still opens a picked file to the app. Only removing the app in your Google Account closes that.</li>
   <li><b>Anything placed inside an allowed folder</b>, by you or anyone with access, becomes visible to the assistant.</li>

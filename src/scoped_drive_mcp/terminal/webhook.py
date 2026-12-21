@@ -1,6 +1,6 @@
 """The outgoing audit webhook: accepted Terminal rows, posted to the owner's URL.
 
-The owner sets an https URL on Terminal → Activity. Saving it makes a secret, shown
+The owner sets an https URL on Terminal → Agent activity. Saving it makes a secret, shown
 once. After each audit batch is stored, the rows it added are posted there as JSON,
 signed with HMAC-SHA256 over `<timestamp>.<body>`:
 

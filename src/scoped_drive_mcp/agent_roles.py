@@ -284,9 +284,14 @@ class AgentRoles:
         self.store.hset(self.key, slug, role.to_json())
         return role
 
-    def shared(self) -> tuple[str, ...]:
-        """The items every role reaches. Anything missing or unreadable is nothing."""
-        raw = self.store.hget(self.key, EVERYONE_FIELD)
+    def shared(self, *, listed: bool = False) -> tuple[str, ...]:
+        """The items every role reaches. Anything missing or unreadable is nothing.
+        `listed`: take them from the read `all()` makes, for a page that shows both."""
+        raw = (
+            self.store.hgetall(self.key).get(EVERYONE_FIELD)
+            if listed
+            else self.store.hget(self.key, EVERYONE_FIELD)
+        )
         if not raw:
             return ()
         try:

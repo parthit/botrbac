@@ -114,7 +114,7 @@ the live APIs.
 
 ## What you get
 
-- **A list you control.** Allow a file or a folder (a folder includes what is inside it). Untick it and
+- **A list you control.** Allow a file or a folder (a folder includes what is inside it). Remove it and
   the next call is refused within about 2 seconds.
 - **Approval links.** When an assistant asks for something not on the list, it gets a link to show you.
   You approve or deny it in the dashboard. With a mail server set, the link is also emailed to you.
@@ -127,7 +127,7 @@ An assistant is refused a file that is not on the list, and reads it after you a
 
 <p align="center"><img src="docs/images/demo.gif" width="760" alt="Animation: read_file is refused with access_required and an approval link; the person clicks Approve; the file is on the Allowed list; the same call returns the file"></p>
 
-| An access request | The activity log | Choosing an app's role |
+| An access request | The activity log | Choosing an app's access level |
 | --- | --- | --- |
 | [<img src="docs/images/request.png" alt="Inbox: Claude asks for a file, with Approve and Deny buttons">](docs/images/request.png) | [<img src="docs/images/activity.png" alt="Activity: reads, refusals and approvals, newest first">](docs/images/activity.png) | [<img src="docs/images/app-role.png" alt="Consent page: Read only, Read and edit, or Full">](docs/images/app-role.png) |
 
@@ -234,7 +234,7 @@ Everything is in [docs/](docs/README.md), which lists every page by what you are
 
 | If you are… | Start with |
 | --- | --- |
-| Using it | [FAQ and troubleshooting](docs/faq.md), [tools and roles](docs/tools.md), [file lists](docs/roles.md), [sharing with people](docs/sharing.md) |
+| Using it | [FAQ and troubleshooting](docs/faq.md), [tools and access levels](docs/tools.md), [file lists](docs/roles.md), [sharing with people](docs/sharing.md) |
 | Deciding whether to trust it | [What to know](#what-to-know-before-you-trust-it), [security](docs/security.md), [SECURITY.md](SECURITY.md) |
 | Running a copy | [Self-hosting](docs/self-hosting.md), [for a team](docs/teams.md), [operations](docs/operations.md), [incident response](docs/incident-response.md) |
 | Changing the code | [CONTRIBUTING.md](CONTRIBUTING.md), [architecture](docs/architecture.md), [development notes](docs/development.md) |

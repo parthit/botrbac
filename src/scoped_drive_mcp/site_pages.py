@@ -32,7 +32,7 @@ class FaqItem:
     anchor: str = ""  # id of the question on /faq, so a guide can link straight to it
 
 
-_UPDATED = dt.date(2026, 12, 7)
+_UPDATED = dt.date(2026, 12, 21)
 _NEW = dt.date(2026, 12, 10)
 _RBAC_GUIDE = dt.date(2026, 12, 14)
 
@@ -51,7 +51,7 @@ SITE_PAGES: list[SitePage] = [
         "/docs/how-it-works",
         "site/how_it_works.html",
         "How Bot RBAC checks every AI assistant call",
-        "How Bot RBAC checks each AI assistant call: the role check, the allowlist check, "
+        "How Bot RBAC checks each AI assistant call: the access level, the Allowed list, "
         "approval links for anything else, and how fast revoking takes effect.",
         _UPDATED,
         "How it works",
@@ -70,7 +70,7 @@ SITE_PAGES: list[SitePage] = [
         "site/connect.html",
         "Connect Claude, ChatGPT or Grok to Bot RBAC",
         "Step by step: connect Claude, ChatGPT, Grok or Cursor to Google Drive through Bot RBAC, "
-        "choose a role, and check that unlisted files are refused.",
+        "choose an access level, and check that unlisted files are refused.",
         _UPDATED,
         "Connect an assistant",
     ),
@@ -199,7 +199,7 @@ FAQ_ITEMS: list[FaqItem] = [
         "What is Bot RBAC?",
         "Bot RBAC is an open-source access-control gateway between AI assistants and your files. "
         "RBAC stands for role-based access control. You connect Claude, ChatGPT, Grok or Cursor "
-        "to one MCP address, tick the Google Drive, Notion or OneDrive items it may use, and "
+        "to one MCP address, allow the Google Drive, Notion or OneDrive items it may use, and "
         "every call is checked against that list before the assistant gets anything back.",
         "what-is-bot-rbac",
     ),
@@ -213,8 +213,8 @@ FAQ_ITEMS: list[FaqItem] = [
     ),
     FaqItem(
         "Does Bot RBAC store my files?",
-        "No. Files an assistant reads pass through and are not kept, sold, used for "
-        "advertising or used to train a model. Bot RBAC stores what it needs to check calls: "
+        "No. Files an assistant reads pass through; Bot RBAC does not keep, sell or train "
+        "on them. The assistant's maker receives them under its own terms. Bot RBAC stores "
         "your lists and the names on them, your connections, encrypted tokens and an activity "
         "log without file contents. A file sent to a paired person is held briefly, encrypted.",
         "store-files",
@@ -222,9 +222,9 @@ FAQ_ITEMS: list[FaqItem] = [
     FaqItem(
         "Which AI assistants work with Bot RBAC?",
         "Claude, ChatGPT, Grok, Cursor and Muse connect with OAuth to one address that ends in "
-        "/mcp, and each connection gets its own role. On your own computer, Bot RBAC Terminal "
-        "puts Claude Code, Codex, Cursor and Gemini CLI behind a role you define on the website, "
-        "including which tools and shell programs they may use.",
+        "/mcp, and each connection gets its own access level. On your computer, Bot RBAC Terminal "
+        "puts Claude Code, Codex, Cursor and Gemini CLI behind a tool role you define on the "
+        "website, including which tools and shell programs they may use.",
         "which-assistants",
     ),
     FaqItem(
@@ -245,7 +245,7 @@ FAQ_ITEMS: list[FaqItem] = [
     ),
     FaqItem(
         "How do I revoke an assistant's access?",
-        "Untick the item on Files, disconnect the assistant under Connections, or disconnect the "
+        "Remove the item on Files, disconnect the assistant under Connections, or disconnect the "
         "whole service. The next call is refused, within about two seconds on every server "
         "instance. Connections also has Disconnect all assistants for emergencies. Anything an "
         "assistant already read is not recalled, so give Read only unless an app must write.",
@@ -279,8 +279,8 @@ FAQ_ITEMS: list[FaqItem] = [
         "What is MCP?",
         "MCP, the Model Context Protocol, is an open standard for connecting AI assistants to "
         "tools and data. An MCP server offers tools such as read_file or search_files, and the "
-        "assistant calls them. Bot RBAC is an MCP server that checks each call against your role "
-        "and Allowed list before it reaches Google Drive, Notion or OneDrive.",
+        "assistant calls them. Bot RBAC is an MCP server that checks each call against the access "
+        "level and Allowed list you set before it reaches Google Drive, Notion or OneDrive.",
         "what-is-mcp",
     ),
     FaqItem(

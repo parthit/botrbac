@@ -2056,6 +2056,10 @@
       });
       if (!scroll) return;
       var target = id && document.getElementById(id);
+      // A link to something inside a fold opens the fold.
+      for (var fold = target; fold && fold !== root; fold = fold.parentNode) {
+        if (fold.tagName === "DETAILS") fold.open = true;
+      }
       // A tab keeps the page heading and the tabs in view; a deeper anchor scrolls to it.
       if (!target) window.scrollTo(0, 0);
       else target.scrollIntoView();

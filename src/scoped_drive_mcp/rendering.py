@@ -21,6 +21,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 from .bridge.common import Access
 from .config import DEFAULT_SOURCE_REPO, clean_source_repo
 from .humanize import assistant_label, human_size, requester_label, when
+from .maturity import maturity
 from .observability import current_request_id
 from .pages.common import ROLE_LABELS, describe_mime, icon_kind, shared_href
 from .security_headers import PICKER_CSP, PICKER_TEMPLATES, direct_drop_csp
@@ -93,6 +94,7 @@ def observability_on() -> bool:
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
 _env.globals["request_id"] = current_request_id
+_env.globals["maturity"] = maturity
 _env.globals["site"] = {
     "base_url": "",
     "contact": None,
@@ -203,6 +205,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("twitter_tab", getattr(request.state, "twitter_tab", False))
     ctx.setdefault("gmail_tab", getattr(request.state, "gmail_tab", False))
     ctx.setdefault("vault_tab", getattr(request.state, "vault_tab", False))
+    ctx.setdefault("tabs_used", getattr(request.state, "tabs_used", ()))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
     ctx.setdefault("terminal_tab", getattr(request.app.state, "terminal_tab", False))

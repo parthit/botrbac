@@ -630,7 +630,7 @@ this outside the sandbox too; see [terminal-reference.md](terminal-reference.md#
 
 **On the website.** When the run ends, `vm run` hands each `call` row to the audit queue as an
 `effects` row, if the computer is logged in (at most 2,000 per run; the rest stay in the file).
-Terminal > Activity shows it as a step marked "In the sandbox", with a line such as "In the
+Terminal > Agent activity shows it as a step marked "In the sandbox", with a line such as "In the
 sandbox: changed 3 files (2 not named in the call); the sandbox refused 1 thing (1 not named in
 the call)." The counts are always sent. The file and host names are sent only with **Record
 commands** on, sealed to the site's key like commands are. The command itself is never sent from

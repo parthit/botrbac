@@ -19,13 +19,13 @@
     <tr><th scope="row">Upload files into the chat</th><td>Only the copies you upload</td><td>Yes, by hand</td><td>Not applicable</td><td>None, but copies go stale and nothing is written back</td></tr>
     <tr><th scope="row">A second Google account with one shared folder</th><td>The folder you share with that account</td><td>Yes</td><td>No; one account per boundary</td><td>Another account to sign in to and keep tidy</td></tr>
     <tr><th scope="row">Hosted scoped-Drive gateways (PortEden is one)</th><td>Depends on the product</td><td>Check the vendor’s documentation</td><td>Check the vendor’s documentation</td><td>See the vendor’s pricing</td></tr>
-    <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you tick, and Google opens only the files you picked</td><td>Yes</td><td>Yes: Read only, Read and edit, Full, or a file list of its own</td><td>Free and open source; hosted, or self-hosted on Vercel’s free plan</td></tr>
+    <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you allow, and Google opens only the files you picked</td><td>Yes</td><td>Yes: Read only, Read and edit, Full, or a file list of its own</td><td>Free and open source; hosted, or self-hosted on Vercel’s free plan</td></tr>
   </tbody>
 </table>
 </div>
 
 <h2 id="built-in">Why not just use the built-in Drive connector?</h2>
-<p class="answer">It is the easiest option and fine for a Drive that holds nothing sensitive. The catch is scope: a built-in connector reaches what your account can open, and you cannot tick one folder. Everything in the Drive can be searched into a chat, including old files and documents that contain instructions written to steer the assistant.</p>
+<p class="answer">It is the easiest option and fine for a Drive that holds nothing sensitive. The catch is scope: a built-in connector reaches what your account can open, and you cannot choose one folder. Everything in the Drive can be searched into a chat, including old files and documents that contain instructions written to steer the assistant.</p>
 <p>If you switch to a narrower option, turn the built-in connector off. Otherwise the assistant can go around whatever limit you set up.</p>
 
 <h2 id="google-mcp">How is Google’s Drive MCP server different?</h2>
@@ -36,12 +36,12 @@
 <p class="answer">It works, and it costs nothing. Create a separate Google account, share one folder with it, and connect the assistant as that account. The limits are practical: every boundary needs another account, all assistants on it get the same access, there is no log of refused requests, and files the assistant creates belong to the other account.</p>
 
 <h2 id="bot-rbac">Where does Bot RBAC fit?</h2>
-<p class="answer">Bot RBAC is for people who want one assistant, or several, to keep working in chosen folders without a second account. You tick what each may use and give it a role, and every call is checked before Google answers. Google’s drive.file permission adds a wall of its own, so even Bot RBAC cannot open files you never picked.</p>
+<p class="answer">Bot RBAC is for people who want one assistant, or several, to keep working in chosen folders without a second account. You allow what they may use and give each an access level, and every call is checked before Google answers. Google’s drive.file permission adds a wall of its own, so even Bot RBAC cannot open files you never picked.</p>
 <ul>
-  <li><b>Per-assistant roles.</b> Claude can have Read and edit on one project folder while ChatGPT has Read only on a research folder. See <a href="/docs/roles">Roles</a>.</li>
+  <li><b>An access level for each assistant.</b> Claude can have Read and edit on one project folder while ChatGPT has Read only on a research folder. See <a href="/docs/roles">access levels and file lists</a>.</li>
   <li><b>Approval links.</b> A request for something not on the list comes back to you as a link to approve or deny, rather than a silent failure.</li>
   <li><b>Activity.</b> Every allowed and refused call is logged, without file contents.</li>
-  <li><b>Beyond Drive.</b> The same list covers <a href="/docs/notion-ai-assistant-access">Notion</a> and <a href="/docs/onedrive-ai-assistant-access">OneDrive</a>, and <a href="/docs/terminal">Terminal</a> applies roles to coding agents.</li>
+  <li><b>Beyond Drive.</b> The same list covers <a href="/docs/notion-ai-assistant-access">Notion</a> and <a href="/docs/onedrive-ai-assistant-access">OneDrive</a>, and <a href="/docs/terminal">Terminal</a> gives coding agents tool roles.</li>
 </ul>
 
 <h2 id="downsides">What are Bot RBAC’s downsides?</h2>

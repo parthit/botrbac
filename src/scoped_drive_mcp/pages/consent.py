@@ -14,7 +14,14 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from ..audit import audit_owner
 from ..auth import current_actor
-from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE, SCOPE, AuthorizeError, QueryMapping
+from ..mcp_oauth import (
+    APP_ROLES,
+    DEFAULT_APP_ROLE,
+    SCOPE,
+    UNKNOWN_CLIENT,
+    AuthorizeError,
+    QueryMapping,
+)
 from ..policy import FEATURES, feature_default
 from .kit import FormHandler, Handler, Kit
 
@@ -54,6 +61,18 @@ def consent_pages(kit: Kit) -> ConsentPages:
                     return _parked_redirect(request, target)
                 return RedirectResponse(target, status_code=303)
         status = 403 if exc.error == "access_denied" else 400
+        if exc.description == UNKNOWN_CLIENT:
+            return render(
+                request,
+                "error.html",
+                status,
+                title="This assistant needs to be added again",
+                message=exc.description,
+                actions=[
+                    {"href": "/docs/connect", "label": "How to add an assistant", "primary": True},
+                    {"href": "/", "label": "Back to home"},
+                ],
+            )
         return render(request, "error.html", status, message=exc.description)
 
     def _parked_redirect(request: Request, url: str) -> Response:
@@ -134,11 +153,11 @@ def consent_pages(kit: Kit) -> ConsentPages:
                     # Only the box's starting state depends on this: leave it unticked.
                     logger.exception("shared with me lookup failed on the consent page")
                     shared_default = False
-            # X starts ticked when the person has connected it; posting, liking and
-            # reposting for this app always start unticked: a deliberate choice per app.
+            # X starts unticked like Gmail, Keys and the Vault, also when it is connected:
+            # each app gets it only by choice. This is a new connection's starting point;
+            # what an existing one was given is stored on its grant and stays.
             x_on = ctx.twitter is not None and agent_role is None
             x_write_on = x_on and (ctx.twitter_post or ctx.twitter_engage)
-            x_default = x_on and (await blocking(ctx.twitter_record)) is not None
             # Gmail always starts unticked: reading mail is a deliberate choice per app.
             gmail_on = agent_role is None and await blocking(ctx.gmail_offered)
             keys_on = agent_role is None and ctx.keys is not None
@@ -177,7 +196,6 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 shared_default=shared_default,
                 x_on=x_on,
                 x_write_on=x_write_on,
-                x_default=x_default,
                 gmail_on=gmail_on,
                 keys_on=keys_on,
                 vault_on=vault_on,

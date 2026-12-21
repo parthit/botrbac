@@ -146,7 +146,8 @@ class AccessRequest:
         )
         return (
             f"Allow “{self.file_name}”? {allowed} It goes on your Allowed list, which every "
-            "assistant you connected can use."
+            "assistant you connected can use (one limited to a file list sees it only once "
+            "you add it to that list)."
         )
 
     def to_json(self) -> str:

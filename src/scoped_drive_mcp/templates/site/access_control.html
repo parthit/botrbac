@@ -29,9 +29,9 @@
 <p>Built-in connectors make this sharper. Connecting an assistant straight to Google Drive usually lets it search and open everything in that account. A coding agent on your computer can usually run any shell command your user account can. Access control turns “everything” into a short list you chose.</p>
 
 <h2 id="how-bot-rbac">How does Bot RBAC apply access control?</h2>
-<p class="answer">Bot RBAC is an open-source MCP server between your assistant and your services. Each assistant connects to one address and signs in, and you give that connection a role. Every call then passes two checks, the role and your Allowed list, before anything is read. Anything else is refused, and Drive and OneDrive refusals come with an approval link.</p>
+<p class="answer">Bot RBAC is an open-source MCP server between your assistant and your services. Each assistant connects to one address and signs in, and you give that connection an access level. Every call then passes two checks, that level and your Allowed list, before anything is read. Anything else is refused, and Drive and OneDrive refusals come with an approval link.</p>
 <ol class="guide-steps">
-  <li><b>Role check.</b> Read only, Read and edit or Full decide which tools the connection may call at all. <a href="/docs/roles#named">File lists</a> narrow one agent to part of your list.</li>
+  <li><b>Access level.</b> Read only, Read and edit or Full decide which tools the connection may call at all. <a href="/docs/roles#named">File lists</a> narrow one agent to part of your list.</li>
   <li><b>Allowlist check.</b> The file, folder or page must be on your list for that service. A folder includes what is inside it.</li>
   <li><b>The service’s own wall.</b> For Google Drive, Google itself opens only the files you picked to Bot RBAC, through the <code>drive.file</code> permission. Notion opens only the pages you share with it.</li>
   <li><b>A log.</b> Every allowed and refused call is written to Activity, without file contents.</li>
@@ -59,7 +59,7 @@
 <ul>
   <li><b>Deny by default.</b> Anything not on the list is refused, not merely discouraged.</li>
   <li><b>Narrow upstream permission.</b> The gateway itself should not hold more than it needs. Bot RBAC asks Google for <code>drive.file</code>, not your whole Drive.</li>
-  <li><b>Fast, visible revoking.</b> In Bot RBAC, unticking an item refuses the next call within about two seconds.</li>
+  <li><b>Fast, visible revoking.</b> In Bot RBAC, removing an item refuses the next call within about two seconds.</li>
   <li><b>Honest limits.</b> No gateway can stop a model from misusing text it was allowed to read. The <a href="/docs/security">security guide</a> lists Bot RBAC’s, and <a href="/docs/compare">Compare options</a> sets it beside the alternatives.</li>
 </ul>
 {% endblock %}

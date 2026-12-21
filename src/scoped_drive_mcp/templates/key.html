@@ -14,9 +14,10 @@
   <button class="{{ cls }}" type="submit">{{ label }}<span class="sr-only"> {{ e.method }} {{ e.path }}</span></button>
 </form>
 {%- endmacro %}
+{% from "_stage.html" import stage %}
 {% block content %}
 <p class="muted small"><a href="/files?tab=vault">Files › Vault</a> ›</p>
-<h1>{{ key.name }}</h1>
+<div class="title-row"><h1>{{ key.name }}</h1>{{ stage("keys") }}</div>
 <p class="muted lead">An API key in your Vault that assistants use and never read. Sent to <code>{{ key.base_url }}</code> as <code>{{ key.sent_as() }}</code>, value version {{ key.version }}. Used {{ calls_today }} of {{ key.daily_cap }} times today.</p>
 {% if key.state != 'on' %}
 <p id="key-off"><span class="pill{{ '' if key.state == 'paused' else ' bad' }}">{{ 'Paused' if key.state == 'paused' else 'Ended' }}</span> {% if key.state == 'paused' %}No assistant can use this key until you resume it in the <a href="/files?tab=vault">Vault</a>.{% else %}This key’s value was erased when its time ran out. Save a new value for it in the <a href="/files?tab=vault">Vault</a>.{% endif %}</p>
@@ -26,7 +27,7 @@
 {% if users.using %}
 <p class="muted small" id="key-users">Usable by {% for a in users.using %}<b>{{ a.name }}</b>{% if not loop.last %}, {% endif %}{% endfor %}: <b>Keys</b> is on for {{ "it" if users.using | length == 1 else "them" }}.{% if users.could %} Not by {% for a in users.could %}<a href="/connections#features-{{ a.id }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %} until you tick <b>Keys</b> on {{ "its card" if users.could | length == 1 else "their cards" }}.{% endif %}</p>
 {% elif users.could %}
-<div class="warn" role="status" id="key-no-users">No assistant can use this key yet: <b>Keys</b> is off for {{ "your assistant" if users.could | length == 1 else "all of them" }}. Tick <b>Keys</b> under <b>Also allow</b> for {% for a in users.could %}<a href="/connections#features-{{ a.id }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</div>
+<div class="warn" role="status" id="key-no-users">No assistant can use this key yet: <b>Keys</b> is off for {{ "your assistant" if users.could | length == 1 else "all of them" }}. Tick <b>Keys</b> under <b>Extras</b> for {% for a in users.could %}<a href="/connections#features-{{ a.id }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</div>
 {% elif users.chosen %}
 <div class="warn" role="status" id="key-no-users">No assistant can use this key yet: none is chosen for it. Choose under <b>Who can use</b> on <a href="/files?tab=vault#vault-{{ key.id }}">Files › Vault</a>.</div>
 {% else %}

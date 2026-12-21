@@ -9,7 +9,7 @@
 {% block lede %}Bot RBAC is an open-source project that gives AI assistants the files and tools you pick, and nothing else. Here is who maintains it, why it exists, and how to get involved.{% endblock %}
 {% block body %}
 <h2 id="what">What is Bot RBAC?</h2>
-<p class="answer"><b>Bot RBAC is an open-source access-control gateway between AI assistants and the services you connect.</b> RBAC means role-based access control. Assistants such as Claude, ChatGPT, Grok and Cursor connect to it instead of straight to Google Drive, Notion or OneDrive, and every call is checked against a role and a list you control.</p>
+<p class="answer"><b>Bot RBAC is an open-source access-control gateway between AI assistants and the services you connect.</b> RBAC means role-based access control. Assistants such as Claude, ChatGPT, Grok and Cursor connect to it instead of straight to Google Drive, Notion or OneDrive, and every call is checked against the access level and the list you set.</p>
 <p>Its second part, <a href="/docs/terminal">Bot RBAC Terminal</a>, applies the same idea to coding agents on your own computer: Claude Code, Codex, Cursor and Gemini CLI use only the tools their role allows.</p>
 
 <h2 id="who">Who builds and maintains Bot RBAC?</h2>
@@ -33,7 +33,7 @@
 
 <h2 id="security">How do I report a security issue?</h2>
 <p class="answer">Report it privately, not in a public issue. Use the repository’s private vulnerability reporting on GitHub and include what an attacker could reach, steps to reproduce, and the version or commit. You should get a reply within a few days. Fixes land on the main branch, which is also what the hosted site runs.</p>
-<p>{% if on_github %}<a href="{{ site.repo_url }}/security/advisories/new" rel="noopener">Report a vulnerability</a> · {% endif %}<a href="{{ repo_file }}SECURITY.md" rel="noopener">Security policy</a>. In scope are the code and the hosted instance: for example reaching an item that is not on someone’s list, acting as another user, leaking tokens, or getting past a connected app’s role.</p>
+<p>{% if on_github %}<a href="{{ site.repo_url }}/security/advisories/new" rel="noopener">Report a vulnerability</a> · {% endif %}<a href="{{ repo_file }}SECURITY.md" rel="noopener">Security policy</a>. In scope are the code and the hosted instance: for example reaching an item that is not on someone’s list, acting as another user, leaking tokens, or getting past a connected app’s access level.</p>
 
 <h2 id="contribute">How can I contribute?</h2>
 <p class="answer">Open an issue for a bug or an idea, send a pull request for a fix, or improve a guide that was unclear when you followed it. The test suite needs no Google account or network, so setup takes two commands. Before a large change, such as a new service or tool, open an issue first to agree the approach.</p>

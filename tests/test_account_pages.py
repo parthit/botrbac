@@ -358,8 +358,15 @@ def test_the_pages_of_a_server_that_cannot_start_carry_the_security_headers(monk
 def test_the_vault_can_be_reached_from_files_connections_and_overview(limited):
     owner_c = client(limited)
     login(owner_c)
-    for page in ("/files", "/connections", "/overview"):
+    for page in ("/files", "/connections"):
         assert 'href="/files?tab=vault"' in owner_c.get(page).text, page
+    # Empty, it is an extra: folded on Files and not counted on Overview.
+    extras = owner_c.get("/files").text.split('class="tabs-extras"', 1)[1].split("</details>")[0]
+    assert 'href="/files?tab=vault"' in extras
+    assert 'id="vault-summary"' not in owner_c.get("/overview").text
+    post(owner_c, "/vault/add", name="NOTE", description="", value="x", kind="text")
+    assert 'id="vault-summary"' in owner_c.get("/overview").text
+    assert 'class="tabs-extras"' not in owner_c.get("/files").text
     card = owner_c.get("/connections").text.split('id="vault-card"', 1)[1].split("</article>")[0]
     assert "No assistant can read any of them until" in card
 

@@ -6,6 +6,9 @@ On this page: [In short](#in-short) · [Sharing with paired people](#sharing-wit
 [Asking for something](#asking-a-paired-person-for-something) · [Sending a file](#sending-a-file-to-a-paired-person) ·
 [Errors](#errors)
 
+Pairings with other people are on **Sharing → Pairings**; pairings between your own assistants are on
+**Activity → Mailbox** ([mailbox.md](mailbox.md#pair-your-own-assistants)). Each page links to the other.
+
 A pairing decides who can reach whom:
 
 - **Your own assistants talk to each other.** Pair two assistants signed in with the same Google account (say

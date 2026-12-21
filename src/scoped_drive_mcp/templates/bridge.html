@@ -4,8 +4,9 @@
 {% macro head(kind, mark, label, title) -%}
 <div class="card-head"><h2>{{ title }}</h2><span class="pill {{ kind }}"><span aria-hidden="true">{{ mark }}</span> {{ label }}</span></div>
 {%- endmacro %}
+{% from "_stage.html" import stage %}
 {% block content %}
-<h1>Sharing</h1>
+<div class="title-row"><h1>Sharing</h1>{{ stage("sharing") }}</div>
 {{ sharing_tabs('people', lead=not first_share) }}
 {% if first_share %}
 {#- Three steps to a first share; each ticks itself off. -#}
@@ -191,4 +192,9 @@
   {% endif %}
 </div>
 {% endfor %}
+<section class="card pair-own" id="pair-own" aria-labelledby="pair-own-title">
+  <div class="card-head"><h2 id="pair-own-title">Pair two of your own assistants</h2>{{ stage("mailbox") }}</div>
+  <p>Let two assistants you connected, say Claude and Cursor, send each other messages. That is separate from sharing with people and lives with their messages, under Activity.</p>
+  <p><a class="btn" href="/activity?tab=mailbox#pairs">Your paired assistants{% if own_pair_count %} <span class="count" aria-label="{{ own_pair_count }} waiting for your approval">{{ own_pair_count }}</span>{% endif %}</a></p>
+</section>
 {% endblock %}
