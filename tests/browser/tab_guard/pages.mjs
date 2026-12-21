@@ -145,6 +145,8 @@ try {
     const text = await popup.locator("body").innerText();
     assert.match(text, /An assistant is using this tab/);
     assert.match(text, /From the role “Careful in the browser”/);
+    // This role has a never-site, and no Chrome policy here holds it.
+    assert.match(await popup.locator("#note").innerText(), /never-sites.*run: botrbac chrome-policy$/);
     assert.equal(await popup.locator("#source a").getAttribute("href"), `${base}/terminal/roles`);
   });
   await shot(popup, "tab-guard-popup.png", { fullPage: true });

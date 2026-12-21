@@ -21,8 +21,8 @@ is misled by a page it reads. It is not a wall around the assistant's extension 
 [What it does not do](#what-it-does-not-do), and use the Chrome policy for sites that must never be
 reached.
 
-Your own tabs are not held, with two small exceptions under [What it does not do](#what-it-does-not-do):
-a site's service worker, and a new tab for a moment. The rules apply only while an assistant holds the
+Your own tabs are not held, with small exceptions under [What it does not do](#what-it-does-not-do):
+a site's service worker, a new tab for a moment, and WebRTC in some cut-off frames. The rules apply only while an assistant holds the
 tab, and stop when it lets go. A tab that a page in the assistant's tab opens (a link or form that opens a
 new tab, `window.open`, a popup window) is held to the same rules for as long as the assistant holds the
 first one, so a page cannot carry on in a tab of its own.
@@ -46,6 +46,10 @@ first one, so a page cannot carry on in a tab of its own.
 
    `--browser chromium`, `edge` or `brave` links another browser. `botrbac tab-guard remove` takes the
    link away; `botrbac tab-guard path` prints the folder again.
+
+   If the role has never-sites and the Chrome policy for them is not on this computer, `tab-guard install`
+   says so with the command to run. So do the extension's popup and `botrbac doctor`. See
+   [What it does not do](#what-it-does-not-do) for why you want both.
 
 That is all. The extension asks `botrbac` for the role's rules when the browser starts and every 30 seconds
 after. A change on the website reaches the browser within a minute or two; `botrbac sync` and a click on
@@ -72,6 +76,30 @@ it:
 
 ![Activity: An assistant tried to use a website; An assistant tried to send or change something](images/tab-guard-activity.png)
 
+## Try it with your assistant
+
+We have not tested Tab Guard with Claude in Chrome or any other real assistant, only with a stand-in. This
+takes about five minutes and tells you whether it works with yours. Go by the popup's log, not by what the
+assistant says it did.
+
+1. Pick two sites where nothing can go wrong. On the role page put one under **Never on these sites**
+   (`example.org`, say) and one that has a form under **Look only on these sites**. Run `botrbac sync`, click
+   the Tab Guard icon, and check that the popup lists both.
+2. Open the look-only site and ask the assistant to click something harmless on that page. While it works,
+   the **Look only** bar should be on the page, and the popup's log should say "an assistant took the tab".
+   **No such line means Tab Guard does not notice your assistant, and limits nothing it does.**
+3. Ask it to fill in the form there and send it. Nothing should be sent, and the log should say "sending or
+   changing blocked".
+4. Ask it to open the never-site. The page should not open, or the tab should move to "Assistants are kept
+   off this site". The log should have a line for that site.
+5. Open the never-site yourself in another tab. Ask the assistant to tell you what that tab says. If it
+   can, and the log has no new line, it reads pages without a debugger. Only the
+   [Chrome policy](terminal-reference.md#the-chrome-policy) stops that.
+6. Run `botrbac sync` and look at Terminal → Activity: steps 3 and 4 should each have a row.
+
+Do it again after a big update of the assistant's extension. Take the two sites off the role when you are
+done.
+
 ## What is recorded
 
 - **Activity gets blocks only, and names the rule, not the page.** A row says "look only on mail.google.com"
@@ -87,11 +115,13 @@ it:
 
 Chrome tells every extension which tabs have a debugger attached. Attaching one is how an assistant's
 extension clicks, types and reads a page, so that is how Tab Guard knows a tab is in an assistant's hands.
-While the role has website rules it looks about ten times a second (Chrome has no event for this). For a tab
-that is taken it adds Chrome request rules, and removes them when the debugger goes. Chrome enforces those
-rules, not the page and not the assistant, and a site that is off is refused before anything of it loads.
-Chrome also stops and restarts an extension's worker when it likes: the rules stay in force meanwhile, and the
-restarted worker replaces them only once it has looked at the tabs itself.
+While the role has website rules it looks every 25 milliseconds (Chrome has no event for this), and every 5
+for half a second after a tab is opened, switched to, grouped or sent to a page, which is when an assistant
+tends to take one. For a tab that is taken it adds Chrome request rules, and removes them half a second after
+the debugger goes, so an assistant that lets go and takes the tab again at once stays held. Chrome enforces
+those rules, not the page and not the assistant, and a site that is off is refused before anything of it
+loads. Chrome also stops and restarts an extension's worker when it likes: the rules stay in force meanwhile,
+and the restarted worker replaces them only once it has looked at the tabs itself.
 
 While an assistant holds a tab, the rules cover every tab except the ones Tab Guard knows are yours, so a
 tab that has only just opened is held before anything can load in it. Chrome then says which tab opened
@@ -105,6 +135,14 @@ A site's service worker sends requests that belong to no tab, so a page could ha
 While an assistant holds a tab, the service workers of the sites that tab has been on are held to the same
 rules: on a look-only site they cannot send or change anything, and under **Only these sites** they cannot
 reach a site that is not on the list.
+
+Request rules never see WebRTC, the browser's calls feature, which can send data to any server. So under
+**Look only** and **Only these sites** Tab Guard takes it (`RTCPeerConnection`) away from the pages in the
+assistant's tabs, before their first script runs. It knows those pages by a `Server-Timing: botrbac-held`
+line that Chrome adds to the site's answer in those tabs only; the page can see it. The small script that
+looks for it runs in every page that loads while an assistant holds such a tab, and does nothing in yours.
+This is best effort: [what gets round it](#what-it-does-not-do) is listed below. After the assistant leaves,
+calls work on that page again once you reload it.
 
 The rules come from `botrbac` on the same computer, over Chrome's native messaging: Chrome starts
 `botrbac tab-guard host`, which answers with the saved role's website rules and takes the blocks for
@@ -121,9 +159,9 @@ extension talks only to `botrbac` on the same computer.
 | Permission | What Tab Guard uses it for |
 | --- | --- |
 | `debugger` | To see which tabs have a debugger attached (`chrome.debugger.getTargets`), which is how it knows an assistant holds a tab. It never attaches a debugger itself |
-| `<all_urls>` (host access), `declarativeNetRequest`, `declarativeNetRequestFeedback` | To add request rules for the tabs an assistant holds, on whatever site the role names, and to note which rule blocked a request so it can be shown and recorded |
+| `<all_urls>` (host access), `declarativeNetRequest`, `declarativeNetRequestFeedback` | To add request rules for the tabs an assistant holds, on whatever site the role names, to note which rule blocked a request so it can be shown and recorded, and to mark the pages that lose WebRTC |
 | `tabs`, `webNavigation` | To follow those tabs: where they go and which tab opened which |
-| `scripting` | To put the look-only bar on a look-only page |
+| `scripting` | To put the look-only bar on a look-only page, and to take WebRTC away from pages an assistant holds |
 | `nativeMessaging` | To ask `botrbac` on this computer for the role's rules and hand it the blocks for Activity |
 | `storage`, `alarms` | To keep the last rules and the list of recent blocks on this computer, and to check for new rules every 30 seconds |
 
@@ -139,7 +177,19 @@ below). For sites that must never be reached, whatever happens in the browser, u
 
 ## What it does not do
 
-Read this before relying on it.
+Read this before relying on it. The ones that matter most:
+
+- It has not been tested with Claude in Chrome or any other real assistant.
+  [Try it with yours](#try-it-with-your-assistant).
+- It only notices an assistant that uses Chrome's debugger. One that reads pages another way is not limited.
+- It notices an assistant a moment after it takes a tab. An assistant that reads at once gets that page,
+  even on a never-site.
+- For sites that must never be read, install the [Chrome policy](terminal-reference.md#the-chrome-policy) as
+  well. It has neither of those two gaps.
+- Look only goes by the kind of request. A plain link that changes something is not stopped.
+- WebRTC is taken away as best effort. A script written to get it back can.
+
+In detail:
 
 - **It has only been tried with a stand-in assistant.** The tests drive a tab through Chrome's debugger
   from a second extension, the way assistants' extensions are documented to. It has not been tried with
@@ -153,19 +203,35 @@ Read this before relying on it.
   [`botrbac chrome-policy`](terminal-reference.md#browser-extensions-sitehost) installed, the extension's
   background read and write, its scripts in other tabs and its debugger were all refused on the site
   when tried in Chromium. Look only has no such second layer.
-- **There is a gap of about a tenth of a second** between an assistant taking a tab and the rules
-  applying (30 to 160 milliseconds when measured in Chromium on Linux; longer on a busy computer). In that
-  moment it can read the whole page it took, on a never-site too, and requests it sends on a look-only
-  site can go out. A tab it already holds has no such gap when it goes to another page. The Chrome policy
-  has none at all, for never-sites.
+- **There is a gap of a few hundredths of a second** between an assistant taking a tab and the rules
+  applying. Measured in Chromium on Linux: 29 milliseconds in the middle case and 45 at worst with one tab
+  open, 57 and 102 with a hundred, and longer on a busy computer. In that moment requests it sends on a
+  look-only site can go out, and it can read the page it took, on a never-site too: a stand-in that did
+  nothing but read could do so for up to 28 milliseconds, which is enough to get the whole page. One that
+  takes a tab, acts and lets go again within the gap may not be noticed at all. A tab it already holds has
+  no such gap when it goes to another page. The Chrome policy has none at all, for never-sites.
+- **Watching costs a little.** While the role has website rules, the whole browser used about 5% of one
+  processor core with one idle tab open and 15% with a hundred in the same test, against 0 to 3% without
+  rules.
 - **Only these sites is strict.** A page on the list can load nothing from a site that is not: no
   pictures, fonts or scripts from elsewhere, because any of those could carry what the page shows out
   in an address. Many sites keep those on other hosts, and look broken until you add them. The popup's
   log names what was blocked.
-- **WebRTC is not held.** Chrome's blocking rules never see WebRTC, so a script in the held tab (the
-  page's own, or one the assistant runs) can still send what the page shows to any server with
-  `RTCPeerConnection`, for example in a TURN user name. This holds under Only these sites and Look only.
-  Chrome's page policy against it (`webrtc 'block'`) had no effect when tried.
+- **WebRTC is held as best effort.** Chrome's blocking rules never see it, and Chrome's page policy against
+  it (`webrtc 'block'`) had no effect when tried. In Chromium, taking `RTCPeerConnection` away held for the
+  page itself, its new empty frames and its `srcdoc` frames, and nothing reached the test's server. A web
+  worker has no `RTCPeerConnection` to begin with. What still gets through, and can send what the page shows
+  to any server:
+  - a script that borrows it from a frame with an address that has not loaded yet (tried: it works);
+  - the assistant's own scripts, when it runs them apart from the page's (an extension's content script, or
+    a separate "world" of the debugger; tried: both still have it);
+  - a page that took hold of it, or had a call open, before the assistant took the tab;
+  - the first page of a tab that a page opens, and a page that the site's service worker answers for itself.
+    Tab Guard removes it there too, but only once it hears of the page, and the page's first script can be
+    faster.
+
+  A block here is not recorded in Activity. While an assistant holds such a tab, a frame in one of your own
+  pages that is cut off from it (`sandbox`, `data:`) has no WebRTC either.
 - **A site is a name.** However it is written (`chase.com.`, `CHASE.com`, `view-source:`), a name is
   matched. A server reached by its number (an IP address) could be any site, so when the role has a never
   list, assistants' tabs cannot open a public number, and when it has look-only sites they can send nothing
@@ -226,6 +292,7 @@ npm install --no-save --ignore-scripts playwright@1.63.0
 npx --no-install playwright install chromium     # add --with-deps on a bare Linux machine
 node tests/browser/tab_guard/run.mjs      # the extension, the link to botrbac, a stand-in assistant
 node tests/browser/tab_guard/pages.mjs    # the website too: role page, botrbac login, Activity
+node tests/browser/tab_guard/measure.mjs  # not a test: the gap and the cost given above, on your computer
 node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on this page
 ```
 
@@ -238,7 +305,7 @@ node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on th
 The extension is plain JavaScript with no build step, in `src/botrbac_cli/tab_guard_extension/`:
 `sw.js` (the service worker: watching tabs, adding Chrome's request rules, talking to `botrbac`),
 `rules.js` (how a site matches the role, shared with the tests), `guard.js` (the look-only bar in the
-page), `popup.*` and `blocked.*` (the two pages you see), `ui.css`. The `botrbac` side is
+page), `webrtc.js` (takes WebRTC from a held page), `popup.*` and `blocked.*` (the two pages you see), `ui.css`. The `botrbac` side is
 `src/botrbac_cli/tabguard.py`.
 
 1. In a checkout, `uv run botrbac tab-guard install` links Chrome to your working copy and prints its

@@ -413,6 +413,10 @@ Chrome itself.
 - Nothing is recorded: Activity has no rows from the policy.
 - The role on the website and the installed policy are two things. After changing the role's sites, run
   `botrbac chrome-policy` and install the result again. On Linux `botrbac doctor` says when they differ.
+- When the role has never-sites and no such policy is found on the computer, `botrbac doctor`,
+  `botrbac tab-guard install` and Tab Guard's popup say so. They read the policy files on Linux and the
+  managed preferences on macOS (not tried on a Mac). Where that cannot tell (Windows, a policy a company
+  sends over the network) they say nothing. The popup and `install` do not check that the policy is up to date.
 - Chrome does not combine two files that both set `ExtensionSettings`: one wins. If your computer already
   has that policy from somewhere else, add these entries to it by hand.
 - At most 100 sites in each list; Chrome drops the rest.

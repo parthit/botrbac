@@ -169,6 +169,32 @@
     return out;
   }
 
+  // Whether a page may not use WebRTC, which no request rule can stop: the page's site and
+  // the site of the tab it is in.
+  function noWebrtc(rules, host, tabHost) {
+    return Boolean(rules.only || rules.read_all || covering(host, rules.read) || covering(tabHost, rules.read));
+  }
+
+  // The mark webrtc.js looks for, on the pages of the tabs known to be an assistant's. Not
+  // on a tab that has only just opened: if it is the person's, its page would be left
+  // without calls.
+  function pageRules(rules, tabIds, firstId) {
+    if (!tabIds.length || rules.off_all) return [];
+    const frames = ["main_frame", "sub_frame"];
+    const conditions =
+      rules.only || rules.read_all
+        ? [{ resourceTypes: frames }]
+        : rules.read.length
+          ? [{ resourceTypes: frames, requestDomains: rules.read }, { resourceTypes: ["sub_frame"], initiatorDomains: rules.read }]
+          : [];
+    const responseHeaders = [{ header: "server-timing", operation: "append", value: "botrbac-held" }];
+    return conditions.map((condition, i) => ({
+      // Above the allow rule for listed sites, which would switch it off.
+      rule: { id: firstId + i, priority: 5, action: { type: "modifyHeaders", responseHeaders }, condition: { tabIds, ...condition } },
+      note: null,
+    }));
+  }
+
   function describe(rules) {
     const lines = [];
     if (rules.off_all) lines.push("No site: an assistant's tab is taken away everywhere.");
@@ -181,5 +207,5 @@
     return lines;
   }
 
-  globalThis.TabGuardRules = { NO_RULES, READS, hostOf, covering, siteBlock, readOnly, limits, tabRules, workerRules, describe };
+  globalThis.TabGuardRules = { NO_RULES, READS, hostOf, covering, siteBlock, readOnly, limits, tabRules, workerRules, noWebrtc, pageRules, describe };
 })();

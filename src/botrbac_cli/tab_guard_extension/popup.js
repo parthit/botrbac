@@ -61,6 +61,9 @@ async function show() {
     }
   }
 
+  // What botrbac says is missing on this computer (the Chrome policy for never-sites).
+  $("note").textContent = (status.linked && !status.error && status.note) || "";
+
   $("log").replaceChildren(
     ...log.slice(0, 30).map((row) => {
       const [tone, words] = WORDS[row.kind] || ["ok", row.kind];

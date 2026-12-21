@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import "../../src/botrbac_cli/tab_guard_extension/rules.js";
 
-const { siteBlock, readOnly, limits, tabRules, workerRules, hostOf, NO_RULES } = globalThis.TabGuardRules;
+const { siteBlock, readOnly, limits, tabRules, workerRules, noWebrtc, pageRules, hostOf, NO_RULES } = globalThis.TabGuardRules;
 const { cases } = JSON.parse(readFileSync(new URL("../tab_guard_vectors.json", import.meta.url)));
 
 for (const c of cases) {
@@ -31,6 +31,25 @@ test("every Chrome rule leaves the person's tabs alone", () => {
     assert.equal(rule.condition.tabIds, undefined);
   }
   assert.deepEqual(made.map((m) => m.rule.id), made.map((_, i) => 100 + i));
+});
+
+test("held pages are marked for webrtc.js, and only the tabs known to be held", () => {
+  assert.deepEqual(pageRules(NO_RULES, [7], 1), []);
+  assert.deepEqual(pageRules({ ...NO_RULES, off: ["chase.com"] }, [7], 1), []);
+  assert.deepEqual(pageRules({ ...NO_RULES, only: ["a.test"] }, [], 1), []);
+  const look = pageRules({ ...NO_RULES, read: ["mail.test"] }, [7], 5);
+  assert.deepEqual(look.map((m) => m.rule.id), [5, 6]);
+  for (const { rule } of [...look, ...pageRules({ ...NO_RULES, only: ["a.test"] }, [7], 1)]) {
+    assert.deepEqual(rule.condition.tabIds, [7]);
+    assert.equal(rule.action.type, "modifyHeaders");
+    // The allow rule for listed sites is at 2 and would switch a lower one off.
+    assert.equal(rule.priority, 5);
+  }
+  const rules = { ...NO_RULES, read: ["mail.test"] };
+  assert.equal(noWebrtc(rules, "www.mail.test", "other.test"), true);
+  assert.equal(noWebrtc(rules, "", "mail.test"), true); // an empty frame in its page
+  assert.equal(noWebrtc(rules, "other.test", "other.test"), false);
+  assert.equal(noWebrtc({ ...NO_RULES, only: ["a.test"] }, "a.test", "a.test"), true);
 });
 
 test("a site is the same site however its address is written", () => {

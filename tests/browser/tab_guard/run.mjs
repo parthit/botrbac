@@ -5,6 +5,7 @@
 // through the debugger, and the audit rows that would go to Activity. Not part of
 // scripts/check: it needs a browser (Playwright's Chromium, or CHROMIUM=/path/to/chrome).
 import assert from "node:assert/strict";
+import { createSocket } from "node:dgram";
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { botrbacHome, freePort, launch, sleep } from "./browser.mjs";
@@ -17,6 +18,11 @@ const SW = `http://sw.test:${PORT}/`; // a site with a service worker (needs a s
 const SETTLE = 1200; // longer than the guard's poll
 
 const { server, posts, hits, sockets } = await serve(PORT);
+// Stands in for a STUN/TURN server: counts what any page's WebRTC sends to it.
+const turn = createSocket("udp4");
+let packets = 0;
+turn.on("message", () => packets++);
+await new Promise((ok) => turn.bind(0, "127.0.0.1", ok));
 const botrbac = botrbacHome();
 botrbac.role(["*"]);
 const { guard, agent, close, stopGuard, profile } = await launch({
@@ -68,7 +74,7 @@ async function step(name, fn) {
     console.log("ok   ", name);
   } catch (error) {
     failed++;
-    console.log("FAIL ", name, "\n      ", String(error.message).split("\n").slice(0, 3).join(" "));
+    console.log("FAIL ", name, "\n      ", String(error.message).split("\n").slice(0, 9).join(" "));
   }
 }
 
@@ -396,12 +402,27 @@ try {
   await sleep(600);
   await step("a site that is off: another spelling of its address does not reach it", async () => {
     hits.length = 0;
+    // A refused page can be moved to the blocked page, which ends the assistant's hold: go
+    // back and take the tab again, so that each address is tried from a held tab.
+    const again = async () => {
+      await sleep(400);
+      if (!(await A("url", tab2)).includes("blocked.html")) return;
+      await agent.call((id, url) => chrome.tabs.update(id, { url }), tab2, MAIL);
+      await sleep(SETTLE);
+      await A("attach", tab2);
+      await sleep(400);
+      assert.ok((await taken()).includes(tab2));
+    };
     await A("goto", tab2, MAIL);
-    for (const url of [`http://other.test.:${PORT}/`, `http://OTHER.test:${PORT}/`, `http://www.other.test:${PORT}/`, `http://x@other.test:${PORT}/`])
+    for (const url of [`http://other.test.:${PORT}/`, `http://OTHER.test:${PORT}/`, `http://www.other.test:${PORT}/`, `http://x@other.test:${PORT}/`]) {
       assert.equal(await A("goto", tab2, url), "net::ERR_BLOCKED_BY_CLIENT", url);
+      await again();
+    }
     // A number on the internet could be any site; one on this computer is not.
-    for (const url of ["http://93.184.216.34/", "http://1572395042/", "http://0x5d.0xb8d822/", "http://[2606:2800:220:1::1]/"])
+    for (const url of ["http://93.184.216.34/", "http://1572395042/", "http://0x5d.0xb8d822/", "http://[2606:2800:220:1::1]/"]) {
       assert.equal(await A("goto", tab2, url), "net::ERR_BLOCKED_BY_CLIENT", url);
+      await again();
+    }
     assert.equal(await A("goto", tab2, `http://127.0.0.1:${PORT}/`), "ok");
     assert.deepEqual(hits.filter((h) => h.includes("other.test")), []);
     await A("goto", tab2, MAIL);
@@ -413,6 +434,101 @@ try {
   await step("...and a tab taken there is moved away too", async () => {
     assert.match(await A("url", dotted), /blocked\.html/);
   });
+
+  // ---- WebRTC, which Chrome's request rules never see --------------------------------------
+  // The page tries to reach a STUN server from its own world, a new empty frame, and a new
+  // window: "sent" where WebRTC was there to use.
+  const call = `(async () => {
+    const wins = [self];
+    for (const make of [(f) => f, (f) => { f.srcdoc = "x"; return f; }]) {
+      const f = make(document.createElement("iframe"));
+      const loaded = f.srcdoc && new Promise((ok) => { f.onload = ok; });
+      document.body.append(f);
+      await loaded;
+      wins.push(f.contentWindow);
+    }
+    return Promise.all(wins.map(async (w) => {
+      if (!w.RTCPeerConnection || !w.webkitRTCPeerConnection) return "gone";
+      const c = new w.RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${turn.address().port}" }] });
+      c.createDataChannel("x");
+      await c.setLocalDescription(await c.createOffer());
+      await new Promise((ok) => setTimeout(ok, 500));
+      return "sent";
+    })).then((out) => out.join());
+  })()`;
+  const callFrom = (id) =>
+    agent.call(async (tabId, code) => (await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: (c) => (0, eval)(c), args: [code] }))[0].result, id, call);
+  await role(["*", "site-off/other.test"]);
+  await A("detach", tab2);
+  const caller = await A("open", MAIL);
+  await sleep(SETTLE);
+  await A("attach", caller);
+  await sleep(SETTLE);
+  await step("WebRTC works in a held tab that is neither look-only nor held to a list", async () => {
+    packets = 0;
+    assert.equal(await A("run", caller, call), "sent,sent,sent");
+    assert.ok(packets > 0, "the test's own server saw nothing");
+  });
+  for (const [name, patterns] of [["look only", ["*", "site-read/mail.test"]], ["only these sites", ["*", "site/mail.test"]]]) {
+    await role(patterns);
+    await sleep(600);
+    await step(`${name}: WebRTC is taken from the page that is open, and from its new frames`, async () => {
+      packets = 0;
+      assert.equal(await A("run", caller, call), "gone,gone,gone");
+      assert.equal(packets, 0);
+    });
+    await step(`${name}: ...and from each next page, before its first script`, async () => {
+      for (let i = 0; i < 10; i++) {
+        await A("goto", caller, MAIL + "early?" + i);
+        await sleep(100);
+        assert.equal(await A("run", caller, "self.early"), "undefined undefined", `load ${i}`);
+      }
+      packets = 0;
+      assert.equal(await A("run", caller, call), "gone,gone,gone");
+      assert.equal(packets, 0);
+    });
+    await step(`${name}: the person's own tab of the same site keeps WebRTC meanwhile`, async () => {
+      const mine = await A("open", MAIL + "early");
+      await sleep(SETTLE);
+      assert.equal(await callFrom(mine), "sent,sent,sent");
+      await agent.call((id) => chrome.tabs.remove(id), mine);
+    });
+  }
+  await step("known gap: a frame with an address lends its WebRTC until it loads", async () => {
+    // Not a wish: docs/tab-guard.md says this gets through. If this ever fails, say so there.
+    const lent = await A("run", caller, `(() => { const f = document.createElement("iframe"); f.src = "/"; document.body.append(f); return typeof f.contentWindow.RTCPeerConnection; })()`);
+    assert.equal(lent, "function");
+  });
+  await A("detach", caller);
+  await sleep(SETTLE);
+  await step("when the assistant leaves, a reload brings WebRTC back", async () => {
+    await agent.call((id) => chrome.tabs.reload(id), caller);
+    await sleep(SETTLE);
+    assert.equal(await callFrom(caller), "sent,sent,sent");
+    assert.deepEqual(await guard.call(() => chrome.scripting.getRegisteredContentScripts()), []);
+  });
+
+  // ---- taking a tab ------------------------------------------------------------------------
+  await role(["*", "site-read/mail.test"]);
+  await A("attach", caller);
+  await sleep(SETTLE);
+  await step("an assistant that lets go and takes the tab again at once is held throughout", async () => {
+    posts.length = 0;
+    const out = [];
+    for (let i = 0; i < 10; i++) {
+      await A("detach", caller);
+      await sleep(60);
+      await A("attach", caller);
+      out.push(await post(caller));
+    }
+    assert.equal([...new Set(out)].join(), "blocked");
+    assert.deepEqual(posts, []);
+  });
+  await A("detach", caller);
+  await sleep(SETTLE);
+
+  await A("attach", tab2);
+  await sleep(SETTLE);
 
   // ---- when something stops working ------------------------------------------------------
   await role(["*", "site-read/mail.test"]);
@@ -449,6 +565,7 @@ try {
 } finally {
   close();
   server.close();
+  turn.close();
   botrbac.remove();
 }
 console.log(failed ? `\n${failed} failed` : "\nall passed");

@@ -6,8 +6,9 @@ about websites, through Chrome's native messaging. Chrome starts `tab-guard host
 each message, hands it one JSON message on stdin and reads one back.
 
 - `{"type": "rules"}` answers with patterns.browser_rules for the computer's role, after
-  the same checks every tool call gets (login, signature, age). Nothing is limited
-  until the role says so.
+  the same checks every tool call gets (login, signature, age), and a note for the popup
+  when the Chrome policy for its never-sites is not installed. Nothing is limited until
+  the role says so.
 - `{"type": "event", "kind": ..., "family": ..., "host": ...}` queues one audit row for
   Activity. The row names the rule that fired, as the role spells it, never the page's
   address: where the person browses stays on this computer.
@@ -27,7 +28,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from . import state
-from .chrome import ChromePolicyError, role_rules
+from .chrome import ChromePolicyError, missing_policy, role_rules
 from .coverage import installed_command
 from .patterns import TAB_GUARD_SERVER, host_in, limits_browser
 
@@ -169,6 +170,15 @@ def _check_in() -> None:
         return
 
 
+def policy_note(rules: dict[str, Any], browsers: list[str]) -> str:
+    """One line when the role has never-sites and Chrome's policy for them is surely not
+    installed here, or ""."""
+    return " ".join(
+        f"{what[0].upper()}{what[1:]}. To add it, run: {command}"
+        for what, command in missing_policy(rules, browsers)
+    )
+
+
 def _rules() -> dict[str, Any]:
     _check_in()
     try:
@@ -181,6 +191,8 @@ def _rules() -> dict[str, Any]:
         "rules": rules,
         "limits": limits_browser(rules),
         "site": _site(),
+        # Which browser is asking is not known: every one the extension is linked in.
+        "note": policy_note(rules, installed_in() or ["chrome"]),
     }
 
 
@@ -383,4 +395,7 @@ def run(args: Any) -> int:
         return 0
     for line in describe(rules):
         print(f"  {line}")
+    note = policy_note(rules, [args.browser])
+    if note:
+        print(note)
     return 0
