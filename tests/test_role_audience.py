@@ -175,7 +175,7 @@ def test_the_allowed_page_shows_who_can_use_each_item(owner_c) -> None:
     assert '<span class="pill">Folder A</span>' in page
     assert '<span class="muted">None</span>' in page
     settings = owner_c.get("/connections").text
-    assert 'id="role-shared-folder-a"' in settings and "plus 1 for" in settings
+    assert 'id="role-shared-folder-a"' in settings and "plus 1 on" in settings
 
 
 def test_the_other_filter_includes_an_item_with_no_type(owner_c, world, p2_app) -> None:
