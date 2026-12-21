@@ -247,8 +247,9 @@ How an assistant proves who it is and what its role lets it call.
 - <a id="oauth-for-assistants"></a>**OAuth for assistants:** remote MCP clients that cannot hold a static bearer register themselves and send you
   through a consent page. Access tokens last about an hour and refresh tokens about 30 days; only their
   SHA-256 hashes are stored. The connection acts on `/mcp` with the role you choose on the consent page
-  (Read only unless you pick more) and still cannot pass the allowlist. The consent page also has a box each
-  for **Message your other assistants** (the Mailbox) and **Shared with me**. Unticked, that part's tools are
+  (Read only unless you pick more) and still cannot pass the allowlist. Under **Also allow**, the consent page has a box
+  each for **Message your other assistants** (the Mailbox) and **Shared with me**; the section starts
+  closed unless one of its boxes starts ticked. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
   `read_file` also does not say which paired person shares that file. Messaging starts unticked (least
   access by default; tick it here or later in Connections), and two assistants exchange no messages until

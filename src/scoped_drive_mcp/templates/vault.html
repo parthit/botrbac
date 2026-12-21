@@ -4,11 +4,13 @@
 {% block content %}
 <h1>Files</h1>
 {{ files_tabs('vault', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
-<p class="muted lead" id="vault-lead">Keep things here that an assistant needs now and then: an API key, a password, a small file. An assistant sees each item’s <b>name and description</b>, never its value, until it asks for that one item and says why. Every request is written to the log below. Only assistants you turn <b>Vault</b> on for under <a href="/connections#assistants">Connections</a> can use it.</p>
+<p class="muted lead" id="vault-lead">Keep an API key, a password or a small file here. Assistants with <b>Vault</b> on under <a href="/connections#assistants">Connections</a> see each item’s <b>name and description</b>, and get a value only when they ask for that item and say why. Every request is in the log below.</p>
+<p class="warn small" id="vault-caution"><b>A value an assistant reads is in that assistant’s hands.</b> Its maker may process it, and it can end up in the conversation. Store keys you can replace, with as little power as the job needs, and replace one when in doubt.</p>
+<details class="disclosure-form" id="vault-how"><summary>How Vault works</summary>
+<p class="muted small" id="vault-stored">Values are encrypted in storage and are never shown on this page again.</p>
 <p class="muted small" id="vault-saving">An assistant you turn <b>Save to Vault</b> on for can add items, such as a key it made for you. It can read back what it saved; your other assistants can’t until you turn that item on for them under <b>Who can read</b>. It can never change or delete an item.</p>
-<p class="muted small" id="vault-caution">A value an assistant reads is in that assistant’s hands: its maker may process it, and it can end up in the conversation. Store keys you can replace, with as little power as the job needs, and replace one when in doubt. Values are encrypted in storage and are never shown on this page again.</p>
-
 {% if keys_offered %}<p class="muted small" id="vault-keys">An API key can also be kept as one that assistants <b>use and never read</b>: they call its API through Bot RBAC, which adds the key and sends it only to the base URL you give. Such a key needs <b>Keys</b>, not Vault, turned on for the assistant under Connections. <a href="{{ site.repo_url }}/blob/main/docs/keys.md" rel="noopener">How Keys work</a>.</p>{% endif %}
+</details>
 
 <div class="card" id="vault-add">
   <h2>Add an item</h2>

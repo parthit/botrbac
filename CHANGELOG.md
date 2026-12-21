@@ -111,6 +111,15 @@ A summary; each item is described in full below.
 
 ### Changed
 
+- Decision screens say more with less text. Each service's card on **Connections** lists, in short
+  labelled rows before its Connect button, what the provider opens to Bot RBAC, what your assistants
+  get and what never happens, and Gmail's "Google hasn't verified this app" notice is a callout of
+  its own. An access request spells out what approving does (every connected assistant can use the
+  item) and how to undo it. The consent page for a new assistant is shorter, keeps its optional
+  switches under **Also allow** (closed while all are off), and says the connection ends after 30
+  days. **Files → Vault** leads with its one caution and moves the rest under **How Vault works**.
+  **Sharing → Shared by me** marks every item **Read only** or **Can edit**. No check or permission
+  changed.
 - `botrbac serve` prints commands you can paste where you are: `uv run botrbac …` when it was started
   with `uv run` (a checkout, where plain `botrbac` is not found). Its "setup is incomplete" line points
   to the settings file it read instead of suggesting `--init` again, and messages about a bad value no

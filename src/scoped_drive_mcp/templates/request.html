@@ -6,7 +6,7 @@
 <div class="card request-summary">
   {#- The same layout as the Inbox's item panel (_request.html): kind and status, the headline,
       the facts, then the assistant's own words set apart. -#}
-  <p class="inbox-meta"><span>Access request · {{ "OneDrive" if req.is_onedrive else "Google Drive" }}</span> {{ request_pill(req.status) }}</p>
+  <p class="inbox-meta"><span>{{ "OneDrive" if req.is_onedrive else "Google Drive" }}</span> {{ request_pill(req.status) }}</p>
   <h2>{{ request_headline(req, owner_meta, apps) }}</h2>
   <dl class="inbox-facts">
     <dt>Assistant</dt><dd>{{ assistant_label(req.token_name, apps) }}</dd>
@@ -67,7 +67,12 @@
           <span>{{ o.label }}: <b>{{ o.name }}</b> <span class="muted">({{ describe_mime(o.mime_type) }})</span></span></label>
         {% endfor %}
       </fieldset>
-      <p class="muted small">It goes on your Allowed list, which every assistant you connected can use.</p>
+      <dl class="outcome" id="approve-outcome">
+        <dt>If you approve</dt>
+        <dd>It goes on your Allowed list. <b>Every assistant you connected</b> can use it, each at its own access level. One limited to a file list sees it only once you add it to that list.</dd>
+        <dt>To undo</dt>
+        <dd>Remove it on <a href="/files?tab=allowed">Files › Allowed</a>. Assistants lose it at once.</dd>
+      </dl>
     </form>
     {% elif owner_meta %}
     <p>Your whole My Drive can't be allowed from this request. Deny it, or <a href="/files?request={{ req.id }}">pick a different item</a>.</p>
