@@ -104,6 +104,7 @@ from .rendering import render_plain
 from .request_memo import RequestMemoMiddleware
 from .scope import ScopeGuard
 from .security_headers import SecurityHeadersMiddleware, TimingMiddleware
+from .server_card import server_card_routes
 from .service import DriveService
 from .shared_sources import DriveSharedSource, SharedWithMe
 from .store import (
@@ -1365,6 +1366,10 @@ def build_app(
         routes.append(prometheus_route(metrics_token, metrics))
     if mcp_oauth is not None:
         routes.extend(mcp_oauth.routes())
+    if base_url:
+        # What a directory may read without signing in (server_card.py). The card names
+        # this copy's address, so a copy with no APP_BASE_URL has none to serve.
+        routes.extend(server_card_routes(base_url))
     routes.extend(terminal.api_routes())
     routes.append(Mount("/", app=dashboard))
     # The dashboard sets these on its own pages. /mcp, /health, the OAuth endpoints and

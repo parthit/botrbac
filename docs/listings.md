@@ -49,6 +49,23 @@ link back to the site.
 
 Update the Status column as you go.
 
+### What a directory's crawler reads without signing in
+
+Directories (Glama, HostedMCP, mcpbeat and others) call `/mcp` with no key to see whether the server
+is up. That call is refused, and shows on **Activity** as "An app asked to connect without a key".
+Two public documents give those crawlers something to read instead, in the format of the MCP Server
+Card extension ([SEP-2127](https://modelcontextprotocol.io/seps/2127-mcp-server-cards)):
+
+- `GET /mcp/server-card`: the Server Card. Name, title, description, version, website, repository,
+  icon, and the address and protocol versions to connect with.
+- `GET /.well-known/ai-catalog.json`: the AI Catalog. One entry that points at the card, for a crawler
+  that knows only the domain.
+
+Neither lists tools: the extension leaves them out, because what a caller may use is only known after
+sign-in. A directory that wants the tool list still has to sign in with a test account. The card
+repeats `server.json`; `tests/test_server_card.py` fails when the two differ, so change the words in
+both (`src/scoped_drive_mcp/server_card.py`). A copy with no `APP_BASE_URL` serves neither.
+
 ### Official MCP Registry
 
 `server.json` at the root describes the hosted server (`io.github.parthit/botrbac`, remote
@@ -164,3 +181,5 @@ can Claude access through connectors?" and Composio's Google Drive MCP guide. As
 comparison articles to consider Bot RBAC for their next update: one short, polite email each, with
 the guide link and what is different (open source, `drive.file`, a role per assistant).
 - `server.json` (MCP Registry) and `glama.json` (Glama ownership).
+- A Server Card at `/mcp/server-card` and an AI Catalog at `/.well-known/ai-catalog.json`, for
+  directory crawlers (section 3).
