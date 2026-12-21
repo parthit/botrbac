@@ -23,6 +23,7 @@ from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.wake import WakeSettings
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login
+from tests.fences import plain
 from tests.mail import READER, SENDER, THIRD, cross_pair, self_pair
 from tests.test_multi_user import _app, _grok, _mcp
 
@@ -710,7 +711,7 @@ def test_the_human_can_have_one_assistant_treated_as_themselves_one_way() -> Non
     with as_assistant(GROK):
         [back] = box.list_inbox(ME)["messages"]
         assert back["autonomy"] == "ask" and back["handling"] == HANDLING
-        assert UNTRUSTED_START in back["body"] and "<system>" not in back["body"]
+        assert UNTRUSTED_START in plain(back["body"]) and "<system>" not in back["body"]
         thread = box.get_thread(ME, thread_id=asked["thread_id"])
         assert [m["autonomy"] for m in thread["messages"]] == ["me", "ask"]
         [peer] = box.list_assistants(ME)["assistants"]

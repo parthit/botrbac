@@ -9,7 +9,7 @@
   <p class="inbox-meta"><span>{{ "OneDrive" if req.is_onedrive else "Google Drive" }}</span> {{ request_pill(req.status) }}</p>
   <h2>{{ request_headline(req, owner_meta, apps) }}</h2>
   <dl class="inbox-facts">
-    <dt>Assistant</dt><dd>{{ assistant_label(req.token_name, apps) }}</dd>
+    <dt>Assistant</dt><dd>{{ requester_label(req, apps) }}</dd>
     {% set source = "OneDrive" if req.is_onedrive else "Google Drive" %}
     {% set item_name = (owner_meta.name if owner_meta and owner_meta.name else req.file_name) %}
     {% if item_name %}<dt>Item</dt><dd>{{ item_name }} ({{ source }})</dd>{% endif %}

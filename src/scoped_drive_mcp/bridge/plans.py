@@ -27,16 +27,17 @@ from .common import (
     PLAN_MAX_OPEN,
     PLAN_MAX_STEPS,
     PLAN_TTL,
-    UNTRUSTED_END,
-    UNTRUSTED_START,
+    Access,
     MailboxError,
     _email,
     _id,
     _limit,
     _self_addr,
+    _sent_as,
     handling_for,
     neutralize,
     one_line,
+    quote_untrusted,
 )
 
 _OWNER_SETS = {
@@ -66,7 +67,7 @@ class PlansMixin:
     # From `CollabMixin`.
     _own_pair: Callable[..., tuple[dict[str, Any], str]]
     _pairs: Callable[..., list[tuple[dict[str, Any], str]]]
-    _autonomy: Callable[[str], str]
+    _mode: Callable[..., tuple[str, bool]]
     # From `MailMixin`: the hand-off mail.
     _deliver: Callable[..., dict[str, Any]]
 
@@ -170,9 +171,16 @@ class PlansMixin:
     def get_plan(self, email: str, plan_id: str) -> dict[str, Any]:
         you = _email(email)
         plan, link, side = self._find_plan(you, plan_id)
+        other = "b" if side == "a" else "a"
         return {
             "content_trust": "untrusted_peer",
-            "handling": handling_for(self._autonomy(str(link["link_id"]))),
+            # As the other assistant's words: what it wrote with the least access it had.
+            "handling": handling_for(
+                *_with_name(
+                    self._mode(link, other, (plan.get("sent_as") or {}).get(other)),
+                    str(link.get(f"label_{other}") or ""),
+                )
+            ),
             **self._plan_view(plan, _self_addr(you, str(link[f"grant_{side}"]))),
         }
 
@@ -330,6 +338,7 @@ class PlansMixin:
                 "updated_at": now,
                 "steps": self._new_steps(steps, link, side, you, 1),
             }
+            _note_access(plan, side)
             fresh = _advance(plan)
             lines = [f'New plan "{name}" ({plan["plan_id"]}), {len(plan["steps"])} steps:']
             lines += [
@@ -405,6 +414,7 @@ class PlansMixin:
                     ),
                     state=target["state"],
                 )
+            _note_access(plan, side)
             target["state"] = "waiting" if state == "ready" else state
             target["updated_at"] = self._iso()
             if text or state == "ready":
@@ -447,6 +457,7 @@ class PlansMixin:
                 raise MailboxError(
                     "plan_closed", f"That plan is {plan['state']}.", state=plan["state"]
                 )
+            _note_access(plan, side)
             head = f"Plan{_named(plan['title'], plan.get('creator'), mine)} ({plan['plan_id']})"
             if cancel:
                 plan["state"] = "cancelled"
@@ -564,8 +575,25 @@ _SAID = {
 }
 
 
+def _with_name(mode: tuple[str, bool], name: str) -> tuple[str, str, bool]:
+    return mode[0], name, mode[1]
+
+
+def _note_access(plan: dict[str, Any], side: str) -> None:
+    """Remember the least access `side` has written to this plan with (`_sent_as`): a step
+    it added as Read only is not lifted by a later raise."""
+    now = _sent_as()
+    if not now:
+        return
+    noted: dict[str, Any] = plan.get("sent_as") or {}
+    old: dict[str, Any] = noted.get(side) or {}
+    least = Access(str(old.get("level") or now["level"])).seen(now["level"], None)
+    role = old.get("role") or now.get("role")
+    plan["sent_as"] = {**noted, side: {"level": least.level, **({"role": role} if role else {})}}
+
+
 def _quote(text: str) -> str:
-    return "\n".join([UNTRUSTED_START, neutralize(text), UNTRUSTED_END])
+    return quote_untrusted(neutralize(text))
 
 
 def _named(text: Any, author: Any, mine: str) -> str:

@@ -135,7 +135,7 @@ Core
   grants.py, agent_roles.py      allowing and removing files; named roles (file lists)
   oauth.py, connections.py       Google sign-in; the services a person can connect
   uploads.py, paging.py          chunked uploads; page tokens for list and search tools
-  untrusted.py  wraps text from files, pages and messages as data, not instructions
+  untrusted.py  wraps text from files, pages and messages as data, in markers with a random id; cleans names
   inbox.py, humanize.py, dashboard_context.py, site_pages.py, peer_request_pages.py
                 what the dashboard pages are built from
   httppool.py, request_memo.py, bodylimit.py   connection pools, per-request memo, body cap
@@ -192,7 +192,7 @@ that handles one person's data cannot name another's.
 | Allowlist, Sharing list, Notion, OneDrive and X lists | `allowlist`, `ext_allowlist`, … (hashes) | **Signed.** Field is the file id |
 | Stored sign-ins | `vault:*` | Fernet-encrypted with `ENCRYPTION_KEY`; the record names its account |
 | Connected apps | `oauth:grants`, `oauth:at:<hash>`, `oauth:rt:<hash>`, `oauth:code:<hash>` | **Signed.** Tokens stored as SHA-256 only, each with a TTL |
-| Access requests | `req:<id>`, pending index | TTL; deduplicated per file |
+| Access requests | `req:<id>`, pending index | TTL; deduplicated per app and file |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
 | Vault | `items:index` (hash), `items:value:<id>`, `items:log` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
@@ -338,7 +338,10 @@ Written down so it is a decision, not a surprise.
   token and saving the new one, the app's next refresh is treated as reuse and the app is
   disconnected. It fails closed; the person reconnects the app.
 - **"Read only" apps can use the mailbox** (`send_message`, `reply`, `set_webhook`, `write_board`). Those change
-  state. Moving them to the edit role is a product decision.
+  state. Moving them to the edit role is a product decision. What they can set off is limited instead: a
+  message from an assistant that may do less than its reader is handled as a question for the person
+  (`bridge/common.py`, both levels read from the grants), and `set_webhook` to a new address waits for
+  approval once there has been one.
 - **Terminal's enforcement is on the person's own computer.** A person who edits the cached policy
   and its signature key can widen their own role ([security.md](security.md) says so). It limits
   agents, not the human who owns the machine.

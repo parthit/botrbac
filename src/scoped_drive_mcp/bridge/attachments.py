@@ -159,6 +159,18 @@ def normalize_mime(value: Any) -> str:
     return _ALIASES.get(mime, mime)
 
 
+def plain_filename(raw: str) -> str:
+    """The last path part of a name someone else chose, without control, invisible or
+    direction characters, characters Windows refuses, or dots around it. May be empty."""
+    name = unicodedata.normalize("NFC", raw)
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    name = _HIDDEN_CHARS.sub("", name)
+    name = "".join(
+        ch if ch.isprintable() and ch not in '<>:"|?*' else "_" for ch in name if ch != "\x00"
+    )
+    return " ".join(name.split()).strip(" .")
+
+
 def clean_filename(raw: Any, mime: str) -> str:
     """A name safe to show and to save: the last path part, without control, invisible or
     direction characters, characters Windows refuses, leading dots or a reserved device
@@ -169,13 +181,7 @@ def clean_filename(raw: Any, mime: str) -> str:
     a file handed over is never named as something that runs."""
     if not isinstance(raw, str) or not raw.strip():
         raise MailboxError("invalid_input", "Each attachment needs a filename.")
-    name = unicodedata.normalize("NFC", raw)
-    name = name.replace("\\", "/").rsplit("/", 1)[-1]
-    name = _HIDDEN_CHARS.sub("", name)
-    name = "".join(
-        ch if ch.isprintable() and ch not in '<>:"|?*' else "_" for ch in name if ch != "\x00"
-    )
-    name = " ".join(name.split()).strip(" .")
+    name = plain_filename(raw)
     ftype = TYPES[mime]
     stem, dot, ext = name.rpartition(".")
     suffix = f".{ext.lower()}" if dot and stem else ""

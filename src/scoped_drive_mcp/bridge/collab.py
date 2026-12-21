@@ -7,6 +7,7 @@ person's own assistants that the caller is a side of; a pairing with another per
 none of it.
 """
 
+import hashlib
 import json
 import threading
 from collections.abc import Callable
@@ -15,6 +16,7 @@ from typing import Any
 from cryptography.fernet import Fernet, InvalidToken
 
 from ..store import KeyValueStore
+from ..untrusted import MAX_NAME, safe_label
 from .common import (
     _NOTE_KEY,
     ASSIGNEE_STATES,
@@ -36,6 +38,7 @@ from .common import (
     TASK_FINAL,
     TASK_STATES,
     TASK_SWAP_TRIES,
+    Access,
     MailboxError,
     _check_body,
     _email,
@@ -45,6 +48,7 @@ from .common import (
     _public_meta,
     _retry,
     _self_addr,
+    _sent_as,
     current_assistant,
     handling_for,
     one_line,
@@ -101,6 +105,8 @@ class CollabMixin:
     # From `WebhookMixin`.
     _hook: Callable[[str], dict[str, Any] | None]
     wake: Any
+    # From `Mailbox`: what a connected app may do now, from its grant.
+    access_of: Callable[[str], Access | None] | None
 
     # --- which pairing ---------------------------------------------------------------------
 
@@ -179,6 +185,104 @@ class CollabMixin:
             )
         return link, side
 
+    # --- who may do more than whom -----------------------------------------------------------
+
+    def _access(self, link: dict[str, Any], side: str) -> Access | None:
+        grant = link.get(f"grant_{side}")
+        return self.access_of(str(grant)) if self.access_of is not None and grant else None
+
+    def _covered(
+        self, link: dict[str, Any], side: str, want: str, level: object, agent_role: object
+    ) -> bool:
+        """Whether the human's switch `want` ("act" or "me") covers what `side` sends.
+
+        A Read only assistant (or one led by a file it read) must not get, by asking an
+        assistant with Full access, what it may not do itself. So the switch covers a
+        sender only while it may do everything the reader may, or while its human
+        accepted that very difference on the dashboard (`accepted` in the signed link
+        record). Both levels come from the grants, read now; `level` and `agent_role` are
+        what the server noted about the sending call, and can only narrow it."""
+        if self.access_of is None:
+            return True  # no connected apps on this server, so no levels to compare
+        sender, reader = self._access(link, side), self._access(link, _other(side))
+        if sender is None or reader is None:
+            return False
+        sender = sender.seen(level, agent_role)
+        if not sender.lacks(reader):
+            return True
+        accepted = link.get("accepted")
+        found = accepted.get(f"{want}:{side}") if isinstance(accepted, dict) else None
+        if not isinstance(found, dict):
+            return False
+        was_sender, was_reader = (
+            Access.of_record(found.get("from")),
+            Access.of_record(found.get("to")),
+        )
+        # Still accepted only while the difference is no wider than the one shown then.
+        return (
+            was_sender is not None
+            and was_reader is not None
+            and not sender.lacks(was_sender)
+            and not was_reader.lacks(reader)
+        )
+
+    def _mode(
+        self,
+        link: dict[str, Any],
+        side: str,
+        written: object = None,
+        me: bool = False,
+    ) -> tuple[str, bool]:
+        """How the other assistant is to take what `side` wrote: ("me", "act" or "ask",
+        whether only the sender's lower access holds it at "ask"). `written` is what
+        `_sent_as` noted when it was written; `me` when "Treat as me" can apply (mail)."""
+        if not link.get("same_account") or self._revoked(str(link["link_id"]), link):
+            return "ask", False
+        wants = ["me"] if me and self._as_me(link, side) else []
+        wants += ["act"] if link.get("autonomy") == "act" else []
+        noted = written if isinstance(written, dict) else {}
+        for want in wants:
+            if self._covered(link, side, want, noted.get("level"), noted.get("role")):
+                return want, False
+        return "ask", bool(wants)
+
+    def _accept_token(self, link: dict[str, Any], side: str, want: str) -> str | None:
+        """What the dashboard form sends back to accept that `side` may do less than the
+        other assistant: a fingerprint of the two levels shown. None when it may not."""
+        sender, reader = self._access(link, side), self._access(link, _other(side))
+        if sender is None or reader is None or not sender.lacks(reader):
+            return None
+        shown = json.dumps([want, side, sender.record(), reader.record()], sort_keys=True)
+        return hashlib.sha256(shown.encode()).hexdigest()[:24]
+
+    def _accept(
+        self, link: dict[str, Any], side: str, want: str, token: str | None
+    ) -> dict[str, Any]:
+        """`link` with this difference accepted when `token` is for the levels there are now,
+        and with an earlier acceptance for the same switch dropped otherwise."""
+        old = link.get("accepted")
+        kept = {
+            name: value
+            for name, value in (old if isinstance(old, dict) else {}).items()
+            if name != f"{want}:{side}"
+        }
+        if token:
+            if token != self._accept_token(link, side, want):
+                raise MailboxError(
+                    "access_changed",
+                    "What one of these assistants may do changed since this page was opened. "
+                    "Reload it and look again.",
+                )
+            sender, reader = self._access(link, side), self._access(link, _other(side))
+            assert sender is not None and reader is not None
+            kept[f"{want}:{side}"] = {
+                "from": sender.record(),
+                "to": reader.record(),
+                "at": self._iso(),
+            }
+        link = {name: value for name, value in link.items() if name != "accepted"}
+        return {**link, "accepted": kept} if kept else link
+
     # --- "work without asking" ---------------------------------------------------------------
 
     def _autonomy(self, link_id: str) -> str:
@@ -197,13 +301,17 @@ class CollabMixin:
     def _trust(self, message: dict[str, Any]) -> str:
         """How the reader is to take one message: "me" when its human chose to have this
         sender treated as themselves, else the pairing's "act" or "ask"."""
-        link_id = str(message["link_id"])
-        link = self._link(link_id) or {}
+        return self._take(message)[0]
+
+    def _take(self, message: dict[str, Any]) -> tuple[str, bool]:
+        """`_mode` for one message, by the side that sent it."""
+        link = self._link(str(message["link_id"]))
+        if link is None:
+            return "ask", False
         for side in ("a", "b"):
-            mine = str(message["from"]).endswith(f"#{link.get(f'grant_{side}')}")
-            if mine and link.get("same_account") and self._as_me(link, side):
-                return "me"
-        return self._autonomy(link_id)
+            if str(message["from"]).endswith(f"#{link.get(f'grant_{side}')}"):
+                return self._mode(link, side, message.get("sent_as"), me=True)
+        return "ask", False
 
     def _as_me(self, link: dict[str, Any], side: str) -> bool:
         trusted = link.get("as_me")
@@ -213,10 +321,15 @@ class CollabMixin:
             and not self._revoked(str(link["link_id"]), link)
         )
 
-    def set_trust(self, email: str, link_id: str, sender: str, on: bool) -> dict[str, Any]:
+    def set_trust(
+        self, email: str, link_id: str, sender: str, on: bool, accept: str | None = None
+    ) -> dict[str, Any]:
         """Dashboard only. `sender` is a side of the pairing ("a" or "b"): with `on`, what
         that assistant sends the other is shown to it as asked by their human, with no
-        untrusted wrapper. One direction at a time. Kept in the signed link record."""
+        untrusted wrapper. One direction at a time. Kept in the signed link record.
+
+        When that assistant may do less than the other, `accept` must be the token of the
+        form that showed both levels (`_accept_token`): without it this is refused."""
         you = _email(email)
         if current_assistant.get() is not None:
             raise MailboxError(
@@ -236,15 +349,28 @@ class CollabMixin:
             sides = {side for side in (old if isinstance(old, list) else []) if side in ("a", "b")}
             sides = sides | {sender} if on else sides - {sender}
             link = {name: value for name, value in link.items() if name != "as_me"}
+            if on and not accept and self._accept_token(link, sender, "me"):
+                raise MailboxError(
+                    "access_differs",
+                    f"{_label(link, sender)} may do less than {_label(link, _other(sender))}. "
+                    "Tick the box that says so, or leave this off.",
+                )
+            link = self._accept(link, sender, "me", accept if on else None)
             if sides:
                 link["as_me"] = sorted(sides)
             self.store.set(f"bridge:link:{link['link_id']}", json.dumps(link))
         return {"link_id": link["link_id"], "as_me": sorted(sides)}
 
-    def set_autonomy(self, email: str, link_id: str, mode: str) -> dict[str, Any]:
+    def set_autonomy(
+        self, email: str, link_id: str, mode: str, accept: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         """Dashboard only. "act": the two assistants may do what the other asks with the
         tools they already have, without waiting for their human. "ask": each summarizes
-        and waits. The choice is kept in the link record, which the store signs."""
+        and waits. The choice is kept in the link record, which the store signs.
+
+        It covers what a side sends only while that side may do all the other may.
+        `accept` ({side: token}) accepts the difference for the sides the form's boxes
+        were ticked for; the other sides stay at "ask" (see `_covered`)."""
         you = _email(email)
         if current_assistant.get() is not None:
             # Never through a tool: an assistant cannot decide how far to be trusted.
@@ -261,6 +387,9 @@ class CollabMixin:
                 raise MailboxError(
                     "invalid_state", "Approve the pairing first.", link_id=link["link_id"]
                 )
+            for side in ("a", "b"):
+                token = (accept or {}).get(side) if mode == "act" else None
+                link = self._accept(link, side, "act", token)
             if mode == "act":
                 link = {**link, "autonomy": "act"}
             else:
@@ -348,6 +477,7 @@ class CollabMixin:
                 "updated_at": message["created_at"],
                 "request_msg_id": message["msg_id"],
                 "last_msg_id": message["msg_id"],
+                **({"sent_as": message["sent_as"]} if message.get("sent_as") else {}),
             }
             key = f"bridge:task:{link_id}:{thread}"
             if self.store.set_if_absent(key, json.dumps(opened), ex=MESSAGE_TTL):
@@ -423,6 +553,11 @@ class CollabMixin:
         hint = _NEXT.get((role or "", state))
         if hint:
             out["next"] = hint
+        if role == "assignee" and state not in TASK_FINAL:
+            mode, gap = self._take({**task, "from": task["requester"]})
+            if gap:
+                # The hint says to start; the asker's lower access says to ask first.
+                out["handling"] = handling_for(mode, str(task.get("requester_label")), gap)
         return out
 
     def _link_tasks(self, link_id: str) -> list[dict[str, Any]]:
@@ -597,6 +732,8 @@ class CollabMixin:
         rows = []
         for link, side in self._pairs(you):
             link_id = str(link["link_id"])
+            to_me = self._mode(link, _other(side), me=True)
+            to_it = self._mode(link, side, me=True)
             address = _self_addr(you, str(link[f"grant_{_other(side)}"]))
             tasks = [self._public_task(task, mine) for task in self._link_tasks(link_id)]
             live = [task for task in tasks if not task["final"]]
@@ -605,11 +742,14 @@ class CollabMixin:
                 {
                     "name": _label(link, _other(side)),
                     "link_id": link_id,
-                    "autonomy": self._autonomy(link_id),
+                    # What it sends you, and what you send it: a sender with less access
+                    # than the reader is held at "ask" whatever the switches say.
+                    "autonomy": "ask" if to_me[0] == "ask" else "act",
+                    "autonomy_for_your_messages": "ask" if to_it[0] == "ask" else "act",
                     # "Treat as me", each way: whether it takes what you send as asked by
                     # your human, and whether you take what it sends that way.
-                    "treats_your_messages_as_human": self._as_me(link, side),
-                    "its_messages_are_as_human": self._as_me(link, _other(side)),
+                    "treats_your_messages_as_human": to_it[0] == "me",
+                    "its_messages_are_as_human": to_me[0] == "me",
                     **self._seen(address),
                     "wake": wake,
                     "reach": _REACH[wake],
@@ -710,25 +850,41 @@ class CollabMixin:
         you = _email(email)
         link, side = self._own_pair(you, link_id, to, active=False)
         link_id = str(link["link_id"])
-        autonomy = self._autonomy(link_id)
+        other = _other(side)
+        name = _label(link, other)
         base = {
             "link_id": link_id,
-            "with_assistant": _label(link, _other(side)),
+            "with_assistant": name,
             "content_trust": "untrusted_peer",
-            "handling": handling_for(autonomy),
         }
+
+        def handling(notes: list[dict[str, Any]]) -> str:
+            # A note counts as the other assistant's unless the reader wrote it itself.
+            taken = [
+                self._mode(link, other, note.get("sent_as"))
+                for note in notes
+                if (note.get("sent_as") or {}).get("side") != side
+            ]
+            held = [mode for mode in taken if mode[0] == "ask"]
+            if held:
+                return handling_for("ask", name, any(gap for _mode, gap in held))
+            return handling_for(self._autonomy(link_id))
+
         if key:
             note = self._note(link_id, key) if _NOTE_KEY.fullmatch(key) else None
             if note is None:
                 raise MailboxError("not_found", "No note with that key on this board.")
+            how = handling([note])
             return {
                 **base,
+                "handling": how,
                 **self._note_view(note),
-                "text": present_untrusted(note["text"], handling_for(autonomy)),
+                "text": present_untrusted(note["text"], how),
             }
         notes = self._board_notes(link_id)
         return {
             **base,
+            "handling": handling(notes),
             "notes": [
                 {**self._note_view(note), "preview": preview_untrusted(note["text"])}
                 for note in notes
@@ -799,6 +955,7 @@ class CollabMixin:
                 "by": _label(link, side),
                 "at": _iso(now),
                 "expires": int(now + ttl),
+                "sent_as": {"side": side, **_sent_as()},
             }
             stored = dict(note)
             if self._fernet is not None:
@@ -884,6 +1041,14 @@ class CollabMixin:
                         "name": _label(link, side),
                         "other": _label(link, _other(side)),
                         "as_me": self._as_me(link, side),
+                        "access": self._access(link, side),
+                        "other_access": self._access(link, _other(side)),
+                        # Set when this side may do less than the other: what accepting that
+                        # sends back, and whether it was accepted (for each switch).
+                        "accept_act": self._accept_token(link, side, "act"),
+                        "accept_me": self._accept_token(link, side, "me"),
+                        "act_covered": self._covered(link, side, "act", None, None),
+                        "me_covered": self._covered(link, side, "me", None, None),
                         **self._seen(address),
                         **self._card(address),
                     }
@@ -985,7 +1150,7 @@ def _other(side: str) -> str:
 
 
 def _label(link: dict[str, Any], side: str) -> str:
-    return str(link.get(f"label_{side}") or "Assistant")
+    return safe_label(link.get(f"label_{side}"), MAX_NAME) or "Assistant"
 
 
 def _addr_label(link: dict[str, Any], address: str) -> str:

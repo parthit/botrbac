@@ -38,6 +38,7 @@ from scoped_drive_mcp.policy import (
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
+from tests.fences import plain
 from tests.mail import READER, SENDER, self_pair
 from tests.test_agent_roles import role_connect
 from tests.test_mcp_oauth import call_tool, connect, tool_names
@@ -115,7 +116,7 @@ def test_send_and_read_happy_path() -> None:
 
         text = box.get_attachment(OWNER_EMAIL, files[0]["attachment_id"], ALL)
         assert "ship it" in text["content_text"]
-        assert text["content_text"].startswith("<<<UNTRUSTED BOT-BRIDGE MESSAGE>>>")
+        assert plain(text["content_text"]).startswith("<<<UNTRUSTED BOT-BRIDGE MESSAGE>>>")
         image = box.get_attachment(OWNER_EMAIL, files[1]["attachment_id"], ALL)
         assert base64.b64decode(image["content_base64"]) == PNG
         assert image["next_byte_offset"] is None

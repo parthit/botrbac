@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from ..audit import audit_owner
+from ..drops import runs_when_opened
 from ..external import SharedAccessError, normalize_email
 from ..ratelimit import allow
 from ..shared_sources import VIA_DASHBOARD
@@ -126,11 +127,14 @@ def drop_pages(kit: Kit) -> DropPages:
                 "hold_hours": ctx.drops.hold_hours if ctx.drops is not None else 0,
             }
             if drops is not None and received is not None:
+                trusted = drops.trusted_list() if received.result() else set()
                 data["received"] = [
                     # The page needs no key (a download asks for it, piece by piece).
                     {
                         **{k: v for k, v in row.items() if k != "key"},
                         "pieces": drops.pieces(row),
+                        "runs": runs_when_opened(str(row.get("name") or "")),
+                        "for_assistants": drops.open_to(row, trusted),
                     }
                     for row in received.result()
                 ]
@@ -341,8 +345,13 @@ def drop_pages(kit: Kit) -> DropPages:
                 flash(
                     request,
                     "ok",
-                    f"Saved “{saved['name']}” to “Sent to me (Bot RBAC)” in your Google Drive.",
+                    f"Saved “{saved['name']}” to “Sent to me (Bot RBAC)” in your Google Drive. "
+                    "Your assistants can open that folder.",
                 )
+            elif action == "open":
+                await blocking(ctx.drops.open_to_assistants, drop_id)
+                audit_owner("drop_opened", drop=drop_id)
+                flash(request, "ok", "Your assistants can open that file now.")
             elif action == "dismiss":
                 await blocking(ctx.drops.dismiss, drop_id)
                 audit_owner("drop_deleted", drop=drop_id)
@@ -359,6 +368,8 @@ def drop_pages(kit: Kit) -> DropPages:
             return render(request, "error.html", 404, message="Sending files is not set up.")
         person = (form.get("person") or "").strip()
         on = form.get("on") == "1"
+        if form.get("what") == "assistants":
+            return await _drop_trust(request, person, on)
         try:
             await blocking(ctx.drops.set_allowed, person, on)
         except SharedAccessError as exc:
@@ -371,6 +382,24 @@ def drop_pages(kit: Kit) -> DropPages:
                 f"{person} can send you files again."
                 if on
                 else f"{person} can no longer send you files. Your pairing is still on.",
+            )
+        return RedirectResponse("/sharing?tab=people", status_code=303)
+
+    async def _drop_trust(request: Request, person: str, on: bool) -> Response:
+        """Whether this person's assistants may open one sender's files without asking."""
+        assert ctx.drops is not None
+        try:
+            await blocking(ctx.drops.set_trusted, person, on)
+        except SharedAccessError as exc:
+            flash(request, "error", exc.message)
+        else:
+            audit_owner("drops_trusted" if on else "drops_untrusted", person=person.lower())
+            flash(
+                request,
+                "ok",
+                f"Your assistants can open files from {person} without asking you."
+                if on
+                else f"Your assistants open files from {person} only after you say so.",
             )
         return RedirectResponse("/sharing?tab=people", status_code=303)
 

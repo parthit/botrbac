@@ -179,7 +179,7 @@ def test_request_page_names_the_app_and_shows_its_reason(world, memstore, oauth)
     )["structuredContent"]
     page = owner.get(f"/requests/{asked['request_id']}").text
     headline = re.search(r"<h2>(.*?)</h2>", page).group(1)
-    assert headline == "Grok Ada is asking to use the Q3 budget."
+    assert headline == "Grok Ada is asking to use a file it describes as “the Q3 budget”."
     reason = page[page.index('id="request-reason"') :].split("</blockquote>", 1)[0]
     assert "To summarise spending for the board" in reason
     assert page.index('id="request-reason"') < page.index("Technical details")

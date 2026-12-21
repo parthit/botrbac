@@ -9,6 +9,7 @@ registered on the environment at the bottom of the module.
 import os
 import re
 import secrets
+from collections.abc import Mapping
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -16,14 +17,16 @@ from markupsafe import Markup
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from .bridge.common import Access
 from .config import DEFAULT_SOURCE_REPO, clean_source_repo
-from .humanize import assistant_label, human_size, when
+from .humanize import assistant_label, human_size, requester_label, when
 from .observability import current_request_id
 from .pages.common import ROLE_LABELS, describe_mime, icon_kind, shared_href
 from .security_headers import PICKER_CSP, PICKER_TEMPLATES, direct_drop_csp
 from .site_pages import faq_items, nav_pages
 from .static_assets import SPECULATION_RULES_URL, TEMPLATES_DIR, asset_url
 from .terminal.feature import epoch_iso
+from .untrusted import MAX_NAME, safe_label
 
 
 def source_link(repo: str) -> dict[str, str]:
@@ -246,11 +249,25 @@ def render_plain(template: str, status_code: int = 200, **ctx: Any) -> HTMLRespo
     return HTMLResponse(html, status_code=status_code)
 
 
+# How much of an assistant's description a headline repeats.
+HEADLINE_WORDS = 80
+
+
+def quoted_words(text: Any, limit: int = HEADLINE_WORDS) -> str:
+    """Text an assistant wrote, for a sentence of ours: one line, in quotes it cannot close,
+    at most `limit` characters."""
+    words = safe_label(" ".join(str(text or "").split()), limit)
+    return "“" + words.translate(_NO_QUOTES) + "”"
+
+
+_NO_QUOTES = str.maketrans({c: "'" for c in '“”„‟"«»〝〞＂'})
+
+
 def request_headline(
     req: Any, owner_meta: dict[str, Any] | None = None, apps: dict[str, str] | None = None
 ) -> str:
     """Plain-language summary of an access request. Technical fields stay out of this sentence."""
-    who = assistant_label(getattr(req, "token_name", None), apps)
+    who = requester_label(req, apps)
     name = None
     if owner_meta and owner_meta.get("name"):
         name = str(owner_meta["name"])
@@ -261,14 +278,11 @@ def request_headline(
     if name and onedrive:
         item = f"{name} in your OneDrive"
     elif not name and getattr(req, "description", None):
-        if str(getattr(req, "tool", "") or "") == "request_access":
-            # A plain ask in the assistant's words: "is asking to use the Q3 budget".
-            item = str(req.description)
-        else:
-            # A file it was refused and then named itself: say whose words these are, as
-            # the Inbox does, so made-up text is not read as a name the server looked up.
-            thing = "a OneDrive item" if onedrive else "a file"
-            item = f"{thing} it describes as “{req.description}”"
+        # The assistant's own words: say so, quoted and cut short, as the Inbox does, so
+        # made-up text is not read as a name the server looked up or as this app speaking.
+        # The page shows all of it under "The assistant says it is".
+        thing = "a OneDrive item" if onedrive else "a file"
+        item = f"{thing} it describes as {quoted_words(req.description)}"
     # OneDrive tools say what they do the way the Drive ones do.
     tool = str(getattr(req, "tool", "") or "").removeprefix("onedrive_")
     if tool == "update_file":
@@ -342,6 +356,61 @@ def tool_label(tool: str) -> str:
     }.get(tool, "Use a file")
 
 
+# The parts of a connection (policy.FEATURE_TOOLS), as the pages call them.
+_PART_WORDS = {
+    "shared": "Shared with me",
+    "x": "X (Twitter)",
+    "x_write": "Act on X for you",
+    "gmail": "Gmail",
+    "gmail_drafts": "Gmail drafts",
+    "keys": "Keys",
+    "vault": "Vault",
+    "vault_save": "Save to Vault",
+}
+
+
+def access_text(access: Any) -> str:
+    """What one assistant may do (bridge.common.Access), in the words of Connections."""
+    if access is None:
+        return "Not connected any more"
+    level = ROLE_LABELS.get(access.level, "Unknown access")
+    return f"{level}, only the file list “{access.agent_role}”" if access.agent_role else level
+
+
+def access_more(access: Any, other: Any) -> str:
+    """What `access` may do that `other` may not, as the end of "It may do more: …"."""
+    if access is None or other is None:
+        return "one of them is not connected any more"
+    more = []
+    if access.level != other.level and Access(other.level).lacks(Access(access.level)):
+        more.append(f"its access is {ROLE_LABELS.get(access.level, 'unknown')}")
+    if other.agent_role is not None and access.agent_role != other.agent_role:
+        more.append(f"it is not limited to the file list “{other.agent_role}”")
+    parts = [_PART_WORDS.get(p, p) for p in sorted(access.parts - other.parts)]
+    if parts:
+        more.append(f"it can use {', '.join(parts)}")
+    return "; ".join(more) or "its access is not the same"
+
+
+def started_text(by: Any) -> str:
+    """How this person's side of a pairing began (PairingMixin._started_by)."""
+    by = by if isinstance(by, Mapping) else {}
+    did = "Joined" if by.get("did") == "joined" else "Started"
+    at = f", {when(by['at'])}" if by.get("at") else ""
+    how = by.get("how")
+    if how == "assistant":
+        name = safe_label(by.get("label"), MAX_NAME) or "Assistant"
+        return f"{did} by your assistant “{name}”{at}, not by you"
+    if how == "token":
+        return f"{did} by a program with an API token{at}, not by you"
+    if how == "dashboard":
+        return f"{did} by you on the dashboard{at}"
+    return "Not recorded"
+
+
+_env.globals["access_text"] = access_text
+_env.globals["access_more"] = access_more
+_env.globals["started_text"] = started_text
 _env.globals["request_headline"] = request_headline
 _env.globals["status_label"] = status_label
 _env.globals["tool_label"] = tool_label
@@ -349,6 +418,7 @@ _env.globals["describe_mime"] = describe_mime
 _env.globals["shared_href"] = shared_href
 _env.globals["human_size"] = human_size
 _env.globals["assistant_label"] = assistant_label
+_env.globals["requester_label"] = requester_label
 _env.filters["when"] = when
 
 

@@ -28,6 +28,7 @@ from .observability import reference_note
 from .onedrive.client import OneDriveApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError, TrashedError
 from .twitter.client import TwitterApiError
+from .untrusted import safe_labels
 
 logger = logging.getLogger(__name__)
 
@@ -636,6 +637,7 @@ def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
 
 
 def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
+    payload = safe_labels(payload)
     return CallToolResult(
         content=[
             TextContent(type="text", text=f"Error executing tool {tool}: {json.dumps(payload)}")
@@ -646,6 +648,7 @@ def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
 
 
 def access_required_result(payload: dict[str, Any]) -> CallToolResult:
+    payload = safe_labels(payload)
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload))],
         structuredContent=payload,
@@ -746,7 +749,9 @@ def require(
                 )
 
             try:
-                result = await fn(*args, **kwargs)
+                # Names and titles in the answer were written by other people and apps, and
+                # stand outside the untrusted markers (untrusted.py).
+                result = safe_labels(await fn(*args, **kwargs))
             except OutOfScopeError as exc:
                 await _record(tool=tool, decision="deny", reason="out_of_scope", **who, **ids)
                 if named_role:

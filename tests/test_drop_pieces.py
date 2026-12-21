@@ -13,7 +13,7 @@ from scoped_drive_mcp.drop_storage import BlobBudget, BlobParts, KvParts
 from scoped_drive_mcp.external import acting_as
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import EVE, OWNER_EMAIL
-from tests.dash import client, csrf, login, mcp_call
+from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_drops import PDF_BYTES, _drop_folders, _held, _send
 from tests.test_external_sharing import _pair
 from tests.test_multi_user import _app
@@ -109,6 +109,7 @@ def test_saving_a_blob_file_writes_it_to_drive_and_deletes_the_pieces(setup, blo
     data = b"x" * 20
     _upload(eve, data)
     [row] = _held(app)
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     saved = mcp_call(owner, "save_drop", role="editor", drop_id=row["id"])
     assert saved["isError"] is False, saved
     assert blob.blobs == {}
@@ -177,6 +178,7 @@ def test_an_assistant_send_is_stored_in_blob_too(setup, blob) -> None:
     assert _send(eve)["isError"] is False
     [row] = _held(app)
     assert row["store"] == "blob"
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     read = mcp_call(owner, "download_drop", role="viewer", drop_id=row["id"])
     assert read["isError"] is False, read
 

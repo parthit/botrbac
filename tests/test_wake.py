@@ -748,7 +748,7 @@ def test_test_wake_pings_the_hook_and_records_the_result() -> None:
     _hook(box, GROK, "grok", enabled=False)
     assert box.get_webhook(OWNER_EMAIL, GROK.grant_id)["last_wake"] is not None
     # A new URL starts afresh.
-    _hook(box, GROK, "grok2", sender_key="grok-key-5678")
+    box.set_webhook(OWNER_EMAIL, HOOK + "grok2", sender_key="grok-key-5678", app=GROK.grant_id)
     assert box.get_webhook(OWNER_EMAIL, GROK.grant_id)["last_wake"] is None
     box.test_webhook(OWNER_EMAIL, GROK.grant_id)
     # Removing the hook drops its history too.

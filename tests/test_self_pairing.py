@@ -7,6 +7,7 @@ from scoped_drive_mcp.bridge import UNTRUSTED_START, Mailbox, MailboxError, as_a
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
+from tests.fences import plain
 from tests.mail import READER, SENDER, THIRD, self_pair
 from tests.test_external_sharing import _error
 from tests.test_multi_user import _app, _grok, _mcp
@@ -100,7 +101,7 @@ def test_own_assistants_pair_and_message_through_the_mcp_tools(world, memstore, 
     assert checked["unread_count"] == 1
     assert checked["latest_preview"][0]["from_assistant"] == "Grok Ada"
     [mail] = _mcp(owner, claude, "list_inbox")["structuredContent"]["messages"]
-    assert mail["body"].startswith(UNTRUSTED_START) and "roadmap" in mail["body"]
+    assert plain(mail["body"]).startswith(UNTRUSTED_START) and "roadmap" in mail["body"]
     msg_id = sent["structuredContent"]["msg_id"]
     replied = _mcp(owner, claude, "reply", msg_id=msg_id, body="Q1: billing")
     assert replied["isError"] is False, replied

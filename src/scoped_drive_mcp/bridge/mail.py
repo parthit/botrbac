@@ -56,6 +56,7 @@ from .common import (
     _retry,
     _self_addr,
     _sent,
+    _sent_as,
     _split_pending,
     _wake_view,
     handling_for,
@@ -96,6 +97,7 @@ class MailMixin:
     _task_view: Callable[[str, str, set[str]], dict[str, Any] | None]
     _autonomy: Callable[[str], str]
     _trust: Callable[[dict[str, Any]], str]
+    _take: Callable[[dict[str, Any]], tuple[str, bool]]
     _purge_collab: Callable[[str], None]
     # From `AttachmentMixin` (attachments.py).
     _charge_attachments: Callable[..., None]
@@ -501,7 +503,7 @@ class MailMixin:
                 on_thread += 1
                 if len(previews) == 5:
                     continue
-            autonomy = self._trust(message)
+            autonomy, gap = self._take(message)
             sender = str(message.get("from_assistant") or "your other assistant")
             acts += autonomy != "ask"
             # Whole bodies only while they fit PAGE_BODY_BYTES; past that a preview says
@@ -521,13 +523,13 @@ class MailMixin:
                         else preview_untrusted(message["body"])
                     ),
                     # Saves a list_inbox call to read what a preview cut short.
-                    **({"body": _shown(message["body"], autonomy, sender)} if whole else {}),
+                    **({"body": _shown(message["body"], autonomy, sender, gap)} if whole else {}),
                     **({"body_omitted": True} if full and not whole else {}),
                     **_public_meta(message),
                     # On every preview, so a page that mixes pairings never leaves one
                     # without its own rule.
                     "autonomy": autonomy,
-                    "handling": handling_for(autonomy, sender),
+                    "handling": handling_for(autonomy, sender, gap),
                     "created_at": message["created_at"],
                     "thread_id": message["thread_id"],
                     "link_status": entry["link_status"],
@@ -747,6 +749,7 @@ class MailMixin:
             "from": you,
             "to": peer,
             **_labels(link, you),
+            **({"sent_as": sent_as} if (sent_as := _sent_as()) else {}),
             "body": body,
             "thread_id": thread,
             "created_at": _iso(now),
@@ -836,6 +839,7 @@ class MailMixin:
                 "from": you,
                 "to": peer,
                 **_labels(link, you),
+                **({"sent_as": sent_as} if (sent_as := _sent_as()) else {}),
                 "body": body,
                 "thread_id": thread,
                 "created_at": _iso(created),
@@ -1102,16 +1106,16 @@ class MailMixin:
         return out
 
     def _public_message(self, message: dict[str, Any]) -> dict[str, Any]:
-        autonomy = self._trust(message)
+        autonomy, gap = self._take(message)
         sender = str(message.get("from_assistant") or "your other assistant")
-        handling = handling_for(autonomy, sender)
+        handling = handling_for(autonomy, sender, gap)
         return {
             "msg_id": message["msg_id"],
             "link_id": message["link_id"],
             "from": message["from"],
             **_from_assistant(message),
             **_public_meta(message),
-            "body": _shown(message["body"], autonomy, sender),
+            "body": _shown(message["body"], autonomy, sender, gap),
             "body_trust": _BODY_TRUST[autonomy],
             "autonomy": autonomy,
             "handling": handling,
@@ -1330,12 +1334,12 @@ WAITS_PER_ACCOUNT = 2
 _BODY_TRUST = {"ask": "untrusted_peer", "act": "own_assistant", "me": "as_your_human"}
 
 
-def _shown(body: str, autonomy: str, sender: str) -> str:
+def _shown(body: str, autonomy: str, sender: str, gap: bool = False) -> str:
     """A message body as its reader gets it: as it was written when their human has this
     sender treated as themselves, otherwise wrapped as untrusted data."""
     if autonomy == "me":
         return str(body)
-    return present_untrusted(body, handling_for(autonomy, sender))
+    return present_untrusted(body, handling_for(autonomy, sender, gap))
 
 
 def _plain_preview(body: str, limit: int = 140) -> str:

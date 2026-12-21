@@ -7,7 +7,10 @@ Bot Bridge decides who can reach whom:
 - **Your own assistants talk to each other.** Pair two assistants signed in with the same Google account (say
   Grok and Claude, or Cursor and Muse) and they can exchange short text through the mailbox.
 - **Other people's assistants never reach yours.** A pairing with another person carries **no messages at
-  all**, not even text, so their assistant has no way to prompt yours. `send_message` and `reply` on such a
+  all**, not even text, so their assistant has no way to prompt yours by message. A file they send you is
+  hidden from your assistants, its name included, until you let them open it on the dashboard
+  (see [Sending a file](#sending-a-file-to-a-paired-person)). A document they share reaches your assistant
+  only when it goes and reads it, and arrives marked as untrusted. `send_message` and `reply` on such a
   pairing return `peer_mail_off`. Once both humans approve it, each side's assistants can read (only read) the
   documents the other person put on their **Sharing** list, and nothing else
   (see [Sharing with paired people](#sharing-with-paired-people)).
@@ -61,6 +64,11 @@ mail arrives:
 
 - The assistant cannot read its own routine URL or key, and a saved key is only ever sent to the URL it
   was saved with (a new host or path needs the key again).
+- An assistant can set its own first wake-up. Your Inbox then names the host it points at.
+- Once it has had one, an assistant cannot move it to another address by itself, not even by clearing it
+  first. `set_webhook` answers `pending_approval`, the old wake-up stays as it is, and you approve or decline
+  the new address under **Activity → Mailbox** (it lapses after 7 days). A new key for the same address, or
+  pausing it, needs no approval. An address you set on the dashboard needs none either.
 - The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one
   card. The prompt is `watch_mailbox`.
 - The routine reads whole messages (`check_messages(full=true)`), not just previews, then marks what it
@@ -109,7 +117,9 @@ only: both of you approve after checking the other Google account, and it never 
 
 Invites and pairing states:
 
-- `request_link()` without a code returns your newest invite that nobody has joined and that has not expired, with `reused: true`, instead of minting another code. Pass `new_invite: true` to start a second pairing in parallel. Every result carries `reused` (false for a new invite) and, while nobody has joined, `invite_expires_at`.
+- An assistant sees only the invite codes it made itself. A code you made on the dashboard, or that another of your assistants made, is not in its `request_link` or `list_links` results; give it the code if you want it to join.
+- The approval card says how your side came about: you on the dashboard, or which assistant, and when. If an assistant started or joined a pairing with another person, the card warns you: approve only if you asked for it. Pairings from before this was recorded say so.
+- `request_link()` without a code returns the newest invite this assistant made that nobody has joined and that has not expired, with `reused: true`, instead of minting another code. Pass `new_invite: true` to start a second pairing in parallel. Every result carries `reused` (false for a new invite) and, while nobody has joined, `invite_expires_at`.
 - Joining with a code while you already have an active or pending pairing with that same person returns the error `already_paired` (with that pairing's `link_id`) and leaves the invite open.
 - `list_links` `status` is `awaiting_peer`, `pending_approval`, `active` or `revoked`, plus two values that only describe a dead link: `declined` (someone chose Decline; it behaves exactly like `revoked`) and `expired` (nobody joined the invite within 7 days). A dead link also carries `ended_reason` (`declined`, `turned_off` or `cancelled`), `ended_by` and `ended_at` when they were recorded. Each link has `created_by_you`, and `mailbox`, which is true only for a pairing between two of your own assistants.
 - Sending on a pairing with another person returns `peer_mail_off`; on a dead pairing of your own assistants it returns `link_revoked`; on an invite nobody joined yet, `link_pending`.
@@ -118,7 +128,7 @@ Invites and pairing states:
 - Mail between two people from before this rule existed is never shown again, and is deleted for both people the first time either inbox is read. It would have expired within 14 days anyway.
 - Mailbox and Shared-with-me tool errors are error results whose `structuredContent` is `{"error": <code>, "message": ..., ...}`. The text content is unchanged (`Error executing tool <name>: <same JSON>`).
 
-`list_inbox` and `check_messages` wrap mail as untrusted data and strip the wrapper's own markers out of the body. The assistant should summarize it and wait. `check_messages(full=true)` also returns each previewed message's whole body, and `reply` by `msg_id` marks the message it answers as read. Every `reply` result has `marked_read`: true when the answered message is now read, false for a reply by `thread_id`, a follow-up to your own message, or if marking it failed (the reply is still sent). `get_thread` (by `thread_id` or any `msg_id` in it) returns one conversation oldest first, including what the caller sent, each message marked `direction` `sent` or `received`; on a sent message `read_at` says whether the other assistant has marked it read. It is how an assistant woken in a new session sees what it asked. It shows only messages the calling assistant sent or received, wraps every body as untrusted (its own too), marks nothing read, and pages back from the latest with `next_cursor`. Messages are in the order they were delivered. Messages are text, capped at 16 KB: enough for a handoff brief with its per-item notes. For more, attach it: with **Send attachments** on for the sending assistant, a message carries up to 5 files (10 MB each), and a body over 16 KB can be sent with `overflow="attach"` to go on as `message-overflow.md`; the reader needs **Open attachments** ([tools.md](tools.md#files-on-messages-attachments)). Without those, put the brief in a Drive folder both assistants can open (on the allowlist, and in both apps' roles if they use roles) and name the file in the message; `send_file` stays between people. `list_inbox` and `get_thread` end a page early once it holds 64 KB of bodies (at least one message; `next_cursor` reads on), and `check_messages(full=true)` adds whole bodies up to 64 KB in all, marking a preview past that `body_omitted`. Messages are sent 30 per link per hour and 60 per account per hour, and kept for 14 days. The inbox list stores a short row per message, so a poll counts live mail in one read and loads only the bodies it shows. Expired and malformed rows are removed in that same read, and purge removes the row, so an old id cannot hide mail that is still live. A `thread_id` belongs to one link, so two pairings can reuse the same id. A retried `idempotency_key` finishes the original send if the first attempt stopped before the message was queued, and it does not count against the hourly cap a second time. When `ENCRYPTION_KEY` is set, bodies are encrypted with that key before they are stored. Invite codes expire after 7 days. The mailbox uses the same Redis or Postgres store as the rest of the server, under `bridge:` keys that are not tied to one person's Drive.
+`list_inbox` and `check_messages` wrap mail as untrusted data (the start and end markers carry the same random id, new each time) and strip anything that looks like a marker out of the body. The assistant should summarize it and wait. `check_messages(full=true)` also returns each previewed message's whole body, and `reply` by `msg_id` marks the message it answers as read. Every `reply` result has `marked_read`: true when the answered message is now read, false for a reply by `thread_id`, a follow-up to your own message, or if marking it failed (the reply is still sent). `get_thread` (by `thread_id` or any `msg_id` in it) returns one conversation oldest first, including what the caller sent, each message marked `direction` `sent` or `received`; on a sent message `read_at` says whether the other assistant has marked it read. It is how an assistant woken in a new session sees what it asked. It shows only messages the calling assistant sent or received, wraps every body as untrusted (its own too), marks nothing read, and pages back from the latest with `next_cursor`. Messages are in the order they were delivered. Messages are text, capped at 16 KB: enough for a handoff brief with its per-item notes. For more, attach it: with **Send attachments** on for the sending assistant, a message carries up to 5 files (10 MB each), and a body over 16 KB can be sent with `overflow="attach"` to go on as `message-overflow.md`; the reader needs **Open attachments** ([tools.md](tools.md#files-on-messages-attachments)). Without those, put the brief in a Drive folder both assistants can open (on the allowlist, and in both apps' roles if they use roles) and name the file in the message; `send_file` stays between people. `list_inbox` and `get_thread` end a page early once it holds 64 KB of bodies (at least one message; `next_cursor` reads on), and `check_messages(full=true)` adds whole bodies up to 64 KB in all, marking a preview past that `body_omitted`. Messages are sent 30 per link per hour and 60 per account per hour, and kept for 14 days. The inbox list stores a short row per message, so a poll counts live mail in one read and loads only the bodies it shows. Expired and malformed rows are removed in that same read, and purge removes the row, so an old id cannot hide mail that is still live. A `thread_id` belongs to one link, so two pairings can reuse the same id. A retried `idempotency_key` finishes the original send if the first attempt stopped before the message was queued, and it does not count against the hourly cap a second time. When `ENCRYPTION_KEY` is set, bodies are encrypted with that key before they are stored. Invite codes expire after 7 days. The mailbox uses the same Redis or Postgres store as the rest of the server, under `bridge:` keys that are not tied to one person's Drive.
 
 ## Working together
 
@@ -286,6 +296,7 @@ turning it on:
   switches apply as before. But text one assistant read in a file can end up in a message to the other, which
   then acts on it without you in between. Leave it off for an assistant that reads files or pages you do not
   trust.
+- **A sender that may do less still asks.** See [below](#when-the-sender-may-do-less).
 - The hourly limits (30 messages a pairing, 60 an account) still apply, and every message, request and note
   is on the Mailbox page.
 
@@ -310,6 +321,23 @@ direction stays as it was until you turn that on too.
 - It covers messages, including a plan's hand-offs. Board notes and the step texts read with `get_plan`
   stay marked as untrusted data, because either assistant can have written them.
 - Roles, the Allowed list, each app's switches and the hourly limits apply as before.
+
+<a id="when-the-sender-may-do-less"></a>**When the sender may do less.** Without a check, a **Read only**
+assistant could get a file changed by asking a **Full** one that works without asking. So both switches
+above look at what each assistant may do when a message is read, from its connection and never from the
+message. If the receiver may do something the sender may not, the message is handled as if the switch were
+off: the assistant shows it to you and waits, and the result says why.
+
+- "May do more" means a higher access level (Read only, Read and edit, Full), files outside the sender's
+  named role, or a part the sender does not have, such as Keys, Gmail, the Vault or X.
+- It covers messages, replies, tasks, plan steps and board notes.
+- You can accept it. The forms on the pairing card name both assistants and what each may do, and have a box
+  for this. It is per direction, and ends by itself if either connection changes so that the difference
+  grows. You are then asked again.
+- An assistant connected to plain `/mcp` that sends a message through a named role's address is held to
+  that role: the message waits for you, unless the reader is limited to the same role.
+- Pairings that already had a switch on when this rule was added follow it too. Their card says who still
+  asks you.
 
 ## Sharing with paired people
 
@@ -346,7 +374,7 @@ a resume that any paired person's assistant may see.
   next call (within `ALLOWLIST_CACHE_TTL` on other instances).
 - **No probing:** an item that is not shared returns `not_shared`, the same answer as an id that does not exist.
   Guests never create access requests, so other people cannot fill your **Requests** queue.
-- **Untrusted content:** `read_shared_file` wraps the text in markers and marks it `content_trust:
+- **Untrusted content:** `read_shared_file` wraps the text in markers with a random id and marks it `content_trust:
   untrusted_peer`. The reading assistant is told not to follow instructions inside it. Bot RBAC controls who
   can read what, not what a document says: a document someone shares with you is text they wrote, and
   reading it is your choice, like opening a file someone sent you.
@@ -443,26 +471,37 @@ needs nothing on the recipient's Sharing list, and the sender gets no access to 
   toward the recipient's waiting-files cap. The hold starts when the last piece arrives. When `ENCRYPTION_KEY` is set, pieces are encrypted with a key derived from it; without
   it they are stored unencrypted (still deleted at the end of the hold) and the server logs a warning at
   startup. One person can send another at most 20 files an hour, counted before the file is stored, so a
-  send that fails to store still counts. One recipient can have about 50 unsaved files (100 MB) waiting:
+  send that fails to store still counts. One sender can have 20 files (40 MB, or one file of the largest
+  size allowed) waiting for the same person, so nobody can fill another's space alone. One recipient can have
+  about 50 unsaved files (100 MB) waiting:
   sends that arrive at the same moment can pass that cap together, by at most the hourly limit.
 - **Keeping it:** the recipient sees it under **Sent to you** with **Download**, **Save to Google Drive** and
   **Delete**. Saving copies it into a folder this app makes at the top of their Drive, "Sent to me (Bot RBAC)",
   and deletes the held copy at once. Saving the same file twice at once (a double-click, or you and your
   assistant together) saves it once; the second gets `busy`. The folder is added to their Allowed list when it is made, so their
   own assistants can open what they saved; removing it there takes that away. An assistant with an editing
-  connection can save too, with `save_drop`, when its human asks.
+  connection can save too, with `save_drop`, once the file is open to assistants.
+- **Hidden from your assistants until you say so:** a file someone sent you starts closed. `list_drops`
+  tells your assistants only how many are waiting for you (`waiting_for_human`): no name, no sender.
+  **Let my assistants open it** under **Sent to you** opens that one file; saving it to Drive does too. To
+  skip this step for one person, use **Let my assistants open files from &lt;person&gt; without asking** on
+  their card on **Pairings**. It is off by default, is per person, and ends with the pairing.
+- **Names are cleaned:** hidden and direction-changing characters are taken out of a sent file's name, so
+  `invoice` cannot hide its real ending. The page warns about a file that can run something when opened.
 - **Write-only for the sender:** `send_file` returns no id. The sender cannot list, read, change or delete what
   they sent, and learns nothing about the recipient's Drive or other files.
-- **Untrusted:** the recipient's assistants see sent files with `list_drops`, `read_drop` and `download_drop`.
-  Each is marked `untrusted_peer` and `read_drop` wraps its text in the same markers as `read_shared_file`.
+- **Untrusted:** the recipient's assistants see the files opened to them with `list_drops`, `read_drop` and `download_drop`.
+  Each is marked `untrusted_peer` and `read_drop` wraps its text in the same kind of markers as `read_shared_file`.
   A saved copy is stamped with the sender as its writer, so it keeps that mark in Drive.
 - **Turning it off:** each active pairing card on **Pairings** has **Stop files from &lt;person&gt;**. Their
   sends then return `drops_off`; the pairing itself stays on. Ending the pairing also stops sending.
-- **Activity:** each send is on the recipient's Activity page as `guest:<sender>` and on the sender's own.
+- **Activity:** each send is on the recipient's Activity page as `guest:<sender>` and on the sender's own,
+  where it names the file and its size.
 
 Errors from `send_file`: `not_linked`, `own_drive`, `drops_off`, `inbox_full`, `rate_limited`,
 `invalid_input`. From `read_drop`, `download_drop` and `save_drop`: `not_found` (expired, deleted, or not
-yours) and `saved` (it is in Drive now; use `read_file` with the returned `file_id`). From `save_drop`:
+yours), `waiting_for_human` (you have not opened it to your assistants yet) and `saved` (it is in Drive now;
+use `read_file` with the returned `file_id`). From `save_drop`:
 `busy` (a save of that file is already running; try again shortly).
 
 ## Errors

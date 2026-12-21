@@ -75,6 +75,8 @@ MAX_THREAD_MESSAGES = 50
 # A draft: its text, subject and recipients at most.
 DRAFT_BODY_CHARS = 50_000
 SUBJECT_CHARS = 250
+# Drafts one person's assistants may save an hour, so a loop cannot bury their Drafts.
+DRAFTS_PER_HOUR = 20
 MAX_RECIPIENTS = 20
 # One address, as an assistant may give it or a reply may take it from a header: no
 # display name, no comments, no spaces, nothing that could start another header.
@@ -645,7 +647,19 @@ class GmailService:
     def _save_draft(
         self, api: GmailApi, raw: str, thread_id: str | None
     ) -> tuple[str, str, str | None]:
-        """(draft id, message id, thread id) of a new draft."""
+        """(draft id, message id, thread id) of a new draft. Counted before it is saved."""
+        hour = int(time.time()) // 3600
+        if self.allowlist.store.incr(f"gmail:drafts:{hour}", ex=3700) > DRAFTS_PER_HOUR:
+            raise PayloadToolError(
+                {
+                    "error": "rate_limited",
+                    "message": (
+                        f"At most {DRAFTS_PER_HOUR} Gmail drafts an hour. No draft was saved. "
+                        "Tell the person, and try again later."
+                    ),
+                    "retry_after_seconds": max(1, (hour + 1) * 3600 - int(time.time())),
+                }
+            )
         try:
             made = api.create_draft(raw, thread_id)
         except GmailNotFoundError:
