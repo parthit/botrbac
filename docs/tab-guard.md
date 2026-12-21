@@ -158,9 +158,13 @@ Read this before relying on it.
   pictures, fonts or scripts from elsewhere, because any of those could carry what the page shows out
   in an address. Many sites keep those on other hosts, and look broken until you add them. The popup's
   log names what was blocked.
+- **WebRTC is not held.** Chrome's blocking rules never see WebRTC, so a script in the held tab (the
+  page's own, or one the assistant runs) can still send what the page shows to any server with
+  `RTCPeerConnection`, for example in a TURN user name. This holds under Only these sites and Look only.
 - **A site is a name.** The same server reached by its number (an IP address) is not covered by a rule
   that names the host.
-- **Look only goes by the kind of request.** POST, PUT, PATCH and DELETE are blocked. A site that changes
+- **Look only goes by the kind of request.** Every method but GET, HEAD and OPTIONS is blocked (POST,
+  PUT, PATCH, DELETE, and WebDAV's MOVE, COPY, PROPPATCH and the like). A site that changes
   something with a plain link (GET), or over a WebSocket, is not stopped. Most sites
   send and save with POST; some "unsubscribe" or "delete" links do not.
 - **Your tabs that a page can reach.** A page in the assistant's tab can talk to your other tabs of the

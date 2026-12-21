@@ -1014,6 +1014,11 @@ def programs(command: str) -> list[str]:
         if "$" in word or not _PROGRAM.fullmatch(name):
             raise CommandError("botrbac cannot tell which program this command runs")
         if name in WRAPPERS:
+            if fed:
+                # xargs adds its input as words: `xargs env <<< 'rm f'` runs rm.
+                raise CommandError(
+                    f"botrbac does not run {name} under xargs: xargs can hand it the program"
+                )
             # Checked itself (cmd/sudo) and as the program it runs.
             if name not in found:
                 found.append(name)

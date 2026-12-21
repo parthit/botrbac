@@ -763,6 +763,7 @@ class PolicyOps:
                 if why:
                     raise self._deny("rename", f"{old_rel} -> {new_rel}", why, errno.EPERM)
                 moved_links = [(new_rel, target)]
+            carried = self._rule_marked_inside(old_rel, new_rel, old_dir, old_name, st)
             os.rename(old_name, new_name, src_dir_fd=old_dir, dst_dir_fd=new_dir)
         for link, target in moved_links:
             self._remember_link(link, target)
@@ -771,8 +772,27 @@ class PolicyOps:
                 if rel == old_rel or rel.startswith(old_rel + "/"):
                     self._open[fh] = (new_rel + rel[len(old_rel) :], level)
         self.marks.store.rename(old_rel, new_rel)  # the mark stays with the file
+        for path in carried:  # so does one an fs/mark rule gave it
+            self.marks.store.add(path)
         self._changed("rename", f"{old_rel} -> {new_rel}")
         return 0
+
+    def _rule_marked_inside(
+        self, old_rel: str, new_rel: str, dir_fd: int, name: str, st: os.stat_result
+    ) -> list[str]:
+        """Where the files an fs/mark rule marks under `old_rel` land under `new_rel`."""
+        if not self._marks_in_rules():
+            return []
+        rules = self._rules()
+        if not stat.S_ISDIR(st.st_mode):
+            return [new_rel] if rules.marked(split(old_rel)) is not None else []
+        out = []
+        for folder, _dirs, files, _fd in os.fwalk(name, dir_fd=dir_fd, follow_symlinks=False):
+            for entry in files:
+                inner = posixpath.relpath(posixpath.join(folder, entry), name)
+                if rules.marked(split(f"{old_rel}/{inner}")) is not None:
+                    out.append(f"{new_rel}/{inner}")
+        return out
 
     def _check_folder_move(
         self, old_rel: str, new_rel: str, dir_fd: int, name: str

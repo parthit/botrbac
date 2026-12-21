@@ -227,7 +227,7 @@ def test_a_sites_service_worker_is_held_by_that_sites_rules() -> None:
     workers = made["workers"]
     assert all(r["condition"]["tabIds"] == [-1] for r in workers)
     assert all(
-        r["condition"]["requestMethods"] == ["post", "put", "patch", "delete"] for r in workers
+        r["condition"]["excludedRequestMethods"] == ["get", "head", "options"] for r in workers
     )
     # Any held site's worker writing to the look-only site, and the look-only site's own
     # worker writing anywhere; other.test's worker may still write elsewhere.
@@ -241,7 +241,10 @@ def test_a_sites_service_worker_is_held_by_that_sites_rules() -> None:
     only = _chrome_rules({"only": ["mail.test"], "off": ["bank.test"]}, ["mail.test"])["workers"]
     assert [r["condition"].get("excludedRequestDomains") for r in only] == [["mail.test"], None]
     assert only[1]["condition"]["requestDomains"] == ["bank.test"]
-    assert all("requestMethods" not in r["condition"] for r in only)
+    assert all(
+        "requestMethods" not in r["condition"] and "excludedRequestMethods" not in r["condition"]
+        for r in only
+    )
     # Nothing open in a held tab: no worker is held.
     assert _chrome_rules({"read_all": True}, [])["workers"] == []
     every = _chrome_rules({"read_all": True}, ["a.test"])["workers"]

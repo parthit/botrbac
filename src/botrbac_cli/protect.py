@@ -252,7 +252,8 @@ _LINK_COMMANDS = frozenset({"ln", "link"})
 STARTUP_FILES = (
     ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc",
     ".zshenv", ".zprofile", ".zlogin", ".zlogout", ".config/fish/config.fish",
-    ".config/fish/conf.d", ".bashrc.d", ".gitconfig", ".config/git/config",
+    ".config/fish/conf.d", ".config/fish/functions", ".bashrc.d", ".bash_aliases",
+    ".gitconfig", ".config/git/config", ".ssh/config", ".ssh/rc",
 )  # fmt: skip
 _ZSH_FILES = (".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout")
 _CUSTOMIZE = frozenset({"sitecustomize", "usercustomize"})
