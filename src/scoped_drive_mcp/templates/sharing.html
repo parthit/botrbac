@@ -105,4 +105,32 @@
   <p><a class="btn primary" href="/connect">Connect Google Drive</a></p>
   {% endif %}
 </div>
+{% if kept_out %}
+{#- Items taken out of a folder that stays shared (Stop sharing on Files). -#}
+<div id="share-kept-out">
+<h2 id="share-kept-out-title">Kept out of shared folders <span class="count neutral">{{ kept_out | length }}</span></h2>
+<p class="muted">You stopped sharing these while a folder around them stays shared. No paired person’s assistant can read them, or anything inside them. <b>Share again</b> puts an item back under its folder.</p>
+<table class="cards" aria-labelledby="share-kept-out-title">
+  <thead><tr><th>Name</th><th>Type</th><th>Kept out since</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for k in kept_out %}
+  <tr>
+    <td data-label="Name">{% if k.mime_type == "application/vnd.google-apps.folder" %}<a href="/files?folder={{ k.id | urlencode }}">{{ k.name or k.id }}</a>{% else %}{{ k.name or k.id }}{% endif %}</td>
+    <td data-label="Type">{{ describe_mime(k.mime_type) }}</td>
+    <td data-label="Kept out since" class="muted">{% if k.since %}{{ k.since | when }}{% else %}—{% endif %}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/sharing/add">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="file_id" value="{{ k.id }}">
+        <input type="hidden" name="put_back" value="1">
+        <input type="hidden" name="next" value="/sharing?tab=by-me">
+        <button class="soft" type="submit">Share again<span class="sr-only"> {{ k.name or k.id }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
 {% endblock %}

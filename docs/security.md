@@ -112,7 +112,8 @@ them. An assistant should get the items its person allowed, at the level they ch
 
 1. The **role check**: an app or named role can call only the tools its level allows
    ([How the restriction works](#how-the-restriction-works), [named roles](#named-roles)).
-2. The **allowlist check**: the item, or a folder above it, must be on the person's list. It is
+2. The **allowlist check**: the item, or a folder above it, must be on the person's list, and
+   not [kept out](#what-an-assistant-can-reach) of that folder. It is
    looked up fresh and fails closed ([two walls](#two-walls)). For Drive, Google is a wall in front
    of both: the server's token only opens files the person picked.
 
@@ -196,6 +197,23 @@ How the allowlist is applied to folders, parents and shortcuts, and what no tool
 - **Sharing is inherited.** Anything placed inside a shared folder, by you or anyone else with access, becomes
   visible to the assistant. Moving a file *out* removes access: immediately for the file itself, and within
   `SCOPE_CACHE_TTL` seconds (default 60) for files under a moved subfolder.
+- **Kept out of a folder.** On **Files**, **Remove** on an item that is only allowed through a folder
+  keeps that one item out while the folder stays on the list (**Stop sharing** does the same on the
+  Sharing list). A kept-out item is out of scope, and so is everything inside it: tools refuse it with
+  the same answer as any item outside the list, folder listings and search leave it out, nothing can be
+  created in it, and a folder that holds it can't be trashed. The nearest decision wins, so an item
+  allowed on its own inside a kept-out folder is in scope. It holds for every assistant and under every
+  [named role](#named-roles), and for every paired person on the Sharing list; the two lists are
+  separate, so keeping an item from your assistants does not stop sharing it, or the reverse. Allowing
+  the item again (on its row, by picking it, or by approving a request with the item itself as the
+  choice) ends it. Approving a request through the item's folder does not: the request page says so,
+  and the item stays kept out. Removing the
+  folder does not: if the folder is allowed again later, the item is still kept out, and **Files →
+  Allowed** lists it. The records sit in the list's own record, are read with it in one step and are
+  signed like its entries. Someone who can write to the store without the signing key cannot add one,
+  but can delete one, as they can delete any record; the item is then reachable again through the
+  folder its owner allowed, and through nothing else. Google Drive only: OneDrive and Notion have no
+  kept-out items.
 - **Multiple parents:** a file is in scope if *any* of its parent chains reaches an allowlisted item. That's
   The allowlist is what keeps a file with several parents from widening access.
 - **Parent ids:** tool results only list parent folders that are themselves shared (or inside something shared),
@@ -646,7 +664,8 @@ Pairing, shared items and files people send each other.
 
 - The allowlist is what you ticked (stored in Redis) plus `ROOT_FOLDER_ID` if set.
 - `assert_in_scope(file_id)` fetches the file fresh from Drive (`id, parents, trashed`) as the signed-in user.
-  It's in scope if its ID is allowlisted, or if walking up its parent folders reaches an allowlisted ID. If a
+  It's in scope if its ID is allowlisted, or if walking up its parent folders reaches an allowlisted ID. A
+  kept-out ID (the file itself, or a folder met on the way up) ends the walk first. If a
   parent is missing or not visible, the walk stops and the file is out of scope. Parent-folder lookups are
   cached for `SCOPE_CACHE_TTL` seconds.
   Multiple parents, missing parents, trashed files and cycles are handled safely, and the walk is capped in

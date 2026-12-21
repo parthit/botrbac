@@ -78,11 +78,15 @@ def test_paired_people_line_says_shared_via_folder(people) -> None:  # noqa: F81
     row = r'<div class="act-line"><span class="act-who">Paired people</span>(.*?)</div>'
     lines = re.findall(row, inside, re.S)
     assert lines
-    via = '<span class="muted" data-share-when="off">Shared via folder “Projects”</span>'
+    # Shared through the folder: Stop sharing is on offer, and keeps the item out of it.
+    via = '<input type="hidden" name="keep_out" value="1">'
     for line in lines:
-        # Share on offer, or the reason it is not: never the label with nothing shown.
+        # Share on offer, or Stop sharing: never the label with nothing shown.
         assert 'action="/sharing/add"' in line or via in line, line
+        if via in line:
+            assert 'action="/sharing/remove"' in line and "“Projects” stays shared" in line
     assert sum(via in line for line in lines) >= 2  # proj-sub, proj-notes
+    assert inside.count("Shared via folder “Projects”") >= 2  # the pill still says why
 
 
 # ---- 3 and 5. phones: the Files tabs and the menu without JavaScript --------------------------

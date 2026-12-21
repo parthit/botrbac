@@ -613,6 +613,9 @@ class DriveService:
         q = f"'{escape_query_value(folder_id)}' in parents and trashed=false"
         items: list[dict[str, Any]] = []
         memo: dict[str, bool] = {folder_id: True}
+        # What the owner took out of this folder is not listed, like anything else the
+        # assistant cannot open.
+        kept_out = self.guard.kept_out()
         page_token: str | None = None
         while len(items) <= wanted:
             resp = self.drive.list_files(
@@ -620,7 +623,7 @@ class DriveService:
             )
             for item in resp.get("files", []):
                 ref = FileRef.from_api(item)
-                if folder_id not in ref.parents or ref.trashed:
+                if folder_id not in ref.parents or ref.trashed or ref.id in kept_out:
                     continue
                 self.guard.remember(ref)
                 items.append(self._public(item, memo))

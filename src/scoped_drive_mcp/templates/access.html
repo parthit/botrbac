@@ -113,6 +113,35 @@
   <p><a class="btn primary" href="/files">Go to Files</a></p>
 </div>
 </div>
+{% if kept_out %}
+{#- Items taken out of a folder that stays allowed (Remove on Files). Listed here so they
+    can all be seen, and put back, in one place. -#}
+<div id="kept-out">
+<h{{ 3 if multi else 2 }} id="kept-out-title">Kept out of allowed folders <span class="count neutral">{{ kept_out | length }}</span></h{{ 3 if multi else 2 }}>
+<p class="muted">You removed these from a folder that is still allowed. Your assistants can’t open them, or anything inside them, under any file list. <b>Allow again</b> puts an item back under its folder.</p>
+<table class="cards" aria-labelledby="kept-out-title">
+  <thead><tr><th>Name</th><th>Type</th><th>Kept out since</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for k in kept_out %}
+  <tr>
+    <td data-label="Name">{% if k.mime_type == "application/vnd.google-apps.folder" %}<a href="/files?folder={{ k.id | urlencode }}">{{ k.name or k.id }}</a>{% else %}<a href="https://drive.google.com/open?id={{ k.id | urlencode }}" target="_blank" rel="noopener noreferrer">{{ k.name or k.id }}</a>{% endif %}</td>
+    <td data-label="Type">{{ describe_mime(k.mime_type) }}</td>
+    <td data-label="Kept out since" class="muted">{% if k.since %}{{ k.since | when }}{% else %}—{% endif %}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/grant">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="file_id" value="{{ k.id }}">
+        <input type="hidden" name="put_back" value="1">
+        <input type="hidden" name="next" value="/files?tab=allowed">
+        <button class="soft" type="submit">Allow again<span class="sr-only"> {{ k.name or k.id }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
 </section>
 {% if onedrive_allowed is not none %}
 <section id="allowed-onedrive" aria-labelledby="allowed-onedrive-title">
