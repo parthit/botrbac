@@ -358,7 +358,7 @@ def test_failed_downloads_are_audited_and_explained(pair, memstore) -> None:
     assert shortcut.status_code == 404 and "no file to download" in shortcut.text
     folder = eve.get(shared_href("download", DRIVE, OWNER_EMAIL, "proj-sub"))
     assert folder.status_code == 400
-    assert "_shared_" not in folder.text and "open it from the list" in folder.text
+    assert "service=" not in folder.text and "open it from the list" in folder.text
 
     log = [json.loads(r) for r in memstore.lrange(KEY_PREFIX + "activity", 0, -1)]
     errors = {

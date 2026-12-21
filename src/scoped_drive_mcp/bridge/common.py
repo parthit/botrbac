@@ -322,6 +322,14 @@ def _parties(link: dict[str, Any], peer: str | None) -> set[str]:
     return found
 
 
+def counted_as(you: str) -> str:
+    """One person in the name of a counter: a digest of their address, the same for all their
+    assistants. Deleting an account takes every record that holds the address, and must not
+    hand a new allowance to whoever signs up with it again; these expire by themselves."""
+    person = you.split("#", 1)[0]
+    return hashlib.sha256(f"account-counter\x00{person}".encode()).hexdigest()[:32]
+
+
 def _self_addr(email: str, grant_id: str) -> str:
     return f"{email}#{grant_id}"
 

@@ -292,5 +292,7 @@ def test_rate_limit_keys_keep_similar_addresses_apart() -> None:
 
     assert _key("x", "a+b@corp.example", 60, 0) != _key("x", "ab@corp.example", 60, 0)
     assert _key("x", "o'brien@corp.example", 60, 0) != _key("x", "obrien@corp.example", 60, 0)
-    assert _key("x", "ab@corp.example", 60, 0) == "rl:x:ab@corp.example:0"
+    # No key holds an address, so deleting an account does not reset its limits.
+    assert "corp.example" not in _key("x", "ab@corp.example", 60, 0)
+    assert _key("x", "g:abc", 60, 0) == "rl:x:g:abc:0"
     assert _key("x", "a" * 200, 60, 0) != _key("x", "a" * 201, 60, 0)

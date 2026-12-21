@@ -54,7 +54,8 @@ common ones with comments; this table has all of them.
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | all three set turns on [push notifications](self-hosting.md#push-notifications) |
 | `DASHBOARD_RATE_LIMIT` | 240 | dashboard requests one signed-in account may make a minute, all its browsers together ([limits](security-details.md#activity-logs-and-rate-limits)) |
 | `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS` | 30 / 600 | sign-in attempts per IP |
-| `MCP_RATE_LIMIT`, `MCP_RATE_WINDOW_SECONDS` | 300 / 60 | `/mcp` calls per token |
+| `MCP_RATE_LIMIT`, `MCP_RATE_WINDOW_SECONDS` | 300 / 60 | `/mcp` calls per connection (an app or an `API_TOKENS` entry) |
+| `MCP_ACCOUNT_RATE_LIMIT` | 1200 | `/mcp` calls all of one person's connections may make together in the same window; never less than `MCP_RATE_LIMIT` ([limits](security-details.md#activity-logs-and-rate-limits)) |
 | `REQUIRE_SIGNED_RECORDS` | on | Unsigned allowlist, app and pairing records are ignored. A deployment from before records were signed sets `0`, runs **Sign existing records** on `/admin`, then removes it. See [security.md](security.md) |
 | `TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS` | 180 / 20000 | how long Terminal activity rows are kept, and at most how many per person. The Activity page pages through all of them, 100 at a time; exports have all of them. Rows are about 1–2 KB each (blocked rows are stored twice), so size this to your Redis plan ([terminal-reference.md](terminal-reference.md#record-integrity-and-retention)) |
 | `TERMINAL_ACTIVITY_ROWS_PER_DAY` | 10000 | rows one terminal may add per UTC day; past it uploads get 429 and wait on the computer |

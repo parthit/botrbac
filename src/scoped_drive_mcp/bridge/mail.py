@@ -59,6 +59,7 @@ from .common import (
     _sent_as,
     _split_pending,
     _wake_view,
+    counted_as,
     handling_for,
     present_untrusted,
     preview_untrusted,
@@ -100,8 +101,8 @@ class MailMixin:
     _take: Callable[[dict[str, Any]], tuple[str, bool]]
     _purge_collab: Callable[[str], None]
     # From `AttachmentMixin` (attachments.py).
-    _charge_attachments: Callable[..., None]
-    _store_attachments: Callable[[dict[str, Any], list[Prepared]], None]
+    _charge_attachments: Callable[..., int | None]
+    _store_attachments: Callable[..., None]
     _purge_attachments: Callable[[dict[str, Any]], None]
     _attachment_event: Callable[..., None]
     _attachments_sent: Callable[[dict[str, Any], list[Prepared]], None]
@@ -785,16 +786,17 @@ class MailMixin:
             if files:
                 self._charge_attachments(you, files, write=False)
             self._charge_once(you, link["link_id"], message["msg_id"])
+            charged = None
             if files:
                 # Counted before the files are stored and the message sent. If either
                 # fails after this, the bytes stay counted for the day: a send that dies
                 # half-way never gives an assistant room past its caps.
-                self._charge_attachments(you, files)
+                charged = self._charge_attachments(you, files)
         except MailboxError:
             self._release_pending(idem_key, pending, peer, message["msg_id"])
             raise
         wake = self._keep_wake(
-            message["msg_id"], _wake_view(self._publish(message, files), link, peer)
+            message["msg_id"], _wake_view(self._publish(message, files, charged), link, peer)
         )
         if files:
             self._attachments_sent(message, files)
@@ -869,19 +871,21 @@ class MailMixin:
                 "That idempotency key was already used with a different message.",
             )
         already_queued = self._queued(peer, msg_id)
+        charged = None
         if files and not already_queued:
             if self._now() - created < 120:
                 raise MailboxError(
                     "retry", "That send is still finishing. Retry the same idempotency key."
                 )
-            self._charge_attachments(you, files)
+            charged = self._charge_attachments(you, files)
         try:
             self._charge_once(you, link["link_id"], msg_id)
         except MailboxError as exc:
             if exc.code == "rate_limited" and not already_queued:
                 self._release_pending(idem_key, token, peer, msg_id)
             raise
-        wake = self._keep_wake(msg_id, _wake_view(self._publish(message, files), link, peer))
+        sent = self._publish(message, files, charged)
+        wake = self._keep_wake(msg_id, _wake_view(sent, link, peer))
         if files and not already_queued:
             self._attachments_sent(message, files)
         self.store.set(idem_key, msg_id, ex=MESSAGE_TTL)
@@ -911,12 +915,15 @@ class MailMixin:
         self.store.set(flag, "1", ex=MESSAGE_TTL)
 
     def _publish(
-        self, message: dict[str, Any], files: list[Prepared] | None = None
+        self,
+        message: dict[str, Any],
+        files: list[Prepared] | None = None,
+        charged: int | None = None,
     ) -> dict[str, Any]:
         """Save the files and the body, then queue the id. A second call does not insert
-        another copy."""
+        another copy. `charged`: the day the files were counted under."""
         if files:
-            self._store_attachments(message, files)
+            self._store_attachments(message, files, charged)
         self._save_message(message)
         link_id = message["link_id"]
         thread = message["thread_id"]
@@ -1031,7 +1038,7 @@ class MailMixin:
     def _attempts_left(self, you: str) -> None:
         """Refuse when this hour's wrong invite codes are already over the limit."""
         bucket = int(self._now()) // HOUR
-        raw = self.store.get(f"bridge:attempts:{you}:{bucket}")
+        raw = self.store.get(f"bridge:attempts:{counted_as(you)}:{bucket}")
         try:
             count = int(raw) if raw else 0
         except ValueError:
@@ -1045,7 +1052,7 @@ class MailMixin:
 
     def _charge_attempt(self, you: str) -> None:
         bucket = int(self._now()) // HOUR
-        count = self.store.incr(f"bridge:attempts:{you}:{bucket}", ex=HOUR)
+        count = self.store.incr(f"bridge:attempts:{counted_as(you)}:{bucket}", ex=HOUR)
         if count > LINK_REQUESTS_PER_HOUR:
             raise MailboxError(
                 "rate_limited",
@@ -1054,7 +1061,7 @@ class MailMixin:
             )
 
     def _charge_send(self, you: str, link_id: str) -> None:
-        you = you.split("#", 1)[0]
+        you = counted_as(you)
         bucket = int(self._now()) // HOUR
         retry = _retry(self._now(), bucket)
         on_link = self.store.incr(f"bridge:rate:{you}:{link_id}:{bucket}", ex=HOUR)

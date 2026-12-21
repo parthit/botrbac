@@ -314,6 +314,9 @@ class Settings(BaseSettings):
     login_rate_limit: int = Field(default=30, ge=1, le=10_000)
     login_rate_window_seconds: int = Field(default=600, ge=1, le=86_400)
     mcp_rate_limit: int = Field(default=300, ge=1, le=100_000)
+    # /mcp calls all of one person's connections may make together in the same window. Never
+    # less than one connection may (server.py takes the larger).
+    mcp_account_rate_limit: int = Field(default=1200, ge=1, le=1_000_000)
     # Dashboard requests one signed-in account may make a minute, all its browsers together.
     dashboard_rate_limit: int = Field(default=240, ge=1, le=100_000)
     # On (the default): an unsigned allowlist, app or pairing record is ignored. Set it

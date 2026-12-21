@@ -147,6 +147,8 @@ def route(
     variants = FAMILIES.get(name)
     if not variants or not isinstance(arguments, dict):
         return name, arguments
+    # Sent empty is left out: some clients fill in every argument of the listed tool.
+    arguments = {k: v for k, v in arguments.items() if v or k not in ("service", "owner")}
     service, owner = arguments.get("service"), arguments.get("owner")
     if not service and not (owner and SHARED in variants):
         return name, arguments
@@ -180,6 +182,15 @@ def asked_as(tool: str, called: str, argument: str) -> str:
     listed, service = FOLDED[tool]
     renames = FAMILIES[listed][service].renames
     return next((ours for ours, theirs in renames.items() if theirs == argument), argument)
+
+
+def as_called(text: str, tool: str, called: str) -> str:
+    """A refusal of `tool` in the words of a client that called `called`, whose list does not
+    have `tool`: the start of the message, and the name where it stands in quotes."""
+    start = f"Error executing tool {tool}:"
+    if text.startswith(start):
+        text = f"Error executing tool {called}:{text[len(start) :]}"
+    return text.replace(f"'{tool}'", f"'{called}' (service {FOLDED[tool][1]})")
 
 
 def merged(tool: MCPTool, hints: dict[str, Any], dropped: frozenset[str]) -> MCPTool:

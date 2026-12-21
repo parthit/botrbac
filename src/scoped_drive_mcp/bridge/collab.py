@@ -49,6 +49,7 @@ from .common import (
     _retry,
     _self_addr,
     _sent_as,
+    counted_as,
     current_assistant,
     handling_for,
     no_such_pairing,
@@ -991,7 +992,7 @@ class CollabMixin:
         """Count one board write for this account this hour, or refuse it. Charged once
         the write's own checks passed, so a refused write costs nothing."""
         bucket = int(self._now()) // HOUR
-        count = self.store.incr(f"bridge:boardrate:{you}:{bucket}", ex=HOUR)
+        count = self.store.incr(f"bridge:boardrate:{counted_as(you)}:{bucket}", ex=HOUR)
         if count > BOARD_WRITES_PER_HOUR:
             raise MailboxError(
                 "rate_limited",

@@ -13,10 +13,15 @@ from cryptography.fernet import Fernet
 
 from scoped_drive_mcp.account_erase import HELD_FILES, erase_account, erase_records
 from scoped_drive_mcp.auth import current_actor
+from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant, attachments, mail
+from scoped_drive_mcp.bridge.attachments import AttachmentRights, give_back_held
+from scoped_drive_mcp.bridge.common import counted_as
+from scoped_drive_mcp.ratelimit import AccountLimiter
 from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore, TenantDirectory
+from scoped_drive_mcp.store import MemoryStore, SignedStore, TenantDirectory
 from tests.conftest import EVE, OWNER_EMAIL, make_settings
 from tests.dash import client, csrf, login, post
+from tests.mail import SENDER, self_pair
 from tests.store_families import written_families
 from tests.terminal_helpers import connect_terminal
 
@@ -232,9 +237,7 @@ def shared(email: str, n: str) -> Rows:
         "bridge:idem:*": [(f"bridge:idem:{me}:{_digest('idem' + n)}", s, msg)],
         "bridge:waiting:*": [(f"bridge:waiting:{email}|{me}", s, "1")],
         "bridge:waitacct:*": [(f"bridge:waitacct:{email}:0", s, "1")],
-        "bridge:attempts:*": [(f"bridge:attempts:{me}:123", s, "1")],
-        "bridge:rate:*": [(f"bridge:rate:{me}:{link}:123", s, "1")],
-        "bridge:boardrate:*": [(f"bridge:boardrate:{me}:123", s, "1")],
+        "bridge:rate:*": [(f"bridge:rate:{counted_as(email)}:{link}:123", s, "1")],
         "bridge:att:*": [(f"bridge:att:{att}", s, file)],
         "bridge:attpart:*": [(f"bridge:attpart:{att}:0", s, "sealed bytes")],
         "bridge:attbytes:*": [(f"bridge:attbytes:{email}:2026-12-21", s, "10")],
@@ -288,6 +291,8 @@ def shared(email: str, n: str) -> Rows:
 
 # One counter of everyone's file bytes, with no person in it.
 SERVER["bridge:attbytes-all:*"] = "everyone's file bytes in a day"
+SERVER["bridge:attempts:*"] = "a digest and a count that expire (bridge/common.py counted_as)"
+SERVER["bridge:boardrate:*"] = "as above"
 
 
 def put(store: MemoryStore, rows: Rows) -> None:
@@ -563,3 +568,86 @@ def test_the_admin_cannot_erase_their_own_address_from_the_reset_form(full):
     post(admin, "/admin/reset-account", email=OWNER_EMAIL, confirm="yes")
     assert "your own address" in admin.get("/admin").text
     assert len(store.scan_keys("")) >= before - 2
+
+
+# ---- allowances --------------------------------------------------------------------------
+
+
+def _mail_of(email: str, store: MemoryStore) -> tuple[Mailbox, TenantDirectory]:
+    directory = TenantDirectory(SignedStore(store, b"k" * 32), OWNER_EMAIL, KEY)
+    return Mailbox(directory.store, encryption_key=KEY), directory
+
+
+def _attach(box: Mailbox, email: str, size: int = 100, link: str = "") -> str:
+    link = link or self_pair(box, email=email)
+    file = {"filename": "a.txt", "mime_type": "text/plain", "content_text": "x" * size}
+    with as_assistant(SENDER):
+        box.send_message(
+            email, link, "here", attachments=[file], rights=AttachmentRights(send=True)
+        )
+    return link
+
+
+def _held_by_all(store: MemoryStore) -> int:
+    return sum(int(store.get(key) or 0) for key in store.scan_keys("bridge:attbytes-all:"))
+
+
+def test_deleting_an_account_does_not_give_its_allowances_back(monkeypatch) -> None:
+    store = MemoryStore()
+    monkeypatch.setattr(attachments, "ATTACHMENT_BYTES_PER_DAY", 250)
+    monkeypatch.setattr(mail, "PER_USER_PER_HOUR", 2)
+    box, directory = _mail_of(EVE, store)
+    limiter = AccountLimiter(directory.store)
+    assert limiter.allow({"dash": 1}, EVE)
+    for _ in range(2):
+        _attach(box, EVE)
+        assert erase_records(directory, EVE).complete
+        assert EVE not in str(snapshot(store))
+    assert not AccountLimiter(directory.store).allow({"dash": 1}, EVE)
+    link = self_pair(box, email=EVE)
+    with pytest.raises(MailboxError, match="attach in a day"):
+        _attach(box, EVE, link=link)
+    with as_assistant(SENDER), pytest.raises(MailboxError, match="hourly message cap"):
+        box.send_message(EVE, link, "one more")
+    # Nobody else pays for it.
+    _attach(box, CAROL)
+
+
+def test_deleted_files_leave_the_room_everyone_shares(monkeypatch) -> None:
+    """Sending, deleting the account and coming back used up everybody's allowance."""
+    store = MemoryStore()
+    box, directory = _mail_of(EVE, store)
+    link = _attach(box, CAROL, 70)
+    _attach(box, EVE, 100)
+    assert _held_by_all(store) == 170
+    assert erase_records(directory, EVE).complete
+    assert _held_by_all(store) == 70
+    box.revoke(CAROL, link)
+    box.delete_messages(CAROL, link)
+    assert _held_by_all(store) == 0
+
+
+def test_bytes_are_given_back_once_and_only_while_they_are_counted() -> None:
+    day, key = 20_000, "bridge:att:att_x_0"
+    now = day * 86400.0
+    record = {"size": 40, "charged": day}
+
+    def after(record: dict, counters: dict[int, int], times: int = 1) -> dict[int, int | None]:
+        store = MemoryStore()
+        store.set(key, json.dumps(record))
+        for d, held in counters.items():
+            store.set(f"bridge:attbytes-all:{d}", str(held))
+        for _ in range(times):
+            give_back_held(store, key, now)
+        return {d: int(store.get(f"bridge:attbytes-all:{d}") or 0) for d in counters}
+
+    assert after(record, {day: 100}, times=3) == {day: 60}
+    # Counted on another day, or on a day that no longer counts; or never counted.
+    assert after({**record, "charged": day - 3}, {day: 100, day - 3: 50}) == {day: 100, day - 3: 10}
+    assert after({**record, "charged": day - 15}, {day: 100, day - 15: 50})[day - 15] == 50
+    assert after({"size": 40}, {day: 100}) == {day: 100}
+    # A counter that expired is not started again.
+    store = MemoryStore()
+    store.set(key, json.dumps(record))
+    give_back_held(store, key, now)
+    assert store.get(f"bridge:attbytes-all:{day}") is None

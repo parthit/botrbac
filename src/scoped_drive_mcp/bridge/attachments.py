@@ -50,6 +50,7 @@ from .common import (
     _email,
     as_assistant,
     attachment_id,
+    counted_as,
     present_untrusted,
     public_attachments,
 )
@@ -79,6 +80,9 @@ DOWNLOAD_PATH = "/bridge/attachments/"
 # The file a body over MAX_BODY_BYTES becomes, with overflow="attach".
 OVERFLOW_NAME = "message-overflow.md"
 OVERFLOW_MODES = ("reject", "attach")
+
+# In a file's record: the day whose counters hold its bytes.
+_CHARGED = "charged"
 
 _DOWNLOAD_TOKEN = re.compile(r"^[A-Za-z0-9_-]{32}$")
 _ATT_ID = re.compile(r"^att_([A-Za-z0-9_-]{1,80})_([0-9])$")
@@ -480,6 +484,35 @@ def _download_key(token: str) -> str:
     return "bridge:attdl:" + hashlib.sha256(token.encode()).hexdigest()
 
 
+def give_back_held(store: Any, key: str, now: float) -> None:
+    """A file is being deleted before its time: take its bytes off what every account holds
+    together, so deleting and sending again cannot use up everyone's room. Only bytes that
+    day's counter still counts, and once: whoever takes the day out of the record does it.
+    The sender's own counters keep them. Best effort: a failure leaves the bytes counted,
+    which only makes the cap stricter until they expire."""
+    try:
+        raw = store.get(key)
+        record = json.loads(raw) if raw else None
+        if not isinstance(record, dict):
+            return
+        day, size = record.pop(_CHARGED, None), _count(str(record.get("size") or 0))
+        if not isinstance(day, int) or isinstance(day, bool) or not size:
+            return
+        if not int(now) // DAY - _HELD_DAYS < day <= int(now) // DAY:
+            return
+        # On a store that signs, `replace` checks and signs; `swap` would not.
+        change = getattr(store, "replace", None) or store.swap
+        if not change(key, raw, json.dumps(record)):
+            return
+        counter = f"{_ALL_ACCOUNTS}{day}"
+        for _ in range(16):
+            held = store.get(counter)
+            if held is None or store.swap(counter, held, str(max(_count(held) - size, 0))):
+                return
+    except Exception:
+        logging.getLogger(__name__).warning("attachment_refund_failed", exc_info=True)
+
+
 class AttachmentMixin:
     """Storing, listing and reading attachments. Part of `Mailbox` (mailbox.py)."""
 
@@ -532,20 +565,25 @@ class AttachmentMixin:
 
     # ---- writing ----------------------------------------------------------------
 
-    def _charge_attachments(self, you: str, files: list[Prepared], write: bool = True) -> None:
+    def _charge_attachments(
+        self, you: str, files: list[Prepared], write: bool = True
+    ) -> int | None:
         """Refuse when this account's attachments today, what it holds, or what every
         account holds would pass its cap; with `write`, count them. Counted by adding
         first and checking the new totals, so sends at the same moment cannot all pass
-        on one reading; one refused gives its bytes back."""
+        on one reading; one refused gives its bytes back. Returns the day they were
+        counted under."""
         total = sum(p.size for p in files)
         if not total:
-            return
+            return None
         person = you.split("#", 1)[0]
         today = int(self._now()) // DAY
-        mine = f"bridge:attbytes:{person}:"
+        mine = f"bridge:attbytes:{counted_as(person)}:"
+        # Counted under the address itself before 2026-12-21: read until those expire.
+        before = f"bridge:attbytes:{person}:"
         if not write:
-            self._attachment_caps(mine, today, total, 0, 0)
-            return
+            self._attachment_caps(mine, before, today, total, 0, 0)
+            return None
         added_mine = self._add_bytes(f"{mine}{today}", total)
         try:
             added_all = self._add_bytes(f"{_ALL_ACCOUNTS}{today}", total)
@@ -553,10 +591,11 @@ class AttachmentMixin:
             self._give_back(total, f"{mine}{today}")
             raise
         try:
-            self._attachment_caps(mine, today, 0, added_mine, added_all)
+            self._attachment_caps(mine, before, today, 0, added_mine, added_all)
         except MailboxError:
             self._give_back(total, f"{mine}{today}", f"{_ALL_ACCOUNTS}{today}")
             raise
+        return today
 
     def _give_back(self, total: int, *keys: str) -> None:
         """Take back bytes counted for a send that was refused. Best effort: when the
@@ -569,19 +608,22 @@ class AttachmentMixin:
                 logging.getLogger(__name__).warning("attachment_refund_failed", exc_info=True)
 
     def _attachment_caps(
-        self, mine: str, today: int, extra: int, mine_today: int, all_today: int
+        self, mine: str, before: str, today: int, extra: int, mine_today: int, all_today: int
     ) -> None:
         """Raise when a cap would be passed. `extra` is not yet counted; `mine_today` and
         `all_today`, when not 0, are today's totals just written (read again otherwise)."""
         days = range(today - _HELD_DAYS + 1, today + 1)
         reads: list[tuple[str, str | None]] = [(f"{mine}{d}", None) for d in days]
         reads += [(f"{_ALL_ACCOUNTS}{d}", None) for d in days]
+        reads += [(f"{before}{d}", None) for d in days]
         values = [_count(v) for v in read_many(self.store, reads)]
-        held_mine, held_all = values[: len(days)], values[len(days) :]
+        n = len(days)
+        held_mine, held_all, older = values[:n], values[n : 2 * n], values[2 * n :]
         if mine_today:
             held_mine[-1] = mine_today
         if all_today:
             held_all[-1] = all_today
+        held_mine = [now + then for now, then in zip(held_mine, older, strict=True)]
         retry = DAY - int(self._now()) % DAY
         if held_mine[-1] + extra > ATTACHMENT_BYTES_PER_DAY:
             raise MailboxError(
@@ -625,9 +667,12 @@ class AttachmentMixin:
             retry_after_seconds=1,
         )
 
-    def _store_attachments(self, message: dict[str, Any], files: list[Prepared]) -> None:
+    def _store_attachments(
+        self, message: dict[str, Any], files: list[Prepared], charged: int | None = None
+    ) -> None:
         """Save each file's parts, then its record. Saving the same files again (a retry
-        of the same send) writes the same keys."""
+        of the same send) writes the same keys, and keeps the day they were first counted
+        under (`charged`), or that they were given back."""
         remaining = max(int(self._stamp(message["expires_at"]) - self._now()), 1)
         for index, item in enumerate(files):
             att = attachment_id(str(message["msg_id"]), index)
@@ -635,6 +680,10 @@ class AttachmentMixin:
             for k, chunk in enumerate(chunks):
                 self.store.set(f"bridge:attpart:{att}:{k}", self._seal(chunk), ex=remaining)
             record = {**item.summary(), "parts": len(chunks), "msg_id": message["msg_id"]}
+            was = self._att_record(att)
+            day = charged if was is None else was.get(_CHARGED)
+            if day is not None:
+                record[_CHARGED] = day
             self.store.set(f"bridge:att:{att}", json.dumps(record), ex=remaining)
 
     def _seal(self, data: bytes) -> str:
@@ -656,6 +705,7 @@ class AttachmentMixin:
             record = self._att_record(att)
             for k in range(int((record or {}).get("parts") or 0)):
                 self.store.delete(f"bridge:attpart:{att}:{k}")
+            give_back_held(self.store, f"bridge:att:{att}", self._now())
             self.store.delete(f"bridge:att:{att}")
 
     # ---- reading ----------------------------------------------------------------

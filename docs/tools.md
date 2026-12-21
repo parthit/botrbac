@@ -190,7 +190,8 @@ it, with a `service` argument for the places this connection has:
 Without `service` a call is for Google Drive, as always. `owner` is the other person's email (`search_files` can go
 without it, to search everyone's), and for a received file `file_id` is the `drop_id` from `list_drops`. Such a
 call runs the tool in the table, with that tool's own level, switch and sharing checks, and Activity shows that
-tool's name. The names in the table are not listed, but still work when an assistant calls them.
+tool's name. An error names the tool the assistant called. The names in the table
+are not listed, but still work when an assistant calls them.
 
 With only Drive in use a **Read only** app gets 11 tools and a **Read and edit** app 21. With OneDrive, Notion, X,
 Gmail, Keys, the Vault, the mailbox and sharing all in use, a **Read only** app gets about 43 and a **Full** one
@@ -254,6 +255,8 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 
 A call with a missing, unknown or wrong argument gets the same shape, with `invalid_input` and a plain sentence:
 "read_file needs file_id", with the arguments the tool takes. The value that was sent is never repeated back.
+An argument the tool does not take is refused, not ignored: `get_metadata` has no `service`, for example. One sent
+as `null` counts as left out.
 
 - `error`: the code. `message`: the same thing in words.
 - `retryable`: true when the same call may work later, with nothing changed.

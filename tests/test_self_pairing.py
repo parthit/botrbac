@@ -4,6 +4,7 @@ carries mail."""
 import pytest
 
 from scoped_drive_mcp.bridge import UNTRUSTED_START, Mailbox, MailboxError, as_assistant
+from scoped_drive_mcp.bridge.common import counted_as
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
@@ -221,4 +222,4 @@ def test_account_send_cap_counts_both_assistants_together() -> None:
     with as_assistant(CLAUDE):
         box.send_message(OWNER_EMAIL, link_id, "two")
     bucket = int(box._now()) // 3600
-    assert box.store.get(f"bridge:rate:{OWNER_EMAIL}:{bucket}") == "2"
+    assert box.store.get(f"bridge:rate:{counted_as(OWNER_EMAIL)}:{bucket}") == "2"
