@@ -167,6 +167,9 @@
     <li>Mailbox text between two of your own assistants, kept for 14 days. The text is
         encrypted with the same key as the refresh token. Another person’s assistant can’t
         send text to yours.</li>
+    <li>Shared notes and plans between your own assistants. A note is kept for 14 days unless
+        the assistant sets another time, at most 30; a plan for 30 days after its last
+        change. Encrypted the same way.</li>
     <li>Requests a person you are paired with sends you from their dashboard, and yours
         to them: who asked, when, and the text, kept for 14 days. The text is encrypted the
         same way and is not shown to any assistant.</li>
@@ -185,6 +188,9 @@
      while are kept there or in Vercel Blob. They are encrypted, except a file being uploaded in
      parts, which waits there without our encryption until the upload is finished or cancelled,
      or for at most 15 minutes.</p>
+  <p>A person you paired with, and their assistants, receive the files you share with them or
+     send them. If you let an assistant use a saved API key, the service that key is for
+     receives the key and what the assistant sends it.</p>
   <p>If you turn on push notifications, your browser’s maker (Google, Apple, Mozilla or Microsoft)
      delivers them. If this server sends email, its mail provider delivers it.</p>
   <p>Vercel also measures how fast pages load and how many times each page is viewed
@@ -209,7 +215,8 @@
      credit-worthiness or for lending. We do not use it to create, train, or improve a
      machine learning or artificial intelligence model. The assistant you connected receives what it
      reads: what its maker does with that is set by its own terms and settings, not by us.</p>
-  <p>We do not pass Google user data to anyone other than the assistant you connected,
+  <p>We do not pass Google user data to anyone other than the assistants you connected
+     and the people and services you chose to share it with,
      except to keep the service secure, to comply with the law, or as part of a transfer
      of this deployment after you agree. People do not read your file contents through
      this server unless you ask, or it is required for security or by law.</p>

@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -1063,9 +1064,16 @@ def _formula_rows(notion: FakeNotion) -> None:
     props["Rolled"] = {"type": "formula", "formula": {"type": "number", "number": 1200000}}
 
 
+def _without_marker_ids(text: str) -> str:
+    """The random ids of the untrusted-text markers may hold any digits."""
+    return re.sub(r"\bid=[0-9a-f]+", "id=", text)
+
+
 def test_a_formula_through_a_relation_is_hidden_in_a_database_read(allowed, notion) -> None:
     _formula_rows(notion)
-    out = result(allowed, "notion_read_page", page_id=DB)["structuredContent"]["content"]
+    out = _without_marker_ids(
+        result(allowed, "notion_read_page", page_id=DB)["structuredContent"]["content"]
+    )
     assert "Double: 84" in out
     assert f"Through: {HIDDEN_FORMULA}" in out
     for leaked in ("TOP SECRET", "777", "1200000"):
@@ -1074,7 +1082,9 @@ def test_a_formula_through_a_relation_is_hidden_in_a_database_read(allowed, noti
 
 def test_a_formula_through_a_relation_is_hidden_on_a_row_page(allowed, notion) -> None:
     _formula_rows(notion)
-    out = result(allowed, "notion_read_page", page_id=ROW)["structuredContent"]["content"]
+    out = _without_marker_ids(
+        result(allowed, "notion_read_page", page_id=ROW)["structuredContent"]["content"]
+    )
     assert "Double: 84" in out
     assert f"Through: {HIDDEN_FORMULA}" in out
     for leaked in ("TOP SECRET", "777", "1200000"):
@@ -1084,7 +1094,9 @@ def test_a_formula_through_a_relation_is_hidden_on_a_row_page(allowed, notion) -
 def test_a_row_formula_is_hidden_when_the_schema_says_nothing(allowed, notion) -> None:
     _formula_rows(notion)
     notion.objects[DB]["properties"] = {}
-    out = result(allowed, "notion_read_page", page_id=ROW)["structuredContent"]["content"]
+    out = _without_marker_ids(
+        result(allowed, "notion_read_page", page_id=ROW)["structuredContent"]["content"]
+    )
     assert f"Double: {HIDDEN_FORMULA}" in out and "84" not in out
 
 
