@@ -107,6 +107,10 @@ class AccessRequest:
     # The item's Drive type when the request was filed (a folder allows everything in it).
     # None for requests filed before this was kept, or when Drive did not say.
     mime_type: str | None = None
+    # Which connection asked (audit.app_tag), as the server knew it from the call: two apps
+    # may register the same name. None for an API token, and for requests from before this
+    # was kept, which are told apart by `token_name` as they always were.
+    app: str | None = None
 
     @property
     def is_onedrive(self) -> bool:
@@ -160,7 +164,24 @@ def _slot(file_id: str, source: str = SOURCE_DRIVE) -> str:
     return f"onedrive:{file_id}" if source == SOURCE_ONEDRIVE else file_id
 
 
-def _denied_key(file_id: str, token_name: str | None) -> str:
+def _pending_key(slot: str, app: str | None) -> str:
+    """Where the request waiting for an item is noted, one per app that asked for it."""
+    return f"req:pending:{slot}" + (f":app:{app}" if app else "")
+
+
+def _caller_app() -> str | None:
+    """The tag of the connected app making this call, from its token. None for an API token
+    (it has no connection of its own) and on the dashboard."""
+    from .audit import app_tag
+    from .auth import current_principal
+
+    principal = current_principal.get()
+    return app_tag(principal.grant_id) if principal and principal.grant_id else None
+
+
+def _denied_key(file_id: str, token_name: str | None, app: str | None = None) -> str:
+    if app:
+        return f"req:denied:{file_id}:app:{app}"
     # An assistant with no name (rare) still gets its own slot, apart from named ones. The
     # name is hashed so any characters in it are safe inside a key.
     actor = hashlib.sha256((token_name or "-").encode()).hexdigest()[:24]
@@ -184,11 +205,22 @@ class AccessRequests:
         self.on_create = on_create
 
     def recent_denial(
-        self, file_id: str, token_name: str | None, source: str = SOURCE_DRIVE
+        self,
+        file_id: str,
+        token_name: str | None,
+        source: str = SOURCE_DRIVE,
+        app: str | None = None,
     ) -> AccessRequest | None:
-        """The request the owner denied for this file and assistant within DENIAL_WINDOW."""
-        file_id = _slot(file_id, source)
-        key = _denied_key(file_id, token_name)
+        """The request the owner denied for this file and app within DENIAL_WINDOW. A
+        denial from before requests named their app holds for every app of that name."""
+        slot = _slot(file_id, source)
+        if app is not None:
+            own = self._denial(slot, _denied_key(slot, token_name, app))
+            if own is not None:
+                return own
+        return self._denial(slot, _denied_key(slot, token_name))
+
+    def _denial(self, file_id: str, key: str) -> AccessRequest | None:
         raw = self.store.get(key)
         if not raw:
             return None
@@ -252,14 +284,24 @@ class AccessRequests:
     def save(self, req: AccessRequest) -> None:
         self.store.set(f"req:{req.id}", req.to_json(), ex=REQUEST_TTL)
 
-    def pending_for(self, file_id: str, source: str = SOURCE_DRIVE) -> AccessRequest | None:
-        rid = self.store.get(f"req:pending:{_slot(file_id, source)}")
-        if not rid:
-            return None
-        req = self.get(rid)
-        if req is None or req.status != PENDING:
-            return None
-        return req
+    def pending_for(
+        self,
+        file_id: str,
+        source: str = SOURCE_DRIVE,
+        app: str | None = None,
+        token_name: str | None = None,
+    ) -> AccessRequest | None:
+        """The request waiting for this item from the same app. One from before requests
+        named their app is matched by the app's name."""
+        slot = _slot(file_id, source)
+        for key in dict.fromkeys((_pending_key(slot, app), _pending_key(slot, None))):
+            rid = self.store.get(key)
+            req = self.get(rid) if rid else None
+            if req is None or req.status != PENDING:
+                continue
+            if app is None or req.app == app or (req.app is None and req.token_name == token_name):
+                return req
+        return None
 
     def create(
         self,
@@ -273,13 +315,14 @@ class AccessRequests:
         max_pending: int | None = None,
         source: str = SOURCE_DRIVE,
         mime_type: Callable[[], str | None] | None = None,
+        app: str | None = None,
     ) -> tuple[AccessRequest, bool]:
-        """Create a pending request, or return the existing pending one for `file_id`.
+        """Create a pending request, or return this app's pending one for `file_id`.
         Returns (request, created). Raises TooManyPending when `max_pending` requests
         from this app are already waiting: nothing is saved then. `mime_type` is asked
         only when a new request is saved."""
         if file_id is not None:
-            existing = self.pending_for(file_id, source)
+            existing = self.pending_for(file_id, source, app, token_name)
             if existing is not None:
                 # An assistant that hit a refusal can say afterwards what the item is, so
                 # the approval page names it in words (Google does not tell us its name).
@@ -292,7 +335,7 @@ class AccessRequests:
                         self.save(fresh)
                         existing = fresh
                 return existing, False
-        if max_pending is not None and self.pending_from(token_name) >= max_pending:
+        if max_pending is not None and self.pending_from(token_name, app) >= max_pending:
             raise TooManyPending(max_pending)
         req = AccessRequest(
             id=new_request_id(),
@@ -304,10 +347,11 @@ class AccessRequests:
             reason=reason,
             source=source,
             mime_type=mime_type() if mime_type is not None else None,
+            app=app,
         )
         self.save(req)
         if file_id is not None:
-            self.store.set(f"req:pending:{_slot(file_id, source)}", req.id, ex=REQUEST_TTL)
+            self.store.set(_pending_key(_slot(file_id, source), app), req.id, ex=REQUEST_TTL)
         self.store.lpush(INDEX_KEY, req.id)
         self.store.ltrim(INDEX_KEY, 0, INDEX_MAX - 1)
         self.store.lpush(PENDING_INDEX, req.id)
@@ -335,23 +379,26 @@ class AccessRequests:
         req.granted_name = granted_name
         self.save(req)
         slot = _slot(req.file_id, req.source) if req.file_id is not None else None
-        if slot is not None and self.store.get(f"req:pending:{slot}") == req.id:
-            self.store.delete(f"req:pending:{slot}")
+        if slot is not None and self.store.get(_pending_key(slot, req.app)) == req.id:
+            self.store.delete(_pending_key(slot, req.app))
         if status != PENDING:
             self.store.lrem(PENDING_INDEX, req.id)
         if status == DENIED and slot is not None:
             self.store.set(
-                _denied_key(slot, req.token_name),
+                _denied_key(slot, req.token_name, req.app),
                 f"{req.id} {self.clock():.3f}",
                 ex=DENIAL_WINDOW,
             )
         return req
 
-    def pending_from(self, token_name: str | None) -> int:
-        """How many waiting requests this app filed. Read only when it files another."""
+    def pending_from(self, token_name: str | None, app: str | None = None) -> int:
+        """How many waiting requests this app filed. Read only when it files another. One
+        that names no app counts for every app of that name."""
         count = 0
         for req in self.get_many(self.store.lrange(PENDING_INDEX, 0, -1)).values():
-            if req is not None and req.status == PENDING and req.token_name == token_name:
+            if req is None or req.status != PENDING:
+                continue
+            if req.app == app if app and req.app else req.token_name == token_name:
                 count += 1
         return count
 
@@ -458,7 +505,9 @@ class AccessService:
             and fields.get("source", SOURCE_DRIVE) == SOURCE_DRIVE
         ):
             fields["mime_type"] = lambda: kind(file_id)
-        req, created = self.requests.create(max_pending=self.max_pending, **fields)
+        req, created = self.requests.create(
+            max_pending=self.max_pending, app=_caller_app(), **fields
+        )
         if created and self.notify is not None:
             try:
                 self.notify(req)
@@ -561,7 +610,7 @@ class AccessService:
         A recent denial for the same file and assistant is returned as is: no new
         request is opened (see DENIAL_WINDOW). Ids that cannot be approved here (not in
         the person's Drive, or shared by a paired person) file no request either."""
-        denied = self.requests.recent_denial(file_id, token_name)
+        denied = self.requests.recent_denial(file_id, token_name, app=_caller_app())
         if denied is not None:
             return self._denied_payload(denied)
         unreachable, name = self._lookup(file_id)
@@ -590,7 +639,7 @@ class AccessService:
         clean = normalize_item_id(item_id)
         if clean is None or self.onedrive_allowed is None:
             return None
-        denied = self.requests.recent_denial(clean, token_name, SOURCE_ONEDRIVE)
+        denied = self.requests.recent_denial(clean, token_name, SOURCE_ONEDRIVE, _caller_app())
         if denied is not None:
             return self._denied_payload(denied)
         try:
@@ -648,7 +697,7 @@ class AccessService:
                     "file_id": file_id,
                     "message": "You already have access to this item.",
                 }
-            denied = self.requests.recent_denial(file_id, token_name)
+            denied = self.requests.recent_denial(file_id, token_name, app=_caller_app())
             if denied is not None:
                 return self._denied_payload(denied)
         else:
@@ -703,7 +752,7 @@ class AccessService:
                     "file_id": clean,
                     "message": "You already have access to this item.",
                 }
-            denied = self.requests.recent_denial(clean, token_name, SOURCE_ONEDRIVE)
+            denied = self.requests.recent_denial(clean, token_name, SOURCE_ONEDRIVE, _caller_app())
             if denied is not None:
                 return self._denied_payload(denied)
         try:

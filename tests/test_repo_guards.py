@@ -77,7 +77,8 @@ def test_tools_md_error_codes_exist_in_code() -> None:
 
 def test_requirements_txt_matches_uv_lock() -> None:
     """requirements.txt is the deployed set as a flat list: the dependency audit reads it, and
-    a host without uv installs from it (Vercel itself uses uv.lock; docs/maintainers/releasing.md)."""
+    a host without uv installs from it (Vercel itself uses uv.lock;
+    docs/maintainers/releasing.md)."""
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv not installed")

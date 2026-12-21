@@ -1205,6 +1205,8 @@ def build_app(
             # Each side on its own: one failing must not leave the other side's names.
             try:
                 with acting_as(owner):
+                    # Nor may either's assistants open the other's files without asking.
+                    drop_box.set_trusted(guest, False)
                     changed = ext_allowlist.forget_person(guest)
                     if changed:
                         invalidate_ext_guards()
@@ -1415,6 +1417,8 @@ def build_app(
     if mcp_oauth is not None:
         # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
         mcp_oauth.on_revoke = mailbox.end_assistant_links
+        # Whether "work without asking" covers a message depends on what each side may do.
+        mailbox.access_of = mailbox_tools.access_lookup(mcp_oauth.connection, agent_roles)
     # A download link checks its reader's attachment rights again when it is opened. With
     # no connected apps there is no reader whose rights can be found, so none opens.
     mailbox.reader_rights = mailbox_tools.reader_rights_lookup(

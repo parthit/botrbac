@@ -85,6 +85,18 @@
     <p>{{ peer }} can send you files. <button type="submit">Stop files from {{ peer }}</button></p>
     {% endif %}
   </form>
+  {%- set open_to = peer in drops_trusted %}
+  <form method="post" action="/drops/allow"{% if not open_to %} data-confirm="Let your assistants open files from {{ peer }} without asking? Whatever {{ peer }} sends, or anyone using their account, reaches your assistants before you have seen it. It can hold text written to mislead them."{% endif %}>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="person" value="{{ peer }}">
+    <input type="hidden" name="what" value="assistants">
+    <input type="hidden" name="on" value="{{ '0' if open_to else '1' }}">
+    {% if open_to %}
+    <p>Your assistants open files from {{ peer }} without asking you. <button type="submit">Ask me first again</button></p>
+    {% else %}
+    <p>Your assistants see a file from {{ peer }} only after you let them. <button type="submit">Let my assistants open files from {{ peer }} without asking</button></p>
+    {% endif %}
+  </form>
   {% endif %}
   <form method="post" action="/bridge/{{ link.link_id }}/revoke" data-confirm="Disconnect from {{ peer }}? You will each stop being able to read what the other shares.">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -95,6 +107,14 @@
   {{ head("pending", "●", "Needs your approval", peer) }}
   <p>{% if link.peer_approved %}<b>{{ peer }}</b> already approved. It turns on when you approve.
      {% else %}{{ peer }} has not approved yet. It turns on once you both approve.{% endif %}</p>
+  {%- set own_way = link.started_by.how != "dashboard" %}
+  <dl class="grant">
+    <dt>Their Google account</dt><dd><b>{{ peer }}</b></dd>
+    <dt>Your side</dt><dd id="started-{{ link.link_id }}">{{ started_text(link.started_by) }}</dd>
+  </dl>
+  {% if own_way %}
+  <p class="warn"><b>You did not {{ "join" if link.started_by.did == "joined" else "start" }} this on the dashboard.</b> An assistant can be led to pair you with a stranger by something it read. If you did not ask for a pairing with {{ peer }}, decline.</p>
+  {% endif %}
   {% if sharing_on %}
   {%- set who = peer or "the other person" %}
   {%- set n = shared_items | length %}
@@ -135,6 +155,7 @@
   {% elif link.status == "awaiting_peer" %}
   {{ head("pending", "●", "Invite sent", "Waiting for someone to join") }}
   <p>Waiting for someone to join with code <code>{{ link.invite_code }}</code>.</p>
+  <p class="muted">{{ started_text(link.started_by) }}.</p>
   {% if link.invite_expires_at %}<p class="muted">Expires {{ link.invite_expires_at | when(date_only=True) }}.</p>{% endif %}
   <p class="muted">{{ link.next_step }}</p>
   {#- An invite made through one of this person's roles is for their own assistants only. -#}

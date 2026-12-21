@@ -1,5 +1,6 @@
 """Releases: the distribution's name and version, the installer's PyPI and git paths, moving
-an install off the old package name, and the workflows that publish (docs/maintainers/releasing.md)."""
+an install off the old package name, and the workflows that publish
+(docs/maintainers/releasing.md)."""
 
 import json
 import os
@@ -222,7 +223,12 @@ def test_the_flag_is_off_by_default_and_read_from_the_environment(monkeypatch) -
     assert make_settings().terminal_install_from_pypi is False
     monkeypatch.setenv("TERMINAL_INSTALL_FROM_PYPI", "true")
     assert Settings().terminal_install_from_pypi is True
-    for path in (".env.example", "docs/self-hosting.md", "docs/maintainers/releasing.md", "docs/terminal.md"):
+    for path in (
+        ".env.example",
+        "docs/self-hosting.md",
+        "docs/maintainers/releasing.md",
+        "docs/terminal.md",
+    ):
         assert "TERMINAL_INSTALL_FROM_PYPI" in (REPO / path).read_text(), path
 
 
@@ -336,7 +342,9 @@ def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_t
     assert found == []
     readme = (REPO / "README.md").read_text()
     for badge in ("img.shields.io/pypi", "pypi.org/project", "codeql.yml/badge", "scorecard.dev"):
-        assert badge not in readme, f"{badge}: add it after its first green run (docs/maintainers/releasing.md)"
+        assert badge not in readme, (
+            f"{badge}: add it after its first green run (docs/maintainers/releasing.md)"
+        )
     # The changelog does not say the package is published.
     section = release.changelog_section(_project()["version"])[1]
     assert "Nothing has been published yet" in section

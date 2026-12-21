@@ -33,7 +33,7 @@ from scoped_drive_mcp.drop_storage import (
 )
 from scoped_drive_mcp.external import acting_as
 from tests.conftest import EVE, OWNER_EMAIL
-from tests.dash import client, csrf, login, mcp_call
+from tests.dash import client, csrf, login, mcp_call, post
 from tests.test_drop_pieces import PIECE, FakeBlob, _start
 from tests.test_drops import _drop_folders, _held
 from tests.test_external_sharing import _pair
@@ -168,6 +168,7 @@ def test_begin_hands_out_one_presigned_put_per_piece(setup, blob, signer) -> Non
     assert begun["key"] not in json.dumps(row)
     assert base64.b64decode(begun["key"]) == app.state.drops.blob.key_of(row)
     # The recipient reads it through the app too (an assistant's download_drop).
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     read = mcp_call(owner, "download_drop", role="viewer", drop_id=row["id"])
     assert read["isError"] is False, read
     assert base64.b64decode(read["structuredContent"]["content_base64"]) == data[:8]
@@ -178,6 +179,7 @@ def test_a_direct_file_saves_to_drive_byte_for_byte(setup, blob, world) -> None:
     data = b"direct bytes, 25 of them!"
     _direct_upload(eve, blob, data)
     [row] = _held(_app_)
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     saved = mcp_call(owner, "save_drop", role="editor", drop_id=row["id"])
     assert saved["isError"] is False, saved
     [folder] = _drop_folders(world)
@@ -384,6 +386,7 @@ def test_a_files_key_reaches_only_its_sender_and_its_recipient(setup, blob) -> N
     begun, _done = _direct_upload(eve, blob, b"k" * 12)
     [row] = _held(app)
     wrapped = row["key"]
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     # Not in the page, not in what an assistant sees, not in the saved record.
     page = owner.get("/sharing?tab=with-me").text
     assert wrapped not in page and begun["key"] not in page

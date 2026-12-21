@@ -1594,6 +1594,14 @@ class McpOAuth:
             return None
         return grant.email, tools_off(self.features_of(grant_id)), grant.agent_role
 
+    def connection(self, grant_id: str) -> tuple[str, Role, dict[str, bool], str | None] | None:
+        """(owner, access level, parts switched on, bound named role) of a connected app that
+        can still act, or None. What the mailbox compares two assistants by."""
+        grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id or "") else None
+        if grant is None or not self._may_act(grant.email):
+            return None
+        return grant.email, Role(self.role_of(grant)), self.features_of(grant_id), grant.agent_role
+
     def set_features(self, grant_id: str, email: str, features: dict[str, bool]) -> bool:
         """The owner switches parts of one of their apps on or off. Applies on its next call."""
         if _GRANT_ID.fullmatch(grant_id) is None:

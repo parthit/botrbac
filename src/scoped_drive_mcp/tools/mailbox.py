@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from ..agent_roles import AgentRole, AgentRoles, current_agent_role
+from ..agent_roles import AgentRole, AgentRoles, current_agent_role, narrowed
 from ..audit import app_tag, audit
 from ..auth import Principal, Role, current_principal
 from ..bridge import Assistant, Mailbox, MailboxError, as_assistant
@@ -27,14 +27,17 @@ from ..bridge.common import (
     PLAN_MAX_STEPS,
     PRIORITIES,
     TASK_STATES,
+    Access,
 )
 from ..external import acting_as
 from ..policy import (
     ATTACHMENT_READ,
     ATTACHMENT_SEND,
+    FEATURE_TOOLS,
     PayloadToolError,
     has_permission,
 )
+from ..untrusted import MAX_NAME, safe_label
 from ..uploads import UploadError, UploadSessions
 from ..wake import SCHEMES
 from .common import (
@@ -279,6 +282,37 @@ def reader_rights_lookup(
     return lookup
 
 
+# What one assistant could get another to do that it may not do itself, apart from its access
+# level: the parts a human switches on per app. Messages themselves are not one of them.
+_COMPARED_PARTS = frozenset(FEATURE_TOOLS) - {"mailbox", "attachments_send", "attachments_read"}
+
+
+def access_lookup(
+    connection: Callable[[str], tuple[str, Role, dict[str, bool], str | None] | None],
+    roles: AgentRoles,
+) -> Callable[[str], Access | None]:
+    """For Mailbox.access_of: what a connected app may do now, from its grant and its
+    switches, cut down by the named role it is bound to. None once it is gone."""
+
+    def lookup(grant_id: str) -> Access | None:
+        found = connection(grant_id)
+        if found is None:
+            return None
+        owner, level, features, bound = found
+        if bound:
+            with acting_as(owner):
+                role = roles.effective(bound)
+            if role is None:
+                return None
+            level = narrowed(level, role.level)
+            # A named role reaches its files and nothing else, whatever the switches say.
+            return Access(str(level), bound, frozenset())
+        on = frozenset(name for name in _COMPARED_PARTS if features.get(name, True))
+        return Access(str(level), None, on)
+
+    return lookup
+
+
 def _address_tag(address: str | None) -> str | None:
     """An assistant's mailbox address (email#grant) as the app tag the audit log uses."""
     if not address:
@@ -336,11 +370,13 @@ def register(
         if principal is not None and principal.grant_id:
             assistant = Assistant(
                 principal.grant_id,
-                principal.client_name or "Assistant",
+                safe_label(principal.client_name, MAX_NAME) or "Assistant",
                 scoped=principal.agent_role is not None,
+                level=str(principal.role),
+                agent_role=principal.agent_role,
             )
         try:
-            with as_assistant(assistant):
+            with as_assistant(assistant, tool=True):
                 email = caller()
                 # Presence for list_assistants. Never a reason to fail the call.
                 with contextlib.suppress(Exception):

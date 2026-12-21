@@ -37,10 +37,14 @@ def test_a_named_role_is_not_handed_the_dashboard_invite() -> None:
         got = box.request_link(OWNER_EMAIL)
     assert got["invite_code"] != link["invite_code"]
     assert not got.get("reused")
-    # An assistant on the whole connection still gets the person's open invite, as before.
+    # Nor is an assistant on the whole connection: it gets a code of its own, and list_links
+    # shows it that the person's invite is open but not its code.
     with as_assistant(Assistant(grant_id="g_wholeassistant001", label="app", scoped=False)):
         again = box.request_link(OWNER_EMAIL)
-    assert again["invite_code"] == link["invite_code"] and again["reused"]
+        seen = box.list_links(OWNER_EMAIL)["links"]
+    assert again["invite_code"] != link["invite_code"] and not again["reused"]
+    (theirs,) = [row for row in seen if row["link_id"] == link["link_id"]]
+    assert "invite_code" not in theirs and link["invite_code"] not in str(seen)
 
 
 def test_templates_drop_bidi_controls_from_every_value() -> None:
@@ -88,7 +92,9 @@ def test_an_assistants_description_is_not_shown_as_the_files_name() -> None:
     asked, _ = requests.create(
         tool="request_access", token_name="grok", reason="x", description="the Q3 budget"
     )
-    assert request_headline(asked, None, {}).endswith("is asking to use the Q3 budget.")
+    assert request_headline(asked, None, {}).endswith(
+        "is asking to use a file it describes as “the Q3 budget”."
+    )
     # A name the server looked up is still shown as the name.
     assert "read notes.txt." in request_headline(first, {"name": "notes.txt"}, {})
     cell = (TEMPLATES_DIR / "requests.html").read_text()

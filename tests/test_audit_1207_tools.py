@@ -25,7 +25,7 @@ from scoped_drive_mcp.drive_client import FOLDER_MIME
 from scoped_drive_mcp.policy import AGENT_ROLE_TOOLS
 from scoped_drive_mcp.scope import InvalidInputError, ScopeGuard, TrashedError
 from scoped_drive_mcp.service import XLSX_MIME, DriveService, decode_text
-from tests.conftest import BASE_URL, ROOT, make_settings
+from tests.conftest import BASE_URL, EVE, ROOT, make_settings
 from tests.dash import client, login, mcp_call, post
 from tests.office_files import minimal_xlsx
 from tests.test_agent_roles import error_text, role_call, save_role
@@ -98,6 +98,7 @@ def test_list_drops_pages_and_says_when_it_is_cut_short(setup) -> None:  # noqa:
     _app, owner_c, eve = setup
     for n in range(3):
         assert _send(eve, name=f"cv-{n}.pdf")["isError"] is False
+    post(owner_c, "/drops/allow", person=EVE, what="assistants", on="1")
     first = mcp_call(owner_c, "list_drops", max_results=2)["structuredContent"]
     assert len(first["drops"]) == 2 and first["truncated"] is True
     rest = mcp_call(owner_c, "list_drops", max_results=2, page_token=first["next_page_token"])[

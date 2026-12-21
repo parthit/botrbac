@@ -9,6 +9,7 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
@@ -391,9 +392,13 @@ def shared_href(view: str, source: str, owner: str, item_id: str | None = None) 
 
 def attachment_disposition(filename: str) -> str:
     """Content-Disposition for a download. The name was typed by another person."""
+    # Direction and invisible characters (category Cf) go too: "invoice\u202efdp.exe" shows
+    # as a PDF. So do line separators and anything else that is not a printable character.
     cleaned = (
         "".join(
-            ch for ch in filename if ord(ch) >= 32 and ord(ch) != 127 and ch not in '"\\/;'
+            ch
+            for ch in filename
+            if unicodedata.category(ch) not in ("Cc", "Cf", "Zl", "Zp", "Cs") and ch not in '"\\/;'
         ).strip()[:200]
         or "download"
     )

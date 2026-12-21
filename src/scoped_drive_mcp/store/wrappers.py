@@ -141,6 +141,8 @@ _SIGNED_HASHES = frozenset(
         # The Vault (item_vault.py): each item's facts, among them whether it is paused,
         # when it ends and how many reads it has left.
         "items:index",
+        # People whose sent files this person's assistants may open without being asked.
+        "drops:trusted",
     }
 )
 # Single records signed like the hashes above. `drops:folder` is the one folder a saved

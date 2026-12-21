@@ -75,7 +75,11 @@ Folder A. So each request between them takes one yes from you, in the assistant 
 that assistant is woken by a routine, the question waits in that session for you. To skip that yes for
 one pair, turn on **Let them work without asking** on its card under Activity → Mailbox
 ([what it does](sharing.md#working-together)). **Treat as me**, next to it, goes further for one direction:
-the receiving assistant then takes the other's messages as asked by you, without the untrusted mark.
+the receiving assistant then takes the other's messages as asked by you, without the untrusted mark. Both have a limit: when the
+sender may do less than the receiver (a lower level, other files, or no Keys, Gmail, Vault or X), the receiver
+keeps asking you unless you accept that on the same card. Two assistants with different roles, as in this
+example, can each open files the other cannot, so accept it for each direction you want
+([why](sharing.md#when-the-sender-may-do-less)).
 
 What the box does and does not do:
 

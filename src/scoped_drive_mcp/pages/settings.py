@@ -265,6 +265,11 @@ def settings_pages(
         )
         data["drops_on"] = ctx.drops is not None
         data["drops_off"] = await blocking(ctx.drops.off_list) if ctx.drops is not None else set()
+        data["drops_trusted"] = (
+            await blocking(ctx.drops.trusted_list)
+            if ctx.drops is not None and any(x.get("status") == "active" for x in data["links"])
+            else set()
+        )
         return render(request, "bridge.html", tab="people", invite_code_max=INVITE_CODE_MAX, **data)
 
     async def settings_page(request: Request) -> Response:
@@ -412,6 +417,7 @@ def settings_pages(
         details = await blocking(ctx.mailbox.pair_details, email)
         tasks = await blocking(ctx.mailbox.owner_tasks, email)
         holds = await blocking(ctx.mailbox.owner_holds, email)
+        wake_asks = await blocking(ctx.mailbox.webhook_asks, email)
         conversations = group_conversations(messages)
         for convo in conversations:
             first = convo["messages"][0]
@@ -427,6 +433,7 @@ def settings_pages(
             conversations=conversations,
             details=details,
             holds=holds,
+            wake_asks=wake_asks,
         )
 
     def moved(path: str, **extra: str) -> Handler:
@@ -448,6 +455,7 @@ def settings_pages(
         expect_peer: str | None = None,
         form_mode: str = "",
         form_key: str = "",
+        accept: dict[str, str] | None = None,
     ) -> str:
         email = str(request.session.get("owner") or "")
         if action == "cancel":
@@ -458,8 +466,21 @@ def settings_pages(
             return "Removed from your list."
         if action == "autonomy":
             mode = "act" if form_mode == "act" else "ask"
-            ctx.mailbox.set_autonomy(email, link_id, mode)
+            ctx.mailbox.set_autonomy(email, link_id, mode, accept)
             if mode == "act":
+                sides = ctx.mailbox.pair_details(email).get(link_id, {}).get("sides", [])
+                held = [side for side in sides if not side["act_covered"]]
+                if len(held) == 2:
+                    return (
+                        "Saved, but each still asks you before acting on what the other sends, "
+                        "because each may do something the other may not."
+                    )
+                if held:
+                    return (
+                        f"Saved. {held[0]['name']} now acts without asking you first. "
+                        f"{held[0]['other']} still asks you before acting on what "
+                        f"{held[0]['name']} sends, because it may do more than {held[0]['name']}."
+                    )
                 return (
                     "These two assistants now act on each other's requests without asking "
                     "you first. Every message is still listed here."
@@ -467,7 +488,7 @@ def settings_pages(
             return "These two assistants now show you each request and wait."
         if action == "trust":
             on = form_mode == "on"
-            ctx.mailbox.set_trust(email, link_id, form_key, on)
+            ctx.mailbox.set_trust(email, link_id, form_key, on, (accept or {}).get("me"))
             if on:
                 return (
                     "Done. What that assistant asks the other is now treated as asked by "
@@ -558,6 +579,9 @@ def settings_pages(
         ):
             return render(request, "error.html", 404, message="That page is not available.")
         purge = form.get("purge") == "on"
+        # Boxes ticked on a form that showed both assistants' access (mailbox.html).
+        fields = {"a": "accept_a", "b": "accept_b", "me": "accept"}
+        accept = {key: form[name] for key, name in fields.items() if form.get(name)}
         try:
             message = await blocking(
                 _bridge_act,
@@ -568,6 +592,7 @@ def settings_pages(
                 form.get("peer") or None,
                 form.get("mode") or "",
                 form.get("key") or "",
+                accept,
             )
         except MailboxError as exc:
             flash(request, "error", exc.message)
@@ -579,6 +604,7 @@ def settings_pages(
                 purge="1" if purge else None,
                 mode=(form.get("mode") or "ask") if action in ("autonomy", "trust") else None,
                 side=(form.get("key") or None) if action == "trust" else None,
+                accepted=",".join(sorted(accept)) or None,
             )
             flash(request, "ok", message)
         return RedirectResponse(safe_next(form.get("next") or "/sharing?tab=people"), 303)
@@ -716,7 +742,17 @@ def settings_pages(
         # settings page refreshes those sections even when the test reports an error.
         changed: bool | None = None
         try:
-            if action == "remove":
+            if action in ("approve", "decline"):
+                yes = action == "approve"
+                ask = form.get("ask") or ""
+                await blocking(ctx.mailbox.decide_webhook, email, app, ask, yes)
+                kind, message = (
+                    "ok",
+                    "Approved. New mail now starts that assistant at the new address."
+                    if yes
+                    else "Declined. Its wake-up stays as it was.",
+                )
+            elif action == "remove":
                 await blocking(ctx.mailbox.clear_webhook, email, app)
                 kind, message = "ok", "Wake-up removed. Mail still waits for check_messages."
             elif action == "test":

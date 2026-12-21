@@ -12,7 +12,7 @@ from typing import Any
 
 from markupsafe import Markup
 
-from .audit import caller_agent, caller_country
+from .audit import app_tag, caller_agent, caller_country
 from .mcp_oauth import principal_name
 
 # ---- time ------------------------------------------------------------------------
@@ -69,14 +69,39 @@ def human_size(size: int | None) -> str:
 def app_names(grants: Any) -> dict[str, str]:
     """Activity and requests record an OAuth app as `oauth:<slug>`. Map that back to the
     name the person gave it, or else the name they saw when they chose Allow. The key comes
-    from the registered name, which a rename does not change."""
+    from the registered name, which a rename does not change.
+
+    Each connection is also there under its own tag (`app:<tag>`), so a request that says
+    which one made it names that one. Two that show the same name get when each was
+    connected added there."""
     names: dict[str, str] = {}
-    for grant in grants or []:
+    grants = list(grants or [])
+    shown = [str(getattr(g, "client_name", "") or "").strip() for g in grants]
+    for grant, own in zip(grants, shown, strict=True):
+        grant_id = str(getattr(grant, "id", "") or "")
+        if grant_id and own:
+            tag = app_tag(grant_id)
+            if [n.casefold() for n in shown].count(own.casefold()) > 1:
+                day = parse_ts(getattr(grant, "created_at", None))
+                since = f"connected {day:%b} {day.day}, {day.year}, " if day else ""
+                own = f"{own} ({since}{tag[:4]})"
+            names[f"app:{tag}"] = own
+    for grant in grants:
         name = str(getattr(grant, "client_name", "") or "").strip()
         registered = str(getattr(grant, "app_name", "") or "").strip() or name
         if name:
             names.setdefault(principal_name(registered), name)
     return names
+
+
+def requester_label(req: Any, apps: Mapping[str, str] | None = None) -> str:
+    """Who filed an access request: the connection it was filed from when the request says
+    which, else (an API token, or a request from before that was kept) by name."""
+    tag = getattr(req, "app", None)
+    named = assistant_label(getattr(req, "token_name", None), apps)
+    if not tag or not apps:
+        return named
+    return apps.get(f"app:{tag}") or f"{named} (no longer connected)"
 
 
 def assistant_label(token_name: Any, apps: Mapping[str, str] | None = None) -> str:
@@ -214,7 +239,7 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "upload_shared_file": ("uploaded a file to {item}", "upload a file to {item}"),
     "update_shared_file": ("edited {item}", "edit {item}"),
     "rename_shared_file": ("renamed {item}", "rename {item}"),
-    "send_file": ("sent a file", "send a file"),
+    "send_file": ("sent {item}", "send {item}"),
     "list_drops": ("listed files people sent you", "list files people sent you"),
     "read_drop": ("read a file someone sent you", "read a file someone sent you"),
     "download_drop": ("downloaded a file someone sent you", "download a file someone sent you"),
@@ -340,6 +365,11 @@ def _item_text(
     if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
         # The file's own (cleaned) name, written on the person's Activity only.
         return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
+    if tool == "send_file" and isinstance(filename, str) and filename.strip():
+        # On the sender's own Activity only: what left, and how big it was.
+        size = record.get("size")
+        shown = f" ({human_size(int(size or 0))})" if str(size or "").isdigit() else ""
+        return _quoted(" ".join(filename.split())[:120]) + shown
     item = _item_id(record)
     if item and names.get(item) == MISSING:
         kind = "a folder" if tool in _FOLDER_TOOLS else "a file"
@@ -424,6 +454,7 @@ _REFUSALS = {
     "link_pending": "that pairing isn’t on yet",
     "peer_mail_off": "assistants of different people can’t message each other",
     "link_expired": "that invite has expired",
+    "waiting_for_human": "you have not let your assistants open that file yet",
     "not_linked": "you aren’t paired with that person",
     "not_paired": "you aren’t paired with that person",
     "invite_not_found": "that invite code wasn’t found",
@@ -524,7 +555,10 @@ def _tool_row(
     done, attempt = _TOOL_TEXT.get(tool, ("used {item}", "use {item}"))
     item = _item_text(record, names, request_names, tool)
     owner = record.get("owner")
-    if isinstance(owner, str) and owner and not guest:
+    if tool == "send_file":
+        # The recipient's log says who sent it, never the name the sender chose for it.
+        item = "a file" if guest or not owner else f"{item} to {owner}"
+    elif isinstance(owner, str) and owner and not guest:
         # A shared tool on the reader's own log: the item is someone else's.
         item = "a folder" if tool == "list_shared_folder" else "a file"
         item = f"{item} {owner} shares with you"
@@ -687,7 +721,21 @@ def _owner_row(
         "pairing_purge": ("You deleted the stored messages of a pairing.", _DONE),
         "webhook_save": ("You saved an assistant’s wake-up.", _DONE),
         "webhook_remove": ("You removed an assistant’s wake-up.", Badge("", "Removed", "–")),
+        "webhook_approve": ("You approved an assistant’s new wake-up address.", _DONE),
+        "webhook_decline": (
+            "You declined an assistant’s new wake-up address.",
+            Badge("", "Declined", "–"),
+        ),
         "webhook_move": ("You gave a wake-up to another assistant.", _DONE),
+        "drop_opened": ("You let your assistants open a file someone sent you.", _ALLOWED),
+        "drops_trusted": (
+            f"You let your assistants open files from {person} without asking.",
+            _ALLOWED,
+        ),
+        "drops_untrusted": (
+            f"Your assistants can no longer open files from {person} without asking.",
+            _DONE,
+        ),
         "drop_deleted": ("You deleted a file someone sent you.", Badge("", "Deleted", "–")),
         "oauth_role": (f"You changed what {client} can do: {role_words}.", _DONE),
         "oauth_rename": (
