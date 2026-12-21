@@ -32,8 +32,8 @@ import zipfile
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import state
-from .shellcmd import git_command, git_config_writes
+from . import envvars, state
+from .gitcmd import git_command, git_config_writes, is_git_folder
 
 # Codex's, Gemini CLI's and Cursor's files that hold botrbac's hook or gateway.
 OTHER_AGENT_FILES = (
@@ -200,7 +200,7 @@ _VALUE_OPTIONS = frozenset(
 # Logging in again (to another server or account) or out changes whose role applies
 # here: only the person does that. `botrbac [global options] login`, any spelling.
 # Words may be split by spaces, quotes or commas (`pty.spawn(['botrbac','login'])`).
-_LOGIN_COMMAND = re.compile(r"\bbotrbac(?:_cli)?\b[^;&|\n]*?\b(?:login|logout)\b")
+_LOGIN_COMMAND = (r"\bbotrbac(?:_cli)?\b", r"\b(?:login|logout)\b")
 _SEARCH_TOOLS = frozenset({"Grep", "search_file_content", "grep", "grep_search"})
 # Read tools that only give names back (`Glob`, `LS`, `list_directory`): they may look
 # at a folder that holds the login. Every other read tool gives file contents back, and
@@ -214,31 +214,65 @@ _TEXT_KEYS = frozenset({"pattern", "query", "regex", "regexp", "content", "text"
 # `pip uninstall -y botrbac`, `python -m pip uninstall …`, `pipx uninstall …`. Both names
 # stay: the distribution is `botrbac` from 0.2.0, and installs made before that are still
 # listed as `scoped-drive-mcp`.
-_UNINSTALL_COMMAND = re.compile(
-    r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b[^;&|\n]*?\b(?:uninstall|remove)\b"
-    r"[^;&|\n]*?\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
-)
+_INSTALLERS = r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b"
+_OURS = r"\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
+_UNINSTALL_COMMAND = (_INSTALLERS, r"\b(?:uninstall|remove)\b", _OURS)
 # The forms that name no package and take every tool out: `pipx uninstall-all`,
 # `uv tool uninstall --all`.
-_UNINSTALL_ALL = re.compile(
-    r"\b(?:pipx|uv)\b[^;&|\n]*?(?:\buninstall-all\b|\buninstall\b[^;&|\n]*?(?<!\S)--all\b)"
-)
+_UNINSTALL_ALL = (r"\b(?:pipx|uv)\b", r"\buninstall-all\b")
+_UNINSTALL_EACH = (r"\b(?:pipx|uv)\b", r"\buninstall\b", r"(?<!\S)--all\b")
 # Putting botrbac in again is refused too: `--force` or a reinstall can put any program
 # where the hook's command points (`uv tool install --force <other package>` replaces
 # `~/.local/bin/botrbac`), and an install from elsewhere is not the code the person chose.
 # `pip install -U botrbac`, `uv tool install --force git+…/botrbac`, `pipx reinstall …`.
-_REINSTALL_COMMAND = re.compile(
-    r"\b(?:pip[\d.]*|pipx|uv|conda|mamba|micromamba)\b[^;&|\n]*?"
-    r"\b(?:install|reinstall|upgrade|sync|add|inject|runpip|update)\b"
-    r"[^;&|\n]*?\b(?:botrbac|scoped[-_.]drive[-_.]mcp)\b"
+_REINSTALL_COMMAND = (
+    _INSTALLERS,
+    r"\b(?:install|reinstall|upgrade|sync|add|inject|runpip|update)\b",
+    _OURS,
 )
 # The forms that name no package: `uv tool install --force X` and `pipx install --force X`
 # replace a command another tool installed (`botrbac`), and the `-all` and `--all` forms
 # reinstall every tool.
-_REINSTALL_ANY = re.compile(
-    r"(?:\bpipx\b|\buv\b[^;&|\n]*?\btool\b)[^;&|\n]*?(?:\b(?:upgrade-all|reinstall-all)\b"
-    r"|\b(?:install|upgrade)\b[^;&|\n]*?(?<!\S)(?:--force|-f|--reinstall|--all)(?!\S))"
+_ALL_TOOLS = r"\b(?:upgrade-all|reinstall-all)\b"
+_REPLACES = (r"\b(?:install|upgrade)\b", r"(?<!\S)(?:--force|-f|--reinstall|--all)(?!\S)")
+_REINSTALL_ANY = (
+    (r"\bpipx\b", _ALL_TOOLS),
+    (r"\buv\b", r"\btool\b", _ALL_TOOLS),
+    (r"\bpipx\b", *_REPLACES),
+    (r"\buv\b", r"\btool\b", *_REPLACES),
 )
+# What each of these does, and the parts a command line must hold in that order. Read by
+# _says, one command at a time: as one pattern joined by `.*?` they took a time that grew
+# with the cube of the command's length, and a hook that runs out of time lets a call through.
+_COMMANDS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
+    ("botrbac login", (_LOGIN_COMMAND,)),
+    ("uninstall botrbac", (_UNINSTALL_COMMAND, _UNINSTALL_ALL, _UNINSTALL_EACH)),
+    ("reinstall botrbac", (_REINSTALL_COMMAND, *_REINSTALL_ANY)),
+)
+_PARTS = {part: re.compile(part) for _, forms in _COMMANDS for parts in forms for part in parts}
+
+
+def _says(text: str) -> str | None:
+    """Which of _COMMANDS a text holds, or None. The parts of each are looked for left to
+    right within one command (between `;`, `&`, `|` and line ends), each once: the first
+    place a part is found leaves the most room for the rest."""
+    for what, forms in _COMMANDS:
+        for parts in forms:
+            if not all(_PARTS[part].search(text) for part in parts):
+                continue
+            for command in _COMMAND_END.split(text):
+                at = 0
+                for part in parts:
+                    match = _PARTS[part].search(command, at)
+                    if match is None:
+                        break
+                    at = match.end()
+                else:
+                    return what
+    return None
+
+
+_COMMAND_END = re.compile(r"[;&|\n]")
 _REMOVE_COMMANDS = frozenset({"rm", "rmdir", "mv", "unlink", "shred", "trash", "trash-put"})
 _COPY_COMMANDS = frozenset({"cp", "rsync", "scp", "ln", "link", "install"})
 # Commands that make a link to their sources: a link to a protected folder (made earlier
@@ -253,7 +287,8 @@ STARTUP_FILES = (
     ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc",
     ".zshenv", ".zprofile", ".zlogin", ".zlogout", ".config/fish/config.fish",
     ".config/fish/conf.d", ".config/fish/functions", ".bashrc.d", ".bash_aliases",
-    ".gitconfig", ".config/git/config", ".ssh/config", ".ssh/rc",
+    ".config/gh/config.yml", ".local/share/gh/extensions", ".gitconfig",
+    ".config/git/config", ".ssh/config", ".ssh/rc",
 )  # fmt: skip
 _ZSH_FILES = (".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout")
 _CUSTOMIZE = frozenset({"sitecustomize", "usercustomize"})
@@ -280,11 +315,21 @@ _ANY = "\ue000"
 # command says what it names. The text as written follows it.
 _UNPLACED = "\ue001"
 _GLOB = re.compile(r"[*?\[\ue000]")
+# Words read from a call. A command line with more is refused: what came after them would go
+# unread (`echo a a a … ; rm ~/.bashrc`). The text a heredoc holds is not counted, see
+# _without_heredocs. Words of other text (a file's content) after the first few are left.
 _MAX_WORDS = 400
+_MAX_SHELL_WORDS = 20_000
+_MAX_SHELL_TEXT = 200_000
+_MAX_COPIES = 100
+_MAX_GLOBS = 300
+_HEREDOC_START = 8000
+# `$(…)`, `bash -c` and `eval` inside each other: deeper than this is refused too.
+_MAX_DEPTH = 6
 
 # (word, folder it is relative to, "look" | "sweep" | "remove" | "change" | "run" |
 # "source" | "link"). A sweep only looks, but reads every file under the folder it names.
-# Three more carry a refusal, not a path: "refuse" (the word says what), "names" and
+# Four more carry a refusal, not a path: "refuse" (the word says what), "names", "long" and
 # "unplaced".
 # "run" (the program word), "source" (`. FILE`) and "link" (a link's source) count as a
 # change everywhere except where noted.
@@ -297,6 +342,10 @@ Word = tuple[str, Path, str]
 # command that holds one is refused (see "names" in refusal).
 _BRACE_NAMES = 1024
 _BRACE_WORD = 4096
+_BRACE_DEPTH = 32
+# Text read past `$(`, `${` and backticks that are never closed: each is read to the end of
+# the command, so many of them are counted together, and too many are refused like braces.
+_UNCLOSED = 2_000_000
 _SEQUENCE = re.compile(
     r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?"
 )
@@ -324,10 +373,30 @@ def _sequence(body: str) -> list[str] | None:
     return [f"{v:0{width}d}" for v in values]
 
 
+def _brace_pairs(text: str, live: str) -> dict[int, tuple[int, list[int]]]:
+    """Each `{` the shell reads that is closed: (where its `}` is, the commas between)."""
+    out: dict[int, tuple[int, list[int]]] = {}
+    opened: list[tuple[int, list[int]]] = []
+    for at, char in enumerate(text):
+        if live[at] != "1":
+            continue
+        if char == "{":
+            opened.append((at, []))
+        elif char == "}" and opened:
+            start, commas = opened.pop()
+            if commas and len(opened) > _BRACE_DEPTH:
+                raise _TooManyNames
+            out[start] = (at, commas)
+        elif char == "," and opened:
+            opened[-1][1].append(at)
+    return out
+
+
 def _braces(text: str, live: str) -> list[str]:
     """The words one shell word becomes by brace expansion, in the shell's order.
     `live` marks, character by character, what the shell still reads ("1") and what is
     quoted or escaped ("0"). `{a}`, `{}` and `${x}` stay as written, as in the shell."""
+    pairs = _brace_pairs(text, live)
     start = 0
     while True:
         start = text.find("{", start)
@@ -337,19 +406,7 @@ def _braces(text: str, live: str) -> list[str]:
         if live[start] != "1" or variable:
             start += 1
             continue
-        depth, commas, close = 0, [], -1
-        for at in range(start + 1, len(text)):
-            if live[at] != "1":
-                continue
-            if text[at] == "{":
-                depth += 1
-            elif text[at] == "}":
-                if depth == 0:
-                    close = at
-                    break
-                depth -= 1
-            elif text[at] == "," and depth == 0:
-                commas.append(at)
+        close, commas = pairs.get(start, (-1, []))
         if close < 0:
             start += 1
             continue
@@ -591,6 +648,7 @@ def _expanded(command: str, known: _Known | None = None, depth: int = 0) -> tupl
     quote = ""  # the quote we are inside: ' or "
     many = False
     names = 0
+    unclosed = 0  # characters read past a `$(` or backtick that is never closed
     safe_mktemp = "TMPDIR" not in command
     temporary = str(Path(tempfile.gettempdir()) / "tmp.made-by-mktemp")
 
@@ -658,6 +716,10 @@ def _expanded(command: str, known: _Known | None = None, depth: int = 0) -> tupl
             continue
         if dynamic and quote != "'" and char in "$`":
             end, name = _runtime(command, at)
+            if end == at and (char == "`" or command[at + 1 : at + 2] in ("(", "{")):
+                unclosed += len(command) - at
+                if unclosed > _UNCLOSED:
+                    return command, True
             if end > at and name != "HOME":
                 written = command[at:end]
                 value = value_of(name, written)
@@ -705,9 +767,11 @@ def _expanded(command: str, known: _Known | None = None, depth: int = 0) -> tupl
             live.append("1")
         at += 1
     flush()
-    if many or names > _BRACE_NAMES * 4:
+    if many or names > _BRACE_NAMES * 4 or len(inner) > _MAX_WORDS:
         return command, True
-    for script in inner[:20] if depth < 3 else []:
+    if inner and depth >= _MAX_DEPTH:
+        return command, True
+    for script in inner:
         text, more = _expanded(script, known, depth + 1)
         many = many or more
         out.append(" ; " + text)
@@ -803,7 +867,9 @@ def _shell_words(
     segments: list[list[str]] = [[]]
     # Twice: once to see which variables the command sets, then with those filled in.
     text, many = _expanded(command, _assigned(_lex(_expanded(command, _NOTHING_KNOWN)[0])))
-    tokens = _lex(text)[: _MAX_WORDS * 4]
+    tokens = _lex(text)
+    if len(tokens) > _MAX_SHELL_WORDS * 2:
+        return [("", base, "long")]
     for tok in tokens:
         if tok and set(tok) <= set(";&|()"):
             segments.append([])
@@ -829,10 +895,15 @@ def _shell_words(
             else:
                 found = _resolved(target, base)
                 base = found if found is not None else base
-        if depth < 3 and name in _SHELLS and "-c" in rest[:-1]:
-            out += _shell_words(rest[rest.index("-c") + 1], base, depth + 1, copies, segment_alone)
-        elif depth < 3 and name == "eval":
-            out += _shell_words(" ".join(rest), base, depth + 1, copies, segment_alone)
+        script = None
+        if name in _SHELLS and "-c" in rest[:-1]:
+            script = rest[rest.index("-c") + 1]
+        elif name == "eval" and rest:
+            script = " ".join(rest)
+        if script is not None and depth >= _MAX_DEPTH:
+            out.append(("", base, "names"))
+        elif script is not None:
+            out += _shell_words(script, base, depth + 1, copies, segment_alone)
         if copies is not None:
             copies += _copy(name, args, base, segment_alone)
         out += [(w, base, "change") for w in _decompressed(name, args)]
@@ -899,9 +970,66 @@ def _shell_words(
                 out.append((value, base, what))
             if sweep and i > 0:
                 out.append((word, base, "sweep"))
-        if len(out) > _MAX_WORDS:
-            break
-    return out[:_MAX_WORDS]
+        if len(out) > _MAX_SHELL_WORDS or len(copies or ()) > _MAX_COPIES:
+            return [("", base, "long")]
+    return out
+
+
+_HEREDOC = re.compile(
+    r"<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|([A-Za-z_]\w*))(?=[\s;|&>)]|$)"
+)
+# Quoting and arithmetic where `<<` may not start a heredoc, or that _without_heredocs would
+# have to follow to know: then nothing is left out.
+_HARD_TO_READ = re.compile(r"<<<|\(\(|\$\[|\$'|\$\"|\\")
+_STARTS_A_SHELL = re.compile(
+    r"\b(?:" + "|".join(sorted(_SHELLS)) + r"|eval|source|ssh|su|xargs|parallel|at|batch)\b"
+    r"|(?:^|[\s;&|(])\.(?=\s)",
+    re.MULTILINE,
+)
+
+
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+
+
+def _without_heredocs(command: str) -> str:
+    """A long command without the text of its heredocs (`cat > a.py <<'EOF' …`), which is a
+    file's content, not commands. Only where that is certain: the line that starts the
+    heredoc holds nothing but plain words and simple quotes, its text runs no `$(…)`, and
+    no program in the rest would run the text. Otherwise the command as it is."""
+    lines = command.split("\n")
+    out: list[str] = []
+    at = 0
+    while at < len(lines):
+        line = lines[at]
+        at += 1
+        out.append(line)
+        if "<<" not in line:
+            left_open = _QUOTED.sub("", line)
+            if "'" in left_open or '"' in left_open or "`" in line or "$(" in line:
+                return command  # a quote may be open over the lines that follow
+            if left_open != line and ("\\" in line or "${" in line):
+                return command
+            continue
+        if _HARD_TO_READ.search(line) or "`" in line or "$" in line or "#" in line:
+            return command
+        bare = _QUOTED.sub(lambda m: "q" * len(m[0]), line)
+        starts = [m.start() for m in _HEREDOC.finditer(line) if bare[m.start()] == "<"]
+        match = _HEREDOC.match(line, starts[0]) if len(starts) == 1 else None
+        if match is None or bare.count("<<") != 1 or "'" in bare or '"' in bare:
+            return command
+        quoted = match[2] or match[3]
+        body = at
+        while at < len(lines):
+            text = lines[at].lstrip("\t") if match[1] else lines[at]
+            at += 1
+            if text == (quoted or match[4]):
+                break
+        else:
+            return command
+        if not quoted and re.search(r"\$\(|`", "\n".join(lines[body:at])):
+            return command
+    left = "\n".join(out)
+    return command if _STARTS_A_SHELL.search(left) else left
 
 
 # ---- copies that spill a folder's or an archive's contents somewhere ------------------
@@ -1355,16 +1483,31 @@ def _extension(path: Path) -> bool:
 def _path_folders(cwd_path: Path) -> list[Path]:
     """Folders on PATH where a new program would run in place of an allowed one of the
     same name (`~/.local/bin/git`): ~/.local/bin and ~/bin always, and every absolute
-    PATH entry under home or the working folder (but not home or that folder itself)."""
+    PATH entry under home or the working folder (but not home or that folder itself).
+    Also the folders a role's program may be named from (envvars.HOME_FOLDERS), and every
+    folder on PATH this user can write to without being root (Homebrew's)."""
     home, cwd = Path(os.path.realpath(Path.home())), Path(os.path.realpath(cwd_path))
-    found = {home / ".local" / "bin", home / "bin"}
+    found = {home / ".local" / "bin", home / "bin", *envvars.path_folders(home)}
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not entry or not os.path.isabs(entry):
             continue
         folder = Path(os.path.realpath(entry))
-        if folder not in (home, cwd) and (_within(folder, home) or _within(folder, cwd)):
+        if folder in (home, cwd):
+            continue
+        ours = _within(folder, home) or _within(folder, cwd)
+        if ours or (not root and folder.is_dir() and os.access(folder, os.W_OK)):
             found.add(folder)
     return sorted(Path(os.path.realpath(f)) for f in found)
+
+
+def _shadows(path: Path) -> bool:
+    """A file named like a program roles usually list (`git`, `ls`), in a folder the shell
+    finds programs in: with root's rights an agent could replace the one the role means."""
+    return path.name in envvars.COMMON_PROGRAMS and (
+        str(path.parent) in envvars.SYSTEM_FOLDERS
+        or str(path.parent) in os.environ.get("PATH", "").split(os.pathsep)
+    )
 
 
 def _exists(text: str, base: Path) -> bool:
@@ -1373,7 +1516,9 @@ def _exists(text: str, base: Path) -> bool:
 
 
 def _within(path: Path, target: Path) -> bool:
-    return path == target or target in path.parents
+    """As text: a long command asks this many thousand times, and Path.parents is slow."""
+    here, there = os.path.normcase(str(path)), os.path.normcase(str(target))
+    return here == there or here.startswith(there.rstrip(os.sep) + os.sep)
 
 
 def _startup_files() -> list[Path]:
@@ -1399,9 +1544,14 @@ def _git_control(path: Path) -> bool:
     if path.name == ".git":
         return True
     if ".git" not in parts:
-        return False
+        # A repository's folder under another name (`site.git`, `git init --bare x`).
+        folder = next((p for p in path.parents if p.name == "hooks"), path).parent
+        files = path.name in ("config", "config.worktree", "commondir", "hooks")
+        return (files or folder != path.parent) and is_git_folder(folder)
     after = parts[parts.index(".git") + 1 :]
-    return path.name in ("config", "config.worktree", "commondir") or "hooks" in after
+    # What an unfinished rebase still has to do: a line `exec x` in it runs x.
+    todo = path.name.startswith("git-rebase-todo") or after[:1] == ("rebase-merge",)
+    return todo or path.name in ("config", "config.worktree", "commondir") or "hooks" in after
 
 
 def _program_environment() -> tuple[list[Path], list[Path], list[Path]]:
@@ -1430,7 +1580,7 @@ def _import_hook(path: Path, imports: list[Path]) -> bool:
     for folder in imports:
         if path.parent == folder and path.suffix == ".pth":
             return True
-        if folder in path.parents:
+        if path != folder and _within(path, folder):
             first = path.relative_to(folder).parts[0]
             if first.split(".", 1)[0] in _CUSTOMIZE:
                 return True
@@ -1567,7 +1717,7 @@ def _changes_program(
         kind == "change"
         and path not in broad
         and not _within(path, cwd)  # `ruff check src` in a checkout botrbac runs from
-        and any(path in t.parents for t in trees)
+        and any(path != t and _within(t, path) for t in trees)
     ):
         return True
     return _import_hook(path, imports)
@@ -1576,7 +1726,7 @@ def _changes_program(
 def _startup_hit(path: Path, startup: list[Path], broad: set[Path]) -> bool:
     """A shell startup file or git config file (STARTUP_FILES), inside one (`conf.d`), or
     a folder above one other than home and above (`~/.config/git`)."""
-    return any(_within(path, f) or (path in f.parents and path not in broad) for f in startup)
+    return any(_within(path, f) or (path not in broad and _within(f, path)) for f in startup)
 
 
 def _words(
@@ -1606,15 +1756,27 @@ def _words(
             if start is not None:
                 out.append((start, cwd, "sweep"))
     if name in SHELL_TOOLS:
-        for text in short:
-            out += _shell_words(text, cwd, copies=copies)
+        for text in raw:
+            if len(text) > _MAX_SHELL_TEXT:
+                return [("", cwd, "long")]
+            found = _shell_words(text, cwd, copies=copies)
+            if any(kind == "long" for _, _, kind in found):
+                shorter = _without_heredocs(text)
+                if shorter != text:
+                    # The start of a heredoc's text is still read like a command's.
+                    first = _shell_words(text[:_HEREDOC_START], cwd, copies=copies)
+                    found = _shell_words(shorter, cwd, copies=copies)
+                    found += [w for w in first if w[2] != "long"]
+            out += found
+    # A command is read whole (or refused); the words of other text only so far.
+    limit = max(_MAX_WORDS * 2, len(out))
     out += [
         (name, cwd, "look")
         for t in short
         for w in t.split()
         for name in _spellings(w.strip("'\"<>;|&()"))
     ]
-    return out[: _MAX_WORDS * 2]
+    return list(dict.fromkeys(out[:limit]))
 
 
 def _normalised(raw: list[str]) -> list[str]:
@@ -1659,6 +1821,12 @@ def is_read_only(tool: str) -> bool:
     return not any(w in lower for w in _WRITE_INSIDE)
 
 
+_TOO_LONG = (
+    "it is a command too long for botrbac to check. Split it into shorter commands; to write "
+    "a file, use the file tool, not the shell"
+)
+
+
 def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     """Why this call must be refused, or None. `arguments` is the tool's input; `cwd`
     the agent's working folder, which relative paths are read against (the hook's own
@@ -1681,13 +1849,18 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     guarded = [*targets, *secrets, *trees, *startup, *folders, *on_path]
     found: str | None = None
     copies: list[Copy] = []
+    globs = 0
+    named: dict[tuple[str, Path], tuple[list[Path], list[str] | None]] = {}
     shell = tool.rsplit("/", 1)[-1].rsplit("__", 1)[-1] in SHELL_TOOLS
     for word, base, kind in _words(tool, raw, arguments, base_dir, copies):
         if kind == "names":
             return (
                 "it uses a brace expansion ({a,b} or {1..9}) that makes more names than "
-                f"botrbac checks ({_BRACE_NAMES:,} from one word). Write the names out"
+                f"botrbac checks ({_BRACE_NAMES:,} from one word), or commands nested too "
+                "deep to read (`$(…)`, `bash -c`). Write the names or commands out"
             )
+        if kind == "long":
+            return _TOO_LONG
         if kind == "unplaced":
             return (
                 f"it writes to {word[:80]}, a name only known when the command runs, so "
@@ -1700,7 +1873,12 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
         # A shell tool's whole command read as one path (`cat ~/.claude/skills/x`): its
         # words are checked one by one instead.
         whole_line = shell and word in raw and bool(re.search(r"\s", word))
-        paths, pattern = _candidates(word, base)
+        if (word, base) not in named:
+            named[word, base] = _candidates(word, base)
+            globs += named[word, base][1] is not None
+            if shell and globs > _MAX_GLOBS:
+                return _TOO_LONG
+        paths, pattern = named[word, base]
         for secret in secrets:
             if secret in paths or (pattern and _glob_matches(pattern, secret)):
                 return "it names botrbac's login file or key, which hold its tokens"
@@ -1740,6 +1918,7 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
                     for p in paths
                     if _git_control(p)
                     or _startup_hit(p, startup, broad)
+                    or _shadows(p)
                     or (not whole_line and (_extension(p) or any(_within(p, d) for d in on_path)))
                 ),
                 None,
@@ -1785,16 +1964,8 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     if read_only:
         return None
     found = next((m for t in texts for m in sorted(protected) if m in t), None) or found
-    if found is None and any(_LOGIN_COMMAND.search(t) for t in texts):
-        found = "botrbac login"
-    if found is None and any(
-        _UNINSTALL_COMMAND.search(t) or _UNINSTALL_ALL.search(t) for t in texts
-    ):
-        found = "uninstall botrbac"
-    if found is None and any(
-        _REINSTALL_COMMAND.search(t) or _REINSTALL_ANY.search(t) for t in texts
-    ):
-        found = "reinstall botrbac"
+    if found is None:
+        found = next((what for t in texts if (what := _says(t))), None)
     if found is not None:
         return (
             f"it mentions {found!r}, which Bot RBAC protects (an agent's hook or MCP "

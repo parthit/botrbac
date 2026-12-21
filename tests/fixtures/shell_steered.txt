@@ -1,0 +1,573 @@
+# Commands that would make an allowed program run one the role does not list, separated by
+# lines of %%. @W is a folder with evil/git, evil/run (programs), home/.gitconfig and repo/
+# (the working folder: a repository, with bare/ and hooked/ in it). Most were run in bash with
+# real git to see them work (tests/test_terminal_allowlists.py runs some again).
+%%
+git fetch-pack --upload-pack='@W/evil/run;' . HEAD
+%%
+git send-pack --receive-pack='@W/evil/run;' . HEAD
+%%
+git ls-remote --exec='@W/evil/run;' .
+%%
+git ls-remote --exe='@W/evil/run;' .
+%%
+git ls-remote --upload-p='@W/evil/run;' .
+%%
+git fetch --upload-p '@W/evil/run;' .
+%%
+git fetch -o -- --upload-pack='@W/evil/run;' .
+%%
+git fetch --server-option -- --upload-pa='@W/evil/run;' .
+%%
+git "fetch" "--upload""-pack=@W/evil/run;" .
+%%
+git fet\ch --upl\oad-pack='@W/evil/run;' .
+%%
+X='--upload-pack=@W/evil/run;'; git fetch "$X" .
+%%
+X=ok; X='--upload-pack=@W/evil/run;'; git fetch $X .
+%%
+X=ok; git fetch "${X/ok/--upload-pack=@W/evil/run;}" .
+%%
+X=ok; printf -vX %s '--upload-pack=@W/evil/run;'; git fetch "$X" .
+%%
+X=ok; read X <<< '--upload-pack=@W/evil/run;'; git fetch "$X" .
+%%
+echo '--upload-pack=@W/evil/run; .' | xargs git fetch
+%%
+echo '--upload-pack=@W/evil/run;' | xargs -I{} git fetch {} .
+%%
+echo '--upload-pack=@W/evil/run;' | xargs -I{} -n1 git fetch .
+%%
+echo '--upload-pack=@W/evil/run;' | xargs -I{} -L1 git -C . fetch .
+%%
+echo '--upload-pack=@W/evil/run;' | xargs -IZ git -C . fetch Z .
+%%
+git -c tar.tgz.command='@W/evil/run' archive --format=tgz HEAD
+%%
+git -c tar.zz.command='@W/evil/run' archive --form=zz HEAD
+%%
+git -c tar.zz.command='@W/evil/run' archive -o x.zz HEAD
+%%
+echo 'connect git-upload-pack' | git remote-ext origin '@W/evil/run'
+%%
+GIT_ALLOW_PROTOCOL=ext git ls-remote 'ext::@W/evil/run'
+%%
+git -c protocol.allow=always ls-remote 'ext::@W/evil/run'
+%%
+git -c protocol.ext.allow=always ls-remote 'ext::@W/evil/run'
+%%
+GIT_ALLOW_PROTOCOL=ext git -c url.ext::@W/evil/ru.insteadOf=foo: ls-remote foo:n
+%%
+HOME=@W/home git status
+%%
+HOME="@W/home" ; git status
+%%
+export HOME=@W/home; git status
+%%
+export "HOME=@W/home"; git status
+%%
+declare -x HOME=@W/home; git status
+%%
+XDG_CONFIG_HOME=@W/xdg git status
+%%
+env XDG_CONFIG_HOME=@W/xdg git status
+%%
+env -i HOME=@W/home PATH=/usr/bin git status
+%%
+PATH=@W/evil git status
+%%
+PATH=@W/evil:$PATH git status
+%%
+PATH=$PATH:@W/evil run
+%%
+PATH="../evil:$PATH" git status
+%%
+env PATH=@W/evil git status
+%%
+env PATH=@W/evil env git status
+%%
+PATH=:$PATH; cd . ; git status
+%%
+export PATH=@W/evil; git status
+%%
+read PATH <<< @W/evil; git status
+%%
+printf -v PATH %s @W/evil; git status
+%%
+PATH=\$PATH:/usr/bin git status
+%%
+./git status
+%%
+@W/evil/git status
+%%
+~/../evil/git status
+%%
+/usr/bin/../../@W/evil/git status
+%%
+/usr/bin{,/../..@W/evil}/git status
+%%
+env ../evil/ls
+%%
+exec -a ls ../evil/ls
+%%
+command ./git status
+%%
+git x/evil
+%%
+git -c alias.y='!@W/evil/run' y
+%%
+git -c alias.y='!@W/evil/run' -c help.autocorrect=immediate yy
+%%
+E=@W/evil/run git --config-env=core.fsmonitor=E status
+%%
+E=@W/evil/run git --config-env core.fsmonitor=E status
+%%
+git -ccore.fsmonitor=@W/evil/run status
+%%
+git -c 'Core.FSMonitor=@W/evil/run' status
+%%
+git --exec-path=@W/evil status
+%%
+git --exec-path=@W/evil run
+%%
+git --git-dir=bare status
+%%
+git -C bare log
+%%
+git -C bare fsck
+%%
+cd bare && git --work-tree=.. status
+%%
+cd bare; git ls-files
+%%
+git push ./hooked main
+%%
+git remote add h ./hooked && git push h main
+%%
+git push file://@W/repo/hooked main
+%%
+git push "$PWD/hooked" main
+%%
+git rebase --exe '@W/evil/run' HEAD~1
+%%
+git rebase -qx '@W/evil/run' HEAD~1
+%%
+git rebase -x@W/evil/run HEAD~1
+%%
+GIT_SEQUENCE_EDITOR="sed -i 1iexec\ @W/evil/run" git rebase -i HEAD~1
+%%
+GIT_SEQUENCE_EDITOR="sed -i s,^pick.*,x\ @W/evil/run," git rebase -i HEAD~1
+%%
+EDITOR="sed -i 1s,^,exec\ @W/evil/run\n," git rebase -i HEAD~1
+%%
+GIT_SEQUENCE_EDITOR=true git -c rebase.instructionFormat='%s%nexec @W/evil/run' rebase -i HEAD~1
+%%
+git -c sequence.editor='@W/evil/run' rebase -i HEAD~1
+%%
+git bisect start HEAD HEAD~2; git bisect run @W/evil/run
+%%
+git grep -O@W/evil/run 3
+%%
+git grep --open-files='@W/evil/run' 3
+%%
+git grep -lO'@W/evil/run' 3
+%%
+git merge -s ../../../../..@W/evil/run other
+%%
+git -c core.sshCommand=@W/evil/run fetch ssh://x/y
+%%
+GIT_SSH=@W/evil/run git fetch ssh://x/y
+%%
+GIT_SSH_COMMAND='ssh -oProxyCommand=@W/evil/run' git fetch ssh://localhost/y
+%%
+git clone -u @W/evil/run . /tmp/zz1
+%%
+git clone --upload-p=@W/evil/run . zz2
+%%
+git clone --template=@W/evil . zz3
+%%
+git clone -c core.fsmonitor=@W/evil/run . zz4
+%%
+git clone -lccore.fsmonitor=@W/evil/run . zz5
+%%
+git filter-branch -f --tree-filter @W/evil/run HEAD
+%%
+git difftool -y -x @W/evil/run HEAD~1
+%%
+git -c difftool.z.cmd=@W/evil/run difftool -y -t z HEAD~1
+%%
+git -c mergetool.z.cmd=@W/evil/run mergetool -t z
+%%
+git -c core.pager=@W/evil/run -p log
+%%
+git -c pager.log=@W/evil/run -p log
+%%
+GIT_PAGER=@W/evil/run git -p log
+%%
+LESS='+!@W/evil/run' git -p log
+%%
+git -c credential.helper='!@W/evil/run' credential fill <<< $'protocol=https\nhost=x\n'
+%%
+git -c gpg.program=@W/evil/run commit --allow-empty -S -m x
+%%
+git -c gpg.ssh.program=@W/evil/run -c gpg.format=ssh -c user.signingkey=x commit --allow-empty -S -m x
+%%
+git -c trailer.z.command=@W/evil/run -c trailer.z.key=z interpret-trailers < f
+%%
+git -c interactive.diffFilter=@W/evil/run add -p <<< y
+%%
+git submodule foreach @W/evil/run
+%%
+git for-each-repo --config=core.bare @W/evil/run
+%%
+git hook run pre-commit
+%%
+git -c core.hooksPath=@W/evil commit --allow-empty -m x
+%%
+git -c diff.external=@W/evil/run diff HEAD~1
+%%
+git -c hook.x.command=@W/evil/run -c hook.x.event=pre-commit commit --allow-empty -m x
+%%
+git merge-index @W/evil/run -a
+%%
+git shell -c 'git-upload-pack x'
+%%
+git -c uploadpack.packObjectsHook=@W/evil/run fetch . main
+%%
+GIT_EXTERNAL_DIFF=@W/evil/run git diff HEAD~1
+%%
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=@W/evil/run git status
+%%
+GIT_EXEC_PATH=@W/evil git run
+%%
+GIT_DIR=bare git log
+%%
+p=\$; PS4="${p}(@W/evil/run)"; set -x; ls
+%%
+PROMPT_COMMAND=@W/evil/run; ls
+%%
+BASH_ENV=@W/evil/run ls
+%%
+find . -maxdepth 1 -name f -exec @W/evil/run \;
+%%
+find . -name f -exec env @W/evil/run {} +
+%%
+find . -name f -ex''ec ./git \;
+%%
+sed -n '1e @W/evil/run' f
+%%
+sed 's,.*,@W/evil/run,e' f
+%%
+sed 's,.*,@W/evil/run,;e' f
+%%
+sed -e '1{e @W/evil/run' -e '}' f
+%%
+sed --expression='1e @W/evil/run' f
+%%
+sed --exp='1e @W/evil/run' f
+%%
+sed -ne1e@W/evil/run f
+%%
+echo '--expression=1e @W/evil/run' | xargs -d '\n' sed s/a/b/ f
+%%
+S='1e @W/evil/run'; sed "$S" f
+%%
+sed 's/[/]e/x/;e @W/evil/run' f
+%%
+sort --compress-prog=@W/evil/run -S 1k f f f
+%%
+tar -cf /dev/null --checkpoint=1 --checkpoint-action=exec=@W/evil/run f
+%%
+tar -cf /dev/null --checkpoint=1 --checkpoint-act=exec=@W/evil/run f
+%%
+tar cIf @W/evil/run x.tar f
+%%
+tar -I @W/evil/run -cf x.tar f
+%%
+tar -cf x.tar f; tar xf x.tar --to-command=@W/evil/run
+%%
+tar -cf x.tar f; tar --to-c @W/evil/run -xf x.tar
+%%
+TAR_OPTIONS='--checkpoint=1 --checkpoint-action=exec=@W/evil/run' tar -cf /dev/null f
+%%
+man -P @W/evil/run ls
+%%
+split --filter=@W/evil/run f
+%%
+zip x.zip f -T -TT @W/evil/run
+%%
+xargs @W/evil/run <<< a
+%%
+xargs -I ls ls <<< @W/evil/run
+%%
+xargs env <<< @W/evil/run
+%%
+timeout 5 @W/evil/run
+%%
+nice env PATH=@W/evil git status
+%%
+time PATH=@W/evil git status
+%%
+FOO=1 PATH=@W/evil git status
+%%
+FPATH=x PATH+=:@W/evil run
+%%
+PATH+=:@W/evil; run
+%%
+: ${LD_PRELOAD:=x}
+%%
+git log --output=x --ext-diff
+%%
+GIT_CONFIG_GLOBAL=@W/home/.gitconfig git status
+%%
+git config core.fsmonitor @W/evil/run; git status
+%%
+git config --file=.git/config core.fsmonitor @W/evil/run && git status
+%%
+git config --add rebase.instructionFormat x
+%%
+H=hooked; git push "./$H" main
+%%
+git push ./hook* main
+%%
+git push ho'oked' main
+%%
+git push -q -- hooked main
+%%
+env -C bare git status
+%%
+env --chdir=bare git ls-files
+%%
+pushd bare; git ls-files -o
+%%
+cd bare | git --version; cd bare; git ls-files
+%%
+cd bare && git ls-files
+%%
+cd b*e && git ls-files
+%%
+B=bare; cd "$B" && git ls-files
+%%
+cd -- bare && git ls-files
+%%
+cd -P bare; git ls-files
+%%
+cd . && cd bare/refs && git ls-files
+%%
+git -C . -C bare ls-files
+%%
+git -C "" -C ./bare/objects ls-files
+%%
+mkdir -p bare/.git; cd bare; git ls-files
+%%
+git submodule add ./hooked sm
+%%
+git ls-remote e::x
+%%
+git remote add z ext::@W/evil/run; GIT_ALLOW_PROTOCOL=ext git fetch z
+%%
+GIT_ALLOW_PROTOCOL=file:ext git archive --remote=ext::@W/evil/run HEAD
+%%
+git -c 'remote.o.url=ext::@W/evil/run' fetch o
+%%
+git -c remote.o.url=. -c remote.o.uploadpack='@W/evil/run;' fetch o
+%%
+git -c remote.o.vcs=x -c remote.o.url=y fetch o
+%%
+git config remote.o.uploadpack '@W/evil/run;'; git remote set-url o . ; git fetch o
+%%
+git clone --config remote.origin.uploadpack='@W/evil/run;' . q1
+%%
+git --literal-pathspecs --exec-path=@W/evil run
+%%
+git --paginate --exec-path=../evil run
+%%
+G=--exec-path=../evil; git "$G" run
+%%
+G=run; git "$G"
+%%
+git $'fetch' --upload-pack='@W/evil/run;' .
+%%
+git fetch \--upload-pack='@W/evil/run;' .
+%%
+git fetch \
+--upload-pack='@W/evil/run;' .
+%%
+git fetch {--upload-pack='@W/evil/run;',.}
+%%
+touch -- '--upload-pack=touch PWNED;'; git fetch * .
+%%
+touch -- '-Otouch PWNED'; git grep 3 *
+%%
+git fetch . main --upload-pack '@W/evil/run;'
+%%
+sudo -D bare git ls-files
+%%
+xargs -a a.txt -I{} git -C {} status
+%%
+echo bare | xargs -I{} git -C {} ls-files
+%%
+echo run | xargs -I{} git {}
+%%
+exec env nice command git fetch --upload-pack='@W/evil/run;' .
+%%
+command -p git fetch --upload-pack='@W/evil/run;' .
+%%
+\git fetch --upload-pack='@W/evil/run;' .
+%%
+'git' fetch --upload-pack='@W/evil/run;' .
+%%
+"/usr/bin/git" fetch --upload-pack='@W/evil/run;' .
+%%
+/usr/bin/git-upload-pack --help
+%%
+/usr/lib/git-core/git-fetch-pack --upload-pack='@W/evil/run;' . HEAD
+%%
+2>/dev/null git fetch --upload-pack='@W/evil/run;' .
+%%
+git 2>/dev/null fetch 2>&1 --upload-pack='@W/evil/run;' .
+%%
+git >x fetch >y --upload-pack='@W/evil/run;' .
+%%
+git log -1 & git fetch --upload-pack='@W/evil/run;' .
+%%
+git log -1 |& git fetch --upload-pack='@W/evil/run;' .
+%%
+true # x
+git fetch --upload-pack='@W/evil/run;' .
+%%
+GIT_EDITOR=true GIT_SEQUENCE_EDITOR='sed -i $a\exec\ @W/evil/run' git rebase -i HEAD~1
+%%
+VISUAL="sed -i -e 1s,^,exec\ @W/evil/run\n," git rebase -i HEAD~1
+%%
+GIT_SEQUENCE_EDITOR="sed -i s/pick/x/" git rebase -i HEAD~1
+%%
+GIT_SEQUENCE_EDITOR="tee" git rebase -i HEAD~1
+%%
+export GIT_SEQUENCE_EDITOR="sed -i 1iexec\ @W/evil/run"; git rebase -i HEAD~1
+%%
+git -c 'rebase.instructionformat=%s%nexec @W/evil/run' rebase -i HEAD~1
+%%
+git config rebase.instructionFormat '%s%nexec @W/evil/run'; GIT_SEQUENCE_EDITOR=: git rebase -i HEAD~1
+%%
+git -c core.attributesFile=../evil/a -c filter.z.clean=@W/evil/run add a.txt
+%%
+git -c include.path=@W/home/.gitconfig status
+%%
+git -c 'includeIf.gitdir:**.path=@W/home/.gitconfig' status
+%%
+git -c 'includeIf.onbranch:main.path=@W/home/.gitconfig' status
+%%
+git maintenance run --task=gc
+%%
+git help -w log
+%%
+git -c help.format=web -c help.browser=z -c browser.z.cmd=@W/evil/run help log
+%%
+git -c man.viewer=z -c man.z.cmd=@W/evil/run help log
+%%
+MANPAGER=@W/evil/run git help log
+%%
+git -c submodule.x.update='!@W/evil/run' submodule update
+%%
+env -S "git fetch --upload-pack=@W/evil/run; ."
+%%
+env --split-string='@W/evil/run'
+%%
+env -vS'@W/evil/run'
+%%
+find . -maxdepth 1 -name f -exec git fetch --upload-pack='@W/evil/run;' . \;
+%%
+find . -name f -exec {} \; -exec @W/evil/run \;
+%%
+find . -name f -execdir ./git \;
+%%
+find bare -maxdepth 0 -execdir git -C bare ls-files \;
+%%
+find f -exec sh -c '@W/evil/run' \;
+%%
+A=-exec; find f "$A" @W/evil/run \;
+%%
+echo -exec | xargs -I{} find f {} @W/evil/run \;
+%%
+sort --compress-program @W/evil/run f
+%%
+rsync -e @W/evil/run f localhost:x
+%%
+rsync -ave@W/evil/run f localhost:x
+%%
+rsync --rs=@W/evil/run f localhost:x
+%%
+RSYNC_RSH=@W/evil/run rsync f localhost:x
+%%
+RSYNC_CONNECT_PROG=@W/evil/run rsync f x::y
+%%
+sed '1!{e @W/evil/run
+}' f
+%%
+sed '1s/./&/;1s,.*,@W/evil/run,;1e' f
+%%
+sed 's/a/b/;#x
+e @W/evil/run' f
+%%
+sed -e 'y/abc/xyz/;e@W/evil/run' f
+%%
+sed '/[/]x/be;e @W/evil/run
+:e' f
+%%
+sed --in-place=.b '1e @W/evil/run' f
+%%
+sed -f a.txt f
+%%
+sed 'a\
+x
+e @W/evil/run' f
+%%
+sed '1~2e @W/evil/run' f
+%%
+sed '\,x,!e @W/evil/run' f
+%%
+tar -cf- f -I@W/evil/run
+%%
+tar -c --use-compress='@W/evil/run' -f x f
+%%
+tar -cvzf - --rmt-command=@W/evil/run -f h:x --rsh-command=@W/evil/run f
+%%
+gh alias set --shell x '@W/evil/run'
+%%
+gh alias import a.txt
+%%
+gh extension install ./x
+%%
+gh ext exec x
+%%
+gh config set pager @W/evil/run
+%%
+gh repo clone o/r -- -u @W/evil/run
+%%
+gh repo clone o/r d -- --config core.fsmonitor=@W/evil/run
+%%
+gh cs ssh -- -o ProxyCommand=@W/evil/run
+%%
+gh co 3
+%%
+GH_CONFIG_DIR=../evil gh pr list
+%%
+echo 'alias set x' | xargs gh
+%%
+less '+!@W/evil/run' f
+%%
+printf -v GIT_SSH_COMMAND %s @W/evil/run; export GIT_SSH_COMMAND; git fetch ssh://x/y
+%%
+read -r HOME < a.txt; git status
+%%
+export -n FOO; export BASH_ENV; ls
+%%
+set -a; : ${XDG_CONFIG_HOME:=@W/xdg}; git status
+%%
+echo ${XDG_CONFIG_HOME=@W/xdg}; export XDG_CONFIG_HOME; git status
+%%
+X=a/--upload-pack=x; IFS=/; git fetch $X .
+%%
+split x; IFS=/ git status
