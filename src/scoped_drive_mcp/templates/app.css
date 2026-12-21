@@ -2742,3 +2742,4 @@ p#extras { margin-top: 20px; }
 .features-group:first-of-type { margin-top: 4px; }
 
 .nav-note { margin: 0; padding: 4px 10px 8px; color: var(--ink2); font-size: 13px; }
+.consent-check + .warn { margin-top: 12px; }
