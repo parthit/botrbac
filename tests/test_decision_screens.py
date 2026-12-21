@@ -28,5 +28,20 @@ def test_optional_switches_start_closed_while_all_are_unticked(p2_app) -> None:
     client_id = register(owner_c, GROK).json()["client_id"]
     _verifier, params = auth_params(client_id, GROK)
     page = owner_c.get("/oauth/authorize", params=params).text
-    assert '<details class="disclosure-form consent-more" id="consent-more">' in page
+    tag = page[page.index("<details", page.index('id="consent-features"') - 400) :]
+    tag = tag[: tag.index(">") + 1]
+    assert 'id="consent-more"' in tag and " open" not in tag
     assert "The connection ends after 30 days" in page
+
+
+def test_a_request_says_who_gets_the_item_and_how_to_take_it_back() -> None:
+    from pathlib import Path
+
+    import scoped_drive_mcp
+
+    page = (Path(scoped_drive_mcp.__file__).parent / "templates" / "request.html").read_text()
+    block = page[
+        page.index('id="approve-outcome"') : page.index("</dl>", page.index("approve-outcome"))
+    ]
+    assert "Every assistant you connected" in block and "file list" in block
+    assert 'href="/files?tab=allowed"' in block

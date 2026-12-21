@@ -42,7 +42,7 @@
     <td data-label="Type">{{ describe_mime(e.mime_type) }}</td>
     <td data-label="Who can see it">
       <span>{% if e.for_everyone %}Everyone you are paired with{% elif e.audience %}{{ e.audience | join(", ") }}{% else %}<b>No one</b> <span class="muted">(the people it named are no longer paired with you)</span>{% endif %}</span>
-      <span class="pill{% if e.access == "edit" %} pending{% endif %}">{{ "Can edit" if e.access == "edit" else "Read only" }}</span>
+      <span class="pill">{{ "Can edit" if e.access == "edit" else "Read only" }}</span>
       {% if e.expires_at %}<span class="muted">{{ "Ended" if e.expired() else "Until" }} {{ e.expires_at[:10] }}</span>{% endif %}
       {% set cover = covers.get(e.id) %}
       {% if cover %}<span class="muted cover-note">Also visible through “{{ cover.name or cover.id }}” to {% if cover.for_everyone %}everyone you are paired with{% elif cover.audience %}{{ cover.audience | join(", ") }}{% else %}no one{% endif %}{% if cover.expires_at %} until {{ cover.expires_at[:10] }}{% endif %}.</span>{% endif %}
