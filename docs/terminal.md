@@ -490,7 +490,7 @@ known to be harmless (`src/botrbac_cli/gitcmd.py`):
   whose programs the role must allow: `GIT_EDITOR=true git rebase --continue` needs `cmd/true`.
 - *Options that name a program* are blocked however far they are written out (`--upload-pack`,
   `--upload-pac`, `--receive-pack`, `--exec`, `rebase -x`, `grep -O`, `--ext-diff`, `--textconv`,
-  `clone --template`), and so are addresses that start one (`ext::…`, any `name::…`). `merge -s NAME`
+  `clone --template`), and so are `--separate-git-dir` and addresses that start one (`ext::…`, any `name::…`). `merge -s NAME`
   with a strategy git does not know needs `cmd/git-merge-NAME`.
 
 A word the shell could turn into an option (`git fetch $X`, `git -C $dir`) is blocked; `git -C "$dir"` is
