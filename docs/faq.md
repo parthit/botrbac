@@ -21,7 +21,7 @@ something here doesn't match what you see, [open an issue](https://github.com/pa
 | Approve or deny a request | Open the link the assistant showed you, or **Inbox**. Requests expire after 7 days |
 | Change what an assistant may do | **Connections → Assistants**, its card, **Access level**: Read only, Read and edit, or Full |
 | Give one agent only some files | Make a file list and connect the agent to its address ([roles.md](roles.md)) |
-| See what assistants did | **Activity**: every read, change, refusal and approval, newest first. Never file contents |
+| See what assistants did | **Activity**: reads, changes, refusals and approvals, newest first (the last 500). Never file contents |
 | Share a file with a colleague | Pair with them first (the steps are in [sharing.md](sharing.md)), then choose **Share** next to the file on **Files** |
 
 <p align="center"><img src="images/request.png" width="640" alt="Inbox: Claude asks for access to a file, with its reason, and Approve and Deny buttons"></p>

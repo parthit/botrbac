@@ -3,7 +3,7 @@
 {% block title %}Activity{% endblock %}
 {% block content %}
 <h1>Activity</h1>
-<p class="muted lead">Everything done with your files, newest first. File contents and search text are never recorded.</p>
+<p class="muted lead">Everything done with your files, newest first. File contents and search text are never recorded. The last 500 events are kept; the same file read again within an hour shows once.</p>
 <nav class="activity-filters" aria-label="Filter activity">
   <span class="filter-label">Show</span>
   {% for key, label, href, count in filters %}

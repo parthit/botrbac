@@ -168,7 +168,12 @@ A summary; each item is described in full below.
   **Finish connecting**, so the assistant has something to open.
 - The approval page says that an assistant's own Google Drive connector goes around Bot RBAC, and that **Shared with me**
   with Read and edit can also send files. A connected OneDrive, X or Gmail card says the service opens the whole account.
-- Files › Allowed says an item on a file list is still open to assistants without one.
+- Files › Allowed says an item on a file list is still open to the assistants that have your whole list.
+- The Inbox says, above **Approve**, that approving opens the item to every assistant you connected.
+- Sign-in and the Security guide say that Bot RBAC is new, looked after by one person and has had no outside security
+  audit. Activity says how much it keeps.
+- Error pages say what happened in the heading, and an assistant whose return address isn't accepted gets steps.
+- A new account's Overview keeps **Connect an assistant** folded until a file is allowed.
 - Tab Guard 0.3.0 holds a tab within about 30 to 60 milliseconds of an assistant taking it (it was 60 to 80), and keeps
   holding it when the assistant lets go and takes it again at once.
 - `botrbac doctor`, `botrbac tab-guard install` and Tab Guard's popup say when the role has sites set to Never and this

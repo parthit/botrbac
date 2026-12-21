@@ -33,12 +33,12 @@
   <form class="inline" method="post" action="/requests/{{ r.id }}/approve" data-confirm="{{ confirm or ('Allow “' ~ r.file_name ~ '” for all your assistants? ' ~ who ~ ' asked. This allows only this one item, not the folder it is in. It goes on your Allowed list, which every assistant you connected can use (one limited to a file list sees it only once you add it to that list).') }}" data-confirm-action="Approve">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="{{ next }}">
-    <button class="primary" type="submit">Approve<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
+    <button class="primary" type="submit">Approve<span class="sr-only"> {{ r.file_name }} for all your assistants, asked for by {{ who }}</span></button>
   </form>
   <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny {{ who }}’s request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="{{ next }}">
-    <button class="danger" type="submit">Deny<span class="sr-only"> {{ r.file_name }} for {{ who }}</span></button>
+    <button class="danger" type="submit">Deny<span class="sr-only"> {{ r.file_name }}, asked for by {{ who }}</span></button>
   </form>
   <a class="btn" href="/requests/{{ r.id }}">More choices<span class="sr-only"> for {{ r.file_name }}: allow its folder instead, or see details</span></a>
 </div>

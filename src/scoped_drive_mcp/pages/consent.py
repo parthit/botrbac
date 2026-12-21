@@ -90,6 +90,22 @@ def consent_pages(kit: Kit) -> ConsentPages:
                     {"href": "/", "label": "Back to home"},
                 ],
             )
+        if "redirect URL" in exc.description:
+            return render(
+                request,
+                "error.html",
+                status,
+                title="This assistant can’t connect",
+                message=(
+                    "It asked to be sent back to an address this server does not accept, so "
+                    "nothing was connected. If you know this assistant, remove Bot RBAC from it "
+                    "and add it again. If a link brought you here, close this page."
+                ),
+                actions=[
+                    {"href": "/docs/connect", "label": "Assistants that work", "primary": True},
+                    {"href": "/", "label": "Back to home"},
+                ],
+            )
         return render(request, "error.html", status, message=exc.description)
 
     def _parked_redirect(request: Request, url: str) -> Response:

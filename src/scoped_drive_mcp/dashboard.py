@@ -524,6 +524,11 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     )
                 return connect_redirect(request)
             except InvalidInputError as exc:
+                if request.method == "GET" and request.url.path == "/files":
+                    files = {"href": "/files", "label": "Open Files", "primary": True}
+                    return refused(
+                        request, 400, str(exc), title="Folder not found", actions=[files]
+                    )
                 return refused(request, 400, str(exc))
             except Exception as exc:
                 report_exception(exc, where="dashboard")

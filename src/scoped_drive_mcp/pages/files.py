@@ -921,11 +921,11 @@ def file_pages(kit: Kit) -> FilePages:
             done = f"Every assistant can now use {plural(n)}, whatever its file list."
         elif audience == "roles":
             who = names[0] if len(names) == 1 else f"{len(names)} file lists"
-            done = f"Only {who} can now use {plural(n)}, next to assistants without a file list."
+            done = f"Only {who} can now use {plural(n)}, next to assistants with your whole list."
         else:
             them = "it" if n == 1 else "them"
             done = (
-                f"No file list holds {plural(n)} now. Assistants without a file list can "
+                f"No file list holds {plural(n)} now. Assistants with your whole list can "
                 f"still use {them}."
             )
         return action_done(request, "ok", done, next_url)

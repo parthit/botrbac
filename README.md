@@ -120,7 +120,8 @@ the live APIs.
   You approve or deny it in the dashboard. With a mail server set, the link is also emailed to you.
 - **An access level for each assistant.** Read only, Read and edit, or Full. It only sees the tools its level allows.
   There are no tools to move, share or permanently delete files.
-- **An activity log.** Every call, grant, revoke and refusal, without file contents.
+- **An activity log.** Calls, grants, revokes and refusals, without file contents. It keeps the last 500 events, and
+  the same read again within an hour counts once.
 - **Works with any MCP client** that does OAuth: Claude, ChatGPT, Grok, Cursor and Muse connect to one URL.
 
 An assistant is refused a file that is not on the list, and reads it after you approve:

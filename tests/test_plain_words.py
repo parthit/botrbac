@@ -8,7 +8,7 @@ import pytest
 
 from scoped_drive_mcp.pages.common import for_owner
 from scoped_drive_mcp.policy import PayloadToolError
-from scoped_drive_mcp.rendering import started_text
+from scoped_drive_mcp.rendering import _env, started_text
 from tests.dash import client, login, post
 from tests.test_mcp_oauth import GROK, auth_params, register
 
@@ -50,7 +50,7 @@ def test_an_item_on_a_file_list_still_says_who_else_reaches_it(owner_c) -> None:
     post(owner_c, "/roles/save", name="Planning", level="viewer", item="proj", new="1")
     page = owner_c.get("/files?tab=allowed").text
     cell = re.search(r"data-audience>(.*?)</td>", page, re.S).group(1)
-    assert "Assistants without a file list, and" in cell and "Planning" in cell
+    assert "Assistants with your whole list, and" in cell and "Planning" in cell
 
 
 def test_a_reconnect_message_speaks_to_its_reader() -> None:
@@ -92,3 +92,24 @@ def test_sign_in_mentions_terminal_only_on_the_way_there(p2_app) -> None:
     said = "Each computer you add to Terminal"
     assert said not in c.get("/login").text
     assert said in c.get("/login?next=/device").text
+
+
+def test_approving_says_it_is_for_every_assistant_before_the_button() -> None:
+    env = _env.loader
+    assert env is not None
+    inbox = env.get_source(_env, "inbox.html")[0]
+    assert inbox.index("every assistant you connected") < inbox.index("quick_decide(r, chosen.who")
+    decide = env.get_source(_env, "_request.html")[0]
+    assert "for all your assistants, asked for by" in decide
+
+
+def test_refusals_have_a_heading_of_their_own(p2_app, owner_c) -> None:
+    page = owner_c.get("/oauth/authorize?client_id=x&redirect_uri=https://evil.example/cb")
+    assert page.status_code == 400 and "Something went wrong" not in page.text
+    assert "Folder not found" in owner_c.get("/files?folder=nosuchfolder000").text
+
+
+def test_the_site_says_it_is_new_and_unaudited(p2_app) -> None:
+    c = client(p2_app)
+    for path in ("/login", "/docs/security"):
+        assert "no outside security audit" in " ".join(c.get(path).text.split()), path

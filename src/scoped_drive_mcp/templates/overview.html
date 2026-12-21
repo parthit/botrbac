@@ -38,12 +38,15 @@
         <p><a class="btn primary" href="#mcp-address">Show me how</a></p>{% endif %}</div></li>
     <li class="{{ 'done' if step_own }}" id="own-connector"><span class="tick" aria-hidden="true">{{ "✓" if step_own else "4" }}</span>
       <div><b>Turn off the assistant’s own Google Drive connector</b>{% if step_own %} <span class="sr-only">(done)</span>{% else %}
+        {% if not step_connect %}<p class="muted">Otherwise it can go around Bot RBAC to your whole Drive.</p>
+        <details class="disclosure-form"><summary>Why, and how</summary>{% endif %}
         <p class="muted">Claude, ChatGPT and others have a Drive connector of their own. While it is on, the assistant can open your whole Drive through it and never ask Bot RBAC. Only you can turn it off, in the assistant:</p>
         <ul class="muted">
           <li><b>Claude</b>: Settings → Connectors → Google Drive → Disconnect</li>
           <li><b>ChatGPT</b>: Settings → Apps → Google Drive → Disconnect</li>
           <li><b>Others</b>: look for Google Drive in its connectors or integrations</li>
         </ul>
+        {% if not step_connect %}</details>{% endif %}
         {% if step_connect %}<form method="post" action="/setup/own-connector">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="{{ 'primary' if steps_done == 3 }}" type="submit">It’s off, or it never had one</button>
@@ -116,7 +119,10 @@
 </div>
 {% endif %}
 
-<h2>{{ "Connect another assistant" if step_connect else "Connect an assistant" }}</h2>
+{#- Step 3 before step 2 leads to an assistant with nothing to open: folded until then. -#}
+{% set early = not (step_allow or step_connect) %}
+{% if early %}<details class="extras" id="connect-early"><summary>Connect an assistant <span class="muted">step 3, after you allow a file</span></summary>
+{% else %}<h2>{{ "Connect another assistant" if step_connect else "Connect an assistant" }}</h2>{% endif %}
 <div class="card" id="mcp-address">
   <ol class="connect-steps">
     <li>Copy this address.</li>
@@ -140,4 +146,5 @@
   </details>
   <p class="muted">To change or disconnect an assistant, go to <a href="/connections#assistants">Connections</a>.</p>
 </div>
+{% if early %}</details>{% endif %}
 {% endblock %}

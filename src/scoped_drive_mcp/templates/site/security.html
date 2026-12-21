@@ -4,6 +4,7 @@
 {% block h1 %}Security model and limits{% endblock %}
 {% block lede %}What protects your files when an AI assistant uses them through Bot RBAC, what is stored and how, and the limits you should know before you trust it with anything sensitive.{% endblock %}
 {% block body %}
+<p id="maturity"><b>Before you trust it.</b> Bot RBAC is new, looked after by one person, and has had no outside security audit yet. The audit reports in the <a href="{{ site.repo_url }}/tree/main/docs/audits" rel="noopener">repository</a> are its own reviews. For Google Drive, Google’s limit holds even if Bot RBAC has a bug: it can open only the files you pick. If you would rather not have someone else’s server hold your sign-in, <a href="/docs/self-hosting">run your own copy</a>.</p>
 <h2 id="model">What is Bot RBAC’s security model?</h2>
 <p class="answer">Two walls, checked on every call. For Google Drive, Google itself is the first: Bot RBAC is granted only the <code>drive.file</code> permission, so Google opens to it only the files you pick. Bot RBAC’s Allowed list is the second: an assistant is refused anything not on your list, even among the files Google has opened.</p>
 <p>On top of that, each connected assistant has an access level that limits which tools it may call, and file lists can narrow it to part of your list. The order of the checks is described in <a href="/docs/how-it-works">How it works</a>.</p>

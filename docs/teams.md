@@ -44,7 +44,7 @@ The admin decides who may sign in, and sees on `/admin` who has; the page shows 
 - **There are no team-wide lists.** To let someone else's assistant use your file, pair with that
   person and share it from a separate list ([sharing.md](sharing.md), beta). Nothing is shared by
   default.
-- **"Roles" are for assistants, not people.** Each connected assistant gets **Read only**, **Read and
+- **Access levels are for assistants, not people.** Each connected assistant gets **Read only**, **Read and
   edit** or **Full**, and a person can make [file lists](roles.md) to give one agent fewer
   files. There are no admin, manager or member roles for people: everyone who signs in is equal, apart
   from the admin page.
@@ -53,7 +53,7 @@ The admin decides who may sign in, and sees on `/admin` who has; the page shows 
 | --- | --- |
 | Admin, owner | The person whose address is `OWNER_EMAIL`. Runs the server and can open `/admin` |
 | Person, user | Anyone who signs in. Has their own list and assistants |
-| Role, access level | What one connected assistant may do: Read only (`viewer`), Read and edit (`editor`), Full (`admin`). The names in brackets are the ones `docs/tools.md` and `make_token.py` use |
+| Access level | What one connected assistant may do: Read only (`viewer`), Read and edit (`editor`), Full (`admin`). The names in brackets are the ones `docs/tools.md` and `make_token.py` use |
 | File list | Part of one person's list, for one agent ([roles.md](roles.md)) |
 | Paired person | Someone you linked with on **Sharing**, so you can share items and send files ([sharing.md](sharing.md)) |
 

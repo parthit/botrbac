@@ -2743,3 +2743,8 @@ p#extras { margin-top: 20px; }
 
 .nav-note { margin: 0; padding: 4px 10px 8px; color: var(--ink2); font-size: 13px; }
 .consent-check + .warn { margin-top: 12px; }
+/* Under a centred headline the pitch is centred too; on a phone everything starts at the left. */
+@media (min-width: 900px) {
+  .hero .sub, .hero .define { text-align: center; text-wrap: pretty; }
+}
+.inbox-scope { flex-basis: 100%; margin: 0 0 4px; }
