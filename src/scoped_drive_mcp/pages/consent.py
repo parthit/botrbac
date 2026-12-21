@@ -213,6 +213,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 request,
                 "consent.html",
                 focused=True,
+                allowed_now=await blocking(ctx.allowed_names) if agent_role is None else None,
                 client_name=pending.client_name,
                 # Named by where the approval goes, which the allow list vouches for, not
                 # by the name the app chose for itself.

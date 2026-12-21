@@ -2748,3 +2748,4 @@ p#extras { margin-top: 20px; }
   .hero .sub, .hero .define { text-align: center; text-wrap: pretty; }
 }
 .inbox-scope { flex-basis: 100%; margin: 0 0 4px; }
+.inbox-actions .row-decide { justify-content: flex-start; }

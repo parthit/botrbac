@@ -35,7 +35,7 @@
     <input type="hidden" name="next" value="{{ next }}">
     <button class="primary" type="submit">Approve<span class="sr-only"> {{ r.file_name }} for all your assistants, asked for by {{ who }}</span></button>
   </form>
-  <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny {{ who }}’s request for “{{ r.file_name }}”? The assistant is told it was denied, and this cannot be undone." data-confirm-action="Deny">
+  <form class="inline" method="post" action="/requests/{{ r.id }}/deny" data-confirm="Deny {{ who }}’s request for “{{ r.file_name }}”? The assistant is told it was denied. You can still allow the item later, on Files." data-confirm-action="Deny">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="{{ next }}">
     <button class="danger" type="submit">Deny<span class="sr-only"> {{ r.file_name }}, asked for by {{ who }}</span></button>

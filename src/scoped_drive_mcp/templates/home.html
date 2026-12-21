@@ -15,7 +15,7 @@
 {% block content %}
 <section class="hero">
   <h1>Pick what agents see.<br>Refuse the rest.</h1>
-  <p class="sub">You pick what each AI agent may use; everything else is refused. Claude, ChatGPT or Grok open only the Google Drive, Notion and OneDrive files you allow, and ask you for anything else.</p>
+  <p class="sub">You pick what your AI assistants may use; everything else is refused. Claude, ChatGPT or Grok open only the Google Drive, Notion and OneDrive files you allow, and ask you for anything else.</p>
   {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
   <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick.</p>
   <div class="ctas">
@@ -102,7 +102,7 @@
     <li><b>Allow</b> one file, and add one address to your assistant.</li>
   </ol>
   <p class="lead">Everything else stays closed, and you can take any of it back.</p>
-  <p class="cost"><b>Free and open source.</b> MIT licensed, and the code has no billing. Use this site, or run your own copy on Vercel’s free plan. Questions? See the <a href="/faq" data-track="FAQ: closing">FAQ</a>.</p>
+  <p class="cost"><b>Free and open source.</b> MIT licensed, and the code has no billing. Use this site, or run your own copy (Vercel’s free plan covers personal use). Questions? See the <a href="/faq" data-track="FAQ: closing">FAQ</a>.</p>
   <div class="ctas">
     {% with href="/login" %}{% include "_google_button.html" %}{% endwith %}
     <a class="btn ghost cta-more" href="/docs/how-it-works">See how it works</a>

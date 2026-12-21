@@ -241,7 +241,7 @@ main() {
   say "Done. Restart $agent_name to load Bot RBAC."
   if [ "$hook" = yes ]; then
     say "This computer's role now decides what $agent_name may do, including running commands"
-    say "and editing files. A new computer starts as Read-only: $agent_name can read but not"
+    say "and editing files. A new computer starts as Look only: $agent_name can read but not"
     say "change anything until you give it a wider role at $SERVER/terminal"
   else
     say "Your computers and their roles: $SERVER/terminal"

@@ -341,7 +341,7 @@ class AgentRoles:
             together = tuple(dict.fromkeys([*shared, *ids]))
             if len(together) > MAX_SHARED_ITEMS:
                 raise AgentRoleError(
-                    f"At most {MAX_SHARED_ITEMS} items can be for every assistant. "
+                    f"At most {MAX_SHARED_ITEMS} items can be on all file lists. "
                     "Allow a folder instead of the files inside it."
                 )
             self._save_shared(together)

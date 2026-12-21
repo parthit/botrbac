@@ -115,7 +115,7 @@ How an assistant proves who it is and what its role lets it call.
   refused on plain `/mcp` and on every other role, and it refreshes only for that address. A connection made
   on plain `/mcp` is refused on a role's address. Pre-shared `API_TOKENS` are not connections and cannot be
   bound: a role's address narrows them, and they still work on `/mcp`.
-  Items the owner marks for every assistant (Files, Allowed) are reached by every role at that role's level.
+  Items the owner puts on all file lists (Files, Allowed) are reached by every role at that role's level.
   That list is signed with the roles, holds only allowlist entries, and adds nothing if it is missing or
   unreadable.
   A role offers the mailbox only when its owner ticks **May message your other assistants** on it, and only to
@@ -967,7 +967,7 @@ payload it cannot place (an unknown Cursor event, a shell event without a comman
 blocked. An agent that cannot find the `botrbac` program at all usually lets the call through; Gemini CLI
 also lets it through on any exit code but 2, and Cursor unless the entry has `failClosed`, which botrbac
 sets. The coverage summary a terminal sends (agents found, agents hooked) is its own say-so and is only
-shown, never used to allow anything. Read-only and other name-based patterns limit
+shown, never used to allow anything. Look only and other name-based patterns limit
 which tools run, not which files a tool such as Claude Code's Read can open.
 
 `cmd/<program>` patterns limit which programs an agent's shell tool runs (`src/botrbac_cli/shellcmd.py`). When a

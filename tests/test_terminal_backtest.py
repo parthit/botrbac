@@ -150,7 +150,7 @@ def test_role_page_tests_without_saving(world, memstore, oauth) -> None:
         ("github/create_issue", "allow", "ok"),
         ("github/create_issue", "allow", "ok"),
         ("claude-code/Bash", "allow", "ok: runs git, curl"),
-        ("fs/delete", "deny", "not in role 'Full access'"),
+        ("fs/delete", "deny", "not in role 'No limits'"),
         ("claude-code/Write", "deny", "protected file"),
     ]
     rows = [
@@ -161,7 +161,7 @@ def test_role_page_tests_without_saving(world, memstore, oauth) -> None:
             "tool": tool,
             "decision": decision,
             "reason": reason,
-            "role": "Full access",
+            "role": "No limits",
         }
         for i, (tool, decision, reason) in enumerate(calls)
     ]

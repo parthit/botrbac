@@ -129,7 +129,7 @@
 
   // The Terminal role page: tick boxes, the shell's programs and typed patterns are one
   // list. This keeps them in step: a tool a wider pattern already allows is marked, each
-  // group counts what it allows, and All / Read-only / None tick a whole group. Without
+  // group counts what it allows, and All / Look only / None tick a whole group. Without
   // JavaScript the page still saves; the server works out the same list.
   var editor = document.querySelector("form[data-role-editor]");
   if (editor) {
@@ -447,6 +447,13 @@
   function setAllowCount(n) {
     var count = document.querySelector('.tabs a[href="/files?tab=allowed"] .count');
     if (count) count.textContent = String(n);
+    // The "waiting to connect" banner (_waiting.html) follows too.
+    var waiting = document.getElementById("unfinished-connection");
+    if (!waiting) return;
+    Array.prototype.forEach.call(waiting.querySelectorAll("[data-waiting]"), function (part) {
+      part.hidden = (part.getAttribute("data-waiting") === "yes") !== n > 0;
+    });
+    waiting.querySelector("a.btn").classList.toggle("primary", n > 0);
   }
 
   // Tabs stay on one row and scroll sideways on a narrow screen; keep the current one in view.

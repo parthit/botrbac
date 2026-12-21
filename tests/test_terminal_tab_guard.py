@@ -103,7 +103,7 @@ def test_rules_come_from_the_computers_role(monkeypatch) -> None:
 
 
 def test_a_role_without_website_rules_limits_nothing() -> None:
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     reply = _ask({"type": "rules"})
     assert reply["ok"] and reply["limits"] is False
     assert reply["rules"] == {
@@ -406,7 +406,7 @@ def test_doctor_points_at_tab_guard_only_when_the_role_needs_it(monkeypatch) -> 
     assert tabguard.doctor_lines()[0].startswith("! the role says where assistants may only look")
     cache_policy(["*", "site-off/chase.com"], name="Chrome can do this")
     assert tabguard.doctor_lines()[0].startswith("! the role has website rules for assistants")
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     assert tabguard.doctor_lines() == []
 
 

@@ -120,7 +120,7 @@ def test_site_star_leaves_every_site_open(capsys) -> None:
 
 
 def test_no_site_patterns_prints_no_policy(capsys) -> None:
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     assert main(["chrome-policy"]) == 1
     out, err = capsys.readouterr()
     assert out == "" and "nothing for Chrome to block" in err
@@ -256,7 +256,7 @@ def test_doctor_unreadable_file_is_a_difference(linux_folders) -> None:
 
 
 def test_doctor_is_quiet_without_sites_or_files(linux_folders) -> None:
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     assert chrome.doctor_lines() == ([], 0)
     _install(linux_folders / "edge", {"ExtensionSettings": {"*": RULES}})
     lines, problems = chrome.doctor_lines()

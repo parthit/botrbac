@@ -3,14 +3,16 @@
 {% from "_icons.html" import icon %}
 {% from "_connect.html" import connect_form with context %}
 {% from "_stage.html" import stage %}
+{% from "_waiting.html" import waiting_banner %}
 {% block content %}
 <h1>Overview</h1>
 {% if notice %}
 <div class="warn" role="status" id="site-notice"><p><b>Notice from whoever runs this site.</b> {{ notice.text }}</p><p class="muted small">Posted {{ notice.at | when }}</p></div>
 {% endif %}
+{% if unfinished %}{{ waiting_banner(unfinished, allow_count) }}{% endif %}
 {% if pending_count %}
 <div class="warn action-banner" role="status" id="pending-banner">
-  <p><b>{{ pending_count }} request{{ "" if pending_count == 1 else "s" }} waiting for you.</b> An assistant is blocked until you approve or deny {{ "it" if pending_count == 1 else "them" }}.</p>
+  <p><b>{{ pending_count }} request{{ "" if pending_count == 1 else "s" }} waiting for you.</b> An assistant can’t open {{ "it" if pending_count == 1 else "them" }} until you approve.</p>
   <a class="btn primary" href="/inbox">Review</a>
 </div>
 {% endif %}

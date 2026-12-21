@@ -589,8 +589,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                 return refused(
                     request,
                     403,
-                    "This page was open too long to be sure the request came from you. "
-                    "Go back, reload the page and try again.",
+                    "This page is out of date, so nothing was changed. "
+                    "Go back, reload it and try again.",
                     title="Please try again",
                 )
             return await handler(request, form)

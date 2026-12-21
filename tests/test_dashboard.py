@@ -188,7 +188,7 @@ def test_login_page_is_public(c) -> None:
         (
             "/",
             (
-                "You pick what each AI agent may use; everything else is refused.",
+                "You pick what your AI assistants may use; everything else is refused.",
                 "OneDrive files you allow",
                 "Google Drive",
                 ">Privacy policy</a>",
@@ -618,7 +618,7 @@ def test_logout_form_post_as_the_browser(owner_c) -> None:
     login(owner_c)
     denied = owner_c.post("/logout", headers={"Origin": origin})
     assert denied.status_code == 403
-    assert "reload the page and try again" in denied.text
+    assert "reload it and try again" in denied.text
     assert "Back to home" in denied.text
     assert owner_c.get("/overview").status_code == 200
 

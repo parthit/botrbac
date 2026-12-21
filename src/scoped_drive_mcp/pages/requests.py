@@ -327,8 +327,8 @@ def request_pages(kit: Kit) -> RequestPages:
             grants = ctx.grants()
             entry = await blocking(grants.approve, req, validate_drive_id(target))
             said = (
-                f"Approved: \u201c{entry.name}\u201d is on your Allowed list, which every "
-                "assistant you connected can use."
+                f"Approved: \u201c{entry.name}\u201d is on your Allowed list. Ask the "
+                "assistant to try again. To take it back: Files › Allowed."
             )
             still_out = await blocking(grants.kept_out_item, req)
             if still_out is not None:

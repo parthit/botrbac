@@ -19,7 +19,7 @@
     <tr><th scope="row">Upload files into the chat</th><td>Only the copies you upload</td><td>Yes, by hand</td><td>Not applicable</td><td>None, but copies go stale and nothing is written back</td></tr>
     <tr><th scope="row">A second Google account with one shared folder</th><td>The folder you share with that account</td><td>Yes</td><td>No; one account per boundary</td><td>Another account to sign in to and keep tidy</td></tr>
     <tr><th scope="row">Hosted scoped-Drive gateways (PortEden is one)</th><td>Depends on the product</td><td>Check the vendor’s documentation</td><td>Check the vendor’s documentation</td><td>See the vendor’s pricing</td></tr>
-    <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you allow, and Google opens only the files you picked</td><td>Yes</td><td>Yes: Read only, Read and edit, Full, or a file list of its own</td><td>Free and open source; hosted, or self-hosted on Vercel’s free plan</td></tr>
+    <tr><th scope="row">Bot RBAC</th><td>Only the files and folders you allow, and Google opens only the files you picked</td><td>Yes</td><td>Yes: Read only, Read and edit, Full, or a file list of its own</td><td>Free and open source; hosted, or self-hosted, on Vercel’s free plan for personal use</td></tr>
   </tbody>
 </table>
 </div>
@@ -46,7 +46,7 @@
 
 <h2 id="downsides">What are Bot RBAC’s downsides?</h2>
 <p class="answer">It is new, maintained by one person, and has had no external security audit. The hosted copy holds an encrypted token for the files you picked, so you are trusting its operator with those files. It adds one more sign-in, and it only works with assistants that can add a remote MCP server with OAuth.</p>
-<p>If you would rather not trust the hosted copy, <a href="/docs/self-hosting">run your own</a> on Vercel’s free plan. The <a href="/docs/security">security guide</a> lists what Bot RBAC does not protect against.</p>
+<p>If you would rather not trust the hosted copy, <a href="/docs/self-hosting">run your own</a> on Vercel, free for personal use. The <a href="/docs/security">security guide</a> lists what Bot RBAC does not protect against.</p>
 {% endblock %}
 {% block cta %}
 <h2 id="cta-title">Try the narrow option</h2>

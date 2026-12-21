@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.12, 3.13 and 3.14](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue.svg)
 
-**Access control for AI agents. You pick what each one may use; everything else is refused.**
+**Access control for AI agents. You pick what they may use; everything else is refused.**
 
 An AI assistant connected to your Google Drive can usually read all of it. A coding agent in your terminal
 can usually run anything. Bot RBAC sits in between and checks every call against a list you made on a web

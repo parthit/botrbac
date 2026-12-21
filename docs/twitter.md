@@ -150,7 +150,7 @@ page say Bot RBAC never posts.
 | `twitter_create_post(text, reply_to?)` | A public post on the person's account, or a reply to a post by an allowed account |
 
 - **Who.** With the setting on, only `editor` and `admin` connections (**Read and edit** and **Full**) have
-  this tool. Read-only connections do not see it and are refused if they call it.
+  this tool. Read only connections do not see it and are refused if they call it.
 - **The person ticks it.** **Post** and **Reply** start off on Files → From X; a call for one that is off
   answers `twitter_action_off`.
 - **The person approves too.** X's screen asks the person to allow posting. If they did not (or connected

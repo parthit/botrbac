@@ -455,7 +455,18 @@ _EXTRA_NAMES = {
     "vault": "Vault",
     "vault_save": "saving to Vault",
 }
-_env.filters["extra_name"] = lambda part: _EXTRA_NAMES.get(part, part)
+# Ticked, but of no use to an assistant that may only read.
+_EXTRAS_THAT_WRITE = frozenset({"x_write", "gmail_drafts", "vault_save"})
+
+
+def _extra_name(part: str, role: str) -> str:
+    name = _EXTRA_NAMES.get(part, part)
+    if part in _EXTRAS_THAT_WRITE and role == "viewer":
+        return f"{name} (needs Read and edit)"
+    return name
+
+
+_env.filters["extra_name"] = _extra_name
 _env.globals["access_text"] = access_text
 _env.globals["access_more"] = access_more
 _env.globals["started_text"] = started_text

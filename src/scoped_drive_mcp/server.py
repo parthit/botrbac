@@ -651,7 +651,7 @@ def create_mcp(
     if keys is not None:
         parts.append((frozenset({"keys_list"}), KEYS_INSTRUCTIONS))
     mcp = ScopedFastMCP(
-        "scoped-drive",
+        "bot-rbac",
         instructions="".join(text for _, text in parts),
         stateless_http=True,
         json_response=True,

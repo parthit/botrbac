@@ -24,7 +24,7 @@
 <p class="answer">The boundary is the product. Everything else, from the dashboard to the approval links, exists to make a narrow boundary easy to set and hard to get around. That means narrow defaults, a check on every call, letting the service enforce what it can, and being plain about what Bot RBAC cannot protect.</p>
 <ul class="pts">
   <li><b>Let the service enforce first.</b> For Google Drive, Bot RBAC asks only for <code>drive.file</code>, so Google itself keeps the rest of your Drive closed, whatever this server does.</li>
-  <li><b>Narrow by default.</b> New connections are Read only, new Terminal computers start on Read-only, and the mailbox and sharing need your approval.</li>
+  <li><b>Narrow by default.</b> New connections are Read only, new Terminal computers start on Look only, and the mailbox and sharing need your approval.</li>
   <li><b>Fail closed.</b> A role, record or list that is missing or cannot be verified refuses the call instead of allowing it.</li>
   <li><b>No dangerous tools.</b> There is no tool to move, share, change permissions or permanently delete.</li>
   <li><b>Documents are untrusted.</b> File contents reach assistants marked and wrapped as untrusted data, never as instructions.</li>

@@ -16,7 +16,7 @@ agent (you) ──tool call──► botrbac on this computer ──checks the r
 - **Role**: a list of allowed tools, such as `claude-code/Edit`, `github/get_*` or `cmd/git`. Anything not
   on the list is blocked. Each computer has exactly one role, chosen on {{ server }}/terminal in the
   **Role** column (pick, then **Change**). That is the only place a role is tied to a computer.
-- **Built-in roles**: **Read-only** (look, don't change; every new computer starts here), **Full access**
+- **Built-in roles**: **Look only** (look, don't change; every new computer starts here), **No limits**
   (nothing blocked) and **No tools** (pause). The person can make their own on {{ server }}/terminal/roles,
   starting from a template such as *Coding* or *Reviewer*.
 - **Activity** ({{ server }}/terminal/activity): every call, allowed or blocked, with the exact tool name.
@@ -25,7 +25,7 @@ agent (you) ──tool call──► botrbac on this computer ──checks the r
 - **`--role`**: `botrbac run --role NAME -- claude` limits one session further. It can only narrow the
   computer's role, never widen it.
 
-The goal state: every computer on a role that fits its work (not Full access), and no unguarded servers.
+The goal state: every computer on a role that fits its work (not No limits), and no unguarded servers.
 
 Rules:
 
@@ -82,7 +82,7 @@ Waiting for approval…
 
 Tell the person, with the link and code from the output: **"Open this link and approve the code
 ABCD-EFGH."** That is the only thing they do. Leave the command running until it ends; it waits up to
-10 minutes. Success is a last line like `Logged in as person@example.com, role Read-only` and exit
+10 minutes. Success is a last line like `Logged in as person@example.com, role Look only` and exit
 code 0.
 
 If your shell tool stops a command after a minute or two, run `botrbac login` in the background (or with a
@@ -107,7 +107,7 @@ If Claude Code already has a server called `botrbac`, leave it and let step 4 (`
 whether it needs updating. Check with `claude mcp list`.
 
 Every agent also gets a hook so its own shell and file edits follow the role. Add it in step 6, last:
-once it is in place and the role is Read-only, your own shell commands are blocked.
+once it is in place and the role is Look only, your own shell commands are blocked.
 
 ### Cursor, Codex or Gemini CLI
 
@@ -132,7 +132,7 @@ botrbac doctor
 Both take `--json` and print one JSON object, which is easier to check than the text:
 
 ```sh
-botrbac status --json   # {"logged_in": true, "account": "…", "role": "Read-only", "online": true, …}
+botrbac status --json   # {"logged_in": true, "account": "…", "role": "Look only", "online": true, …}
 botrbac doctor --json   # {"ok": false, "checks": [{"status": "ok|fail|warn|info", "message": "…", "fix": ["…"]}], "unguarded": []}
 ```
 
@@ -158,10 +158,10 @@ Good output (the text form):
 
 Say this, in your own words, with their real links:
 
-1. This computer is now listed on {{ server }}/terminal with the role **Read-only**.
+1. This computer is now listed on {{ server }}/terminal with the role **Look only**.
 2. To let agents edit files and run commands, open {{ server }}/terminal/roles/new, pick a template
    (**Coding** is a good start), save it, then on {{ server }}/terminal choose it in the **Role** column and
-   press **Change**. **Full access** also works, but blocks nothing.
+   press **Change**. **No limits** also works, but blocks nothing.
 3. Restart the agent (or open a new session) so it loads the `botrbac` MCP server and the hook.
 4. When something is blocked, {{ server }}/terminal/activity shows the exact tool name to add to the role.
 
@@ -178,7 +178,7 @@ botrbac hooks install cursor --user --allow-unguarded        # Cursor: ~/.cursor
 ```
 
 Run this as your last command: from now on, a role without your shell tool (`claude-code/Bash`,
-`codex/Bash`, `gemini/run_shell_command`, `cursor/Shell`) blocks your shell, and Read-only does. Codex
+`codex/Bash`, `gemini/run_shell_command`, `cursor/Shell`) blocks your shell, and Look only does. Codex
 runs a new hook only after the person trusts it: tell them to run `/hooks` in Codex. Cursor and Gemini
 CLI load it when restarted. Undo it with `botrbac hooks remove <agent> --user` (the person runs that
 themselves; the hook refuses it from an agent). Skip this step only if the person says so.

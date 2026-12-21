@@ -198,7 +198,7 @@
     <input type="hidden" name="features_shown" value="{{ features_shown }}">
     {#- Folded, with what is on named in the summary: never out of sight, and not in the way
         of the access level. -#}
-    {% set shown_parts = features_shown.split(',') %}{% set on = a.features.items() | selectattr(0, 'in', shown_parts) | selectattr(1) | map(attribute=0) | map('extra_name') | join(', ') %}
+    {% set shown_parts = features_shown.split(',') %}{% set on = a.features.items() | selectattr(0, 'in', shown_parts) | selectattr(1) | map(attribute=0) | map('extra_name', a.role) | join(', ') %}
     <details class="extras" id="extras-{{ a.id }}">
     <summary>Extras <span class="muted">{{ "On: " ~ on if on else "none on" }}</span></summary>
     <span class="features-anchor" id="features-{{ a.id }}"></span>
@@ -306,7 +306,7 @@
 {% if assistants %}
 <div class="card" id="disconnect-all">
   <h3>Think an assistant is misbehaving?</h3>
-  <p class="muted">Disconnect all of them at once: every assistant above{% if terminal_tab %} and every terminal{% endif %} loses access immediately, and their wake-ups and pairings with each other end. Your files, Sharing list and pairings with people stay as they are. Activity shows what each one did.</p>
+  <p class="muted">Disconnect all of them at once: every assistant above loses access at once{% if terminal_tab %}, and so does every terminal at its next check with this site (about a minute; a computer that is offline keeps its last tool role until the role’s offline limit, 7 days unless you changed it){% endif %}. Their wake-ups and pairings with each other end too. Your files, Sharing list and pairings with people stay as they are. Activity shows what each one did.</p>
   <form class="inline" method="post" action="/oauth/grants/revoke-all" data-confirm="Disconnect every assistant{% if terminal_tab %} and terminal{% endif %}? Each one has to sign in and be allowed again." data-confirm-action="Disconnect all">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="danger" type="submit">Disconnect all assistants</button>
@@ -359,7 +359,7 @@
 <details class="disclosure-form" id="roles-how"><summary>How to set one up</summary>
 <p class="muted small">Through a list’s address an assistant reaches only that list’s files, at most at the list’s access level, and never more than its own connection allows.</p>
 <ol class="role-steps" id="roles-steps">
-  <li><b>Create a file list</b> below and tick the files it holds. To give many files at once, or to every assistant, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
+  <li><b>Create a file list</b> below and tick the files it holds. To give many files at once, or to all file lists, tick them on <a href="/files?tab=allowed">Files › Allowed</a>.</li>
   <li><b>Copy the list’s address</b> from its card. Each list has its own, ending in <code>/mcp/role/&lt;name&gt;</code>.</li>
   <li><b>Add that address to the assistant</b> as a new custom connector, sign in, and choose Allow. The assistant then shows up under <a href="#assistants">Assistants</a> marked with the list.</li>
 </ol>
@@ -370,7 +370,7 @@
 {% set role = r.role %}
 <article class="card" id="role-card-{{ role.slug }}">
   <div class="card-head"><h3>{{ role.name }}</h3><span class="pill">{{ role_labels[role.level] }}</span></div>
-  <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if shared_count %} · <span id="role-shared-{{ role.slug }}">plus {{ shared_count }} for <a href="/files?tab=allowed">every assistant</a></span>{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% if role.mailbox and (role.attachments_send or role.attachments_read) %} · <span id="role-att-{{ role.slug }}">{{ "Sends and opens" if role.attachments_send and role.attachments_read else ("Sends" if role.attachments_send else "Opens") }} attachments</span>{% endif %}{% endif %}</p>
+  <p class="muted">{{ r.live | length }} of your allowed items{% if r.live | length != role.items | length %} · {{ role.items | length - r.live | length }} no longer allowed{% endif %}{% if shared_count %} · <span id="role-shared-{{ role.slug }}">plus {{ shared_count }} on <a href="/files?tab=allowed">all file lists</a></span>{% endif %}{% if mailbox_feature %} · <span id="role-mail-{{ role.slug }}">{{ "Can message your other assistants" if role.mailbox else "No mailbox" }}</span>{% if role.mailbox and (role.attachments_send or role.attachments_read) %} · <span id="role-att-{{ role.slug }}">{{ "Sends and opens" if role.attachments_send and role.attachments_read else ("Sends" if role.attachments_send else "Opens") }} attachments</span>{% endif %}{% endif %}</p>
   <div class="copy-row">
     <label class="sr-only" for="role-url-{{ role.slug }}">Address for {{ role.name }}</label>
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">

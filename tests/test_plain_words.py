@@ -50,7 +50,9 @@ def test_an_item_on_a_file_list_still_says_who_else_reaches_it(owner_c) -> None:
     post(owner_c, "/roles/save", name="Planning", level="viewer", item="proj", new="1")
     page = owner_c.get("/files?tab=allowed").text
     cell = re.search(r"data-audience>(.*?)</td>", page, re.S).group(1)
-    assert "Assistants with your whole list, and" in cell and "Planning" in cell
+    assert "Planning" in cell
+    lead = page.split('id="audience-lead"')[1].split("</p>")[0]
+    assert "Assistants can use everything here, unless you connected them through a" in lead
 
 
 def test_a_reconnect_message_speaks_to_its_reader() -> None:

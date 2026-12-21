@@ -43,8 +43,8 @@
 <p>Every way ends the same: <code>botrbac login</code> prints a link and a code, you check that the code matches in your browser, pick a role and approve. A computer is added only when you approve its code. The code is good for 10 minutes.</p>
 
 <h2 id="roles">What is a Terminal role?</h2>
-<p class="answer">A Terminal role is a list of tools an agent on that computer may use, such as <code>claude-code/Edit</code>, <code>github/get_*</code> or <code>cmd/git</code>. Anything not on the list is blocked. Each computer has exactly one role, chosen on the Terminals page, and new computers start on the built-in Read-only role until you choose another.</p>
-<p>Built-in roles are <b>Read-only</b>, <b>Full access</b> (nothing blocked) and <b>No tools</b> (a pause). Under <b>Terminal › Tool roles</b> you make your own by ticking the tools each server offers, starting from a template such as <i>Reviewer</i>, <i>Coding</i> or <i>Coding, limited shell</i>. Underneath, a role is a list of patterns:</p>
+<p class="answer">A Terminal role is a list of tools an agent on that computer may use, such as <code>claude-code/Edit</code>, <code>github/get_*</code> or <code>cmd/git</code>. Anything not on the list is blocked. Each computer has exactly one role, chosen on the Terminals page, and new computers start on the built-in Look only role until you choose another.</p>
+<p>Built-in roles are <b>Look only</b>, <b>No limits</b> (nothing blocked) and <b>No tools</b> (a pause). Under <b>Terminal › Tool roles</b> you make your own by ticking the tools each server offers, starting from a template such as <i>Reviewer</i>, <i>Coding</i> or <i>Coding, limited shell</i>. Underneath, a role is a list of patterns:</p>
 <table class="gtable">
   <caption>Tool patterns in a Terminal role</caption>
   <thead><tr><th scope="col">Pattern</th><th scope="col">Means</th></tr></thead>
@@ -75,7 +75,7 @@ claude --botrbac --role reviewer</code></pre>
 <h2 id="limits">What can Terminal not guarantee?</h2>
 <p class="answer">It stops an agent from going around your rules, not the person who owns the computer: they can edit the agent’s settings, remove the hook or delete the cached policy. It sees only calls that go through the gateway or a hook. And roles limit which tools run, not which files those tools touch.</p>
 <ul class="pts">
-  <li><b>Names, not behaviour.</b> Read-only allows tools whose names start with read, get, list or search. That is not a promise about what a server’s tool really does, so check them.</li>
+  <li><b>Names, not behaviour.</b> Look only allows tools whose names start with read, get, list or search. That is not a promise about what a server’s tool really does, so check them.</li>
   <li><b>Speed bumps.</b> Calls that would edit the agent’s own settings or botrbac’s folder are refused, but the check reads the command’s text, so a path built at run time can get past it.</li>
   <li><b>Unguarded servers.</b> An MCP server the agent reaches directly is not covered. <code>botrbac doctor</code> lists them and prints the fix, usually <code>botrbac wrap claude-code --user</code>.</li>
 </ul>
@@ -83,6 +83,6 @@ claude --botrbac --role reviewer</code></pre>
 {% endblock %}
 {% block cta %}
 <h2 id="cta-title">Put your first computer behind a role</h2>
-<p>Sign in, open Terminal, and copy the installer for your agent. New computers start on Read-only, so nothing changes files until you choose a wider role.</p>
+<p>Sign in, open Terminal, and copy the installer for your agent. New computers start on Look only, so nothing changes files until you choose a wider role.</p>
 <p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/roles">Compare roles</a></p>
 {% endblock %}

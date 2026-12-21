@@ -139,7 +139,7 @@ def test_install_sh_runs_install_login_and_mcp_add_in_order(tmp_path) -> None:
     assert any(c.startswith("claude mcp add --scope user botrbac -- ") for c in calls)
     assert "botrbac hooks install claude-code --user --allow-unguarded" in calls
     assert names.index("claude mcp") < names.index("botrbac hooks")
-    assert "starts as Read-only" in first.stdout
+    assert "starts as Look only" in first.stdout
     assert "Done. Restart Claude Code to load Bot RBAC." in first.stdout
     assert "Code: ABCD-EFGH" in first.stdout
 
@@ -274,7 +274,7 @@ class _LoginApi:
         return {"access_token": "x"}
 
     def policy(self):
-        return {"email": "me@example.com", "role": {"name": "Read-only"}}
+        return {"email": "me@example.com", "role": {"name": "Look only"}}
 
 
 @pytest.fixture
@@ -295,7 +295,7 @@ def test_login_defaults_to_botrbac_com_and_prints_plain_lines(login_api, monkeyp
     out = capsys.readouterr().out.splitlines()
     assert "Link: https://botrbac.com/device?code=ABCD-EFGH" in out
     assert "Code: ABCD-EFGH" in out
-    assert out[-1] == "Logged in as me@example.com, role Read-only"
+    assert out[-1] == "Logged in as me@example.com, role Look only"
     monkeypatch.setenv("BOTRBAC_SERVER", "https://rbac.example.org")
     assert main(["login"]) == 0 and _LoginApi.seen["server"] == "https://rbac.example.org"
     assert main(["login", "--server", "http://localhost:8000"]) == 0
@@ -388,7 +388,7 @@ def test_pages_explain_how_roles_tie_to_computers(world, memstore, oauth) -> Non
     )
     page = c.get("/terminal").text
     assert 'id="how-it-works"' in page and "Role</b> column" in page
-    assert "Agents can read, not edit or run commands." in page  # Read-only, in plain words
+    assert "Agents can read, not edit or run commands." in page  # Look only, in plain words
     # An unguarded server says what it means and how to fix it.
     assert "(notion) goes around Bot RBAC" in page
     assert "<code>botrbac doctor</code>" in page and "botrbac wrap claude-code --user" in page
@@ -416,7 +416,7 @@ def test_setup_md_explains_roles_and_adds_the_hook_last(world, memstore, oauth) 
     text = setup_markdown(BASE_URL)
     assert "## What this is" in text and f"{BASE_URL}/terminal/roles/new" in text
     assert "Blocked by Bot RBAC" in text and "unguarded server" in text
-    # The hook blocks the agent's own shell under Read-only, so it is the last command.
+    # The hook blocks the agent's own shell under Look only, so it is the last command.
     hook = text.index("botrbac hooks install claude-code --user --allow-unguarded")
     assert hook > text.index("botrbac doctor") and hook > text.index("## 5.")
 

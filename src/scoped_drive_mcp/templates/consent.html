@@ -29,7 +29,7 @@
 
   {% if list_empty %}
   <div class="warn" id="consent-empty">
-    <p><b>Pick a file first.</b> Your Allowed list is empty, so {{ platform.label }} could open nothing. Choose a file or folder, then come back here to finish: Files shows the way.</p>
+    <p><b>Pick a file first.</b> Your Allowed list is empty, so {{ platform.label }} could open nothing. Choose a file or folder, then finish with the <b>Finish connecting</b> button on that page.</p>
     <p><a class="btn primary" href="/files">Pick a file</a></p>
   </div>
   {% endif %}
@@ -45,7 +45,7 @@
   {% endif %}
   <dl class="outcome consent-can">
     <dt>Can use</dt>
-    <dd>{% if agent_role %}Only the items on that file list, as far as you choose below. Everything else is refused.{% else %}The items on <b>your Allowed list</b>, as far as you choose below. Everything else is refused.{% endif %}</dd>
+    <dd>{% if agent_role %}Only the items on that file list, as far as you choose below. Everything else is refused.{% else %}{% set n, names = allowed_now or (0, []) %}{% if n %}The {{ "one item" if n == 1 else n ~ " items" }} on <b>your Allowed list</b>{% if names %} ({{ names | join(", ") }}{% if n > names | length %} and {{ n - names | length }} more{% endif %}){% endif %}, and anything you add later{% else %}The items on <b>your Allowed list</b>{% endif %}. Everything else is refused.{% if n %} <a href="/files?tab=allowed" target="_blank" rel="noopener">See the list</a>{% endif %}{% endif %}</dd>
     <dt>Never</dt>
     <dd>Changes who a file is shared with, or permanently deletes a file.</dd>
     <dt>Not covered</dt>

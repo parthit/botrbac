@@ -168,8 +168,14 @@ A summary; each item is described in full below.
   **Finish connecting**, so the assistant has something to open.
 - The approval page says that an assistant's own Google Drive connector goes around Bot RBAC, and that **Shared with me**
   with Read and edit can also send files. A connected OneDrive, X or Gmail card says the service opens the whole account.
-- Files › Allowed says an item on a file list is still open to the assistants that have your whole list.
+- Files › Allowed shows which file lists hold each item, and says that assistants without a file list can use everything.
+- The approval page names what is on your Allowed list. After **Approve**, the page says to ask the assistant again.
+- An assistant waiting for you to finish connecting shows on Overview too.
+- **Terminal's built-in roles have new names:** Read-only is now **Look only** and Full access is **No limits**, so they
+  don't sound like an assistant's access levels. What they allow is the same, and `--role` still takes the old names.
+- **Disconnect all assistants** says when a computer loses access: at its next check, or at its offline limit.
 - The Inbox says, above **Approve**, that approving opens the item to every assistant you connected.
+- The MCP server calls itself `bot-rbac` (it was `scoped-drive`).
 - Sign-in and the Security guide say that Bot RBAC is new, looked after by one person and has had no outside security
   audit. Activity says how much it keeps.
 - Error pages say what happened in the heading, and an assistant whose return address isn't accepted gets steps.

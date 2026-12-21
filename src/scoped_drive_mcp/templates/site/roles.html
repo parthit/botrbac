@@ -8,7 +8,7 @@
 {% block body %}
 <h2 id="levels">What are the three access levels?</h2>
 <p class="answer">Every connected assistant gets one of three access levels. <b>Read only</b> can list, search, read, download and export allowed items. <b>Read and edit</b> can also create, upload, update and rename inside allowed folders. <b>Full</b> adds one more tool: moving a file to Drive’s trash. A new connection is Read only unless you choose more.</p>
-<p>In the tools the three levels are called <code>viewer</code>, <code>editor</code> and <code>admin</code>; that is what an assistant sees when it calls <code>list_allowed</code>. You choose the level on the consent page when you approve an assistant, and change it later under <b>Connections › Assistants</b>.</p>
+<p>In the tools the three levels are called <code>viewer</code>, <code>editor</code> and <code>admin</code>. <code>list_allowed</code> tells an assistant both: the name you see here as <code>access_level</code>, and this one as <code>role</code>. You choose the level on the consent page when you approve an assistant, and change it later under <b>Connections › Assistants</b>.</p>
 
 <h2 id="compare">What does each access level allow?</h2>
 <p class="answer">The table lists the tools by group. Reading is open to every level. Writing needs Read and edit or Full. Trash is Full only; trashed files can be restored for 30 days. A connection through a <a href="#named">file list</a> has only the Drive tools for your own files, at the lower of the list’s level and its own.</p>
@@ -20,10 +20,10 @@
   </thead>
   <tbody>
     <tr><th scope="row">Find and read Drive files: <code>list_allowed</code>, <code>search_files</code>, <code>list_folder</code>, <code>get_metadata</code>, <code>read_file</code>, <code>download_file</code></th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td></tr>
-    <tr><th scope="row">Export Google Docs, Sheets and Slides: <code>export_file</code></th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Export Google Docs, Sheets and Slides: <code>export_file</code></th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td></tr>
     <tr><th scope="row">Ask for access: <code>request_access</code>, <code>check_access_request</code></th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
     <tr><th scope="row">Create and change Drive files: <code>create_folder</code>, <code>create_doc</code>, <code>upload_file</code>, <code>update_file_content</code>, <code>rename_file</code></th><td>{{ no() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>At the list’s level</td></tr>
-    <tr><th scope="row">Large uploads and saved exports: <code>start_upload</code>, <code>append_chunk</code>, <code>finish_upload</code>, <code>save_export</code></th><td>{{ no() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
+    <tr><th scope="row">Large uploads and saved exports: <code>start_upload</code>, <code>append_chunk</code>, <code>finish_upload</code>, <code>save_export</code></th><td>{{ no() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>At the list’s level</td></tr>
     <tr><th scope="row">Move a file to Drive’s trash: <code>trash_file</code></th><td>{{ no() }}</td><td>{{ no() }}</td><td>{{ yes() }}</td><td>Full level only</td></tr>
     <tr><th scope="row">Read Notion pages and OneDrive files you allowed</th><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
     <tr><th scope="row">Add and change OneDrive files in allowed folders</th><td>{{ no() }}</td><td>{{ yes() }}</td><td>{{ yes() }}</td><td>{{ no() }}</td></tr>
@@ -54,7 +54,7 @@
   <caption>Plain address compared with a file list’s address</caption>
   <thead><tr><th scope="col"><span class="sr-only">Compared</span></th><th scope="col">Plain <code>/mcp</code></th><th scope="col"><code>/mcp/role/&lt;role&gt;</code></th></tr></thead>
   <tbody>
-    <tr><th scope="row">Files</th><td>Everything on your Allowed list</td><td>Only the items on the list, plus items you marked for every assistant</td></tr>
+    <tr><th scope="row">Files</th><td>Everything on your Allowed list</td><td>Only the items on the list, plus items you put on all file lists</td></tr>
     <tr><th scope="row">Access level</th><td>The connection’s</td><td>The lower of the connection’s and the list’s</td></tr>
     <tr><th scope="row">Tools</th><td>All tools for that level</td><td>Only the Drive tools for your own files, plus the mailbox if you tick it</td></tr>
     <tr><th scope="row">Item outside it</th><td><code>access_required</code> with an approval link</td><td>Refused; you add the item to the list</td></tr>
@@ -73,5 +73,5 @@
 
 <h2 id="limits">What should I know about file lists?</h2>
 <p class="answer">A connection belongs to the address it signed in through, so an assistant bound to one list is refused on plain <code>/mcp</code> and on every other list. Changes apply on the next call, within about two seconds everywhere. You can have 20 lists with up to 200 items each, so mark folders rather than single files.</p>
-<p>Deleting a list also disconnects the assistants that signed in through it. On <b>Files → Allowed</b>, the <b>Who can use it</b> column sets many items at once: for every assistant, for chosen file lists, or for none. Tool roles, for the tools and shell commands of agents on your own computer, are a separate thing, covered in the <a href="/docs/terminal#roles">Terminal guide</a>.</p>
+<p>Deleting a list also disconnects the assistants that signed in through it. On <b>Files → Allowed</b>, the <b>File lists</b> column sets many items at once: on all file lists, on chosen ones, or on none. Tool roles, for the tools and shell commands of agents on your own computer, are a separate thing, covered in the <a href="/docs/terminal#roles">Terminal guide</a>.</p>
 {% endblock %}

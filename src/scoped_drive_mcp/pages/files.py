@@ -136,6 +136,7 @@ def file_pages(kit: Kit) -> FilePages:
             "overview.html",
             missing=settings.missing_settings(),
             store_kind=getattr(ctx.store, "kind", "custom"),
+            unfinished=unfinished_connection(request),
             root_folder_id=ctx.visible_root_folder_id(),
             mcp_url=f"{settings.app_base_url}/mcp",
             picker_ready=settings.picker_configured,
@@ -884,8 +885,8 @@ def file_pages(kit: Kit) -> FilePages:
                     flash(
                         request,
                         "ok",
-                        f"Approved: \u201c{entry.name}\u201d is on your Allowed list, which every "
-                        "assistant you connected can use.",
+                        f"Approved: \u201c{entry.name}\u201d is on your Allowed list. Ask the "
+                        "assistant to try again. To take it back: Files › Allowed.",
                     )
                 except GrantError as exc:
                     flash(request, "error", str(exc))
@@ -918,14 +919,17 @@ def file_pages(kit: Kit) -> FilePages:
         ctx.on_allowlist_change()
         audit_owner("audience_set", audience=audience, count=str(n), roles=",".join(slugs) or "-")
         if audience == "everyone":
-            done = f"Every assistant can now use {plural(n)}, whatever its file list."
+            done = f"{plural(n)} {'is' if n == 1 else 'are'} now on all file lists."
         elif audience == "roles":
             who = names[0] if len(names) == 1 else f"{len(names)} file lists"
-            done = f"Only {who} can now use {plural(n)}, next to assistants with your whole list."
+            done = (
+                f"{plural(n)} {'is' if n == 1 else 'are'} now only on {who}. "
+                "Assistants without a file list can still use everything."
+            )
         else:
             them = "it" if n == 1 else "them"
             done = (
-                f"No file list holds {plural(n)} now. Assistants with your whole list can "
+                f"No file list holds {plural(n)} now. Assistants without a file list can "
                 f"still use {them}."
             )
         return action_done(request, "ok", done, next_url)

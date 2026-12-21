@@ -55,7 +55,7 @@
 
 <h2 id="safety">Is Bot RBAC safe to put between my assistant and my Drive?</h2>
 <p class="answer">For Drive, Google enforces the first limit: Bot RBAC can only open files you picked, so even a bug or a leaked token cannot reach the rest of your Drive. It does hold an encrypted token for the files you picked. It is new, has one maintainer and no external audit, so you can also run your own copy.</p>
-<p>Read the <a href="/docs/security">security guide</a> for the threat model, and <a href="/docs/self-hosting">self-hosting</a> to run a copy on Vercel’s free plan so the tokens stay with you.</p>
+<p>Read the <a href="/docs/security">security guide</a> for the threat model, and <a href="/docs/self-hosting">self-hosting</a> to run a copy on Vercel (free for personal use) so the tokens stay with you.</p>
 
 <h2 id="revoke">How do I take access back?</h2>
 <p class="answer">Choose Remove next to the folder or file on Files, or disconnect the assistant under Connections. The next call is refused, within about two seconds on every server instance. Activity shows every call the assistant made and every refusal. Anything it already read in an earlier chat is not recalled, which is one more reason to start with Read only.</p>

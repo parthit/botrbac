@@ -107,7 +107,7 @@
   {% endif %}
   <div class="actions decision">
     {% if req.file_id and options %}<button class="primary" type="submit" form="approve-form">Approve</button>{% endif %}
-    <form class="inline" method="post" action="/requests/{{ req.id }}/deny" data-confirm="Deny this request? The assistant is told it was denied, and this cannot be undone.">
+    <form class="inline" method="post" action="/requests/{{ req.id }}/deny" data-confirm="Deny this request? The assistant is told it was denied. You can still allow the item later, on Files.">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="danger" type="submit">Deny</button>
     </form>

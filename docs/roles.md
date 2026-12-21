@@ -8,7 +8,7 @@ You make them in **Connections → File lists**, and an assistant uses one by
 connecting to its address:
 
 ```
-https://botrbac.com/mcp/role/<role>
+https://botrbac.com/mcp/role/<list>
 ```
 
 Each list's card in **Connections → File lists** shows its address, which assistants use it, and the steps to add
@@ -25,9 +25,9 @@ tools work the same way.
 
 ## What a file list changes
 
-| | Plain `/mcp` | `/mcp/role/<role>` |
+| | Plain `/mcp` | `/mcp/role/<list>` |
 | --- | --- | --- |
-| Files | Everything on your allowed list | Only the allowed items on the file list, plus the ones you marked for every assistant (a folder covers what is inside) |
+| Files | Everything on your allowed list | Only the allowed items on the file list, plus the ones you put on all file lists (a folder covers what is inside) |
 | Level | The connection's level | The lower of the connection's level and the list's |
 | Tools | All tools for that level | Only the tools for your own Drive files (reading, exporting, writing and chunked uploads into the list's folders), plus the mailbox if you turn it on for the list |
 | Out-of-scope file | `access_required` with an approval link | Refused. You add the file to the list in Connections |
@@ -42,19 +42,19 @@ offered those tools. The mailbox is off for a list unless you turn it on ([below
 ## Choosing who can use each file
 
 With many files, ticking them one by one on a list's form does not scale. Once you have a list, **Files →
-Allowed** shows a **Who can use it** column, and you set it for many items at once: tick the items (or **Select
+Allowed** shows a **File lists** column, and you set it for many items at once: tick the items (or **Select
 all**), then choose in the bar:
 
-- **Every assistant**: every list reaches the item, at that list's own level. Use it for things all your
+- **All file lists**: every list reaches the item, at that list's own level. Use it for things all your
   assistants should share, such as a handbook folder. What is on each list is left alone.
 - **Chosen file lists…**: the item is on exactly the lists you tick. It is taken out of every other list and is no
-  longer for every assistant.
-- **On no file list**: no list reaches the item. Only an assistant connected without a list (plain `/mcp`) does.
+  longer on all file lists.
+- **No file list**: no list reaches the item. Only an assistant connected without a list (plain `/mcp`) does.
 
 An assistant connected to plain `/mcp` reaches your whole allowed list whatever this says; the column only
 decides what list-limited assistants get. Changes apply on each assistant's next call. Up to 1000 items can be
-for every assistant and up to 200 in one list, so mark a folder rather than the files inside it. A new item you
-allow starts as **On no file list**.
+on all file lists and up to 200 in one list, so mark a folder rather than the files inside it. A new item you
+allow starts on no file list.
 
 ## File lists that message each other
 

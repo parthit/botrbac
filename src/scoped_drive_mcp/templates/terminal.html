@@ -12,7 +12,7 @@
 {% set prompt = "Set up Bot RBAC Terminal for me by following " ~ site_url ~ "/terminal/setup.md" %}
 <section class="card term-setup" id="setup" aria-labelledby="setup-title">
   <h2 id="setup-title">{% if first %}Connect your first computer{% else %}Connect another computer{% endif %}</h2>
-  <p class="muted">Pick one way. Either way you approve one code on this site. A new computer starts as Read-only; give it a wider role here once it shows up.</p>
+  <p class="muted">Pick one way. Either way you approve one code on this site. A new computer starts as Look only; give it a wider role here once it shows up.</p>
   <div class="term-ways">
     <div class="term-way" id="way-agent">
       <h3><span class="term-badge" aria-hidden="true">A</span> Easiest: paste into your agent</h3>
@@ -111,10 +111,10 @@ args = ["gateway", "--agent", "codex"]</pre>
     <li><b>Give the computer a role.</b> <span class="muted">A role is a list of tools that are allowed; everything else is blocked. Pick it in the <b>Role</b> column of <b>Your terminals</b> and press <b>Change</b>. That is the only place a role gets tied to a computer.</span></li>
     <li><b>Adjust from Agent activity.</b> <span class="muted">When an agent is blocked, <a href="/terminal/activity">Agent activity</a> says what it tried, why it was stopped, and how to allow it if it should have been.</span></li>
   </ol>
-  <p class="small term-goal"><b>Where you want to end up:</b> each computer on a role that fits the work you do there (not Full access), and every agent and tool server going through Bot RBAC. <a href="/terminal/roles/new">Make a role</a> from a starter, or keep the built-ins:</p>
+  <p class="small term-goal"><b>Where you want to end up:</b> each computer on a role that fits the work you do there (not No limits), and every agent and tool server going through Bot RBAC. <a href="/terminal/roles/new">Make a role</a> from a starter, or keep the built-ins:</p>
   <ul class="small term-goal-list">
-    <li><b>Read-only</b>: agents can look but not change anything. Every new computer starts here.</li>
-    <li><b>Full access</b>: nothing is blocked; the checks are switched off, but calls are still logged.</li>
+    <li><b>Look only</b>: agents can look but not change anything. Every new computer starts here.</li>
+    <li><b>No limits</b>: nothing is blocked; the checks are switched off, but calls are still logged.</li>
     <li><b>No tools</b>: blocks everything, to pause a computer.</li>
   </ul>
   <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It stops an agent from going around your rules; it cannot stop someone who owns the computer from removing it. <a href="/docs/terminal">Full guide</a></p>

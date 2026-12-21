@@ -84,8 +84,8 @@ An agent running on one of your computers, behind [`botrbac gateway`](terminal.m
 Vault items too. Two things have to be true, and both start off:
 
 1. **The computer's role allows the tools.** They are `botrbac/vault_list` and `botrbac/vault_read`.
-   Add them to the role on the website (or `botrbac/vault_*`). **Read-only**, the role a new computer
-   gets, does not carry them; **Full access** does.
+   Add them to the role on the website (or `botrbac/vault_*`). **Look only**, the role a new computer
+   gets, does not carry them; **No limits** does.
 2. **You chose the computer for the item.** Under **Who can read** on the item, pick *Only these
    assistants and computers* and tick the computer. A computer has no switch for the whole Vault:
    *Every assistant with Vault on* never includes one.

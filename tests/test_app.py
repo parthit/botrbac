@@ -62,7 +62,7 @@ async def _initialize(client, role: str) -> None:
     r = await client.post("/mcp", json=INIT, headers=auth(role))
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["result"]["serverInfo"]["name"] == "scoped-drive"
+    assert body["result"]["serverInfo"]["name"] == "bot-rbac"
     from botrbac_cli import __version__
 
     assert body["result"]["serverInfo"]["version"] == __version__  # not the MCP SDK's

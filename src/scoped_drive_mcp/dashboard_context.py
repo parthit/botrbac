@@ -287,6 +287,13 @@ class DashboardContext:
             total += len(self.notion.allowlist.entries())
         return total
 
+    def allowed_names(self) -> tuple[int, list[str]]:
+        """How many items an assistant would get, and the names of the newest two."""
+        drive = sorted(
+            self.allowlist.entries().values(), key=lambda e: e.granted_at or "", reverse=True
+        )
+        return self.allowed_total(len(drive)), [e.name for e in drive if e.name][:2]
+
     def nothing_allowed(self) -> bool:
         """Whether this person's assistants can open nothing at all yet."""
         return not self.allowed_total() and not self.visible_root_folder_id()

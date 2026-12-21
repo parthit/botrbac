@@ -58,7 +58,7 @@ registered, no role is offered it, and the dashboard and privacy page say Notion
 | `notion_create_page(parent_page_id, title, content?, properties?)` | A new page under an allowed page (or a page inside one), or a new row in an allowed database |
 
 With the setting on, only `editor` and `admin` connections (**Read and edit** and **Full**, the ones that can write to Drive)
-have this tool. Read-only connections do not see it and are refused if they call it.
+have this tool. Read only connections do not see it and are refused if they call it.
 
 - **Where.** `parent_page_id` (an id or a Notion URL) must pass the same check as a read: an allowed
   page or database, or one under an allowed page. Anything else gets the same `not_allowed` answer as

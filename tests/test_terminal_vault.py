@@ -44,7 +44,7 @@ def _choose(browser, item_id: str, *readers: str) -> None:
 
 
 def _full_access(app, monkeypatch) -> str:
-    """Give the logged-in computer the Full access role, and fetch it."""
+    """Give the logged-in computer the No limits role, and fetch it."""
     terminal_id = state.read_json("credentials.json")["terminal_id"]
     feature = app.state.dashboard.terminal
     assert feature.terminals.update(OWNER_EMAIL, terminal_id, role_id="full") is not None
@@ -63,7 +63,7 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     queue = AuditQueue()
     gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
 
-    # Read-only, the role a new computer has, carries neither tool.
+    # Look only, the role a new computer has, carries neither tool.
     assert gateway.visible_tools() == []
     blocked = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "ci"})
     assert blocked.isError and "Blocked by Bot RBAC" in blocked.content[0].text

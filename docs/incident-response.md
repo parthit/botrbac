@@ -10,7 +10,7 @@ running (health checks, the log schema, alerts, backups, upgrades) is in
 | What happened | Do this | What it ends |
 | --- | --- | --- |
 | One assistant is acting oddly | **Connections → Assistants → Disconnect** on that app | Its tokens, its wake-up, its pairings with your other assistants |
-| You are not sure which one | **Connections → Assistants → Disconnect all assistants** | Every connected app and terminal of your account at once, including approvals not yet used |
+| You are not sure which one | **Connections → Assistants → Disconnect all assistants** | Every connected app of your account at once, including approvals not yet used. A terminal stops at its next check with the site (about a minute); one that is offline keeps its last role until its offline limit, 7 days by default |
 | A file should not be reachable | **Files → Remove** | That item and everything under it, for every assistant, within `ALLOWLIST_CACHE_TTL` (2 s) |
 | A paired person should not read your Sharing list | **Sharing → Pairings → Turn off** | Their reads of your Sharing list; their files to you (or use **Stop files from them**) |
 | You left a browser signed in, or a dashboard session may be stolen | **Settings → Sign out everywhere** | Every dashboard session of your account. Assistants stay connected |

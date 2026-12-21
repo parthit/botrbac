@@ -15,7 +15,8 @@ On this page: [Threat model](#threat-model-in-one-page) ·
   server, which holds the keys. On your own copy that is you ([threat model](#threat-model-in-one-page)).
 - **Cutting it off:** Remove a file and the next call is refused within about 2 seconds; Disconnect ends
   an assistant ([how](#how-to-cut-access-off)).
-- **Record:** every decision, allowed or refused, goes to the Activity log.
+- **Record:** decisions, allowed or refused, go to the Activity log. The same read or refusal again within an hour
+  counts once.
 - **Assurance:** no external audit yet; the tests run in CI, and the maintainer's self-reviews are
   published ([assurance](#assurance)).
 
@@ -33,7 +34,7 @@ flowchart LR
     w2 -- "yes" --> ok["Done as the person"]
 ```
 
-Every decision, allowed or refused, is written to the Activity log.
+Decisions, allowed or refused, are written to the Activity log (the same read or refusal again within an hour counts once).
 
 ## Threat model in one page
 
@@ -65,7 +66,7 @@ them. An assistant should get the items its person allowed, at the level they ch
   connected: for Drive, the picked files and no more ([stored secrets](security-details.md#stored-secrets)). On
   botrbac.com that is the maintainer. Run your own copy to be the operator.
 - **Prompt injection inside allowed files.** A document on the list can still tell an assistant
-  what to do with the other allowed files. Read-only roles limit the damage; nothing removes it
+  what to do with the other allowed files. Read only access limits the damage; nothing removes it
   ([prompt injection](security-details.md#prompt-injection)).
 - **Whole-account scope on OneDrive, X and Gmail.** The permissions Microsoft, X and Google (for
   Gmail) give the server reach the whole account, so there the allowlist is the only wall

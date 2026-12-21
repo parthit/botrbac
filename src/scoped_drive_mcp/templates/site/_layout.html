@@ -54,7 +54,7 @@
       {% block cta %}
       <h2 id="cta-title">Try it with one folder</h2>
       <p>Sign in with Google, pick one folder in Google’s file picker, and connect your assistant to it. Signing in shares only your email; Drive access is a separate step limited to the files you pick.</p>
-      <p class="guide-cta-actions"><a class="btn primary" href="/login">Sign in to Bot RBAC</a> <a class="btn" href="/docs/connect">Read the connect guide</a></p>
+      <p class="guide-cta-actions"><a class="btn primary" href="{{ "/files" if owner else "/login" }}">{{ "Open Files" if owner else "Sign in to Bot RBAC" }}</a> <a class="btn" href="/docs/connect">Read the connect guide</a></p>
       {% endblock %}
     </section>
   </article>

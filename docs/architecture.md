@@ -108,8 +108,7 @@ Blocking work (the Google client, the store) runs in worker threads; context var
 The server, `src/scoped_drive_mcp/`. Files at the top level are the core; each optional feature
 is a package of its own, and its `__init__.py` says what it is, its tier and its docs page.
 
-`scoped_drive_mcp` (and "scoped-drive" in a few runtime names: the MCP server name, the bearer realm,
-the `sdm:` prefix on store keys) is the project's first name. It is kept on purpose: renaming it would
+`scoped_drive_mcp` (and "scoped-drive" in a few runtime names: the bearer realm, the `sdm:` prefix on store keys) is the project's first name. It is kept on purpose: renaming it would
 change every stored key, for no gain to anyone using it. The product, the CLI and the package are `botrbac`.
 
 ```

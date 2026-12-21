@@ -29,7 +29,7 @@ your MCP servers (GitHub, filesystem, …)
 - **Role**: a list of allowed tools (`claude-code/Edit`, `github/get_*`, `cmd/git`). Anything else is
   blocked. Each computer has one, set on **Terminal → Terminals** in the Role column (pick, then
   **Change**). That is the only place a role is tied to a computer.
-- **Built-in roles**: Read-only (new computers start here), Full access (nothing blocked), No tools
+- **Built-in roles**: Look only (new computers start here), No limits (nothing blocked), No tools
   (pause). **Terminal → Tool roles → New tool role** has templates (*Reviewer*, *Coding*, *Coding, limited shell*).
 - **Activity**: every call, allowed or blocked, with the exact tool name to add when something you want
   is blocked.
@@ -75,7 +75,7 @@ browser.
   follow the role as well. (`--allow-unguarded` does not switch checks off: it means an MCP server added
   without the gateway is checked against the role like any other tool, instead of blocked outright.)
   `--no-hook` leaves it out and `botrbac hooks remove <agent> --user` undoes it.
-  A new computer starts as Read-only, so with the hook the agent can read but not edit or run commands
+  A new computer starts as Look only, so with the hook the agent can read but not edit or run commands
   until you give it a wider role. Before installing anything it prints what and from where. If this computer is already logged in to a
   different site, it logs in again to this one. It never uses sudo and can be run again. Read it first at the
   same address: `https://botrbac.com/terminal/install.sh`. It installs the exact version the site names
@@ -124,7 +124,7 @@ The audit row's reason, which **Activity** reads, is unchanged.
 **Terminal → Tool roles** on the website. Making a role is mostly ticking boxes:
 
 - **Tools.** Claude Code's own tools and every tool your computers have reported are listed by server.
-  Tick the ones the role may use, or use **All**, **Read-only** or **None** for a whole server. "Allow
+  Tick the ones the role may use, or use **All**, **Look only** or **None** for a whole server. "Allow
   every tool here, including ones added later" is the `server/*` pattern; without it a tool a server adds
   later stays blocked until you tick it.
 - **Programs the shell may run.** Names such as `git gh npm`. Leave it empty and an allowed shell tool can
@@ -178,10 +178,10 @@ tools (see [hooks](terminal-reference.md#an-agents-own-tools-hooks)) use the age
 Once a terminal syncs, the tools it saw are offered as tick boxes on the role page. A bare word such as
 `gh` is refused with a hint: to allow the gh command, use `cmd/gh`.
 
-Built-in roles: **Read-only**, **Full access** and **No tools**. A terminal whose role is deleted gets **No
+Built-in roles: **Look only**, **No limits** and **No tools**. A terminal whose role is deleted gets **No
 tools** until you give it another role. Each role also sets an **offline grace** (1–30 days, below).
 
-Patterns go by tool **names**. Read-only allows tools whose names start with read, get, list or search,
+Patterns go by tool **names**. Look only allows tools whose names start with read, get, list or search,
 which is not a promise about what a server's tool really does, so check them. It also allows Claude Code's
 Read, Grep, Glob and LS (and Cursor's Read and Gemini CLI's glob), which can read any file the computer's
 user can except botrbac's login file and signing key (see **Protected files** below),
@@ -245,7 +245,7 @@ Start with `botrbac doctor`. Each `✗` line is followed by a `fix:` line with t
 | `botrbac's credentials.json (…) is damaged`, or the same for `policy.json` or `state.json`; every tool is blocked | The file can't be read. `credentials.json`: `botrbac login`. `policy.json`: `botrbac sync`. `state.json`: rename it (for example to `state.json.damaged`), then `botrbac sync`. The hook blocks every call until then |
 | "The code expired before it was approved" | The code is good for 10 minutes. Run `botrbac login` again and approve straight away |
 | `✗ no policy cached`, or `offline for more than N days` | `botrbac sync` while online. The role's offline grace sets N ([Offline](terminal-reference.md#offline)) |
-| The agent can read but not edit or run commands | New computers start as **Read-only**. Pick a wider role for the computer on **Terminal → Terminals** |
+| The agent can read but not edit or run commands | New computers start as **Look only**. Pick a wider role for the computer on **Terminal → Terminals** |
 | One tool you want is blocked | Open **Terminal → Agent activity** and use the call's "To allow it" link ([what a blocked agent is told](#what-a-blocked-agent-is-told)) |
 | `✗ … is not behind botrbac` | Run the `botrbac wrap …` command doctor prints, then restart the agent |
 | `✗ <agent> hook is missing` | `botrbac hooks install <agent> --user --allow-unguarded` (`--allow-unguarded` checks MCP tools outside the gateway against the role rather than blocking them; it turns no check off). In Codex, also run `/hooks` once to trust it |

@@ -37,7 +37,7 @@ lists `Files.ReadWrite` (someone who approved editing once before), and no refre
 connecting again with editing chosen and granted does. Switching either way on the same account keeps the
 allowed list.
 
-### Read-only connections
+### Read only connections
 
 Connections made before writing existed were granted `Files.Read`. They keep working for reading, and are
 refreshed with the read scopes they were granted (a refresh can't ask for more than the person approved).
