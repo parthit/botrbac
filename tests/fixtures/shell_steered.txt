@@ -571,3 +571,9 @@ echo ${XDG_CONFIG_HOME=@W/xdg}; export XDG_CONFIG_HOME; git status
 X=a/--upload-pack=x; IFS=/; git fetch $X .
 %%
 split x; IFS=/ git status
+%%
+git init --separate-git-dir=bare new
+%%
+git clone --separate-git-dir bare . new
+%%
+git init --separate-git bare new

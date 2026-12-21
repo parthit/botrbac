@@ -78,11 +78,12 @@ _GIT_REDIRECTS = frozenset({"--git-dir", "--work-tree", "--bare", "--exec-path",
 # (_GIT_DRIVERS) only switch on programs the config names, and are refused everywhere else.
 _GIT_RUNS = {
     "archive": ("--exec",),
-    "clone": ("-u", "--upload-pack", "--template"),
+    # A `.git` that points at a folder of ordinary files, which can hold any config and hooks.
+    "clone": ("-u", "--upload-pack", "--template", "--separate-git-dir"),
     "fetch": ("--upload-pack",),
     "grep": ("-O", "--open-files-in-pager"),
-    "init": ("--template",),
-    "init-db": ("--template",),
+    "init": ("--template", "--separate-git-dir"),
+    "init-db": ("--template", "--separate-git-dir"),
     "ls-remote": ("--upload-pack", "--exec"),
     "pull": ("--upload-pack",),
     "push": ("--receive-pack", "--exec"),

@@ -968,11 +968,22 @@ def _shell_words(
                 out.append((word, base, what))
             if value and not nameless:
                 out.append((value, base, what))
+            if what == "change" and "=" not in word:
+                out += [(w, base, what) for w in _attached(word)]
             if sweep and i > 0:
                 out.append((word, base, "sweep"))
         if len(out) > _MAX_SHELL_WORDS or len(copies or ()) > _MAX_COPIES:
             return [("", base, "long")]
     return out
+
+
+def _attached(word: str) -> list[str]:
+    """The file names a short option may carry in its own word (`sort -o.git/config`,
+    `curl -so~/.bashrc`): what is left after each letter that could be the option."""
+    letters = re.match(r"-([A-Za-z]{1,6})", word)
+    if letters is None or not re.search(r"[./]", word):
+        return []
+    return [w for i in range(2, letters.end() + 1) if (w := word[i:])]
 
 
 _HEREDOC = re.compile(
