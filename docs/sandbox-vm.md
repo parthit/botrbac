@@ -700,7 +700,11 @@ into `net/allow` rules.
   capabilities, so that would let any process create namespaces; `botrbac vm confine` puts a
   seccomp filter on the agent that refuses namespaces and mounts again (x86-64 and arm64 only; on
   other machines the agent is not started). A tailored AppArmor profile instead of `unconfined`
-  is still to do.
+  is still to do. Of the capabilities Docker gives root by default, the container keeps only the seven its
+  root process uses, and nothing in it can gain more (`no-new-privileges`).
+- **What is tested.** CI builds the image and runs it (`tests/sandbox/run.py`): denied files stay hidden however
+  their name is built, read-only files stay unchanged, the agent holds no capabilities and cannot make a namespace or
+  mount, and with `net/` rules nothing gets out except through the proxy. The Lima version has never been started.
 - **It must be started in the sandbox.** An agent started on your computer, outside it, is not
   covered. Making that pointless (model and tool credentials only inside the sandbox), easy to
   avoid (launchers) and visible (the commit trailer, `doctor`) is the next step, not built yet.

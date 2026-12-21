@@ -12,6 +12,8 @@ uv run pytest -q -m wall_clock
 
 uv export --no-dev --no-emit-project -o requirements.txt
 git diff --exit-code requirements.txt
+uv export --no-dev --no-emit-project --extra vm -o vm/requirements.txt
+git diff --exit-code vm/requirements.txt
 
 if command -v npm >/dev/null; then
   npm ci --ignore-scripts

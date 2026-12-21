@@ -302,6 +302,11 @@ def quote_untrusted(clean: str) -> str:
     return "\n".join([start, clean, end])
 
 
+def quoted(text: object, limit: int) -> str:
+    """A line another assistant wrote about itself or its work, between markers."""
+    return quote_untrusted(neutralize(one_line(str(text), limit)))
+
+
 def _parties(link: dict[str, Any], peer: str | None) -> set[str]:
     found = {link["email_a"]}
     if peer:

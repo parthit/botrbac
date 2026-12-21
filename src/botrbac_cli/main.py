@@ -671,9 +671,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             say("    fix: botrbac sync (needs internet), then run doctor again")
     else:
         say("✗ no policy cached: every tool is blocked")
-        say(
-            f"    fix: {'botrbac sync (needs internet)' if creds else 'botrbac login, then botrbac sync'}"
-        )
+        first = "" if creds else "botrbac login, then "
+        say(f"    fix: {first}botrbac sync (needs internet)")
         problems += 1
     for line in _shell_lines():
         say(line)
@@ -1128,7 +1127,11 @@ def main(argv: list[str] | None = None) -> int:
     if "--" in argv:
         cut = argv.index("--")
         argv, tail = argv[:cut], argv[cut + 1 :]
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    if not argv:
+        parser.print_help()
+        return 0
+    args = parser.parse_args(argv)
     args.command_line = tail
     try:
         if args.home:

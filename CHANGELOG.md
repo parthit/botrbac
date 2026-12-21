@@ -306,6 +306,9 @@ A summary; each item is described in full below.
   API keys and other records.
 - Keys: a saved key is taken out of an answer in more forms (escaped, hex, base64 with text around it), one time
   limit covers the whole call, and hosts that close the connection after answering work.
+- Terminal: searching for a pattern with `.*` in it (`grep 'def .*' src`) is no longer refused when the project has
+  a `.mcp.json`, and a `.md`, `.rst` or `.adoc` file may mention `botrbac login` or `.mcp.json`.
+- Sandbox: the image can be built again (a file its build needs was left out). CI now builds it and tries it.
 - An approval page left open past the end of your session goes to sign-in instead of saying your account is not allowed.
 - Phones: long file names stay beside their icon, filter chips fit one row, and the tool role page's save bar is one
   row. "Waiting for you" is readable in dark mode.
@@ -328,6 +331,9 @@ A summary; each item is described in full below.
 
 - Text from files, mail, pages and messages is marked with a random id in its start and end markers, so it cannot
   fake the end of its block. Names with hidden characters or line breaks are cleaned.
+- What an API puts in its headers, the descriptions of Vault items an assistant saved, and other assistants' status
+  lines and checkout notes are marked as untrusted text too.
+- Sandbox: the container drops every capability it does not use, and its base image and packages are pinned.
 - Reading a person's records without an account now fails instead of using the admin's.
 - Pages send `Cross-Origin-Opener-Policy`.
 - Terminal: a role that lists `cmd/git` holds git to lists of commands, options, settings and variables known to be

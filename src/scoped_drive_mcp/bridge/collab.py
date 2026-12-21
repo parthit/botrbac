@@ -54,6 +54,7 @@ from .common import (
     one_line,
     present_untrusted,
     preview_untrusted,
+    quoted,
 )
 
 # What each side does next, told to the assistant with the task so it need not guess.
@@ -664,6 +665,14 @@ class CollabMixin:
             out["status_at"] = _iso(float(at))
         return out
 
+    def _quoted_card(self, address: str) -> dict[str, Any]:
+        """Another assistant's card for an assistant to read: its words between markers."""
+        card = self._card(address)
+        for name, limit in (("about", MAX_ABOUT_CHARS), ("status", MAX_STATUS_CHARS)):
+            if name in card:
+                card[name] = quoted(card[name], limit)
+        return card
+
     def _seen(self, address: str) -> dict[str, Any]:
         raw = self.store.get(f"bridge:seen:{address}")
         try:
@@ -753,7 +762,7 @@ class CollabMixin:
                     **self._seen(address),
                     "wake": wake,
                     "reach": _REACH[wake],
-                    **self._card(address),
+                    **self._quoted_card(address),
                     "unread_waiting_for_it": self._unread_for(address, link_id),
                     "open_requests": {
                         "you_asked": sum(task["your_role"] == "requester" for task in live),

@@ -23,6 +23,11 @@ updates:
       - dependency-name: mcp
         update-types: ["version-update:semver-major"]
 
+  - package-ecosystem: docker
+    directory: /vm
+    schedule:
+      interval: weekly
+
   - package-ecosystem: npm
     directory: /
     schedule:

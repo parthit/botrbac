@@ -94,6 +94,8 @@ jobs:
         run: |
           uv export --no-dev --no-emit-project -o requirements.txt
           git diff --exit-code requirements.txt
+          uv export --no-dev --no-emit-project --extra vm -o vm/requirements.txt
+          git diff --exit-code vm/requirements.txt
 
       # The Node function that signs Blob URLs (api/blob-sign.mjs), on the Node that
       # package.json's `engines` asks Vercel for.
@@ -321,6 +323,30 @@ jobs:
 
       - name: Website pages
         run: node tests/browser/tab_guard/pages.mjs
+
+  # The sandbox image (vm/Dockerfile), built and used: what an agent in it can read, change
+  # and reach. Unit tests cannot see a broken image.
+  sandbox:
+    name: Sandbox (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Build the image
+        run: docker build -f vm/Dockerfile -t botrbac-vm .
+
+      - name: What the agent can reach
+        run: uv run python tests/sandbox/run.py
 
   # The dashboard in a real Chromium, on the demo's made-up data: every page at desktop and
   # phone width, light and dark, against axe's WCAG 2.2 AA rules, and the clicks people rely on.

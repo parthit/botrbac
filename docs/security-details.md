@@ -400,7 +400,8 @@ What is kept in the store, how it is encrypted, and why a copied record does not
 - <a id="signed-records"></a>**Records that decide access are signed.** Allowlist and Sharing entries, connected apps (their roles,
   tokens and codes) and pairings are stored with a signature made from `ENCRYPTION_KEY`, over the record and
   the place it is stored. Someone who can write to Redis or Postgres but does not have that key cannot add
-  one, change one, or copy one to another person. Signed records can still be read by someone who can read
+  one, change one, or copy one to another person. One thing they do not stop: someone who can write to the store
+  can put back an old record that was once real (an allowlist entry since removed), because its signature is still good. Signed records can still be read by someone who can read
   the store, so the one that would be usable as it stands, the redirect address holding a sign-in code for
   the two minutes between Allow and the redirect, is encrypted as well. A Drive sign-in copied into another account's slot is
   refused too, because the encrypted record names its account (a sign-in saved before that was written into

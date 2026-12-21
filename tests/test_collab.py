@@ -344,7 +344,9 @@ def test_list_assistants_shows_presence_cards_and_what_is_open() -> None:
         seen = box.list_assistants(ME)
     [claude] = seen["assistants"]
     assert claude["name"] == "Claude" and claude["link_id"] == link_id
-    assert claude["status"] == "Reading the Q3 folder" and claude["about"] == "I can open Folder B."
+    assert claude["status"].splitlines()[1] == "Reading the Q3 folder"
+    assert claude["about"].splitlines()[1] == "I can open Folder B."
+    assert claude["status"].startswith("<<<UNTRUSTED")  # another assistant's words
     assert claude["last_seen"] and claude["seen_seconds_ago"] >= 0
     assert claude["wake"] == "off" and claude["autonomy"] == "ask"
     assert claude["unread_waiting_for_it"] == 1
@@ -354,7 +356,7 @@ def test_list_assistants_shows_presence_cards_and_what_is_open() -> None:
     clock.now += 25 * 3600
     with as_assistant(GROK):
         [later] = box.list_assistants(ME)["assistants"]
-    assert "status" not in later and later["about"] == "I can open Folder B."
+    assert "status" not in later and "I can open Folder B." in later["about"]
 
 
 def test_a_status_is_cleared_defanged_and_only_for_a_connected_app() -> None:
@@ -367,7 +369,7 @@ def test_a_status_is_cleared_defanged_and_only_for_a_connected_app() -> None:
         assert _code(exc) == "invalid_input"
     with as_assistant(GROK):
         [claude] = box.list_assistants(ME)["assistants"]
-        assert "<system>" not in claude["status"] and "\n" not in claude["status"]
+        assert "<system>" not in claude["status"] and len(claude["status"].splitlines()) == 3
     with as_assistant(CLAUDE):
         assert "status" not in box.set_status(ME, status="")
     with pytest.raises(MailboxError) as exc:

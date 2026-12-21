@@ -100,6 +100,18 @@ def test_requirements_txt_matches_uv_lock() -> None:
     )
 
 
+def test_the_sandbox_image_is_pinned_and_gets_every_file_its_build_reads() -> None:
+    """vm/Dockerfile.dockerignore once left out hatch_build.py, and the image could not be
+    built. The base image is pinned by digest and npm packages by version."""
+    dockerfile = (REPO / "vm" / "Dockerfile").read_text()
+    allowed = (REPO / "vm" / "Dockerfile.dockerignore").read_text().splitlines()
+    for name in ("pyproject.toml", "README.md", "LICENSE", "hatch_build.py", "vm/requirements.txt"):
+        assert f"!{name}" in allowed, f"the image's build needs {name}"
+    assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}$", dockerfile, re.M)
+    agents = re.findall(r"@[a-z-]+/[a-z-]+(@[\d.]+)?", dockerfile)
+    assert agents and all(agents), "pin the agents' npm packages to exact versions"
+
+
 @pytest.mark.parametrize("path", ["package.json", "tests/browser/package.json"])
 def test_node_dependencies_are_pinned_exactly(path: str) -> None:
     pkg = json.loads((REPO / path).read_text())
