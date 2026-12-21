@@ -494,7 +494,7 @@ def test_list_allowed_through_a_role_shows_only_the_roles_files(owner_c) -> None
     assert roots == listed
     assert "proj" not in str(seen) and "loose-two" not in str(seen)
     # A role cannot call request_access, so the note does not send it there.
-    assert "request_access" not in seen["note"] and "Roles" in seen["note"]
+    assert "request_access" not in seen["note"] and "File lists" in seen["note"]
 
 
 def test_list_allowed_roots_are_the_first_of_what_list_folder_shows(owner_c, world) -> None:

@@ -115,7 +115,7 @@ def test_old_request_for_a_paired_persons_file_says_it_is_not_in_your_drive(
     )
     page = eve.get(f"/requests/{req.id}").text
     assert "This file isn\u2019t in your Drive" in page
-    assert OWNER_EMAIL in page and "read_shared_file" in page
+    assert OWNER_EMAIL in page and 'service="shared"' in page
     assert "Sign in again" not in page and "picker" not in page.lower()
     assert "Deny" in page
 
