@@ -2598,3 +2598,22 @@ main .eye:not(.hero .eye), .guide-toc .eye { font-family: var(--font); font-size
 .term-test-table { overflow-x: auto; }
 .term-test-table table.cards { margin-bottom: 8px; }
 .term-test-table td code { overflow-wrap: anywhere; }
+
+/* Labelled rows that say what a decision opens: on a service's card before its Connect
+   button, and on an approval before its buttons. The label sits above its text so the rows
+   read the same in a narrow card. */
+dl.grant { display: block; margin: 12px 0 16px; }
+dl.grant dt { font: 600 13px/1.3 var(--font); color: var(--ink3); margin: 12px 0 0; }
+dl.grant dt:first-child { margin-top: 0; }
+dl.grant dd { margin: 2px 0 0; font-size: 15px; line-height: 1.45; color: var(--ink2); }
+dl.outcome {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; align-items: baseline;
+  margin: 12px 0 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px;
+}
+dl.outcome dt { margin: 0; font-weight: 600; font-size: 14px; color: var(--ink3); }
+dl.outcome dd { margin: 0; }
+@media (max-width: 560px) { dl.outcome { grid-template-columns: minmax(0, 1fr); gap: 2px; } dl.outcome dd { margin-bottom: 8px; } }
+.grant-warning { margin-top: 0; }
+details.consent-more { margin: 8px 0 16px; }
+details.consent-more > summary { font-weight: 600; }
+details.consent-more > summary .muted { font-weight: 400; }

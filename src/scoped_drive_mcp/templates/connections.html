@@ -127,7 +127,10 @@
     {% if row.needs_upgrade %}
     <p class="warn" id="old-connection">Your earlier connection could reach your whole Drive, so Bot RBAC no longer uses it. Reconnecting ends it at Google first, then asks for access to only the files you pick. Afterwards, add your files again with <b>Add from Google Drive</b> on Files.</p>
     {% endif %}
-    <p class="disclosure">{{ conn.disclosure }}</p>
+    <dl class="grant">
+      {% for label, text in conn.facts %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
+    </dl>
+    {% if conn.warning %}<p class="warn small grant-warning">{{ conn.warning }}</p>{% endif %}
     <form method="post" action="/connect/{{ conn.key }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="next" value="{{ next }}">
@@ -307,7 +310,7 @@
 {% else %}
 <div class="card empty">{{ empty_icon("assistant") }}
   <h3>No assistants connected</h3>
-  <p>Copy the MCP URL above into your assistant, sign in when the browser opens, and choose Allow. It then shows up here.</p>
+  <p>Copy the server address above into your assistant, sign in when the browser opens, and choose Allow. It then shows up here.</p>
 </div>
 {% endfor %}
 {% if assistants %}

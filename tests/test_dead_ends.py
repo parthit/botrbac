@@ -277,7 +277,7 @@ def test_overview_says_what_to_do_next(owner_c) -> None:
     assert "Pick the folders your assistant can read" in page
     assert 'href="/files">Pick files and folders</a>' in page
     assert "setup cards above" not in page
-    assert "Copy the MCP URL above" in owner_c.get("/connections").text
+    assert "Copy the server address above" in owner_c.get("/connections").text
     post(owner_c, "/grant", file_id="loose-doc")
     after = owner_c.get("/overview").text
     # Step 2 is done; the checklist moves on to connecting an assistant.

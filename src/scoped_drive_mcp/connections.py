@@ -43,8 +43,11 @@ class Connection:
     not stored. Includes the sign-in scopes, which come back on the same token."""
     summary: str
     """One line on what connecting allows."""
-    disclosure: str
-    """Shown right before the connect button, as Google's policy asks."""
+    facts: tuple[tuple[str, str], ...]
+    """Shown right before the connect button, as Google's policy asks: short labelled
+    rows (what the provider opens to Bot RBAC, what assistants get, what never happens)."""
+    warning: str = ""
+    """Something the person meets on the provider's side before its consent screen."""
 
     def scopes_too_wide(self, granted: Iterable[str]) -> bool:
         """True when Google granted anything outside `allowed_scopes`."""
@@ -59,11 +62,19 @@ GOOGLE_DRIVE = Connection(
     required_scope=DRIVE_FILE_SCOPE,
     allowed_scopes=ACCEPTABLE_SCOPES,
     summary="Only the Google Drive files and folders you pick.",
-    disclosure=(
-        "Google will ask you to let Bot RBAC see, edit, create, and delete only the "
-        "specific Google Drive files you use with this app. That means files you pick in "
-        "Google's file picker and files the app creates. Google keeps the rest of your "
-        "Drive closed to Bot RBAC. An assistant still reaches only the items you allow."
+    facts=(
+        (
+            "Google gives Bot RBAC",
+            (
+                "To see, edit, create, and delete only the specific Google Drive files you use "
+                "with this app: files you pick in Google's file picker and files the app creates."
+                " The rest of your Drive stays closed."
+            ),
+        ),
+        (
+            "Your assistants get",
+            "Only the items you allow.",
+        ),
     ),
 )
 
@@ -76,10 +87,19 @@ NOTION = Connection(
     required_scope="",
     allowed_scopes=frozenset(),
     summary="Only the Notion pages you pick, and only to read.",
-    disclosure=(
-        "Notion will ask which pages to share with Bot RBAC. Bot RBAC can read only those "
-        "pages and what is inside them, and never edits Notion. An assistant still reaches "
-        "only the pages you allow on Files."
+    facts=(
+        (
+            "Notion gives Bot RBAC",
+            "Read access to the pages you share on Notion's screen, and what is inside them.",
+        ),
+        (
+            "Your assistants get",
+            "Only the pages you allow on Files.",
+        ),
+        (
+            "Bot RBAC never",
+            "Edits Notion.",
+        ),
     ),
 )
 
@@ -88,11 +108,23 @@ NOTION = Connection(
 NOTION_WITH_CREATE = replace(
     NOTION,
     summary="Only the Notion pages you pick: to read, and to add new pages under them.",
-    disclosure=(
-        "Notion will ask which pages to share with Bot RBAC. Bot RBAC can read only those "
-        "pages and what is inside them. An assistant you let edit can also add a new page "
-        "under one, or a new row to a database. Bot RBAC never changes or deletes existing "
-        "Notion pages. An assistant still reaches only the pages you allow on Files."
+    facts=(
+        (
+            "Notion gives Bot RBAC",
+            "The pages you share on Notion's screen, and what is inside them.",
+        ),
+        (
+            "Your assistants get",
+            "Only the pages you allow on Files.",
+        ),
+        (
+            "Assistants you let edit",
+            "Can also add a new page under an allowed page, or a new row to a database.",
+        ),
+        (
+            "Bot RBAC never",
+            "Changes or deletes existing Notion pages.",
+        ),
     ),
 )
 
@@ -104,13 +136,30 @@ ONEDRIVE = Connection(
     required_scope=ONEDRIVE_REQUIRED_SCOPE,
     allowed_scopes=ONEDRIVE_ALLOWED_SCOPES,
     summary="Only the OneDrive files and folders you allow.",
-    disclosure=(
-        "Microsoft will ask you to let Bot RBAC read and edit your OneDrive files and see "
-        "your name. Microsoft can't limit that to some files, so Bot RBAC holds "
-        "assistants to the files and folders you allow on Files. Only assistants you let "
-        "edit can add files and folders there or change and rename what is inside; none "
-        "can delete, move or share anything. Connect for reading only to give Bot RBAC "
-        "read access alone."
+    facts=(
+        (
+            "Microsoft gives Bot RBAC",
+            (
+                "Read and edit on your whole OneDrive, and your name. Microsoft can't limit that "
+                "to some files."
+            ),
+        ),
+        (
+            "Your assistants get",
+            "Only the files and folders you allow on Files. That list is the only limit.",
+        ),
+        (
+            "Assistants you let edit",
+            "Can add files and folders there, and change and rename what is inside.",
+        ),
+        (
+            "Bot RBAC never",
+            "Deletes, moves or shares anything.",
+        ),
+        (
+            "Read only",
+            "Connect for reading only asks Microsoft for read access alone.",
+        ),
     ),
 )
 
@@ -122,11 +171,22 @@ TWITTER = Connection(
     required_scope="tweet.read",
     allowed_scopes=frozenset(TWITTER_READ_SCOPES),
     summary="Only the X accounts and lists you allow, and only to read.",
-    disclosure=(
-        "X will ask you to let Bot RBAC read posts, accounts and lists your X account can "
-        "see. X can't limit that to some accounts, so Bot RBAC holds assistants to the "
-        "accounts and lists you allow on Files. Bot RBAC never posts, likes, reposts, "
-        "follows or sends messages."
+    facts=(
+        (
+            "X gives Bot RBAC",
+            (
+                "Reading posts, accounts and lists your X account can see. X can't limit that to "
+                "some accounts."
+            ),
+        ),
+        (
+            "Your assistants get",
+            "Only the accounts and lists you allow on Files.",
+        ),
+        (
+            "Bot RBAC never",
+            "Posts, likes, reposts, follows or sends messages.",
+        ),
     ),
 )
 
@@ -137,12 +197,26 @@ TWITTER_WITH_POST = replace(
     scopes=TWITTER_POST_SCOPES,
     allowed_scopes=frozenset(TWITTER_POST_SCOPES),
     summary="Only the X accounts and lists you allow: to read, and to post for you.",
-    disclosure=(
-        "X will ask you to let Bot RBAC read posts, accounts and lists your X account can "
-        "see, and post for you. X can't limit reading to some accounts, so Bot RBAC holds "
-        "assistants to the accounts and lists you allow on Files. Only assistants you let "
-        "edit can post, as you, in public, and only once you turn posting on for them on "
-        "Files. Bot RBAC never likes, reposts, follows, sends messages or deletes posts."
+    facts=(
+        (
+            "X gives Bot RBAC",
+            (
+                "Reading posts, accounts and lists your X account can see, and posting for you. X"
+                " can't limit reading to some accounts."
+            ),
+        ),
+        (
+            "Your assistants get",
+            "Only the accounts and lists you allow on Files.",
+        ),
+        (
+            "Assistants you let edit",
+            "Can post, as you, in public, and only once you turn posting on for them on Files.",
+        ),
+        (
+            "Bot RBAC never",
+            "Likes, reposts, follows, sends messages or deletes posts.",
+        ),
     ),
 )
 
@@ -159,12 +233,26 @@ def twitter_connection(allow_post: bool, allow_engage: bool) -> Connection:
         scopes=scopes,
         allowed_scopes=frozenset(scopes),
         summary=f"Only the X accounts and lists you allow: to read, and to {can} for you.",
-        disclosure=(
-            "X will ask you to let Bot RBAC read posts, accounts and lists your X account "
-            "can see, post, and like posts. X can't limit reading to some accounts, so Bot "
-            "RBAC holds assistants to the accounts and lists you allow on Files. Only "
-            f"assistants you let edit can {can}, as you, and only what you turn on for "
-            "them on Files. Bot RBAC never follows, sends messages or deletes posts."
+        facts=(
+            (
+                "X gives Bot RBAC",
+                (
+                    "Reading posts, accounts and lists your X account can see, posting, and "
+                    "liking posts. X can't limit reading to some accounts."
+                ),
+            ),
+            (
+                "Your assistants get",
+                "Only the accounts and lists you allow on Files.",
+            ),
+            (
+                "Assistants you let edit",
+                f"Can {can}, as you, and only what you turn on for them on Files.",
+            ),
+            (
+                "Bot RBAC never",
+                "Follows, sends messages or deletes posts.",
+            ),
         ),
     )
 
@@ -177,13 +265,27 @@ GMAIL = Connection(
     required_scope=GMAIL_READONLY_SCOPE,
     allowed_scopes=GMAIL_ALLOWED_SCOPES,
     summary="Only the Gmail labels you allow; drafts only if you allow them.",
-    disclosure=(
-        "Google will ask you to let Bot RBAC read your email. Google can't limit that to "
-        "some messages, so Bot RBAC holds assistants to the labels you allow on Files: "
-        "label the mail they may read. Bot RBAC never sends, labels or deletes mail; you "
-        "can later let assistants write drafts for you to send. Google shows a “Google "
-        "hasn’t verified this app” screen first: this deployment's Gmail access is not "
-        "verified by Google. Choose Advanced, then Go to the app, to continue."
+    facts=(
+        (
+            "Google gives Bot RBAC",
+            "Read access to your email. Google can't limit that to some messages.",
+        ),
+        (
+            "Your assistants get",
+            "Only mail under the labels you allow on Files: label the mail they may read.",
+        ),
+        (
+            "Drafts",
+            "Only if you later allow them, for you to send yourself.",
+        ),
+        (
+            "Bot RBAC never",
+            "Sends, labels or deletes mail.",
+        ),
+    ),
+    warning=(
+        "Google first shows “Google hasn’t verified this app”: this deployment's Gmail access"
+        " is not verified by Google. To continue, choose Advanced, then Go to the app."
     ),
 )
 
