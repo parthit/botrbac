@@ -70,7 +70,7 @@ The admin decides who may sign in, and sees on `/admin` who has; the page shows 
    | Your situation | What to set | What it means |
    | --- | --- | --- |
    | Everyone is in one Google Workspace organization | **Audience: Internal** | Only your organization's accounts can sign in. No test-user list, and no 7-day sign-out |
-   | Personal Gmail accounts, or several organizations | **Audience: External**, then **Publish app** | Anyone can reach Google's sign-in, so `ALLOWED_EMAILS` is what keeps others out. People see Google's "unverified app" warning until you [verify the app](google-verification.md) |
+   | Personal Gmail accounts, or several organizations | **Audience: External**, then **Publish app** | Anyone can reach Google's sign-in, so `ALLOWED_EMAILS` is what keeps others out. People see Google's "unverified app" warning until you [verify the app](maintainers/google-verification.md) |
    | Trying it with a few people first | **Audience: External**, app left in **Testing**, each address added as a **Test user** | Google ends every Drive connection after 7 days, and people must reconnect ([troubleshooting](self-hosting.md#troubleshooting)) |
 
    If your Google Workspace admin restricts third-party apps, they may also have to allow this app in the

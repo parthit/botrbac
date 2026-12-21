@@ -1,5 +1,5 @@
 """Releases: the distribution's name and version, the installer's PyPI and git paths, moving
-an install off the old package name, and the workflows that publish (docs/releasing.md)."""
+an install off the old package name, and the workflows that publish (docs/maintainers/releasing.md)."""
 
 import json
 import os
@@ -62,14 +62,14 @@ def test_the_version_is_the_same_everywhere_it_lives() -> None:
     # The newest release in the changelog is this version, unless work on the next has begun.
     changelog = (REPO / "CHANGELOG.md").read_text()
     released = re.findall(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog, re.MULTILINE)
-    assert released and released[0] == version, "see docs/releasing.md, step 2 and 3"
+    assert released and released[0] == version, "see docs/maintainers/releasing.md, step 2 and 3"
     assert release.problems(f"v{version}") == []
 
 
 def test_the_mcp_registry_entry_matches_the_release() -> None:
     """server.json is what the official MCP Registry lists; publish it with each release."""
     entry = json.loads((REPO / "server.json").read_text())
-    assert entry["version"] == _project()["version"], "docs/releasing.md, step 2"
+    assert entry["version"] == _project()["version"], "docs/maintainers/releasing.md, step 2"
     assert entry["name"] == "io.github.parthit/botrbac"
     assert len(entry["description"]) <= 100  # the registry's limit
     assert entry["remotes"] == [{"type": "streamable-http", "url": "https://botrbac.com/mcp"}]
@@ -222,7 +222,7 @@ def test_the_flag_is_off_by_default_and_read_from_the_environment(monkeypatch) -
     assert make_settings().terminal_install_from_pypi is False
     monkeypatch.setenv("TERMINAL_INSTALL_FROM_PYPI", "true")
     assert Settings().terminal_install_from_pypi is True
-    for path in (".env.example", "docs/self-hosting.md", "docs/releasing.md", "docs/terminal.md"):
+    for path in (".env.example", "docs/self-hosting.md", "docs/maintainers/releasing.md", "docs/terminal.md"):
         assert "TERMINAL_INSTALL_FROM_PYPI" in (REPO / path).read_text(), path
 
 
@@ -309,7 +309,7 @@ _PINNED_PYPI = re.compile(
 
 
 def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_to_off() -> None:
-    """docs/releasing.md ("After the first release") says when this guard may change."""
+    """docs/maintainers/releasing.md ("After the first release") says when this guard may change."""
     assert Settings.model_fields["terminal_install_from_pypi"].default is False
     assert _BARE_PYPI.search("then run `uv tool install botrbac`.")
     assert _BARE_PYPI.search("pipx install --force botrbac")
@@ -332,11 +332,11 @@ def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_t
             if _BARE_PYPI.search(line) or _PINNED_PYPI.search(line):
                 found.append(f"{path.relative_to(REPO)}:{number}: {line.strip()[:90]}")
     # The runbook's own post-publish check, run by the maintainer who just published.
-    found = [f for f in found if not (f.startswith("docs/releasing.md") and "uvx" in f)]
+    found = [f for f in found if not (f.startswith("docs/maintainers/releasing.md") and "uvx" in f)]
     assert found == []
     readme = (REPO / "README.md").read_text()
     for badge in ("img.shields.io/pypi", "pypi.org/project", "codeql.yml/badge", "scorecard.dev"):
-        assert badge not in readme, f"{badge}: add it after its first green run (docs/releasing.md)"
+        assert badge not in readme, f"{badge}: add it after its first green run (docs/maintainers/releasing.md)"
     # The changelog does not say the package is published.
     section = release.changelog_section(_project()["version"])[1]
     assert "Nothing has been published yet" in section
@@ -777,13 +777,13 @@ def test_the_release_workflow_publishes_only_a_checked_tag_without_a_token() -> 
 
 
 def test_the_runbook_names_the_real_check_names_and_publisher() -> None:
-    runbook = (REPO / "docs" / "releasing.md").read_text()
+    runbook = (REPO / "docs" / "maintainers" / "releasing.md").read_text()
     ci = (WORKFLOWS / "ci.yml").read_text()
     required = re.findall(r'\{"context": "([^"]+)"\}', runbook)
     assert required[:2] == ["Lint and test", "Dependency audit"]
     for name in required[:2]:
         assert f"    name: {name}\n" in ci, (
-            f"ci.yml has no job named {name!r}; fix docs/releasing.md"
+            f"ci.yml has no job named {name!r}; fix docs/maintainers/releasing.md"
         )
     codeql = (WORKFLOWS / "codeql.yml").read_text()
     assert "name: Analyze (${{ matrix.language }})" in codeql

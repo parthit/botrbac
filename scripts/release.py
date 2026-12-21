@@ -4,7 +4,7 @@
     python3 scripts/release.py notes 0.2.0        # that version's CHANGELOG.md section
     python3 scripts/release.py wheel dist/*.whl   # the wheel holds what it should, nothing else
 
-Standard library only, so it runs before anything is installed. docs/releasing.md is the runbook.
+Standard library only, so it runs before anything is installed. docs/maintainers/releasing.md is the runbook.
 """
 
 import argparse

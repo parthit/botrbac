@@ -9,18 +9,40 @@ lets it reach: [data and permissions at a glance](docs/security.md#data-and-perm
 Fixes land on `main`, which is also what the hosted instance runs, and go out in the next release
 ([CHANGELOG.md](CHANGELOG.md)). A release is a tag on `main`, published to PyPI as
 [`botrbac`](https://pypi.org/project/botrbac/) by the release workflow through Trusted Publishing, with
-a build-provenance attestation ([docs/releasing.md](docs/releasing.md)). Only the newest release and
+a build-provenance attestation ([docs/maintainers/releasing.md](docs/maintainers/releasing.md)). Only the newest release and
 `main` get fixes: if you run your own copy, update to the latest `main` or release, and update the
 `botrbac` command by running your site's install command again (or upgrading the package).
 
 ## Reporting a vulnerability
 
-Please **do not open a public issue**. Report it privately through GitHub:
-**Security → Report a vulnerability** on this repository
-(<https://github.com/parthit/botrbac/security/advisories/new>).
+Please **do not put the details in a public issue**.
+
+1. Report it through GitHub: **Security → Report a vulnerability** on this repository
+   (<https://github.com/parthit/botrbac/security/advisories/new>).
+2. If that form is not available, [open an issue](https://github.com/parthit/botrbac/issues/new) titled
+   "Security contact request" with **no details**. You will be given a private place to send them.
 
 Include what an attacker could reach (for example, a file outside the allowlist, another person's data, or a
-token), steps to reproduce, and the version or commit. You should get a reply within a few days.
+token), steps to reproduce, and the version or commit.
+
+What to expect. One person maintains this, so these are goals, not a contract:
+
+| | Goal |
+| --- | --- |
+| A reply | 3 days |
+| Whether it is confirmed, and how serious | 7 days |
+| A fix on `main` and on botrbac.com | 7 days for anything that crosses accounts or leaks a token; 30 days for the rest |
+| Public advisory | With the fix, crediting you if you want it |
+
+Please give 90 days before publishing, or until the fix is out if that is sooner. If a fix is taking longer,
+you will be told why.
+
+**Testing in good faith is welcome.** Use your own accounts and files, stop at the first proof, do not read
+or keep other people's data, and do not slow the hosted site down. The maintainer will not take legal action
+over research that follows this page.
+
+If a problem exposed people's data on botrbac.com, they are told:
+[incident response](docs/incident-response.md).
 
 ## Scope
 

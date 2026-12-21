@@ -44,7 +44,7 @@ A summary; each item is described in full below.
   where to connect (name, description, version, website, repository, icon, protocol versions), and
   `GET /.well-known/ai-catalog.json` points at it. Both follow the MCP Server Card extension
   (SEP-2127), need no sign-in, list no tools and say nothing about any account. `/mcp` itself still
-  refuses a caller with no key. [docs/listings.md](docs/listings.md#what-a-directorys-crawler-reads-without-signing-in)
+  refuses a caller with no key. [docs/maintainers/listings.md](docs/maintainers/listings.md#what-a-directorys-crawler-reads-without-signing-in)
 - **Vault from a computer.** An agent behind `botrbac gateway` can list and read Vault items
   (`botrbac/vault_list`, `botrbac/vault_read`) once the computer's role allows those tools and you
   tick the computer under **Who can read** on the item. Both are off to begin with. Reads are signed
@@ -175,7 +175,7 @@ A summary; each item is described in full below.
   (macOS)" (Python 3.12 and 3.14) instead of as three jobs of their own; Linux still installs on
   3.12, 3.13 and 3.14. macOS runners are scarce, and a job that waits too long for one is cancelled
   and marks the run failed without running anything. See
-  [docs/releasing.md](docs/releasing.md).
+  [docs/maintainers/releasing.md](docs/maintainers/releasing.md).
 - **CI: the macOS job runs on a pull request only when the CLI changes.** "CLI tests and install
   (macOS)" shows as skipped on a pull request that leaves the CLI, its tests and the packaging alone
   (`scripts/cli-changed` has the list). `main`, the weekly run and a release always run it. A
@@ -641,7 +641,7 @@ this is the first release since 0.1.0, and the first one meant for PyPI.
 - The site's structured data gives the other ways the name is written (`botrbac`, "Bot RBAC MCP
   server") and keywords for the software entry.
 - `server.json`, the entry for the official MCP Registry, and `glama.json` for Glama. How to publish
-  them and get listed elsewhere is in [docs/listings.md](docs/listings.md).
+  them and get listed elsewhere is in [docs/maintainers/listings.md](docs/maintainers/listings.md).
 - For contributors: a test fails when a relative link in the README or `docs/` names a file or heading
   that does not exist; `swap`, `getdel` and `replace_list` are part of the `KeyValueStore` interface, so
   the type checker proves every backend has them; CI runs the CLI's tests on macOS as well.
@@ -940,7 +940,7 @@ A summary of this release; each item is described in full below.
   the tag matches the version, runs the same checks as CI, builds and inspects the package, attaches a
   build-provenance attestation, publishes it to PyPI as `botrbac` through Trusted Publishing (no stored
   token) and creates the GitHub release from that version's section of this file
-  ([docs/releasing.md](docs/releasing.md)). Nothing has been published yet, and nothing installs from
+  ([docs/maintainers/releasing.md](docs/maintainers/releasing.md)). Nothing has been published yet, and nothing installs from
   PyPI until it has: the install commands on the site and in the docs are the repository ones, as before.
 - `TERMINAL_INSTALL_FROM_PYPI` (off by default), for after a release is on PyPI. With it on, a site
   that names a release tag of the upstream repository (`TERMINAL_INSTALL_REF=v0.2.0`) serves an
@@ -1257,7 +1257,7 @@ A summary of this release; each item is described in full below.
   says what to do about an install under the old name: the person runs the site's installer.
 - The source distribution holds the code, licence, readme and this changelog only, not the tests, the
   docs or the repository's own tooling.
-- Releasing is a runbook ([docs/releasing.md](docs/releasing.md)): bump, changelog, tag, and the workflow
+- Releasing is a runbook ([docs/maintainers/releasing.md](docs/maintainers/releasing.md)): bump, changelog, tag, and the workflow
   does the rest. A pull request that cuts a release (adds the `## [X.Y.Z] - date` heading for the version
   in `pyproject.toml`) passes the changelog check without a line under **Unreleased**.
 - The About page no longer names a version number.
@@ -1296,7 +1296,7 @@ A summary of this release; each item is described in full below.
 - Contributor checks are code, not prose: `scripts/check` runs everything CI runs, and
   `tests/test_repo_guards.py` enforces the rules `AGENTS.md` used to list. A pull request that changes
   `src/` or `api/` now needs a line here (or `Changelog: none` in a commit message). `AGENTS.md` is
-  four lines, chosen by a blinded eval ([docs/agent-text-audit.md](docs/agent-text-audit.md)).
+  four lines, chosen by a blinded eval ([docs/maintainers/agent-text-audit.md](docs/maintainers/agent-text-audit.md)).
 - Dashboard navigation: **Connections** (Services, Assistants, Roles) is a top-level page, and a
   smaller **Settings** (Notifications, Server) moved into the account menu. Old `/settings#…`
   links forward to Connections. The Mailbox moved from Sharing to **Activity › Mailbox**, together
@@ -1323,14 +1323,14 @@ A summary of this release; each item is described in full below.
 - The two audit reports moved to `docs/audits/` and are labelled as what they are: self-reviews run by the
   maintainer with AI coding agents, not independent audits. `SECURITY.md` and `docs/security.md` say no
   external audit has been done yet.
-- `docs/architecture.md` no longer grades itself: the scorecard is removed. New `docs/launch.md`, a
+- `docs/architecture.md` no longer grades itself: the scorecard is removed. New `docs/maintainers/launch.md`, a
   maintainer's checklist for a public launch.
 - For contributors: mypy now checks the whole codebase (`src` and `api`), not only the `botrbac` CLI.
 - A tool call makes one more store round-trip (a counter, written after the answer is sent).
 - The plain 500 body is now `Internal Server Error` followed by `Reference: <id>`. It carries
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Cache-Control: no-store`.
 
-- Docs: `docs/security.md` opens with a one-page threat model; `docs/launch.md` lists the launch
+- Docs: `docs/security.md` opens with a one-page threat model; `docs/maintainers/launch.md` lists the launch
   blockers and the real branch rules; new `docs/good-first-issues.md` with starter tasks.
 - README: the first tier is called "Core" instead of "Stable", and it says everything is pre-1.0. The
   screenshots were regenerated with realistic timestamps.

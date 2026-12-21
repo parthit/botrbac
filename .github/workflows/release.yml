@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag vX.Y.Z publishes that version: to PyPI as `botrbac`, and as a GitHub release
-# with that version's CHANGELOG.md section as its notes. docs/releasing.md is the runbook,
+# with that version's CHANGELOG.md section as its notes. docs/maintainers/releasing.md is the runbook,
 # including the one-time setup on PyPI and GitHub that this workflow depends on.
 #
 # No secrets: PyPI trusts this workflow through Trusted Publishing (OIDC), limited to the

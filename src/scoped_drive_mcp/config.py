@@ -247,7 +247,7 @@ class Settings(BaseSettings):
     # Off by default. On, the Terminal installer tries PyPI (`botrbac==X.Y.Z`) before git
     # when TERMINAL_INSTALL_REF is a release tag (vX.Y.Z) of the upstream repository. Turn
     # it on only once that release is on PyPI: whoever holds the `botrbac` name there
-    # decides what such an install runs (docs/releasing.md).
+    # decides what such an install runs (docs/maintainers/releasing.md).
     terminal_install_from_pypi: bool = False
     # Set by Vercel for a deployment made from git ("Automatically expose System
     # Environment Variables", on by default). Never set these by hand.

@@ -224,15 +224,15 @@ explicitly about that.
 
 For maintainers. A release is a tag `vX.Y.Z` on `main`; pushing it runs the release workflow, which
 publishes `botrbac` to PyPI and creates the GitHub release. 0.3.0 was its first release on PyPI.
-[docs/releasing.md](docs/releasing.md) is the full runbook: what the workflow does, what to do when a
+[docs/maintainers/releasing.md](docs/maintainers/releasing.md) is the full runbook: what the workflow does, what to do when a
 step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
 
 In short: set the version in `pyproject.toml` and `src/botrbac_cli/__init__.py`, date the
 **Unreleased** section of the changelog, merge that, then tag the merge commit. The steps and their
-checks are in [Cut a release](docs/releasing.md#cut-a-release).
+checks are in [Cut a release](docs/maintainers/releasing.md#cut-a-release).
 
 A published version cannot be replaced. To withdraw one, yank it on PyPI and release the next version
-([how](docs/releasing.md#yank-a-release)); never delete or move a release tag.
+([how](docs/maintainers/releasing.md#yank-a-release)); never delete or move a release tag.
 
 A pull request that changes `src/` or `api/` needs a line under **Unreleased** in the changelog; CI
 fails without one. If nobody will notice the change, put `Changelog: none` in a commit message.

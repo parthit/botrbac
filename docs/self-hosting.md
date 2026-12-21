@@ -97,7 +97,7 @@ Google enforces that, so the rest of each Drive stays closed to your server.
    ([step 3](#3-environment-variables)) to the addresses that may use your copy.
 
 Opening it to the public needs brand verification (`drive.file` is not a restricted scope, so no security
-assessment); see [google-verification.md](google-verification.md).
+assessment); see [google-verification.md](maintainers/google-verification.md).
 
 ## 2. Vercel: project and storage
 
@@ -349,7 +349,7 @@ botrbac serve                      # http://localhost:8000
 
 (`pipx install "botrbac[server] @ git+…"` works the same way. Releases are published to PyPI as
 `botrbac`, from 0.3.0 on. These docs keep the repository command until the maintainer has finished the
-checks in [releasing.md](releasing.md#after-the-first-release), which says why.)
+checks in [releasing.md](maintainers/releasing.md#after-the-first-release), which says why.)
 
 | Option | What it does |
 | --- | --- |
@@ -589,7 +589,7 @@ common ones with comments; this table has all of them.
 | `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([sharing.md](sharing.md)) |
 | `SOURCE_REPO_URL` | `https://github.com/parthit/botrbac` | the repository this copy's code comes from: the site's source links, and what the Terminal installer installs `botrbac` from. A plain `https://` repository address with no user name, token, query or spaces; anything else stops the server from starting. Automatic pinning needs it written exactly as `https://github.com/<owner>/<repo>` ([What a fork must change](#what-a-fork-must-change)) |
 | `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch. ([terminal.md](terminal.md#which-version-gets-installed)) |
-| `TERMINAL_INSTALL_FROM_PYPI` | `false` | `true`: when `TERMINAL_INSTALL_REF` is a release tag (`v0.2.0`) of `https://github.com/parthit/botrbac`, the installer and the setup guide try that exact release on PyPI (`botrbac==0.2.0`) before git. Turn it on only once that release is on PyPI: whoever holds the name there decides what such an install runs ([releasing.md](releasing.md#after-the-first-release)). No effect for a commit, a branch, a fork or no version |
+| `TERMINAL_INSTALL_FROM_PYPI` | `false` | `true`: when `TERMINAL_INSTALL_REF` is a release tag (`v0.2.0`) of `https://github.com/parthit/botrbac`, the installer and the setup guide try that exact release on PyPI (`botrbac==0.2.0`) before git. Turn it on only once that release is on PyPI: whoever holds the name there decides what such an install runs ([releasing.md](maintainers/releasing.md#after-the-first-release)). No effect for a commit, a branch, a fork or no version |
 | `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG` | set by Vercel | read to pin the Terminal installer to the running commit. Vercel sets them for a deployment made from git while **Automatically expose System Environment Variables** is on (the default). Never set them by hand |
 | `VERCEL_OBSERVABILITY` | on | `off` removes Vercel Speed Insights and Web Analytics scripts. On, Web Analytics also gets custom events named by `data-track` on a few links (Sign in, See how it works, GitHub) and on the "Exactly what Bot RBAC can see" disclosure; Vercel shows custom events only on plans that include them. Signed-in people land on `/overview`, so `/` in Web Analytics is the public home page alone |
 | `OAUTH_TEST_CALLBACK` | off | `1` accepts this server's own `/oauth/done` as an OAuth redirect, for local testing only |

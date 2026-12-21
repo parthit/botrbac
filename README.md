@@ -4,17 +4,21 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.12, 3.13 and 3.14](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue.svg)
 
-**Give an AI assistant the Google Drive files you pick, and nothing else.**
+**Access control for AI agents. You pick what each one may use; everything else is refused.**
 
-When you connect an AI assistant such as Claude, ChatGPT or Grok to Google Drive, it can usually read
-your whole Drive. Bot RBAC sits between the assistant and your Drive. On a web page you tick the files
-and folders the assistant may use. It gets those, and is refused everything else. When it asks for
-something that is not on your list, you get a link to approve or deny it.
+An AI assistant connected to your Google Drive can usually read all of it. A coding agent in your terminal
+can usually run anything. Bot RBAC sits in between and checks every call against a list you made on a web
+page. When an agent asks for something that is not on the list, you get a link to approve or deny it.
 
-**Who it is for:** anyone who wants to use AI assistants with their work files without handing over a
-whole Drive, alone or as a team. Each person signs in with their own Google account and keeps their own
-list. It also covers Notion, OneDrive, Gmail and X, and coding agents on your own computer
-([what else is included](#also-included)).
+It does this in two places. Use one or both:
+
+| | For | You pick | It gets |
+| --- | --- | --- | --- |
+| **Files** | Claude, ChatGPT, Grok, Cursor and other assistants | Google Drive files and folders (also Notion pages and OneDrive items) | Those, read only unless you say otherwise |
+| **Terminal** | Claude Code, Codex, Cursor and Gemini CLI on your computer | The tools and programs an agent may run | Those; the rest is blocked and logged |
+
+**Start with Files and one Drive folder.** The other parts are [extras](#also-included). An extra adds
+nothing to what an assistant can see or do until you set it up.
 
 <p align="center"><img src="docs/images/files.png" width="760" alt="The Files page: folders and files from Google Drive, some marked Allowed, each with an Allow or Remove button, and an Add from Google Drive button at the top"></p>
 
@@ -22,7 +26,7 @@ list. It also covers Notion, OneDrive, Gmail and X, and coding agents on your ow
 
 ```mermaid
 flowchart TB
-    A([AI assistant asks for a file]) --> R{Does its role allow<br/>this action?}
+    A([AI assistant asks for a file]) --> R{Does its access level<br/>allow this action?}
     R -->|no| X1[Refused]
     R -->|yes| W{Google: did you pick<br/>this file? drive.file}
     W -->|no| X2[Refused, with an<br/>approval link for you]
@@ -33,24 +37,21 @@ flowchart TB
     L -.-> C
 ```
 
-Every request is checked three times before any file content is fetched: the assistant's role (read
-only, read and edit, or full), then Google, which lets Bot RBAC open only the files you picked in
+Every request is checked three times before any file content is fetched: the assistant's access level,
+then Google, which lets Bot RBAC open only the files you picked in
 Google's file picker, then your list ([details](docs/security.md#two-walls)).
 
-**Words used here**
+**Five words used everywhere**
 
 | Word | Meaning |
 | --- | --- |
-| **Assistant** or **app** | An AI tool you connect, such as Claude, ChatGPT, Grok or Cursor |
-| **MCP** | Model Context Protocol, the standard way assistants plug into outside tools. Bot RBAC is an MCP server: you give the assistant one web address (`…/mcp`) |
-| **Allowed list** (allowlist) | The files and folders you ticked. An allowed folder includes what is inside it |
-| **Role** | What a connected assistant may do: **Read only**, **Read and edit**, or **Full** (also trash). RBAC means "role-based access control". A **file list** (named role) limits one assistant to part of your allowed list; a **tool role** is the list of tools a computer's agents may use (Terminal) |
-| **Approval link** | What an assistant gets instead of a file that is not on your list. Open it to approve or deny |
-| **Self-hosting** | Running your own copy of Bot RBAC, so the tokens are held by you and not by botrbac.com |
-| **Admin** | The person who runs a copy (`OWNER_EMAIL`), who alone can open `/admin`. Not the same as the **Full** role an assistant can have |
-| **Vercel** | The hosting service the setup guide uses to run your own copy. Its free Hobby plan is for non-commercial use |
-| **OAuth** | The standard "sign in and allow" screens. Google, Notion and the assistants use it, so no password is ever given to Bot RBAC |
-| **Token** | A long random string that proves who is calling. An assistant gets one when you connect it; Bot RBAC stores only a hash of it |
+| **Assistant** | An AI app you connected, such as Claude or ChatGPT. On your computer it is a **coding agent** |
+| **Allowed list** | The files and folders your assistants may use. A folder includes what is inside it |
+| **Access level** | What one assistant may do with them: **Read only**, **Read and edit**, or **Full** (also move to trash) |
+| **File list** | A part of your Allowed list, for an assistant that should not see all of it |
+| **Tool role** | The tools and programs coding agents on a computer may use (Terminal) |
+
+Everything else is in the [glossary](docs/glossary.md).
 
 ## Get it running
 
@@ -71,7 +72,7 @@ account.
 | Give an assistant one more file, or take one away | [Files and approvals](docs/faq.md#everyday-use) |
 | Cut off an assistant right now | [Disconnect it](docs/faq.md#how-do-i-cut-off-an-assistant) |
 | Run it for my team, and add or remove people | [docs/teams.md](docs/teams.md) |
-| Limit one agent to only some of my files | [File lists (named roles)](docs/roles.md) |
+| Limit one assistant to only some of my files | [File lists](docs/roles.md) |
 | Know what data it holds and where it goes | [Data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance) |
 | Fix a problem | [FAQ and troubleshooting](docs/faq.md) |
 | Upgrade my own copy | [Upgrade and roll back](docs/operations.md#upgrade-and-roll-back) |
@@ -84,7 +85,7 @@ account.
 - **Google keeps the rest of your Drive closed.** Bot RBAC asks Google only for the files you pick in
   Google's own file picker (`drive.file`). Google enforces that, so a bug in this server, a leaked token, or
   the person running it can't reach the rest of your Drive. The allowlist is a second check on top: an
-  assistant only gets the picked items you allowed, with the role you gave it.
+  assistant only gets the picked items you allowed, at the access level you gave it.
 - **Allowed items are reachable by the server.** They are read with an encrypted refresh token held by
   whoever runs the server. On botrbac.com that is the maintainer. [Run your own copy](#run-your-own-copy)
   if you'd rather hold that token yourself.
@@ -103,9 +104,9 @@ What it stores, what each service lets it reach, where data goes and how to cut 
 
 | Status | Parts |
 | --- | --- |
-| **Core**: what the project is, and the most tested; a change in behaviour goes in the changelog | The Google Drive allowlist, a role for each connected app, approval links, the activity log, self-hosting |
-| **Beta**: works and is tested, but newer; details may change | [Notion](docs/notion.md), [OneDrive](docs/onedrive.md), [file lists (named roles)](docs/roles.md), [Terminal CLI](docs/terminal.md), [pairing, sharing and sending files](docs/sharing.md), the Inbox and push notifications |
-| **Experimental**: new or off by default; may change or be removed | [X (Twitter)](docs/twitter.md), [Gmail](docs/gmail.md), the [Vault](docs/vault.md), [Keys](docs/keys.md), the [mailbox and plans between your own assistants](docs/sharing.md#mailbox), [agent identity](docs/agent-identity.md), the [sandbox VM](docs/sandbox-vm.md), [Tab Guard](docs/tab-guard.md) |
+| **Core**: what the project is, and the most tested | The Google Drive list, access levels, approval links, the activity log, self-hosting |
+| **Beta**: works and is tested, but newer; details may change | [Terminal](docs/terminal.md), and the extras marked Beta [below](#also-included) |
+| **Experimental**: new or off by default; may change or be removed | The extras marked Experimental |
 
 All of it is pre-1.0: any part, the core included, can change between releases, and [CHANGELOG.md](CHANGELOG.md)
 says when it does. Start with Drive. The test suite runs against fakes of every service, Drive included, not
@@ -117,7 +118,7 @@ the live APIs.
   the next call is refused within about 2 seconds.
 - **Approval links.** When an assistant asks for something not on the list, it gets a link to show you.
   You approve or deny it in the dashboard. With a mail server set, the link is also emailed to you.
-- **A role for each app.** Read only, read and edit, or full. An app only sees the tools its role allows.
+- **An access level for each assistant.** Read only, Read and edit, or Full. It only sees the tools its level allows.
   There are no tools to move, share or permanently delete files.
 - **An activity log.** Every call, grant, revoke and refusal, without file contents.
 - **Works with any MCP client** that does OAuth: Claude, ChatGPT, Grok, Cursor and Muse connect to one URL.
@@ -200,33 +201,18 @@ tunnel. The test suite needs no Google account: `uv run pytest -q -n auto`.
 
 ## Also included
 
-Beta: works and is tested, but newer; details may change.
+Extras, all built on the same check. Skip them when you judge the core.
 
-- **Notion** (beta): assistants read the pages and databases you allow. [docs/notion.md](docs/notion.md)
-- **OneDrive** (beta): assistants read, and if their role may edit, change, the files and folders you
-  allow. [docs/onedrive.md](docs/onedrive.md)
-- **File lists** (named roles, beta): give an agent only part of your list, at `/mcp/role/<role>`. [docs/roles.md](docs/roles.md)
-- **Terminal** (beta): the `botrbac` CLI puts Claude Code, Codex, Cursor or Gemini CLI on your own computer
-  behind roles you define on the website. [docs/terminal.md](docs/terminal.md)
-- **Sharing with people** (beta): pair with someone, share items from a separate list, send files, and
-  see what waits for you in one Inbox. [docs/sharing.md](docs/sharing.md)
-
-Experimental: new or off by default; may change or be removed. You can leave these out when you judge
-Bot RBAC for work.
-
-- **X (Twitter)** (experimental): assistants read posts from the accounts and lists you allow. [docs/twitter.md](docs/twitter.md)
-- **Gmail** (experimental): assistants read the mail under the Gmail labels you allow; nothing sends or deletes mail. [docs/gmail.md](docs/gmail.md)
-- **Keys** (experimental, off unless the server turns it on): keep an API key in the Vault as one
-  assistants use and never read; they call its API through Bot RBAC, inside limits you set. [docs/keys.md](docs/keys.md)
-- **Vault** (experimental): keep an API key, a password or a small file for your assistants. They see its
-  name and description, and read the value only by asking, with a reason; every read is logged. [docs/vault.md](docs/vault.md)
-- **Mailbox and plans** (experimental): your own assistants message each other. [docs/sharing.md](docs/sharing.md#mailbox)
-- **Agent identity** (experimental): agents like Claude Managed Agents connect with their own signed,
-  short-lived grants instead of a shared token. [docs/agent-identity.md](docs/agent-identity.md)
-- **Tab Guard** (experimental): keep an assistant's browser extension off sites you name, or let it look but
-  not send, in your own Chrome. Nothing is limited until you add a site. [docs/tab-guard.md](docs/tab-guard.md)
-- **Sandbox VM** (experimental, a prototype): an agent in a Linux sandbox that sees files only through
-  rules. [docs/sandbox-vm.md](docs/sandbox-vm.md)
+| Extra | What it adds | Status |
+| --- | --- | --- |
+| [Notion](docs/notion.md), [OneDrive](docs/onedrive.md) | The same list, for pages and items there | Beta |
+| [File lists](docs/roles.md) | One assistant sees only part of your Allowed list | Beta |
+| [Sharing](docs/sharing.md) | Pair with a person; share items or send files | Beta |
+| [Gmail](docs/gmail.md), [X](docs/twitter.md) | Read the labels, accounts and lists you allow | Experimental |
+| [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
+| [Mailbox and plans](docs/sharing.md#mailbox) | Your own assistants message each other | Experimental |
+| [Tab Guard](docs/tab-guard.md) | Keeps an assistant's browser extension off sites you name | Experimental |
+| [Sandbox VM](docs/sandbox-vm.md), [agent identity](docs/agent-identity.md) | An isolated Linux sandbox; agents with their own signed grants | Experimental |
 
 ## The `botrbac` package
 
@@ -263,14 +249,9 @@ Everything is in [docs/](docs/README.md), which lists every page by what you are
 - There is no support desk or SLA: one person maintains the project
   ([the hosted instance](docs/operations.md#the-hosted-instance-botrbaccom)).
 
-## Listed on Glama
-
-Bot RBAC is in the [Glama MCP server directory](https://glama.ai/mcp/servers/parthit/botrbac), where you
-can browse its tools before you install it.
-
 ## Project status
 
-Version 0.3.0. Releases are tags on `main` ([how a release is made](docs/releasing.md)). The hosted site
+Version 0.3.0. Releases are tags on `main` ([how a release is made](docs/maintainers/releasing.md)). The hosted site
 runs the `main` branch of this repository, which can be ahead of the newest tag. Behaviour, tools and environment variables can still change
 between commits, so if you run your own copy, note the commit you deployed and read
 [CHANGELOG.md](CHANGELOG.md) before you update. How to update, and roll back:

@@ -38,10 +38,10 @@ Pick the group that fits what you are doing. The [README](../README.md) is the p
 | [development.md](development.md) | Development notes |
 | [good-first-issues.md](good-first-issues.md) | Starter tasks |
 | [audits/](audits/README.md) | The maintainer's self-reviews and what they covered |
-| [sandbox-microvm.md](sandbox-microvm.md), [agent-text-audit.md](agent-text-audit.md) | Design notes |
+| [sandbox-microvm.md](sandbox-microvm.md), [agent-text-audit.md](maintainers/agent-text-audit.md) | Design notes |
 
 ## For the maintainer
 
-[releasing.md](releasing.md) (cutting a release), [google-verification.md](google-verification.md)
-(Google's app verification), [launch.md](launch.md), [listings.md](listings.md) and `posts/` (getting
+[releasing.md](maintainers/releasing.md) (cutting a release), [google-verification.md](maintainers/google-verification.md)
+(Google's app verification), [launch.md](maintainers/launch.md), [listings.md](maintainers/listings.md) and `posts/` (getting
 the project found). You do not need these to use, run or change Bot RBAC.
