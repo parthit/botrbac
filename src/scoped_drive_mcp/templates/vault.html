@@ -1,11 +1,9 @@
 {% extends "base.html" %}
-{% from "_tabs.html" import files_tabs %}
 {% block title %}Vault{% endblock %}
 {% from "_stage.html" import stage %}
 {% block content %}
-<h1>Files</h1>
-{{ files_tabs('vault', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab, tabs_used) }}
-<p class="muted lead" id="vault-lead">{{ stage("vault") }} Keep an API key, a password or a small file here. Assistants with <b>Vault</b> on under <a href="/connections#assistants">Connections</a> see each item’s <b>name and description</b>, and get a value only when they ask for that item and say why. Every request is in the log below.</p>
+<h1>Vault {{ stage("vault") }}</h1>
+<p class="muted lead" id="vault-lead">Keep an API key, a password or a small file here. Assistants with <b>Vault</b> on under <a href="/connections#assistants">Connections</a> see each item’s <b>name and description</b>, and get a value only when they ask for that item and say why. Every request is in the log below.</p>
 <p class="warn small" id="vault-caution"><b>A value an assistant reads is in that assistant’s hands.</b> Its maker may process it, and it can end up in the conversation. Store keys you can replace, with as little power as the job needs, and replace one when in doubt.</p>
 <details class="disclosure-form" id="vault-how"><summary>How Vault works</summary>
 <p class="muted small" id="vault-stored">Values are encrypted in storage and are never shown on this page again.</p>

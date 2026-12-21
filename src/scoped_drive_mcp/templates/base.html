@@ -83,12 +83,27 @@
           people, and pairings to approve. The pages they live on no longer carry it. -#}
       {#- Requests is part of Inbox (its "Requests" filter), so it has no menu item of its own. -#}
       <a href="/inbox" {{ current(nav.startswith('/inbox') or nav.startswith('/requests')) }}>{{ icon("inbox") }}Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
-      <a href="/files" {{ current(nav.startswith('/files')) }}>{{ icon("files") }}Files</a>
+      <a href="/files" {{ current(nav.startswith('/files') and not in_vault) }}>{{ icon("files") }}Files</a>
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
-      <a href="/activity" {{ current(nav == '/activity') }}>{{ icon("activity") }}Activity</a>
-      {#- The core pages first; Terminal (coding agents) and Sharing (people) are add-ons. -#}
-      {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>{{ icon("terminal") }}Terminal</a>{% endif %}
-      <a href="/sharing" {{ current(nav.startswith('/shar')) }}>{{ icon("sharing") }}Sharing</a>
+      <a href="/activity" {{ current(nav == '/activity' and not in_mailbox) }}>{{ icon("activity") }}Activity</a>
+      {#- The five pages everyone uses, then one place for the parts only some people do. The
+          button names the part being shown, so the bar always says where you are.
+          (Pages share these names: `here` and `more` are taken.) -#}
+      {%- set menu_more = [
+        ("/sharing", "sharing", "Sharing", "with people you trust", nav.startswith('/shar'), True),
+        ("/activity?tab=mailbox", "mail", "Mailbox", "between your own assistants", in_mailbox, mailbox_part),
+        ("/files?tab=vault", "lock", "Vault", "passwords and API keys", in_vault or nav.startswith('/keys/'), vault_part),
+        ("/terminal", "terminal", "Terminal", "coding agents on your computer", nav.startswith('/terminal') or nav.startswith('/device'), terminal_tab),
+      ] %}
+      {%- set menu_here = menu_more | selectattr(4) | map(attribute=2) | first %}
+      <details class="nav-more{% if menu_here %} on{% endif %}">
+        <summary>More{% if menu_here %}<span class="nav-here">: {{ menu_here }}</span>{% endif %}</summary>
+        <div class="nav-more-menu">
+          {% for href, mark, label, what, on, offered in menu_more if offered %}
+          <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}<span>{{ label }} <span class="nav-what">{{ what }}</span></span></a>
+          {% endfor %}
+        </div>
+      </details>
       {#- Help and Settings stay in view at the right, as round icon buttons with their names
           as tooltips; in the phone menu they are ordinary rows with their names written out. -#}
       <span class="nav-end">

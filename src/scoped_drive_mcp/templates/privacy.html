@@ -124,7 +124,7 @@
     <li>The Google refresh token from connecting Google Drive, encrypted at rest, so the server can keep calling Drive
         after you close the browser. It is stored in Redis (Upstash) or Postgres, whichever
         this deployment uses.</li>
-    <li>Your Allowed list: the Drive file and folder ids.</li>
+    <li>Your Allowed list: the id, name and type of each file and folder. These are not encrypted by us.</li>
     <li>Access requests, kept for 7 days: a request id, the file id, a short description,
         the tool name, the connection name, your decision, and the file name only when your
         sign-in can already see that file.</li>
@@ -160,8 +160,8 @@
     <li><b>Tab Guard.</b> The sites you listed, and the site name (never the full address) when
         something was blocked. Kept with the Terminal rows.</li>
     <li><b>Notifications.</b> The address your browser gives for push messages, until you turn them
-        off. A push message carries no file name. An email about a request says which assistant
-        is asking and for what.</li>
+        off. A push message carries no file name. An email about a request says which app is
+        asking and for which service, and never names the file.</li>
     <li><b>Wake-ups.</b> The address and key an assistant gave for being told about new mail,
         until it is cleared. It is sent message ids and the time, never the text.</li>
     <li>Mailbox text between two of your own assistants, kept for 14 days. The text is

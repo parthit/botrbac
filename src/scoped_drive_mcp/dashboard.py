@@ -313,7 +313,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
 
         async def mailbox() -> None:
             # Nav badges: pairings waiting on this person's approval. Pairings with other
-            # people are on Sharing; pairings of two of their own assistants on Activity.
+            # people are on Sharing; pairings of two of their own assistants on Mailbox.
             if ctx.mailbox is None or not actor:
                 return
             try:
@@ -915,6 +915,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     )
     app.state.owner_email = settings.owner_email
     app.state.terminal_tab = ctx.terminal is not None
+    app.state.mailbox_part = ctx.mailbox is not None
+    app.state.vault_part = ctx.item_vault is not None
     app.state.notion_create = ctx.notion_create
     app.state.twitter_post = ctx.twitter_post
     app.state.twitter_engage = ctx.twitter_engage

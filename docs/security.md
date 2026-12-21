@@ -96,7 +96,7 @@ allowed list, so Bot RBAC's list is the only limit there.
 - Your email address, and the Google account it is tied to.
 - For each service you connect, its sign-in (refresh token), **encrypted** with the server's
   `ENCRYPTION_KEY` ([stored secrets](security-details.md#stored-secrets)).
-- Your allowed list (file, page and label ids), connected assistants (their name, role, and a hash of
+- Your allowed list (the id, name and type of each file, page and label), connected assistants (their name, role, and a hash of
   their token, never the token), and open access requests (kept 7 days).
 - Your Activity list: the last 500 events, as ids and decisions. Never file contents or search text.
 - If you use the Terminal: each computer's tool calls (tool names and decisions; command lines and prompts only

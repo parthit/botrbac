@@ -204,10 +204,15 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("onedrive_tab", getattr(request.state, "onedrive_tab", False))
     ctx.setdefault("twitter_tab", getattr(request.state, "twitter_tab", False))
     ctx.setdefault("gmail_tab", getattr(request.state, "gmail_tab", False))
-    ctx.setdefault("vault_tab", getattr(request.state, "vault_tab", False))
     ctx.setdefault("tabs_used", getattr(request.state, "tabs_used", ()))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
+    # Parts with an address inside another page, and their own place under More in the menu.
+    tab = request.query_params.get("tab")
+    ctx.setdefault("mailbox_part", getattr(request.app.state, "mailbox_part", False))
+    ctx.setdefault("vault_part", getattr(request.app.state, "vault_part", False))
+    ctx.setdefault("in_mailbox", request.url.path == "/activity" and tab == "mailbox")
+    ctx.setdefault("in_vault", request.url.path == "/files" and tab == "vault")
     ctx.setdefault("terminal_tab", getattr(request.app.state, "terminal_tab", False))
     ctx.setdefault("notion_create", getattr(request.app.state, "notion_create", False))
     html = _env.get_template(template).render(
@@ -418,20 +423,21 @@ def access_more(access: Any, other: Any) -> str:
     return "; ".join(more) or "its access is not the same"
 
 
-def started_text(by: Any) -> str:
-    """How this person's side of a pairing began (PairingMixin._started_by)."""
+def started_text(by: Any) -> Markup:
+    """How this person's side of a pairing began (PairingMixin._started_by). HTML: the time
+    is a <time> element, and the assistant's own name is escaped."""
     by = by if isinstance(by, Mapping) else {}
     did = "Joined" if by.get("did") == "joined" else "Started"
-    at = f", {when(by['at'])}" if by.get("at") else ""
+    at = Markup(", {}").format(when(by["at"])) if by.get("at") else Markup("")
     how = by.get("how")
     if how == "assistant":
         name = safe_label(by.get("label"), MAX_NAME) or "Assistant"
-        return f"{did} by your assistant “{name}”{at}, not by you"
+        return Markup("{} by your assistant “{}”{}, not by you").format(did, name, at)
     if how == "token":
-        return f"{did} by a program with an API token{at}, not by you"
+        return Markup("{} by a program with an API token{}, not by you").format(did, at)
     if how == "dashboard":
-        return f"{did} by you on the dashboard{at}"
-    return "Not recorded"
+        return Markup("{} by you on the dashboard{}").format(did, at)
+    return Markup("Not recorded")
 
 
 _env.globals["access_text"] = access_text

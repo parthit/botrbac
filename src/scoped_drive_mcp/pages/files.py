@@ -270,7 +270,10 @@ def file_pages(kit: Kit) -> FilePages:
                     try:
                         current = drive.get_file(folder_id, fields=OWNER_FIELDS)
                     except DriveNotFoundError:
-                        raise InvalidInputError("folder not found in your Drive") from None
+                        raise InvalidInputError(
+                            "That folder isn’t in your Google Drive, or was moved. "
+                            "Open Files and choose it from there."
+                        ) from None
                     if current.get("mimeType") != FOLDER_MIME:
                         raise InvalidInputError("that is not a folder")
                     memo.put(folder_id, current)
@@ -725,7 +728,7 @@ def file_pages(kit: Kit) -> FilePages:
         return action_done(
             request,
             "ok",
-            f"Allowed {what} for the assistant.",
+            f"Allowed {what} for your assistants.",
             next_url,
             extra=await allow_count_extra(request),
         )
@@ -750,12 +753,12 @@ def file_pages(kit: Kit) -> FilePages:
         elif cover is None:
             message = (
                 f"“{name}” is no longer kept out. No allowed folder includes it now, "
-                "so the assistant still can’t use it until you allow it."
+                "so your assistants still can’t use it until you allow it."
             )
         else:
             message = (
                 f"“{name}” is no longer kept out. If a folder above it is allowed, "
-                "the assistant can use it again."
+                "your assistants can use it again."
             )
         return action_done(request, "ok", message, next_url)
 
@@ -806,14 +809,14 @@ def file_pages(kit: Kit) -> FilePages:
             message = f"Removed “{name}”. The assistant can no longer use it."
         elif cover:
             message = (
-                f"Removed “{name}”, but the assistant can still use it "
+                f"Removed “{name}”, but your assistants can still use it "
                 f"because “{cover}” is allowed. Choose Remove on it again to keep it out "
                 f"of “{cover}”."
             )
         else:
             message = (
                 f"Removed “{name}”. If a folder above it is allowed, "
-                "the assistant can still use it through that folder."
+                "your assistants can still use it through that folder."
             )
         return action_done(request, "ok", message, next_url, extra=await allow_count_extra(request))
 
@@ -863,9 +866,9 @@ def file_pages(kit: Kit) -> FilePages:
             granted.append(file_id)
             names.append(entry.name or entry.id)
         if len(names) == 1:
-            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for the assistant.")
+            flash(request, "ok", f"Allowed \u201c{names[0]}\u201d for your assistants.")
         elif names:
-            flash(request, "ok", f"Allowed {len(names)} items for the assistant.")
+            flash(request, "ok", f"Allowed {len(names)} items for your assistants.")
         if errors:
             flash(request, "error", errors[0])
         if skipped > 0:

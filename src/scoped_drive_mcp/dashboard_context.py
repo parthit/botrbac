@@ -287,6 +287,10 @@ class DashboardContext:
             total += len(self.notion.allowlist.entries())
         return total
 
+    def nothing_allowed(self) -> bool:
+        """Whether this person's assistants can open nothing at all yet."""
+        return not self.allowed_total() and not self.visible_root_folder_id()
+
     def sources_in_use(self) -> frozenset[str]:
         """Which optional parts of Files this person uses: a connected service, or anything
         in the Vault. The others stay folded under Extras."""

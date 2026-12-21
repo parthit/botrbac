@@ -62,7 +62,6 @@ once.
      ("only the specific files you use with this app"). Do **not** add `…/auth/drive`: Bot RBAC refuses
      a connection that carries it.
 
-   > **Screenshot to come:** the consent screen's **Data access** page with `drive.file` added.
 4. **OAuth client:** **APIs & Services → Credentials → Create credentials → OAuth client ID** (or
    **Clients → Create client**). Type: **Web application**. **Authorized redirect URIs:**
    - `https://<your-domain>/auth/callback`, e.g. `https://botrbac-yourname.vercel.app/auth/callback`
@@ -71,7 +70,6 @@ once.
 
    Copy the **Client ID** and **Client secret**.
 
-   > **Screenshot to come:** the OAuth client's form with both redirect URIs filled in.
 5. **Picker key:** **Credentials → Create credentials → API key**, then open the key:
    - **Application restrictions:** Websites → `https://<your-domain>/*` and `https://docs.google.com/*`
      (and `http://localhost:8000/*` if you run it on your computer). The picker runs in a frame on
@@ -82,7 +80,6 @@ once.
    Save and copy the key (`GOOGLE_PICKER_API_KEY`). It is visible in the page; the restrictions are what
    protect it.
 
-   > **Screenshot to come:** the API key's page with both restrictions set.
 6. **Project number:** console home → **Project info** → **Project number** (the long number, not the
    project ID). This is `GOOGLE_CLOUD_PROJECT_NUMBER`.
 
@@ -128,8 +125,6 @@ assessment); see [google-verification.md](maintainers/google-verification.md).
 
    </details>
 
-> **Screenshot to come:** the Vercel project's **Storage** tab with Upstash for Redis connected.
-
 Prefer the CLI? `npm i -g vercel`, then `vercel link` and `vercel env add NAME production` for each
 variable below. Storage still has to be connected once in the dashboard (or with
 `vercel integration add upstash` on recent CLI versions).
@@ -164,8 +159,6 @@ Strongly recommended for a personal copy:
 | `ALLOWED_EMAILS` | comma-separated addresses allowed to sign in. Unset means any Google account that is a test user (or anyone, once the Google app is published) can sign in and connect their own Drive. `OWNER_EMAIL` is always allowed |
 
 Everything else is optional; see the [reference](settings.md#reference-all-environment-variables).
-
-> **Screenshot to come:** Vercel's **Settings → Environment Variables** page with these names added.
 
 ## 4. Deploy and check
 

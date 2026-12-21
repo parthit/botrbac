@@ -665,9 +665,9 @@ def _owner_row(
         "logout": ("You signed out.", _DONE),
         "connect": ("You connected Google Drive.", Badge("ok", "Connected", "✓")),
         "disconnect": ("You disconnected Google Drive.", Badge("", "Disconnected", "–")),
-        "grant": (f"You allowed {item} for your assistant.", _ALLOWED),
+        "grant": (f"You allowed {item} for your assistants.", _ALLOWED),
         "revoke": (
-            f"You removed {item} from your assistant’s list.",
+            f"You removed {item} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
         "share_external": (

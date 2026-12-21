@@ -3,7 +3,7 @@ and never read. On it the person sets what the key may be used for, decides the 
 an assistant asked for, and reads what assistants found and wrote down. Offered only when
 the deployment turned Keys on (KEYS_ENABLED).
 
-The key itself is added, replaced, paused and deleted on Files → Vault (pages/vault.py),
+The key itself is added, replaced, paused and deleted on the Vault page (pages/vault.py),
 like every other item there.
 """
 

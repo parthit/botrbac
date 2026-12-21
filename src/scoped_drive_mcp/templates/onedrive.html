@@ -4,7 +4,7 @@
 {% from "_stage.html" import stage %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('onedrive', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab, tabs_used) }}
+{{ files_tabs('onedrive', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 {% if not onedrive_connected %}
 <div class="card empty" id="onedrive-connect">
   <h2>OneDrive isn’t connected</h2>

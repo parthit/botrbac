@@ -35,7 +35,7 @@ from ..twitter.client import (
     requested_scopes as scopes_for,
 )
 from ..twitter.service import ACTION_BY_KEY
-from .common import STATE_MAX_AGE, beside
+from .common import STATE_MAX_AGE, beside, for_owner
 from .kit import FormHandler, Handler, Kit
 
 BACK = "/files?tab=twitter"
@@ -251,7 +251,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                             record=record, allowed_ids=lambda: set(listed.result())
                         )
                     except PayloadToolError as exc:
-                        out["twitter_error"] = str(exc.payload.get("message") or "X refused.")
+                        out["twitter_error"] = for_owner(exc, "X refused.")
                     except TwitterApiError:
                         out["twitter_error"] = (
                             "X didn’t list your lists. Reload the page in a minute."
@@ -271,7 +271,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         try:
             entry = await blocking(ctx.twitter.allow, raw)
         except PayloadToolError as exc:
-            return action_done(request, "error", str(exc.payload.get("message")), BACK)
+            return action_done(request, "error", for_owner(exc, "X refused."), BACK)
         except TwitterApiError:
             return action_done(request, "error", "X didn’t answer. Try again.", BACK)
         if entry is None:
@@ -322,9 +322,7 @@ def twitter_pages(kit: Kit) -> TwitterPages:
         try:
             done = await blocking(ctx.twitter.allow_follows, which)
         except PayloadToolError as exc:
-            return action_done(
-                request, "error", str(exc.payload.get("message")), BACK, changed=False
-            )
+            return action_done(request, "error", for_owner(exc, "X refused."), BACK, changed=False)
         except TwitterApiError:
             return action_done(request, "error", "X didn’t answer. Try again.", BACK)
         who = "everyone you follow" if which == FOLLOWING else "your followers"

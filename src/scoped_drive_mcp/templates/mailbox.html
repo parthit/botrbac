@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
-{% from "_tabs.html" import activity_tabs %}
 {% block title %}Mailbox{% endblock %}
 {% from "_stage.html" import stage %}
 {% block content %}
-<h1>Activity</h1>
-{{ activity_tabs('mailbox', True) }}
+<h1>Mailbox {{ stage("mailbox") }}</h1>
 {% macro head(kind, mark, label, title) -%}
 <div class="card-head"><h3>{{ title }}</h3><span class="pill {{ kind }}"><span aria-hidden="true">{{ mark }}</span> {{ label }}</span></div>
 {%- endmacro %}

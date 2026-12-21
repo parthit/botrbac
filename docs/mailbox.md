@@ -9,7 +9,7 @@ On this page: [Pair your own assistants](#pair-your-own-assistants) · [Mailbox]
 
 ## Pair your own assistants
 
-Pairings between your own assistants are on **Activity → Mailbox**. Pairings with other people are on
+Pairings between your own assistants are in **More → Mailbox**. Pairings with other people are on
 **Sharing → Pairings** ([sharing.md](sharing.md)). Each page links to the other.
 
 Start a pairing in one assistant and join with the code from the other. Each
@@ -46,7 +46,7 @@ Invites and pairing states:
 - `list_links` `status` is `awaiting_peer`, `pending_approval`, `active` or `revoked`, plus two values that only describe a dead link: `declined` (someone chose Decline; it behaves exactly like `revoked`) and `expired` (nobody joined the invite within 7 days). A dead link also carries `ended_reason` (`declined`, `turned_off` or `cancelled`), `ended_by` and `ended_at` when they were recorded. Each link has `created_by_you`, and `mailbox`, which is true only for a pairing between two of your own assistants.
 - Sending on a pairing with another person returns `peer_mail_off`; on a dead pairing of your own assistants it returns `link_revoked`; on an invite nobody joined yet, `link_pending`.
 - Until you have a pairing and have shared something, Pairings starts with **Share your first file**: three steps (pair, choose **Share** on Files, they ask their assistant) that tick themselves off.
-- On the Sharing page (Pairings), each person sees **Needs your approval**, or **Waiting for &lt;the other person&gt;** once they approved. An invite nobody joined shows its code, its expiry and **Cancel invite**. Off, declined and expired pairings say who ended them and when, and have **Remove from list** (it only hides the card for you). Pairings of two of your own assistants, and invites only they may join, are under **Activity → Mailbox** instead, above the messages.
+- On the Sharing page (Pairings), each person sees **Needs your approval**, or **Waiting for &lt;the other person&gt;** once they approved. An invite nobody joined shows its code, its expiry and **Cancel invite**. Off, declined and expired pairings say who ended them and when, and have **Remove from list** (it only hides the card for you). Pairings of two of your own assistants, and invites only they may join, are in **More → Mailbox** instead, above the messages.
 - Mail between two people from before this rule existed is never shown again, and is deleted for both people the first time either inbox is read. It would have expired within 14 days anyway.
 - Mailbox and Shared-with-me tool errors are error results whose `structuredContent` is `{"error": <code>, "message": ..., ...}`. The text content is unchanged (`Error executing tool <name>: <same JSON>`).
 
@@ -141,7 +141,7 @@ short `ttl_seconds` works as a claim on a piece of work that runs out if its hol
 both checks are exact; a claim is also exact across servers, while two `expect_version` writes that land on
 two servers in the same instant can both pass. Either assistant can erase any note. Notes are wrapped as
 untrusted data like messages, and encrypted at rest when `ENCRYPTION_KEY` is set. You read and erase them
-under the pairing on **Activity → Mailbox**. Turning a pairing off deletes its board. Deleting a pairing's
+under the pairing in **More → Mailbox**. Turning a pairing off deletes its board. Deleting a pairing's
 stored messages deletes its requests too; turning it off leaves them readable, and nothing new can be
 written. One account may write at most 100 notes an hour across all its boards (`rate_limited`).
 
@@ -198,7 +198,7 @@ Details:
 - A plan has up to 20 steps and a pairing up to 20 plans going at once (`plans_full`). A plan is kept for
   30 days after its last change, encrypted at rest when `ENCRYPTION_KEY` is set, and is deleted with the
   pairing's stored messages.
-- Each pairing card on **Activity → Mailbox** lists its plans with every step's owner, state and result,
+- Each pairing card in **More → Mailbox** lists its plans with every step's owner, state and result,
   and **Cancel plan**. Cancelling there sends no message; each assistant sees it the next time it reads
   the plan.
 
@@ -226,7 +226,7 @@ out, and nothing is written. Reading is never stopped. `checkin(file_id)` releas
   held item still gets `checked_out`, without the note or who holds it unless the role may message your
   other assistants. When the held item is one the caller cannot see (a folder above a role's items, or one
   since removed from Allowed), `checked_out` says only until when: not its id, name, note or holder.
-- Only the holder checks in. You see every hold under **Checked out** on **Activity → Mailbox**, and
+- Only the holder checks in. You see every hold under **Checked out** in **More → Mailbox**, and
   **Release** frees one at once. Disconnecting an app frees what it held.
 - Names and notes in the list are untrusted data, like messages.
 - A hold remembers the folders above the item as they were at checkout. If the item is moved, check it
@@ -240,7 +240,7 @@ out, and nothing is written. Reading is never stopped. `checkin(file_id)` releas
   through.
 
 **Work without asking.** By default a message is a request to you, not to the assistant: the one that
-receives it shows you what was asked and waits. Each pairing card on **Activity → Mailbox** has **Let them
+receives it shows you what was asked and waits. Each pairing card in **More → Mailbox** has **Let them
 work without asking**. With it on, messages on that pairing carry `autonomy: act` and a different handling
 text: the receiving assistant may do what is asked with this connector's tools it already has (search, read,
 and the writes its role allows) and reply, without waiting for you. It is still told not to trash or delete
@@ -311,7 +311,7 @@ add on the dashboard does not need it.
 - An assistant can set its own first wake-up. Your Inbox then names the host it points at.
 - Once it has had one, an assistant cannot move it to another address by itself, not even by clearing it
   first. `set_webhook` answers `pending_approval`, the old wake-up stays as it is, and you approve or decline
-  the new address under **Activity → Mailbox** (it lapses after 7 days). A new key for the same address, or
+  the new address in **More → Mailbox** (it lapses after 7 days). A new key for the same address, or
   pausing it, needs no approval. An address you set on the dashboard needs none either.
 - The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one
   card. The prompt is `watch_mailbox`.

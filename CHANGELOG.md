@@ -162,6 +162,14 @@ A summary; each item is described in full below.
   use one, or when you tick the box; clear it to turn them off. Apps already using them keep them.
 - Large shared, received and OneDrive files can be downloaded in parts, as Drive files could.
 - A tool call with a missing or wrong argument, or an unknown pairing id, gets a plain sentence saying what to do.
+- **A shorter menu.** Overview, Inbox, Files, Connections and Activity stay in the bar; Sharing, Mailbox, Vault and
+  Terminal are under **More**. Mailbox and Vault are pages of their own now. Their addresses are the same.
+- Approving an assistant while your Allowed list is empty says so, and where to pick a file.
+- Files › Allowed says an item on a file list is still open to assistants without one.
+- Tab Guard 0.3.0 holds a tab within about 30 to 60 milliseconds of an assistant taking it (it was 60 to 80), and keeps
+  holding it when the assistant lets go and takes it again at once.
+- `botrbac doctor`, `botrbac tab-guard install` and Tab Guard's popup say when the role has sites set to Never and this
+  computer has no Chrome policy for them, with the command to run.
 - **X starts unticked when you approve a new assistant.** Assistants already connected keep their setting.
 - Overview's first step goes straight to Google's Drive sign-in; other services are under **Add another service**. The
   main menu stays while you connect, and a new account no longer shows tiles at zero.
@@ -322,6 +330,8 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- A pairing card showed raw HTML where the time should be.
+- An assistant card counted extras that this server does not offer.
 - After an admin reset an address, the next Google account with that address could see the previous person's Vault,
   API keys and other records.
 - Keys: a saved key is taken out of an answer in more forms (escaped, hex, base64 with text around it), one time
@@ -349,6 +359,8 @@ A summary; each item is described in full below.
 
 ### Security
 
+- Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. Best
+  effort: [docs/tab-guard.md](docs/tab-guard.md) lists what gets round it.
 - Text from files, mail, pages and messages is marked with a random id in its start and end markers, so it cannot
   fake the end of its block. Names with hidden characters or line breaks are cleaned.
 - What an API puts in its headers, the descriptions of Vault items an assistant saved, and other assistants' status

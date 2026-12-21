@@ -159,7 +159,7 @@ FEATURES: tuple[Feature, ...] = (
         FEATURE_TOOLS["mailbox"] - PAIRING_TOOLS - TEAMWORK_TOOLS,
         "message their other assistants",
         "pair two of their own assistants: call request_link here, give the invite_code to "
-        "the other assistant, and they approve the pair in Activity, Mailbox",
+        "the other assistant, and they approve the pair in More, Mailbox",
         "Message your other assistants",
     ),
     # What each gives is said once for the four (not_set_up).

@@ -357,14 +357,15 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
     assert shown in owner_c.get("/connections").text
 
 
-def test_mailbox_lives_under_activity_and_old_address_redirects(owner_c) -> None:
+def test_mailbox_is_a_page_under_more_and_old_address_redirects(owner_c) -> None:
     old = owner_c.get("/sharing?tab=mailbox", follow_redirects=False)
     assert old.status_code == 308 and old.headers["location"] == "/activity?tab=mailbox"
     page = owner_c.get("/activity?tab=mailbox").text
-    assert "<h1>Activity</h1>" in page and 'aria-label="Activity"' in page
-    assert 'href="/activity?tab=mailbox" aria-current="true"' in page
+    assert "<h1>Mailbox" in page and "<title>Mailbox" in page
+    assert 'href="/activity?tab=mailbox" class="on" aria-current="page"' in page
     log = owner_c.get("/activity").text
-    assert 'href="/activity" aria-current="true">Log</a>' in log
+    assert "<h1>Activity</h1>" in log and '<a href="/activity" class="on"' in log
+    assert '<a href="/activity" class="on"' not in page
     sharing = owner_c.get("/sharing").text
     assert 'href="/sharing?tab=mailbox"' not in sharing
 

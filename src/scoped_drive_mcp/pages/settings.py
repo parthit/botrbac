@@ -120,7 +120,7 @@ class SettingsPages:
 
 def is_own_pairing(link: dict[str, Any]) -> bool:
     """A pairing of two of one person's own assistants, or an invite only one of them may
-    join (made through a role). Activity › Mailbox lists these; Sharing lists the rest."""
+    join (made through a role). Mailbox lists these; Sharing lists the rest."""
     return bool(link.get("same_account")) or not link.get("peer_can_join", True)
 
 
@@ -240,7 +240,7 @@ def settings_pages(
             return render(request, "error.html", 404, message="Pairing is not configured.")
         email = str(request.session.get("owner") or "")
         data = await blocking(ctx.mailbox.list_links, email)
-        # Pairings of two of this person's own assistants are on Activity › Mailbox, next
+        # Pairings of two of this person's own assistants are on Mailbox, next
         # to their messages. This page is for pairings with other people.
         data["links"] = [link for link in data["links"] if not is_own_pairing(link)]
         # Approving a pairing lets that person's assistant read the Sharing list, so each
@@ -391,7 +391,6 @@ def settings_pages(
         request.state.onedrive_tab = ctx.onedrive is not None
         request.state.twitter_tab = ctx.twitter is not None
         request.state.gmail_tab = ctx.gmail_offered()
-        request.state.vault_tab = ctx.item_vault is not None
         if request.query_params.get("tab") == "notion" and ctx.notion is not None:
             # Notion does not need Google Drive, so this tab works without it.
             return await notion_files(request)
@@ -444,7 +443,6 @@ def settings_pages(
             request,
             "mailbox.html",
             tab="mailbox",
-            mailbox_tab=True,
             pairs=[link for link in links["links"] if is_own_pairing(link)],
             missing_wakeups=missing,
             messages=messages,

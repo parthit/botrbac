@@ -151,7 +151,7 @@ How an assistant proves who it is and what its role lets it call.
   (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
   for apps approved before they existed. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
-  Activity → Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
+  More → Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
   names the app by the service its redirect belongs to; the name the app registered with is shown only as
   a secondary line, because any app can choose any name. `http://localhost:8787/callback` and

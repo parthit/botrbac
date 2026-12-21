@@ -1,13 +1,13 @@
 {#- Tabs for the two merged pages. Links, not ARIA tabs: each tab is its own address. -#}
 {#- Files: Google Drive and Allowed lead. Another source joins them once this person uses it
     (`used`, DashboardContext.sources_in_use); until then it sits folded under Extras. -#}
-{% macro files_tabs(active, allow_count=None, notion_tab=False, onedrive_tab=False, twitter_tab=False, gmail_tab=False, vault_tab=False, used=()) -%}
+{% macro files_tabs(active, allow_count=None, notion_tab=False, onedrive_tab=False, twitter_tab=False, gmail_tab=False, used=()) -%}
 {% set extras = [] %}
 {% macro tab(key, label) %}<a href="/files?tab={{ key }}" {% if active == key %}aria-current="true"{% endif %}>{{ label }}</a>{% endmacro %}
 <nav class="tabs" aria-label="Files">
   <a href="/files" {% if active == 'all' %}aria-current="true"{% endif %}>From Google Drive</a>
   <a href="/files?tab=allowed" {% if active == 'allowed' %}aria-current="true"{% endif %}>Allowed{% if allow_count is not none %} <span class="count neutral">{{ allow_count }}</span>{% endif %}</a>
-  {% for key, on, label in (("notion", notion_tab, "From Notion"), ("onedrive", onedrive_tab, "From OneDrive"), ("twitter", twitter_tab, "From X"), ("gmail", gmail_tab, "From Gmail"), ("vault", vault_tab, "Vault")) if on %}
+  {% for key, on, label in (("notion", notion_tab, "From Notion"), ("onedrive", onedrive_tab, "From OneDrive"), ("twitter", twitter_tab, "From X"), ("gmail", gmail_tab, "From Gmail")) if on %}
   {% if key in used or key == active %}{{ tab(key, label) }}{% else %}{% set _ = extras.append((key, label)) %}{% endif %}
   {% endfor %}
   {% if extras %}<details class="tabs-extras"><summary>Extras</summary>{% for key, label in extras %}{{ tab(key, label) }}{% endfor %}</details>{% endif %}
@@ -20,12 +20,4 @@
   <a href="/sharing?tab=with-me" {% if active == 'with-me' %}aria-current="true"{% endif %}>Shared with me</a>
 </nav>
 {% if active == 'people' and lead %}<p class="muted lead sharing-lead" data-skeleton-keep>Let people you trust read what you choose. <b>Pair</b> with them on Pairings, then <b>Share</b> items from <a href="/files">Files</a>. To let <b>your own</b> assistants use a file, <b>Allow</b> it on Files instead.</p>{% endif %}
-{%- endmacro %}
-{% macro activity_tabs(active, mailbox_tab) -%}
-{% if mailbox_tab %}
-<nav class="tabs" aria-label="Activity">
-  <a href="/activity" {% if active == 'log' %}aria-current="true"{% endif %}>Log</a>
-  <a href="/activity?tab=mailbox" {% if active == 'mailbox' %}aria-current="true"{% endif %}>Mailbox{% if own_pair_count %} <span class="count" aria-label="{{ own_pair_count }} waiting for your approval">{{ own_pair_count }}</span>{% endif %}</a>
-</nav>
-{% endif %}
 {%- endmacro %}

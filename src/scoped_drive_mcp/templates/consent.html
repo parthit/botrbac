@@ -34,12 +34,16 @@
     never does more than the list allows, whatever you choose below. It does not work at any other address.</p>
   {% if role_mailbox %}
   <p id="consent-role-mailbox">This list may <b>message your other assistants</b>: short text only, once you approve
-    each pair under Activity › Mailbox. It can pass on what the list’s files say that way. You can turn this off for the list in Connections.</p>
+    each pair in Mailbox. It can pass on what the list’s files say that way. You can turn this off for the list in Connections.</p>
   {% endif %}
   {% endif %}
   <dl class="outcome consent-can">
     <dt>Can use</dt>
     <dd>{% if agent_role %}Only the items on that file list, as far as you choose below. Everything else is refused.{% else %}The items on <b>your Allowed list</b>, as far as you choose below. Everything else is refused.{% endif %}</dd>
+    {% if list_empty and not agent_role %}
+    <dt>Right now</dt>
+    <dd id="consent-empty"><b>Your Allowed list is empty</b>, so {{ platform.label }} can open nothing yet. After you allow it, pick a file on <a href="/files" target="_blank" rel="noopener">Files<span class="sr-only"> (opens in a new tab)</span></a>, then go back and ask about it.</dd>
+    {% endif %}
     <dt>Never</dt>
     <dd>Changes who a file is shared with, or permanently deletes a file.</dd>
   </dl>
@@ -72,16 +76,18 @@
     <fieldset class="features" id="consent-features">
       <legend class="sr-only">Extras</legend>
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
+      {% if mailbox_on or shared_on %}<p class="features-group">Other assistants and people</p>{% endif %}
       {% if mailbox_on %}
       <label class="role"><input type="checkbox" name="feature_mailbox" value="on"{% if mailbox_default %} checked{% endif %}>
         <span><b>Message your other assistants</b> {{ stage("mailbox") }}
-          <span class="muted">Short text, once you approve the pair under Activity › Mailbox. Never with another person’s assistant.</span></span></label>
+          <span class="muted">Short text, once you approve the pair in Mailbox. Never with another person’s assistant.</span></span></label>
       {% endif %}
       {% if shared_on %}
       <label class="role"><input type="checkbox" name="feature_shared" value="on"{% if shared_default %} checked{% endif %}>
         <span><b>Shared with me</b> {{ stage("sharing") }}
           <span class="muted">Read what paired people share with you, and files they send you.</span></span></label>
       {% endif %}
+      {% if x_on or gmail_on %}<p class="features-group">Other services</p>{% endif %}
       {% if x_on %}
       <label class="role"><input type="checkbox" name="feature_x" value="on">
         <span><b>X (Twitter)</b> {{ stage("twitter") }}
@@ -100,15 +106,16 @@
         <span><b>Gmail drafts</b>
           <span class="muted">Save drafts for you to check and send yourself. Needs drafts allowed on Files › From Gmail, and Read and edit. It never sends.</span></span></label>
       {% endif %}
+      {% if keys_on or vault_on %}<p class="features-group">Passwords and API keys</p>{% endif %}
       {% if keys_on %}
       <label class="role"><input type="checkbox" name="feature_keys" value="on">
         <span><b>Keys</b> {{ stage("keys") }}
-          <span class="muted">Call APIs with the keys you keep on Files › Vault, inside the limits you set there. It never sees a key. Calls that change data need Read and edit.</span></span></label>
+          <span class="muted">Call APIs with the keys you keep in the Vault, inside the limits you set there. It never sees a key. Calls that change data need Read and edit.</span></span></label>
       {% endif %}
       {% if vault_on %}
       <label class="role"><input type="checkbox" name="feature_vault" value="on">
         <span><b>Vault</b> {{ stage("vault") }}
-          <span class="muted">See the names of what you stored on Files › Vault, and read a value when it asks. Each read is logged.</span></span></label>
+          <span class="muted">See the names of what you stored in the Vault, and read a value when it asks. Each read is logged.</span></span></label>
       <label class="role"><input type="checkbox" name="feature_vault_save" value="on">
         <span><b>Save to Vault</b>
           <span class="muted">Add items to your Vault; needs Read and edit. It never changes or deletes an item, and reads back only what it saved.</span></span></label>

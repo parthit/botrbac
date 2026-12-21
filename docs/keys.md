@@ -54,7 +54,7 @@ daily limit a new key starts with, and `KEYS_TIMEOUT_SECONDS` (default 20) how l
 
 **For yourself:**
 
-1. Open **Files → Vault** and fill in **Add an item**: a name (`STRIPE_TEST_KEY`), a description, and
+1. Open **More → Vault** and fill in **Add an item**: a name (`STRIPE_TEST_KEY`), a description, and
    the key as the value. Under **Assistants can**, choose **Use it for API calls, never read it**, and
    give the API's **base URL** (`https://api.example.com/v1`) and how the API wants the key sent
    (`Authorization: Bearer` for most; otherwise the header's name, such as `x-api-key`).

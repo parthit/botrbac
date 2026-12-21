@@ -31,7 +31,7 @@ from ..gmail.client import (
     scopes_acceptable,
 )
 from ..policy import PayloadToolError
-from .common import STATE_MAX_AGE, beside
+from .common import STATE_MAX_AGE, beside, for_owner
 from .kit import FormHandler, Handler, Kit
 
 BACK = "/files?tab=gmail"
@@ -292,7 +292,7 @@ def gmail_pages(kit: Kit) -> GmailPages:
                             allowed_ids=lambda: set(listed.result())
                         )
                     except PayloadToolError as exc:
-                        out["gmail_error"] = str(exc.payload.get("message") or "Gmail refused.")
+                        out["gmail_error"] = for_owner(exc, "Gmail refused.")
                     except GmailApiError:
                         out["gmail_error"] = (
                             "Gmail didn’t list your labels. Reload the page in a minute."
@@ -313,7 +313,7 @@ def gmail_pages(kit: Kit) -> GmailPages:
         try:
             entry = await blocking(ctx.gmail.allow, form.get("label") or "")
         except PayloadToolError as exc:
-            return action_done(request, "error", str(exc.payload.get("message")), BACK)
+            return action_done(request, "error", for_owner(exc, "Gmail refused."), BACK)
         except GmailApiError:
             return action_done(request, "error", "Gmail didn’t answer. Try again.", BACK)
         if entry is None:

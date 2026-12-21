@@ -199,14 +199,14 @@ def test_menu_items_have_icons_and_help_and_settings_stay_in_view(owner_c) -> No
     for name in ("Overview", "Inbox", "Files", "Connections", "Sharing", "Activity"):
         # Each item's icon is decorative and sits before the name that labels the link.
         icon = r'<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>'
-        assert re.search(icon + name, top), name
+        assert re.search(icon + "(?:<span>)?" + name, top), name
     end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
     assert '<span class="nav-icon-label">Help</span>' in end
     assert '<span class="nav-icon-label">Settings</span>' in end
-    # Terminal, where shown, comes right after Connections.
-    if 'href="/terminal"' in top:
-        order = [top.index(f'href="/{p}"') for p in ("connections", "terminal", "sharing")]
-        assert order == sorted(order)
+    # Five core pages; the parts only some people use share one menu.
+    core, more = top.split('<details class="nav-more', 1)
+    assert core.count('<a href="/') == 5
+    assert 'href="/sharing"' in more and 'href="/connections"' not in more
 
 
 def test_overview_cards_and_empty_states_have_icons(owner_c) -> None:

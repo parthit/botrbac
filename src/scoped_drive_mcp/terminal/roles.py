@@ -78,10 +78,11 @@ BUILTIN: dict[str, Role] = {
         ],
         builtin=True,
         description=(
-            "Tools whose names start with read, get, list or search, and Claude Code's "
+            "Can look, can't change files or run commands. Allows tools whose names start with "
+            "read, get, list or search, and Claude Code's "
             "Read, Grep, Glob, LS and ToolSearch (which only loads MCP tool definitions), "
             "Cursor's Read and Gemini CLI's glob. "
-            "No shell, no edits. This goes by the name only: check what each server's "
+            "It goes by the name only: check what each server's "
             "tools really do."
         ),
     ),

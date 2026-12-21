@@ -355,18 +355,21 @@ def test_the_pages_of_a_server_that_cannot_start_carry_the_security_headers(monk
     assert re.search(r"default-src 'self'", page.headers["content-security-policy"])
 
 
-def test_the_vault_can_be_reached_from_files_connections_and_overview(limited):
+def test_the_vault_can_be_reached_from_the_menu_connections_and_overview(limited):
     owner_c = client(limited)
     login(owner_c)
     for page in ("/files", "/connections"):
         assert 'href="/files?tab=vault"' in owner_c.get(page).text, page
-    # Empty, it is an extra: folded on Files and not counted on Overview.
-    extras = owner_c.get("/files").text.split('class="tabs-extras"', 1)[1].split("</details>")[0]
-    assert 'href="/files?tab=vault"' in extras
+    # It is a page of its own under More, not a tab of Files.
+    vault = owner_c.get("/files?tab=vault").text
+    assert "<h1>Vault" in vault and 'aria-label="Files"' not in vault
+    menu = vault.split('class="nav-more on"', 1)[1].split("</details>")[0]
+    assert 'href="/files?tab=vault" class="on" aria-current="page"' in menu
+    assert '<a href="/files" class="on"' not in vault
+    # Empty, it is not counted on Overview.
     assert 'id="vault-summary"' not in owner_c.get("/overview").text
     post(owner_c, "/vault/add", name="NOTE", description="", value="x", kind="text")
     assert 'id="vault-summary"' in owner_c.get("/overview").text
-    assert 'class="tabs-extras"' not in owner_c.get("/files").text
     card = owner_c.get("/connections").text.split('id="vault-card"', 1)[1].split("</article>")[0]
     assert "No assistant can read any of them until" in card
 

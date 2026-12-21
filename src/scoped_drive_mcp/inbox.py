@@ -1,7 +1,7 @@
 """The Inbox: everything waiting for the person, gathered from the pages that own it.
 
 Nothing here decides anything. Each item points back to the page that already handles it
-(Requests, Sharing, Activity › Mailbox, Sharing › Shared with me), so the checks those pages
+(Requests, Sharing, Mailbox, Sharing › Shared with me), so the checks those pages
 make stay the only way to approve, decline or save. The Inbox adds one thing of its own:
 which items this person has read, kept on the server so it is the same on every device.
 

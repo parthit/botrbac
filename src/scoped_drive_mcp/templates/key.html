@@ -16,7 +16,7 @@
 {%- endmacro %}
 {% from "_stage.html" import stage %}
 {% block content %}
-<p class="muted small"><a href="/files?tab=vault">Files › Vault</a> ›</p>
+<p class="muted small"><a href="/files?tab=vault">Vault</a> ›</p>
 <div class="title-row"><h1>{{ key.name }}</h1>{{ stage("keys") }}</div>
 <p class="muted lead">An API key in your Vault that assistants use and never read. Sent to <code>{{ key.base_url }}</code> as <code>{{ key.sent_as() }}</code>, value version {{ key.version }}. Used {{ calls_today }} of {{ key.daily_cap }} times today.</p>
 {% if key.state != 'on' %}
@@ -29,7 +29,7 @@
 {% elif users.could %}
 <div class="warn" role="status" id="key-no-users">No assistant can use this key yet: <b>Keys</b> is off for {{ "your assistant" if users.could | length == 1 else "all of them" }}. Tick <b>Keys</b> under <b>Extras</b> for {% for a in users.could %}<a href="/connections#features-{{ a.id }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</div>
 {% elif users.chosen %}
-<div class="warn" role="status" id="key-no-users">No assistant can use this key yet: none is chosen for it. Choose under <b>Who can use</b> on <a href="/files?tab=vault#vault-{{ key.id }}">Files › Vault</a>.</div>
+<div class="warn" role="status" id="key-no-users">No assistant can use this key yet: none is chosen for it. Choose under <b>Who can use</b> on <a href="/files?tab=vault#vault-{{ key.id }}">Vault</a>.</div>
 {% else %}
 <div class="warn" role="status" id="key-no-users">No assistant can use this key yet: none is connected. <a href="/connections#assistants">Connect one</a>, then tick <b>Keys</b> on its card.</div>
 {% endif %}
@@ -145,5 +145,5 @@
 {% endif %}
 
 <h2 id="key-vault">The key itself</h2>
-<p class="muted small">Save a new value, choose which assistants can use it, pause it or delete it under <a href="/files?tab=vault#vault-{{ key.id }}">Files › Vault</a>. Its endpoints, limits and notes stay when you save a new value, and go when you delete it. Every call made with it is on <a href="/activity">Activity</a>.</p>
+<p class="muted small">Save a new value, choose which assistants can use it, pause it or delete it under <a href="/files?tab=vault#vault-{{ key.id }}">Vault</a>. Its endpoints, limits and notes stay when you save a new value, and go when you delete it. Every call made with it is on <a href="/activity">Activity</a>.</p>
 {% endblock %}

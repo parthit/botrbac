@@ -16,10 +16,9 @@
     var setNav = function (open, returnFocus) {
       nav.classList.toggle("open", open);
       navBtn.setAttribute("aria-expanded", open ? "true" : "false");
-      // The phone menu shows the account section (Settings, Sign out) already open:
-      // Settings lives there now, and should not need a second tap.
-      var acct = nav.querySelector("details.account");
-      if (acct && open) acct.open = true;
+      // The phone menu shows its two sections (More, and the account) already open, so
+      // nothing in it needs a second tap.
+      if (open) Array.prototype.forEach.call(nav.querySelectorAll("details"), function (d) { d.open = true; });
       if (!open && returnFocus) navBtn.focus();
     };
     var navOpen = function () { return nav.classList.contains("open"); };
@@ -38,23 +37,25 @@
     });
   }
 
-  var account = document.querySelector("details.account");
-  if (account) {
-    // While the phone menu is open the account section stays open inside it (see setNav).
-    var inPhoneMenu = function () {
-      var siteNav = document.getElementById("site-nav");
-      return !!siteNav && siteNav.classList.contains("open");
-    };
+  // The header's two menus (More, and the account): one open at a time, closed by a click
+  // elsewhere, by Escape, and when focus leaves. In the phone menu both stay open (setNav).
+  var menus = Array.prototype.slice.call(document.querySelectorAll("details.account, details.nav-more"));
+  var inPhoneMenu = function () { return !!nav && nav.classList.contains("open"); };
+  menus.forEach(function (menu) {
     document.addEventListener("click", function (event) {
-      if (account.open && !account.contains(event.target) && !inPhoneMenu()) account.open = false;
+      if (menu.open && !menu.contains(event.target) && !inPhoneMenu()) menu.open = false;
     });
     document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && account.open && !inPhoneMenu()) {
-        account.open = false;
-        account.querySelector("summary").focus();
+      if (event.key === "Escape" && menu.open && !inPhoneMenu()) {
+        menu.open = false;
+        menu.querySelector("summary").focus();
       }
     });
-  }
+    menu.addEventListener("focusout", function (event) {
+      var to = event.relatedTarget;
+      if (to && !menu.contains(to) && !inPhoneMenu()) menu.open = false;
+    });
+  });
 
   function fallbackCopy(value) {
     var area = document.createElement("textarea");
@@ -1682,7 +1683,7 @@
   var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {
     "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
-    "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
+    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
     "/settings": "Settings", "/admin": "People", "/terminal": "Terminal",
     "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
     "/device": "Connect a terminal"
@@ -1818,9 +1819,11 @@
     nav.classList.remove("open");
     var toggle = document.querySelector(".nav-toggle");
     if (toggle) toggle.setAttribute("aria-expanded", "false");
-    var best = null;
-    Array.prototype.forEach.call(nav.querySelectorAll(":scope > a[href]"), function (a) {
-      var path = new URL(a.href).pathname;
+    var best = null, items = ":scope > a[href], .nav-more-menu a[href]";
+    Array.prototype.forEach.call(nav.querySelectorAll(items), function (a) {
+      var to = new URL(a.href), path = to.pathname;
+      // Vault and Mailbox have an address inside another page (?tab=).
+      if (to.search) { if (path === url.pathname && to.search === url.search) best = a; return; }
       var hit = path === "/" ? url.pathname === "/" : url.pathname.indexOf(path) === 0 ||
         (path === "/sharing" && url.pathname.indexOf("/shared/") === 0) ||
         (path === "/terminal" && url.pathname === "/device");
@@ -1828,7 +1831,7 @@
     });
     if (!best) return;
     savedNav = [];
-    Array.prototype.forEach.call(nav.querySelectorAll(":scope > a[href]"), function (a) {
+    Array.prototype.forEach.call(nav.querySelectorAll(items), function (a) {
       savedNav.push([a, a.className, a.getAttribute("aria-current")]);
       var on = a === best;
       a.classList.toggle("on", on);
@@ -1842,7 +1845,7 @@
     var samePage = url.pathname === location.pathname;
     var h1 = main.querySelector("h1");
     var tabs = main.querySelector("nav.tabs");
-    var title = TITLES[url.pathname];
+    var title = TITLES[url.pathname + url.search] || TITLES[url.pathname];
     // Parts that are the same whatever the page shows (the Sharing steps, the Inbox
     // heading and filter) stay as they are.
     var kept = samePage ? Array.prototype.slice.call(main.querySelectorAll("[data-skeleton-keep]")) : [];

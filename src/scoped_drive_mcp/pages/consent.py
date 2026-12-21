@@ -182,6 +182,9 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 consent_id=consent_id,
                 switch_next=here,
                 agent_role=agent_role,
+                # Nothing allowed yet: the page says so, or the person goes back to the
+                # assistant and finds it can open nothing.
+                list_empty=agent_role is None and await blocking(ctx.nothing_allowed),
                 role_shared=(
                     len(await blocking(ctx.agent_roles.shared))
                     if agent_role is not None and ctx.agent_roles is not None
