@@ -350,13 +350,18 @@ def request_pages(kit: Kit) -> RequestPages:
         """Names for the ids on this page, from what this person already has: their two
         lists, their requests, and (for a few ids) their own Drive. The log keeps ids only."""
         names: dict[str, str] = {}
-        for entry in ctx.allowlist.entries().values():
-            if entry.name:
-                names[entry.id] = entry.name
-        if ctx.ext_allowlist is not None:
-            for entry in ctx.ext_allowlist.entries().values():
+        # Each list in one read: its entries, and the items kept out of its folders.
+        for listed in (ctx.allowlist, ctx.ext_allowlist):
+            if listed is None:
+                continue
+            entries, kept_ids = listed.read()
+            for entry in entries.values():
                 if entry.name:
                     names.setdefault(entry.id, entry.name)
+            if kept_ids:
+                for kept in listed.kept_out.entries().values():
+                    if kept.name:
+                        names.setdefault(kept.id, kept.name)
         if ctx.onedrive is not None:
             for entry in ctx.onedrive.allowlist.entries().values():
                 if entry.name:

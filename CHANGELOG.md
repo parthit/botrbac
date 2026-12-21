@@ -29,6 +29,15 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Remove one item from an allowed folder.** On **Files**, **Remove** now works on a file or folder
+  that is only allowed through a folder above it: that item is kept out, with everything inside it,
+  and the folder stays allowed. **Stop sharing** does the same for a folder shared with paired people.
+  Before, the only way was to remove the whole folder and allow the rest one by one. The row then says
+  **Kept out of “Folder”**, and **Allow** (or **Share**) puts it back; **Files → Allowed** and
+  **Sharing → Shared by me** list everything kept out. It applies to every assistant, under every file
+  list, from the next call: the item is refused, left out of folder listings and search, and can't be
+  written into. An item you allow on its own inside a kept-out folder still works. Google Drive only.
+  [docs/security.md](docs/security.md#what-an-assistant-can-reach)
 - **A public Server Card for MCP directories.** `GET /mcp/server-card` says what this server is and
   where to connect (name, description, version, website, repository, icon, protocol versions), and
   `GET /.well-known/ai-catalog.json` points at it. Both follow the MCP Server Card extension

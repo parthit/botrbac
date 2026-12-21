@@ -1442,9 +1442,6 @@ form.role-form .feature-form legend { font-weight: 600; font-size: 14px; padding
   form.role-form > label { display: flex; white-space: nowrap; }
   form.role-form select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 360px; }
 }
-/* Files: under an allowed folder the pill already says "Allowed via folder"; on one
-   column the same words beside the buttons only repeat it. */
-@media (max-width: 640px) { .file-actions .covered-note { display: none; } }
 /* Disconnect sits apart from Save, under a rule at the foot of the card. */
 .card-foot { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 
@@ -2513,8 +2510,6 @@ details.card.advanced > summary::-webkit-details-marker { display: none; }
   .file-actions:has(.act-line) { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; }
   .file-actions .act-line .act-who { min-width: 0; }
   .act-line button { min-width: 6.5rem; }
-  /* The pill on the same line already says it. */
-  .file-actions .covered-note { display: none; }
 }
 /* Files on a phone: Allow / Remove sits at the end of the item's row, compact, rather than
    a full-width line under every item. */

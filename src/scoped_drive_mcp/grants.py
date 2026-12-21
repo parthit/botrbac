@@ -13,7 +13,7 @@ from .access import APPROVED, DENIED, AccessRequest, AccessRequests
 from .audit import audit_owner
 from .drive_client import FOLDER_MIME, SHORTCUT_MIME, DriveNotFoundError, OwnerDriveClient
 from .scope import validate_drive_id
-from .store import ACCESS_EDIT, ACCESS_READ, AllowEntry, Allowlist
+from .store import ACCESS_EDIT, ACCESS_READ, AllowEntry, Allowlist, KeptOutEntry
 
 OWNER_FIELDS = "id,name,mimeType,parents,trashed,webViewLink,shortcutDetails"
 # Bounds for covering_entry's walk up the folder tree (levels, and folders looked at).
@@ -23,6 +23,10 @@ MAX_COVER_NODES = 200
 
 class GrantError(Exception):
     """A grant or revoke could not be completed; the message is safe to show the owner."""
+
+
+class NotCoveredError(GrantError):
+    """No folder on the list includes the item, so there is nothing to keep it out of."""
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,10 @@ class GrantService:
         # Activity-log names for grant and revoke, so the external list does not log
         # as if the person's own assistant were given access.
         self._grant_action, self._revoke_action = audit_actions
+        if audience is None:
+            self._keep_out_action, self._put_back_action = "keep_out", "put_back"
+        else:
+            self._keep_out_action, self._put_back_action = "share_keep_out", "share_put_back"
         # Answers `preload` fetched for this instance, each used once by owner_meta.
         self._preloaded: dict[str, dict[str, Any] | None] = {}
 
@@ -135,7 +143,24 @@ class GrantService:
         """Add an item. On the Sharing list, `audience` (default: everyone paired) and
         `expires_at` say who may read it and until when. For an item already on the list,
         a given audience or expiry is applied with set_audience; without them it keeps
-        what it has."""
+        what it has. An item that was kept out of a folder stops being kept out: the
+        newest choice wins."""
+        entry = self._grant(
+            file_id, request_id=request_id, audience=audience, expires_at=expires_at
+        )
+        # After the entry is safely on the list, never before: a refused grant changes nothing.
+        if self._drop_kept_out(entry.id):
+            self._on_change()
+        return entry
+
+    def _grant(
+        self,
+        file_id: str,
+        *,
+        request_id: str | None = None,
+        audience: str | tuple[str, ...] | None = None,
+        expires_at: str | None = None,
+    ) -> AllowEntry:
         meta = self.owner_meta(file_id)
         if meta is None:
             raise GrantError("That item was not found in your Drive.")
@@ -263,6 +288,57 @@ class GrantService:
                 ) from None
         audit_owner(self._revoke_action, file_id=file_id)
 
+    # ---- kept out of a folder -------------------------------------------
+
+    def _drop_kept_out(self, item_id: str) -> bool:
+        return self.allowlist.kept_out.remove(item_id)
+
+    def keep_out(
+        self, file_id: str, extra: dict[str, str] | None = None
+    ) -> tuple[KeptOutEntry, str]:
+        """Take one item out of the folder on this list that includes it, leaving the
+        folder on the list. Returns the record and that folder's name.
+
+        Only for an item a folder on the list reaches (`extra` as for covering_entry);
+        NotCoveredError otherwise. An item on the list itself is removed with revoke. A
+        folder kept out takes everything inside it along, except what is on the list
+        itself further down."""
+        meta = self.owner_meta(file_id)
+        if meta is None:
+            raise GrantError("That item was not found in your Drive.")
+        if meta.get("mimeType") == SHORTCUT_MIME:
+            target = (meta.get("shortcutDetails") or {}).get("targetId")
+            meta = self.owner_meta(str(target)) if target else None
+            if meta is None:
+                raise GrantError("The shortcut's target was not found in your Drive.")
+        item_id = str(meta["id"])
+        if self.allowlist.get(item_id) is not None:
+            raise GrantError("That item is on the list itself. Remove it first.")
+        cover = self.covering_entry(item_id, extra)
+        if cover is None:
+            raise NotCoveredError("No folder on the list includes that item.")
+        known = self.allowlist.kept_out.get(item_id)
+        if known is not None:
+            return known, cover[1]
+        entry = KeptOutEntry(
+            id=item_id, name=str(meta.get("name", "")), mime_type=str(meta.get("mimeType", ""))
+        )
+        self.allowlist.kept_out.add(entry)
+        self._on_change()
+        audit_owner(self._keep_out_action, file_id=item_id)
+        return entry, cover[1]
+
+    def put_back(self, file_id: str) -> bool:
+        """Stop keeping an item out: the folders on the list include it again. Whether it
+        was being kept out."""
+        validate_drive_id(file_id)
+        if not self._drop_kept_out(file_id):
+            return False
+        self._on_change()
+        self._access_changed(file_id)
+        audit_owner(self._put_back_action, file_id=file_id)
+        return True
+
     def covering_entry(
         self, file_id: str, extra: dict[str, str] | None = None
     ) -> tuple[str, str] | None:
@@ -274,9 +350,12 @@ class GrantService:
         instead of claiming the item is gone. `extra` adds ids that count as allowed
         without being on the list (the server's root folder), mapped to a display name.
         Only a live entry counts: one that has ended, or names nobody, gives no access, so
-        the walk goes on past it to a folder further up that still does.
+        the walk goes on past it to a folder further up that still does. A folder that is
+        kept out ends its chain, as in the scope guard: nothing above it reaches the item
+        that way. Whether `file_id` itself is kept out plays no part.
         """
         entries = {fid: e for fid, e in self.allowlist.entries().items() if _live(e)}
+        kept_out = self.allowlist.kept_out.ids()
         drive = self.owner_drive()
         seen: set[str] = {file_id}
         frontier = [file_id]
@@ -292,6 +371,8 @@ class GrantService:
                     if pid in seen:
                         continue
                     seen.add(pid)
+                    if pid in kept_out:
+                        continue
                     if pid in entries:
                         return pid, entries[pid].name or pid
                     if extra and pid in extra:
@@ -324,6 +405,7 @@ class GrantService:
         """
         listed = self.allowlist.entries() if entries is None else entries
         entries = {fid: e for fid, e in listed.items() if _live(e)}
+        kept_out = self.allowlist.kept_out.ids()
         metas: dict[str, dict[str, Any] | None | Exception] = {}
 
         def fetch(ids: set[str]) -> None:
@@ -354,6 +436,8 @@ class GrantService:
                         if pid in seen:
                             continue
                         seen.add(pid)
+                        if pid in kept_out:
+                            continue
                         if pid in entries:
                             found = (pid, entries[pid].name or pid)
                             break
@@ -440,6 +524,11 @@ class GrantService:
             if allowed and target_id not in allowed:
                 raise GrantError("Pick the requested item or its parent folder.")
         entry = self.grant(target_id, request_id=req.id)
+        # The owner said yes to this very item: approving through its folder, when the
+        # item was being kept out of that folder, must not leave it closed.
+        if req.file_id and req.file_id != entry.id and self._drop_kept_out(req.file_id):
+            self._on_change()
+            audit_owner(self._put_back_action, file_id=req.file_id, request_id=req.id)
         self.requests.decide(req, APPROVED, granted_id=entry.id, granted_name=entry.name)
         audit_owner("approve_request", request_id=req.id, file_id=entry.id)
         return entry

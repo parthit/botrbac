@@ -620,6 +620,22 @@ def _owner_row(
             f"You stopped sharing {item}.",
             Badge("", "Stopped sharing", "–"),
         ),
+        "keep_out": (
+            f"You removed {item} from an allowed folder. The folder stays allowed.",
+            Badge("", "Removed", "–"),
+        ),
+        "put_back": (
+            f"You put {item} back under its allowed folder.",
+            _ALLOWED,
+        ),
+        "share_keep_out": (
+            f"You stopped sharing {item}. The folder around it stays shared.",
+            Badge("", "Stopped sharing", "–"),
+        ),
+        "share_put_back": (
+            f"You put {item} back under its shared folder.",
+            Badge("ok", "Shared", "✓"),
+        ),
         "approve_request": (
             f"You approved a request for {item}.",
             Badge("ok", "Approved", "✓"),
