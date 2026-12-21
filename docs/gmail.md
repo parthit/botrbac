@@ -44,7 +44,7 @@ Something not allowed and something that does not exist get the same `gmail_not_
 | `gmail_read_message(message_id, offset?)` | One message: From, To, Cc, Date, Subject, its text, and its attachments' names, types and sizes |
 | `gmail_read_thread(thread_id)` | The messages of one conversation that pass the check, oldest first |
 
-`list_allowed` shows the same labels under `services.gmail`. Named roles (`/mcp/role/<role>`) carry Drive
+`list_allowed` shows the same labels under `services.gmail`. File lists (`/mcp/role/<role>`) carry Drive
 tools only, so the Gmail tools are not available through one.
 
 ## Drafts

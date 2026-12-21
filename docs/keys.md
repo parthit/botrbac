@@ -170,7 +170,7 @@ person, the item, its version, and for a key also its host, its base path and th
 Every call checks all of them, so a record that is copied to another person or another item, or whose
 host, path or header is edited in the store, does not open; neither does a key whose record was changed
 to look like an item that is read. Keys itself stores no key: it keeps each key's limits, its endpoints
-and its notes, and the first two are [signed](security.md#signed-records) like the Vault's own record.
+and its notes, and the first two are [signed](security-details.md#signed-records) like the Vault's own record.
 
 ## Known limits
 

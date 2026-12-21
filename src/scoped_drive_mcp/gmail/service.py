@@ -213,7 +213,7 @@ class GmailService:
             {
                 "error": "gmail_reconnect",
                 "message": (
-                    "Google no longer accepts this Gmail connection. Ask the person to "
+                    "Google no longer accepts this Gmail connection. Ask your human to "
                     f"choose Connect Gmail again at {self._settings_url()}."
                 ),
             }
@@ -225,8 +225,8 @@ class GmailService:
                 "error": "gmail_not_allowed",
                 "id": what[:100],
                 "message": (
-                    "That message or thread is not under a label the person allowed, or "
-                    "does not exist. The person can allow labels at "
+                    "That message or thread is not under a label your human allowed, or "
+                    "does not exist. Your human can allow labels at "
                     f"{self._files_url()}. Call gmail_list_allowed to see what is allowed."
                 ),
             }
@@ -237,7 +237,7 @@ class GmailService:
             {
                 "error": "gmail_drafts_not_granted",
                 "message": (
-                    "The person hasn't let assistants write Gmail drafts. Ask them to "
+                    "Your human hasn't let assistants write Gmail drafts. Ask them to "
                     f"choose Let assistants write drafts at {self._files_url()}."
                 ),
             }
@@ -472,10 +472,10 @@ class GmailService:
                 "them, gmail_read_message for one, and gmail_read_thread for a "
                 "conversation. "
                 + (
-                    "gmail_create_draft and gmail_draft_reply save drafts the person sends "
+                    "gmail_create_draft and gmail_draft_reply save drafts your human sends "
                     "themselves. "
                     if self.drafts_granted()
-                    else "The person hasn't allowed drafts. "
+                    else "Your human hasn't allowed drafts. "
                 )
                 + "Nothing here can send, label or delete mail."
             ),
@@ -665,7 +665,7 @@ class GmailService:
                     "error": "rate_limited",
                     "message": (
                         f"At most {DRAFTS_PER_HOUR} Gmail drafts an hour. No draft was saved. "
-                        "Tell the person, and try again later."
+                        "Tell your human, and try again later."
                     ),
                     "retry_after_seconds": max(1, (hour + 1) * 3600 - int(time.time())),
                 }
@@ -704,7 +704,7 @@ class GmailService:
             "sent": False,
             **extra,
             "note": (
-                "Saved in the person's Gmail Drafts. Nothing was sent: they read it, change "
+                "Saved in your human's Gmail Drafts. Nothing was sent: they read it, change "
                 "it if they like, and send it themselves from Gmail."
             ),
         }
@@ -794,7 +794,7 @@ class GmailService:
                 shown += f"Cc: {', '.join(cc)}\n"
             shown += f"Subject: {title}\n"
             note = (
-                "Saved in the person's Gmail Drafts, in the conversation. Nothing was "
+                "Saved in your human's Gmail Drafts, in the conversation. Nothing was "
                 "sent: tell them who it is addressed to; they check it and send it "
                 "themselves from Gmail."
             )
@@ -802,7 +802,7 @@ class GmailService:
                 note += (
                     " The original's Reply-To names an address at another domain than its "
                     "From, and the draft is addressed per that Reply-To, not to the sender "
-                    "shown: tell the person so."
+                    "shown: tell your human so."
                 )
             return {
                 "draft_id": draft_id,

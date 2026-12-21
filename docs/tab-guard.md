@@ -135,7 +135,7 @@ managed install yet. Each person needs `botrbac` logged in on their computer, th
 Developer mode or unlisted extensions, ask whoever manages Chrome to allow this one (its ID is fixed by
 the key in its `manifest.json`, so it is the same on every computer). Windows is not supported yet (see
 below). For sites that must never be reached, whatever happens in the browser, use
-[`botrbac chrome-policy`](terminal.md#browser-extensions-sitehost) instead.
+[`botrbac chrome-policy`](terminal-reference.md#browser-extensions-sitehost) instead.
 
 ## What it does not do
 
@@ -150,7 +150,7 @@ Read this before relying on it.
   one extension limit another's own requests (tried: no rule of Tab Guard's reaches them), so an
   extension that does this is not held by look only, by the never list or by the only list, and
   nothing is recorded. For never-sites the Chrome policy closes this: with
-  [`botrbac chrome-policy`](terminal.md#browser-extensions-sitehost) installed, the extension's
+  [`botrbac chrome-policy`](terminal-reference.md#browser-extensions-sitehost) installed, the extension's
   background read and write, its scripts in other tabs and its debugger were all refused on the site
   when tried in Chromium. Look only has no such second layer.
 - **There is a gap of about a tenth of a second** between an assistant taking a tab and the rules
@@ -202,7 +202,7 @@ Read this before relying on it.
 - **It is an extension you loaded, not a lock.** Anyone at the keyboard can turn it off in
   `chrome://extensions`. An assistant's extension cannot open that page, but this is not the same as an
   administrator's policy. For sites that must never be reached, also install
-  [`botrbac chrome-policy`](terminal.md#browser-extensions-sitehost): Chrome refuses the named extension
+  [`botrbac chrome-policy`](terminal-reference.md#browser-extensions-sitehost): Chrome refuses the named extension
   on `site-off/` sites before it can attach, with no gap, and only an administrator can change it. Tab
   Guard then adds what the policy cannot do: look only, the bar, and the Activity rows.
 - **Unlinked means unlimited.** Until `botrbac tab-guard install` has run and the computer is logged in,

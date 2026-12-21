@@ -217,7 +217,7 @@ class OneDriveService:
             {
                 "error": "onedrive_reconnect",
                 "message": (
-                    "Microsoft no longer accepts this OneDrive connection. Ask the person to "
+                    "Microsoft no longer accepts this OneDrive connection. Ask your human to "
                     f"choose Connect OneDrive again at {self._settings_url()}."
                 ),
             }
@@ -246,7 +246,7 @@ class OneDriveService:
                 "file_id": item_id,
                 "message": (
                     "That OneDrive item is not allowed for assistants, or does not exist. "
-                    f"The person can allow it at {where}. Call onedrive_list_folder with no "
+                    f"Your human can allow it at {where}. Call onedrive_list_folder with no "
                     "folder_id to see what is allowed."
                 ),
             }
@@ -688,7 +688,7 @@ class OneDriveService:
             {
                 "error": "onedrive_read_only",
                 "message": (
-                    "OneDrive is connected for reading only. Ask the person to choose "
+                    "OneDrive is connected for reading only. Ask your human to choose "
                     f"Connect OneDrive again at {self._settings_url()} and approve editing. "
                     "Their allowed list is kept."
                 ),
@@ -820,7 +820,7 @@ class OneDriveService:
                 ) from None
             if exc.status == 507:
                 raise PayloadToolError(
-                    {"error": "onedrive_full", "message": "The person's OneDrive is full."}
+                    {"error": "onedrive_full", "message": "Your human's OneDrive is full."}
                 ) from None
             raise
 
@@ -961,7 +961,7 @@ class OneDriveService:
                     {
                         "error": "invalid_input",
                         "message": (
-                            "An item the person allowed directly can't be renamed. Items "
+                            "An item your human allowed directly can't be renamed. Items "
                             "inside an allowed folder can."
                         ),
                     }

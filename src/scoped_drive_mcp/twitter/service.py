@@ -357,7 +357,7 @@ class TwitterService:
                 "error": "twitter_action_off",
                 "x_action": key,
                 "message": (
-                    f"The person has not allowed assistants to {action.verb} on X, so "
+                    f"Your human has not allowed assistants to {action.verb} on X, so "
                     "nothing was done. Don't try another way. If they want it, they turn "
                     f"on “{action.label}” at {self._files_url()}."
                 ),
@@ -388,7 +388,7 @@ class TwitterService:
             {
                 "error": "twitter_reconnect",
                 "message": (
-                    "X no longer accepts this connection. Ask the person to choose Connect "
+                    "X no longer accepts this connection. Ask your human to choose Connect "
                     f"X again at {self._settings_url()}."
                 ),
             }
@@ -401,7 +401,7 @@ class TwitterService:
                 "source": what[:300],
                 "message": (
                     "That X account, list or post is not allowed for assistants, or does "
-                    f"not exist. The person can allow accounts and lists at "
+                    f"not exist. Your human can allow accounts and lists at "
                     f"{self._files_url()}. Call twitter_list_allowed to see what is allowed."
                 ),
             }
@@ -714,12 +714,12 @@ class TwitterService:
         note = (
             "Use twitter_read_timeline with an id here for recent posts, "
             "twitter_read_post for one post by an allowed account, or twitter_search. "
-            "'actions' says what the person lets you do on X; do only those."
+            "'actions' says what your human lets you do on X; do only those."
         )
         if any(item["type"] == LIST for item in items):
             note += (
                 " A list's timeline shows whoever its owner has put on it, which can change "
-                "after the person allowed it."
+                "after your human allowed it."
             )
         return {
             "items": items,
@@ -952,7 +952,7 @@ class TwitterService:
                         "message": (
                             "X didn’t give a clear answer, so the post may or may not "
                             "have been made. Read the account with twitter_read_timeline (if it "
-                            "is allowed), or ask the person to check, before trying "
+                            "is allowed), or ask your human to check, before trying "
                             "again."
                         ),
                     }
@@ -991,7 +991,7 @@ class TwitterService:
                     "error": "twitter_cannot_engage",
                     "message": (
                         f"Bot RBAC's X connection may not {action.verb}. Nothing was done. "
-                        "Tell the person: they choose Connect X again at "
+                        "Tell your human: they choose Connect X again at "
                         f"{self._settings_url()} and approve everything X's screen lists."
                     ),
                 }
@@ -1052,7 +1052,7 @@ class TwitterService:
                 "error": "twitter_cannot_post",
                 "message": (
                     "Bot RBAC's X connection can read but not post. Nothing was posted. "
-                    "Tell the person: they choose Connect X again at "
+                    "Tell your human: they choose Connect X again at "
                     f"{self._settings_url()} and approve posting on X's screen."
                 ),
             }

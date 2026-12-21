@@ -59,7 +59,7 @@ and no PyPI token is stored anywhere.
    ```
 
 The hosted site does not wait for a release: on Vercel the Terminal installer is pinned to the commit the
-site runs ([terminal.md](../terminal.md#which-version-gets-installed)). A site that sets
+site runs ([terminal-reference.md](../terminal-reference.md#which-version-gets-installed)). A site that sets
 `TERMINAL_INSTALL_REF=vX.Y.Z` installs that tag from the repository; with `TERMINAL_INSTALL_FROM_PYPI=true`
 as well, it tries the release on PyPI first ([after the first release](#after-the-first-release)).
 

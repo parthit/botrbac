@@ -225,9 +225,9 @@ def test_the_flag_is_off_by_default_and_read_from_the_environment(monkeypatch) -
     assert Settings().terminal_install_from_pypi is True
     for path in (
         ".env.example",
-        "docs/self-hosting.md",
+        "docs/settings.md",
         "docs/maintainers/releasing.md",
-        "docs/terminal.md",
+        "docs/terminal-reference.md",
     ):
         assert "TERMINAL_INSTALL_FROM_PYPI" in (REPO / path).read_text(), path
 
@@ -655,8 +655,9 @@ def test_the_guides_never_send_anyone_to_uninstall_the_old_package_by_hand() -> 
     assert "Do not uninstall it" in guide and "/terminal/install.sh | sh -s --" in guide
     assert "uv tool uninstall scoped-drive-mcp" not in guide
     terminal = (REPO / "docs" / "terminal.md").read_text()
-    assert "on its own deletes the `botrbac` command" in terminal
-    assert "uv tool uninstall scoped-drive-mcp &&" not in terminal
+    reference = (REPO / "docs" / "terminal-reference.md").read_text()
+    assert "on its own deletes the `botrbac` command" in reference
+    assert "uv tool uninstall scoped-drive-mcp &&" not in terminal + reference
     assert "Remove the program: `uv tool uninstall botrbac`" in terminal
     for path in ("docs/terminal.md", "docs/terminal-agent-setup.md", "CONTRIBUTING.md"):
         assert "the package is named `scoped-drive-mcp`" not in (REPO / path).read_text(), path

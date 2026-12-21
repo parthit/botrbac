@@ -47,7 +47,7 @@ the app and under **Connections** afterwards, and it starts **off** for every ap
 connected before the Vault existed. With the switch off the two tools are neither listed nor callable.
 
 Two kinds of caller never get the Vault through `/mcp`: a pre-shared `API_TOKENS` entry (it has no switch to turn on)
-and a call through a named role (`/mcp/role/<role>`). Any level can read once switched on: reading a
+and a call through a file list (`/mcp/role/<role>`). Any level can read once switched on: reading a
 value is a read, so **Read only** is enough.
 
 An app with the **Vault** switch on can read every item you added yourself, unless you narrowed that

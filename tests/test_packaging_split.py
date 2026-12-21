@@ -291,7 +291,7 @@ def test_the_pypi_description_has_no_link_that_only_works_in_the_repository() ->
         in text
     )
     assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/images/request.png)" in text
-    assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/sharing.md#mailbox)" in text
+    assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/mailbox.md#mailbox)" in text
     # Anchors on the page and addresses that were absolute are as they were.
     assert "](#run-your-own-copy)" in text and "](https://botrbac.com)" in text
     assert "blob/v1.2.3/https" not in text and "blob/v1.2.3/#" not in text

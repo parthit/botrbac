@@ -39,7 +39,7 @@ flowchart TB
 
 Every request is checked three times before any file content is fetched: the assistant's access level,
 then Google, which lets Bot RBAC open only the files you picked in
-Google's file picker, then your list ([details](docs/security.md#two-walls)).
+Google's file picker, then your list ([details](docs/security-details.md#two-walls)).
 
 **Five words used everywhere**
 
@@ -210,7 +210,7 @@ Extras, all built on the same check. Skip them when you judge the core.
 | [Sharing](docs/sharing.md) | Pair with a person; share items or send files | Beta |
 | [Gmail](docs/gmail.md), [X](docs/twitter.md) | Read the labels, accounts and lists you allow | Experimental |
 | [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
-| [Mailbox and plans](docs/sharing.md#mailbox) | Your own assistants message each other | Experimental |
+| [Mailbox and plans](docs/mailbox.md#mailbox) | Your own assistants message each other | Experimental |
 | [Tab Guard](docs/tab-guard.md) | Keeps an assistant's browser extension off sites you name | Experimental |
 | [Sandbox VM](docs/sandbox-vm.md), [agent identity](docs/agent-identity.md) | An isolated Linux sandbox; agents with their own signed grants | Experimental |
 
@@ -226,7 +226,7 @@ inside WSL).
 | `botrbac[vm]` | That, plus the sandbox's rules-checked filesystem (a prototype; needs libfuse). |
 
 The Terminal page of a site gives the install command for its exact version
-([which version gets installed](docs/terminal.md#which-version-gets-installed)).
+([which version gets installed](docs/terminal-reference.md#which-version-gets-installed)).
 
 ## Documentation
 

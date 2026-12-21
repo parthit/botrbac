@@ -7,7 +7,7 @@ row per tool call ([Which call did what](#which-call-did-what)). Everything else
 
 Terminal's hooks read what an agent *asks for*: tool names, programs in a shell command, paths
 written in the call. A path built at run time (`f=.e; cat ${f}nv`, a script, a compiled
-program) gets past them ([What it can and cannot guarantee](terminal.md#what-it-can-and-cannot-guarantee)).
+program) gets past them ([What it can and cannot guarantee](terminal-reference.md#what-it-can-and-cannot-guarantee)).
 The sandbox checks what the agent *does*: the agent runs in a Linux sandbox and sees your folder
 only through a filesystem that checks every lookup, listing, open, create, rename and delete
 against file rules. However the path was built, the kernel sends the operation there.
@@ -626,7 +626,7 @@ is sent to a second model to judge: you get counts and names, and decide yoursel
 
 The same row counts a call that keeps failing: `"repeat": 4` on the fourth failure in a row of the
 same call with the same input (the paper's "try-fail-re-reason" loop). Terminal's own hooks count
-this outside the sandbox too; see [terminal.md](terminal.md#a-call-that-keeps-failing).
+this outside the sandbox too; see [terminal-reference.md](terminal-reference.md#a-call-that-keeps-failing).
 
 **On the website.** When the run ends, `vm run` hands each `call` row to the audit queue as an
 `effects` row, if the computer is logged in (at most 2,000 per run; the rest stay in the file).

@@ -2,7 +2,7 @@
 
 What a connected assistant can call, by role. Pairing, the mailbox and sharing between people are in [sharing.md](sharing.md).
 
-Through a named role's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first seven tools, the
+Through a file list's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first seven tools, the
 write tools for your own files (`save_export`, `create_folder`, `create_doc`, `upload_file`,
 `update_file_content`, `rename_file`, `trash_file`) and the chunked upload tools (`start_upload`,
 `append_chunk`, `finish_upload`, `cancel_upload`, into the role's own folders only) are offered, at the lower
@@ -38,19 +38,19 @@ A tool that is offered is listed only once its feature is set up ([below](#which
 | `mark_read(msg_ids)` | ✓ | ✓ | ✓ |
 | `list_attachments(thread_id? \| msg_id?)` (files on messages; needs `attachments:read`, [below](#files-on-messages-attachments)) | ✓ | ✓ | ✓ |
 | `get_attachment(attachment_id, byte_offset?)` | ✓ | ✓ | ✓ |
-| `list_assistants()` (your other assistants you can reach, [sharing.md](sharing.md#working-together)) | ✓ | ✓ | ✓ |
+| `list_assistants()` (your other assistants you can reach, [mailbox.md](mailbox.md#working-together)) | ✓ | ✓ | ✓ |
 | `set_status(status?, about?)` | ✓ | ✓ | ✓ |
 | `list_tasks(role?, state?, to?, link_id?, limit?)` | ✓ | ✓ | ✓ |
 | `search_messages(query, limit?)` | ✓ | ✓ | ✓ |
 | `read_board(key?, to?, link_id?)` | ✓ | ✓ | ✓ |
 | `write_board(key, text, to?, link_id?, if_absent?, expect_version?, ttl_seconds?)` | ✓ | ✓ | ✓ |
 | `erase_board(key, to?, link_id?)` | ✓ | ✓ | ✓ |
-| `start_plan(title, steps, goal?, to?, link_id?)` (work in several steps, [sharing.md](sharing.md#plans-work-in-several-steps)) | ✓ | ✓ | ✓ |
+| `start_plan(title, steps, goal?, to?, link_id?)` (work in several steps, [mailbox.md](mailbox.md#plans-work-in-several-steps)) | ✓ | ✓ | ✓ |
 | `list_plans(state?, to?, link_id?, limit?)` | ✓ | ✓ | ✓ |
 | `get_plan(plan_id)` | ✓ | ✓ | ✓ |
 | `update_step(plan_id, step, status, result?)` | ✓ | ✓ | ✓ |
 | `change_plan(plan_id, add_steps?, cancel?, reason?)` | ✓ | ✓ | ✓ |
-| `list_checkouts()` (what your assistants hold, [sharing.md](sharing.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
+| `list_checkouts()` (what your assistants hold, [mailbox.md](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file)) | ✓ | ✓ | ✓ |
 | `checkout(file_id, ttl_seconds?, note?)` |  | ✓ | ✓ |
 | `checkin(file_id)` |  | ✓ | ✓ |
 | `get_webhook()` | ✓ | ✓ | ✓ |
@@ -127,12 +127,12 @@ The only Gmail write is saving a draft: nothing sends, labels or deletes mail.
 
 `vault_list` and `vault_read` also need one of the app's own Vault switches, which start off for every
 app: **Vault** to read every item, or **Save to Vault**, which also allows `vault_save` and reading
-back the items that name the app ([vault.md](vault.md#which-assistants)). An API token and a named
-role never get the Vault tools.
+back the items that name the app ([vault.md](vault.md#which-assistants)). An API token and a file
+list never get the Vault tools.
 
 Files on mailbox messages need two permissions of their own, `attachments:send` (attach files to
 `send_message` and `reply`) and `attachments:read` (`list_attachments`, `get_attachment`). Both are off for
-every app and every named role until the owner turns them on ([below](#files-on-messages-attachments)).
+every app and every file list until the owner turns them on ([below](#files-on-messages-attachments)).
 
 `read_file` returns text for files inside the owner's share, including files nested in a shared folder.
 Google Docs and Slides are exported as plain text. Google Sheets are exported as `.xlsx` (same Drive
@@ -221,7 +221,7 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 | --- | --- | --- |
 | `access_required` | the item is not on the Allowed list, or (Keys) the endpoint is outside what the saved key takes | show `approval_url`, wait, retry |
 | `permission_denied` | the connection's access level (or a switched-off tool) does not allow this tool; the message names the level it needs and where it is set | tell the human; do not retry |
-| `role_scope` | a named role does not include this item | tell the human; the owner edits the role, there is no approval link |
+| `role_scope` | a file list does not include this item | tell the human; the owner edits the role, there is no approval link |
 | `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
 | `access_denied` | the owner denied a request for this item (also from `request_access`) | do not ask again; tell the human |
 | `forbidden` | the action is not allowed on this item (e.g. renaming an item granted directly), or the item is outside the Allowed list on a deployment without access requests | do not retry |
@@ -260,7 +260,7 @@ Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not
 - `limits`: `max_chars` (text one read returns) and `max_bytes` (the largest file a read handles).
 
 It shows nothing the per-service list tools would not show the same caller: a service whose list tool the
-caller may not call is left out, a named role sees only the role's own items, and other people's names
+caller may not call is left out, a file list sees only the role's own items, and other people's names
 appear only in `list_shared_with_me`.
 
 ## Continuing a list, a search or a long read
@@ -406,7 +406,7 @@ per address every 5 minutes. The file is always served as a download (`applicati
 
 - for an app connected to `/mcp`, the owner ticks **Send attachments** and **Open attachments** on its card
   in **Connections**, **Assistants** (both need **Message your other assistants** too);
-- for a named role, the owner ticks them on the role ([roles.md](roles.md#files-on-messages)), and can also
+- for a file list, the owner ticks them on the role ([roles.md](roles.md#files-on-messages)), and can also
   limit which kinds of file (the table above) and how large a file (1, 5 or 10 MB) the role may open;
 - API tokens never have them.
 

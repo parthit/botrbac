@@ -16,10 +16,10 @@ Getting listed in search engines and MCP directories, with text ready to paste, 
    (`gh api repos/parthit/botrbac/private-vulnerability-reporting` answers `{"enabled":false}`),
    and [SECURITY.md](../../SECURITY.md) sends reporters to that form. Only the owner can turn it on:
    **Settings → Code security → Private vulnerability reporting**.
-3. **Merge and deploy what the docs already describe.** The CodeQL, Scorecard and Release workflows
-   exist in `.github/workflows/` but have not run on `main`. Their badges were left out of the README
-   until each has a green run ([releasing.md](releasing.md#after-the-first-release)). `/healthz` and `/readyz` answer only after the next deploy; `/health` and
-   `/health/ready` work today.
+   Turn on secret scanning, push protection and Dependabot security updates on the same page; they are off too.
+3. **Deploy what the docs already describe.** `scripts/site-check` says whether botrbac.com is up and refusing
+   what it should. CodeQL and Scorecard run green on `main`; the badges can go in the README
+   ([releasing.md](releasing.md#after-the-first-release)).
 
 ## Ready
 
@@ -27,7 +27,7 @@ Getting listed in search engines and MCP directories, with text ready to paste, 
   log, self-hosting. The [README](../../README.md#how-mature-each-part-is) labels everything else beta or
   experimental, and says all of it is pre-1.0.
 - `scripts/check` runs what CI's "Lint and test" job runs: lint, format, a strict type check of all of
-  `src/` and `api/`, the test suite (over 4,000 tests, no network) with a coverage floor (lines and branches), and the
+  `src/` and `api/`, the test suite (over 7,000 tests, no network) with a coverage floor (lines and branches), and the
   Node signer's tests. CI also audits the pinned dependencies.
 - The README shows the real dashboard (`scripts/make_screenshots.py` regenerates the pictures from
   made-up data).
@@ -111,7 +111,7 @@ the project on the core.
 **Is the Terminal CLI a security boundary?**
 Against an agent, it tries to be, and both self-reviews found ways around it that have since been
 fixed. Against the person who owns the computer, no: they can edit the cached policy.
-[terminal.md](../terminal.md#what-it-can-and-cannot-guarantee) lists what it cannot guarantee.
+[terminal-reference.md](../terminal-reference.md#what-it-can-and-cannot-guarantee) lists what it cannot guarantee.
 
 **What happens to my data if the hosted site goes away?**
 Your files stay in your Drive. For Drive, Bot RBAC stores your list, an encrypted token and an activity

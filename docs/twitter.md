@@ -91,7 +91,7 @@ link; a handle is looked up at X and compared by id. A post seen in an allowed l
 is not an allowed account can't be read alone with `twitter_read_post`.
 
 `list_allowed` shows the same accounts and lists under `services.x`. `twitter_read_timeline` and
-`twitter_search` return up to 100 posts in one call and have no further pages. Named roles
+`twitter_search` return up to 100 posts in one call and have no further pages. File lists
 (`/mcp/role/<role>`) carry Drive tools only, so the X tools are not available through one.
 
 Something not allowed and something that does not exist get the same `twitter_not_allowed` answer. Post

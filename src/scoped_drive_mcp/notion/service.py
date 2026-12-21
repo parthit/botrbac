@@ -426,7 +426,7 @@ class NotionService:
             {
                 "error": "notion_reconnect",
                 "message": (
-                    "Notion no longer accepts this connection. Ask the person to choose "
+                    "Notion no longer accepts this connection. Ask your human to choose "
                     f"Connect Notion again at {self._settings_url()}."
                 ),
             }
@@ -441,7 +441,7 @@ class NotionService:
                 "page_id": page_id,
                 "message": (
                     "That Notion page is not allowed for assistants, or does not exist. "
-                    f"The person can allow it at {where}. Call notion_list_pages to see "
+                    f"Your human can allow it at {where}. Call notion_list_pages to see "
                     "what is allowed."
                 ),
             }
@@ -705,11 +705,11 @@ class NotionService:
             {
                 "error": "notion_cannot_create",
                 "message": (
-                    "Notion refused to create a page. Nothing was changed. Tell the person: "
+                    "Notion refused to create a page. Nothing was changed. Tell your human: "
                     "Bot RBAC's Notion connection can read but not add pages. Whoever set up "
                     "the connection in Notion (Developer connections, Capabilities) has to "
-                    "turn on 'Insert content', and then the person chooses Connect Notion "
-                    f"again at {self._settings_url()}. It also happens when the person's own "
+                    "turn on 'Insert content', and then your human chooses Connect Notion "
+                    f"again at {self._settings_url()}. It also happens when your human's own "
                     "Notion account can view that page but not edit it."
                 ),
             }

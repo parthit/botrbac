@@ -1,10 +1,10 @@
-# File lists (named roles)
+# File lists
 
-**Status: beta.** The three levels for a connected app (read only, read and edit, full) are part of the core; named roles are newer. See the [maturity table](../README.md#how-mature-each-part-is).
+**Status: beta.** The three levels for a connected app (read only, read and edit, full) are part of the core; file lists are newer. See the [maturity table](../README.md#how-mature-each-part-is).
 
 A connected assistant reaches everything on your allowed list, at the level you gave it (read only, read and
-edit, or full). A **named role** is narrower: a named part of that list with its own level. The dashboard
-calls one a **file list**. You make them in **Connections → File lists**, and an assistant uses one by
+edit, or full). A **file list** is narrower: a named part of that list with its own level.
+You make them in **Connections → File lists**, and an assistant uses one by
 connecting to its address:
 
 ```
@@ -74,23 +74,23 @@ Claude's role) and replies. Grok still cannot open anything in Folder B itself, 
 Folder A. So each request between them takes one yes from you, in the assistant that received it; if
 that assistant is woken by a routine, the question waits in that session for you. To skip that yes for
 one pair, turn on **Let them work without asking** on its card under Activity → Mailbox
-([what it does](sharing.md#working-together)). **Treat as me**, next to it, goes further for one direction:
+([what it does](mailbox.md#working-together)). **Treat as me**, next to it, goes further for one direction:
 the receiving assistant then takes the other's messages as asked by you, without the untrusted mark. Both have a limit: when the
 sender may do less than the receiver (a lower level, other files, or no Keys, Gmail, Vault or X), the receiver
 keeps asking you unless you accept that on the same card. Two assistants with different roles, as in this
 example, can each open files the other cannot, so accept it for each direction you want
-([why](sharing.md#when-the-sender-may-do-less)).
+([why](mailbox.md#when-the-sender-may-do-less)).
 
 What the box does and does not do:
 
 - It adds only the mailbox tools (`request_link`, `list_links`, `send_message`, `list_inbox`,
   `check_messages`, `get_thread`, `reply`, `mark_read`, the wake-up webhook tools, and the ones for
-  [working together](sharing.md#working-together): `list_assistants`, `set_status`, `list_tasks`,
+  [working together](mailbox.md#working-together): `list_assistants`, `set_status`, `list_tasks`,
   `search_messages`, `read_board`, `write_board`, `erase_board`, and the plan tools `start_plan`,
   `list_plans`, `get_plan`, `update_step`, `change_plan`). Messages and board notes are text, up to
   16 KB (16384 bytes). A message can name file ids, and the reader opens them only if its own role has
   them. Files go with a message only if you also tick the attachment boxes ([below](#files-on-messages)).
-- [Checkouts](sharing.md#checkouts-one-assistant-at-a-time-on-a-file) are not part of a role, with or
+- [Checkouts](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file) are not part of a role, with or
   without this box: `checkout`, `checkin` and `list_checkouts` are refused through a role's address. A
   hold one of your other apps has still stops the role's writes there (`checked_out`). Unless this box
   is ticked, that answer leaves out the hold's note and who holds it, so no text reaches the role that
@@ -147,7 +147,7 @@ claude mcp add --transport http --callback-port 8787 drive-researcher https://bo
 Claude Code signs in through a callback on your own computer, `http://localhost:<port>/callback`, on a
 random port unless `--callback-port` fixes it. The server accepts only `http://localhost:8787/callback`
 (and `127.0.0.1`), and only when `OAUTH_LOOPBACK_CALLBACK=1` is set
-([self-hosting.md](self-hosting.md#reference-all-environment-variables)). Without that setting the sign-in
+([settings.md](settings.md#reference-all-environment-variables)). Without that setting the sign-in
 is refused; the Connections page then offers `claude mcp add --web …` instead, which adds the address as a
 claude.ai connector (a paid claude.ai plan) and signs in through claude.ai's callback.
 

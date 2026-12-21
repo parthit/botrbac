@@ -6,14 +6,17 @@ Pick the group that fits what you are doing. The [README](../README.md) is the p
 
 | Page | What it covers |
 | --- | --- |
+| [glossary.md](glossary.md) | What each word means, and the older words for the same thing |
 | [faq.md](faq.md) | Everyday questions and problems, in plain words |
-| [roles.md](roles.md) | File lists (named roles): giving an agent only part of your list |
-| [sharing.md](sharing.md) | Pairing with people, sharing and sending files, the mailbox |
+| [roles.md](roles.md) | File lists: giving an agent only part of your list |
+| [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
+| [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |
 | [notion.md](notion.md), [onedrive.md](onedrive.md), [gmail.md](gmail.md), [twitter.md](twitter.md) | The optional connections |
 | [keys.md](keys.md) | Keys: letting an assistant call an API with a key it never holds |
 | [vault.md](vault.md) | The Vault: API keys and small files an assistant sees by name and reads only by asking, each read logged |
 | [terminal.md](terminal.md) | The `botrbac` command: roles for coding agents on your computer |
+| [terminal-reference.md](terminal-reference.md) | How commands and edits are checked, offline use, and the limits |
 | [tab-guard.md](tab-guard.md) | Tab Guard, the Chrome extension for assistants in the browser |
 | [agent-identity.md](agent-identity.md) | Agents that connect with their own signed grants |
 | [sandbox-vm.md](sandbox-vm.md) | The sandbox VM prototype |
@@ -24,7 +27,9 @@ Pick the group that fits what you are doing. The [README](../README.md) is the p
 | --- | --- |
 | [self-hosting.md](self-hosting.md) | Setting it up on Vercel or on your computer, and every setting |
 | [teams.md](teams.md) | One copy for several people: who may sign in, adding and removing people |
-| [security.md](security.md) | What it protects, what is stored, and how to cut access off |
+| [settings.md](settings.md) | Every environment variable |
+| [security.md](security.md) | What it protects and does not, what is stored, and how to cut access off |
+| [security-details.md](security-details.md) | Every security rule, for someone reviewing the code |
 | [operations.md](operations.md) | Health checks, logs, alerts, backups, upgrades |
 | [incident-response.md](incident-response.md) | What to do when a token or key may have leaked |
 | [agent-setup.md](agent-setup.md), [terminal-agent-setup.md](terminal-agent-setup.md) | Instructions a coding agent follows to set it up for you |

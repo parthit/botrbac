@@ -34,7 +34,12 @@ Neither body ever holds configuration, counts or error text.
 or less often, and alert when it is not 200 twice in a row. That one URL covers the function, its
 settings and the store. Once a minute is about 43,000 store reads a month, which fits Upstash's free
 plan; a free-tier monitor with a 5-minute interval is enough for a personal copy. Nothing in this
-repository signs up for or configures a monitor.
+repository signs up for a monitor.
+
+**After a deploy**, run `scripts/site-check https://<your-domain>`. It needs no sign-in and changes nothing:
+it checks that the site, its storage and the sign-in address answer, that `/mcp` refuses a missing or made-up
+token, and that the dashboard asks a stranger to sign in. For botrbac.com, GitHub Actions runs it after each
+production deploy and every 3 hours (`.github/workflows/site-check.yml`); GitHub emails the maintainer when it fails.
 
 ### Request ids
 
@@ -200,7 +205,7 @@ people sent each other, which are held for a day or so and expire.
 - **Upstash Redis:** use the backup or export in the Upstash console (what is offered depends on the
   plan), or copy the `sdm:*` keys with any Redis client.
 - **Moving from Redis to Postgres** is built in: with both configured, the Redis data is copied to
-  Postgres once and Postgres is used from then on ([self-hosting.md](self-hosting.md#reference-all-environment-variables)).
+  Postgres once and Postgres is used from then on ([settings.md](settings.md#reference-all-environment-variables)).
   The copy runs only into a Postgres that holds none of the admin's records yet, and once it is done it
   marks Redis as moved, so it never runs again, even if someone deletes the flag in Postgres. **Remove the
   Redis variables (`KV_REST_API_*` / `UPSTASH_REDIS_REST_*`) once the move is done**, and disconnect the

@@ -80,7 +80,7 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
 - Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
   page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
   on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files
-  with its own MCP address is a **file list** (Connections → File lists; `agent_roles` and “named role”
+  with its own MCP address is a **file list** (Connections → File lists; `agent_roles` and “file list”
   in code and docs); a computer's list of tools is a **tool role** (Terminal → Tool roles). Pages under
   tabs keep one title (Inbox, Terminal) and the tab names the part; locations in text are written with ›.
 - A guide with four or more `<h2 id>` sections gets an "On this page" list (`site/_layout.html`, built by
