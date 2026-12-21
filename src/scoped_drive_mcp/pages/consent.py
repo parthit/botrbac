@@ -6,6 +6,7 @@ import hmac
 import html
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from urllib.parse import urlencode, urlsplit
 
@@ -26,6 +27,22 @@ from ..policy import FEATURES, chosen_features, feature_default, switches_off
 from .kit import FormHandler, Handler, Kit
 
 logger = logging.getLogger(__name__)
+
+
+# How long Files offers the way back to a connection that waits for a first file.
+UNFINISHED_SECONDS = 30 * 60
+
+
+def unfinished_connection(request: Request) -> dict[str, str] | None:
+    """The approval page this person left to pick a first file: its assistant's name and
+    its address. The page checks the whole request again when it opens."""
+    raw = request.session.get("mcp_auth")
+    if not isinstance(raw, dict) or not raw.get("name"):
+        return None
+    if time.time() - int(raw.get("at") or 0) > UNFINISHED_SECONDS:
+        return None
+    asked = {k: v for k, v in raw.items() if v and k not in ("consent_id", "name", "at")}
+    return {"name": str(raw["name"]), "href": f"/oauth/authorize?{urlencode(asked)}"}
 
 
 @dataclass(frozen=True)
@@ -164,7 +181,15 @@ def consent_pages(kit: Kit) -> ConsentPages:
             # The Vault always starts unticked too: stored secrets are chosen per app.
             vault_on = agent_role is None and ctx.item_vault is not None
             consent_id = secrets.token_urlsafe(16)
+            platform = ctx.mcp_oauth.platform(pending.redirect_uri)
             request.session["mcp_auth"] = {**pending.to_dict(), "consent_id": consent_id}
+            # Nothing allowed yet: the page offers to pick a file first, and Files then
+            # offers the way back here (unfinished_connection). Only for a while: the
+            # assistant does not wait for ever.
+            list_empty = agent_role is None and await blocking(ctx.nothing_allowed)
+            if list_empty:
+                request.session["mcp_auth"]["name"] = platform.label
+                request.session["mcp_auth"]["at"] = int(time.time())
             await remember_pending(request)
             return_host = urlsplit(pending.redirect_uri).hostname or pending.redirect_uri
             here = request.url.path + ("?" + request.url.query if request.url.query else "")
@@ -175,16 +200,14 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 client_name=pending.client_name,
                 # Named by where the approval goes, which the allow list vouches for, not
                 # by the name the app chose for itself.
-                platform=ctx.mcp_oauth.platform(pending.redirect_uri),
+                platform=platform,
                 scope=SCOPE,
                 requested_scope=pending.requested_scope,
                 return_host=return_host,
                 consent_id=consent_id,
                 switch_next=here,
                 agent_role=agent_role,
-                # Nothing allowed yet: the page says so, or the person goes back to the
-                # assistant and finds it can open nothing.
-                list_empty=agent_role is None and await blocking(ctx.nothing_allowed),
+                list_empty=list_empty,
                 role_shared=(
                     len(await blocking(ctx.agent_roles.shared))
                     if agent_role is not None and ctx.agent_roles is not None

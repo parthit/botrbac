@@ -15,16 +15,16 @@
 {% block content %}
 <section class="hero">
   <h1>Pick what agents see.<br>Refuse the rest.</h1>
-  <p class="sub">You pick what each AI agent may use; everything else is refused. Claude, ChatGPT or Grok open only the Drive, Notion and OneDrive files you allow. Claude Code or Codex use only tools you choose.</p>
+  <p class="sub">You pick what each AI agent may use; everything else is refused. Claude, ChatGPT or Grok open only the Google Drive, Notion and OneDrive files you allow, and ask you for anything else.</p>
   {#- Google asks for the data disclosure right before the sign-in button: keep it there. -#}
-  <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick. Each computer you add to Terminal is its own approval.</p>
+  <p class="disclosure short">Signing in shares only your email. Google Drive access is a separate step, limited to the files you pick.</p>
   <div class="ctas">
     {% with href="/login", track="Sign in: hero" %}{% include "_google_button.html" %}{% endwith %}
     <a class="btn ghost cta-more" href="/docs/how-it-works" data-track="See how it works">See how it works</a>
   </div>
   <p class="cost-note">Free and open source · MIT licence · <a href="{{ site.repo_url }}" rel="noopener" data-track="GitHub: hero">Read the code</a></p>
   <ul class="trust">
-    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the files and tools.</b> Nothing else is reachable.</span></li>
+    <li><i class="sq" aria-hidden="true"></i><span><b>You choose the files and tools.</b> Nothing else is reachable through Bot RBAC.</span></li>
     <li><i class="sq ok" aria-hidden="true"></i><span><b>Checked on every call.</b> The rest is refused and logged.</span></li>
   </ul>
   <p class="define" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools. Read what <a href="/docs/access-control-for-ai-assistants">RBAC for AI assistants</a> means.</p>

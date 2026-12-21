@@ -59,6 +59,7 @@
 </head>
 <body>
 {% from "_icons.html" import icon %}
+{% from "_stage.html" import stage as menu_stage %}
 {% macro current(on) %}{% if on %}class="on" aria-current="page"{% endif %}{% endmacro %}
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -90,17 +91,18 @@
           button names the part being shown, so the bar always says where you are.
           (Pages share these names: `here` and `more` are taken.) -#}
       {%- set menu_more = [
-        ("/sharing", "sharing", "Sharing", "with people you trust", nav.startswith('/shar'), True),
-        ("/activity?tab=mailbox", "mail", "Mailbox", "between your own assistants", in_mailbox, mailbox_part),
-        ("/files?tab=vault", "lock", "Vault", "passwords and API keys", in_vault or nav.startswith('/keys/'), vault_part),
-        ("/terminal", "terminal", "Terminal", "coding agents on your computer", nav.startswith('/terminal') or nav.startswith('/device'), terminal_tab),
+        ("/sharing", "sharing", "Sharing", "with people you trust", nav.startswith('/shar'), True, 'sharing'),
+        ("/activity?tab=mailbox", "mail", "Mailbox", "between your own assistants", in_mailbox, mailbox_part, 'mailbox'),
+        ("/files?tab=vault", "lock", "Vault", "passwords and API keys", in_vault or nav.startswith('/keys/'), vault_part, 'vault'),
+        ("/terminal", "terminal", "Terminal", "coding agents on your computer", nav.startswith('/terminal') or nav.startswith('/device'), terminal_tab, 'terminal'),
       ] %}
       {%- set menu_here = menu_more | selectattr(4) | map(attribute=2) | first %}
       <details class="nav-more{% if menu_here %} on{% endif %}">
         <summary>More{% if menu_here %}<span class="nav-here">: {{ menu_here }}</span>{% endif %}</summary>
         <div class="nav-more-menu">
-          {% for href, mark, label, what, on, offered in menu_more if offered %}
-          <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}<span>{{ label }} <span class="nav-what">{{ what }}</span></span></a>
+          <p class="nav-note">Optional. You don’t need these to give an assistant files.</p>
+          {% for href, mark, label, what, on, offered, part in menu_more if offered %}
+          <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}<span>{{ label }} {{ menu_stage(part) }} <span class="nav-what">{{ what }}</span></span></a>
           {% endfor %}
         </div>
       </details>

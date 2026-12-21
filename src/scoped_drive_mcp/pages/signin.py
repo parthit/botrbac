@@ -129,6 +129,7 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             request,
             "login.html",
             next=next_url,
+            for_terminal=next_url.startswith(("/device", "/terminal")),
             purpose=purpose,
             purpose_hint=hint,
             signed_out={"1": "here", "all": "all"}.get(

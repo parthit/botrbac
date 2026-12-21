@@ -164,7 +164,10 @@ A summary; each item is described in full below.
 - A tool call with a missing or wrong argument, or an unknown pairing id, gets a plain sentence saying what to do.
 - **A shorter menu.** Overview, Inbox, Files, Connections and Activity stay in the bar; Sharing, Mailbox, Vault and
   Terminal are under **More**. Mailbox and Vault are pages of their own now. Their addresses are the same.
-- Approving an assistant while your Allowed list is empty says so, and where to pick a file.
+- Approving an assistant while your Allowed list is empty: the page suggests picking a file first, and Files then offers
+  **Finish connecting**, so the assistant has something to open.
+- The approval page says that an assistant's own Google Drive connector goes around Bot RBAC, and that **Shared with me**
+  with Read and edit can also send files. A connected OneDrive, X or Gmail card says the service opens the whole account.
 - Files › Allowed says an item on a file list is still open to assistants without one.
 - Tab Guard 0.3.0 holds a tab within about 30 to 60 milliseconds of an assistant taking it (it was 60 to 80), and keeps
   holding it when the assistant lets go and takes it again at once.

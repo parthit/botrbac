@@ -9,6 +9,12 @@
 <h1>Files</h1>
 {{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 <p class="muted lead"><b>Allow</b> lets your own assistants use an item; an allowed folder includes everything inside it.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% else %} To share with a person, <a href="/sharing#pair-start">invite them</a> first.{% endif %}</p>
+{% if unfinished %}
+<div class="warn action-banner" id="unfinished-connection">
+  <p><b>{{ unfinished.name }} is waiting to connect.</b> {% if allow_count %}You have allowed {{ allow_count }} item{{ "" if allow_count == 1 else "s" }}. Finish when you are ready.{% else %}Allow a file or folder first, then finish.{% endif %}</p>
+  <a class="btn{{ ' primary' if allow_count }}" href="{{ unfinished.href }}">Finish connecting</a>
+</div>
+{% endif %}
 {% if picking %}
 <div class="warn">Choosing an item for this request:
   <b>{{ picking.description or picking.file_name or "a file the assistant asked for" }}</b>.

@@ -192,9 +192,5 @@
   {% endif %}
 </div>
 {% endfor %}
-<section class="card pair-own" id="pair-own" aria-labelledby="pair-own-title">
-  <div class="card-head"><h2 id="pair-own-title">Pair two of your own assistants</h2>{{ stage("mailbox") }}</div>
-  <p>Let two assistants you connected, say Claude and Cursor, send each other messages. That is separate from sharing with people and lives with their messages, under Activity.</p>
-  <p><a class="btn" href="/activity?tab=mailbox#pairs">Your paired assistants{% if own_pair_count %} <span class="count" aria-label="{{ own_pair_count }} waiting for your approval">{{ own_pair_count }}</span>{% endif %}</a></p>
-</section>
+<p class="muted" id="pair-own">Want two of <b>your own</b> assistants to message each other? That is in <a href="/activity?tab=mailbox#pairs">More › Mailbox{% if own_pair_count %} <span class="count" aria-label="{{ own_pair_count }} waiting for your approval">{{ own_pair_count }}</span>{% endif %}</a>.</p>
 {% endblock %}

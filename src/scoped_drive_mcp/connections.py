@@ -48,6 +48,9 @@ class Connection:
     rows (what the provider opens to Bot RBAC, what assistants get, what never happens)."""
     warning: str = ""
     """Something the person meets on the provider's side before its consent screen."""
+    whole: str = ""
+    """For a service that can't be limited on its own side: said on its card while it is
+    connected, when `facts` no longer show."""
 
     def scopes_too_wide(self, granted: Iterable[str]) -> bool:
         """True when Google granted anything outside `allowed_scopes`."""
@@ -132,6 +135,7 @@ ONEDRIVE = Connection(
     key="onedrive",
     name="OneDrive",
     provider="microsoft",
+    whole="Microsoft gives Bot RBAC your whole OneDrive. Your Allowed list is the only limit.",
     scopes=ONEDRIVE_SCOPES,
     required_scope=ONEDRIVE_REQUIRED_SCOPE,
     allowed_scopes=ONEDRIVE_ALLOWED_SCOPES,
@@ -167,6 +171,7 @@ TWITTER = Connection(
     key="twitter",
     name="X (Twitter)",
     provider="twitter",
+    whole="X gives Bot RBAC all your X account can see. Your Allowed list is the only limit.",
     scopes=TWITTER_READ_SCOPES,
     required_scope="tweet.read",
     allowed_scopes=frozenset(TWITTER_READ_SCOPES),
@@ -261,6 +266,7 @@ GMAIL = Connection(
     key="gmail",
     name="Gmail",
     provider="gmail",
+    whole="Google gives Bot RBAC all your email. The labels you allow are the only limit.",
     scopes=GMAIL_SCOPES,
     required_scope=GMAIL_READONLY_SCOPE,
     allowed_scopes=GMAIL_ALLOWED_SCOPES,

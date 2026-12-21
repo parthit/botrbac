@@ -119,14 +119,12 @@
   {% for row in main %}{{ service_card(row, next) }}{% endfor %}
   {% if vault_feature and vault_used %}{{ vault_card() }}{% endif %}
 </div>
-{% if others or unoffered or (vault_feature and not vault_used) %}
+{% if others or unoffered %}
 <details class="extras" id="extras">
-  <summary>Add another service <span class="muted">{{ (others | map(attribute="connection.name") | list + (["Vault"] if vault_feature and not vault_used else [])) | join(", ") or "none on this server" }}</span></summary>
+  <summary>Add another service <span class="muted">{{ others | map(attribute="connection.name") | join(", ") or "none on this server" }}</span></summary>
   <p class="muted">Optional. An extra gives an assistant nothing until you set it up and allow items from it.</p>
 <div class="grid">
   {% for row in others %}{{ service_card(row, next) }}{% endfor %}
-  {#- The Vault is no service, but it is the other thing an assistant can be given. -#}
-  {% if vault_feature and not vault_used %}{{ vault_card() }}{% endif %}
   {#- Services this server could offer but whose app keys aren't set: named, so nobody
       wonders where Notion or OneDrive went. -#}
   {% set guide = {"notion": "/docs/notion-ai-assistant-access", "onedrive": "/docs/onedrive-ai-assistant-access"} %}
@@ -198,10 +196,11 @@
     </div>
     {% if with_features %}
     <input type="hidden" name="features_shown" value="{{ features_shown }}">
-    {#- Open when any is on, so what an assistant was given is never out of sight. -#}
-    {% set shown_parts = features_shown.split(',') %}{% set on = a.features.items() | selectattr(0, 'in', shown_parts) | selectattr(1) | list | length %}
-    <details class="extras" id="extras-{{ a.id }}"{% if on %} open{% endif %}>
-    <summary>Extras <span class="muted">{{ on ~ " on" if on else "none on" }}</span></summary>
+    {#- Folded, with what is on named in the summary: never out of sight, and not in the way
+        of the access level. -#}
+    {% set shown_parts = features_shown.split(',') %}{% set on = a.features.items() | selectattr(0, 'in', shown_parts) | selectattr(1) | map(attribute=0) | map('extra_name') | join(', ') %}
+    <details class="extras" id="extras-{{ a.id }}">
+    <summary>Extras <span class="muted">{{ "On: " ~ on if on else "none on" }}</span></summary>
     <span class="features-anchor" id="features-{{ a.id }}"></span>
     <fieldset>
       <legend class="sr-only">Extras</legend>
@@ -210,7 +209,7 @@
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_send" value="on"{% if a.features.mailbox and a.features.attachments_send %} checked{% endif %}> <span>Send attachments <span class="muted hint">docs, patches and images with its messages; needs the Mailbox</span></span></label>{% endif %}
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_read" value="on"{% if a.features.mailbox and a.features.attachments_read %} checked{% endif %}> <span>Open attachments <span class="muted hint">files your other assistants send it; HTML and SVG are never opened</span></span></label>{% endif %}
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_teamwork" value="on"{% if a.features.teamwork %} checked{% endif %}> <span>Plans, board and checkouts <span class="muted hint">work in steps, shared notes, held files and wake-ups; ticked by itself once your assistants use one</span></span></label>{% endif %}
-      {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Shared with me {{ stage("sharing") }} <span class="muted hint">what paired people share with you</span></span></label>{% endif %}
+      {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Shared with me {{ stage("sharing") }} <span class="muted hint">what paired people share with you; with Read and edit, also send them files</span></span></label>{% endif %}
       {% if x_feature or gmail_feature %}<p class="features-group">Other services</p>{% endif %}
       {% if x_feature %}<label class="check"><input type="checkbox" name="feature_x" value="on"{% if a.features.x %} checked{% endif %}> <span>X (Twitter) {{ stage("twitter") }} <span class="muted hint">read and search what you allow on Files › From X</span></span></label>{% endif %}
       {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you <span class="muted hint">post, reply, like, repost: what you turned on under From X{% if a.role == 'viewer' %}; needs Read and edit{% endif %}</span></span></label>{% endif %}

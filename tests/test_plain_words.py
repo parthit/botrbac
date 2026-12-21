@@ -1,6 +1,7 @@
 """Sentences on the dashboard that must match what the server does, and markup that must
 never be shown as text."""
 
+import html
 import re
 
 import pytest
@@ -56,3 +57,38 @@ def test_a_reconnect_message_speaks_to_its_reader() -> None:
     said = "X no longer accepts this connection. Ask your human to choose Connect X again."
     exc = PayloadToolError({"error": "twitter_reconnect", "message": said})
     assert for_owner(exc, "") == ("X no longer accepts this connection. Choose Connect X again.")
+
+
+def test_the_way_back_to_a_waiting_connection(owner_c) -> None:
+    created = register(owner_c, GROK, name="Grok Bot")
+    _verifier, params = auth_params(created.json()["client_id"], GROK)
+    assert "unfinished-connection" not in owner_c.get("/files").text
+    owner_c.get("/oauth/authorize", params=params)
+    waiting = owner_c.get("/files").text
+    assert "is waiting to connect" in waiting and "Allow a file or folder first" in waiting
+    post(owner_c, "/grant", file_id="proj")
+    banner = owner_c.get("/files").text.split('id="unfinished-connection"')[1].split("</div>")[0]
+    back = html.unescape(re.search(r'href="([^"]+)"', banner).group(1))
+    page = owner_c.get(back)
+    assert page.status_code == 200 and "consent-empty" not in page.text
+    assert params["state"] in back and "consent_id" not in back
+    # Something is allowed now, so an ordinary approval page leaves no banner behind.
+    assert "unfinished-connection" not in owner_c.get("/files").text
+
+
+def test_a_service_that_opens_the_whole_account_says_so_while_connected() -> None:
+    from scoped_drive_mcp.connections import CONNECTIONS
+
+    assert {k for k, c in CONNECTIONS.items() if c.whole} == {"onedrive", "twitter", "gmail"}
+
+
+def test_the_menu_calls_the_extras_optional_and_marks_them(owner_c) -> None:
+    menu = owner_c.get("/overview").text.split('class="nav-more-menu"')[1].split("</details>")[0]
+    assert "Optional." in menu and "Beta" in menu and "Experimental" in menu
+
+
+def test_sign_in_mentions_terminal_only_on_the_way_there(p2_app) -> None:
+    c = client(p2_app)
+    said = "Each computer you add to Terminal"
+    assert said not in c.get("/login").text
+    assert said in c.get("/login?next=/device").text

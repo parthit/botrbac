@@ -27,6 +27,12 @@
     <p id="consent-app" class="small">The assistant calls itself “{{ client_name }}” <span class="muted">(not checked: any assistant can choose that name). Access goes to <b>{{ platform.host }}</b>.</span></p>
   </div>
 
+  {% if list_empty %}
+  <div class="warn" id="consent-empty">
+    <p><b>Pick a file first.</b> Your Allowed list is empty, so {{ platform.label }} could open nothing. Choose a file or folder, then come back here to finish: Files shows the way.</p>
+    <p><a class="btn primary" href="/files">Pick a file</a></p>
+  </div>
+  {% endif %}
   <h2>What it can do</h2>
   {% if agent_role %}
   <p id="consent-agent-role"><b>This connection is for your file list “{{ agent_role.name }}” only.</b>
@@ -40,12 +46,10 @@
   <dl class="outcome consent-can">
     <dt>Can use</dt>
     <dd>{% if agent_role %}Only the items on that file list, as far as you choose below. Everything else is refused.{% else %}The items on <b>your Allowed list</b>, as far as you choose below. Everything else is refused.{% endif %}</dd>
-    {% if list_empty and not agent_role %}
-    <dt>Right now</dt>
-    <dd id="consent-empty"><b>Your Allowed list is empty</b>, so {{ platform.label }} can open nothing yet. After you allow it, pick a file on <a href="/files" target="_blank" rel="noopener">Files<span class="sr-only"> (opens in a new tab)</span></a>, then go back and ask about it.</dd>
-    {% endif %}
     <dt>Never</dt>
     <dd>Changes who a file is shared with, or permanently deletes a file.</dd>
+    <dt>Not covered</dt>
+    <dd id="consent-own-connector">{{ platform.label }}’s own Google Drive connector, if it has one: that goes around Bot RBAC. Turn it off in {{ platform.label }}.</dd>
   </dl>
   {% if requested_scope and requested_scope != scope %}
   <details>
@@ -85,7 +89,7 @@
       {% if shared_on %}
       <label class="role"><input type="checkbox" name="feature_shared" value="on"{% if shared_default %} checked{% endif %}>
         <span><b>Shared with me</b> {{ stage("sharing") }}
-          <span class="muted">Read what paired people share with you, and files they send you.</span></span></label>
+          <span class="muted">Read what paired people share with you, and files they send you. With Read and edit, also send them files (which can’t be taken back) and change items they let you edit.</span></span></label>
       {% endif %}
       {% if x_on or gmail_on %}<p class="features-group">Other services</p>{% endif %}
       {% if x_on %}
@@ -124,7 +128,7 @@
     </details>
     {% endif %}
     <div class="actions">
-      <button class="primary" type="submit" name="decision" value="allow">Allow</button>
+      <button {% if not list_empty %}class="primary" {% endif %}type="submit" name="decision" value="allow">Allow</button>
       <button class="danger" type="submit" name="decision" value="deny">Deny</button>
     </div>
     <p class="muted small consent-after">After you choose, you go back to <b>{{ return_host }}</b>.

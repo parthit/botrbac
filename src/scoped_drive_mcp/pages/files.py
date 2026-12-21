@@ -45,6 +45,7 @@ from .common import (
     lookup_folders,
     normalize_page_token,
 )
+from .consent import unfinished_connection
 from .kit import FormHandler, Handler, Kit
 
 
@@ -666,6 +667,7 @@ def file_pages(kit: Kit) -> FilePages:
             request,
             "browse.html",
             has_pairing=has_pairing,
+            unfinished=unfinished_connection(request),
             q=q,
             folder=folder,
             picking=picking,

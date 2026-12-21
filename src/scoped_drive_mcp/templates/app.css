@@ -2740,3 +2740,5 @@ p#extras { margin-top: 20px; }
 /* A small heading between groups of extras (consent, assistant cards). */
 .features-group { margin: 14px 0 4px; color: var(--ink2); font-size: 14px; font-weight: 600; }
 .features-group:first-of-type { margin-top: 4px; }
+
+.nav-note { margin: 0; padding: 4px 10px 8px; color: var(--ink2); font-size: 13px; }

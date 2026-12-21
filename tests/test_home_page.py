@@ -33,8 +33,11 @@ def test_hero_says_what_bot_rbac_is_in_one_sentence(home) -> None:
     sub = re.search(r'<p class="sub">(.*?)</p>', hero, re.S)
     assert sub
     assert len(sub.group(1).split()) <= 35
-    for name in ("Claude,", "ChatGPT", "Drive", "Notion", "OneDrive", "Claude Code", "Codex"):
+    for name in ("Claude,", "ChatGPT", "Drive", "Notion", "OneDrive"):
         assert name in sub.group(1), name
+    # Files lead; coding agents have their own card right below.
+    audience = _section(home, '<section class="audience"')
+    assert "Claude Code" in audience and "Codex" in audience
 
 
 def test_hero_has_a_secondary_call_to_action(home) -> None:

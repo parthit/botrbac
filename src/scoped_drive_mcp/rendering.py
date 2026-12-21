@@ -374,7 +374,7 @@ def tool_label(tool: str) -> str:
         "update_file_content": "Edit a file",
         "rename_file": "Rename a file",
         "trash_file": "Move to trash",
-        "request_access": "Get a file",
+        "request_access": "Get access to it",
         "onedrive_list_folder": "List a OneDrive folder",
         "onedrive_read_file": "Read a OneDrive file",
         "onedrive_download_file": "Download a OneDrive file",
@@ -440,6 +440,22 @@ def started_text(by: Any) -> Markup:
     return Markup("Not recorded")
 
 
+# The extras by the names their boxes have on an assistant's card.
+_EXTRA_NAMES = {
+    "mailbox": "Mailbox",
+    "attachments_send": "sending attachments",
+    "attachments_read": "opening attachments",
+    "teamwork": "plans, board and checkouts",
+    "shared": "Shared with me",
+    "x": "X",
+    "x_write": "acting on X",
+    "gmail": "Gmail",
+    "gmail_drafts": "Gmail drafts",
+    "keys": "Keys",
+    "vault": "Vault",
+    "vault_save": "saving to Vault",
+}
+_env.filters["extra_name"] = lambda part: _EXTRA_NAMES.get(part, part)
 _env.globals["access_text"] = access_text
 _env.globals["access_more"] = access_more
 _env.globals["started_text"] = started_text

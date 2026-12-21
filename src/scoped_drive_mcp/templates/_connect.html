@@ -47,6 +47,7 @@
     {% else %}<span class="pill">Not connected</span>{% endif %}
   </div>
   <p class="muted">{{ conn.summary }}</p>
+  {% if row.connected and conn.whole %}<p class="muted small">{{ conn.whole }}</p>{% endif %}
   {% if row.detail %}<p class="small">{{ row.detail }}</p>{% endif %}
   {% if row.needs_reconnect %}
   <p class="warn" id="drive-ended">Google ended this connection, so your assistants can’t open your files until you connect again. Your allowed list is kept.</p>
