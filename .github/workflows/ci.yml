@@ -139,10 +139,13 @@ jobs:
   # coverage (the Linux run measures it). Then the wheel from "Package", installed and run
   # with the oldest and newest Python (scripts/smoke-install). One macOS job per run, not one
   # per Python: macOS runners are few, and a job left waiting for one is cancelled and turns
-  # the run red without having run anything.
+  # the run red without having run anything. For the same reason a pull request runs it only
+  # when it changes the CLI, its tests or the packaging ("Package" below works that out);
+  # main, the weekly run, a manual run and a release always run it.
   cli-macos:
     name: CLI tests and install (macOS)
     needs: package
+    if: needs.package.outputs.cli == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -207,10 +210,28 @@ jobs:
     name: Package
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      cli: ${{ steps.cli.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Two commits: on a pull request HEAD is the merge and its first parent is the base.
+          fetch-depth: 2
+
+      # Whether the macOS job has anything to prove. Always, except on a pull request that
+      # leaves the CLI, its tests and the packaging alone (scripts/cli-changed has the list).
+      # A diff that cannot be read counts as changed, and a moved file counts under both names.
+      - name: Does this change the CLI?
+        id: cli
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          changed=true
+          if [ "$EVENT" = pull_request ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
+            printf '%s\n' "$files" | scripts/cli-changed || { [ $? -eq 1 ] && changed=false; }
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
