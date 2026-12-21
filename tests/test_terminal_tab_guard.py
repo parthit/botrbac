@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import policy, state, tabguard
+from botrbac_cli import chrome, policy, state, tabguard
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
 from scoped_drive_mcp.terminal import present
@@ -29,6 +29,11 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv(policy.SESSION_ENV, raising=False)
     monkeypatch.setattr(tabguard, "_check_in", lambda: None)
+    # Not this computer's own browser policy.
+    folders = {b: (str(tmp_path / "etc" / b), d, k) for b, (_f, d, k) in chrome.BROWSERS.items()}
+    monkeypatch.setattr(chrome, "BROWSERS", folders)
+    monkeypatch.setattr(chrome, "MAC_PREFERENCES", str(tmp_path / "Managed Preferences"))
+    monkeypatch.setattr(chrome, "CLOUD_TOKENS", ())
     cache_policy(ROLE, name="Careful")
     return tmp_path
 
@@ -47,13 +52,46 @@ def _ask(message) -> dict:
 # ---- the host ----------------------------------------------------------------------
 
 
-def test_rules_come_from_the_computers_role() -> None:
+def _install_policy(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    blocked = {"runtime_blocked_hosts": ["*://*.chase.com"]}
+    text = json.dumps({"ExtensionSettings": {chrome.CLAUDE_EXTENSION: blocked}})
+    (folder / "botrbac.json").write_text(text)
+
+
+def test_the_popup_is_told_when_the_never_sites_have_no_chrome_policy(home, monkeypatch) -> None:
+    monkeypatch.setattr(chrome.sys, "platform", "linux")
+    # chase.com is never and also listed, so the policy can hold it.
+    note = _ask({"type": "rules"})["note"]
+    assert "never-sites" in note and note.endswith("run: botrbac chrome-policy")
+    _install_policy(home / "etc" / "chrome")
+    assert _ask({"type": "rules"})["note"] == ""
+    # Linked in another browser too: that one has its own policy.
+    assert main(["tab-guard", "install", "--browser", "edge"]) == 0
+    assert _ask({"type": "rules"})["note"].endswith("run: botrbac chrome-policy --browser edge")
+
+
+def test_install_says_when_the_never_sites_have_no_chrome_policy(home, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(chrome.sys, "platform", "linux")
+    assert main(["tab-guard", "install"]) == 0
+    assert capsys.readouterr().out.rstrip().endswith("run: botrbac chrome-policy")
+    _install_policy(home / "etc" / "chrome")
+    assert main(["tab-guard", "install"]) == 0
+    assert "chrome-policy" not in capsys.readouterr().out
+    cache_policy(["*", "site-read/mail.google.com"], name="Look")
+    assert main(["tab-guard", "install", "--browser", "edge"]) == 0
+    assert "chrome-policy" not in capsys.readouterr().out
+
+
+def test_rules_come_from_the_computers_role(monkeypatch) -> None:
+    monkeypatch.setattr(chrome, "policy_installed", lambda browser: None)
     reply = _ask({"type": "rules"})
     assert reply == {
         "ok": True,
         "role": "Careful",
         "limits": True,
         "site": "https://rbac.self-hosted.test",
+        "note": "",  # cannot be told: nothing is said
         "rules": {
             "only": ["google.com", "chase.com"],
             "off": ["chase.com"],
@@ -326,7 +364,15 @@ def test_the_shipped_extension_has_the_id_botrbac_links(capsys) -> None:
     digest = hashlib.sha256(base64.b64decode(manifest["key"])).hexdigest()[:32]
     assert "".join(chr(ord("a") + int(c, 16)) for c in digest) == tabguard.EXTENSION_ID
     # No remote code, and the worker's files are all there.
-    for name in ("sw.js", "rules.js", "guard.js", "popup.html", "popup.js", "blocked.html"):
+    for name in (
+        "sw.js",
+        "rules.js",
+        "guard.js",
+        "webrtc.js",
+        "popup.html",
+        "popup.js",
+        "blocked.html",
+    ):
         assert (folder / name).is_file()
     assert "http" not in (folder / "popup.html").read_text()
 

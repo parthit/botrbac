@@ -56,7 +56,9 @@ export function serve(port) {
       return;
     }
     res.setHeader("content-type", "text/html");
-    const page = PAGE.replaceAll("PORT", String(port));
+    // What a page's very first script can use, before anything else has run.
+    const early = "<!doctype html><script>self.early = typeof RTCPeerConnection + ' ' + typeof webkitRTCPeerConnection</script>";
+    const page = (req.url.startsWith("/early") ? early : "") + PAGE.replaceAll("PORT", String(port));
     res.end(req.url === "/with-worker" ? page + "<script>navigator.serviceWorker.register('/worker.js')</script>" : page);
   });
   // Enough of a WebSocket to say it opened: the handshake, and nothing after it.
