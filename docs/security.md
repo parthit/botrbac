@@ -97,7 +97,6 @@ the maintainer, on your own copy it is you ([what it does not protect against](#
 | A service (Drive, Notion, OneDrive, Gmail, X) | **Connections → Services → Disconnect**: deletes the stored token and asks the service to revoke it |
 | Everything, even if the server is gone | Remove Bot RBAC at each service: Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) (Drive and Gmail), Notion under Settings → Connections, Microsoft and X as in [operations.md](operations.md#the-hosted-instance-botrbaccom). The tokens the server holds stop working |
 | A person on your own copy | Take their address out of `ALLOWED_EMAILS` and redeploy, then **Reset** it on `/admin` ([teams.md](teams.md#remove-a-person)) |
-
 | Every browser you are signed in with | **Settings → Sign out everywhere** |
 | Your whole account | **Settings → Delete my account**: ends all of the above and deletes what is stored for you |
 

@@ -8,7 +8,8 @@
   <p>This is the privacy policy for Bot RBAC, linked from the Google sign-in screen
      and from the <a href="/">home page</a>.</p>
   <p>Bot RBAC is an access-control gateway between AI assistants and services you
-     connect: Google Drive, and optionally Notion and OneDrive. Signing in only identifies you.
+     connect: Google Drive, and optionally Notion, OneDrive, Gmail and X. The
+     <a href="/docs/terminal">Terminal</a> part checks coding agents on a computer you add. Signing in only identifies you.
      If you then connect a service, you choose the files, folders or pages an assistant
      may use from it. This server
      checks every call against that list. The list, and the assistant you connect, are
@@ -112,11 +113,14 @@
      longer used: it is deleted and revoked at Google when you reconnect or when the
      operator revokes old connections.</p>
   <p>File contents are read from Drive only to answer that request. This server does not
-     keep a copy, does not build a database of your files, and does not write contents,
-     file names, or search text to the activity log.</p>
+     build a database of your files, and does not write contents or search text to the
+     activity log. It holds a file only when you or an assistant hand it one: see
+     “Files held for a while” below.</p>
 
   <h2>What we store</h2>
+  <p>Always:</p>
   <ul>
+    <li>Your email address and the Google account number it belongs to, until you delete your account.</li>
     <li>The Google refresh token from connecting Google Drive, encrypted at rest, so the server can keep calling Drive
         after you close the browser. It is stored in Redis (Upstash) or Postgres, whichever
         this deployment uses.</li>
@@ -130,10 +134,36 @@
         the app gave for itself (its user agent) and, on Vercel, the two-letter country
         Vercel reports. The caller’s IP address is not written to it.</li>
     <li>A signed session cookie in your browser for about 8 hours. Signing out deletes
-        that cookie. It does not contain your files, and signing out does not delete the
+        that cookie. The server keeps a matching record for the same time, so you can sign out
+        everywhere. It does not contain your files, and signing out does not delete the
         stored refresh token or the list you ticked.</li>
     <li>If an assistant connects with OAuth: the name it registered and the tokens for
         that connection, so you can disconnect it.</li>
+  </ul>
+  <p>Only if you use that part. Each is encrypted before it is stored, unless it says otherwise:</p>
+  <ul>
+    <li><b>Vault and Keys.</b> The values you save, such as a password, an API key or a small
+        file, until you delete them or the end you set. Their names, descriptions and
+        web addresses are not encrypted. The last 1,000 requests to read a value are kept: which assistant, when, and
+        the reason it gave, never the value. A saved API key is sent only to the web address you
+        saved it for.</li>
+    <li><b>Files held for a while.</b> A file someone you paired with sends you, until you save or
+        delete it or its time runs out (a day, unless the person running this server set another).
+        A file one of your assistants attaches to a message, for as long as the message. A large
+        file being uploaded in parts waits in private storage, not encrypted by us, until the upload
+        is finished or cancelled, or for 15 minutes. Your activity log keeps the name and size
+        of a file your assistant sent.</li>
+    <li><b>Terminal.</b> Each computer you add, and what its coding agents did: time, tool name,
+        and whether it was allowed. Commands and prompts are kept only if you turn on
+        <b>Record commands</b>. Kept for 180 days or 20,000 rows, whichever comes first, unless the
+        person running this server set another length. The times and tool names are not encrypted.</li>
+    <li><b>Tab Guard.</b> The sites you listed, and the site name (never the full address) when
+        something was blocked. Kept with the Terminal rows.</li>
+    <li><b>Notifications.</b> The address your browser gives for push messages, until you turn them
+        off. A push message carries no file name. An email about a request says which assistant
+        is asking and for what.</li>
+    <li><b>Wake-ups.</b> The address and key an assistant gave for being told about new mail,
+        until it is cleared. It is sent message ids and the time, never the text.</li>
     <li>Mailbox text between two of your own assistants, kept for 14 days. The text is
         encrypted with the same key as the refresh token. Another person’s assistant can’t
         send text to yours.</li>
@@ -151,8 +181,10 @@
      on by connecting it and ticking those items. What the assistant does next is covered
      by its own terms.</p>
   <p>The app runs on Vercel. The encrypted token, the list you ticked, requests, activity log, and
-     mailbox text are stored in Upstash Redis or Postgres so the gateway can run. File
-     contents are not stored with them.</p>
+     mailbox text are stored in Upstash Redis or Postgres so the gateway can run. Files held for a
+     while are kept there or in Vercel Blob, encrypted.</p>
+  <p>If you turn on push notifications, your browser’s maker (Google, Apple, Mozilla or Microsoft)
+     delivers them. If this server sends email, its mail provider delivers it.</p>
   <p>Vercel also measures how fast pages load and how many times each page is viewed
      (Vercel Speed Insights and Web Analytics). These use no cookies. What is sent is the
      page’s address with ids and search text removed (for example <code>/requests/:id</code>),
@@ -160,6 +192,12 @@
      Sign in, See how it works and the GitHub link) also send a fixed name when clicked, so we
      can see which ones people use. File names, file contents, your email address, anything you
      type and Drive ids are not sent.</p>
+
+  <h2>If something goes wrong</h2>
+  <p>If we learn that someone reached data about you that they should not have, we will tell you
+     without undue delay: what happened, what was reached, and what to do. The notice goes on your
+     dashboard and on the <a href="/status">status page</a>, and to your email address when it
+     affects you in particular.</p>
 
   <h2>Limited use</h2>
   <p>Bot RBAC’s use of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
@@ -185,7 +223,7 @@
         value from your Vault.</li>
     <li>Remove an item in the dashboard to take it off your list. If that item was
         shared with an older assistant account, the share is removed too.</li>
-    <li>Disconnect an assistant on the dashboard overview. That deletes the tokens stored
+    <li>Disconnect an assistant under Connections. That deletes the tokens stored
         for that connection.</li>
     <li>Disconnect Google Drive in Connections. That deletes the stored refresh
         token and asks Google to revoke it.</li>
