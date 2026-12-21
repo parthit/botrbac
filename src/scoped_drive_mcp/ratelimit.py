@@ -10,7 +10,7 @@ import ipaddress
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 
 import anyio.to_thread
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -138,6 +138,38 @@ def allow(
         logger.warning("rate limit store failed for %s", name)
         return True
     return int(count) <= limit
+
+
+class AccountLimiter:
+    """Limits how fast one signed-in account may use the dashboard.
+
+    A page load can cost several Google Drive calls, and everyone here shares one Google
+    project's allowance, so one account (or a script holding its cookie) must not be able
+    to use it up. Counted per account in the shared store. An account that went over is
+    remembered here until its window ends, so refusing it costs no store call."""
+
+    def __init__(self, store: object, *, window: int = 60, clock: Callable[[], float] = time.time):
+        self.store = store
+        self.window = window
+        self.clock = clock
+        self._over: dict[tuple[str, str], int] = {}
+
+    def over(self, names: Iterable[str], email: str) -> bool:
+        """Whether an earlier request in this window already went over. No store call."""
+        now = int(self.clock() // self.window)
+        return any(self._over.get((name, email)) == now for name in names)
+
+    def allow(self, limits: Mapping[str, int], email: str) -> bool:
+        """Count one request under each name in `limits`."""
+        now = self.clock()
+        ok = True
+        for name, limit in limits.items():
+            if not allow(self.store, name, email, limit, self.window, now):
+                if len(self._over) > 1000:
+                    self._over.clear()
+                self._over[(name, email)] = int(now // self.window)
+                ok = False
+        return ok
 
 
 class RateLimitApp:

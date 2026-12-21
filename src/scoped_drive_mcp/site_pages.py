@@ -113,11 +113,11 @@ SITE_PAGES: list[SitePage] = [
     SitePage(
         "/docs/roles",
         "site/roles.html",
-        "Roles: Read only, Read and edit, Full, named",
-        "What each Bot RBAC role lets an AI assistant do: Read only, Read and edit or Full, plus "
-        "named roles that give one agent only part of your list.",
+        "Access levels: Read only, Read and edit, Full",
+        "What each Bot RBAC access level lets an AI assistant do: Read only, Read and edit or "
+        "Full, plus file lists that give one assistant only part of your list.",
         _UPDATED,
-        "Roles",
+        "Access levels",
     ),
     SitePage(
         "/docs/terminal",

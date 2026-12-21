@@ -181,6 +181,19 @@ class MemoryStore:
         with self._lock:
             self._values[key] = (None, list(items))
 
+    def scan_keys(self, prefix: str, kind: str | None = None) -> list[str]:
+        kinds = {"string": str, "hash": dict, "list": list}
+        with self._lock:
+            return [
+                key
+                for key in list(self._values)
+                if key.startswith(prefix)
+                and (value := self._live(key)) is not None
+                # An emptied hash or list is no key in Redis or Postgres either.
+                and (isinstance(value, str) or len(value) > 0)
+                and (kind is None or isinstance(value, kinds[kind]))
+            ]
+
     # Both go through this store's own single operations, so a subclass that watches or
     # fails one of them (the tests have several) sees these calls too.
     def read_many(self, reads: list[Read]) -> list[str | None]:

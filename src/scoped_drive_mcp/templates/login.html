@@ -6,7 +6,7 @@
 {% block description %}Sign in to Bot RBAC with Google. Signing in shares only your email; Drive, Notion and OneDrive are separate steps, limited to the files you choose to allow.{% endblock %}
 {% block content %}
 <section class="hero">
-  {% if signed_out %}<div class="flash ok" role="status">You’ve signed out.</div>{% endif %}
+  {% if signed_out %}<div class="flash ok" role="status">{{ "You’ve signed out of every browser." if signed_out == "all" else "You’ve signed out." }}</div>{% endif %}
   <h1>Sign in</h1>
   {% if purpose %}<p class="sub" id="login-purpose"><b>Sign in to {{ purpose }}.</b> {{ purpose_hint }}</p>{% endif %}
   <p class="sub">Use your own Google account. Signing in shares only your email: your Drive and everything else stay closed until you choose to connect them.</p>

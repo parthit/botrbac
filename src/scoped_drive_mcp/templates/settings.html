@@ -2,7 +2,7 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<p class="muted lead">Your account{% if notify_on %} and how Bot RBAC tells you about new requests{% endif %}.</p>
+<p class="muted lead">Your account and your data{% if notify_on %} and how Bot RBAC tells you about new requests{% endif %}.</p>
 <section id="account" aria-labelledby="account-h">
 <h2 id="account-h">Account</h2>
 <div class="card account-card">
@@ -12,9 +12,35 @@
     <button type="submit">Sign out</button>
   </form>
 </div>
+{% if browsers %}
+<div class="card" id="browsers">
+  <h3>Signed-in browsers</h3>
+  <p>{% if browsers | length == 1 %}Only this browser is signed in.{% else %}{{ browsers | length }} browsers are signed in to your account.{% endif %} <span class="muted">Each sign-in ends by itself after {{ session_hours }} hours.</span></p>
+  {% if browsers | length > 1 %}
+  <ul class="plain-list">
+    {% for b in browsers[:10] %}<li>{{ "This browser" if b.current else "Another browser" }} <span class="muted">signed in {{ b.since | when }}</span></li>{% endfor %}
+    {% if browsers | length > 10 %}<li class="muted">and {{ browsers | length - 10 }} more</li>{% endif %}
+  </ul>
+  {% endif %}
+  <form method="post" action="/settings/sign-out-everywhere">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Sign out everywhere</button>
+  </form>
+  <p class="muted small">Signs out this browser too. Your assistants stay connected: end those under <a href="/connections#disconnect-all">Connections</a>.</p>
+</div>
+{% endif %}
+</section>
+<section id="your-data" aria-labelledby="your-data-h">
+<h2 id="your-data-h">Your data</h2>
+<div class="card">
+  <h3>Download your data</h3>
+  <p class="muted">One file with your lists, connections, requests, messages and activity. No passwords, tokens or saved values are in it.</p>
+  <p><a class="btn" href="/settings/data.json" download>Download (JSON)</a></p>
+</div>
 <div class="card" id="leave">
-  <h3>Stop using Bot RBAC</h3>
-  <p class="muted">Disconnect every assistant under <a href="/connections#disconnect-all">Connections</a>, then remove Bot RBAC from your <a href="https://myaccount.google.com/permissions" rel="noopener">Google Account’s third-party access</a>. Neither step deletes any of your files.</p>
+  <h3>Delete your account</h3>
+  <p class="muted">Disconnects everything and deletes what Bot RBAC stores for you. Your files in Google Drive, OneDrive and Notion are not touched. You see exactly what goes before you confirm.</p>
+  <p><a class="btn danger" href="/settings/delete">Delete my account</a></p>
 </div>
 </section>
 {% if notify_on %}

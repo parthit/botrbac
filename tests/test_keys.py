@@ -939,6 +939,36 @@ def test_a_key_stops_taking_new_endpoints_by_itself(service, api) -> None:
     assert len(api.requests) == 3
 
 
+def test_an_endpoint_only_written_down_waits_once_the_key_locks_by_itself(service, api) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    service.call(key.id, "GET", "/called")
+    service.save_endpoint(key.id, "GET", "/written")
+    # While the key still learns, it is a found endpoint like any other.
+    assert len(service.list_endpoints(key.id)["endpoints"]) == 2
+    service.test_clock.now += LEARN_SECONDS + 1
+    seen = service.list_endpoints(key.id)
+    assert [e["path"] for e in seen["endpoints"]] == ["/called"]
+    assert [e["path"] for e in seen["waiting_for_approval"]] == ["/written"]
+    with pytest.raises(PayloadToolError) as exc:
+        service.call(key.id, "GET", "/written")
+    assert exc.value.payload["error"] == "access_required"
+    # Writing it down again does not open it either.
+    with pytest.raises(PayloadToolError):
+        service.save_endpoint(key.id, "GET", "/written")
+    assert len(api.requests) == 1
+    service.decide(key.id, shape.endpoint_id("GET", "/written"), "approve")
+    service.call(key.id, "GET", "/written")
+    assert len(api.requests) == 2
+
+
+def test_locking_a_key_by_hand_keeps_what_its_page_listed(service, api) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    service.save_endpoint(key.id, "GET", "/written")
+    service.set_locked(key.id, True)
+    service.call(key.id, "GET", "/written")
+    assert len(api.requests) == 1
+
+
 def test_a_saved_key_opens_only_where_it_was_saved_for(service, api) -> None:
     key = service.add("EXAMPLE", "", BASE, SECRET)
     stored = service.store.hget(INDEX_KEY, key.id)
@@ -1103,3 +1133,158 @@ def test_what_one_assistant_wrote_about_an_endpoint_reaches_another_as_data(c) -
     seen = ok(call(c, "keys_list_endpoints", role="editor", key_id=key_id))["endpoints"][0]
     assert seen["description"].startswith(NOTES_START) and words in seen["description"]
     assert seen["description"].rstrip().endswith(NOTES_END)
+
+
+# ---- the key taken out of an answer ----------------------------------------------------
+
+ODD_SECRET = 'sk/live+"a&b\\c<d>é=Zz09'
+
+
+def _echoes(secret: str) -> dict[str, str]:
+    import base64
+    import html
+    from urllib.parse import quote, quote_plus
+
+    data = secret.encode()
+    out = {
+        "as it is": secret,
+        "json": json.dumps(secret)[1:-1],
+        "json, slashes escaped": json.dumps(secret)[1:-1].replace("/", "\\/"),
+        "json, all escaped": "".join(f"\\u{ord(c):04X}" for c in secret),
+        "url": quote(secret, safe=""),
+        "url, lower case": quote(secret, safe="").lower() if secret.islower() else quote(secret),
+        "form": quote_plus(secret),
+        "url, all escaped": "".join(f"%{b:02x}" for b in data),
+        "html": html.escape(secret),
+        "hex": data.hex(),
+        "HEX": data.hex().upper(),
+    }
+    for before in (b"", b"a", b"ab", b"Bearer ", b"user:", b"someone:"):
+        for after in (b"", b":", b":x", b"\n"):
+            coded = base64.b64encode(before + data + after).decode()
+            out[f"base64 {before!r} {after!r}"] = coded
+            out[f"base64 no padding {before!r} {after!r}"] = coded.rstrip("=")
+            out[f"base64url {before!r} {after!r}"] = coded.replace("+", "-").replace("/", "_")
+            out[f"base64 in json {before!r} {after!r}"] = coded.replace("/", "\\/")
+            out[f"base64 in a url {before!r} {after!r}"] = quote(coded, safe="")
+    return out
+
+
+@pytest.mark.parametrize("secret", [SECRET, ODD_SECRET], ids=["plain", "odd"])
+def test_a_key_is_taken_out_however_the_host_echoes_it(secret) -> None:
+    import base64
+
+    from scoped_drive_mcp.apikeys.service import _scrub
+
+    pieces = {base64.b64encode(b"\0" * n + secret.encode()).decode()[4:-4] for n in range(3)}
+    for name, echoed in _echoes(secret).items():
+        out = _scrub(f'{{"echo": "{echoed}", "id": 7}}', secret)
+        assert out.startswith('{"echo": "') and out.endswith('", "id": 7}'), name
+        assert secret not in out and echoed not in out, name
+        assert not any(piece in out for piece in pieces), name
+        assert "[key removed]" in out, name
+
+
+def test_an_answer_without_the_key_is_left_alone() -> None:
+    from scoped_drive_mcp.apikeys.service import _scrub
+
+    text = json.dumps({"id": "cus_1", "url": "https://api.example.com/a%20b", "hex": "00ff" * 40})
+    assert _scrub(text, SECRET) == text
+
+
+def test_the_content_type_of_a_left_out_body_does_not_carry_the_key(service, api) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    api.headers = {"content-type": f"image/png; x={SECRET}"}
+    api.body = b"\x89PNG"
+    out = service.call(key.id, "GET", "/a")
+    assert out["body_omitted"].startswith("4 bytes of image/png")
+    assert SECRET not in json.dumps(out)
+
+
+def test_an_answer_cut_in_the_middle_of_the_key_shows_no_part_of_it(service, api) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    half = SECRET[: len(SECRET) // 2]
+    answer = KeyResponse(200, {"content-type": "text/plain"}, f"x {half}".encode(), cut=True)
+    service.sender = lambda request: answer
+    assert half not in json.dumps(service.call(key.id, "GET", "/a"))
+
+
+# ---- one time limit from the first packet to the last ----------------------------------
+
+
+def _without_tls(monkeypatch) -> None:
+    import socket
+
+    from scoped_drive_mcp.apikeys import http as keys_http
+
+    class Plain(socket.socket):
+        def do_handshake(self) -> None:
+            pass
+
+    class Context:
+        minimum_version = None
+
+        def wrap_socket(self, sock, **kwargs) -> Plain:
+            return Plain(fileno=sock.detach())
+
+    monkeypatch.setattr(keys_http.ssl, "create_default_context", Context)
+
+
+def test_an_answer_that_ends_with_the_connection_is_read(monkeypatch) -> None:
+    import socket
+
+    from scoped_drive_mcp.apikeys import http as keys_http
+
+    ours, theirs = socket.socketpair()
+    _without_tls(monkeypatch)
+    monkeypatch.setattr(keys_http.socket, "create_connection", lambda *a, **k: ours)
+    theirs.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\nhello")
+    theirs.shutdown(socket.SHUT_WR)
+    out = keys_http.send(REQUEST, timeout=5)
+    theirs.close()
+    assert (out.status, out.body) == (200, b"hello")
+
+
+@pytest.mark.parametrize("stage", ["handshake", "headers"])
+def test_a_host_that_trickles_cannot_hold_a_call_past_its_time(monkeypatch, stage) -> None:
+    """A real socket: a byte every so often keeps each single wait short of its own limit."""
+    import socket
+    import threading
+    import time
+
+    from scoped_drive_mcp.apikeys import http as keys_http
+
+    ours, theirs = socket.socketpair()
+    stop = threading.Event()
+
+    def trickle() -> None:
+        # For the handshake, the start of a TLS record that never gets whole.
+        feed = (
+            b"\x16\x03\x03\x40\x00\x02\x00\x3f\xfc"
+            if stage == "handshake"
+            else b"HTTP/1.1 200 OK\r\n"
+        )
+        sent = 0
+        while not stop.wait(0.05):
+            piece = feed[sent : sent + 1] or (b"\x00" if stage == "handshake" else b"a")
+            sent += 1
+            try:
+                theirs.send(piece)
+            except OSError:
+                return
+
+    monkeypatch.setattr(keys_http.socket, "create_connection", lambda *a, **k: ours)
+    if stage == "headers":
+        _without_tls(monkeypatch)
+    feeder = threading.Thread(target=trickle, daemon=True)
+    feeder.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(keys_http.KeyCallError) as exc:
+            keys_http.send(REQUEST, timeout=0.6)
+    finally:
+        stop.set()
+        feeder.join(5)
+        theirs.close()
+    assert exc.value.code == "host_timeout"
+    assert 0.5 < time.monotonic() - started < 5

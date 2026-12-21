@@ -158,11 +158,13 @@
     </label>
     <p class="muted small">Without internet, computers keep this role for this many days, then block every tool until they can check in.</p>
   </details>
-  <div class="actions term-save"><a class="btn" href="/terminal/roles">Cancel</a><button class="primary" type="submit">Save</button>
+  <div class="actions term-try">
     <span class="term-test-ask"><button type="submit" formaction="/terminal/roles/test" id="role-test-button">Test against past activity</button>
     <label class="sr-only" for="test_days">Days of activity to test against</label>
     <select id="test_days" name="test_days">{% for d in test_windows %}<option value="{{ d }}"{% if d == test_days %} selected{% endif %}>last {{ d }} days</option>{% endfor %}</select></span>
   </div>
+  {#- Only these two stay in view while you scroll: one row, also on a phone. -#}
+  <div class="actions term-save"><a class="btn" href="/terminal/roles">Cancel</a><button class="primary" type="submit">Save</button></div>
 </form>
 {% endif %}
 {% endblock %}

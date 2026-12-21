@@ -61,9 +61,14 @@ class FilePages:
     grant: FormHandler
     revoke: FormHandler
     files_batch: FormHandler
+    own_connector_off: FormHandler
+    own_connector_noted: Callable[[], bool]
     picked: Callable[[Request, str, str, str], Awaitable[Response]]
     still_covered: Callable[..., Awaitable[str | None]]
 
+
+# Set once the person says their assistants' own Drive connectors are off (Overview, step 4).
+OWN_CONNECTOR_KEY = "setup:own_connector"
 
 # Items taken from one visit to Google's full-page picker.
 PICK_LIMIT = 100
@@ -117,6 +122,11 @@ def file_pages(kit: Kit) -> FilePages:
                 ),
                 **people_summary(str(current_actor.get() or "")),
                 "first_reads": ctx.first_reads.recent() if ctx.first_reads else [],
+                "own_connector_off": own_connector_noted(),
+                "vault_count": (
+                    len(ctx.item_vault.items()) if ctx.item_vault is not None else None
+                ),
+                "notice": ctx.notice.current() if ctx.notice is not None else None,
             }
 
         data = await blocking(gather)
@@ -133,6 +143,17 @@ def file_pages(kit: Kit) -> FilePages:
             ),
             **data,
         )
+
+    def own_connector_noted() -> bool:
+        return ctx.actor_store().get(OWN_CONNECTOR_KEY) is not None
+
+    async def own_connector_off(request: Request, form: dict[str, str]) -> Response:
+        """The person says their assistants' own Drive connectors are off. Bot RBAC cannot
+        see them, so this only ticks the last setup step on Overview."""
+        await blocking(ctx.actor_store().set, OWN_CONNECTOR_KEY, "1")
+        audit_owner("own_connector_off")
+        flash(request, "ok", "Setup is done. Check on an assistant any time under Activity.")
+        return RedirectResponse("/overview", status_code=303)
 
     def people_summary(email: str) -> dict[str, Any]:
         """Mailbox and Shared with me counts for Overview. Store reads only, no Drive call."""
@@ -876,7 +897,9 @@ def file_pages(kit: Kit) -> FilePages:
         Only assistants connected through a role are affected; the allowlist is unchanged."""
         roles = ctx.agent_roles
         if roles is None:
-            return action_done(request, "error", "Roles are not set up on this server.", next_url)
+            return action_done(
+                request, "error", "File lists are not set up on this server.", next_url
+            )
 
         def run() -> tuple[int, list[str]]:
             n = roles.set_audience(ids, audience, ctx.allowlist.entries(), slugs)
@@ -890,12 +913,16 @@ def file_pages(kit: Kit) -> FilePages:
         ctx.on_allowlist_change()
         audit_owner("audience_set", audience=audience, count=str(n), roles=",".join(slugs) or "-")
         if audience == "everyone":
-            done = f"Every assistant can now use {plural(n)}, whatever its role."
+            done = f"Every assistant can now use {plural(n)}, whatever its file list."
         elif audience == "roles":
-            who = names[0] if len(names) == 1 else f"{len(names)} roles"
-            done = f"Only {who} can now use {plural(n)}, next to assistants with no role."
+            who = names[0] if len(names) == 1 else f"{len(names)} file lists"
+            done = f"Only {who} can now use {plural(n)}, next to assistants without a file list."
         else:
-            done = f"No role can use {plural(n)} now. Assistants with no role still can."
+            them = "it" if n == 1 else "them"
+            done = (
+                f"No file list holds {plural(n)} now. Assistants without a file list can "
+                f"still use {them}."
+            )
         return action_done(request, "ok", done, next_url)
 
     async def files_batch(request: Request, form: dict[str, str]) -> Response:
@@ -1286,6 +1313,8 @@ def file_pages(kit: Kit) -> FilePages:
         grant=grant,
         revoke=revoke,
         files_batch=files_batch,
+        own_connector_off=own_connector_off,
+        own_connector_noted=own_connector_noted,
         picked=picked,
         still_covered=still_covered,
     )

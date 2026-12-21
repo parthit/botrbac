@@ -310,9 +310,9 @@ def test_activity_links_a_blocked_role_call_to_the_role(owner_c, p2_app) -> None
     save_role(owner_c, "Researcher", "viewer", "loose-doc")
     assert role_call(owner_c, "researcher", "read_file", file_id="loose-two")["isError"]
     page = owner_c.get("/activity").text
-    assert "Blocked: it isn’t in the role researcher." in page
+    assert "Blocked: it isn’t on the file list researcher." in page
     assert (
-        'href="/connections#role-card-researcher">Change the files in the role researcher</a>'
+        'href="/connections#role-card-researcher">Change the files on the list researcher</a>'
         in page
     )
 

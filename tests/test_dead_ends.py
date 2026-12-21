@@ -274,7 +274,7 @@ def test_connect_page_heading_after_drive_is_connected(owner_c) -> None:
 
 def test_overview_says_what_to_do_next(owner_c) -> None:
     page = owner_c.get("/overview").text
-    assert "Pick the folders your assistant can read" in page
+    assert "Allow a file or folder" in page
     assert 'href="/files">Pick files and folders</a>' in page
     assert "setup cards above" not in page
     assert "Copy the server address above" in owner_c.get("/connections").text

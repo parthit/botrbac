@@ -3,37 +3,49 @@
 {% from "_icons.html" import icon %}
 {% block content %}
 <h1>Overview</h1>
+{% if notice %}
+<div class="warn" role="status" id="site-notice"><p><b>Notice from whoever runs this site.</b> {{ notice.text }}</p><p class="muted small">Posted {{ notice.at | when }}</p></div>
+{% endif %}
 {% if pending_count %}
 <div class="warn action-banner" role="status" id="pending-banner">
   <p><b>{{ pending_count }} request{{ "" if pending_count == 1 else "s" }} waiting for you.</b> An assistant is blocked until you approve or deny {{ "it" if pending_count == 1 else "them" }}.</p>
   <a class="btn primary" href="/inbox">Review</a>
 </div>
 {% endif %}
-{% set used = grants | selectattr("last_used") | list %}
 {% set step_drive = drive_connected or root_folder_id %}
 {% set step_allow = drive_allow_count or root_folder_id %}
 {% set step_connect = grants | length > 0 %}
-{% set step_try = used | length > 0 %}
-{% if not (step_drive and step_allow and step_connect and step_try) %}
-{% include "_mode.html" %}
+{% set step_own = own_connector_off %}
+{% set steps_done = [step_drive, step_allow, step_connect, step_own] | select | list | length %}
+{% if steps_done < 4 %}
+{% if not step_connect %}{% include "_mode.html" %}{% endif %}
 <section class="card" id="next-step" aria-labelledby="setup-title">
-  <h2 id="setup-title">Get your assistant reading one folder</h2>
+  <h2 id="setup-title">Finish setting up <span class="muted">{{ steps_done }} of 4 done</span></h2>
   <ol class="setup-steps">
     <li class="{{ 'done' if step_drive }}"{% if not step_drive %} id="connect-drive"{% endif %}><span class="tick" aria-hidden="true">{{ "✓" if step_drive else "1" }}</span>
       <div><b>Connect Google Drive</b>{% if step_drive %} <span class="sr-only">(done)</span>{% else %}
         <p class="muted">Google asks once. Bot RBAC only ever sees files you pick.</p>
         <p><a class="btn primary" href="/connect">Connect Google Drive</a></p>{% endif %}</div></li>
     <li class="{{ 'done' if step_allow }}"><span class="tick" aria-hidden="true">{{ "✓" if step_allow else "2" }}</span>
-      <div><b>Pick the folders your assistant can read</b>{% if step_allow %} <span class="sr-only">(done)</span>{% elif step_drive %}
+      <div><b>Allow a file or folder</b>{% if step_allow %} <span class="sr-only">(done)</span>{% elif step_drive %}
         <p class="muted">Anything you pick in Google’s file picker is allowed straight away. Everything else stays refused.</p>
         <p><a class="btn primary" href="/files">Pick files and folders</a></p>{% endif %}</div></li>
     <li class="{{ 'done' if step_connect }}"><span class="tick" aria-hidden="true">{{ "✓" if step_connect else "3" }}</span>
-      <div><b>Connect your assistant</b>{% if step_connect %} <span class="sr-only">(done)</span>{% elif step_allow %}
+      <div><b>Connect an assistant</b>{% if step_connect %} <span class="sr-only">(done)</span>{% elif step_allow %}
         <p class="muted">Copy the server address below into Claude, ChatGPT, Grok or Cursor, then choose Allow when this site asks.</p>
         <p><a class="btn primary" href="#mcp-address">Show me how</a></p>{% endif %}</div></li>
-    <li class="{{ 'done' if step_try }}"><span class="tick" aria-hidden="true">{{ "✓" if step_try else "4" }}</span>
-      <div><b>Try it</b>{% if step_try %} <span class="sr-only">(done)</span>{% elif step_connect %}
-        <p class="muted">Ask your assistant: “List the files I allowed in Bot RBAC.” Each call it makes shows up in <a href="/activity">Activity</a>.</p>{% endif %}</div></li>
+    <li class="{{ 'done' if step_own }}" id="own-connector"><span class="tick" aria-hidden="true">{{ "✓" if step_own else "4" }}</span>
+      <div><b>Turn off the assistant’s own Google Drive connector</b>{% if step_own %} <span class="sr-only">(done)</span>{% else %}
+        <p class="muted">Claude, ChatGPT and others have a Drive connector of their own. While it is on, the assistant can open your whole Drive through it and never ask Bot RBAC. Only you can turn it off, in the assistant:</p>
+        <ul class="muted">
+          <li><b>Claude</b>: Settings → Connectors → Google Drive → Disconnect</li>
+          <li><b>ChatGPT</b>: Settings → Apps → Google Drive → Disconnect</li>
+          <li><b>Others</b>: look for Google Drive in its connectors or integrations</li>
+        </ul>
+        {% if step_connect %}<form method="post" action="/setup/own-connector">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="{{ 'primary' if steps_done == 3 }}" type="submit">It’s off, or it never had one</button>
+        </form>{% endif %}{% endif %}</div></li>
   </ol>
 </section>
 {% endif %}
@@ -87,6 +99,14 @@
     <span class="muted">connected{% set unwoken = missing_wakeups | map(attribute="grant_id") | unique | list %}{% if unwoken %} · {{ unwoken | length }} can’t be woken{% endif %}</span>
     <a href="/connections#assistants">View assistants</a>
   </div>
+  {% if vault_count is not none %}
+  <div class="card stat" id="vault-summary">
+    <span class="stat-label">{{ icon("lock") }}Vault</span>
+    <b>{{ vault_count }}</b>
+    <span class="muted">{% if vault_count %}saved item{{ "" if vault_count == 1 else "s" }}, only for assistants you choose{% else %}Keep passwords, keys and small files for assistants you choose{% endif %}</span>
+    <a href="/files?tab=vault">Open Vault</a>
+  </div>
+  {% endif %}
 </div>
 
 <h2>Connect an assistant</h2>

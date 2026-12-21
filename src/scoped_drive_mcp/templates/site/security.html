@@ -6,7 +6,7 @@
 {% block body %}
 <h2 id="model">What is Bot RBAC’s security model?</h2>
 <p class="answer">Two walls, checked on every call. For Google Drive, Google itself is the first: Bot RBAC is granted only the <code>drive.file</code> permission, so Google opens to it only the files you pick. Bot RBAC’s Allowed list is the second: an assistant is refused anything not on your list, even among the files Google has opened.</p>
-<p>On top of that, each connected app has a role that limits which tools it may call, and named roles can narrow an app to part of your list. The order of the checks is described in <a href="/docs/how-it-works">How it works</a>.</p>
+<p>On top of that, each connected assistant has an access level that limits which tools it may call, and file lists can narrow it to part of your list. The order of the checks is described in <a href="/docs/how-it-works">How it works</a>.</p>
 
 <h2 id="drive-file">Why does the drive.file permission matter?</h2>
 <p class="answer">Because Google enforces it, not Bot RBAC. With <code>drive.file</code>, Google lets an app open only the files a person picked in Google’s file picker and the files the app created. A bug in this server, a leaked token or the person running it cannot reach the rest of your Drive, because Google refuses those requests.</p>

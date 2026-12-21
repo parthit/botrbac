@@ -234,7 +234,7 @@ def test_unknown_address_signed_in_is_a_404(owner_c) -> None:
 
 def test_overview_checklist_and_pending_banner(owner_c, p2_app) -> None:
     page = owner_c.get("/overview").text
-    assert 'id="next-step"' in page and "Get your assistant reading one folder" in page
+    assert 'id="next-step"' in page and "Finish setting up" in page
     assert 'id="pending-banner"' not in page
     _client, token = connect(owner_c)
     # The assistant asks for a file that is not allowed: a request waits for the owner.

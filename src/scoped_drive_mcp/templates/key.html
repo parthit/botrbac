@@ -36,7 +36,7 @@
 
 <h2 id="waiting">Waiting for you <span class="count{{ '' if asked else ' neutral' }}">{{ asked | length }}</span></h2>
 {% if asked %}
-<p class="muted small">An assistant asked for these. Each is outside what this key takes without asking. Approving one lets every assistant that may use this key call it, with any values.</p>
+<p class="muted small">An assistant asked for these, or wrote them down and never called them before the key locked itself. Approving one lets every assistant that may use this key call it, with any values.</p>
 <table class="cards">
   <thead><tr><th>Endpoint</th><th>Asked by</th><th>Action</th></tr></thead>
   <tbody>
@@ -68,7 +68,7 @@
 </form>
 </div>
 {% if closed %}
-<p id="key-locked"><span class="pill">Locked</span> Only the endpoints under <b>Found</b> pass. Anything new asks you first.{% if not key.locked %} It locked by itself: a key takes new endpoints for 7 days after you add or unlock it.{% endif %}</p>
+<p id="key-locked"><span class="pill">Locked</span> Only the endpoints under <b>Found</b> pass. Anything new asks you first.{% if not key.locked %} It locked by itself: a key takes new endpoints for 7 days after you add or unlock it. Endpoints nobody had called by then wait for you above.{% endif %}</p>
 <form method="post" action="/keys/{{ key.id }}/lock">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="locked" value="off">

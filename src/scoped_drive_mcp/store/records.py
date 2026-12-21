@@ -33,6 +33,7 @@ from .keys import (
     TWITTER_TOKEN_KEY,
 )
 from .protocol import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
+from .wrappers import ring_fernet
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")
@@ -310,11 +311,9 @@ class TokenVault:
         # Whose sign-in this vault should hold. The encrypted record names its account,
         # so one copied into another person's slot in the store is refused.
         self.expected = expected
-        self._fernet = None
+        self._fernet: Any = None
         if encryption_key:
-            from cryptography.fernet import Fernet
-
-            self._fernet = Fernet(encryption_key.strip().encode())
+            self._fernet = ring_fernet(encryption_key)
 
     @property
     def enabled(self) -> bool:

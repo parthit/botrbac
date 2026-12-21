@@ -232,6 +232,34 @@ def test_dashboard_not_configured(world) -> None:
     assert "SESSION_SECRET" not in str(health)
 
 
+def test_setup_page_lists_every_step_in_order_and_no_value(world) -> None:
+    app = build_app(
+        make_settings(owner_email=None, google_oauth_client_secret=None),
+        world.as_user(OWNER_EMAIL),
+        store=MemoryStore(),
+    )
+    page = client(app).get("/").text
+    order = ["The site’s address", "The admin", "Google sign-in", "The two secrets", "A database"]
+    places = [page.index(f"<b>{title}</b>") for title in order]
+    assert places == sorted(places)
+    assert "2 steps are left" in page
+    assert "/auth/callback" in page
+    settings = make_settings()
+    for secret in (settings.session_secret, settings.encryption_key):
+        assert secret is not None and secret.get_secret_value() not in page
+
+
+def test_every_required_setting_has_a_setup_step() -> None:
+    from scoped_drive_mcp.config import Settings
+    from scoped_drive_mcp.setup_check import setup_steps
+
+    empty = Settings()
+    named = {name for step in setup_steps(empty, on_vercel=True) for name in step.names}
+    for missing in empty.missing_settings():
+        assert named & set(missing.split(" / ")), missing
+    assert not any(step.done for step in setup_steps(empty, on_vercel=True))
+
+
 def test_setup_page_says_where_to_set_the_missing_names(world, monkeypatch) -> None:
     def page() -> str:
         app = build_app(
