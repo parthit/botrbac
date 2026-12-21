@@ -1,6 +1,7 @@
 """Larger files sent to a paired person: held in Vercel Blob, sent and downloaded in pieces
 under Vercel's 4.5 MB request limit, inside the free Blob tier (drop_storage.py)."""
 
+import base64
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -181,6 +182,30 @@ def test_an_assistant_send_is_stored_in_blob_too(setup, blob) -> None:
     assert post(owner, f"/drops/{row['id']}/open").status_code == 303
     read = mcp_call(owner, "download_drop", role="viewer", drop_id=row["id"])
     assert read["isError"] is False, read
+
+
+def test_an_assistant_downloads_a_long_received_file_a_part_at_a_time(setup) -> None:
+    """The parts do not line up with the pieces it is held in."""
+    app, owner, (eve, _token) = setup
+    data = b"0123456789abcdefghijklmnopqrstu"
+    _upload(eve, data)
+    [row] = _held(app)
+    assert post(owner, f"/drops/{row['id']}/open").status_code == 303
+    app.state.drops.service.max_bytes = PIECE + 3
+
+    def part(at: int) -> dict:
+        args = {"service": "received", "file_id": row["id"], "byte_offset": at}
+        return mcp_call(owner, "download_file", role="viewer", **args)["structuredContent"]
+
+    got, at = b"", 0
+    while at is not None:
+        out = part(at)
+        got += base64.b64decode(out["content_base64"])
+        at = out.get("next_byte_offset")
+        assert out["truncated"] is (at is not None)
+    assert got == data
+    past = part(len(data))
+    assert past["byte_count"] == 0 and "past the end" in past["note"]
 
 
 def test_old_rows_in_the_key_value_store_still_read(setup, memstore, blob) -> None:

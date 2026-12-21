@@ -103,10 +103,12 @@ from .onedrive.service import OneDriveService
 from .ops import READY_PATH, readiness_route, sweep_route, usable_cron_secret
 from .pages.common import DROP_FORM_OVERHEAD, DROP_PIECE_LIMIT, DROP_UPLOAD_LIMIT
 from .policy import (
+    ATTACHMENT_PERMISSIONS,
     TWITTER_WRITE_TOOLS,
     CodedToolError,
     coded_error_result,
     guarded_tool,
+    has_permission,
     may_call,
     require,
 )
@@ -145,7 +147,8 @@ from .store import (
 )
 from .terminal import TerminalFeature
 from .terminal.feature import MAX_BODY as TERMINAL_AUDIT_MAX_BODY
-from .tool_listing import ToolListing, hidden_tools, not_set_up
+from .tool_families import FAMILIES, FOLDED, asked_as, left_out, merged, route
+from .tool_listing import TeamworkUse, ToolListing, hidden_tools, not_set_up
 from .tools import access as access_tools
 from .tools import checkouts as checkout_tools
 from .tools import discovery as discovery_tools
@@ -170,6 +173,7 @@ from .tools.instructions import (
     ONEDRIVE_INSTRUCTIONS,
     PAIRING_INSTRUCTIONS,
     SHARED_INSTRUCTIONS,
+    TEAMWORK_INSTRUCTIONS,
     TWITTER_INSTRUCTIONS,
     TWITTER_POST_INSTRUCTIONS,
 )
@@ -230,15 +234,32 @@ def _without_titles(schema: Any) -> Any:
     return lean
 
 
+def _plain_optionals(schema: dict[str, Any]) -> dict[str, Any]:
+    """An optional argument written as its type alone, and not as "that type, or null". Left
+    out and null mean the same to every tool here, and null is still taken when it is sent."""
+    needed = schema.get("required") or ()
+    args = {}
+    for name, arg in (schema.get("properties") or {}).items():
+        kinds = arg.get("anyOf") if isinstance(arg, dict) and name not in needed else None
+        if kinds and len(kinds) > 1 and {"type": "null"} in kinds:
+            kinds = [kind for kind in kinds if kind != {"type": "null"}]
+            rest = {k: v for k, v in arg.items() if k != "anyOf"}
+            arg = {**kinds[0], **rest} if len(kinds) == 1 else {"anyOf": kinds, **rest}
+            if "enum" in arg:
+                arg["enum"] = [value for value in arg["enum"] if value is not None]
+        args[name] = arg
+    return {**schema, "properties": args} if args else schema
+
+
 def lean_tool(tool: MCPTool) -> MCPTool:
     """`tool` as tools/list sends it: the same name, description, arguments and hints,
     without what says nothing. Every assistant reads the whole list into its context each
     time it connects, so its size is paid on every session.
 
-    Left out: the `title` annotations and `null` defaults in the argument schema, and an
+    Left out: the `title` annotations, `null` defaults and "or null" in the argument schema, and an
     output schema that only says "an object" (what every tool here returns). What a tool
     accepts, requires and returns is unchanged; a tool with a real output schema keeps it."""
-    update: dict[str, Any] = {"inputSchema": _without_titles(tool.inputSchema)}
+    update: dict[str, Any] = {"inputSchema": _plain_optionals(_without_titles(tool.inputSchema))}
     output = tool.outputSchema
     if (
         output is not None
@@ -280,8 +301,11 @@ class ScopedFastMCP(FastMCP):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        # tool name -> (the argument schema it was made from, the tool as listed).
-        self._lean: dict[str, tuple[dict[str, Any], MCPTool]] = {}
+        # (tool name, services merged into it, arguments left out) -> (the argument schema
+        # it was made from, the tool as listed).
+        self._lean: dict[
+            tuple[str, frozenset[str], frozenset[str]], tuple[dict[str, Any], MCPTool]
+        ] = {}
         # (the tools a part is about, its text); empty means the text as it was given.
         self.instruction_parts: tuple[tuple[frozenset[str], str], ...] = ()
         # What this person has set up, to list only that. None lists all a role allows.
@@ -353,18 +377,43 @@ class ScopedFastMCP(FastMCP):
         hidden: frozenset[str] = frozenset()
         if self.listing is not None:
             hidden = hidden_tools(await anyio.to_thread.run_sync(self.missing_for, principal))
-        return [
-            self._listed(t)
+        shown = {
+            t.name: t
             for t in tools
             if t.name not in hidden and self._guarded(t.name) and may_call(principal, t.name)
-        ]
+        }
 
-    def _listed(self, tool: MCPTool) -> MCPTool:
-        """`tool` as tools/list sends it (see `lean_tool`), worked out once per tool."""
-        lean = self._lean.get(tool.name)
+        def may_use(what: str) -> bool:
+            if what in ATTACHMENT_PERMISSIONS:
+                return has_permission(principal, what)
+            return what in shown
+
+        out = []
+        for name, tool in shown.items():
+            if name in FOLDED and FOLDED[name][0] in shown:
+                continue  # an option of the tool that does the same in Google Drive
+            also = {
+                service: shown[variant.tool].annotations
+                for service, variant in FAMILIES.get(name, {}).items()
+                if variant.tool in shown
+            }
+            out.append(self._listed(tool, also, left_out(name, may_use)))
+        return out
+
+    def _listed(
+        self,
+        tool: MCPTool,
+        also: dict[str, Any] | None = None,
+        without: frozenset[str] = frozenset(),
+    ) -> MCPTool:
+        """`tool` as tools/list sends it (see `lean_tool`), with the services it is merged
+        with (tool_families.py), worked out once for each combination."""
+        key = (tool.name, frozenset(also or ()), without)
+        lean = self._lean.get(key)
         if lean is None or lean[0] is not tool.inputSchema:
-            lean = (tool.inputSchema, lean_tool(tool))
-            self._lean[tool.name] = lean
+            full = merged(tool, also or {}, without) if also or without else tool
+            lean = (tool.inputSchema, lean_tool(full))
+            self._lean[key] = lean
         return lean[1]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
@@ -373,7 +422,33 @@ class ScopedFastMCP(FastMCP):
             if self._tool_manager.get_tool(name) is not None and not self._guarded(name):
                 logger.error("refused tool %r: it has no role check", name)
                 raise ToolError(f"Permission denied: '{name}' is not available")
-            return seen.done(await super().call_tool(name, arguments))
+            # The same job on another service is another registered tool, with its own
+            # role check and Activity row (tool_families.py).
+            tool, arguments = route(name, arguments, self._guarded)
+            try:
+                return seen.done(await super().call_tool(tool, arguments))
+            except ToolError as exc:
+                if isinstance(exc.__cause__, ValidationError):
+                    raise self._bad_arguments(name, tool, arguments, exc.__cause__) from None
+                raise
+
+    def _bad_arguments(
+        self, called: str, name: str, arguments: Any, exc: ValidationError
+    ) -> CodedToolError:
+        """A missing or wrong argument, said plainly. Never a value that was sent: an
+        argument may be a secret."""
+        tool = self._tool_manager.get_tool(name)
+        takes = list((tool.parameters if tool else {}).get("properties", {}))
+        problems = [
+            (asked_as(name, called, str(arg)), kind, choices)
+            for arg, kind, choices in bad_arguments(exc, takes)
+        ]
+        by = called
+        if name != called:
+            by += f' with service "{FOLDED[name][1]}"'
+        text = f"Invalid input: {by} {in_words(problems)}"
+        known = [asked_as(name, called, arg) for arg in takes]
+        return CodedToolError("invalid_input", f"{text} It takes: {', '.join(known)}.")
 
     def _setup_handlers(self) -> None:
         super()._setup_handlers()
@@ -401,19 +476,63 @@ class ScopedFastMCP(FastMCP):
     async def _call_tool_for_client(self, name: str, arguments: dict[str, Any]) -> Any:
         try:
             return await self.call_tool(name, arguments)
+        except CodedToolError as exc:
+            return coded_error_result(f"Error executing tool {name}: {exc}", exc)
         except ToolError as exc:
             # FastMCP wraps what a tool raised ("Error executing tool <name>: ..."). Keep
             # that text and add the stable code for clients that read structuredContent.
             cause = exc.__cause__
             if not isinstance(cause, CodedToolError):
-                if self._tool_manager.get_tool(name) is None:
-                    code = "unknown_tool"
-                elif isinstance(cause, ValidationError):
-                    code = "invalid_input"  # an argument of the wrong type, or missing
-                else:
-                    code = "tool_error"
+                known = self._tool_manager.get_tool(name) is not None
+                code = "tool_error" if known else "unknown_tool"
                 cause = CodedToolError(code, str(exc))
             return coded_error_result(str(exc), cause)
+
+
+# What an argument of the wrong type must be, by the start of Pydantic's error type. Its own
+# text is not used: it quotes what was sent.
+_MUST_BE = (
+    ("string", "text"),
+    ("int", "a whole number"),
+    ("float", "a number"),
+    ("bool", "true or false"),
+    ("list", "a list"),
+    ("dict", "an object"),
+)
+
+
+def bad_arguments(exc: ValidationError, takes: list[str]) -> list[tuple[str, str, str]]:
+    """(argument, "missing" or "wrong", what it must be) for each argument at fault, once.
+    Only an argument's own name: a key inside an object was sent by the caller."""
+    found: dict[str, tuple[str, str, str]] = {}
+    for error in exc.errors(include_url=False, include_input=False):
+        arg = str(error["loc"][0]) if error["loc"] else ""
+        if arg not in takes or arg in found:
+            continue
+        kind = error["type"]
+        if kind == "missing" and len(error["loc"]) == 1:
+            found[arg] = (arg, "missing", "")
+        elif kind == "literal_error":
+            allowed = str((error.get("ctx") or {}).get("expected") or "")
+            found[arg] = (arg, "wrong", f"one of: {allowed}")
+        elif len(error["loc"]) > 1 and isinstance(error["loc"][1], int):
+            found[arg] = (arg, "wrong", "a list of the values its description names")
+        else:
+            must = next((words for start, words in _MUST_BE if kind.startswith(start)), "")
+            found[arg] = (arg, "wrong", must)
+    return list(found.values())
+
+
+def in_words(problems: list[tuple[str, str, str]]) -> str:
+    """The rest of a sentence that starts with the tool's name."""
+    missing = [arg for arg, kind, _ in problems if kind == "missing"]
+    parts = []
+    if missing:
+        parts.append("needs " + " and ".join(filter(None, [", ".join(missing[:-1]), missing[-1]])))
+    for arg, kind, must in problems:
+        if kind == "wrong":
+            parts.append(f"needs {arg} to be {must}" if must else f"cannot use that {arg}")
+    return ("; ".join(parts) or "was given arguments it cannot use") + "."
 
 
 def create_mcp(
@@ -440,6 +559,7 @@ def create_mcp(
         (frozenset(), INSTRUCTIONS),
         (frozenset({"request_link"}), PAIRING_INSTRUCTIONS),
         (frozenset({"send_message"}), MAILBOX_INSTRUCTIONS),
+        (frozenset({"list_plans", "read_board"}), TEAMWORK_INSTRUCTIONS),
         (frozenset({"list_shared_with_me"}), SHARED_INSTRUCTIONS),
     ]
     if notion is not None:
@@ -1386,6 +1506,7 @@ def build_app(
     # one (a token-only setup) each process signs with a key of its own.
     page_secret = settings.session_secret or settings.encryption_key
     paging.configure(page_secret.get_secret_value() if page_secret else None)
+    teamwork = TeamworkUse(actor_kv, mailbox)
     mcp = create_mcp(
         service,
         access,
@@ -1402,7 +1523,7 @@ def build_app(
         gmail=gmail,
         keys=keys,
         item_vault=item_vault,
-        listing=ToolListing(vault, mailbox, drop_box, item_vault),
+        listing=ToolListing(vault, mailbox, drop_box, item_vault, teamwork),
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
@@ -1489,6 +1610,7 @@ def build_app(
         directory=directory,
         drive_router=routed,
         mailbox=mailbox,
+        teamwork=teamwork,
         agent_roles=agent_roles,
         ext_allowlist=ext_allowlist,
         on_ext_change=invalidate_ext_guards,

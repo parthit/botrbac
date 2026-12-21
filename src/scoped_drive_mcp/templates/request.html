@@ -81,7 +81,7 @@
     <p>Your whole My Drive can't be allowed from this request. Deny it, or <a href="/files?request={{ req.id }}">pick a different item</a>.</p>
     {% elif shared_by %}
     <h2 id="not-in-drive">This file isn’t in your Drive</h2>
-    <p><b>{{ shared_by }}</b> shares it with you through Mailbox, so your assistant can already read it with <code>read_shared_file</code>. There is nothing to approve here. Deny this request to close it.</p>
+    <p><b>{{ shared_by }}</b> shares it with you through Mailbox, so your assistant can already read it, with <code>read_file</code> and <code>service="shared"</code>. There is nothing to approve here. Deny this request to close it.</p>
     {% elif drive_error and drive_ended %}
     <h2 id="drive-ended">Reconnect Google Drive</h2>
     <p>Google ended your Google Drive connection, so this file can’t be checked or approved until you connect again.</p>

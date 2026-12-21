@@ -25,7 +25,7 @@ from ..auth import current_actor
 from ..bridge import MailboxError
 from ..bridge.attachments import GROUP_LABELS
 from ..mcp_oauth import APP_ROLES, DEFAULT_APP_ROLE
-from ..policy import FEATURES
+from ..policy import TEAMWORK_TICKED, chosen_features, switches_off
 from ..wag import WagError
 from .account import browser_rows
 from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, beside, describe_mime
@@ -190,6 +190,14 @@ def settings_pages(
         # One row per (pairing, assistant): an assistant in two pairings has two senders.
         missing_rows = box.missing_wakeups(email) if wake_on else []
         rows = []
+
+        def teamwork(g: Any) -> bool:
+            """Ticked, or never asked and in use: what this app is shown."""
+            if not g.features.get("teamwork") or g.agent_role:
+                return False
+            ticked = bool(g.features.get(TEAMWORK_TICKED))
+            return ticked or ctx.teamwork is not None and ctx.teamwork.used_by(email, g.id)
+
         for g in grants:
             rows.append(
                 {
@@ -207,7 +215,7 @@ def settings_pages(
                     "hook": box.get_webhook(email, g.id) if wake_on else None,
                     "role": g.role,
                     "legacy_full": g.legacy_full,
-                    "features": g.features,
+                    "features": {**g.features, "teamwork": teamwork(g)},
                     # A trusted WAG issuer: its agents connect without Allow, with this
                     # aud_tenant in each grant.
                     "wag_issuer": g.wag_issuer,
@@ -315,6 +323,7 @@ def settings_pages(
                         ("vault_save", ctx.item_vault is not None),
                         ("attachments_send", ctx.mailbox is not None),
                         ("attachments_read", ctx.mailbox is not None),
+                        ("teamwork", ctx.mailbox is not None),
                     )
                     if shown
                 ),
@@ -839,12 +848,16 @@ def settings_pages(
         """Apply the switches a form showed; one it didn't show keeps its saved value, so
         it isn't switched off unseen. Records a line in Activity only when one changed."""
         assert ctx.mcp_oauth is not None
-        shown = set((form.get("features_shown") or "").split(","))
         current = await blocking(ctx.mcp_oauth.features_of, grant_id)
-        features = {
-            name: form.get(f"feature_{name}") == "on" if name in shown else current[name]
-            for name in FEATURES
-        }
+        features = chosen_features(form, current)
+        never_asked = current["teamwork"] and not current[TEAMWORK_TICKED]
+        if never_asked and not features["teamwork"]:
+            # The box was shown unticked unless the app uses it: left alone, it says nothing,
+            # and another change on the card must not turn the tools off.
+            used = ctx.teamwork is not None and await blocking(
+                ctx.teamwork.used_by, email, grant_id
+            )
+            features["teamwork"] = not used
         if features == current:
             return True
         if not await blocking(ctx.mcp_oauth.set_features, grant_id, email, features):
@@ -853,7 +866,7 @@ def settings_pages(
             "oauth_features",
             grant=grant_id[-5:],
             client=names.get(grant_id, "an assistant"),
-            off=",".join(n for n, on in features.items() if not on) or "-",
+            off=switches_off(features),
         )
         return True
 

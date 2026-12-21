@@ -20,20 +20,16 @@ from ..policy import VAULT_ALL, PayloadToolError, require
 from .common import DESTRUCTIVE, READ_ONLY, WRITE, _run
 
 P_ITEM_ID = Field(description="The item's id, from vault_list.")
-P_REASON = Field(
-    description="Why you need this value, in a few words (at most 200 characters). Your "
-    "human sees it in the Vault's log."
-)
+P_REASON = Field(description="Why you need it, at most 200 characters. Your human sees this.")
 P_NAME = Field(
-    description="A name for the item: letters, digits, dots, dashes and underscores, at "
-    "most 64, such as STRIPE_TEST_KEY. It must not be in use."
+    description="A new name, such as STRIPE_TEST_KEY: letters, digits, . - and _, at most 64."
 )
 P_DESCRIPTION = Field(
-    description="What the item is and when to use it (at most 300 characters). Shown to "
-    "your human and to other assistants, so leave the secret itself out."
+    description="What it is and when to use it, at most 300 characters. Others see this: "
+    "leave the secret out."
 )
-P_VALUE = Field(description="The value as text. Give this or content_base64.")
-P_CONTENT_BASE64 = Field(description="A file's bytes, base64-encoded. Give this or value.")
+P_VALUE = Field(description="The value as text.")
+P_CONTENT_BASE64 = Field(description="Or a file's bytes, base64-encoded.")
 P_FILENAME = Field(description="The file's name, with content_base64.")
 P_MIME = Field(description="The file's media type, with content_base64.")
 
@@ -97,10 +93,9 @@ def register(mcp: FastMCP, vault: ItemVault | None) -> None:
         item_id: Annotated[str, P_ITEM_ID],
         reason: Annotated[str, P_REASON],
     ) -> dict[str, Any]:
-        """Vault: get the secret value of one Vault item. Every call is logged for your human
-        with your reason, and may use up one of a limited number of reads. Ask only for what the
-        task needs. Never repeat the value in an answer, file, message or web request unless
-        your human asked for exactly that."""
+        """Vault: get the secret value of one Vault item. Every call is logged for your human with
+        your reason, and may use up one of a limited number of reads. Never repeat the value in an
+        answer, file, message or web request unless your human asked for exactly that."""
         return await _run(run, item_id, reason)
 
     @mcp.tool(title="Vault: save a new item", annotations=WRITE)
@@ -114,6 +109,6 @@ def register(mcp: FastMCP, vault: ItemVault | None) -> None:
         mime_type: Annotated[str | None, P_MIME] = None,
     ) -> dict[str, Any]:
         """Vault: save a new item in your human's Vault: value (text) or content_base64 (a file,
-        with filename), at most 64 KB. It only adds: a name in use is refused, and nothing can
-        be changed or deleted. Save only what your human asked you to keep."""
+        with filename), at most 64 KB. It cannot change or delete one. Save only what your human
+        asked you to keep."""
         return await _run(save, name, description, value, content_base64, filename, mime_type)

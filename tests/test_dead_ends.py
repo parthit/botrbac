@@ -73,7 +73,10 @@ def test_reading_a_paired_persons_file_points_at_read_shared_file(world, memstor
     payload = result["structuredContent"]
     assert result["isError"] is True
     assert payload["error"] == "shared_with_you" and payload["owner"] == OWNER_EMAIL
-    assert "read_shared_file" in payload["message"] and "approval_url" not in payload
+    assert (
+        'read_file(service="shared", owner="' in payload["message"]
+        and "approval_url" not in payload
+    )
     assert "memo beta" not in json.dumps(result)
     # Nothing was filed that Eve could never approve.
     assert "Approve or deny" not in eve.get("/requests").text

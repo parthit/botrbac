@@ -27,6 +27,7 @@ from .common import (
     _self_addr,
     by_tool,
     current_assistant,
+    no_such_pairing,
 )
 from .webhooks import HOOK_ASK, HOOK_NOTE
 
@@ -854,9 +855,9 @@ class PairingMixin:
     def _require_party(self, you: str, link_id: str) -> dict[str, Any]:
         link = self._link(link_id)
         if link is None or you not in _parties(link, self._peer(link_id)):
-            raise MailboxError("not_found", "No matching link for this person.")
+            raise MailboxError("not_found", no_such_pairing())
         if not self._in_scope(link):
-            raise MailboxError("not_found", "No matching link for this person.")
+            raise MailboxError("not_found", no_such_pairing())
         return link
 
     def _in_scope(self, link: dict[str, Any]) -> bool:

@@ -16,7 +16,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
 A summary; each item is described in full below.
 
 - **Fewer tools for your assistant to read:** with only Drive connected, a Read only app now sees 11 tools
-  instead of about 50.
+  instead of about 50, and with every service on the list is about 40% smaller.
+- **A shorter first run:** Overview takes you straight to Google's Drive sign-in, and parts you don't use stay
+  folded away.
 - **Your account is yours to end:** delete it, download its data or sign out everywhere, under Settings.
 - **A leak after an account reset is closed:** see **Fixed**.
 - **Terminal and Tab Guard are much harder to get around:** see **Security**.
@@ -153,6 +155,24 @@ A summary; each item is described in full below.
 
 - **Assistants see only the tools for what you have set up.** Notion, OneDrive, X, Gmail, Keys, Mailbox and
   shared-file tools appear once you connect or pair them. Start a new chat or reconnect Bot RBAC in the app to see them.
+- **One set of file tools.** `read_file`, `search_files` and the others take a `service` for OneDrive, shared and
+  received files, instead of a second set of tools. The old tool names still work. If you told your AI app to
+  always allow one of these tools, that now covers its other services too.
+- **New switch for each app: Plans, board and checkouts** (also wake-ups). Its tools are listed once your assistants
+  use one, or when you tick the box; clear it to turn them off. Apps already using them keep them.
+- Large shared, received and OneDrive files can be downloaded in parts, as Drive files could.
+- A tool call with a missing or wrong argument, or an unknown pairing id, gets a plain sentence saying what to do.
+- **X starts unticked when you approve a new assistant.** Assistants already connected keep their setting.
+- Overview's first step goes straight to Google's Drive sign-in; other services are under **Add another service**. The
+  main menu stays while you connect, and a new account no longer shows tiles at zero.
+- Optional parts are marked Beta or Experimental and stay folded until you use them.
+- Approving a request from the table says the item opens to every assistant without a file list, and disconnecting a
+  service says what happens to what you allowed from it.
+- Terminal's Activity tab is now **Agent activity**, and the two kinds of pairing link to each other.
+- An assistant whose sign-in is not known here gets a page saying how to add it again.
+- Allowed items and Activity filters fit on phones, and connect buttons are no longer cut off.
+- The site and docs use the same words throughout: access level, file list, tool role. The privacy text is clearer
+  about Gmail, held files and AI training.
 - When an assistant is refused, the message names the level it needs (Read only, Read and edit or Full) and where
   you change it. Every tool error says whether to retry and what to do next (`retryable`, `action`). In
   `twitter_action_off`, the field naming the X action is now `x_action`.

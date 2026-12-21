@@ -37,7 +37,14 @@ from ..extract_worker import ExtractBusy, extract_isolated, in_process_slot
 from ..paging import READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
 from ..policy import PayloadToolError
 from ..scope import InvalidInputError
-from ..service import DOWNLOAD_BYTE_CAP, is_text_like, strip_base64, text_or_note
+from ..service import (
+    DOWNLOAD_BYTE_CAP,
+    byte_part,
+    check_byte_offset,
+    is_text_like,
+    strip_base64,
+    text_or_note,
+)
 from ..store import ONEDRIVE_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from ..untrusted import register, wrap
 from .client import (
@@ -246,8 +253,8 @@ class OneDriveService:
                 "file_id": item_id,
                 "message": (
                     "That OneDrive item is not allowed for assistants, or does not exist. "
-                    f"Your human can allow it at {where}. Call onedrive_list_folder with no "
-                    "folder_id to see what is allowed."
+                    f"Your human can allow it at {where}. Call list_folder with "
+                    'service="onedrive" and no folder_id to see what is allowed.'
                 ),
             }
         )
@@ -411,8 +418,8 @@ class OneDriveService:
             return {
                 "items": items,
                 "note": (
-                    "Files inside allowed folders are readable too. Use onedrive_list_folder "
-                    "with a folder id, onedrive_read_file, or onedrive_search."
+                    "Files inside allowed folders are readable too: list_folder with a folder id, "
+                    'read_file or search_files, each with service="onedrive".'
                 ),
             }
         item_id = self._id(folder_id, "folder_id")
@@ -422,7 +429,7 @@ class OneDriveService:
             folder = self._allowed_item(api, item_id)
             if kind_of(folder) != FOLDER:
                 raise PayloadToolError(
-                    {"error": "invalid_input", "message": "That is a file; use onedrive_read_file."}
+                    {"error": "invalid_input", "message": "That is a file; use read_file."}
                 )
             items: list[dict[str, Any]] = []
             cursor: str | None = None
@@ -483,7 +490,7 @@ class OneDriveService:
                 raise PayloadToolError(
                     {
                         "error": "invalid_input",
-                        "message": "That is a folder; use onedrive_list_folder.",
+                        "message": "That is a folder; use list_folder.",
                     }
                 )
             if kind == PACKAGE:
@@ -494,8 +501,7 @@ class OneDriveService:
             doc_kind = document_kind(mime, name)
             if doc_kind is None and not is_text_like(mime, name):
                 result["note"] = (
-                    f"binary file ({mime}); text not available. Use onedrive_download_file "
-                    "for the bytes."
+                    f"binary file ({mime}); text not available. Use download_file for the bytes."
                 )
                 return result
             data = api.download(item_id, self.max_bytes + 1)
@@ -542,14 +548,15 @@ class OneDriveService:
             return None
         except ExtractError as exc:
             reason = str(exc).removesuffix("; use download_file")
-            result["note"] = f"text could not be read ({reason}). Use onedrive_download_file."
+            result["note"] = f"text could not be read ({reason}). Use download_file."
             return None
         if extracted.truncated:
             result["truncated"] = True
         result["extracted_as"] = "text/plain"
         return extracted.text
 
-    def download_file(self, file_id: str) -> dict[str, Any]:
+    def download_file(self, file_id: str, byte_offset: int = 0) -> dict[str, Any]:
+        start = check_byte_offset(byte_offset)
         item_id = self._id(file_id)
         self._require_allowed_list(item_id)
 
@@ -565,11 +572,11 @@ class OneDriveService:
                 result["note"] = "Only files can be downloaded."
                 return result
             limit = min(self.max_bytes, DOWNLOAD_BYTE_CAP)
-            data = api.download(item_id, limit + 1)
-            if len(data) > limit:
-                data = data[:limit]
-                result["truncated"] = True
-                result["note"] = f"returned the first {limit} bytes"
+            if start:
+                data = api.download(item_id, limit + 1, start)
+            else:
+                data = api.download(item_id, limit + 1)
+            data = byte_part(result, data, start, limit)
             result["content_base64"] = base64.b64encode(data).decode("ascii")
             result["byte_count"] = len(data)
             return result
@@ -763,7 +770,7 @@ class OneDriveService:
                 "error": "invalid_input",
                 "message": (
                     "parent_id is required unless exactly one OneDrive folder is allowed. "
-                    "Call onedrive_list_folder to find the folder's id."
+                    "Call list_folder to find the folder's id."
                 ),
             }
         )
@@ -814,7 +821,7 @@ class OneDriveService:
                         "retryable": False,
                         "message": (
                             "Microsoft didn’t answer, so the change may or may not have been "
-                            "made. Check with onedrive_list_folder before trying again."
+                            "made. Check with list_folder before trying again."
                         ),
                     }
                 ) from None

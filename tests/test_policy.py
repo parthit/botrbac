@@ -18,6 +18,7 @@ from scoped_drive_mcp.policy import (
     require,
 )
 from scoped_drive_mcp.server import UnguardedToolError, create_mcp
+from tests.conftest import offered
 
 VALID_ARGS = {
     "search_files": {"query": "plan"},
@@ -274,7 +275,7 @@ async def test_list_tools_filtered_by_role(service) -> None:
     for role in Role:
         token = current_principal.set(Principal(token_name="t", role=role))
         try:
-            names = {t.name for t in await mcp.list_tools()}
+            names = offered([t.model_dump() for t in await mcp.list_tools()])
         finally:
             current_principal.reset(token)
         assert names == EXPECTED[role] - OPTIONAL_TOOLS - ATTACHMENT_TOOLS

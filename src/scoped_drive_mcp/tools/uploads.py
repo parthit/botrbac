@@ -34,27 +34,23 @@ P_SIZE = Field(
     description="The whole file's exact size in bytes.", json_schema_extra=limits(minimum=1)
 )
 P_SHA256 = Field(
-    description="The whole file's SHA-256, as 64 hex characters (sha256sum prints it).",
+    description="The whole file's SHA-256, in hex.",
     json_schema_extra=limits(minLength=64, maxLength=64),
 )
 P_CHUNK_SIZE = Field(
     description="Bytes in each piece but the last.",
     json_schema_extra=limits(minimum=MIN_CHUNK, maximum=MAX_CHUNK),
 )
-P_OWNER = Field(
-    description="Email of the person whose shared, editable folder this goes into. Omit for "
-    "your human's own files."
-)
+P_OWNER = Field(description="For a folder another person shares and lets you edit: their email.")
 P_DIRECT = Field(
-    description="True if you can run curl: the answer has upload_command, which sends the "
-    "whole file at once. On direct_unavailable, start again without it."
+    description="True if you can run curl: upload_command sends the whole file at once. On "
+    "direct_unavailable, start again without it."
 )
 P_FOR_MESSAGE = Field(
-    description="True to attach the file to a mailbox message, not write it to Drive: no "
-    "parent_id, up to 10 MB; after finish_upload pass upload_id in send_message or reply "
-    "attachments. Needs Send attachments turned on for this app."
+    description="True for a file on a mailbox message, not in Drive (up to 10 MB, no parent_id): "
+    "after finish_upload pass upload_id in the attachments of send_message or reply."
 )
-P_UPLOAD_ID = Field(description=("The upload_id that start_upload returned."))
+P_UPLOAD_ID = Field(description=("From start_upload."))
 P_INDEX = Field(
     description="Which piece this is, counting from 0.", json_schema_extra=limits(minimum=0)
 )
@@ -313,10 +309,9 @@ def register(
         for_message: Annotated[bool, P_FOR_MESSAGE] = False,
     ) -> dict[str, Any]:
         """Start uploading a file too big for upload_file. Give its exact size and SHA-256. Then
-        either send its pieces with append_chunk, or, if you can run commands that reach the
-        internet, pass direct=true and run the returned upload_command. finish_upload then checks
-        size and hash and creates the file. It expires after 15 minutes. For OneDrive use
-        onedrive_start_upload."""
+        send its pieces with append_chunk, or, if you can run commands that reach the internet, pass
+        direct=true and run the returned upload_command. finish_upload then creates the file. It
+        expires after 15 minutes."""
         return await _run(
             begin_upload,
             name,
@@ -337,9 +332,9 @@ def register(
         index: Annotated[int, P_INDEX],
         content_base64: Annotated[str, P_CONTENT_BASE64],
     ) -> dict[str, Any]:
-        """Send one piece of an upload, as base64: piece index is bytes index*chunk_size up to
+        """Send one piece of an upload: piece index is bytes index*chunk_size up to
         (index+1)*chunk_size, in any order. Every piece but the last is exactly chunk_size bytes.
-        Sending the same piece again is harmless."""
+        Sending a piece again is harmless."""
         return await _run(
             run_upload, lambda: sessions.append(upload_who(), upload_id, index, content_base64)
         )
@@ -347,9 +342,9 @@ def register(
     @mcp.tool(title="Upload: finish", annotations=WRITE)
     @guarded("finish_upload")
     async def finish_upload(upload_id: Annotated[str, P_UPLOAD_ID]) -> dict[str, Any]:
-        """Check the uploaded bytes against the declared size and SHA-256 and create the file.
-        Missing pieces are named in the error: send them and call again. On a mismatch nothing is
-        written and the upload is discarded."""
+        """Check the uploaded bytes against the size and SHA-256 and create the file. Missing pieces
+        are named in the error: send them and call again. On a mismatch nothing is written: start
+        again."""
         return await _run(complete_upload, upload_id)
 
     @mcp.tool(title="Upload: cancel", annotations=WRITE)

@@ -36,6 +36,7 @@ from .common import (
     _sent_as,
     handling_for,
     neutralize,
+    no_such_pairing,
     one_line,
     quote_untrusted,
 )
@@ -549,7 +550,7 @@ class PlansMixin:
         you = _email(email)
         link = self._require_party(you, link_id)
         if not link.get("same_account") or link.get("email_a") != you:
-            raise MailboxError("not_found", "No matching link for this person.")
+            raise MailboxError("not_found", no_such_pairing())
         with self._lock:
             plan = self._plan(str(link["link_id"]), plan_id)
             if plan is None or plan["state"] != "active":

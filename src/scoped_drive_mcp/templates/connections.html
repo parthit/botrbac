@@ -216,6 +216,7 @@
       {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to Vault <span class="muted hint">add items, never change or delete one; it can read back what it saved{% if a.role == 'viewer' %}; needs Read and edit{% endif %}</span></span></label>{% endif %}
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_send" value="on"{% if a.features.mailbox and a.features.attachments_send %} checked{% endif %}> <span>Send attachments <span class="muted hint">docs, patches and images with its messages; needs the Mailbox</span></span></label>{% endif %}
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_read" value="on"{% if a.features.mailbox and a.features.attachments_read %} checked{% endif %}> <span>Open attachments <span class="muted hint">files your other assistants send it; HTML and SVG are never opened</span></span></label>{% endif %}
+      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_teamwork" value="on"{% if a.features.teamwork %} checked{% endif %}> <span>Plans, board and checkouts <span class="muted hint">work in steps, shared notes, held files and wake-ups; ticked by itself once your assistants use one</span></span></label>{% endif %}
     </fieldset>
     </details>
     {% endif %}

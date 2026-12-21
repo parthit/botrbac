@@ -150,6 +150,11 @@ subject, newest first, with a snippet. It looks through the 300 most recent mess
 pairings and says `truncated` when there were more. Like requests and plans, it still reads a pairing
 you turned off, until you delete that pairing's stored messages.
 
+**Which of these an assistant is told about.** Plans, the shared board, checkouts and wake-ups are listed for an
+app once your assistants have used one of them, or once you tick **Plans, board and checkouts** on the app's card
+in **Connections**, **Assistants**. Clearing the box there turns them off for that app
+([tools.md](tools.md#plans-board-and-checkouts)).
+
 ### Plans: work in several steps
 
 A request is one ask and one answer. A plan is for work that goes back and forth: several steps, each
@@ -217,7 +222,7 @@ out, and nothing is written. Reading is never stopped. `checkin(file_id)` releas
   in Google Drive itself.
 - It adds no access. An assistant holds only what it can already reach, and only an app allowed to edit can
   hold (a read-only app cannot block the others). `list_checkouts` is for every level. These three tools are
-  not part of the Mailbox switch, and a [file list](roles.md) has none of them. A file list's write to a
+  not part of the Mailbox switch but of **Plans, board and checkouts**, and a [file list](roles.md) has none of them. A file list's write to a
   held item still gets `checked_out`, without the note or who holds it unless the role may message your
   other assistants. When the held item is one the caller cannot see (a folder above a role's items, or one
   since removed from Allowed), `checked_out` says only until when: not its id, name, note or holder.
@@ -298,7 +303,8 @@ off: the assistant shows it to you and waits, and the result says why.
 ## Waking an assistant
 
 Optional. With `WEBHOOK_KEK` set, the mailbox can also send a wake-up when
-mail arrives:
+mail arrives. The assistant's own wake-up tools are part of the **Plans, board and checkouts** switch; a wake-up you
+add on the dashboard does not need it.
 
 - The assistant cannot read its own routine URL or key, and a saved key is only ever sent to the URL it
   was saved with (a new host or path needs the key again).

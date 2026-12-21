@@ -194,6 +194,14 @@ def by_tool() -> bool:
     return _tool_call.get() or current_assistant.get() is not None
 
 
+def no_such_pairing() -> str:
+    """For a pairing id that is not one of this person's. An assistant is told which tool
+    has the right ones."""
+    if by_tool():
+        return "No pairing of yours has that link_id. Call list_links for your pairing ids."
+    return "That pairing was not found."
+
+
 UNTRUSTED_START = "<<<UNTRUSTED BOT-BRIDGE MESSAGE>>>"
 UNTRUSTED_END = "<<<END UNTRUSTED BOT-BRIDGE MESSAGE>>>"
 register(UNTRUSTED_START, UNTRUSTED_END)

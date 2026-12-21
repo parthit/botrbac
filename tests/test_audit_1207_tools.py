@@ -216,7 +216,9 @@ def test_download_file_continues_from_a_byte_offset(drive, service) -> None:
 
 def test_the_read_to_the_end_note_names_a_tool_that_can_go_on() -> None:
     assert "byte_offset" in paging.READ_TO_THE_END
-    for note in (paging.READ_TO_THE_END_ONEDRIVE, paging.READ_TO_THE_END_NOTION):
+    # OneDrive's bytes come a part at a time too, from its own service and not from Drive.
+    assert 'download_file with service="onedrive"' in paging.READ_TO_THE_END_ONEDRIVE
+    for note in (paging.READ_TO_THE_END_NOTION,):
         assert "download_file" not in note and "export_file" not in note
 
 

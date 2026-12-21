@@ -43,6 +43,9 @@ class DashboardContext:
     directory: Any = None
     drive_router: Any = None
     mailbox: Any = None
+    # Whether this person's assistants use plans, the board, checkouts or a wake-up
+    # (tool_listing.TeamworkUse).
+    teamwork: Any = None
     # This person's named roles (agent_roles.py). None hides the Roles section.
     agent_roles: Any = None
     # The list other people's assistants may read (external.py). None disables Sharing.

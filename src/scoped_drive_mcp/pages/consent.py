@@ -22,7 +22,7 @@ from ..mcp_oauth import (
     AuthorizeError,
     QueryMapping,
 )
-from ..policy import FEATURES, feature_default
+from ..policy import FEATURES, chosen_features, feature_default, switches_off
 from .kit import FormHandler, Handler, Kit
 
 logger = logging.getLogger(__name__)
@@ -263,18 +263,12 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 # An unticked box is absent from the form: that part is off for this app.
                 # Only a page that showed the boxes says so (features_shown); a page loaded
                 # before they existed leaves every part on, as it promised.
-                shown = set((form.get("features_shown") or "").split(","))
-                features = {
-                    name: form.get(f"feature_{name}") == "on"
-                    if name in shown
-                    else feature_default(name)
-                    for name in FEATURES
-                }
+                features = chosen_features(form, {n: feature_default(n) for n in FEATURES})
                 audit_owner(
                     "oauth_approve",
                     client=pending.client_name,
                     role=role,
-                    off=",".join(n for n, on in features.items() if not on) or "-",
+                    off=switches_off(features),
                 )
                 target = ctx.mcp_oauth.approve(
                     str(request.session.get("owner")), pending, role, features

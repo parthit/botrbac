@@ -114,6 +114,8 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
 
 
@@ -329,6 +331,8 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
     # A form that showed nothing changes nothing.
     post(owner_c, "/oauth/grants/features", grant_id=gid)
@@ -344,9 +348,11 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
     # The Settings form says which parts it shows.
-    parts = "mailbox,shared,vault,vault_save,attachments_send,attachments_read"
+    parts = "mailbox,shared,vault,vault_save,attachments_send,attachments_read,teamwork"
     shown = f'name="features_shown" value="{parts}"'
     assert shown in owner_c.get("/connections").text
 

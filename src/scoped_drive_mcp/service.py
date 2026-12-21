@@ -244,6 +244,34 @@ DOWNLOAD_BYTE_CAP = 1024 * 1024
 # How far into a file download_file can start (a part at a time, DOWNLOAD_BYTE_CAP each).
 MAX_BYTE_OFFSET = 1024 * 1024 * 1024
 
+
+def check_byte_offset(byte_offset: int) -> int:
+    """Where a download tool's part starts, or InvalidInputError."""
+    if (
+        not isinstance(byte_offset, int)
+        or isinstance(byte_offset, bool)
+        or not 0 <= byte_offset <= MAX_BYTE_OFFSET
+    ):
+        raise InvalidInputError(f"byte_offset must be a whole number from 0 to {MAX_BYTE_OFFSET}")
+    return byte_offset
+
+
+def byte_part(result: dict[str, Any], data: bytes, start: int, limit: int) -> bytes:
+    """The part of a download to return, given up to `limit` + 1 bytes from `start`. Says in
+    `result` how to get the next one: the same fields for every download tool."""
+    if start:
+        result["byte_offset"] = start
+    if len(data) > limit:
+        result["truncated"] = True
+        result["next_byte_offset"] = start + limit
+        result["note"] = (
+            f"returned {limit} bytes; call again with byte_offset={start + limit} for the next part"
+        )
+    elif start and not data:
+        result["note"] = "byte_offset is at or past the end of the file"
+    return data[:limit]
+
+
 logger = logging.getLogger(__name__)
 
 # No answer for an id (as opposed to None: not visible).
@@ -911,14 +939,7 @@ class DriveService:
     def download_file(self, file_id: str, byte_offset: int = 0) -> dict[str, Any]:
         """Raw bytes for a file inside the share, from `byte_offset` on. Google Workspace
         files have no media body. The file is checked against the allowlist on every call."""
-        if (
-            not isinstance(byte_offset, int)
-            or isinstance(byte_offset, bool)
-            or not 0 <= byte_offset <= MAX_BYTE_OFFSET
-        ):
-            raise InvalidInputError(
-                f"byte_offset must be a whole number from 0 to {MAX_BYTE_OFFSET}"
-            )
+        check_byte_offset(byte_offset)
         meta = self._get_in_scope(file_id)
         mime = meta.get("mimeType", "")
         result: dict[str, Any] = {
@@ -937,20 +958,10 @@ class DriveService:
             return result
         limit = min(self.max_bytes, DOWNLOAD_BYTE_CAP)
         if byte_offset:
-            result["byte_offset"] = byte_offset
             data = self.drive.download(file_id, limit + 1, start=byte_offset)
         else:
             data = self.drive.download(file_id, limit + 1)
-        if len(data) > limit:
-            data = data[:limit]
-            result["truncated"] = True
-            result["next_byte_offset"] = byte_offset + limit
-            result["note"] = (
-                f"returned {limit} bytes; call again with byte_offset={byte_offset + limit} "
-                "for the next part"
-            )
-        elif byte_offset and not data:
-            result["note"] = "byte_offset is at or past the end of the file"
+        data = byte_part(result, data, byte_offset, limit)
         result["content_base64"] = base64.b64encode(data).decode("ascii")
         result["byte_count"] = len(data)
         return result

@@ -89,8 +89,7 @@ def test_parameters_are_described_and_reads_are_marked_idempotent(mcp, everythin
     assert "next_page_token" in tools["list_folder"]["description"]
     assert "xlsx" in tools["export_file"]["inputSchema"]["properties"]["format"]["description"]
     assert (
-        "email"
-        in tools["read_shared_file"]["inputSchema"]["properties"]["owner"]["description"].lower()
+        "email" in tools["read_file"]["inputSchema"]["properties"]["owner"]["description"].lower()
     )
     assert tools["read_file"]["annotations"]["idempotentHint"] is True
     assert tools["read_file"]["annotations"]["readOnlyHint"] is True
