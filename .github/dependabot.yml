@@ -30,3 +30,11 @@ updates:
     groups:
       node:
         patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /tests/browser
+    schedule:
+      interval: weekly
+    groups:
+      browser-tests:
+        patterns: ["*"]

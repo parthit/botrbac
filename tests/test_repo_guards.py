@@ -82,7 +82,7 @@ def test_requirements_txt_matches_uv_lock() -> None:
     if uv is None:
         pytest.skip("uv not installed")
     exported = subprocess.run(  # noqa: S603 (fixed argv)
-        [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project", "-q"],
+        [uv, "export", "--frozen", "--no-dev", "--no-emit-project", "-q"],
         cwd=REPO,
         capture_output=True,
         text=True,
@@ -95,19 +95,20 @@ def test_requirements_txt_matches_uv_lock() -> None:
 
     assert body(exported.stdout) == body((REPO / "requirements.txt").read_text()), (
         "requirements.txt drifted from uv.lock. Run: "
-        "uv export --no-dev --no-hashes --no-emit-project -o requirements.txt"
+        "uv export --no-dev --no-emit-project -o requirements.txt"
     )
 
 
-def test_node_dependencies_are_pinned_exactly() -> None:
-    pkg = json.loads((REPO / "package.json").read_text())
+@pytest.mark.parametrize("path", ["package.json", "tests/browser/package.json"])
+def test_node_dependencies_are_pinned_exactly(path: str) -> None:
+    pkg = json.loads((REPO / path).read_text())
     loose = {
         name: spec
         for section in ("dependencies", "devDependencies", "overrides")
         for name, spec in pkg.get(section, {}).items()
         if not re.fullmatch(r"\d+\.\d+\.\d+", spec)
     }
-    assert not loose, f"pin these to an exact version in package.json: {loose}"
+    assert not loose, f"pin these to an exact version in {path}: {loose}"
 
 
 # --- Secrets ---------------------------------------------------------------------------------
@@ -121,6 +122,32 @@ _SECRET_FILES = re.compile(
 def test_no_secret_files_are_tracked() -> None:
     tracked = [f for f in _git_files() if _SECRET_FILES.search(f) and f != ".env.example"]
     assert not tracked, f"never commit .env, tokens or Google client JSON: {tracked}"
+
+
+# Keys with a shape of their own. A made-up one in a test must not have the real shape
+# (split it, "AKIA" + "...") or say it is made up: test, example, fake, dummy, not-a.
+_KEY_SHAPES = re.compile(
+    r"AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|GOCSPX-[0-9A-Za-z_-]{20,}|gh[pousr]_[0-9A-Za-z]{36}"
+    r"|github_pat_[0-9A-Za-z_]{50,}|sk-ant-[0-9A-Za-z_-]{20,}|sk-proj-[0-9A-Za-z_-]{20,}"
+    r"|xox[abprs]-[0-9A-Za-z-]{20,}|pypi-AgEI[0-9A-Za-z_-]{20,}|ntn_[0-9A-Za-z]{40,}"
+    r"|vercel_blob_rw_[0-9A-Za-z_]{20,}|1//0[0-9A-Za-z_-]{40,}"
+    r"|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----\s+[A-Za-z0-9+/=]{40}"
+)
+_MADE_UP = re.compile(r"test|example|fake|dummy|not-?a|xxxx|0000|1234", re.I)
+
+
+def test_no_key_is_in_a_tracked_file() -> None:
+    found = []
+    for name in _git_files():
+        try:
+            text = (REPO / name).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
+            continue
+        for m in _KEY_SHAPES.finditer(text):
+            if not _MADE_UP.search(m[0]):
+                line = text.count("\n", 0, m.start()) + 1
+                found.append(f"{name}:{line}: {m[0][:8]}…")
+    assert not found, f"looks like a real key; if it is, revoke it, then remove it: {found}"
 
 
 # --- Architecture: dependencies point away from the composition root ----------------------

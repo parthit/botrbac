@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Is a deployed copy up, and still refusing what it should? No sign-in, nothing changed.
+#   scripts/site-check                       # https://botrbac.com
+#   scripts/site-check https://files.example.com
+# .github/workflows/site-check.yml runs it for the hosted copy; run it after a deploy of yours.
+set -uo pipefail
+site="${1:-https://botrbac.com}"
+site="${site%/}"
+failed=0
+
+check() { # name, wanted status, then curl's arguments
+  local name="$1" want="$2" got
+  shift 2
+  got="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 --retry 2 --retry-delay 5 "$@")" || true
+  if [ "$got" = "$want" ]; then
+    echo "ok    $name"
+  else
+    echo "FAIL  $name: answered $got, wanted $want"
+    failed=1
+  fi
+}
+
+check "the site answers" 200 "$site/health"
+check "it can reach its storage" 200 "$site/health/ready"
+check "the home page" 200 "$site/"
+check "assistants can find the sign-in" 200 "$site/.well-known/oauth-authorization-server"
+check "no token: refused" 401 -X POST -H 'Content-Type: application/json' -d '{}' "$site/mcp"
+check "a made-up token: refused" 401 -X POST -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer not-a-real-token' -d '{}' "$site/mcp"
+check "signed out: the dashboard sends you to sign in" 303 "$site/files"
+
+headers="$(curl -sSI --max-time 30 "$site/login" | tr -d '\r' | tr '[:upper:]' '[:lower:]')" || true
+for header in content-security-policy strict-transport-security x-frame-options x-content-type-options; do
+  if grep -q "^$header:" <<<"$headers"; then
+    echo "ok    header $header"
+  elif [ "$header" = strict-transport-security ] && [ "${site#https}" = "$site" ]; then
+    echo "skip  header $header: not https"
+  else
+    echo "FAIL  header $header is missing"
+    failed=1
+  fi
+done
+exit "$failed"

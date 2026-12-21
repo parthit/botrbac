@@ -48,7 +48,9 @@ jobs:
       # A change to src/ or api/ needs a line under Unreleased (or "Changelog: none" in a commit).
       - name: Changelog line
         if: github.event_name == 'pull_request'
-        run: scripts/changelog-required "origin/${{ github.base_ref }}"
+        env:
+          BASE: ${{ github.base_ref }}
+        run: scripts/changelog-required "origin/$BASE"
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -86,11 +88,11 @@ jobs:
       - name: Test (wall-clock bounds, serial)
         run: uv run pytest -q -m wall_clock
 
-      # requirements.txt is uv.lock's deployed set (no dev tools) as a flat list: what the
+      # requirements.txt is uv.lock's deployed set (no dev tools) as a flat list with hashes: what the
       # dependency audit below reads, and what a host without uv installs. Fail if they drifted.
       - name: requirements.txt matches uv.lock
         run: |
-          uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
+          uv export --no-dev --no-emit-project -o requirements.txt
           git diff --exit-code requirements.txt
 
       # The Node function that signs Blob URLs (api/blob-sign.mjs), on the Node that
@@ -121,7 +123,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      # requirements.txt is what Vercel installs (exported from uv.lock, every package pinned),
+      # requirements.txt is uv.lock's deployed set (every package pinned, with its hashes),
       # so pip-audit reads it as it is: no resolving, no pip. Fails on any known vulnerability.
       - name: Python dependencies (pip-audit)
         run: uvx pip-audit==2.10.1 -r requirements.txt --no-deps --disable-pip
@@ -132,7 +134,9 @@ jobs:
 
       # Reads package-lock.json; nothing is installed. Fails on high or critical.
       - name: Node dependencies (npm audit)
-        run: npm audit --audit-level=high
+        run: |
+          npm audit --audit-level=high
+          npm audit --audit-level=high --prefix tests/browser
 
   # The botrbac CLI runs mostly on Macs, and the job above only proves it on Linux. These are
   # the CLI's own tests (the hook, the gateway, login, sync, the installer); no services, no
@@ -304,16 +308,48 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
 
-      # Playwright only to fetch its Chromium and drive pages.mjs; the version is pinned.
+      # Playwright and axe, pinned in tests/browser/package-lock.json.
       - name: Chromium
         run: |
-          npm ci --ignore-scripts
-          npm install --no-save --ignore-scripts playwright@1.63.0
-          npx --no-install playwright install --with-deps chromium
+          npm ci --ignore-scripts --prefix tests/browser
+          tests/browser/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Extension and its link to botrbac
         run: node tests/browser/tab_guard/run.mjs
 
       - name: Website pages
         run: node tests/browser/tab_guard/pages.mjs
+
+  # The dashboard in a real Chromium, on the demo's made-up data: every page at desktop and
+  # phone width, light and dark, against axe's WCAG 2.2 AA rules, and the clicks people rely on.
+  dashboard:
+    name: Dashboard (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+
+      - name: Chromium
+        run: |
+          npm ci --ignore-scripts --prefix tests/browser
+          tests/browser/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Every page, and the main clicks
+        run: node tests/browser/dashboard/run.mjs
