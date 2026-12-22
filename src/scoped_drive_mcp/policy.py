@@ -67,7 +67,7 @@ TWITTER_POST_TOOLS: frozenset[str] = frozenset({"twitter_create_post"})
 # sets TWITTER_ALLOW_ENGAGE. Nothing on X follows, messages or deletes.
 TWITTER_ENGAGE_TOOLS: frozenset[str] = frozenset({"twitter_like", "twitter_repost"})
 # Every X write. On top of the role, each needs the person to have turned that action on
-# (twitter.ACTIONS, Files → From X); the service checks it on every call.
+# (twitter.ACTIONS, Files → X); the service checks it on every call.
 TWITTER_WRITE_TOOLS: frozenset[str] = TWITTER_POST_TOOLS | TWITTER_ENGAGE_TOOLS
 
 # Reading the person's own Gmail, limited to the labels they allowed (gmail/service.py).
@@ -282,7 +282,7 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     | GUEST_WRITE_TOOLS
     | frozenset({"list_drops", "read_drop", "download_drop", "send_file", "save_drop"}),
     # "x": the person's X at all, for this app. "x_write": posting, replying, liking and
-    # reposting on X for this app (what the person also turned on on Files → From X).
+    # reposting on X for this app (what the person also turned on on Files → X).
     "x": TWITTER_TOOLS | TWITTER_WRITE_TOOLS,
     "x_write": TWITTER_WRITE_TOOLS,
     # "gmail": the person's Gmail at all (reading the labels they allowed) for this app.

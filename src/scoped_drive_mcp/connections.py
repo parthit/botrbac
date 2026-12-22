@@ -69,8 +69,8 @@ GOOGLE_DRIVE = Connection(
         (
             "Google gives Bot RBAC",
             (
-                "Only files you pick in Google's file picker, and files Bot RBAC creates. "
-                "The rest of your Drive stays closed. Google's own wording: \"See, edit, create, "
+                "Only files you pick, and files Bot RBAC creates. Google words it as: "
+                '"See, edit, create, '
                 'and delete only the specific Google Drive files you use with this app".'
             ),
         ),

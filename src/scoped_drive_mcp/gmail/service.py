@@ -1,7 +1,7 @@
 """Gmail for assistants: what they may read, the read tools, and drafts.
 
 `gmail.readonly` reaches the whole mailbox, so the limit assistants are held to is Bot
-RBAC's own allowlist (`GMAIL_ALLOWLIST_KEY`), chosen on Files → From Gmail. It holds Gmail
+RBAC's own allowlist (`GMAIL_ALLOWLIST_KEY`), chosen on Files → Gmail. It holds Gmail
 **labels** the person made themselves, by id (never by name, which they can change), and
 Gmail's Inbox (`ALLOWABLE_SYSTEM_LABELS`); no other system label.
 Checked on every call, with the message's labels read fresh from Gmail:
@@ -16,7 +16,7 @@ from a message (sender, subject, body, attachment names) is untrusted data, wrap
 markers like shared files.
 
 Drafts: only once the person granted `gmail.compose` ("Let assistants write drafts" on
-Files → From Gmail). `create_draft` starts a new email; `draft_reply` answers a message
+Files → Gmail). `create_draft` starts a new email; `draft_reply` answers a message
 that passes the read check above, in its thread. A draft stays in the person's Drafts
 until they send it from Gmail. Nothing here sends, labels, moves or deletes mail, and no
 draft is changed or sent after it is made.
@@ -195,7 +195,7 @@ class GmailService:
         return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
     def _files_url(self) -> str:
-        return f"{self.base_url}/files?tab=gmail" if self.base_url else "Files → From Gmail"
+        return f"{self.base_url}/files?tab=gmail" if self.base_url else "Files, Gmail"
 
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(
@@ -822,7 +822,7 @@ class GmailService:
     # ---- dashboard -------------------------------------------------------------------
 
     def own_labels(self, allowed_ids: Callable[[], set[str]] | None = None) -> list[dict[str, Any]]:
-        """The labels that can be allowed, for Files → From Gmail: the Inbox first (when
+        """The labels that can be allowed, for Files → Gmail: the Inbox first (when
         Gmail lists it as a system label), then the labels the person made. Display only."""
 
         def run(api: GmailApi) -> list[dict[str, Any]]:

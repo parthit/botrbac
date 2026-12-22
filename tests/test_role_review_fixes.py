@@ -303,7 +303,7 @@ def test_a_named_role_can_be_renamed_without_moving_it(owner_c, p2_app) -> None:
     assert roles.get("researcher").name == "Lab reader"
     assert "already have a role called Writer" in owner_c.get("/connections").text
     page = owner_c.get("/connections").text
-    assert 'name="slug" value="researcher"' in page and "Its address stays" in page
+    assert 'name="slug" value="researcher"' in page
 
 
 def test_activity_links_a_blocked_role_call_to_the_role(owner_c, p2_app) -> None:  # noqa: F811

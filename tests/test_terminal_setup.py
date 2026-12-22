@@ -358,12 +358,11 @@ def test_terminal_page_leads_with_setup(world, memstore, oauth) -> None:
     assert f"curl -fsSL {BASE_URL}/terminal/install.sh | sh -s -- --agent claude-code" in page
     for agent in ("cursor", "codex", "gemini"):
         assert f"--agent {agent}</code>" in page  # listed without JavaScript too
-    assert f"botrbac login --server {BASE_URL}" in page
-    assert "claude mcp add --scope user botrbac -- botrbac --home ~/.config/botrbac gateway" in page
-    assert page.count("data-copy=") >= 6
-    # wrap is only an advanced option now.
-    main_steps = page.split('id="more-options"', 1)[0]
-    assert "botrbac wrap" not in main_steps
+    # The manual steps are on the page an agent follows, one link away.
+    assert 'href="/terminal/setup.md"' in page and "botrbac wrap" not in page
+    guide = c.get("/terminal/setup.md").text
+    assert f"botrbac login --server {BASE_URL}" in guide
+    assert "claude mcp add --scope user botrbac -- " in guide
 
 
 def test_roles_explain_themselves_when_nothing_is_connected(world, memstore, oauth) -> None:
@@ -387,14 +386,13 @@ def test_pages_explain_how_roles_tie_to_computers(world, memstore, oauth) -> Non
         "/api/terminal/audit", json={"rows": [], "unguarded": ["notion"]}, headers=bearer(issued)
     )
     page = c.get("/terminal").text
-    assert 'id="how-it-works"' in page and "Role</b> column" in page
     assert "Agents can read, not edit or run commands." in page  # Look only, in plain words
     # An unguarded server says what it means and how to fix it.
     assert "(notion) goes around Bot RBAC" in page
     assert "<code>botrbac doctor</code>" in page and "botrbac wrap claude-code --user" in page
 
     roles = c.get("/terminal/roles").text
-    assert 'id="roles-how"' in roles and "never widen" in roles
+    assert "docs/terminal.md#roles" in roles
     new = c.get("/terminal/roles/new").text
     assert 'id="starters"' in new
     for name in ("Reviewer", "Coding", "Coding, limited shell", "Coding, strict shell"):

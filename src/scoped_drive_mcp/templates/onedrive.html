@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% from "_tabs.html" import files_tabs %}
 {% block title %}Files from OneDrive{% endblock %}
-{% from "_stage.html" import stage %}
 {% block content %}
 <h1>Files</h1>
 {{ files_tabs('onedrive', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
@@ -25,9 +24,9 @@
 </div>
 {% else %}
 {% if onedrive_can_write %}
-<p class="muted lead">{{ stage("onedrive") }} Your assistants can read the OneDrive files and folders you <b>Allow</b> here, and everything inside an allowed folder. Assistants that may edit can also add files and folders there, and change or rename what is inside. They can’t delete, move or share anything.{% if account %} Account: <b>{{ account }}</b>.{% endif %} Everything you’ve allowed is listed on the <a href="/files?tab=allowed">Allowed</a> tab.</p>
+<p class="muted lead">Your assistants can read the OneDrive files and folders you <b>Allow</b> here, and everything inside an allowed folder. Assistants that may edit can also add files and folders there, and change or rename what is inside. They can’t delete, move or share anything.{% if account %} Account: <b>{{ account }}</b>.{% endif %} Everything you’ve allowed is listed on the <a href="/files?tab=allowed">Allowed</a> tab.</p>
 {% else %}
-<p class="muted lead">{{ stage("onedrive") }} Your assistants can read the OneDrive files and folders you <b>Allow</b> here, and everything inside an allowed folder.{% if account %} Account: <b>{{ account }}</b>.{% endif %} Everything you’ve allowed is listed on the <a href="/files?tab=allowed">Allowed</a> tab.</p>
+<p class="muted lead">Your assistants can read the OneDrive files and folders you <b>Allow</b> here, and everything inside an allowed folder.{% if account %} Account: <b>{{ account }}</b>.{% endif %} Everything you’ve allowed is listed on the <a href="/files?tab=allowed">Allowed</a> tab.</p>
 <div class="card" id="onedrive-read-only">
   <p>OneDrive is connected for reading only, so no assistant can add or change files. To let assistants that may edit do that inside what you allow, connect OneDrive again and approve editing. Your allowed list is kept. If you chose reading only on purpose, leave it as it is.</p>
   <form method="post" action="/connect/onedrive">

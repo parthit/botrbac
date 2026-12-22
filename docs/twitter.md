@@ -14,7 +14,7 @@ or deletes a post.
 
 ## What assistants may do
 
-On **Files → From X**, under **What your assistants may do on X**, the person ticks the actions their
+On **Files → X**, under **What your assistants may do on X**, the person ticks the actions their
 assistants may take. Only actions this deployment offers are shown.
 
 | Action | Tools | Starts | Needs |
@@ -57,7 +57,7 @@ X's permissions cover the whole account: `tweet.read`, `users.read`, `list.read`
 anything the person's X account can see. X can't limit that to some accounts, so **Bot RBAC's X allowlist
 is the only limit on assistants**, like OneDrive's.
 
-On **Files → From X**, the person allows:
+On **Files → X**, the person allows:
 
 - **Accounts**, by typing an `@handle` or an `x.com/handle` link. Bot RBAC looks the account up and stores
   its numeric id, never the handle, so an account that changes its handle stays the same entry, and a handle
@@ -151,7 +151,7 @@ page say Bot RBAC never posts.
 
 - **Who.** With the setting on, only `editor` and `admin` connections (**Read and edit** and **Full**) have
   this tool. Read only connections do not see it and are refused if they call it.
-- **The person ticks it.** **Post** and **Reply** start off on Files → From X; a call for one that is off
+- **The person ticks it.** **Post** and **Reply** start off on Files → X; a call for one that is off
   answers `twitter_action_off`.
 - **The person approves too.** X's screen asks the person to allow posting. If they did not (or connected
   before posting was turned on), the tool answers `twitter_cannot_post` and they choose **Connect X** again.
@@ -213,7 +213,7 @@ answers `twitter_rate_limited` or `twitter_not_allowed` and nothing else changes
 1. Set the app's permissions to **Read and write** in the X developer portal.
 2. Set `TWITTER_ALLOW_ENGAGE=1` and redeploy. This registers `twitter_like` and `twitter_repost` for `editor`
    and `admin` connections, and Connect X then asks for `tweet.write` and `like.write`.
-3. Each person chooses **Connect X** again and approves, then ticks **Like** or **Repost** on Files → From X.
+3. Each person chooses **Connect X** again and approves, then ticks **Like** or **Repost** on Files → X.
 
 ### Turning posting on
 
@@ -221,7 +221,7 @@ answers `twitter_rate_limited` or `twitter_not_allowed` and nothing else changes
 2. Set `TWITTER_ALLOW_POST=1` and redeploy. This registers `twitter_create_post` for `editor` and `admin`
    connections, and Connect X then asks for `tweet.write`.
 3. Each person who already connected chooses **Connect X** again on **Connections → Services** and approves
-   posting, then ticks **Post** or **Reply** on Files → From X.
+   posting, then ticks **Post** or **Reply** on Files → X.
 
 To turn it off again, unset `TWITTER_ALLOW_POST` (the tool disappears). Existing connections keep a token
 that X would accept for posting, but nothing on the server can use it; reconnecting drops the permission.

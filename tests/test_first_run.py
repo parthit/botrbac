@@ -1,4 +1,4 @@
-"""What a new person sees on the dashboard: Drive first, extras folded, nothing at zero, and
+"""What a new person sees on the dashboard: Drive first, every option in view, nothing at zero, and
 words on each button and dialog that say what happens."""
 
 import html
@@ -6,8 +6,9 @@ import re
 
 import pytest
 
+from tests.conftest import BASE_URL
 from tests.dash import client, connect_drive, login, mcp_call, post, sign_in
-from tests.test_mcp_oauth import GROK, auth_params, connect, register
+from tests.test_mcp_oauth import GROK, auth_params, connect
 
 
 @pytest.fixture
@@ -82,15 +83,28 @@ def test_the_two_activity_pages_name_each_other(owner_c) -> None:
     assert "Agent activity" in terminal and 'href="/activity"' in terminal
 
 
-def test_optional_parts_carry_their_maturity(owner_c) -> None:
+def test_connecting_an_assistant_starts_from_botrbac(owner_c) -> None:
+    """Both pages show one link to copy, the same for every assistant, and the guide that says
+    where each one takes it."""
+    address = f"{BASE_URL}/mcp"
+    post(owner_c, "/grant", file_id="loose-doc")
+    for path in ("/overview", "/connections"):
+        card = owner_c.get(path).text.split('id="mcp-address"', 1)[1].split("</div>\n", 2)
+        shown = "".join(card[:2])
+        assert shown.count("data-copy=") == 1 and f'data-copy="{address}"' in shown, path
+        assert 'href="/docs/connect#clients"' in shown, path
     connect(owner_c)
-    assistants = owner_c.get("/connections").text
-    extras = assistants.split('class="extras" id="extras-', 1)[1].split("</details>", 1)[0]
-    assert "Experimental" in extras and "Beta" in extras
-    assert "Beta" in owner_c.get("/sharing").text.split("<h1", 1)[1][:400]
-    client_id = register(owner_c, GROK).json()["client_id"]
-    page = owner_c.get("/oauth/authorize", params=auth_params(client_id, GROK)[1]).text
-    assert "Experimental" in page.split('id="consent-features"', 1)[1].split("</fieldset>")[0]
+    assert 'href="/connections#mcp-address"' in owner_c.get("/overview").text
+    assert 'id="mcp-address"' in owner_c.get("/connections").text
+
+
+def test_every_option_shows_without_opening_anything(owner_c) -> None:
+    connect(owner_c)
+    page = owner_c.get("/connections").text
+    before = page.split('<fieldset class="switches"', 1)[0]
+    assert before.count("<details") == before.count("</details>")
+    menu = page.split('id="site-nav"', 1)[1].split("</nav>", 1)[0]
+    assert "<details" not in menu
 
 
 def test_an_unknown_sign_in_says_what_to_do(owner_c) -> None:

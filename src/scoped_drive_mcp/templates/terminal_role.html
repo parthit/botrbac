@@ -41,27 +41,26 @@
   {% endif %}
 </section>
 {% endif %}
-<p class="muted lead">Tick the tools agents may use; everything else is blocked. Then pick the computers that should use this role and save.</p>
+<p class="muted lead">Tick what agents may use. Everything else is blocked. <a href="{{ site.repo_url }}/blob/main/docs/terminal.md#roles">Guide</a></p>
 {% set starters = [
-  ("Reviewer", "Reads code and looks things up. No edits, no shell.",
+  ("Reviewer", "Reads code. No edits, no shell.",
    ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "*/read*", "*/get*", "*/list*", "*/search*"]),
-  ("Coding", "Claude Code can read, edit and run any shell command. MCP servers: read tools only.",
+  ("Coding", "Reads, edits and runs any command.",
    ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "*/read*", "*/get*", "*/list*", "*/search*"]),
-  ("Coding, limited shell", "Like Coding, but the shell may run only listed programs. npm, node, python3 and uv are among them and run any code, so this keeps habits in check; it does not contain an agent.",
+  ("Coding, limited shell", "Runs only listed programs. Some of them, such as npm, can run any code.",
    ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo", "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test", "cmd/npm", "cmd/node", "cmd/python3", "cmd/uv", "*/read*", "*/get*", "*/list*", "*/search*"]),
-  ("Coding, strict shell", "Edits files; the shell may run git, gh and programs that only look. No npm, node or python, so agents cannot run tests or builds.",
+  ("Coding, strict shell", "Runs git, gh and programs that only look. No tests or builds.",
    ["claude-code/Read", "claude-code/Grep", "claude-code/Glob", "claude-code/LS", "claude-code/ToolSearch", "claude-code/AskUserQuestion", "claude-code/ExitPlanMode", "cursor/Read", "gemini/glob", "claude-code/Edit", "claude-code/MultiEdit", "claude-code/Write", "claude-code/TodoWrite", "claude-code/Task", "claude-code/Agent", "claude-code/Bash", "claude-code/BashOutput", "claude-code/KillShell", "cmd/git", "cmd/gh", "cmd/ls", "cmd/cat", "cmd/grep", "cmd/cd", "cmd/pwd", "cmd/echo", "cmd/head", "cmd/tail", "cmd/wc", "cmd/true", "cmd/test", "*/read*", "*/get*", "*/list*", "*/search*"]),
 ] %}
 {% if not role %}
 <section class="card term-starters" id="starters" aria-labelledby="starters-title">
   <h2 id="starters-title">Start from a template</h2>
-  <p class="muted small">Fills in the name and the tools below, replacing what is ticked. Change anything before saving.</p>
+  <p class="muted small">Replaces what is ticked below.</p>
   <ul class="term-examples">
     {% for name, what, pats in starters %}
     <li><button type="button" class="term-example" data-starter data-insert="{{ pats | join('\n') }}" data-name="{{ name }}" data-target="patterns">{{ name }}</button> <span class="muted small">{{ what }}</span></li>
     {% endfor %}
   </ul>
-  <p class="muted small">Not sure? Start with <b>Coding</b> on your own computer. When something you want is blocked, <a href="/terminal/activity">Activity</a> shows it with a link that adds it here.</p>
 </section>
 {% endif %}
 <form class="stack term-role" method="post" action="/terminal/roles/save" novalidate data-role-editor>
@@ -89,14 +88,12 @@
       <label class="term-tick{{ ' is-covered' if t.covered and not t.checked }}"><input type="checkbox" name="tool" value="{{ t.id }}"{% if t.checked %} checked{% endif %} data-tool{% if t.read %} data-read{% endif %}{% if t.shell %} data-shell{% endif %}> <span>{{ t.name }}</span><small class="term-via" data-via>{% if t.covered and not t.checked %}allowed by {{ t.covered }}{% endif %}</small></label>
       {% endfor %}
       </div>
-      <label class="term-later"><input type="checkbox" name="tool" value="{{ g.all }}" data-all{% if g.all_checked %} checked{% endif %}> <span>Allow every tool here, including ones {{ g.server }} adds later</span></label>
+      <label class="term-later"><input type="checkbox" name="tool" value="{{ g.all }}" data-all{% if g.all_checked %} checked{% endif %}> <span>All, including tools added later</span></label>
     </div>
     {% endfor %}
-    <p class="muted small">These are Claude Code’s own tools and the tools your computers have reported. A tool that is not listed yet can be added from <a href="/terminal/activity">Activity</a> once an agent tries it, or typed as a pattern below.</p>
   </fieldset>
   <fieldset id="shell">
     <legend>Programs the shell may run</legend>
-    <p class="muted small">This applies when the role allows an agent’s shell tool, such as Bash. List programs to limit the shell to them.</p>
     {% if editor.programs %}
     <div class="term-ticks term-programs">
       {% for t in editor.programs %}
@@ -107,28 +104,26 @@
     <label for="programs">{{ "Other programs" if editor.programs else "Programs" }}, separated by spaces</label>
     {% if f.field == 'programs' %}<p class="term-field-error" id="programs-error">{{ error }}</p>{% endif %}
     <input type="text" id="programs" name="programs" value="{{ editor.more_programs }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="{{ 'programs-error ' if f.field == 'programs' }}programs-help"{% if f.field == 'programs' %} aria-invalid="true" autofocus{% endif %}>
-    <p class="muted small" id="programs-help">For example <code>git gh npm</code>. End a name with <code>*</code> to match its start.</p>
+    <p class="muted small" id="programs-help">For example <code>git gh npm</code>. Checked only where the agent’s hook is installed.</p>
     <p class="warn small" id="shell-open"{% if editor.more_programs or editor.programs | selectattr('checked') | list %} hidden{% endif %}><b>No programs listed.</b> If this role allows a shell tool, the shell can run any program.</p>
-    <p class="warn small" id="shell-anything" data-names="{{ editor.runs_anything_names }}"{% if not editor.runs_anything %} hidden{% endif %}><b>Allowing <span data-which>{{ editor.runs_anything | join(", ") }}</span> allows anything.</b> These programs run whatever code or commands they are given, so the rest of the list does not hold an agent that uses them. <a href="{{ site.repo_url }}/blob/main/docs/terminal-reference.md#programs-that-run-anything">More</a></p>
-    <p class="muted small">Programs are checked only on computers with the agent’s hook installed (<code>botrbac doctor</code> says whether it is).</p>
+    <p class="warn small" id="shell-anything" data-names="{{ editor.runs_anything_names }}"{% if not editor.runs_anything %} hidden{% endif %}><b>Allowing <span data-which>{{ editor.runs_anything | join(", ") }}</span> allows anything.</b> They run any code they are given. <a href="{{ site.repo_url }}/blob/main/docs/terminal-reference.md#programs-that-run-anything">More</a></p>
   </fieldset>
   <fieldset id="browser">
     <legend>Assistants in the browser</legend>
-    <p class="muted small">For an assistant’s browser extension, such as Claude in Chrome, on computers with this role. Nothing is limited until you add a site here. <a href="{{ site.repo_url }}/blob/main/docs/tab-guard.md">How it works, and what it needs on the computer</a></p>
+    <p class="muted small">For browser extensions such as Claude in Chrome. Needs setup on the computer. <a href="{{ site.repo_url }}/blob/main/docs/tab-guard.md">Guide</a></p>
     {% if f.field == 'browser' %}<p class="term-field-error" id="browser-error">{{ error }}</p>{% endif %}
     <label for="sites_off">Never on these sites</label>
     <textarea id="sites_off" name="sites_off" rows="{{ [2, editor.sites_off.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="{{ 'browser-error ' if f.field == 'browser' }}sites-off-help"{% if f.field == 'browser' %} aria-invalid="true"{% endif %}>{{ editor.sites_off }}</textarea>
-    <p class="muted small" id="sites-off-help">One a line, such as <code>chase.com</code>; subdomains are included. A tab an assistant takes there is taken away from it.</p>
+    <p class="muted small" id="sites-off-help">One a line, such as <code>chase.com</code>. Includes subdomains.</p>
     <label for="sites_read">Look only on these sites</label>
     <textarea id="sites_read" name="sites_read" rows="{{ [2, editor.sites_read.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-read-help">{{ editor.sites_read }}</textarea>
     <label class="term-later"><input type="checkbox" name="read_all" value="1"{% if editor.read_all %} checked{% endif %}> <span>Look only on every site</span></label>
-    <p class="muted small" id="sites-read-help">An assistant can read these sites, but what it sends, saves or deletes there is blocked. It goes by the kind of request: a plain link that changes something is stopped only if its address says so (<code>/unsubscribe</code>, <code>/logout</code>). This part needs the Tab Guard extension.</p>
-    <details class="term-more"{% if editor.sites_only %} open{% endif %}>
-      <summary>Hold assistants to a few sites</summary>
+    <p class="muted small" id="sites-read-help">Blocks sending, saving and deleting. A plain link that changes something can get through.</p>
+    <div>
       <label for="sites_only">Only on these sites</label>
       <textarea id="sites_only" name="sites_only" rows="{{ [2, editor.sites_only.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-only-help">{{ editor.sites_only }}</textarea>
-      <p class="muted small" id="sites-only-help">With a site here, every other site is off for assistants, and a page they are on can load nothing from any other site. Add the other hosts a site needs for its own pictures and scripts; Tab Guard’s popup lists what it blocked.</p>
-    </details>
+      <p class="muted small" id="sites-only-help">Every other site is off. Also add the hosts these sites load pictures and scripts from.</p>
+    </div>
   </fieldset>
   {% if terminals %}
   <fieldset id="use-on">
@@ -138,20 +133,20 @@
       <label class="term-tick term-computer"><input type="checkbox" name="terminal" value="{{ t.id }}"{% if t.id in using %} checked{% endif %}> <span>{{ t.name }}</span>{% if not role or t.role_id != role.id %}<small class="term-via">now {{ role_names.get(t.role_id, "No tools") }}</small>{% endif %}</label>
       {% endfor %}
     </div>
-    <p class="muted small">A ticked computer switches to this role when you save, and its agents follow it from their next check-in. Unticking changes nothing: to move a computer off this role, pick another one for it on <a href="/terminal">Terminals</a>.</p>
+    <p class="muted small">To move a computer off this role, pick another role for it in <a href="/terminal">Terminals</a>.</p>
   </fieldset>
   {% else %}
-  <p class="muted small" id="use-on-none">A role does nothing until a computer uses it. <a href="/terminal#setup">Connect a computer</a>, then come back and tick it here.</p>
+  <p class="muted small" id="use-on-none">No computer to use it on yet. <a href="/terminal#setup">Connect a computer</a></p>
   {% endif %}
-  <details class="term-more term-advanced" id="advanced"{% if editor.patterns or f.field in ('patterns', 'offline_days') %} open{% endif %}>
-    <summary>Patterns and offline use</summary>
+  <div id="advanced">
+    <h2>Patterns and offline use</h2>
     <label for="patterns">Patterns, one per line</label>
     <div class="term-help" id="patterns-help">
-      <p class="small">For tools that are not listed above. A pattern is <code>server/tool</code>. End it with <code>*</code> to match the start of a name, or use <code>*</code> alone for everything. Examples:</p>
+      <p class="small">For tools not listed above. Examples:</p>
       <ul class="term-examples">
-        <li><button type="button" class="term-example" data-insert="github/*" data-target="patterns">github/*</button> <span class="muted small">every tool on the github server</span></li>
-        <li><button type="button" class="term-example" data-insert="*/get*" data-target="patterns">*/get*</button> <span class="muted small">any server’s tools starting with <code>get</code></span></li>
-        <li><button type="button" class="term-example" data-insert="cmd/gh" data-target="patterns">cmd/gh</button> <span class="muted small">the <code>gh</code> program in the agent's shell</span></li>
+        <li><button type="button" class="term-example" data-insert="github/*" data-target="patterns">github/*</button> <span class="muted small">all of github</span></li>
+        <li><button type="button" class="term-example" data-insert="*/get*" data-target="patterns">*/get*</button> <span class="muted small">names starting with <code>get</code></span></li>
+        <li><button type="button" class="term-example" data-insert="cmd/gh" data-target="patterns">cmd/gh</button> <span class="muted small">the <code>gh</code> program</span></li>
       </ul>
     </div>
     {% if f.field == 'patterns' %}<p class="term-field-error" id="patterns-error">{{ error }}</p>{% endif %}
@@ -159,8 +154,8 @@
     <label>Offline grace (days)
       <input type="number" inputmode="numeric" name="offline_days" min="1" max="30" value="{{ f.offline_days if typed else (role.offline_days if role else default_offline) }}"{% if f.field == 'offline_days' %} aria-invalid="true" aria-describedby="role-error" autofocus{% endif %}>
     </label>
-    <p class="muted small">Without internet, computers keep this role for this many days, then block every tool until they can check in.</p>
-  </details>
+    <p class="muted small">Then every tool is blocked until the computer is online again.</p>
+  </div>
   <div class="actions term-try">
     <span class="term-test-ask"><button type="submit" formaction="/terminal/roles/test" id="role-test-button">Test against past activity</button>
     <label class="sr-only" for="test_days">Days of activity to test against</label>

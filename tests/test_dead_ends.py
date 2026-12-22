@@ -280,12 +280,12 @@ def test_overview_says_what_to_do_next(owner_c) -> None:
     assert "Allow a file or folder" in page
     assert 'href="/files">Pick files and folders</a>' in page
     assert "setup cards above" not in page
-    assert "Copy the server address above" in owner_c.get("/connections").text
+    assert 'id="mcp-address"' in owner_c.get("/connections").text
     post(owner_c, "/grant", file_id="loose-doc")
     after = owner_c.get("/overview").text
     # Step 2 is done; the checklist moves on to connecting an assistant.
     assert 'href="/files">Pick files and folders</a>' not in after
-    assert 'href="#mcp-address">Show me how</a>' in after
+    assert 'href="#mcp-address">Connect an assistant</a>' in after
 
 
 # ---- G. Timestamps ---------------------------------------------------------------------
@@ -405,13 +405,11 @@ def test_list_folder_note_and_consent_deny_wording(owner_c) -> None:
     assert parse_qs(urlparse(target).query)["error_description"] == ["The user denied access."]
 
 
-def test_browse_and_mode_note_wording(owner_c) -> None:
+def test_browse_wording(owner_c) -> None:
     browse = owner_c.get("/files").text
     assert "<h1>Files</h1>" in browse
     assert "Files this app can see" not in browse and "Google Picker" not in browse
     assert "may still hide files" not in owner_c.get("/files?folder=proj").text
-    overview = owner_c.get("/overview").text
-    assert '<p class="mode-note" id="mode-note">' in overview
 
 
 def test_activity_names_missing_files_and_requests(owner_c) -> None:

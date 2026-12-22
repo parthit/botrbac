@@ -10,7 +10,7 @@ inside them. No assistant can delete, move or share OneDrive items.
 
 Microsoft has no per-file permission for personal accounts, so Bot RBAC asks for `Files.ReadWrite`, which
 lets the server read and change the person's whole OneDrive. What assistants may reach is held to **Bot
-RBAC's OneDrive allowlist**: on **Files → From OneDrive**, the person browses their drive and chooses
+RBAC's OneDrive allowlist**: on **Files → OneDrive**, the person browses their drive and chooses
 **Allow** on files and folders. Everything inside an allowed folder is included, like a file in an allowed
 Drive folder. Reads and writes pass the same check. Everything allowed, from Google Drive, OneDrive and
 Notion, is listed on **Files → Allowed**, where it can be removed.
@@ -42,7 +42,7 @@ allowed list.
 Connections made before writing existed were granted `Files.Read`. They keep working for reading, and are
 refreshed with the read scopes they were granted (a refresh can't ask for more than the person approved).
 The write tools answer `onedrive_read_only` until the person chooses **Reconnect OneDrive** (shown on
-**Files → From OneDrive**) and approves editing. Reconnecting the same account keeps the allowed list. A
+**Files → OneDrive**) and approves editing. Reconnecting the same account keeps the allowed list. A
 connection where Microsoft granted only `Files.Read` (for example an organization that approved only reading)
 is read-only the same way.
 
@@ -80,7 +80,7 @@ As with Google Drive, an assistant that is refused an item gets `access_required
 (`"service": "onedrive"`), and `request_access(..., service="onedrive")` asks for an item by id or by
 description. A request that names an item is answered on its approval page: the person allows the item or
 the folder it is in (not the top of the drive, and nothing else), checked against OneDrive again when they
-approve, and the assistant retries. A request without an id is answered on **Files → From OneDrive**, which
+approve, and the assistant retries. A request without an id is answered on **Files → OneDrive**, which
 then shows **Allow** buttons that approve that request, and **Approve with this** on items already allowed
 (or inside an allowed folder), which approves it without changing the list. `request_access` for an item
 that is allowed or inside an allowed folder answers `already_allowed` and files nothing; that check asks

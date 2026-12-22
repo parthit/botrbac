@@ -1,6 +1,5 @@
 {#- Connecting a service, wherever it is offered: Overview, /connect and Connections. What
     the provider opens to Bot RBAC is shown right by the button, as Google's policy asks. -#}
-{% from "_stage.html" import stage %}
 
 {#- Everything between the summary and the button: what is granted, then the button itself,
     which goes straight to the provider's consent screen. -#}
@@ -10,7 +9,8 @@
 <p class="warn" id="old-connection">Your earlier connection could reach your whole Drive, so Bot RBAC no longer uses it. Reconnecting ends it at Google first, then asks for access to only the files you pick. Afterwards, add your files again with <b>Add from Google Drive</b> on Files.</p>
 {% endif %}
 <dl class="grant">
-  {% for label, text in conn.facts %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
+  {#- What the provider opens, and what Bot RBAC never does with it. The rest is said on Files. -#}
+  {% for label, text in conn.facts if label.endswith(" gives Bot RBAC") or label == "Bot RBAC never" or conn.key == "google_drive" %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
 </dl>
 {% if conn.warning %}<p class="warn small grant-warning">{{ conn.warning }}</p>{% endif %}
 <form method="post" action="/connect/{{ conn.key }}">
@@ -41,7 +41,7 @@
 {% macro service_card(row, next) -%}
 {% set conn = row.connection %}
 <article class="card" id="connection-{{ conn.key }}">
-  <div class="card-head"><h3>{{ conn.name }} {{ stage(conn.key) }}</h3>
+  <div class="card-head"><h3>{{ conn.name }}</h3>
     {% if row.needs_reconnect %}<span class="pill bad"><span aria-hidden="true">!</span> Reconnect needed</span>
     {% elif row.connected %}<span class="pill ok"><span aria-hidden="true">✓</span> Connected</span>
     {% else %}<span class="pill">Not connected</span>{% endif %}

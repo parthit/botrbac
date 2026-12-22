@@ -139,8 +139,8 @@ def test_each_grok_bot_sees_only_that_users_files(world, memstore, oauth) -> Non
     for secret in ("loose-doc", EVE_DOC, "Loose memo", EVE_DOC_NAME, "proj-notes"):
         assert secret not in text
     assert eve.get("/admin").status_code == 404
-    assert 'href="/admin"' in admin.get("/overview").text
-    assert 'href="/admin"' not in eve.get("/overview").text
+    assert 'href="/admin"' in admin.get("/settings").text
+    assert 'href="/admin"' not in eve.get("/settings").text
 
 
 def test_each_person_uses_their_own_sign_in(world, memstore, oauth) -> None:

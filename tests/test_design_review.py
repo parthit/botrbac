@@ -202,13 +202,11 @@ def test_menu_items_have_icons_and_help_and_settings_stay_in_view(owner_c) -> No
         # Each item's icon is decorative and sits before the name that labels the link.
         icon = r'<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>'
         assert re.search(icon + "(?:<span>)?" + name, top), name
-    end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
+    end = nav.split('class="nav-end"')[1]
     assert '<span class="nav-icon-label">Help</span>' in end
     assert '<span class="nav-icon-label">Settings</span>' in end
-    # Five core pages; the parts only some people use share one menu.
-    core, more = top.split('<details class="nav-more', 1)
-    assert core.count('<a href="/') == 5
-    assert 'href="/sharing"' in more and 'href="/connections"' not in more
+    # Every page is in the menu itself: nothing has to be opened to find one.
+    assert "<details" not in nav
 
 
 def test_overview_cards_and_empty_states_have_icons(owner_c) -> None:

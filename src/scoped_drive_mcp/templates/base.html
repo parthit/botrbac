@@ -59,7 +59,6 @@
 </head>
 <body>
 {% from "_icons.html" import icon %}
-{% from "_stage.html" import stage as menu_stage %}
 {% macro current(on) %}{% if on %}class="on" aria-current="page"{% endif %}{% endmacro %}
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -87,43 +86,22 @@
       <a href="/files" {{ current(nav.startswith('/files') and not in_vault) }}>{{ icon("files") }}Files</a>
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
       <a href="/activity" {{ current(nav == '/activity' and not in_mailbox) }}>{{ icon("activity") }}Activity</a>
-      {#- The five pages everyone uses, then Extras: the parts only some people use. The
-          button names the part being shown, so the bar always says where you are.
-          (Pages share these names: `here` and `more` are taken.) -#}
-      {%- set menu_more = [
-        ("/sharing", "sharing", "Sharing", "with people you trust", nav.startswith('/shar'), True, 'sharing'),
-        ("/activity?tab=mailbox", "mail", "Mailbox", "between your own assistants", in_mailbox, mailbox_part, 'mailbox'),
-        ("/files?tab=vault", "lock", "Vault", "passwords and API keys", in_vault or nav.startswith('/keys/'), vault_part, 'vault'),
-        ("/terminal", "terminal", "Terminal", "coding agents on your computer", nav.startswith('/terminal') or nav.startswith('/device'), terminal_tab, 'terminal'),
-      ] %}
-      {%- set menu_here = menu_more | selectattr(4) | map(attribute=2) | first %}
-      <details class="nav-more{% if menu_here %} on{% endif %}">
-        <summary>Extras{% if menu_here %}<span class="nav-here">: {{ menu_here }}</span>{% endif %}</summary>
-        <div class="nav-more-menu">
-          <p class="nav-note">Optional. You don’t need these to give an assistant files. The same rule holds in each: you choose, everything else is refused.</p>
-          {% for href, mark, label, what, on, offered, part in menu_more if offered %}
-          <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}<span>{{ label }} {{ menu_stage(part) }} <span class="nav-what">{{ what }}</span></span></a>
-          {% endfor %}
-        </div>
-      </details>
-      {#- Help and Settings stay in view at the right, as round icon buttons with their names
-          as tooltips; in the phone menu they are ordinary rows with their names written out. -#}
+      {%- for href, mark, label, on, offered in [
+        ("/sharing", "sharing", "Sharing", nav.startswith('/shar'), True),
+        ("/activity?tab=mailbox", "mail", "Mailbox", in_mailbox, mailbox_part),
+        ("/files?tab=vault", "lock", "Vault", in_vault or nav.startswith('/keys/'), vault_part),
+        ("/terminal", "terminal", "Terminal", nav.startswith('/terminal') or nav.startswith('/device'), terminal_tab),
+      ] if offered %}
+      <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}{{ label }}</a>
+      {%- endfor %}
+      {#- Round icon buttons at the right of the bar; ordinary rows in the phone menu. -#}
       <span class="nav-end">
         <a class="nav-icon" href="/docs" title="Guides and help">{{ icon("help", 20) }}<span class="nav-icon-label">Help</span></a>
-        <a class="nav-icon" href="/settings" title="Settings" {{ current(nav.startswith('/settings')) }}>{{ icon("settings", 20) }}<span class="nav-icon-label">Settings</span></a>
-      <details class="account">
-        <summary aria-label="Account menu for {{ owner }}"><span class="avatar" aria-hidden="true">{{ owner[:1] | upper }}</span><span class="summary-email">{{ owner }}</span></summary>
-        <div class="account-menu">
-          <span class="nav-user">{{ owner }}</span>
-          {% if is_admin %}
-          <a href="/admin" {{ current(nav == '/admin') }}>{{ icon("people") }}Manage people</a>
-          {% endif %}
-          <form class="inline" method="post" action="/logout">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit">{{ icon("signout") }}Sign out</button>
-          </form>
-        </div>
-      </details>
+        <a class="nav-icon" href="/settings" title="Settings" {{ current(nav.startswith('/settings') or (is_admin and nav == '/admin')) }}>{{ icon("settings", 20) }}<span class="nav-icon-label">Settings</span></a>
+        <form class="nav-signout" method="post" action="/logout">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" title="Sign out {{ owner }}">{{ icon("signout", 20) }}<span class="nav-icon-label">Sign out</span></button>
+        </form>
       </span>
     </nav>
     {% else %}

@@ -1,5 +1,5 @@
 """X (Twitter) pages: connecting (X's OAuth 2.0 with PKCE), disconnecting, and
-Files → From X, where the person allows the accounts and lists assistants may read (one
+Files, X, where the person allows the accounts and lists assistants may read (one
 at a time, or everyone they follow or who follows them at once), and chooses what
 assistants may do on X (twitter.ACTIONS).
 
@@ -222,13 +222,13 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                 request,
                 "error",
                 "X is disconnected here, but X didn’t confirm it ended the connection. On "
-                "X, open Settings → Security and account access → Apps and sessions → "
+                "X, open Settings, Security and account access, Apps and sessions, "
                 "Connected apps, and remove Bot RBAC to be sure.",
             )
         return RedirectResponse("/connections#services", status_code=303)
 
     async def twitter_files(request: Request) -> Response:
-        """Files → From X: what assistants may read, and the account's own lists."""
+        """Files, X: what assistants may read, and the account's own lists."""
 
         def gather() -> dict[str, Any]:
             # The allowlist is read while the connection is read and X answers; the

@@ -16,7 +16,7 @@
     {% endfor %}
   </ol>
   {% if on_vercel %}
-  <p>Add the names in the Vercel project under <b>Settings → Environment Variables</b>, then redeploy: a variable takes effect with the next deployment.</p>
+  <p>Add the names in the Vercel project under <b>Settings, Environment Variables</b>, then redeploy: a variable takes effect with the next deployment.</p>
   {% else %}
   <p>Add them to the <code>.env</code> file this server reads (<code>botrbac serve --init</code> makes one, and <code>botrbac serve --check</code> lists what is still missing), then stop the server and start it again.</p>
   {% endif %}

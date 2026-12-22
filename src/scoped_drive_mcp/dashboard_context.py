@@ -300,7 +300,7 @@ class DashboardContext:
 
     def sources_in_use(self) -> frozenset[str]:
         """Which optional parts of Files this person uses: a connected service, or anything
-        in the Vault. The others stay folded under More services."""
+        in the Vault. The others are listed under More services."""
         used = {
             "notion": lambda: self.notion_record() is not None,
             "onedrive": lambda: self.onedrive_record() is not None,

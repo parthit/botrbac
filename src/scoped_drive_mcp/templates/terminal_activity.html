@@ -60,14 +60,13 @@
   </div>
 </details>
 {%- endmacro %}
-{% from "_stage.html" import stage %}
 {% block content %}
-<div class="title-row"><h1>Terminal</h1>{{ stage("terminal") }}</div>
+<h1>Terminal</h1>
 {{ terminal_tabs('activity') }}
-<p class="muted lead">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took. What assistants did with your files is under <a href="/activity">Activity</a>.</p>
+<p class="muted lead">What agents did on your computers. For your files, see <a href="/activity">Activity</a>.</p>
 {% if can_record and not recording %}
 <section class="card term-nudge" id="record-nudge">
-  <p><b>You're seeing which tools agents used, not what they did with them.</b> Turn on <b>Record commands</b> to also see your prompts and the exact command behind every step. Only you can read them.</p>
+  <p><b>Record commands</b> also shows your prompts and the exact commands. Only you can read them.</p>
   <form class="term-form" method="post" action="/terminal/activity/record">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="record" value="1">
@@ -146,12 +145,12 @@
 </div>
 {% endif %}
 
-<details class="card term-advanced" id="activity-settings"{% if webhook %} open{% endif %}>
-  <summary><h2>Recording, exports and webhook</h2></summary>
+<div class="card" id="activity-settings">
+  <h2>Recording, exports and webhook</h2>
   {% if can_record %}
   <section class="term-record" id="record-commands" aria-labelledby="record-title">
     <h3 id="record-title">Record commands {% if recording %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</h3>
-    <p class="small">Shows your prompts and the exact command each agent ran (secrets included). Each computer locks this with this site's key before saving it, so agents on that computer can't read it back. Only you see it, here and in exports. What a command printed is never recorded. Very long commands are cut at 8,000 characters.</p>
+    <p class="small">Your prompts and every command, secrets included. Only you see them, here and in exports. Command output is never recorded.</p>
     <form class="term-form" method="post" action="/terminal/activity/record">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="record" value="{{ '0' if recording else '1' }}">
@@ -162,7 +161,7 @@
   {% endif %}
   <section class="term-record" id="stop-repeats" aria-labelledby="repeats-title">
     <h3 id="repeats-title">Stop repeats {% if stopping_repeats %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</h3>
-    <p class="small">An agent can get stuck running the same failing call again and again. Activity already says so (“The same call failed 4 times in a row”). With this on, once a call has failed {{ repeat_limit }} times in a row, the next identical one is blocked and the agent is told to change it or do something else. Needs an agent whose hooks report results (Claude Code).</p>
+    <p class="small">Blocks a call after it fails {{ repeat_limit }} times in a row. Works with Claude Code.</p>
     <form class="term-form" method="post" action="/terminal/activity/repeats">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="stop" value="{{ '0' if stopping_repeats else '1' }}">
@@ -183,7 +182,7 @@
   {% if can_webhook %}
   <section class="term-webhook" id="audit-webhook" aria-labelledby="webhook-title">
     <h3 id="webhook-title">Send activity to another system {% if webhook %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</h3>
-    <p class="small">For security teams: after each upload, this site posts the new records to your https address as JSON, signed with HMAC-SHA256 (<code>X-Botrbac-Signature: sha256=…</code> over <code>timestamp.body</code>). One try with a short timeout; a record that isn't delivered is not sent again. Recorded commands are left out unless you tick the box.</p>
+    <p class="small">Posts new records to your https address as signed JSON. A failed delivery is not sent again. <a href="{{ site.repo_url }}/blob/main/docs/terminal-reference.md#export-and-webhook">Guide</a></p>
     {% if webhook and webhook.last %}<p class="small muted" id="webhook-last">Last delivery {{ webhook.last.at | epoch | when }}: {% if webhook.last.status %}HTTP {{ webhook.last.status }}{% else %}not delivered ({{ webhook.last.error or "error" }}){% endif %}</p>{% endif %}
     <form class="term-form" method="post" action="/terminal/activity/webhook">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -202,5 +201,5 @@
     {% endif %}
   </section>
   {% endif %}
-</details>
+</div>
 {% endblock %}

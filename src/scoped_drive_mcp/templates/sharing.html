@@ -2,9 +2,8 @@
 {% from "_tabs.html" import sharing_tabs %}
 {% from "_batch.html" import batch_bar, batch_check, batch_all with context %}
 {% block title %}Shared by me{% endblock %}
-{% from "_stage.html" import stage %}
 {% block content %}
-<div class="title-row"><h1>Sharing</h1>{{ stage("sharing") }}</div>
+<h1>Sharing</h1>
 {{ sharing_tabs('by-me') }}
 <div class="card">
   <h2>Who can read these</h2>
@@ -27,7 +26,7 @@
 {% call batch_bar("batch-shared", "/sharing?tab=by-me", "Stop sharing several") %}
   <button class="danger" type="submit" name="action" value="unshare"
     data-batch-ask="Stop sharing {n} with paired people?"
-    data-batch-note="Their assistants can no longer read these. Anything already read is not recalled. What your own assistants can use doesn’t change: that is on Files › Allowed."
+    data-batch-note="Their assistants can no longer read these. Anything already read is not recalled. What your own assistants can use doesn’t change: that is on Files, Allowed."
     data-batch-warn="shared">Stop sharing<span data-batch-n></span></button>
 {% endcall %}
 <label class="batch-all-row" data-batch-reveal hidden>{{ batch_all("batch-shared") }} Select all</label>

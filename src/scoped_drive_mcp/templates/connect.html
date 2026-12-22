@@ -6,10 +6,10 @@
 {% set others = rows | rejectattr("connection.key", "equalto", "google_drive") | list %}
 {% if drive_connected %}
 <h1>Services</h1>
-<p class="muted lead">You are signed in as <b>{{ owner }}</b>. An assistant can only use the items you allow from a connected service.</p>
+<p class="muted lead">You are signed in as <b>{{ owner }}</b>.</p>
 {% else %}
 <h1>Connect Google Drive</h1>
-<p class="muted lead">You are signed in as <b>{{ owner }}</b>. Connect Drive, then pick the files and folders your assistants may use. They can open nothing else.</p>
+<p class="muted lead">You are signed in as <b>{{ owner }}</b>. Next you pick the files your assistants may open.</p>
 {% endif %}
 {% if waiting_client and not drive_connected %}
 <div class="warn" role="status" id="waiting-client"><b>{{ waiting_client }} is waiting to connect.</b> Connect Google Drive first, then you’ll be asked to Allow it.</div>
@@ -29,10 +29,9 @@
 </div>
 {% endif %}
 {% if others %}
-<details class="extras" id="other-services">
-  <summary>Add another service <span class="muted">{{ others | map(attribute="connection.name") | join(", ") }}</span></summary>
-  <p class="muted">Optional, and separate from Drive: each one asks for its own permission, and assistants get only what you allow from it.</p>
+<section id="other-services">
+  <h2>Other services</h2>
   <div class="grid">{% for row in others %}{{ service_card(row, next) }}{% endfor %}</div>
-</details>
+</section>
 {% endif %}
 {% endblock %}

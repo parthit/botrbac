@@ -123,7 +123,7 @@ action on for their assistants ([twitter.md](twitter.md#what-assistants-may-do))
 
 Every Gmail tool also needs the app's own **Gmail** switch, which starts off for every app
 ([gmail.md](gmail.md#which-assistants)). The two draft tools also need the app's **Gmail drafts** switch
-(off to start) and the person's own grant on Files → From Gmail, or they answer `gmail_drafts_not_granted`.
+(off to start) and the person's own grant on Files → Gmail, or they answer `gmail_drafts_not_granted`.
 The only Gmail write is saving a draft: nothing sends, labels or deletes mail.
 
 `vault_list` and `vault_read` also need one of the app's own Vault switches, which start off for every

@@ -128,9 +128,12 @@ The audit row's reason, which **Activity** reads, is unchanged.
   every tool here, including ones added later" is the `server/*` pattern; without it a tool a server adds
   later stays blocked until you tick it.
 - **Programs the shell may run.** Names such as `git gh npm`. Leave it empty and an allowed shell tool can
-  run any program (the page says so).
-- **Use on.** Tick the computers that should switch to this role when you save.
+  run any program (the page says so). `npm`, `node`, `python3` and `uv` run whatever code they are given, so a list
+  with one of them keeps habits in check and does not contain an agent.
+- **Use on.** Tick the computers that should switch to this role when you save; their agents follow it from the
+  next check-in. Unticking changes nothing: to move a computer off a role, pick another one for it on **Terminals**.
 - **Templates** (Reviewer, Coding, Coding with a limited shell) fill all of that in for a new role.
+  Not sure? Start with **Coding** on your own computer.
 
 A line above the list says what the role comes to, for example "Allows 17 of the 30 tools listed. The shell
 may run only: git, gh." When an agent is blocked, **Activity** shows the call with a "To allow it" link that

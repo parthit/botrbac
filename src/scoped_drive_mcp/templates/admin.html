@@ -46,7 +46,7 @@
   <h2>Google accounts</h2>
   <p>Each address stays tied to the Google account that first signed in with it. Reset an address when it moved to a new Google account, or when its person leaves: a reset ends everything they have connected here and deletes what is stored for them.</p>
   <p class="muted"><b>Someone leaving?</b> First take their address out of <code>ALLOWED_EMAILS</code> and redeploy, so nobody can sign in with it again, then reset it here. <a href="{{ site.repo_url }}/blob/main/docs/teams.md#remove-a-person" rel="noopener">How to remove a person</a>. People can also delete their own data, under Settings.</p>
-  <details class="disclosure-form" id="reset-what"><summary>What a reset does</summary>
+  <div id="reset-what">
   <dl class="outcome">
     <dt>Ended</dt><dd>Its sign-ins, its assistants and terminals, and its Google Drive, Notion, OneDrive, X and Gmail connections.</dd>
     <dt>Deleted</dt><dd>Everything stored for it: allowed files, sharing, pairings, requests, Mailbox, Vault, API keys, held files, activity and settings.</dd>
@@ -54,7 +54,7 @@
     <dt>Next sign-in</dt><dd>Whichever Google account signs in with the address next is tied to it and starts with nothing.</dd>
   </dl>
   <p class="muted">An address can move to a different Google account, and sign-in is then refused until you reset it. Keep the records only when you are sure it is the same person.</p>
-  </details>
+  </div>
   {% set unbound_people = people | rejectattr("bound") | list %}
   {% if unbound_people %}
   <p id="unbound-accounts"><b>Not tied yet</b> (no sign-in since this was introduced): {% for person in unbound_people %}{{ person.email }}{% if not loop.last %}, {% endif %}{% endfor %}. Whichever Google account signs in first with one of these addresses is the one it is tied to, so ask these people to sign in soon.</p>

@@ -14,7 +14,7 @@ Bot RBAC asks Google for `https://www.googleapis.com/auth/gmail.readonly`, which
 whole mailbox. Google can't limit it to some messages, so **Bot RBAC's Gmail list is the only limit on
 assistants**, as for OneDrive and X.
 
-On **Files → From Gmail**, the person allows **labels they made in Gmail** (by the label's id, so renaming
+On **Files → Gmail**, the person allows **labels they made in Gmail** (by the label's id, so renaming
 it in Gmail keeps it allowed), or their **Inbox**. The usual setup is a label such as `Assistant`, applied by
 hand or by a Gmail filter to the mail assistants may read.
 
@@ -49,7 +49,7 @@ tools only, so the Gmail tools are not available through one.
 
 ## Drafts
 
-Off until the person turns it on. On **Files → From Gmail → Drafts**, **Let assistants write drafts** runs
+Off until the person turns it on. On **Files → Gmail → Drafts**, **Let assistants write drafts** runs
 Google's consent screen again, asking for `https://www.googleapis.com/auth/gmail.compose` as well as
 `gmail.readonly`. **Connect Gmail** itself never asks for it.
 
@@ -153,7 +153,7 @@ restricted-scope review and could show Drive users Google's warning screen.
 7. Set `GMAIL_OAUTH_CLIENT_ID` and `GMAIL_OAUTH_CLIENT_SECRET` and redeploy. A value starting with
    `REPLACE` counts as unset.
 
-Gmail then appears on **Connections → Services** and **Files → From Gmail** for everyone who signs in.
+Gmail then appears on **Connections → Services** and **Files → Gmail** for everyone who signs in.
 
 ### Google verification
 
