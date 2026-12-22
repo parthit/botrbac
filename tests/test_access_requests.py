@@ -200,6 +200,27 @@ def test_offering_a_folder_names_what_was_denied_inside_it(c, p2_app, world) -> 
     assert "payroll.txt”, which you denied before." in page
 
 
+def test_a_request_says_when_an_allowed_folder_already_opens_its_file(c, p2_app) -> None:
+    payload = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]
+    path = payload["approval_url"].removeprefix(BASE_URL)
+    assert 'id="request-open"' not in c.get(path).text
+    post(c, "/grant", file_id="priv")
+    assert not mcp_call(c, "read_file", file_id="priv-secret").get("isError")
+    assert 'id="request-open"' in c.get(path).text
+    # Denying closes nothing that a folder opens, and says so.
+    post(c, f"{path}/deny")
+    assert "assistants can still open this" in c.get(path).text
+    assert not mcp_call(c, "read_file", file_id="priv-secret").get("isError")
+
+
+def test_allowing_a_folder_on_files_names_what_was_denied_inside_it(c) -> None:
+    payload = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]
+    post(c, payload["approval_url"].removeprefix(BASE_URL) + "/deny")
+    post(c, "/grant", file_id="priv")
+    page = c.get("/files?tab=allowed").text
+    assert "payroll.txt”, which you denied before." in page
+
+
 def test_approve_item_then_retry_then_revoke(c, p2_app, world) -> None:
     payload = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]
     path = payload["approval_url"].removeprefix(BASE_URL)

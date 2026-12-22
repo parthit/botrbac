@@ -1777,7 +1777,9 @@ textarea:focus-visible, input[type="number"]:focus-visible { outline: 2px solid 
 .term-programs { margin: 0 0 12px; }
 .term-advanced { margin: 0 0 8px; }
 .term-advanced[open] > summary { margin-bottom: 12px; }
-.term-save { position: sticky; bottom: 0; margin: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); z-index: 1; }
+.term-save { bottom: 0; margin: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); z-index: 1; }
+/* Sticky once the form is in use, so it never covers the first field. */
+form:focus-within > .term-save { position: sticky; }
 .term-unsaved { color: var(--warn); font-weight: 600; }
 .term-help p { margin: 0 0 6px; }
 .term-examples { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }

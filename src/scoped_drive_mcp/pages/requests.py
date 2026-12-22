@@ -14,7 +14,6 @@ from starlette.responses import RedirectResponse, Response
 
 from ..access import (
     APPROVED,
-    DENIED,
     OWNER_INDEX,
     OWNER_INDEX_SINCE,
     PENDING,
@@ -209,6 +208,7 @@ def request_pages(kit: Kit) -> RequestPages:
             owner_meta=meta,
             onedrive_connected=connected,
             onedrive_error=error,
+            open_through=await blocking(already_open, req) if options else None,
             apps=await blocking(my_app_names),
             describe_mime=describe_mime,
         )
@@ -250,33 +250,36 @@ def request_pages(kit: Kit) -> RequestPages:
         return done
 
     def denied_inside(grants: Any, options: Any, req: Any) -> dict[str, list[str]]:
-        """Names of items denied before that sit directly in a folder now offered: allowing
-        the folder would open them too. Nothing is shown when Drive does not answer."""
-        denied = {
-            r.file_id: r.file_name or "an item"
-            for r in ctx.requests.recent()
-            if r.status == DENIED and not r.is_onedrive and r.file_id and r.file_id != req.file_id
-        }
+        """What each folder on offer would open that was denied before. Nothing is shown
+        when Drive does not answer."""
         found: dict[str, list[str]] = {}
-        if not denied:
-            return found
         for option in options:
             if option.mime_type != FOLDER_MIME:
                 continue
             try:
-                listed = grants.owner_drive().list_files(
-                    q=f"'{validate_drive_id(option.id)}' in parents and trashed=false",
-                    fields="id",
-                    page_size=200,
-                )
+                names = grants.denied_inside(option.id, req.file_id)
             except Exception as exc:
                 report_exception(exc, where="request folder")
                 continue
-            ids = [str(f.get("id")) for f in listed.get("files") or []]
-            names = [f"“{denied[i]}”" for i in ids if i in denied]
             if names:
                 found[option.id] = names
         return found
+
+    def already_open(req: Any) -> str | None:
+        """The allowed item that already opens what this request names, if any. Only the
+        wording depends on it, so a service that does not answer counts as none."""
+        try:
+            if req.is_onedrive:
+                if ctx.onedrive is None or not req.file_id:
+                    return None
+                covered = ctx.onedrive.covered_item(req.file_id)
+                return str(covered["name"]) if covered else None
+            root = ctx.visible_root_folder_id()
+            extra = {root: "the folder set on the server"} if root else None
+            return ctx.grants().already_open(req, extra)
+        except Exception as exc:
+            report_exception(exc, where="request already open")
+            return None
 
     async def request_detail(request: Request) -> Response:
         rid = request.path_params["rid"]
@@ -321,6 +324,7 @@ def request_pages(kit: Kit) -> RequestPages:
             shared_by=shared_by,
             kept_out=kept_out,
             denied_inside=inside,
+            open_through=await blocking(already_open, req) if options else None,
             apps=await blocking(my_app_names),
             picker_ready=settings.picker_configured,
             describe_mime=describe_mime,
@@ -382,7 +386,16 @@ def request_pages(kit: Kit) -> RequestPages:
             return await missing_request(request, rid)
         try:
             await blocking(ctx.grants().deny, req)
-            flash(request, "ok", "Request denied.")
+            through = await blocking(already_open, req)
+            if through:
+                flash(
+                    request,
+                    "error",
+                    f"Request denied, but assistants can still open this: “{through}” is on "
+                    "your Allowed list. To close it, choose Remove on the item in Files.",
+                )
+            else:
+                flash(request, "ok", "Request denied.")
         except GrantError as exc:
             flash(request, "error", str(exc))
             return after_decision(form, req, ok=False)

@@ -21,7 +21,7 @@
 <p class="answer">The access level decides which tools a connection may use. Every connected assistant has one of three: Read only, Read and edit, or Full. An assistant is only shown the tools its level allows, and a call to any other tool is refused with <code>permission_denied</code>. You pick the level when you approve the app.</p>
 <p>A <a href="/docs/roles#named">file list</a> narrows this further: an assistant that connects to <code>/mcp/role/&lt;name&gt;</code> reaches only the items on that list, at the lower of the connection’s access level and the list’s.</p>
 
-<h2 id="allowlist-check">What is the allowlist check?</h2>
+<h2 id="allowlist-check">What is the Allowed list check?</h2>
 <p class="answer">The allowlist check decides which items a call may touch. Bot RBAC fetches the requested item fresh from the service and walks up its parent folders. If the item, or a folder above it, is on your Allowed list, the call goes ahead. If the walk cannot reach an allowed item, the call is refused and nothing is sent.</p>
 <ul class="pts">
   <li><b>Folders include what is inside them.</b> Allowing a folder allows the files and subfolders in it, including files the assistant creates there.</li>

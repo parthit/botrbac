@@ -23,7 +23,7 @@
   {% if req.tool == "request_access" %}
     {% if req.reason %}{{ reason_quote(req.reason, "request-reason") }}{% endif %}
   {% else %}
-  <p id="request-reason">It tried to use this, but it isn’t on your list of allowed items yet.</p>
+  <p id="request-reason">It tried to use this, and was refused because it wasn’t on your Allowed list.</p>
   {% endif %}
   {% if owner_meta and owner_meta.webViewLink %}
   <p><a href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
@@ -58,6 +58,7 @@
     {% endif %}
   {% elif req.file_id %}
     {% if options %}
+    {% if open_through %}<div class="warn" role="status" id="request-open">Assistants can already open this, because you allowed “{{ open_through }}” since. Approve to settle the request. To close the item instead, deny it here and choose Remove on it in <a href="/files">Files</a>.</div>{% endif %}
     <form method="post" action="/requests/{{ req.id }}/approve" id="approve-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if kept_out %}

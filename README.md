@@ -93,7 +93,7 @@ account.
   screen. OneDrive (personal accounts), X and Gmail give the server the whole account, so there Bot RBAC's
   list is the only check. See [docs/notion.md](docs/notion.md), [docs/onedrive.md](docs/onedrive.md),
   [docs/twitter.md](docs/twitter.md) and [docs/gmail.md](docs/gmail.md).
-- **Documents are untrusted input.** A file can contain text written to steer an assistant. Give an app
+- **Documents are untrusted input.** A file can contain text written to steer an assistant. Give an assistant
   **Read only** unless it needs to write.
 
 What it stores, what each service lets it reach, where data goes and how to cut it off, in one table:
@@ -139,7 +139,7 @@ An assistant is refused a file that is not on the list, and reads it after you a
 3. On **Files**, click **Add from Google Drive** and pick files or folders in Google's window. Only what
    you pick is ever opened to Bot RBAC.
 4. Add `https://botrbac.com/mcp` to your assistant as a custom connector, sign in when the browser opens,
-   and choose what the app may do (**Read only** is the safe start):
+   and choose what the assistant may do (**Read only** is the safe start):
 
    | Assistant | Where to add it |
    | --- | --- |

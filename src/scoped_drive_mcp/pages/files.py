@@ -728,10 +728,22 @@ def file_pages(kit: Kit) -> FilePages:
         what = f"\u201c{entry.name}\u201d"
         if entry.id != file_id:
             what += ", the shortcut\u2019s target,"
+        said = f"Allowed {what} for your assistants."
+        if entry.mime_type == FOLDER_MIME:
+            try:
+                denied = await blocking(ctx.grants().denied_inside, entry.id)
+            except Exception as exc:
+                report_exception(exc, where="denied inside")
+                denied = []
+            if denied:
+                said += (
+                    f" This includes {', '.join(denied)}, which you denied before. "
+                    "To keep an item out, open the folder and choose Remove on it."
+                )
         return action_done(
             request,
             "ok",
-            f"Allowed {what} for your assistants.",
+            said,
             next_url,
             extra=await allow_count_extra(request),
         )

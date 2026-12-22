@@ -224,7 +224,7 @@ to {{ server }} instead.
 | --- | --- |
 | No `uv` or `pipx` | Ask the person, then install uv: `curl -LsSf https://astral.sh/uv/install.sh \| sh`. |
 | `The code expired before it was approved` | Run `{{ login }}` again and give the person the new link. |
-| `Login refused on the website` | The person pressed Refuse. Ask whether to try again. |
+| `Login refused on the website` | The person pressed Deny. Ask whether to try again. |
 | `This terminal was disconnected on the website` | Run `{{ login }}` again. |
 | Bot RBAC tools do not show in the agent | Restart the agent. Check `claude mcp list` or the config file, and that the command path works. |
 | `botrbac: command not found` in the agent | Use the full path from `command -v botrbac` in the config. |

@@ -139,8 +139,8 @@ def request_items(requests: Iterable[Any], apps: Mapping[str, str]) -> list[Inbo
             status=status,
             status_class=css,
             summary=(
-                "An assistant asked for something that is not on your list. Nothing is "
-                "shared until you approve."
+                "An assistant asked for something that was not on your Allowed list, "
+                "and was refused."
                 if pending
                 else "You decided this request."
             ),

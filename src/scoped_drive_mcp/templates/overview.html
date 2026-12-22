@@ -12,7 +12,7 @@
 {% if unfinished %}{{ waiting_banner(unfinished, allow_count) }}{% endif %}
 {% if pending_count %}
 <div class="warn action-banner" role="status" id="pending-banner">
-  <p><b>{{ pending_count }} request{{ "" if pending_count == 1 else "s" }} waiting for you.</b> An assistant can’t open {{ "it" if pending_count == 1 else "them" }} until you approve.</p>
+  <p><b>{{ pending_count }} request{{ "" if pending_count == 1 else "s" }} waiting for you.</b> An assistant was refused and is asking you.</p>
   <a class="btn primary" href="/inbox">Review</a>
 </div>
 {% endif %}

@@ -359,6 +359,12 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- **A waiting request says when its file is already open.** After you allowed a folder, a request for a file
+  inside it still said nothing was shared, and Deny said only "Request denied" while assistants kept reading
+  the file. The request now names the folder that opens it, and Deny says how to close the file.
+- Allowing a folder on Files names anything directly in it that you denied before.
+- The home page said Read and edit lets an assistant send files to people you paired with. Sending files
+  needs **Shared with me** under Extras.
 - **Terminal no longer calls a computer "Protected" before it has reported in.** It says "Not checked yet".
 - The guide to how Bot RBAC works said file names are never logged. Activity does show item names; file
   contents, search text and secrets are what is never recorded.
