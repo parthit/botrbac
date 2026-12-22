@@ -250,7 +250,7 @@
   {% else %}
   <p><span class="pill">None</span></p>
   <details class="disclosure-form" id="add-{{ a.id }}"><summary class="btn">Add a wake-up<span class="sr-only"> for {{ a.name }}</span></summary>
-    <p class="muted">Use the webhook URL and key {{ a.name }} gave you.</p>
+    <p class="muted">Use the webhook URL and key from {{ a.name }}. <a href="{{ site.repo_url }}/blob/main/docs/mailbox.md#set-it-up-in-each-app">Steps for each app</a></p>
     {{ wake_form(a, None) }}
   </details>
   {% endif %}

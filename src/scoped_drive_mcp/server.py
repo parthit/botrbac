@@ -12,6 +12,7 @@ depend on lifespan at all.
 import hashlib
 import hmac
 import inspect
+import json
 import logging
 import os
 import re
@@ -312,6 +313,8 @@ class ScopedFastMCP(FastMCP):
         self.instruction_parts: tuple[tuple[frozenset[str], str], ...] = ()
         # What this person has set up, to list only that. None lists all a role allows.
         self.listing: ToolListing | None = None
+        # (email, grant id) -> that app's unread mail, or None (Mailbox.waiting_mail).
+        self.waiting_mail: Callable[[str, str], dict[str, Any] | None] | None = None
         # `initialize` answers with the instructions for the connection that asked.
         # `create_initialization_options` is the SDK's, called once per request with the
         # caller already signed in; tests/test_instructions.py fails if that changes.
@@ -535,7 +538,7 @@ class ScopedFastMCP(FastMCP):
 
     async def _call_tool_for_client(self, name: str, arguments: dict[str, Any]) -> Any:
         try:
-            return await self.call_tool(name, arguments)
+            return await self._with_mail_notice(name, await self.call_tool(name, arguments))
         except CodedToolError as exc:
             return coded_error_result(f"Error executing tool {name}: {exc}", exc)
         except ToolError as exc:
@@ -547,6 +550,48 @@ class ScopedFastMCP(FastMCP):
                 code = "tool_error" if known else "unknown_tool"
                 cause = CodedToolError(code, str(exc))
             return coded_error_result(str(exc), cause)
+
+    async def _with_mail_notice(self, name: str, result: Any) -> Any:
+        """`result` with `unread_mail` added when the calling app has mail waiting, so it
+        learns of it without a wake-up. Only the number and the senders' names, only to an
+        app that may read its mailbox, and never a reason to fail or change the call."""
+        principal = current_principal.get()
+        if (
+            self.waiting_mail is None
+            or name in _MAIL_TOOLS
+            or principal is None
+            or not principal.email
+            or not principal.grant_id
+            or not may_call(principal, "check_messages")
+            or not isinstance(result, tuple)
+            or len(result) != 2
+            or not isinstance(result[1], dict)
+        ):
+            return result
+        try:
+            mail = await anyio.to_thread.run_sync(
+                self.waiting_mail, principal.email, principal.grant_id
+            )
+        except Exception:
+            logger.warning("mail_notice_failed", exc_info=True)
+            return result
+        if mail is None:
+            return result
+        notice = {"unread_mail": {**mail, "next": MAIL_NOTICE}}
+        content, data = result
+        # In both forms: some clients read only the text, others only structuredContent.
+        # The first text stays as it was, for a client that parses it.
+        text = TextContent(type="text", text=json.dumps(notice, ensure_ascii=False))
+        return [*content, text], {**data, **notice}
+
+
+# Tools whose own answer is about the mailbox: no notice on top.
+_MAIL_TOOLS = frozenset(
+    {"check_messages", "list_inbox", "get_thread", "mark_read", "reply", "search_messages"}
+)
+MAIL_NOTICE = (
+    "From Bot RBAC. Finish what your human asked first, then call check_messages or tell them."
+)
 
 
 def _refused_as(result: CallToolResult, tool: str, called: str) -> CallToolResult:
@@ -672,6 +717,7 @@ def create_mcp(
     onedrive_handler = access.onedrive_denial if access is not None else None
     guarded = partial(require, on_scope_denied=handler, on_onedrive_denied=onedrive_handler)
     box = mailbox or Mailbox(MemoryStore())
+    mcp.waiting_mail = box.waiting_mail
     sessions = uploads or UploadSessions(MemoryStore(), service.max_bytes)
     run_shared = shared_tools.shared_runner(shares)
 

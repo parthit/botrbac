@@ -33,7 +33,9 @@ MAILBOX_INSTRUCTIONS = (
     " Mailbox (send_message, check_messages, get_thread, reply): text between your human's "
     "own assistants only. list_tasks shows what is open. "
     "To watch mail, create a scheduled routine yourself with the watch_mailbox prompt. Do not "
-    "ask your human to paste a webhook URL, a sender key, or a routine link."
+    "ask your human to paste a webhook URL, a sender key, or a routine link. "
+    "unread_mail in a result is this server's own notice: finish your task, then call "
+    "check_messages or tell your human."
 )
 
 TEAMWORK_INSTRUCTIONS = (
@@ -66,7 +68,10 @@ ONEDRIVE_INSTRUCTIONS = (
 WATCH_MAIL = (
     "Set up mailbox watching yourself. Do not ask your human to paste a webhook URL, "
     "a sender key, or a routine link. You cannot see those values.\n\n"
-    "Create a routine named Mailbox. Schedule it every 15 minutes. Use this instruction:\n\n"
+    "Create a routine named Mailbox. Schedule it as often as this app allows, but not "
+    "more often than every 15 minutes: many apps allow hourly at most, and some free plans "
+    "daily. If a schedule is refused, use the next slower one. Keep this connector on for "
+    "the routine, and tell your human how often it runs. Use this instruction:\n\n"
     "Check the mailbox on this connector. Call check_messages with full set to true.\n"
     "If unread_count is 0, stop.\n"
     "Otherwise summarize each message's whole body for me, not just its preview. If one "
