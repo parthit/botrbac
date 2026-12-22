@@ -44,6 +44,7 @@ from .errors import report_exception
 from .metrics import ADMIN_METRICS_PATH
 from .oauth import refresh_access_token
 from .observability import current_request_id
+from .pages.account import account_pages
 from .pages.admin import admin_pages
 
 # These moved to pages/common.py. Some are used below; the rest (attachment_disposition,
@@ -581,6 +582,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     inbox = inbox_pages(kit)
     push = push_pages(kit)
     admin = admin_pages(kit)
+    account = account_pages(kit)
     consent = consent_pages(kit)
     prefs = settings_pages(
         kit,
@@ -766,6 +768,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/admin", safely(admin.admin_page), methods=["GET"]),
         Route(ADMIN_METRICS_PATH, safely(metrics_pages(kit).admin_metrics), methods=["GET"]),
         Route("/admin/sign-records", csrf_protected(admin.admin_sign_records), methods=["POST"]),
+        Route("/settings/delete-account", owner_only(account.delete_page), methods=["GET"]),
+        Route("/settings/delete-account", csrf_protected(account.delete_account), methods=["POST"]),
         Route("/admin/reset-account", csrf_protected(admin.admin_reset_account), methods=["POST"]),
         Route(
             "/admin/revoke-legacy-drive",

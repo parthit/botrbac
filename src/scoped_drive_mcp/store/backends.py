@@ -511,6 +511,33 @@ class PostgresStore:
 
         self._run(wipe)
 
+    def keys_containing(self, text: str) -> list[str]:
+        def read(conn: Any) -> list[str]:
+            rows = conn.execute(
+                """
+                SELECT key FROM sdm_kv
+                WHERE strpos(key, %(text)s) > 0 AND (expires_at IS NULL OR expires_at > NOW())
+                UNION SELECT key FROM sdm_hash WHERE strpos(key, %(text)s) > 0
+                UNION SELECT key FROM sdm_list WHERE strpos(key, %(text)s) > 0
+                """,
+                {"text": text},
+            ).fetchall()
+            return [str(row[0]) for row in rows]
+
+        return list(self._read(read))
+
+    def delete_many(self, keys: list[str]) -> None:
+        if not keys:
+            return
+
+        def wipe(conn: Any) -> None:
+            with conn.transaction():
+                conn.execute("DELETE FROM sdm_kv WHERE key = ANY(%s)", (keys,))
+                conn.execute("DELETE FROM sdm_hash WHERE key = ANY(%s)", (keys,))
+                conn.execute("DELETE FROM sdm_list WHERE key = ANY(%s)", (keys,))
+
+        self._run(wipe)
+
     def hset(self, key: str, field: str, value: str) -> None:
         def write(conn: Any) -> None:
             conn.execute(

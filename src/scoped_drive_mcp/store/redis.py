@@ -1,6 +1,7 @@
 """The Upstash Redis backend: `RedisStore` and the Lua scripts that make its
 read-then-write operations one atomic step on the server."""
 
+import re
 from typing import Any
 
 from .protocol import Budget, Once, OverNote, Read
@@ -127,6 +128,13 @@ return 'over'
 """
 
 
+# keys_containing / delete_many: characters with a meaning in a SCAN pattern, keys looked at
+# per round trip, and keys deleted per round trip.
+_GLOB = re.compile(r"[*?\[\]\\]")
+_SCAN_COUNT = 1000
+_DELETE_BATCH = 500
+
+
 class RedisStore:
     """Upstash Redis over its REST API (`upstash-redis`)."""
 
@@ -154,6 +162,21 @@ class RedisStore:
 
     def delete(self, key: str) -> None:
         self._redis.delete(key)
+
+    def keys_containing(self, text: str) -> list[str]:
+        # The characters a Redis pattern reads as wildcards are taken literally.
+        pattern = "*" + _GLOB.sub(r"\\\g<0>", text) + "*"
+        found: set[str] = set()  # SCAN may name a key twice
+        cursor: Any = 0
+        while True:
+            cursor, keys = self._redis.scan(cursor, match=pattern, count=_SCAN_COUNT)
+            found.update(str(key) for key in keys)
+            if int(cursor) == 0:
+                return list(found)
+
+    def delete_many(self, keys: list[str]) -> None:
+        for start in range(0, len(keys), _DELETE_BATCH):
+            self._redis.delete(*keys[start : start + _DELETE_BATCH])
 
     def hset(self, key: str, field: str, value: str) -> None:
         self._redis.hset(key, field, value)

@@ -91,6 +91,20 @@ class KeyValueStore(Protocol):
         ...
 
 
+class WholeStore(KeyValueStore, Protocol):
+    """A store that can also be searched by key. Every backend is one. `ActorStore`, the
+    view of one person's records that most code gets, is deliberately not."""
+
+    def keys_containing(self, text: str) -> list[str]:
+        """Every key with `text` somewhere in it, in no order. Looks through the whole
+        store, so it is only for rare work such as deleting an account."""
+        ...
+
+    def delete_many(self, keys: list[str]) -> None:
+        """`delete` for each key, in as few round trips as the store allows."""
+        ...
+
+
 def read_many(store: Any, reads: list[Read]) -> list[str | None]:
     """`store.read_many`, or one read at a time on a store that has no batch."""
     batch = getattr(store, "read_many", None)

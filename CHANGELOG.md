@@ -29,6 +29,10 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Delete your account.** **Settings → Delete account** disconnects every assistant, terminal and service
+  and deletes everything stored for you: lists, Vault, Activity, messages, pairings and your address. You
+  type your address to confirm. If a step fails you stay signed in and can try again. The account that runs
+  the server cannot be deleted this way.
 - **Remove one item from an allowed folder.** On **Files**, **Remove** now works on a file or folder
   that is only allowed through a folder above it: that item is kept out, with everything inside it,
   and the folder stays allowed. **Stop sharing** does the same for a folder shared with paired people.
@@ -247,7 +251,7 @@ A summary; each item is described in full below.
 
 - The privacy policy lists everything the server stores: it left out the Vault, Keys, Terminal activity,
   files sent or attached, shared notes and plans, and browser notifications. It also no longer says it does not
-  ask for Gmail, which is an optional connection, and it says how to have an account's data removed.
+  ask for Gmail, which is an optional connection.
 - Dark mode: the "Waiting for you" and "Asked" labels are readable again.
 - The instructions an assistant gets when it connects name Notion, OneDrive, X, Gmail and Keys only
   when that connection lists their tools. An assistant with **Keys** (or another part) off was told to

@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import time
-from typing import Any
+from typing import Any, cast
 
 from ..auth import current_actor
 from ..observability import note_store_op
@@ -25,7 +25,16 @@ from .keys import (
     TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
 )
-from .protocol import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
+from .protocol import (
+    Budget,
+    KeyValueStore,
+    Once,
+    OverNote,
+    Read,
+    WholeStore,
+    log_row,
+    read_many,
+)
 
 # One logger name for the whole package, the one `store.py` logged under.
 logger = logging.getLogger("scoped_drive_mcp.store")
@@ -75,6 +84,27 @@ class PrefixedStore:
             return page_reads.read_through(named, lambda: run(key, *args))
 
         return read
+
+    def keys_containing(self, text: str) -> list[str]:
+        """Only keys in this view, named as this view names them."""
+        note_store_op()
+        cut = len(self.prefix)
+        found = (
+            k[cut:]
+            for k in cast(WholeStore, self.inner).keys_containing(text)
+            if k.startswith(self.prefix)
+        )
+        return [key for key in found if text in key]
+
+    def delete_many(self, keys: list[str]) -> None:
+        note_store_op()
+        if self._root:
+            page_reads.changed()
+        try:
+            cast(WholeStore, self.inner).delete_many([self.prefix + key for key in keys])
+        finally:
+            if self._root:
+                page_reads.changed()
 
     # The two calls that name more than one key.
     def read_many(self, reads: list[Read]) -> list[str | None]:

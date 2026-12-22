@@ -15,6 +15,9 @@
 <div class="card" id="leave">
   <h3>Stop using Bot RBAC</h3>
   <p class="muted">Disconnect every assistant under <a href="/connections#disconnect-all">Connections</a>, then remove Bot RBAC from your <a href="https://myaccount.google.com/permissions" rel="noopener">Google Account’s third-party access</a>. Neither step deletes any of your files.</p>
+  {% if is_admin %}<p class="muted">This account runs the server, so it can’t be deleted here.</p>
+  {% else %}<p class="muted">Or delete your account and everything stored for it.</p>
+  <p><a class="btn danger" href="/settings/delete-account">Delete account</a></p>{% endif %}
 </div>
 </section>
 {% if notify_on %}
