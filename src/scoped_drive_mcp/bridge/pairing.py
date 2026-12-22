@@ -474,7 +474,8 @@ class PairingMixin:
                 self.store.hdel(f"bridge:user:{person}", link_id)
             gone.add(link_id)
         if gone:
-            # What is left is keyed by the pairing: its record, approvals and threads.
+            # What is left is keyed by the pairing: its record, approvals and threads. The
+            # ids are random, so a part of a key equal to one is that pairing's.
             store.delete_many(
                 [k for k in store.keys_containing("bridge:") if gone & set(k.split(":"))]
             )

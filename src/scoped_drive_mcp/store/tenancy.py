@@ -331,12 +331,19 @@ class TenantDirectory:
         whose = self.store.read_many([(key, None) for key in owners]) if owners else []
         data += [key for key, who in zip(owners, whose, strict=True) if who == email]
         store.delete_many(data)
+        # Now what lets them in: off the list of people first, so no request gets in while
+        # the rest goes. Again every key, because a call that was already running when
+        # their assistants were disconnected may have written a last row.
         self.store.hdel(USERS_INDEX, email)
-        self.end_sessions(email)
-        # Again, with the sign-in records: a call that was already running when the
-        # person's assistants were disconnected may have written a last row.
-        rest = self._keys_of(email)
-        store.delete_many(rest)
+        try:
+            sessions = self.store.hgetall(_sessions_index(email))
+            rest = self._keys_of(email)
+            rest += [key for key in sessions if key.startswith(_SESSION_PREFIX)]
+            store.delete_many(rest)
+        except Exception:
+            # Back on the list: their session still works, so they can try again.
+            self.remember_user(email)
+            raise
         return len(data) + len(rest)
 
     def has_owner_refresh(self, email: str) -> bool:

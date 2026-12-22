@@ -221,7 +221,11 @@ def account_pages(kit: Kit) -> AccountPages:
             )
         finally:
             current_actor.reset(as_admin)
+        unconfirmed = any(done.get(name) == "unconfirmed" for name in REVOCABLE)
         if failed:
+            # The next try finds that service already disconnected here: remember to say it.
+            if unconfirmed:
+                request.session["delete_unconfirmed"] = "1"
             flash(
                 request,
                 "error",
@@ -229,9 +233,10 @@ def account_pages(kit: Kit) -> AccountPages:
                 f"({', '.join(failed)}). Try again. What was already disconnected stays off.",
             )
             return RedirectResponse("/settings/delete-account", status_code=303)
+        unconfirmed = unconfirmed or bool(request.session.get("delete_unconfirmed"))
         request.session.clear()
         after = {"deleted": "1"}
-        if any(done.get(name) == "unconfirmed" for name in REVOCABLE):
+        if unconfirmed:
             after["unconfirmed"] = "1"
         return RedirectResponse(f"/login?{urlencode(after)}", status_code=303)
 

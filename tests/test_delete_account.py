@@ -178,6 +178,39 @@ def test_an_unconfirmed_revoke_is_said(full, oauth, memstore) -> None:
     assert _left(memstore, EVE) == []
 
 
+def test_an_unconfirmed_revoke_is_still_said_after_a_retry(full, oauth, monkeypatch) -> None:
+    app, eve = full
+    oauth.revoke_fails = True
+
+    def fail(*_a, **_k):
+        raise RuntimeError("store down")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(app.state.dashboard.mailbox, "erase_person", fail)
+        assert _delete(eve, EVE).headers["location"] == PAGE
+    assert _delete(eve, EVE).headers["location"] == "/login?deleted=1&unconfirmed=1"
+
+
+def test_a_failure_at_the_very_end_can_be_tried_again(full, memstore, monkeypatch) -> None:
+    """The person's data is gone and the records that let them in are being removed."""
+    _app, eve = full
+    real, calls = MemoryStore.delete_many, []
+
+    def second_fails(self, keys):
+        calls.append(keys)
+        if len(calls) == 2:
+            raise RuntimeError("store down")
+        real(self, keys)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(MemoryStore, "delete_many", second_fails)
+        assert _delete(eve, EVE).headers["location"] == PAGE
+    assert len(calls) == 2
+    assert "not fully deleted" in eve.get(PAGE).text
+    assert _delete(eve, EVE).headers["location"] == "/login?deleted=1"
+    assert _left(memstore, EVE) == [] and not _signed_in(eve)
+
+
 def test_addresses_that_contain_hers_are_left_alone() -> None:
     raw = MemoryStore()
     store = SignedStore(PrefixedStore(raw), signing_key("k" * 44), require=True)
