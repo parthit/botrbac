@@ -80,7 +80,7 @@
     <td class="pick"></td>
     <td data-label="Name"><code>{{ root_folder_id }}</code></td>
     <td data-label="Type">Folder</td>
-    {% if roles %}<td data-label="File lists" class="muted">None</td>{% endif %}
+    {% if roles %}<td data-label="File lists" class="muted">Not on one</td>{% endif %}
     <td data-label="Added" class="muted">—</td>
     <td data-label="How" class="muted">Set on the server</td>
     <td data-label="Action" class="muted">Server setting</td>
@@ -94,7 +94,7 @@
       {% if e.id in needs_pick %}<div class="small" data-needs-pick><span class="pill bad"><span aria-hidden="true">!</span> Not opened yet</span>
         {% if picker_ready %}<button type="button" data-pick data-query="{{ e.name or '' }}" data-next="/files?tab=allowed">Pick again<span class="sr-only"> {{ e.name or e.id }}</span></button>{% endif %}</div>{% endif %}</td>
     <td data-label="Type">{{ describe_mime(e.mime_type) }}</td>
-    {% if roles %}<td data-label="File lists" data-audience>{% if e.id in for_everyone %}<span class="pill pending">All file lists</span>{% elif in_roles.get(e.id) %}{% for name in in_roles[e.id] %}<span class="pill">{{ name }}</span> {% endfor %}{% else %}<span class="muted">None</span>{% endif %}</td>{% endif %}
+    {% if roles %}<td data-label="File lists" data-audience>{% if e.id in for_everyone %}<span class="pill pending">All file lists</span>{% elif in_roles.get(e.id) %}{% for name in in_roles[e.id] %}<span class="pill">{{ name }}</span> {% endfor %}{% else %}<span class="muted">Not on one</span>{% endif %}</td>{% endif %}
     <td data-label="Added" class="muted">{{ e.granted_at | when }}</td>
     <td data-label="How">{% if e.request_id %}<a href="/requests/{{ e.request_id }}">Approved request</a>{% else %}You allowed{% endif %}</td>
     <td data-label="Action">

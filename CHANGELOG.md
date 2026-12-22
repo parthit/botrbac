@@ -153,6 +153,11 @@ A summary; each item is described in full below.
 
 ### Changed
 
+- **The More menu is now called Extras**, the word the rest of the dashboard already used for optional parts.
+- Approving a request with its whole folder now says that everything in the folder opens, links to what is
+  inside, and names anything in it you denied before.
+- The Access level text says that creating, renaming and trashing work inside allowed folders only.
+- Overview shows only the last set-up step once the other three are done.
 - **Assistants see only the tools for what you have set up.** Notion, OneDrive, X, Gmail, Keys, Mailbox and
   shared-file tools appear once you connect or pair them. Start a new chat or reconnect Bot RBAC in the app to see them.
 - **One set of file tools.** `read_file`, `search_files` and the others take a `service` for OneDrive, shared and
@@ -354,6 +359,9 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- **Terminal no longer calls a computer "Protected" before it has reported in.** It says "Not checked yet".
+- The guide to how Bot RBAC works said file names are never logged. Activity does show item names; file
+  contents, search text and secrets are what is never recorded.
 - A pairing card showed raw HTML where the time should be.
 - An assistant card counted extras that this server does not offer.
 - After an admin reset an address, the next Google account with that address could see the previous person's Vault,

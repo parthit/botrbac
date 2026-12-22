@@ -14,6 +14,7 @@ from starlette.responses import RedirectResponse, Response
 
 from ..access import (
     APPROVED,
+    DENIED,
     OWNER_INDEX,
     OWNER_INDEX_SINCE,
     PENDING,
@@ -24,7 +25,7 @@ from ..access import (
 )
 from ..audit import app_tag, audit_owner
 from ..auth import current_actor
-from ..drive_client import DriveNotFoundError, is_connection_ended
+from ..drive_client import FOLDER_MIME, DriveNotFoundError, is_connection_ended
 from ..errors import report_exception
 from ..grants import GrantError
 from ..humanize import (
@@ -248,6 +249,35 @@ def request_pages(kit: Kit) -> RequestPages:
         audit_owner("approve_request", request_id=req.id, file_id=granted_id, connection="onedrive")
         return done
 
+    def denied_inside(grants: Any, options: Any, req: Any) -> dict[str, list[str]]:
+        """Names of items denied before that sit directly in a folder now offered: allowing
+        the folder would open them too. Nothing is shown when Drive does not answer."""
+        denied = {
+            r.file_id: r.file_name or "an item"
+            for r in ctx.requests.recent()
+            if r.status == DENIED and not r.is_onedrive and r.file_id and r.file_id != req.file_id
+        }
+        found: dict[str, list[str]] = {}
+        if not denied:
+            return found
+        for option in options:
+            if option.mime_type != FOLDER_MIME:
+                continue
+            try:
+                listed = grants.owner_drive().list_files(
+                    q=f"'{validate_drive_id(option.id)}' in parents and trashed=false",
+                    fields="id",
+                    page_size=200,
+                )
+            except Exception as exc:
+                report_exception(exc, where="request folder")
+                continue
+            ids = [str(f.get("id")) for f in listed.get("files") or []]
+            names = [f"“{denied[i]}”" for i in ids if i in denied]
+            if names:
+                found[option.id] = names
+        return found
+
     async def request_detail(request: Request) -> Response:
         rid = request.path_params["rid"]
         req = await blocking(ctx.requests.get, rid)
@@ -261,12 +291,14 @@ def request_pages(kit: Kit) -> RequestPages:
         drive_ended = False
         shared_by = None
         kept_out = None
+        inside: dict[str, list[str]] = {}
         if req.file_id and req.status == PENDING:
             grants = ctx.grants()
             try:
                 options = await blocking(grants.approval_options, req)
                 owner_meta = await blocking(grants.owner_meta, req.file_id)
                 kept_out = await blocking(grants.kept_out_item, req)
+                inside = await blocking(denied_inside, grants, options, req)
             except (InvalidInputError, OwnerNotConnectedError):
                 raise
             except Exception as exc:
@@ -288,6 +320,7 @@ def request_pages(kit: Kit) -> RequestPages:
             drive_ended=drive_ended,
             shared_by=shared_by,
             kept_out=kept_out,
+            denied_inside=inside,
             apps=await blocking(my_app_names),
             picker_ready=settings.picker_configured,
             describe_mime=describe_mime,

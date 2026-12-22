@@ -21,11 +21,13 @@
 {% set step_connect = grants | length > 0 %}
 {% set step_own = own_connector_off %}
 {% set steps_done = [step_drive, step_allow, step_connect, step_own] | select | list | length %}
+{% set last_step = steps_done == 3 and not step_own %}
 {% if steps_done < 4 %}
 {% if not step_connect %}{% include "_mode.html" %}{% endif %}
 <section class="card" id="next-step" aria-labelledby="setup-title">
-  <h2 id="setup-title">Finish setting up <span class="muted">{{ steps_done }} of 4 done</span></h2>
+  <h2 id="setup-title">{% if last_step %}Finish setting up <span class="muted">one step left</span>{% else %}Finish setting up <span class="muted">{{ steps_done }} of 4 done</span>{% endif %}</h2>
   <ol class="setup-steps">
+    {% if not last_step %}
     <li class="{{ 'done' if step_drive }}"{% if not step_drive %} id="connect-drive"{% endif %}><span class="tick" aria-hidden="true">{{ "✓" if step_drive else "1" }}</span>
       <div><b>Connect Google Drive</b>{% if step_drive %} <span class="sr-only">(done)</span>{% else %}
         <p class="muted">Google asks once, on its own page. Bot RBAC only ever sees files you pick.</p>
@@ -38,7 +40,8 @@
       <div><b>Connect an assistant</b>{% if step_connect %} <span class="sr-only">(done)</span>{% elif step_allow %}
         <p class="muted">Copy the server address below into Claude, ChatGPT, Grok or Cursor, then choose Allow when this site asks.</p>
         <p><a class="btn primary" href="#mcp-address">Show me how</a></p>{% endif %}</div></li>
-    <li class="{{ 'done' if step_own }}" id="own-connector"><span class="tick" aria-hidden="true">{{ "✓" if step_own else "4" }}</span>
+    {% endif %}
+    <li class="{{ 'done' if step_own }}" id="own-connector"><span class="tick" aria-hidden="true">{{ "✓" if step_own else ("1" if last_step else "4") }}</span>
       <div><b>Turn off the assistant’s own Google Drive connector</b>{% if step_own %} <span class="sr-only">(done)</span>{% else %}
         {% if not step_connect %}<p class="muted">Otherwise it can go around Bot RBAC to your whole Drive.</p>
         <details class="disclosure-form"><summary>Why, and how</summary>{% endif %}

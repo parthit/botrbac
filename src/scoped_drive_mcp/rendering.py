@@ -207,7 +207,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("tabs_used", getattr(request.state, "tabs_used", ()))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
-    # Parts with an address inside another page, and their own place under More in the menu.
+    # Parts with an address inside another page, and their own place under Extras in the menu.
     tab = request.query_params.get("tab")
     ctx.setdefault("mailbox_part", getattr(request.app.state, "mailbox_part", False))
     ctx.setdefault("vault_part", getattr(request.app.state, "vault_part", False))

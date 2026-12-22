@@ -36,7 +36,7 @@
         {{ copy_line("cmd-install-" ~ a, install_cmds[a], "Install for " ~ label) }}
         {% endfor %}
       </details>
-      <p class="muted small">With Claude Code, its own shell and file edits follow the role too. <a href="/terminal/install.sh">Read the script</a> before you run it.</p>
+      <p class="muted small">The agent’s own shell and file edits follow the role too. Codex asks you to trust the new hook once: run <code>/hooks</code> in it. <a href="/terminal/install.sh">Read the script</a> before you run it.</p>
     </div>
   </div>
 
@@ -99,7 +99,7 @@ args = ["gateway", "--agent", "codex"]</pre>
 {% block content %}
 <div class="title-row"><h1>Terminal</h1>{{ stage("terminal") }}</div>
 {{ terminal_tabs('terminals') }}
-<p class="muted lead">For coding agents on your computer, such as Claude Code, Codex, Cursor or Gemini CLI: choose which tools they may use. Only use AI in a browser or app? You can skip this page.</p>
+<p class="muted lead">The same idea as Files, for coding agents on your computer (Claude Code, Codex, Cursor, Gemini CLI): you pick the tools they may use, and everything else is refused. Only use AI in a browser or app? You can skip this page.</p>
 
 {#- With no computer yet, the way to connect one comes first; how it works folds below. -#}
 {% if not terminals %}{{ setup_card(true) }}{% endif %}
@@ -107,7 +107,7 @@ args = ["gateway", "--agent", "codex"]</pre>
   <summary><h2 id="how-title">How it works</h2></summary>
   <p class="small term-flow" aria-hidden="true"><code>your agent</code> → <code>botrbac on your computer</code> → checks the role → runs the tool, or blocks it</p>
   <ol class="term-how-steps">
-    <li><b>Connect a computer.</b> <span class="muted">This puts <code>botrbac</code> between the AI agents on it and their tools: MCP servers, and with Claude Code also its shell and file edits.</span></li>
+    <li><b>Connect a computer.</b> <span class="muted">This puts <code>botrbac</code> between the AI agents on it and their tools: MCP servers, and the shell and file edits of Claude Code, Codex, Cursor and Gemini CLI.</span></li>
     <li><b>Give the computer a role.</b> <span class="muted">A role is a list of tools that are allowed; everything else is blocked. Pick it in the <b>Role</b> column of <b>Your terminals</b> and press <b>Change</b>. That is the only place a role gets tied to a computer.</span></li>
     <li><b>Adjust from Agent activity.</b> <span class="muted">When an agent is blocked, <a href="/terminal/activity">Agent activity</a> says what it tried, why it was stopped, and how to allow it if it should have been.</span></li>
   </ol>
@@ -117,7 +117,7 @@ args = ["gateway", "--agent", "codex"]</pre>
     <li><b>No limits</b>: nothing is blocked; the checks are switched off, but calls are still logged.</li>
     <li><b>No tools</b>: blocks everything, to pause a computer.</li>
   </ul>
-  <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It stops an agent from going around your rules; it cannot stop someone who owns the computer from removing it. <a href="/docs/terminal">Full guide</a></p>
+  <p class="muted small term-note">Bot RBAC only controls tool calls that go through it. It is built to stop an agent from going around your rules, but some checks <a href="/docs/terminal">have limits</a>, and it cannot stop someone who owns the computer from removing it. <a href="/docs/terminal">Full guide</a></p>
 </details>
 
 {% if not terminals %}

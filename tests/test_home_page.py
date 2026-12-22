@@ -27,8 +27,10 @@ def _section(page: str, marker: str) -> str:
 def test_hero_says_what_bot_rbac_is_in_one_sentence(home) -> None:
     hero = _section(home, '<section class="hero">')
     assert hero.count("<h1>") == 1 and "Pick what agents see.<br>Refuse the rest.</h1>" in hero
-    assert "open-source access-control gateway" in hero
-    assert "role-based access control (RBAC)" in hero
+    # The definition is one section down, so the hero stays short.
+    define = _section(home, '<section class="audience"')
+    assert "open-source access-control gateway" in define
+    assert "role-based access control (RBAC)" in define
     # The pitch stays short and still names every assistant and service.
     sub = re.search(r'<p class="sub">(.*?)</p>', hero, re.S)
     assert sub
@@ -61,7 +63,7 @@ def test_closing_call_to_action_states_the_cost(home) -> None:
 
 def test_hero_buttons_come_right_after_the_pitch_and_caption(home) -> None:
     """On a phone the two buttons are on the first screen: only the pitch and the sign-in
-    caption sit between the heading and them; the trust points and definition follow."""
+    caption sit between the heading and them; the trust points follow."""
     hero = _section(home, '<section class="hero">')
     order = [
         hero.index("<h1>"),
@@ -69,7 +71,6 @@ def test_hero_buttons_come_right_after_the_pitch_and_caption(home) -> None:
         hero.index('<p class="disclosure short">Signing in shares only your email'),
         hero.index('<div class="ctas">'),
         hero.index('<ul class="trust">'),
-        hero.index('<p class="define"'),
     ]
     assert order == sorted(order)
 

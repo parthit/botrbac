@@ -37,7 +37,7 @@
     });
   }
 
-  // The header's two menus (More, and the account): one open at a time, closed by a click
+  // The header's two menus (Extras, and the account): one open at a time, closed by a click
   // elsewhere, by Escape, and when focus leaves. In the phone menu both stay open (setNav).
   var menus = Array.prototype.slice.call(document.querySelectorAll("details.account, details.nav-more"));
   var inPhoneMenu = function () { return !!nav && nav.classList.contains("open"); };
@@ -2086,7 +2086,7 @@
       if (!window.fetch || !window.FormData || !window.URLSearchParams || !window.__postForm) return;
       var actions = form.querySelector(".actions");
       if (actions) actions.hidden = true;
-      var note = form.querySelector(".autosave-note");
+      var note = document.querySelector(".autosave-note");
       if (note) note.hidden = false;
       form.setAttribute("data-autosave", "");
       function values() { return new URLSearchParams(new FormData(form)).toString(); }

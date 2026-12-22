@@ -87,7 +87,7 @@
       <a href="/files" {{ current(nav.startswith('/files') and not in_vault) }}>{{ icon("files") }}Files</a>
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
       <a href="/activity" {{ current(nav == '/activity' and not in_mailbox) }}>{{ icon("activity") }}Activity</a>
-      {#- The five pages everyone uses, then one place for the parts only some people do. The
+      {#- The five pages everyone uses, then Extras: the parts only some people use. The
           button names the part being shown, so the bar always says where you are.
           (Pages share these names: `here` and `more` are taken.) -#}
       {%- set menu_more = [
@@ -98,9 +98,9 @@
       ] %}
       {%- set menu_here = menu_more | selectattr(4) | map(attribute=2) | first %}
       <details class="nav-more{% if menu_here %} on{% endif %}">
-        <summary>More{% if menu_here %}<span class="nav-here">: {{ menu_here }}</span>{% endif %}</summary>
+        <summary>Extras{% if menu_here %}<span class="nav-here">: {{ menu_here }}</span>{% endif %}</summary>
         <div class="nav-more-menu">
-          <p class="nav-note">Optional. You don’t need these to give an assistant files.</p>
+          <p class="nav-note">Optional. You don’t need these to give an assistant files. The same rule holds in each: you choose, everything else is refused.</p>
           {% for href, mark, label, what, on, offered, part in menu_more if offered %}
           <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}<span>{{ label }} {{ menu_stage(part) }} <span class="nav-what">{{ what }}</span></span></a>
           {% endfor %}

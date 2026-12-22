@@ -172,9 +172,11 @@ def test_card_saves_answer_json_and_log_only_real_changes(owner_c, p2_app, capsy
 def test_assistant_card_keeps_a_save_button_without_javascript(owner_c, p2_app) -> None:
     connect(owner_c)
     gid = _grant(p2_app).id
-    card = owner_c.get("/connections").text.split(f'id="app-{gid}"', 1)[1].split("</article>", 1)[0]
+    page = owner_c.get("/connections").text
+    card = page.split(f'id="app-{gid}"', 1)[1].split("</article>", 1)[0]
     assert 'type="submit">Save changes' in card
-    assert 'class="muted small autosave-note" hidden' in card
+    # Said once, above the cards, and only when the script that does it runs.
+    assert page.count('autosave-note" hidden') == 1 and "autosave-note" not in card
 
 
 def test_assistant_card_saves_one_change_at_a_time() -> None:

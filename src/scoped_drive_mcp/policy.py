@@ -626,7 +626,7 @@ def where_level_is_set(principal: Principal) -> str:
         )
     if principal.grant_id is None:
         return "in the server's API_TOKENS setting: this connection uses an API token"
-    return "in Bot RBAC under Connections, Assistants, on this app"
+    return "in Bot RBAC under Connections, Assistants, on this assistant's card"
 
 
 def _level_refusal(principal: Principal, tool: str) -> str:

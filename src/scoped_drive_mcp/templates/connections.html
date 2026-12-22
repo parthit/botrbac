@@ -150,7 +150,7 @@
   <input id="mcp-url" type="text" readonly value="{{ mcp_url }}">
   <button type="button" data-copy="{{ mcp_url }}">Copy address</button>
 </div>
-{% if roles_on and roles %}<p class="muted small">This address reaches your whole Allowed list. To limit an assistant to fewer files, use a <a href="#roles">file list</a>’s address instead.</p>{% endif %}
+{% if roles_on and roles %}<p class="muted small">This address reaches your whole Allowed list. To limit an assistant to fewer files, use a <a href="#roles">file list</a>’s address instead. A connection can’t be moved onto one: add the list’s address as a new connector, then disconnect the old one.</p>{% endif %}
 
 {% if missing_wakeups %}
 <div class="warn" role="status" id="missing-wakeups">
@@ -164,6 +164,7 @@
 {% if assistants | rejectattr("wag_issuer") | list %}
 <p class="small muted conn-ends-note">Each connection ends 30 days after you approve it (the date is on its card); the assistant then asks you again.</p>
 {% endif %}
+{% if assistants %}<p class="small muted autosave-note" hidden>Changes to a card save as you make them.</p>{% endif %}
 {% for a in assistants %}
 <article class="card" id="app-{{ a.id }}">
   <div class="card-head">
@@ -223,10 +224,9 @@
     </details>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
-    <p class="muted small autosave-note" hidden>Changes save as you make them.</p>
   </form>
   {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>
-  {% elif roles_on and roles %}<p class="muted small" id="no-role-{{ a.id }}">Not limited to a file list. A connection can’t be moved onto one: add a <a href="#roles">file list’s address</a> as a new connector, then disconnect this one.</p>{% endif %}
+  {% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -363,7 +363,7 @@
   <li><b>Copy the list’s address</b> from its card. Each list has its own, ending in <code>/mcp/role/&lt;name&gt;</code>.</li>
   <li><b>Add that address to the assistant</b> as a new custom connector, sign in, and choose Allow. The assistant then shows up under <a href="#assistants">Assistants</a> marked with the list.</li>
 </ol>
-<p class="muted small" id="roles-not-dropdown">You don’t pick a file list on an assistant’s card: “Access level” there is the connection’s level. An assistant already added with the plain MCP URL keeps your whole Allowed list until you remove that connector from it.</p>
+<p class="muted small" id="roles-not-dropdown">You don’t pick a file list on an assistant’s card: “Access level” there is the connection’s level. An assistant already added with the main server address keeps your whole Allowed list until you remove that connector from it.</p>
 {% if terminal_tab %}<p class="muted small" id="roles-other">File lists choose <b>files</b>. To choose which <b>tools and shell commands</b> the coding agents on your computer may use, go to <a href="/terminal/roles">Terminal › Tool roles</a>.</p>{% endif %}
 </details>
 {% for r in roles %}
@@ -389,7 +389,7 @@
       <li><b>Claude Code</b>: this site does not accept Claude Code’s own sign-in yet (whoever runs it can turn that on with the <code>OAUTH_LOOPBACK_CALLBACK</code> setting). Until then, add the address as a claude.ai connector instead: <code>claude mcp add --web drive-{{ role.slug }} {{ role_url_base }}{{ role.slug }}</code> (a paid claude.ai plan).</li>
       {% endif %}
     </ul>
-    <p class="muted small">Sign in when the browser opens. The consent page names the list <b>{{ role.name }}</b>; choose Allow. If the assistant also has the plain MCP URL or its own Google Drive connector, remove those, or it can still reach files outside this list.</p>
+    <p class="muted small">Sign in when the browser opens. The consent page names the list <b>{{ role.name }}</b>; choose Allow. If the assistant also has the main server address or its own Google Drive connector, remove those, or it can still reach files outside this list.</p>
   </details>
   <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary>Change name, access level, files or mailbox</summary>
     <form class="stack" method="post" action="/roles/save">

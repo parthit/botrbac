@@ -34,7 +34,7 @@ def test_overview_goes_straight_to_google(new_c) -> None:
     form = _form(page, "/connect/google_drive")
     assert 'name="csrf"' in form and 'name="next" value="/files"' in form
     # What Google will ask for is said before the button, as its policy asks.
-    assert page.index("see, edit, create, and delete") < page.index("Connect Google Drive</button>")
+    assert page.index("See, edit, create, and delete") < page.index("Connect Google Drive</button>")
     # Without the token nothing starts, as on /connect.
     refused = new_c.post("/connect/google_drive", data={"next": "/files"})
     assert refused.status_code == 403

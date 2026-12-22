@@ -186,6 +186,20 @@ def test_refusals_that_approval_cannot_fix_file_no_request(c, p2_app) -> None:
     assert requests_of(p2_app).recent() == []
 
 
+def test_offering_a_folder_names_what_was_denied_inside_it(c, p2_app, world) -> None:
+    def ask(file_id: str) -> str:
+        payload = mcp_call(c, "read_file", file_id=file_id)["structuredContent"]
+        return str(payload["approval_url"].removeprefix(BASE_URL))
+
+    first = ask("priv-secret")
+    page = c.get(first).text
+    assert "Everything in it, now and later." in page and 'id="denied-inside"' not in page
+    post(c, f"{first}/deny")
+    world.add("priv-other", "other.txt", "text/plain", ["priv"], owner=OWNER_EMAIL)
+    page = c.get(ask("priv-other")).text
+    assert "payroll.txt”, which you denied before." in page
+
+
 def test_approve_item_then_retry_then_revoke(c, p2_app, world) -> None:
     payload = mcp_call(c, "read_file", file_id="priv-secret")["structuredContent"]
     path = payload["approval_url"].removeprefix(BASE_URL)

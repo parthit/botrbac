@@ -6,7 +6,10 @@
 {% set loose = 0 if t.unguarded else (cov.unguarded_servers or 0) %}
 {% set problems = gaps or t.unguarded or loose or (ch and (ch.forks or ch.missing)) or (t.key_registered and t.key_registered.via == "refresh") %}
 <ul class="term-health" id="health-{{ t.id }}">
-{% if not problems %}
+{% set reported = t.last_seen or cov %}
+{% if not problems and not reported %}
+  <li class="h-wait"><span class="pill">Not checked yet</span> <span class="small muted">This computer has not reported in. Use an agent on it once, or run <code>botrbac doctor</code> there.</span></li>
+{% elif not problems %}
   <li class="h-ok"><span class="pill ok">Protected</span> <span class="small muted">{% if cov.agents_detected %}Every agent on it is checked{% else %}No problems reported{% endif %}{% if ch %}, and its activity log is complete{% endif %}.</span>{% if ch %}<span class="sr-only" id="chain-{{ t.id }}">record intact</span>{% endif %}</li>
 {% endif %}
 {% if gaps %}

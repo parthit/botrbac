@@ -1,6 +1,6 @@
 {#- Tabs for the two merged pages. Links, not ARIA tabs: each tab is its own address. -#}
 {#- Files: Google Drive and Allowed lead. Another source joins them once this person uses it
-    (`used`, DashboardContext.sources_in_use); until then it sits folded under Extras. -#}
+    (`used`, DashboardContext.sources_in_use); until then it sits folded under More services. -#}
 {% macro files_tabs(active, allow_count=None, notion_tab=False, onedrive_tab=False, twitter_tab=False, gmail_tab=False, used=()) -%}
 {% set extras = [] %}
 {% macro tab(key, label) %}<a href="/files?tab={{ key }}" {% if active == key %}aria-current="true"{% endif %}>{{ label }}</a>{% endmacro %}
@@ -10,7 +10,7 @@
   {% for key, on, label in (("notion", notion_tab, "From Notion"), ("onedrive", onedrive_tab, "From OneDrive"), ("twitter", twitter_tab, "From X"), ("gmail", gmail_tab, "From Gmail")) if on %}
   {% if key in used or key == active %}{{ tab(key, label) }}{% else %}{% set _ = extras.append((key, label)) %}{% endif %}
   {% endfor %}
-  {% if extras %}<details class="tabs-extras"><summary>Extras</summary>{% for key, label in extras %}{{ tab(key, label) }}{% endfor %}</details>{% endif %}
+  {% if extras %}<details class="tabs-extras"><summary>More services</summary>{% for key, label in extras %}{{ tab(key, label) }}{% endfor %}</details>{% endif %}
 </nav>
 {%- endmacro %}
 {% macro sharing_tabs(active, lead=True) -%}

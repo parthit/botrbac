@@ -67,12 +67,14 @@
         <legend>What should your assistants be allowed to use?</legend>
         {% for o in options %}
         <label class="choice"><input type="radio" name="target_id" value="{{ o.id }}" {{ "checked" if loop.first }}>
-          <span>{{ o.label }}: <b>{{ o.name }}</b> <span class="muted">({{ describe_mime(o.mime_type) }})</span></span></label>
+          <span>{{ o.label }}: <b>{{ o.name }}</b> <span class="muted">({{ describe_mime(o.mime_type) }})</span>
+          {%- if loop.index0 > 0 or describe_mime(o.mime_type) == "Folder" %}<br><span class="muted small">Everything in it, now and later.{% if not req.is_onedrive %} <a href="/files?folder={{ o.id | urlencode }}">See what’s inside</a>{% endif %}</span>{% endif %}
+          {%- if (denied_inside or {}).get(o.id) %}<br><span class="small warn-line" id="denied-inside">This includes {{ denied_inside[o.id] | join(", ") }}, which you denied before.</span>{% endif %}</span></label>
         {% endfor %}
       </fieldset>
       <dl class="outcome" id="approve-outcome">
         <dt>If you approve</dt>
-        <dd>It goes on your Allowed list. <b>Every assistant you connected</b> can use it, each at its own access level. One limited to a file list sees it only once you add it to that list.</dd>
+        <dd>It goes on your Allowed list. <b>Every assistant you connected</b> can use it, each at its own access level. One limited to a file list sees it only once you add it to that list. Want only one assistant to have it? Deny this, and give that assistant a <a href="/connections#roles">file list</a>.</dd>
         <dt>To undo</dt>
         <dd>Remove it on <a href="/files?tab=allowed">Files › Allowed</a>. Assistants lose it within seconds.</dd>
       </dl>

@@ -7,13 +7,13 @@ The Vault holds things an assistant needs now and then and should not see until 
 password, a small file. You give each item a **name** and a **description**. An assistant can see those,
 never the value, until it asks for that one item and says why. Every such request is logged.
 
-It is offered wherever `ENCRYPTION_KEY` is set (every copy with a dashboard), under **More → Vault**.
+It is offered wherever `ENCRYPTION_KEY` is set (every copy with a dashboard), under **Extras → Vault**.
 
 ## How it works
 
 ```mermaid
 sequenceDiagram
-    participant Y as You (More → Vault)
+    participant Y as You (Extras → Vault)
     participant V as Vault
     participant A as Assistant
     Y->>V: name, description, value
@@ -136,7 +136,7 @@ is `vault_rate_limited`.
 
 ## What is logged
 
-- **The Vault's own log**, at the bottom of More → Vault: the newest 100 of the last 1000 requests for a
+- **The Vault's own log**, at the bottom of Extras → Vault: the newest 100 of the last 1000 requests for a
   real item. Each row has the time, the assistant, the item's name and the **version** it asked for,
   whether it got the value, and the reason it gave. A save by an assistant is a row too. Refusals of one item for one reason are written once
   an hour, so they cannot push the reads out.

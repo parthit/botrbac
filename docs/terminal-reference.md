@@ -441,7 +441,7 @@ it was offline show up as missing or altered once it syncs.
 ## What it can and cannot guarantee
 
 Bot RBAC Terminal sees only tool calls that go through `botrbac gateway` or a hook that calls
-`botrbac check`. It stops an **agent** from going around your rules. It cannot stop the **person who owns
+`botrbac check`. It is built to stop an **agent** from going around your rules, within the limits below. It cannot stop the **person who owns
 the computer**: they can edit the agent's config, remove the hook or delete the cached policy.
 
 An agent could try to switch Bot RBAC off from inside, by editing the files it depends on. These layers

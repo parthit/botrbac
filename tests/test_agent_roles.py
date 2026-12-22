@@ -548,7 +548,7 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
     code = code_from(posted_redirect(owner_c, allowed))
     assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
     page = owner_c.get("/connections").text
-    assert "Not limited to a file list" in page
+    assert "This address reaches your whole Allowed list" in page
     assert "can’t be moved onto one" in page
 
 

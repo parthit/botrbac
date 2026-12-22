@@ -249,7 +249,7 @@ Every refusal keeps its text (`Error executing tool <name>: …`) and also carri
 (and sometimes more, such as `approval_url`, `file_id` or `service`):
 
 ```json
-{"error": "permission_denied", "message": "Permission denied: 'trash_file' needs Full access, and this connection has Read only access. Your human can change it in Bot RBAC under Connections, Assistants, on this app",
+{"error": "permission_denied", "message": "Permission denied: 'trash_file' needs Full access, and this connection has Read only access. Your human can change it in Bot RBAC under Connections, Assistants, on this assistant's card",
  "retryable": false, "action": "tell_human"}
 ```
 

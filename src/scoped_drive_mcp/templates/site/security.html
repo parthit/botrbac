@@ -18,7 +18,7 @@
 <ul class="pts">
   <li><b>Encrypted:</b> the Drive, Notion and OneDrive tokens, mailbox text between your assistants, requests between people, and files sent between paired people while they are held.</li>
   <li><b>Hashed:</b> assistants’ access and refresh tokens and pre-shared API tokens. Only SHA-256 hashes are stored, compared in constant time.</li>
-  <li><b>Signed:</b> records that decide access, such as allowlist entries, connected apps and pairings, carry a signature, so someone who can write to the database but lacks the key cannot add or widen one.</li>
+  <li><b>Signed:</b> records that decide access, such as allowlist entries, connected assistants and pairings, carry a signature, so someone who can write to the database but lacks the key cannot add or widen one.</li>
   <li><b>Kept readable:</b> the names of items on your lists and the addresses of people you are paired with, so the dashboard can show them.</li>
 </ul>
 <p>Because the stored Drive token only carries <code>drive.file</code>, a leaked one reaches only the files you picked, not your Drive. The person who runs the server is in the same position. If you would rather hold that token yourself, <a href="/docs/self-hosting">run your own copy</a>.</p>
@@ -38,7 +38,7 @@
 
 <h2 id="injection">Can a document make my assistant misbehave?</h2>
 <p class="answer">It can try. Text in a file can be written to steer an assistant, which the <a href="https://genai.owasp.org/llm-top-10/" rel="noopener">OWASP Top 10 for LLM Applications</a> lists as prompt injection. Bot RBAC marks file contents as untrusted and wraps them in markers a document cannot fake, but it cannot control what a model does with the text it reads.</p>
-<p>What limits the damage is what the assistant can reach: only allowed items, and only the tools its access level allows. So give an app <b>Read only</b> unless it really needs to write, allow only folders whose contents you trust, and use the client’s own tool filter where it has one. Prompt injection within the allowlist is a known limit, not a bug the project can fix on its own.</p>
+<p>What limits the damage is what the assistant can reach: only allowed items, and only the tools its access level allows. So give an assistant <b>Read only</b> unless it really needs to write, allow only folders whose contents you trust, and use the client’s own tool filter where it has one. Prompt injection within the allowlist is a known limit, not a bug the project can fix on its own.</p>
 
 <h2 id="not-recalled">What can Bot RBAC not undo?</h2>
 <p class="answer">Anything an assistant already received. Revoking stops the next call within about two seconds, but a file an assistant read is now with that assistant’s provider under its own terms. Bot RBAC cannot recall it. That is why the safest defaults are a short Allowed list, Read only access, and disconnecting apps you no longer use.</p>

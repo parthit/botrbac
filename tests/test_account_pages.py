@@ -223,7 +223,11 @@ def test_the_last_setup_step_is_the_persons_to_confirm(full):  # noqa: F811
     post(eve, "/grant", file_id="eve-doc")
     _grok(eve, "Grok")
     page = eve.get("/overview").text
-    assert "3 of 4 done" in page and "/setup/own-connector" in page
+    assert (
+        "one step left" in page
+        and "Connect Google Drive</b>" not in page
+        and "/setup/own-connector" in page
+    )
     post(eve, "/setup/own-connector")
     assert 'id="next-step"' not in eve.get("/overview").text
 

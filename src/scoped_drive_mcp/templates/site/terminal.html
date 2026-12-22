@@ -73,7 +73,7 @@ claude --botrbac --role reviewer</code></pre>
 <p>Offline, the cached policy is used for the role’s offline grace (1 to 30 days), counted from when the site issued it; after that, every tool is blocked until the computer checks in again. A computer with no login or no cached policy blocks everything.</p>
 
 <h2 id="limits">What can Terminal not guarantee?</h2>
-<p class="answer">It stops an agent from going around your rules, not the person who owns the computer: they can edit the agent’s settings, remove the hook or delete the cached policy. It sees only calls that go through the gateway or a hook. And roles limit which tools run, not which files those tools touch.</p>
+<p class="answer">It is built to stop an agent from going around your rules, within the limits below. The computer’s owner can still remove the hook, edit the agent’s settings or delete the cached policy. It sees only calls through the gateway or a hook. Roles limit which tools run, not which files those tools touch.</p>
 <ul class="pts">
   <li><b>Names, not behaviour.</b> Look only allows tools whose names start with read, get, list or search. That is not a promise about what a server’s tool really does, so check them.</li>
   <li><b>Speed bumps.</b> Calls that would edit the agent’s own settings or botrbac’s folder are refused, but the check reads the command’s text, so a path built at run time can get past it.</li>

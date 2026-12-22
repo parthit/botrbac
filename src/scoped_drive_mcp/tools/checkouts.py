@@ -76,7 +76,7 @@ def write_gate(
                     "message": (
                         f"{holder} has checked this out until {hold['expires_at']}. "
                         f"Nothing was written. {ask}; "
-                        "your human can release it on the dashboard (More → Mailbox)."
+                        "your human can release it on the dashboard (Extras → Mailbox)."
                     ),
                     "checkout": hold,
                 }

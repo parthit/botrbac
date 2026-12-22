@@ -45,7 +45,7 @@ def test_signed_in_without_drive_sees_the_connect_step(signed_in) -> None:
     assert "<h1>Connect Google Drive</h1>" in page.text and "Step 1 of 2" not in page.text
     # The disclosure comes right before the button.
     button = page.text.index("Connect Google Drive</button>")
-    assert page.text.index("see, edit, create, and delete") < button
+    assert page.text.index("See, edit, create, and delete") < button
     overview = signed_in.get("/overview")
     assert overview.status_code == 200
     # The admin's deployment bot token is set in these settings, but Browse and Allow

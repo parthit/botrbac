@@ -6,7 +6,7 @@
   "Connect Google Drive on the second Google screen. It asks only for the drive.file permission.",
   "On Files, choose Add from Google Drive and pick the files or folders the assistant may use in Google's own window.",
   "Add " ~ mcp_url ~ " to your assistant as a custom connector or remote MCP server.",
-  "Sign in when the browser opens and choose what the app may do: Read only, Read and edit, or Full.",
+  "Sign in when the browser opens and choose what the assistant may do: Read only, Read and edit, or Full.",
   "Disconnect the assistant's own Google Drive, Notion or OneDrive connector, so it cannot go around Bot RBAC.",
   "Ask the assistant to list your allowed files, then ask for a file you did not allow and check that it is refused with an approval link.",
 ] -%}
@@ -56,8 +56,8 @@
 <p>Menus in these apps change from time to time. If a path above has moved, look for “connector”, “MCP server” or “app” in the assistant’s settings. To limit the tools a coding agent uses on your own computer, not just its files, see <a href="/docs/terminal">Bot RBAC Terminal</a>.</p>
 
 <h2 id="consent">What does the consent page ask?</h2>
-<p class="answer">It names the app by the service its sign-in belongs to and asks which access level it gets: Read only, Read and edit, or Full. It also has a box for messaging your other assistants and one for files other people share with you. Unticked, those tools are neither shown to the app nor callable.</p>
-<p>The app’s own name is shown only as a second line, because any app can register under any name. Connected apps appear under <b>Connections › Assistants</b>, where you can change its access level, rename an app or disconnect it. The levels are explained in the <a href="/docs/roles">access level guide</a>.</p>
+<p class="answer">It names the assistant by the service its sign-in belongs to and asks which access level it gets: Read only, Read and edit, or Full. Under <b>Extras</b> it has a box for each optional part, such as Mailbox, files people share with you, and Vault. All start unticked, and an unticked part is neither shown to the assistant nor callable.</p>
+<p>The assistant’s own name is shown only as a second line, because any assistant can register under any name. Connected assistants appear under <b>Connections › Assistants</b>, where you can change its access level, rename an assistant or disconnect it. The levels are explained in the <a href="/docs/roles">access level guide</a>.</p>
 
 <h2 id="first-call">What should the assistant do first?</h2>
 <p class="answer">It should call <code>list_allowed</code>. That one call returns the connection’s access level, the services it can use, the first allowed items of each, and the size limits for reading files. If the list is empty, nothing is allowed yet: go back to Files and pick something, then ask again in the same chat.</p>
