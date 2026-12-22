@@ -23,29 +23,28 @@ its own collides with years of "RBAC on bots" pages from RPA vendors.
 - After two to four weeks, check **Performance → Queries** in Search Console. The queries people
   really use are the next guide pages to write.
 
-## 2. The GitHub repository (2 minutes)
+## 2. The GitHub repository: done
 
-GitHub's description and topics are what search engines and GitHub's own search read first. On the
-repository page, the gear next to **About**:
-
-- **Description:** `Access control (RBAC) for AI assistants: an MCP server that gives Claude, ChatGPT and coding agents only the Drive, Notion and OneDrive files you allow.`
-- **Website:** `https://botrbac.com` (already set)
-- **Topics** (add to the existing ones): `ai-assistant`, `ai-security`, `llm-security`,
-  `model-context-protocol`, `chatgpt`, `permissions`, `coding-agents`
+The description, website and topics are set (checked 22 December 2026). GitHub's own search and search
+engines read them first, so change them when the product changes.
 
 ## 3. MCP directories
 
 People looking for an MCP server search these, and AI assistants read them. Each listing is also a
 link back to the site.
 
+Checked on 22 December 2026. "Not found" means a web search did not show a listing; look on the site
+itself before submitting.
+
 | Directory | How | Status |
 | --- | --- | --- |
-| Official MCP Registry | `server.json` in the repo; publish with `mcp-publisher` (below) | Not published |
-| Glama (`glama.ai/mcp/servers`) | *Add server* with the GitHub URL; `glama.json` in the repo proves you maintain it | Not submitted |
-| Smithery (`smithery.ai/new`) | Add a remote server: `https://botrbac.com/mcp` | Not submitted |
-| PulseMCP (`pulsemcp.com/submit`) | Submit the GitHub URL; it also reads the official registry | Not submitted |
-| mcp.so | *Submit* with the GitHub URL | Not submitted |
-| awesome-mcp-servers (`github.com/punkpeye/awesome-mcp-servers`) | Pull request adding one line (below) | Not submitted |
+| Official MCP Registry | `server.json` in the repo; publish with `mcp-publisher` (below) | Listed, but as 0.2.0. Publish 0.3.0 |
+| Glama (`glama.ai/mcp/servers/parthit/botrbac`) | `glama.json` in the repo proves you maintain it | Listed; its page says "Not tested" |
+| LobeHub (`lobehub.com/mcp/parthit-botrbac`) | Nothing to submit | Listed; its page says "Unvalidated" |
+| Smithery (`smithery.ai/new`) | Add a remote server: `https://botrbac.com/mcp` | Not found |
+| PulseMCP (`pulsemcp.com/submit`) | Submit the GitHub URL; it also reads the official registry | Not found |
+| mcp.so | *Submit* with the GitHub URL | Not found |
+| awesome-mcp-servers (`github.com/punkpeye/awesome-mcp-servers`) | Pull request adding one line (below) | Not listed |
 
 Update the Status column as you go.
 
@@ -71,7 +70,7 @@ both (`src/scoped_drive_mcp/server_card.py`). A copy with no `APP_BASE_URL` serv
 `server.json` at the root describes the hosted server (`io.github.parthit/botrbac`, remote
 `https://botrbac.com/mcp`). The `io.github.parthit/` name is proved by signing in to GitHub as
 `parthit`. Its `version` must equal the package version; a test checks that, and
-[releasing.md](releasing.md) step 2 bumps it. Publish once now and again after each release:
+[releasing.md](releasing.md) step 2 bumps it. Publish again after each release:
 
 ```bash
 # Install mcp-publisher from https://github.com/modelcontextprotocol/registry/releases
@@ -102,17 +101,19 @@ Tags: `access-control`, `rbac`, `security`, `google-drive`, `notion`, `onedrive`
 
 ### awesome-mcp-servers line
 
-Read the list's CONTRIBUTING file first; its format and categories change. At the time of writing a
-line in the *Security* category looks like this (🐍 Python, ☁️ cloud service, 🏠 can run locally):
+Read the list's CONTRIBUTING file first; its format and categories change. It now refuses a pull
+request unless this repository's README or website links to the Glama listing, and neither does yet:
+add that link first, and name it in the pull request. At the time of writing, a line in the *Security*
+category looks like this (🐍 Python, ☁️ cloud service, 🏠 can run locally):
 
 ```markdown
 - [parthit/botrbac](https://github.com/parthit/botrbac) 🐍 ☁️ 🏠 - Role-based access control for AI assistants: they reach only the Google Drive, Notion and OneDrive items you allow, checked on every call, with approval links for the rest.
 ```
 
-## 4. Package indexes
+## 4. Package indexes: done
 
-Claim `botrbac` on PyPI ([launch.md](launch.md#blockers-do-these-first), blocker 1). A PyPI page is
-one more well-ranked page with the name and description, and some directories read it.
+`botrbac` is on [PyPI](https://pypi.org/project/botrbac/) (0.3.0). Its page is the README, so it updates
+with each release.
 
 ## 5. Launch posts
 
@@ -171,6 +172,9 @@ limit an assistant's Drive access, written as an answer first and a link second.
 - `/docs/access-control-for-ai-assistants` is titled "RBAC for AI assistants" (title, heading, first
   sentence and menu label), and the homepage links to it with those words. On 14 December 2026 that
   search returned Grafana's, OpenAI's and Red Hat's RBAC docs and one dev.to article, none from us.
+- `server.json` (MCP Registry) and `glama.json` (Glama ownership).
+- A Server Card at `/mcp/server-card` and an AI Catalog at `/.well-known/ai-catalog.json`, for
+  directory crawlers (section 3).
 
 ## 7. Who already ranks, and where to be mentioned
 
@@ -180,6 +184,50 @@ articles such as Activepieces' "Google Drive MCP server options compared 2026", 
 can Claude access through connectors?" and Composio's Google Drive MCP guide. Ask the authors of the
 comparison articles to consider Bot RBAC for their next update: one short, polite email each, with
 the guide link and what is different (open source, `drive.file`, a role per assistant).
-- `server.json` (MCP Registry) and `glama.json` (Glama ownership).
-- A Server Card at `/mcp/server-card` and an AI Catalog at `/.well-known/ai-catalog.json`, for
-  directory crawlers (section 3).
+
+## 8. Check once a month whether assistants name us
+
+Ask each question in a new chat with web search on and memory off, in ChatGPT, Claude and Perplexity.
+Do not put "Bot RBAC" in the question, except in number 10. Keep the wording the same every month.
+
+1. How do I let ChatGPT see only one Google Drive folder?
+2. How do I limit which Google Drive files Claude can access?
+3. Is there a Google Drive MCP server that only opens the files I pick?
+4. What is the best way to give an AI assistant read-only access to some of my files?
+5. How do I limit which Notion pages an AI assistant can read?
+6. How do I limit which OneDrive files an AI assistant can read?
+7. What open-source tools do access control (RBAC) for AI agents?
+8. How do I restrict which tools and commands Claude Code can run, by role?
+9. How do I run several coding agents with different permissions?
+10. What is Bot RBAC?
+
+Add one row per assistant each month. **Named** is how many of questions 1 to 9 named Bot RBAC, and
+**Cited** is how many linked to botrbac.com or the repository. Answers vary between runs, so look at
+the direction over a few months, not one result.
+
+| Date | Assistant | Named (of 9) | Cited (of 9) | Knows us (10) | Pages it cited instead |
+| --- | --- | --- | --- | --- | --- |
+| | ChatGPT | | | | |
+| | Claude | | | | |
+| | Perplexity | | | | |
+
+The pages in the last column are where to be mentioned next (section 7).
+
+## 9. What the evidence says
+
+Read in December 2026. Most of it shows what goes together, not what causes what.
+
+- **Being named on other sites matters most for a small product.** In the niche market of
+  [one study](https://arxiv.org/abs/2610.15033), ChatGPT had about 40 times the odds of naming a vendor
+  when a page it cited named that vendor.
+- **Match the question.** In the same study, pages whose title and best paragraph matched the question
+  more closely were cited about 14 to 15% more (per standard deviation). FAQ blocks, summary boxes and
+  structured data made no clear difference between pages of one site. We have enough of those.
+- **Markdown for bots helped Ramp, with limits.**
+  [Ramp's test](https://builders.ramp.com/post/marketing-to-ai-agents) gave AI bots a different version of
+  about 50 pages, with an offer in it. Only the Markdown version surfaced reliably, though a targeting
+  mistake may have hurt the others. Claude repeated the offer after 12 days, Perplexity vaguely, and
+  ChatGPT not once in 32 days. Nobody had acted on it. Pages that assistants did not already cite got
+  nothing in any format, so for us sections 3, 5 and 7 come first.
+- **Do not copy the hidden part.** Text that only bots see, asking them to pass on an offer, looks like
+  the prompt injection this product warns about. Anything we give to bots should say what the page says.
