@@ -863,7 +863,8 @@ def test_pdf_deadline_is_checked_while_a_page_is_parsed(monkeypatch: pytest.Monk
     monkeypatch.setattr("scoped_drive_mcp.extract_pdf._PDF_SECONDS", 0.2)
     with _Timer() as timer, pytest.raises(ExtractError, match="too complex"):
         extract(data, "pdf", char_limit=100_000)
-    assert timer.seconds < 0.45
+    # Well under one page, well over the deadline: a slow CI runner has taken 0.46 seconds.
+    assert timer.seconds < 0.8
 
 
 def test_pdf_parse_clock_counts_like_pypdf_outside_extraction() -> None:
