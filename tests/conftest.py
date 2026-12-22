@@ -33,8 +33,7 @@ def _remember_tool_schemas() -> None:
     Most of `build_app` is the MCP SDK turning some 66 tool signatures into pydantic models
     and schemas, and over a thousand tests build an app. The result depends only on what is
     compared here: the name, the options and the whole signature, written out with every
-    setting of every field (some name this copy's limits), so a tool that differs in any of
-    them gets its own. Schemas are handed out as copies: a test that changes one changes only
+    setting of every field, so a tool that differs in any of them gets its own. Schemas are handed out as copies: a test that changes one changes only
     its own app. The tools themselves, their role checks and their registration are made anew
     for every app, as in production.
     """
