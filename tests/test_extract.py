@@ -7,6 +7,7 @@ Their timing limits guard against denial of service; do not loosen them.
 """
 
 import datetime
+import gc
 import io
 import json
 import struct
@@ -861,10 +862,16 @@ def test_pdf_deadline_is_checked_while_a_page_is_parsed(monkeypatch: pytest.Monk
     content = b"BT /F1 12 Tf 10 10 Td (x) Tj ET " + b"0 " * 900_000  # numbers, no operator
     data = _pdf_with_pages([content] * 3, b"<< /Font << /F1 3 0 R >> >>", [_FONT])
     monkeypatch.setattr("scoped_drive_mcp.extract_pdf._PDF_SECONDS", 0.2)
-    with _Timer() as timer, pytest.raises(ExtractError, match="too complex"):
-        extract(data, "pdf", char_limit=100_000)
-    # Well under one page, well over the deadline: a slow CI runner has taken 0.46 seconds.
-    assert timer.seconds < 0.8
+    # A full garbage collection walks everything the test run holds, thousands of tests:
+    # one inside the timed block took longer than the parser may.
+    gc.collect()
+    gc.freeze()
+    try:
+        with _Timer() as timer, pytest.raises(ExtractError, match="too complex"):
+            extract(data, "pdf", char_limit=100_000)
+    finally:
+        gc.unfreeze()
+    assert timer.seconds < 0.45
 
 
 def test_pdf_parse_clock_counts_like_pypdf_outside_extraction() -> None:

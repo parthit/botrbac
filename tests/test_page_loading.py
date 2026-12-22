@@ -10,7 +10,7 @@ import pytest
 from tests.dash import client, login, post
 
 PREFETCH = {"sec-purpose": "prefetch"}
-MENU_LINKS = "#site-nav > a[href], .nav-more-menu a[href], main nav.tabs a[href]"
+MENU_LINKS = "#site-nav > a[href], main nav.tabs a[href]"
 FLASH = "Allowed “Projects” for your assistants."
 
 

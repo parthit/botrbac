@@ -4,9 +4,8 @@
 {% macro head(kind, mark, label, title) -%}
 <div class="card-head"><h2>{{ title }}</h2><span class="pill {{ kind }}"><span aria-hidden="true">{{ mark }}</span> {{ label }}</span></div>
 {%- endmacro %}
-{% from "_stage.html" import stage %}
 {% block content %}
-<div class="title-row"><h1>Sharing</h1>{{ stage("sharing") }}</div>
+<h1>Sharing</h1>
 {{ sharing_tabs('people', lead=not first_share) }}
 {% if first_share %}
 {#- Three steps to a first share; each ticks itself off. -#}
@@ -15,35 +14,27 @@
   <ol class="setup-steps">
     <li{% if first_share.paired %} class="done"{% endif %}>
       <span class="tick" aria-hidden="true">{{ "✓" if first_share.paired else "1" }}</span>
-      <span><b>Pair with the person.</b> {% if first_share.paired %}<span class="sr-only">Done.</span>You’re paired.{% else %}Invite them below, or enter their code.{% endif %}</span>
+      <span><b>Pair with the person.</b> {% if first_share.paired %}<span class="sr-only">Done.</span>You’re paired.{% else %}Invite them, or enter their code.{% endif %}</span>
     </li>
     <li{% if first_share.shared %} class="done"{% endif %}>
       <span class="tick" aria-hidden="true">{{ "✓" if first_share.shared else "2" }}</span>
-      <span><b>Choose what they can read.</b> {% if first_share.shared %}<span class="sr-only">Done.</span>Something is shared.{% else %}{% if first_share.paired %}On <a href="/files">Files</a>, choose <b>Share</b> next to a file or folder.{% else %}Once you’re paired, a <b>Share</b> button appears next to each item on <a href="/files">Files</a>.{% endif %} (<b>Allow</b> is for your own assistants.){% endif %}</span>
+      <span><b>Choose what they can read.</b> {% if first_share.shared %}<span class="sr-only">Done.</span>Something is shared.{% else %}{% if first_share.paired %}On <a href="/files">Files</a>, choose <b>Share</b> next to a file or folder.{% else %}Choose <b>Share</b> next to an item on <a href="/files">Files</a>.{% endif %}{% endif %}</span>
     </li>
     <li>
       <span class="tick" aria-hidden="true">3</span>
-      <span><b>They ask their assistant.</b> For example: “What has {{ you }} shared with me?”</span>
+      <span><b>They ask their assistant.</b> “What has {{ you }} shared with me?”</span>
     </li>
   </ol>
 </section>
 {% endif %}
 <section class="card pair-start" id="pair-start" aria-labelledby="pair-start-title">
   <h2 id="pair-start-title">Invite a person to share with</h2>
-  <p>Send someone a code, they enter it, and you both approve. Nothing is shared until then.</p>
-  <details class="disclosure-form" id="pair-how"><summary>How pairing works</summary>
-  <ol class="pair-steps">
-    <li>One of you chooses <b>Invite someone</b> (or you ask your assistant to start a pairing) and sends the code.</li>
-    <li>The other enters that code under <b>Have a code?</b></li>
-    <li>You both approve here, after seeing each other’s Google account.</li>
-  </ol>
-  <p class="muted small">Nothing is shared until both of you approve, and then only what each of you puts on your Sharing list. Another person’s assistant can never message yours.</p>
-  </details>
+  <p class="muted">One of you sends a code, the other enters it, and you both approve.</p>
   <div class="pair-ways">
     <form method="post" action="/bridge/invite" class="pair-way">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <h3>Invite someone</h3>
-      <p class="muted small">Makes a code that works for 7 days. Send it yourself.</p>
+      <p class="muted small">Makes a code that works for 7 days.</p>
       <button class="primary" type="submit">Invite someone</button>
     </form>
     <form method="post" action="/bridge/join" class="pair-way">
@@ -192,5 +183,5 @@
   {% endif %}
 </div>
 {% endfor %}
-<p class="muted" id="pair-own">Want two of <b>your own</b> assistants to message each other? That is in <a href="/activity?tab=mailbox#pairs">Extras › Mailbox{% if own_pair_count %} <span class="count" aria-label="{{ own_pair_count }} waiting for your approval">{{ own_pair_count }}</span>{% endif %}</a>.</p>
+<p class="muted" id="pair-own">For two of <b>your own</b> assistants, use <a href="/activity?tab=mailbox#pairs">Mailbox{% if own_pair_count %} <span class="count" aria-label="{{ own_pair_count }} waiting for your approval">{{ own_pair_count }}</span>{% endif %}</a>.</p>
 {% endblock %}

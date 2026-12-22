@@ -1,4 +1,0 @@
-{#- "Beta" or "Experimental" beside a part's name (maturity.py). Nothing for a core part. -#}
-{% macro stage(part) -%}
-{% set label = maturity(part) %}{% if label != "Core" %}<span class="pill stage">{{ label }}</span>{% endif %}
-{%- endmacro %}

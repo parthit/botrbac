@@ -15,7 +15,7 @@
 {% set notion_shown = notion_allowed or (notion_allowed is not none and "notion" in tabs_used) %}
 {% set multi = onedrive_shown or notion_shown %}
 <section id="allowed-drive"{% if multi %} aria-labelledby="allowed-drive-title"{% endif %}>
-{% if multi %}<h2 id="allowed-drive-title">From Google Drive <span class="count neutral">{{ rows | length + (1 if root_folder_id else 0) }}</span></h2>{% endif %}
+{% if multi %}<h2 id="allowed-drive-title">Google Drive <span class="count neutral">{{ rows | length + (1 if root_folder_id else 0) }}</span></h2>{% endif %}
 {% if not drive_connected %}
 <div class="warn" role="status" id="connect-drive">Google Drive is not connected yet, so the assistant cannot reach your files. <a href="/connect">Connect Google Drive</a>.</div>
 {% endif %}
@@ -149,7 +149,7 @@
 </section>
 {% if onedrive_shown %}
 <section id="allowed-onedrive" aria-labelledby="allowed-onedrive-title">
-<h2 id="allowed-onedrive-title">From OneDrive <span class="count neutral">{{ onedrive_allowed | length }}</span></h2>
+<h2 id="allowed-onedrive-title">OneDrive <span class="count neutral">{{ onedrive_allowed | length }}</span></h2>
 {% if onedrive_allowed %}
 <table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
@@ -172,13 +172,13 @@
   </tbody>
 </table>
 {% else %}
-<p class="muted" id="onedrive-none-allowed">Nothing from OneDrive is allowed yet. Open <a href="/files?tab=onedrive">From OneDrive</a> and choose <b>Allow</b> on a file or folder.</p>
+<p class="muted" id="onedrive-none-allowed">Nothing from OneDrive is allowed yet. Open <a href="/files?tab=onedrive">OneDrive</a> and choose <b>Allow</b> on a file or folder.</p>
 {% endif %}
 </section>
 {% endif %}
 {% if notion_shown %}
 <section id="allowed-notion" aria-labelledby="allowed-notion-title">
-<h2 id="allowed-notion-title">From Notion <span class="count neutral">{{ notion_allowed | length }}</span></h2>
+<h2 id="allowed-notion-title">Notion <span class="count neutral">{{ notion_allowed | length }}</span></h2>
 {% if notion_allowed %}
 <table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
@@ -201,7 +201,7 @@
   </tbody>
 </table>
 {% else %}
-<p class="muted" id="notion-none-allowed">Nothing from Notion is allowed yet. Open <a href="/files?tab=notion">From Notion</a> and choose <b>Allow</b> on a page.</p>
+<p class="muted" id="notion-none-allowed">Nothing from Notion is allowed yet. Open <a href="/files?tab=notion">Notion</a> and choose <b>Allow</b> on a page.</p>
 {% endif %}
 </section>
 {% endif %}

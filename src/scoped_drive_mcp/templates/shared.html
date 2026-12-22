@@ -7,9 +7,8 @@
   {%- if n.is_container -%}<a href="{{ shared_href('browse', source.key, person, n.id) }}">{{ n.name or n.id }}</a>
   {%- else -%}<a href="{{ shared_href('open', source.key, person, n.id) }}">{{ n.name or n.id }}</a>{%- endif -%}
 {%- endmacro %}
-{% from "_stage.html" import stage %}
 {% block content %}
-<div class="title-row"><h1>Sharing</h1>{{ stage("sharing") }}</div>
+<h1>Sharing</h1>
 {{ sharing_tabs('with-me') }}
 {% if people %}{% include "_shared_search.html" %}{% endif %}
 

@@ -429,7 +429,7 @@ def test_the_role_page_keeps_website_rules_in_their_own_boxes(world, memstore, o
     c = dash.client(terminal_app(world, memstore, oauth))
     dash.login(c)
     new = c.get("/terminal/roles/new").text
-    assert "Assistants in the browser" in new and "Nothing is limited until you add a site" in new
+    assert "Assistants in the browser" in new and "docs/tab-guard.md" in new
     token = dash.csrf(c, "/terminal/roles/new")
     saved = c.post(
         "/terminal/roles/save",

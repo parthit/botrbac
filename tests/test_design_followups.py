@@ -68,7 +68,6 @@ def test_files_has_an_allowed_filter_that_needs_javascript(owner_c) -> None:
 def test_services_the_server_does_not_offer_are_named(owner_c) -> None:
     page = owner_c.get("/connections").text
     services = page.split('<section id="services">', 1)[1].split("</section>", 1)[0]
-    assert "More services" not in services
     assert 'id="unoffered-notion"' in services and 'id="unoffered-onedrive"' in services
     # It has no card of its own with a Connect button.
     assert 'id="connection-notion"' not in services
@@ -95,8 +94,7 @@ def test_pairings_shows_the_first_share_steps_until_done(owner_c) -> None:
     page = owner_c.get("/sharing?tab=people").text
     steps = page.split('id="first-share"', 1)[1].split("</section>", 1)[0]
     assert "Pair with the person." in steps
-    # Share only shows on Files once paired, so the step says so.
-    assert "Once you’re paired, a <b>Share</b> button appears" in steps
+    assert "Choose <b>Share</b> next to an item" in steps
     assert "They ask their assistant." in steps
     assert 'class="done"' not in steps
     # Sharing something ticks off step 2; the guide stays until there is a pairing too.

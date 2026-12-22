@@ -140,11 +140,11 @@ def test_sign_out_everywhere_ends_every_browser(full):  # noqa: F811
     app, _store = full
     laptop, phone, admin = client(app), client(app), client(app)
     login(laptop, "eve-code")
-    assert "Only this browser is signed in" in laptop.get("/settings").text
+    assert "Another browser" not in laptop.get("/settings").text
     sign_in(phone, "eve-code")
     login(admin)
     page = laptop.get("/settings").text
-    assert "2 browsers are signed in" in page and page.count("This browser") == 1
+    assert page.count("Another browser") == 1 and page.count("<li>This browser") == 1
     out = post(laptop, "/settings/sign-out-everywhere")
     assert "every browser" in laptop.get(out.headers["location"]).text
     for browser in (laptop, phone):
@@ -364,10 +364,10 @@ def test_the_vault_can_be_reached_from_the_menu_connections_and_overview(limited
     login(owner_c)
     for page in ("/files", "/connections"):
         assert 'href="/files?tab=vault"' in owner_c.get(page).text, page
-    # It is a page of its own under More, not a tab of Files.
+    # It is a page of its own in the menu, not a tab of Files.
     vault = owner_c.get("/files?tab=vault").text
     assert "<h1>Vault" in vault and 'aria-label="Files"' not in vault
-    menu = vault.split('class="nav-more on"', 1)[1].split("</details>")[0]
+    menu = vault.split('id="site-nav"', 1)[1].split("</nav>")[0]
     assert 'href="/files?tab=vault" class="on" aria-current="page"' in menu
     assert '<a href="/files" class="on"' not in vault
     # Empty, it is not counted on Overview.
@@ -375,7 +375,7 @@ def test_the_vault_can_be_reached_from_the_menu_connections_and_overview(limited
     post(owner_c, "/vault/add", name="NOTE", description="", value="x", kind="text")
     assert 'id="vault-summary"' in owner_c.get("/overview").text
     card = owner_c.get("/connections").text.split('id="vault-card"', 1)[1].split("</article>")[0]
-    assert "No assistant can read any of them until" in card
+    assert "Only assistants with <b>Vault</b> on can read them" in card
 
 
 def test_no_page_calls_a_file_list_a_role():

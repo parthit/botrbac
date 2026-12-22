@@ -11,7 +11,6 @@
 {{ ld.software_app() }}
 {{ ld.speakable([".hero h1", ".hero .sub"]) }}
 {% endblock %}
-{% from "_stage.html" import stage %}
 {% block content %}
 <section class="hero">
   <h1>Pick what agents see.<br>Refuse the rest.</h1>
@@ -42,29 +41,29 @@
       <p>Add one address to Claude, ChatGPT, Grok or Cursor. It opens only the Google Drive files on your list, and asks you for anything else.</p>
     </article>
     <article class="card product" id="terminal">
-      <h3>Developers running coding agents {{ stage("terminal") }}</h3>
+      <h3>Developers running coding agents</h3>
       <p>Claude Code, Codex, Cursor or Gemini CLI run behind a tool role you set here. Tools and programs outside it are blocked and logged.</p>
     </article>
     <article class="card product" id="people">
-      <h3>Teams that share with each other {{ stage("sharing") }}</h3>
+      <h3>Teams that share with each other</h3>
       <p>Pair with someone, and their assistant reads only what you put on your Sharing list.</p>
     </article>
   </div>
   <p class="muted" id="what-is-bot-rbac"><b>Bot RBAC</b> is an open-source access-control gateway that applies role-based access control (RBAC) between AI assistants and your files and tools. Read what <a href="/docs/access-control-for-ai-assistants">RBAC for AI assistants</a> means.</p>
-  <p class="muted" id="extras"><b>Start with Google Drive.</b> The rest is optional and off until you set it up: Notion, OneDrive and file lists (Beta); Gmail, X, a vault for keys, and messages between your own assistants (Experimental).</p>
+  <p class="muted" id="extras"><b>Start with Google Drive.</b> The rest is optional and off until you set it up: Notion, OneDrive and file lists, Gmail, X, a vault for keys, and messages between your own assistants.</p>
 </section>
 
 <section class="preview" id="how" aria-labelledby="preview-title">
   <div class="preview-text">
     <h2 class="section-title" id="preview-title">What do you see on the dashboard?</h2>
-    <p>Files › Allowed is the list your assistants can use. When one reaches for anything else, Bot RBAC refuses the call and puts a request in your Inbox: Approve adds that one item, Deny keeps it closed.</p>
+    <p>Allowed files is the list your assistants can use. When one reaches for anything else, Bot RBAC refuses the call and puts a request in your Inbox: Approve adds that one item, Deny keeps it closed.</p>
   </div>
   <figure class="mock" aria-labelledby="mock-caption">
-    <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: Files › Allowed with three items, and a request from Claude waiting in the Inbox.</figcaption>
+    <figcaption id="mock-caption" class="sr-only">An example of the Bot RBAC dashboard: Allowed files with three items, and a request from Claude waiting in the Inbox.</figcaption>
     <div class="mock-window">
       <div class="mock-bar" aria-hidden="true"><i></i><i></i><i></i><span>Files</span></div>
       <div class="mock-body">
-        <p class="mock-tabs" aria-hidden="true"><span>From Google Drive</span><span class="on">Allowed <span class="count neutral">3</span></span></p>
+        <p class="mock-tabs" aria-hidden="true"><span>Google Drive</span><span class="on">Allowed <span class="count neutral">3</span></span></p>
         <ul class="mock-list" aria-label="Allowed list">
           <li><span class="mock-name">Q3 memo</span><span class="mock-type">Google Doc</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>
           <li><span class="mock-name">Board decks</span><span class="mock-type">Folder</span><span class="mock-how">You allowed</span><span class="mock-btn" aria-hidden="true">Remove</span></li>

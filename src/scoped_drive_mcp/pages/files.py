@@ -898,7 +898,7 @@ def file_pages(kit: Kit) -> FilePages:
                         request,
                         "ok",
                         f"Approved: \u201c{entry.name}\u201d is on your Allowed list. Ask the "
-                        "assistant to try again. To take it back: Files › Allowed.",
+                        "assistant to try again. To take it back: Files, Allowed.",
                     )
                 except GrantError as exc:
                     flash(request, "error", str(exc))

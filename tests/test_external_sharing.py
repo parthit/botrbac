@@ -493,7 +493,6 @@ def test_files_top_lists_every_opened_item_with_share(people, world) -> None:
     app, owner, eve, token = people
     _pair(app, OWNER_EMAIL, EVE)
     page = owner.get("/files").text
-    assert 'id="root-note"' in page
     # notes.txt sits inside Projects, not in My Drive's top level.
     assert "notes.txt" in page
     row = page[page.index("notes.txt") :].split("</tr>", 1)[0]

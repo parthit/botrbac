@@ -39,10 +39,10 @@
   <caption>Where each assistant adds a remote MCP server</caption>
   <thead><tr><th scope="col">Assistant</th><th scope="col">Where to add <code>{{ mcp_url }}</code></th></tr></thead>
   <tbody>
-    <tr><th scope="row">Claude (web, desktop, mobile)</th><td>Settings → Connectors → Add custom connector</td></tr>
-    <tr><th scope="row">ChatGPT</th><td>Turn on developer mode, then Settings → Apps → Create, and choose OAuth</td></tr>
+    <tr><th scope="row">Claude (web, desktop, mobile)</th><td>Settings, Connectors, Add custom connector</td></tr>
+    <tr><th scope="row">ChatGPT</th><td>Turn on developer mode, then Settings, Apps, Create, and choose OAuth</td></tr>
     <tr><th scope="row">Grok Bot</th><td>Say “Add this MCP server: {{ mcp_url }}” in the chat</td></tr>
-    <tr><th scope="row">grok.com</th><td>Connectors → New Connector → Custom</td></tr>
+    <tr><th scope="row">grok.com</th><td>Connectors, New Connector, Custom</td></tr>
     <tr><th scope="row">Cursor</th><td>Add a remote MCP server with the address</td></tr>
     <tr><th scope="row">Muse</th><td>Add a custom connector with the address</td></tr>
     {% if site.claude_code %}
@@ -56,19 +56,19 @@
 <p>Menus in these apps change from time to time. If a path above has moved, look for “connector”, “MCP server” or “app” in the assistant’s settings. To limit the tools a coding agent uses on your own computer, not just its files, see <a href="/docs/terminal">Bot RBAC Terminal</a>.</p>
 
 <h2 id="consent">What does the consent page ask?</h2>
-<p class="answer">It names the assistant by the service its sign-in belongs to and asks which access level it gets: Read only, Read and edit, or Full. Under <b>Extras</b> it has a box for each optional part, such as Mailbox, files people share with you, and Vault. All start unticked, and an unticked part is neither shown to the assistant nor callable.</p>
-<p>The assistant’s own name is shown only as a second line, because any assistant can register under any name. Connected assistants appear under <b>Connections › Assistants</b>, where you can change its access level, rename an assistant or disconnect it. The levels are explained in the <a href="/docs/roles">access level guide</a>.</p>
+<p class="answer">It names the assistant by the service its sign-in belongs to and asks which access level it gets: Read only, Read and edit, or Full. Below that it has a box for each optional part, such as Mailbox, files people share with you, and Vault. All start unticked, and an unticked part is neither shown to the assistant nor callable.</p>
+<p>The assistant’s own name is shown only as a second line, because any assistant can register under any name. Connected assistants appear under <b>Connections, Assistants</b>, where you can change its access level, rename an assistant or disconnect it. The levels are explained in the <a href="/docs/roles">access level guide</a>.</p>
 
 <h2 id="first-call">What should the assistant do first?</h2>
 <p class="answer">It should call <code>list_allowed</code>. That one call returns the connection’s access level, the services it can use, the first allowed items of each, and the size limits for reading files. If the list is empty, nothing is allowed yet: go back to Files and pick something, then ask again in the same chat.</p>
 
 <h2 id="notion-onedrive">How do I add Notion or OneDrive?</h2>
-<p class="answer">Open Connections, then Services, and connect Notion or OneDrive. Each has its own permission screen and its own list. Then, under Files, use From Notion or From OneDrive and choose Allow on the pages, files or folders an assistant may use. The same address and the same assistant connection cover all services.</p>
+<p class="answer">Open Connections, then Services, and connect Notion or OneDrive. Each has its own permission screen and its own list. Then, under Files, use Notion or OneDrive and choose Allow on the pages, files or folders an assistant may use. The same address and the same assistant connection cover all services.</p>
 <p>Notion opens only the pages you share on Notion’s own screen; OneDrive opens the whole drive to the server, so Bot RBAC’s OneDrive list is the only check there. The <a href="/docs/security#services">security guide</a> explains the difference.</p>
 
 <h2 id="troubleshooting">What if the assistant cannot read a file I allowed?</h2>
 <p class="answer">Picking a folder in Google’s file picker may not open every file already inside it to Bot RBAC. Google then answers “not found” for those files until you pick them too. Open Files, choose Add from Google Drive again, and pick the file itself. Files the assistant creates inside an allowed folder stay reachable.</p>
-<p>If the assistant says Google Drive is not connected, reconnect it under <b>Connections › Services</b>. For anything else, check <b>Activity</b>: every refused call is listed with a reason. More answers are on the <a href="/faq">FAQ</a>.</p>
+<p>If the assistant says Google Drive is not connected, reconnect it under <b>Connections, Services</b>. For anything else, check <b>Activity</b>: every refused call is listed with a reason. More answers are on the <a href="/faq">FAQ</a>.</p>
 {% endblock %}
 {% block cta %}
 <h2 id="cta-title">Ready to connect?</h2>

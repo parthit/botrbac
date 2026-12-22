@@ -4,7 +4,7 @@ Two limits apply, both checked on every call:
 
 1. **Notion's own.** On Notion's consent screen the person picks which pages Bot RBAC's
    connection may see. Anything else answers 404 to this server.
-2. **Bot RBAC's allowlist** (`NOTION_ALLOWLIST_KEY`), chosen on Files → From Notion. An
+2. **Bot RBAC's allowlist** (`NOTION_ALLOWLIST_KEY`), chosen on Files → Notion. An
    assistant may read a page or database only when it is on that list, or sits under
    something on it (its parent chain reaches an allowed item). This is the same rule as a
    Drive file inside an allowed folder.
@@ -84,7 +84,7 @@ SEARCH_LOOKUPS = 60
 SEARCH_SECONDS = 15.0
 # How far a search can be paged (tools: page_token); tools/notion.py stops its tokens here.
 MAX_SEARCH_OFFSET = 150
-# Pages one "From Notion" listing on the dashboard may page through.
+# Pages one Notion listing on the dashboard may page through.
 LIST_PAGES = 5
 
 # Limits on one new page (create_page). Notion's own are higher.
@@ -433,7 +433,7 @@ class NotionService:
         )
 
     def _not_allowed(self, page_id: str) -> PayloadToolError:
-        where = f"{self.base_url}/files?tab=notion" if self.base_url else "Files → From Notion"
+        where = f"{self.base_url}/files?tab=notion" if self.base_url else "Files, Notion"
         return PayloadToolError(
             {
                 "error": "not_allowed",
@@ -872,7 +872,7 @@ class NotionService:
         record: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Top-level-ish pages and databases Notion lets this connection see, for the
-        dashboard's From Notion list. Each has id, title, type and whether it is allowed.
+        dashboard's Notion list. Each has id, title, type and whether it is allowed.
 
         A page that has the person's allowlist and stored connection in hand passes them:
         `allowed_ids` is asked only once Notion has answered, so the page can read the
