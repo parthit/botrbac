@@ -11,8 +11,8 @@ connecting to its address:
 https://botrbac.com/mcp/role/<list>
 ```
 
-Each list's card in **Connections → File lists** shows its address, which assistants use it, and the steps to add
-it in Claude, ChatGPT, Grok and Claude Code:
+Each list's card in **Connections → File lists** shows its link to copy and which assistants use it. Paste the
+link where the assistant [adds a custom connector](https://botrbac.com/docs/connect#clients):
 
 ![A file list's card named Planning only: Read only, one allowed item, its own address with a Copy list address button, and how to give it to Claude, ChatGPT, Grok and Claude Code](images/file-list.png)
 

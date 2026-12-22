@@ -17,8 +17,8 @@ A summary; each item is described in full below.
 
 - **Fewer tools for your assistant to read:** with only Drive connected, a Read only app now sees 11 tools
   instead of about 50, and with every service on the list is about 40% smaller.
-- **A simpler dashboard:** far fewer words, every option in view, and buttons that add Bot RBAC to Claude or
-  Cursor for you.
+- **A simpler dashboard:** far fewer words, every option in view, and one link to connect any
+  assistant.
 - **Your account is yours to end:** delete it, download its data or sign out everywhere, under Settings.
 - **A leak after an account reset is closed:** see **Fixed**.
 - **Terminal and Tab Guard are much harder to get around:** see **Security**.
@@ -155,9 +155,8 @@ A summary; each item is described in full below.
 
 - **A simpler dashboard.** Pages say much less, the arrows are gone, and options that were folded away are now on
   the page. Parts no longer carry Beta or Experimental tags; the README still says which are new.
-- **Connecting an assistant starts here.** Overview and Connections have a button for Claude and one for Cursor
-  that open the app with the address filled in, and a short instruction with a copy button for ChatGPT, Grok
-  Bot, Claude Code and others. File lists have the same buttons.
+- **Connecting an assistant starts here.** Overview and Connections show the one link to paste into any
+  assistant. Where each app takes it is in the [connect guide](https://botrbac.com/docs/connect#clients).
 - Approving a request with its whole folder now says that everything in the folder opens, links to what is
   inside, and names anything in it you denied before.
 - The Access level text says that creating, renaming and trashing work inside allowed folders only.

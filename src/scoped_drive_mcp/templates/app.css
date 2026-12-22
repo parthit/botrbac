@@ -2634,23 +2634,7 @@ p#extras { margin-top: 20px; }
 .inbox-actions .row-decide { justify-content: flex-start; }
 
 /* Connect an assistant: one row per app, its button at the right. */
-.apps { list-style: none; max-width: none; margin: 8px 0 16px; padding: 0; }
-.apps li {
-  display: grid; grid-template-columns: 120px 1fr 160px; gap: 4px 16px; align-items: center;
-  padding: 12px 0; border-top: 1px solid var(--line);
-}
-.apps li:first-child { border-top: 0; }
-.apps span:not(.sr-only) { color: var(--ink2); font-size: 15px; }
-.apps .btn, .apps button { width: 100%; }
-#mcp-address > input { width: 100%; max-width: none; font: 500 13px var(--mono); }
-#mcp-address > h3:not(:first-child) { margin-top: 28px; }
 #mcp-address p { margin: 0; }
-.try-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
-@media (max-width: 640px) {
-  .apps li { grid-template-columns: 1fr 156px; gap: 2px 12px; }
-  .apps li > span { grid-column: 1; }
-  .apps li > :last-child { grid-column: 2; grid-row: 1 / span 2; }
-}
 
 /* What an assistant may also use: every switch in view, two to a row where there is room. */
 .switches { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 24px; }

@@ -1,15 +1,11 @@
 """What a new person sees on the dashboard: Drive first, every option in view, nothing at zero, and
 words on each button and dialog that say what happens."""
 
-import base64
 import html
-import json
 import re
-from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from scoped_drive_mcp.rendering import install_links
 from tests.conftest import BASE_URL
 from tests.dash import client, connect_drive, login, mcp_call, post, sign_in
 from tests.test_mcp_oauth import GROK, auth_params, connect
@@ -88,20 +84,15 @@ def test_the_two_activity_pages_name_each_other(owner_c) -> None:
 
 
 def test_connecting_an_assistant_starts_from_botrbac(owner_c) -> None:
-    """The first assistant's steps are on both pages: a button that opens the app with the
-    address filled in, what to choose there, and a question to try."""
+    """Both pages show one link to copy, the same for every assistant, and the guide that says
+    where each one takes it."""
     address = f"{BASE_URL}/mcp"
-    links = install_links(address, "Bot RBAC")
-    claude = parse_qs(urlparse(links["claude"]).query)
-    assert claude["connectorUrl"] == [address] and claude["connectorName"] == ["Bot RBAC"]
-    cursor = parse_qs(urlparse(links["cursor"]).query)
-    assert json.loads(base64.b64decode(cursor["config"][0])) == {"url": address}
     post(owner_c, "/grant", file_id="loose-doc")
     for path in ("/overview", "/connections"):
-        page = owner_c.get(path).text
-        card = html.unescape(page.split('id="mcp-address"', 1)[1].split("<h2", 1)[0])
-        assert links["claude"] in card and links["cursor"] in card, path
-        assert "Choose Allow" in card and "What can you open in Bot RBAC?" in card, path
+        card = owner_c.get(path).text.split('id="mcp-address"', 1)[1].split("</div>\n", 2)
+        shown = "".join(card[:2])
+        assert shown.count("data-copy=") == 1 and f'data-copy="{address}"' in shown, path
+        assert 'href="/docs/connect#clients"' in shown, path
     connect(owner_c)
     assert 'href="/connections#mcp-address"' in owner_c.get("/overview").text
     assert 'id="mcp-address"' in owner_c.get("/connections").text

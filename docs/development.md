@@ -82,9 +82,8 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
 - Few words, nothing hidden: an option is on the page, not inside a fold. A `<details>` is only for a form a
   button opens (`disclosure-form` with a `btn` summary: Rename, Edit list) or a long record. No Beta or
   Experimental tags on pages (README.md says which parts are new), and no arrows; a guard test checks both.
-- Adding an assistant is drawn by `connect_assistant()` in `_connect_assistant.html`: one row per app with the
-  one thing to press. `install_links()` in `rendering.py` builds the Claude and Cursor links that open with
-  the address filled in.
+- Adding an assistant is drawn by `connect_assistant()` in `_connect_assistant.html`: one link to copy, the same
+  for every app. Where each app takes it is in the guide (`/docs/connect#clients`), not on the page.
 - Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
   page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
   on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files

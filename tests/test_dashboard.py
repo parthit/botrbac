@@ -1227,8 +1227,6 @@ def test_non_admin_overview_hides_operator_notes(c) -> None:
     page = c.get("/overview").text + c.get("/connections").text
     # One MCP address for every client.
     assert set(re.findall(r'data-copy="(https?://[^"]*)"', page)) == {f"{BASE_URL}/mcp"}
-    for name in ("Claude", "Cursor", "ChatGPT", "Grok Bot", "Claude Code", "Any other"):
-        assert f"<b>{name}</b>" in page
     for operator_note in ("make_token.py", "UPSTASH_REDIS_REST_URL", "Vercel", "BOT_EMAIL"):
         assert operator_note not in page
     settings_page = c.get("/connections").text

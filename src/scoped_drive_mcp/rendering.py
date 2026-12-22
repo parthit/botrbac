@@ -6,14 +6,12 @@ templates call (`request_headline`, `status_label`, `tool_label`) are here too, 
 registered on the environment at the bottom of the module.
 """
 
-import base64
 import json
 import os
 import re
 import secrets
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
@@ -92,26 +90,9 @@ def observability_on() -> bool:
     return flag not in {"0", "off", "false", "no"}
 
 
-def install_links(address: str, name: str) -> dict[str, str]:
-    """Links that open an app's own "add a connector" screen with `address` filled in. They
-    only prefill: the person confirms in the app, then approves the connection here."""
-    config = base64.b64encode(json.dumps({"url": address}).encode()).decode()
-    claude = {
-        "modal": "add-custom-connector",
-        "connectorName": name,
-        "connectorUrl": address,
-    }
-    return {
-        "claude": "https://claude.ai/customize/connectors?" + urlencode(claude, quote_via=quote),
-        "cursor": "cursor://anysphere.cursor-deeplink/mcp/install?"
-        + urlencode({"name": name, "config": config}, quote_via=quote),
-    }
-
-
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
 _env.globals["request_id"] = current_request_id
-_env.globals["install_links"] = install_links
 _env.globals["site"] = {
     "base_url": "",
     "contact": None,

@@ -94,7 +94,7 @@
     <p><a class="btn" href="/files?tab=vault">Open Vault</a></p>
   </article>
 {% endmacro %}
-{% from "_connect_assistant.html" import connect_assistant, add_buttons, claude_code_command with context %}
+{% from "_connect_assistant.html" import connect_assistant %}
 {% block content %}
 <h1>Connections</h1>
 <nav class="tabs" aria-label="Connections sections" data-hash-tabs-nav>
@@ -139,7 +139,7 @@
 
 <section id="assistants">
 <h2 class="sr-only">Assistants</h2>
-{% if assistants %}<p><a class="btn primary" href="#mcp-address">Connect another assistant</a></p>{% else %}{{ connect_assistant(mcp_url) }}{% endif %}
+{{ connect_assistant(mcp_url, assistants) }}
 
 {% if missing_wakeups %}
 <div class="warn" role="status" id="missing-wakeups">
@@ -277,8 +277,6 @@
 <p class="muted" id="no-assistants">No assistants connected yet.</p>
 {% endfor %}
 {% if assistants %}
-<h2>Connect another assistant</h2>
-{{ connect_assistant(mcp_url) }}
 <div class="card" id="disconnect-all">
   <h3>Disconnect everything</h3>
   <p class="muted">Every assistant loses access at once.{% if terminal_tab %} Terminals follow at their next check, about a minute; an offline computer keeps its last role until the role’s offline limit.{% endif %} Your files and pairings with people stay.</p>
@@ -334,15 +332,11 @@
   <div class="copy-row">
     <label class="sr-only" for="role-url-{{ role.slug }}">Address for {{ role.name }}</label>
     <input id="role-url-{{ role.slug }}" type="text" readonly value="{{ role_url_base }}{{ role.slug }}">
-    <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy list address</button>
+    <button type="button" data-copy="{{ role_url_base }}{{ role.slug }}">Copy link</button>
   </div>
   {% set users = assistants | selectattr("agent_role", "equalto", role.slug) | list %}
   <p class="small" id="users-of-role-{{ role.slug }}">{% if users %}Used by {% for u in users %}<a href="#app-{{ u.id }}">{{ u.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="muted">No assistant uses this list yet.</span>{% endif %}</p>
-  <div class="actions" id="connect-role-{{ role.slug }}">
-    {{ add_buttons(role_url_base ~ role.slug, "drive-" ~ role.slug) }}
-    <button type="button" data-copy="{{ claude_code_command(role_url_base ~ role.slug, "drive-" ~ role.slug) | trim }}">Copy Claude Code command</button>
-  </div>
-  <p class="muted small">Elsewhere, add the address as a custom connector. If the assistant also has the main address or its own Drive connector, remove those, or it can reach files outside this list.</p>
+  <p class="muted small">Paste this link into the assistant instead of the main one. If the assistant also has the main address or its own Drive connector, remove those, or it can reach files outside this list.</p>
   <details class="disclosure-form" id="edit-role-{{ role.slug }}"><summary class="btn">Edit list<span class="sr-only"> {{ role.name }}</span></summary>
     <form class="stack" method="post" action="/roles/save">
       <input type="hidden" name="csrf" value="{{ csrf }}">
