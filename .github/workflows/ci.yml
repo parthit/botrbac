@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   test:
-    name: Lint and test
+    name: Test (Python 3.12)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Real servers for tests/test_store_backends.py: the production backends' SQL and Lua
@@ -38,6 +38,33 @@ jobs:
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      # Everything except the tests that assert a wall-clock bound (the `lint` job below), on
+      # all cores. No --cov: tracing lines on 3.12 more than doubles this step, so "Test
+      # (Python 3.14)", where Python itself reports them, measures coverage.
+      - name: Test
+        run: uv run pytest -q -n auto -m "not wall_clock"
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+
+  # What needs one machine and little time, apart from the long parallel test runs so that
+  # neither waits for the other.
+  lint:
+    name: Lint, types and timing tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,20 +98,10 @@ jobs:
       - name: Type check
         run: uv run mypy
 
-      # Everything except the tests that assert a wall-clock bound, on all cores. --cov
-      # measures line coverage of src/ and fails the step under `fail_under`
-      # ([tool.coverage.report] in pyproject.toml). Only this run is measured.
-      - name: Test
-        run: uv run pytest -q -n auto -m "not wall_clock" --cov
-        env:
-          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
-          TEST_REDIS_URL: redis://127.0.0.1:6379
-
       # The wall-clock tests ("this hostile file is refused within N seconds") one at a time
       # with nothing else running: sharing cores with parallel workers pushes them past
       # their bounds. No store servers needed: none of them touches a store backend.
-      # No --cov: tracing slows the code these tests time, and a second measurement
-      # would replace the first one's data rather than add to it.
+      # No --cov: tracing slows the code these tests time.
       - name: Test (wall-clock bounds, serial)
         run: uv run pytest -q -m wall_clock
 
@@ -110,6 +127,22 @@ jobs:
           node --check api/blob-sign.mjs
           node --check src/scoped_drive_mcp/templates/ui.js
           npm test
+
+  # The one check `main` requires (docs/maintainers/releasing.md): green only when every job
+  # that runs the Python tests is. `always()`, because a skipped required check counts as passed.
+  gate:
+    name: Lint and test
+    needs: [test, lint, compat]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every test job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   # Known vulnerabilities in what gets deployed. Its own job, so a red result here reads as
   # "a dependency has an advisory", not "this change broke the tests". No secrets, no installs
@@ -181,8 +214,8 @@ jobs:
         run: scripts/smoke-install dist/*.whl 3.14
 
   # The same tests on the other Pythons the package says it runs on (the classifiers in
-  # pyproject.toml; tests/test_packaging_split.py keeps the two lists the same). "Lint and
-  # test" above is 3.12, the version the hosted site runs (.python-version).
+  # pyproject.toml; tests/test_packaging_split.py keeps the two lists the same). "Test
+  # (Python 3.12)" above is the version the hosted site runs (.python-version).
   compat:
     name: Test (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
@@ -193,6 +226,19 @@ jobs:
         python: ["3.13", "3.14"]
     env:
       UV_PYTHON: ${{ matrix.python }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,9 +251,14 @@ jobs:
       - name: Install
         run: uv sync --locked
 
-      # No coverage and no wall-clock tests: "Lint and test" measures both, once.
+      # On 3.14 --cov measures line and branch coverage of src/ and fails the step under
+      # `fail_under` ([tool.coverage.report] in pyproject.toml). There coverage.py uses
+      # sys.monitoring, which costs little; on 3.12 it has to trace every line.
       - name: Test
-        run: uv run pytest -q -n auto -m "not wall_clock"
+        run: uv run pytest -q -n auto -m "not wall_clock" ${{ matrix.python == '3.14' && '--cov' || '' }}
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+          TEST_REDIS_URL: redis://127.0.0.1:6379
 
   # What a release would publish, on every pull request: the same build and the same checks
   # release.yml runs before it uploads anything, so a release never finds a packaging

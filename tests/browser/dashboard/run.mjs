@@ -201,7 +201,9 @@ try {
   const consents = [["", base], ["new account, ", fresh.base], ["every service, ", every.base]];
   for (const consent of consents) consent.push(await consentUrl(consent[1]));
   const code = new URL(await deviceUrl(base)).search;
-  for (const [name, options] of SIZES) {
+  // Every size at once, each in its own browser contexts: these steps only look at pages.
+  // The steps after them change what the demo holds, so they run one at a time.
+  await Promise.all(SIZES.map(async ([name, options]) => {
     for (const [label, site, pages] of [
       ["", base, PAGES], ["new account, ", fresh.base, NEW_ACCOUNT], ["every service, ", every.base, EVERY_SERVICE],
     ]) {
@@ -230,7 +232,7 @@ try {
     const guest = await visitor(options);
     for (const at of SIGNED_OUT) await step(`${at} (signed out, ${name})`, () => check(guest, base + at));
     await guest.context().close();
-  }
+  }));
 
   await step("A new account goes from Overview to Google in one click, then to Files", async () => {
     const page = await signedIn(fresh.base, SIZES[0][1]);

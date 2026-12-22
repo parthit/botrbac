@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything CI's "Lint and test" job runs, in the same order. Run it before you push.
+# Everything CI's "Lint and test" check covers, on one Python. Run it before you push.
 # tests/test_repo_guards.py fails if this script misses a CI step.
 set -euo pipefail
 cd "$(dirname "$0")/.."

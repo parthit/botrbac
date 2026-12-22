@@ -164,7 +164,7 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
     assert claimed == ["3.12", "3.13", "3.14"]
     compat = CI.split("\n  compat:\n", 1)[1].split("\n  package:\n", 1)[0]
     install = CI.split("\n  install:\n", 1)[1]
-    # 3.12 is "Lint and test" (.python-version); the rest have their own test job.
+    # 3.12 is the `test` job (.python-version); the rest have their own test job.
     assert f"python: {claimed[1:]}".replace("'", '"') in compat
     assert f"python: {claimed}".replace("'", '"') in install
     assert "runs-on: ubuntu-latest" in install
