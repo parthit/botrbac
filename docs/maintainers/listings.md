@@ -38,7 +38,7 @@ itself before submitting.
 
 | Directory | How | Status |
 | --- | --- | --- |
-| Official MCP Registry | `server.json` in the repo; publish with `mcp-publisher` (below) | Listed, but as 0.2.0. Publish 0.3.0 |
+| Official MCP Registry | `server.json` in the repo; each release publishes it (below) | Listed, but as 0.2.0. Run the workflow once for 0.3.0 |
 | Glama (`glama.ai/mcp/servers/parthit/botrbac`) | `glama.json` in the repo proves you maintain it | Listed; its page says "Not tested" |
 | LobeHub (`lobehub.com/mcp/parthit-botrbac`) | Nothing to submit | Listed; its page says "Unvalidated" |
 | Smithery (`smithery.ai/new`) | Add a remote server: `https://botrbac.com/mcp` | Not found |
@@ -68,14 +68,14 @@ both (`src/scoped_drive_mcp/server_card.py`). A copy with no `APP_BASE_URL` serv
 ### Official MCP Registry
 
 `server.json` at the root describes the hosted server (`io.github.parthit/botrbac`, remote
-`https://botrbac.com/mcp`). The `io.github.parthit/` name is proved by signing in to GitHub as
-`parthit`. Its `version` must equal the package version; a test checks that, and
-[releasing.md](releasing.md) step 2 bumps it. Publish again after each release:
+`https://botrbac.com/mcp`). Its `version` must equal the package version; a test checks that, and
+[releasing.md](releasing.md) step 2 bumps it.
+
+Each release publishes it, with no login or stored key: the registry allows the `io.github.parthit/` name
+because the workflow runs in this repository. If a version is missing, run it by hand: Actions →
+**MCP Registry** → **Run workflow**, on `main`. To see what is listed:
 
 ```bash
-# Install mcp-publisher from https://github.com/modelcontextprotocol/registry/releases
-mcp-publisher login github
-mcp-publisher publish
 curl -s "https://registry.modelcontextprotocol.io/v0.1/servers?search=botrbac"
 ```
 

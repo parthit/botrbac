@@ -743,7 +743,7 @@ def test_every_checkout_drops_its_credentials() -> None:
         )
 
 
-@pytest.mark.parametrize("name", ["release.yml", "codeql.yml", "scorecard.yml"])
+@pytest.mark.parametrize("name", ["release.yml", "mcp-registry.yml", "codeql.yml", "scorecard.yml"])
 def test_new_workflows_grant_nothing_to_write_at_the_top(name) -> None:
     text = (WORKFLOWS / name).read_text()
     top = re.search(r"^permissions: (.*)$", text, re.MULTILINE)
@@ -756,7 +756,8 @@ def test_the_release_workflow_publishes_only_a_checked_tag_without_a_token() -> 
     text = (WORKFLOWS / "release.yml").read_text()
     assert re.search(r'^on:\n  push:\n    tags: \["v\*"\]\n\n', text, re.MULTILINE)
     jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:    .*\n|\n)+)", text.split("\njobs:\n")[1], re.M))
-    assert list(jobs) == ["verify", "checks", "build", "provenance", "publish", "github-release"]
+    order = ["verify", "checks", "build", "provenance", "publish", "github-release", "mcp-registry"]
+    assert list(jobs) == order
     assert 'scripts/release.py check "$GITHUB_REF_NAME"' in jobs["verify"]
     assert "uses: ./.github/workflows/ci.yml" in jobs["checks"]
     assert "workflow_call:" in (WORKFLOWS / "ci.yml").read_text()
@@ -782,7 +783,22 @@ def test_the_release_workflow_publishes_only_a_checked_tag_without_a_token() -> 
         "provenance": ["attestations", "id-token"],
         "publish": ["id-token"],
         "github-release": ["contents"],
+        "mcp-registry": ["id-token"],
     }
+    # The registry entry comes last: a release never waits for it.
+    assert "needs: [verify, github-release]" in jobs["mcp-registry"]
+    assert "uses: ./.github/workflows/mcp-registry.yml" in jobs["mcp-registry"]
+
+
+def test_the_registry_workflow_publishes_only_a_released_version() -> None:
+    text = (WORKFLOWS / "mcp-registry.yml").read_text()
+    assert "\non:\n  workflow_call:\n  workflow_dispatch:\n\n" in text
+    assert "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')" in text
+    assert re.findall(r"^ +([a-z-]+): write$", text, re.M) == ["id-token"]
+    # In this order: the tag exists, the download is the one we pinned, then sign in and publish.
+    steps = ["git ls-remote --exit-code --tags", "sha256sum --check", "login github-oidc"]
+    assert [text.index(step) for step in steps] == sorted(text.index(step) for step in steps)
+    assert re.search(r"PUBLISHER_SHA256: [0-9a-f]{64}\n", text)
 
 
 def test_the_runbook_names_the_real_check_names_and_publisher() -> None:
