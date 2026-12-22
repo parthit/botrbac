@@ -32,25 +32,25 @@ def _remember_tool_schemas() -> None:
 
     Most of `build_app` is the MCP SDK turning some 66 tool signatures into pydantic models
     and schemas, and over a thousand tests build an app. The result depends only on what is
-    compared here (the name, the options and the whole evaluated signature), so a tool whose
-    signature differs gets its own. Schemas are handed out as copies: a test that changes one
-    changes only its own app. The tools themselves, their role checks and their registration
-    are made anew for every app, as in production.
+    compared here: the name, the options and the whole signature, written out with every
+    setting of every field (some name this copy's limits), so a tool that differs in any of
+    them gets its own. Schemas are handed out as copies: a test that changes one changes only
+    its own app. The tools themselves, their role checks and their registration are made anew
+    for every app, as in production.
     """
     make = _tool_base.func_metadata
-    made: dict[tuple[Any, ...], list[tuple[inspect.Signature, FuncMetadata]]] = {}
+    made: dict[tuple[Any, ...], FuncMetadata] = {}
 
     def func_metadata(
         func: Callable[..., Any],
         skip_names: Sequence[str] = (),
         structured_output: bool | None = None,
     ) -> FuncMetadata:
-        signature = inspect.signature(func, eval_str=True)
-        known = made.setdefault((func.__name__, tuple(skip_names), structured_output), [])
-        meta = next((m for s, m in known if s == signature), None)
-        if meta is None:
-            meta = make(func, skip_names=skip_names, structured_output=structured_output)
-            known.append((signature, meta))
+        signature = str(inspect.signature(func, eval_str=True))
+        key = (func.__name__, signature, tuple(skip_names), structured_output)
+        if key not in made:
+            made[key] = make(func, skip_names=skip_names, structured_output=structured_output)
+        meta = made[key]
         return meta.model_copy(update={"output_schema": copy.deepcopy(meta.output_schema)})
 
     _tool_base.func_metadata = func_metadata
