@@ -38,6 +38,7 @@ from scoped_drive_mcp.policy import (
 from scoped_drive_mcp.store import MemoryStore
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, csrf, login, post
+from tests.fences import plain
 from tests.mail import READER, SENDER, self_pair
 from tests.test_agent_roles import role_connect
 from tests.test_mcp_oauth import call_tool, connect, tool_names
@@ -115,7 +116,7 @@ def test_send_and_read_happy_path() -> None:
 
         text = box.get_attachment(OWNER_EMAIL, files[0]["attachment_id"], ALL)
         assert "ship it" in text["content_text"]
-        assert text["content_text"].startswith("<<<UNTRUSTED BOT-BRIDGE MESSAGE>>>")
+        assert plain(text["content_text"]).startswith("<<<UNTRUSTED BOT-BRIDGE MESSAGE>>>")
         image = box.get_attachment(OWNER_EMAIL, files[1]["attachment_id"], ALL)
         assert base64.b64decode(image["content_base64"]) == PNG
         assert image["next_byte_offset"] is None
@@ -692,7 +693,9 @@ def _pair_apps(c, a: str, b: str, call) -> str:
     return link_id
 
 
-def test_apps_get_the_tools_only_once_switched_on_and_refusals_are_audited(owner_c, capsys) -> None:
+def test_apps_get_the_tools_only_once_switched_on_and_refusals_are_audited(
+    owner_c, capsys, everything_set_up
+) -> None:
     mail_only = {
         "features_shown": "mailbox,attachments_send,attachments_read",
         "feature_mailbox": "on",
@@ -770,7 +773,7 @@ def test_a_download_link_stops_once_the_app_may_no_longer_read(owner_c, p2_app) 
     assert owner_c.get("/" + path).status_code == 403
 
 
-def test_two_roles_hand_over_a_file_within_their_own_limits(owner_c) -> None:
+def test_two_roles_hand_over_a_file_within_their_own_limits(owner_c, everything_set_up) -> None:
     def save(name, item, **att):
         form = {
             "mailbox_shown": "1",

@@ -260,6 +260,8 @@ def test_an_item_an_assistant_saved_says_so_to_whoever_lists_it(vault) -> None:
     vault.set_readers(saved["id"], None)
     listed = {i["name"]: i for i in vault.list_for_assistant(BOT)["items"]}
     assert listed["THEIRS"]["saved_by"] == "Builder"
+    assert listed["THEIRS"]["description"].startswith("<<<AN ASSISTANT'S DESCRIPTION")
+    assert "<<<" not in listed["MINE"]["description"]
     assert listed["THEIRS"]["saved_by_assistant"] is True
     assert "saved_by" not in listed["MINE"] and mine.saved_by is None
     assert vault.read_for_assistant(saved["id"], "need it", BOT)["saved_by"] == "Builder"
@@ -714,4 +716,4 @@ def test_a_read_only_app_cannot_save_even_with_the_switch(owner_c) -> None:
     access = token["access_token"]
     assert "vault_save" not in tool_names(owner_c, access)
     r = call_tool(owner_c, access, "vault_save", name="K", description="", value="v")
-    assert r.get("isError") is True and "may not call" in text_of(r)
+    assert r.get("isError") is True and "needs Read and edit access" in text_of(r)

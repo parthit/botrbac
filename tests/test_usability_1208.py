@@ -181,9 +181,9 @@ def test_csrf_refusal_says_which_check_failed(p2_app, world) -> None:
     )
     assert other.status_code == 403
     assert "different web address" in other.text and BASE_URL in other.text
-    assert "open too long" not in other.text
+    assert "page is out of date" not in other.text
     stale = owner.post("/grant", data={"csrf": "old", "file_id": "proj"})
-    assert stale.status_code == 403 and "open too long" in stale.text
+    assert stale.status_code == 403 and "page is out of date" in stale.text
     assert world.files["proj"].permissions == []
 
 

@@ -265,6 +265,12 @@ def _balanced(query: str) -> bool:
     return depth == 0 and not quoted
 
 
+def _has_more(page: dict[str, Any]) -> bool:
+    """X has further results after this page."""
+    meta = page.get("meta")
+    return isinstance(meta, dict) and bool(meta.get("next_token"))
+
+
 class TwitterService:
     """The X tools, for whoever `current_actor` is."""
 
@@ -349,9 +355,9 @@ class TwitterService:
         raise PayloadToolError(
             {
                 "error": "twitter_action_off",
-                "action": key,
+                "x_action": key,
                 "message": (
-                    f"The person has not allowed assistants to {action.verb} on X, so "
+                    f"Your human has not allowed assistants to {action.verb} on X, so "
                     "nothing was done. Don't try another way. If they want it, they turn "
                     f"on “{action.label}” at {self._files_url()}."
                 ),
@@ -382,7 +388,7 @@ class TwitterService:
             {
                 "error": "twitter_reconnect",
                 "message": (
-                    "X no longer accepts this connection. Ask the person to choose Connect "
+                    "X no longer accepts this connection. Ask your human to choose Connect "
                     f"X again at {self._settings_url()}."
                 ),
             }
@@ -395,7 +401,7 @@ class TwitterService:
                 "source": what[:300],
                 "message": (
                     "That X account, list or post is not allowed for assistants, or does "
-                    f"not exist. The person can allow accounts and lists at "
+                    f"not exist. Your human can allow accounts and lists at "
                     f"{self._files_url()}. Call twitter_list_allowed to see what is allowed."
                 ),
             }
@@ -450,6 +456,7 @@ class TwitterService:
             raise PayloadToolError(
                 {
                     "error": "twitter_unavailable",
+                    "retryable": True,
                     "message": "X isn’t answering right now. Try again in a minute.",
                 }
             ) from None
@@ -707,12 +714,12 @@ class TwitterService:
         note = (
             "Use twitter_read_timeline with an id here for recent posts, "
             "twitter_read_post for one post by an allowed account, or twitter_search. "
-            "'actions' says what the person lets you do on X; do only those."
+            "'actions' says what your human lets you do on X; do only those."
         )
         if any(item["type"] == LIST for item in items):
             note += (
                 " A list's timeline shows whoever its owner has put on it, which can change "
-                "after the person allowed it."
+                "after your human allowed it."
             )
         return {
             "items": items,
@@ -740,17 +747,23 @@ class TwitterService:
             except (TwitterNotFoundError, TwitterForbiddenError):
                 # Gone, suspended, protected or private now: the same as not allowed.
                 raise self._not_allowed(str(source)) from None
-            posts, content, truncated = self._posts(page, limit=limit)
+            posts, content, cut = self._posts(page, limit=limit)
             out = {
                 "source": entry.id,
                 "name": entry.name,
                 "type": kind,
                 "posts": posts[:limit],
-                "truncated": truncated,
+                "truncated": cut or _has_more(page),
                 "content": content,
             }
-            if truncated:
+            if cut:
                 out["note"] = self._cut_note(posts)
+            elif out["truncated"]:
+                out["note"] = "Older posts exist; there is no next page here. " + (
+                    f"Ask for more at once with max_results (up to {MAX_POSTS})."
+                    if limit < MAX_POSTS
+                    else "This is the most one call returns."
+                )
             return out
 
         return self._run(run)
@@ -852,10 +865,15 @@ class TwitterService:
                     raise _invalid("X could not read that query. Try a simpler one.") from None
                 raise
             # Checked again: only posts whose author is one of the allowed accounts.
-            posts, content, truncated = self._posts(
+            posts, content, cut = self._posts(
                 page, keep=lambda p: str(p.get("author_id") or "") in permitted, limit=limit
             )
-            out: dict[str, Any] = {"posts": posts[:limit], "content": content}
+            truncated = cut or _has_more(page)
+            out: dict[str, Any] = {
+                "posts": posts[:limit],
+                "truncated": truncated,
+                "content": content,
+            }
             notes = []
             if len(included) < len(allowed):
                 notes.append(
@@ -863,10 +881,14 @@ class TwitterService:
                     "search. Read the others with twitter_read_timeline."
                 )
             notes.append("X's recent search covers about the last seven days.")
+            if cut:
+                notes.append(self._cut_note(posts))
+            elif truncated:
+                notes.append(
+                    "More posts match, and there is no next page: narrow the query, or raise "
+                    "max_results."
+                )
             out["note"] = " ".join(notes)
-            if truncated:
-                out["truncated"] = True
-                out["note"] += " " + self._cut_note(posts)
             return out
 
         return self._run(run)
@@ -930,7 +952,7 @@ class TwitterService:
                         "message": (
                             "X didn’t give a clear answer, so the post may or may not "
                             "have been made. Read the account with twitter_read_timeline (if it "
-                            "is allowed), or ask the person to check, before trying "
+                            "is allowed), or ask your human to check, before trying "
                             "again."
                         ),
                     }
@@ -969,7 +991,7 @@ class TwitterService:
                     "error": "twitter_cannot_engage",
                     "message": (
                         f"Bot RBAC's X connection may not {action.verb}. Nothing was done. "
-                        "Tell the person: they choose Connect X again at "
+                        "Tell your human: they choose Connect X again at "
                         f"{self._settings_url()} and approve everything X's screen lists."
                     ),
                 }
@@ -1004,6 +1026,7 @@ class TwitterService:
                 raise PayloadToolError(
                     {
                         "error": "twitter_unavailable",
+                        "retryable": True,
                         "message": (
                             "X didn’t give a clear answer, so it may or may not have been "
                             f"done. Doing it again changes nothing at X, so one more {key} "
@@ -1029,7 +1052,7 @@ class TwitterService:
                 "error": "twitter_cannot_post",
                 "message": (
                     "Bot RBAC's X connection can read but not post. Nothing was posted. "
-                    "Tell the person: they choose Connect X again at "
+                    "Tell your human: they choose Connect X again at "
                     f"{self._settings_url()} and approve posting on X's screen."
                 ),
             }

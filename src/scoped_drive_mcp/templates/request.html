@@ -9,12 +9,12 @@
   <p class="inbox-meta"><span>{{ "OneDrive" if req.is_onedrive else "Google Drive" }}</span> {{ request_pill(req.status) }}</p>
   <h2>{{ request_headline(req, owner_meta, apps) }}</h2>
   <dl class="inbox-facts">
-    <dt>Assistant</dt><dd>{{ assistant_label(req.token_name, apps) }}</dd>
+    <dt>Assistant</dt><dd>{{ requester_label(req, apps) }}</dd>
     {% set source = "OneDrive" if req.is_onedrive else "Google Drive" %}
     {% set item_name = (owner_meta.name if owner_meta and owner_meta.name else req.file_name) %}
     {% if item_name %}<dt>Item</dt><dd>{{ item_name }} ({{ source }})</dd>{% endif %}
     {% if req.mime_type and not req.is_onedrive %}<dt>Type</dt><dd>{{ describe_mime(req.mime_type) }}</dd>{% endif %}
-    {% if req.description %}<dt>The assistant says it is</dt><dd>{{ req.description }}{% if not item_name %} ({{ source }}){% endif %}</dd>{% endif %}
+    {% if req.description and req.description != item_name %}<dt>The assistant says it is</dt><dd>{{ req.description }}{% if not item_name %} ({{ source }}){% endif %}</dd>{% endif %}
     <dt>Asked to</dt><dd>{{ tool_label(req.tool) }}</dd>
     <dt>Asked</dt><dd>{{ req.created_at | when }}</dd>
     {% if req.decided_at %}<dt>Decided</dt><dd>{{ req.decided_at | when }}</dd>{% endif %}
@@ -23,7 +23,7 @@
   {% if req.tool == "request_access" %}
     {% if req.reason %}{{ reason_quote(req.reason, "request-reason") }}{% endif %}
   {% else %}
-  <p id="request-reason">It tried to use this, but it isn’t on your list of allowed items yet.</p>
+  <p id="request-reason">It tried to use this, and was refused because it wasn’t on your Allowed list.</p>
   {% endif %}
   {% if owner_meta and owner_meta.webViewLink %}
   <p><a href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
@@ -58,6 +58,7 @@
     {% endif %}
   {% elif req.file_id %}
     {% if options %}
+    {% if open_through %}<div class="warn" role="status" id="request-open">Assistants can already open this, because you allowed “{{ open_through }}” since. Approve to settle the request. To close the item instead, deny it here and choose Remove on it in <a href="/files">Files</a>.</div>{% endif %}
     <form method="post" action="/requests/{{ req.id }}/approve" id="approve-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if kept_out %}
@@ -67,12 +68,14 @@
         <legend>What should your assistants be allowed to use?</legend>
         {% for o in options %}
         <label class="choice"><input type="radio" name="target_id" value="{{ o.id }}" {{ "checked" if loop.first }}>
-          <span>{{ o.label }}: <b>{{ o.name }}</b> <span class="muted">({{ describe_mime(o.mime_type) }})</span></span></label>
+          <span>{{ o.label }}: <b>{{ o.name }}</b> <span class="muted">({{ describe_mime(o.mime_type) }})</span>
+          {%- if loop.index0 > 0 or describe_mime(o.mime_type) == "Folder" %}<br><span class="muted small">Everything in it, now and later.{% if not req.is_onedrive %} <a href="/files?folder={{ o.id | urlencode }}">See what’s inside</a>{% endif %}</span>{% endif %}
+          {%- if (denied_inside or {}).get(o.id) %}<br><span class="small warn-line" id="denied-inside">This includes {{ denied_inside[o.id] | join(", ") }}, which you denied before.</span>{% endif %}</span></label>
         {% endfor %}
       </fieldset>
       <dl class="outcome" id="approve-outcome">
         <dt>If you approve</dt>
-        <dd>It goes on your Allowed list. <b>Every assistant you connected</b> can use it, each at its own access level. One limited to a file list sees it only once you add it to that list.</dd>
+        <dd>It goes on your Allowed list. <b>Every assistant you connected</b> can use it, each at its own access level. One limited to a file list sees it only once you add it to that list. Want only one assistant to have it? Deny this, and give that assistant a <a href="/connections#roles">file list</a>.</dd>
         <dt>To undo</dt>
         <dd>Remove it on <a href="/files?tab=allowed">Files › Allowed</a>. Assistants lose it within seconds.</dd>
       </dl>
@@ -81,7 +84,7 @@
     <p>Your whole My Drive can't be allowed from this request. Deny it, or <a href="/files?request={{ req.id }}">pick a different item</a>.</p>
     {% elif shared_by %}
     <h2 id="not-in-drive">This file isn’t in your Drive</h2>
-    <p><b>{{ shared_by }}</b> shares it with you through Mailbox, so your assistant can already read it with <code>read_shared_file</code>. There is nothing to approve here. Deny this request to close it.</p>
+    <p><b>{{ shared_by }}</b> shares it with you through Mailbox, so your assistant can already read it, with <code>read_file</code> and <code>service="shared"</code>. There is nothing to approve here. Deny this request to close it.</p>
     {% elif drive_error and drive_ended %}
     <h2 id="drive-ended">Reconnect Google Drive</h2>
     <p>Google ended your Google Drive connection, so this file can’t be checked or approved until you connect again.</p>
@@ -107,7 +110,7 @@
   {% endif %}
   <div class="actions decision">
     {% if req.file_id and options %}<button class="primary" type="submit" form="approve-form">Approve</button>{% endif %}
-    <form class="inline" method="post" action="/requests/{{ req.id }}/deny" data-confirm="Deny this request? The assistant is told it was denied, and this cannot be undone.">
+    <form class="inline" method="post" action="/requests/{{ req.id }}/deny" data-confirm="Deny this request? The assistant is told it was denied. You can still allow the item later, on Files.">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="danger" type="submit">Deny</button>
     </form>

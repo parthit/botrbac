@@ -2,7 +2,7 @@
 
 The question: which written instructions for coding agents earn their place in the context window, and
 which can a check replace? The method and rule were pre-registered in
-[evals/agent-text/PREREGISTRATION.md](../evals/agent-text/PREREGISTRATION.md) before any run.
+[evals/agent-text/PREREGISTRATION.md](../../evals/agent-text/PREREGISTRATION.md) before any run.
 
 ## 1. Inventory
 
@@ -87,7 +87,7 @@ error code must exist in the code (`test_tools_md_error_codes_exist_in_code`).
 ### `AUDIT-2026-12-03.md`
 A dated report, not instructions. Left as it is. It is flagged here because it sat at the root,
 where an agent may read it as current guidance. It has since moved to
-[audits/](audits/README.md), which says what it is: a self-review, not an independent audit.
+[audits/](../audits/README.md), which says what it is: a self-review, not an independent audit.
 
 ## 3. What moved into checks
 
@@ -109,7 +109,7 @@ and watching it fail.
 
 ## 4. Ablation eval
 
-Pre-registered in [`evals/agent-text/PREREGISTRATION.md`](../evals/agent-text/PREREGISTRATION.md)
+Pre-registered in [`evals/agent-text/PREREGISTRATION.md`](../../evals/agent-text/PREREGISTRATION.md)
 (commit `79fe91f`, before any run). There were 2 real bug-fix tasks from this repository's history,
 3 fresh `claude -p` replicates per condition, 18 runs in total. Each run was a git repo with no history,
 in a shuffled order, with opaque ids. Scoring was hidden black-box probes plus the suite, lint,

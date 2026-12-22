@@ -318,6 +318,8 @@ async def test_a_onedrive_refusal_files_a_request_only_for_a_plain_connection() 
                 "error": "onedrive_not_allowed",
                 "message": "refused",
                 "file_id": ITEM,
+                "retryable": False,
+                "action": "tell_human",
             }
         answer[0] = {"error": "access_required", "approval_url": "https://x/y"}
         assert payload_of(await onedrive_read_file(file_id=ITEM))["error"] == "access_required"

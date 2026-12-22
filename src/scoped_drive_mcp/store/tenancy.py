@@ -53,7 +53,7 @@ ACCOUNT_NO_ID = "no_id"  # Google did not say which account this is
 ACCOUNT_NO_SIGNING = "no_signing"  # this store cannot verify records, so none is kept
 
 
-def _account_id_key(email: str) -> str:
+def account_id_key(email: str) -> str:
     # tenant_prefix refuses an address that could break out of its own key.
     tenant_prefix(email)
     return ACCOUNT_ID_KEY + email
@@ -168,6 +168,21 @@ class TenantDirectory:
             self.store.hdel(index, other)
         self.store.hset(index, key, str(now + ttl))
 
+    def open_sessions(self, email: str, sid: Any = None) -> list[tuple[float, bool]]:
+        """This address's open sessions, newest first: (when each ends, whether it is the
+        one `sid` names)."""
+        mine = _session_key(sid) if isinstance(sid, str) and sid else ""
+        now = time.time()
+        found = []
+        for key, expires in self.store.hgetall(_sessions_index(email)).items():
+            try:
+                until = float(expires)
+            except ValueError:
+                continue
+            if until > now:
+                found.append((until, key == mine))
+        return sorted(found, reverse=True)
+
     def end_sessions(self, email: str) -> int:
         """End every dashboard session this address has open. Returns how many were
         listed. A session opened before sessions were listed is not among them and
@@ -179,8 +194,8 @@ class TenantDirectory:
             self.store.hdel(index, key)
         return len(keys)
 
-    def actor_store(self) -> ActorStore:
-        return ActorStore(self.store, self.admin_email)
+    def actor_store(self, *, strict: bool = False) -> ActorStore:
+        return ActorStore(self.store, self.admin_email, strict=strict)
 
     # ---- which Google account an address is ----------------------------------------
 
@@ -191,7 +206,7 @@ class TenantDirectory:
 
     def _stored_account_id(self, email: str) -> tuple[str | None, str]:
         """(the stored digest, what the record is: _NONE, _OK, _UNREADABLE, _EARLIER_KEY)."""
-        key = _account_id_key(email)
+        key = account_id_key(email)
         store = self._signing_store()
         if store is None:
             # Nothing here can be verified, so nothing here is a binding.
@@ -238,7 +253,7 @@ class TenantDirectory:
             return ACCOUNT_NO_SIGNING
         store = self._signing_store()
         assert store is not None
-        key = _account_id_key(email)
+        key = account_id_key(email)
         digest = _account_id_digest(sub)
         value = f"{store.key_id()}:{digest}"
         stored, state = self._stored_account_id(email)
@@ -296,7 +311,7 @@ class TenantDirectory:
         """Forget which Google account an address is, so the next sign-in with it binds
         again. For the admin only: whoever signs in next gets that person's account."""
         had = self.account_id_bound(email)
-        self.store.delete(_account_id_key(email))
+        self.store.delete(account_id_key(email))
         return had
 
     def has_owner_refresh(self, email: str) -> bool:

@@ -322,16 +322,22 @@ def type_name(value: object) -> str:
     return "array" if isinstance(value, list) else "object"
 
 
+# A parameter's or field's name: no spaces, so no sentence.
+_FIELD = re.compile(r"[A-Za-z0-9_$@.:\[\]/-]{1,80}")
+
+
 def call_shape(
     query: list[tuple[str, str]], body: object, headers: dict[str, str]
 ) -> dict[str, Any]:
     """Names and types only, never a value: what a saved endpoint remembers of a call."""
     shape: dict[str, Any] = {}
-    names = sorted({name for name, _ in query})[:MAX_SHAPE_NAMES]
+    # Other assistants read these names: only one that looks like a name is kept.
+    names = sorted({name for name, _ in query if _FIELD.fullmatch(name)})[:MAX_SHAPE_NAMES]
     if names:
         shape["query"] = names
     if isinstance(body, dict):
-        fields = {str(k)[:80]: type_name(v) for k, v in list(body.items())[:MAX_SHAPE_NAMES]}
+        named = [(k, v) for k, v in body.items() if isinstance(k, str) and _FIELD.fullmatch(k)]
+        fields = {k: type_name(v) for k, v in named[:MAX_SHAPE_NAMES]}
         if fields:
             shape["body"] = fields
     elif isinstance(body, list):

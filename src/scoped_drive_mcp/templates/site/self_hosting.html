@@ -4,14 +4,14 @@
 {%- set agent_url = site.repo_url ~ "/blob/main/docs/agent-setup.md" if on_github else site.repo_url -%}
 {% block eyebrow %}Run your own{% endblock %}
 {% block h1 %}Self-host Bot RBAC on Vercel{% endblock %}
-{% block lede %}The hosted site holds an encrypted token for each service you connect. If you would rather hold them yourself, run your own copy: one Python function on Vercel’s free plan, plus a database.{% endblock %}
+{% block lede %}The hosted site holds an encrypted token for each service you connect. If you would rather hold them yourself, run your own copy: one Python function on Vercel (its free plan covers personal use), plus a database.{% endblock %}
 {% block body %}
 <h2 id="why">Why would I run my own copy?</h2>
 <p class="answer">So the encrypted Google Drive token, and the Notion or OneDrive tokens if you connect them, live in your own Vercel project and your own database instead of on a site someone else runs. Everything else works the same: the same dashboard, the same address for your assistants, and the same checks on every call.</p>
 <p>Because the Drive token only carries Google’s <code>drive.file</code> permission, even the hosted site can only reach the files you picked. Self-hosting removes that last party. It also lets you limit sign-in to your own addresses and choose optional features, such as email notifications for access requests.</p>
 
 <h2 id="needs">What do I need?</h2>
-<p class="answer">A Google account, a GitHub account to fork the repository, and a Vercel account, where the free Hobby plan is enough. Storage is Upstash Redis on its free plan, or a Postgres database such as Neon. To generate secrets and run it locally you also need uv, which installs the right Python for you.</p>
+<p class="answer">A Google account, a GitHub account to fork the repository, and a Vercel account, where the free Hobby plan is enough for personal use. Storage is Upstash Redis on its free plan, or a Postgres database such as Neon. To generate secrets and run it locally you also need uv, which installs the right Python for you.</p>
 <table class="gtable">
   <caption>What a self-hosted copy is made of</caption>
   <thead><tr><th scope="col">Part</th><th scope="col">What it does</th></tr></thead>
@@ -43,7 +43,7 @@ My Google address (OWNER_EMAIL): &lt;you@example.com&gt;</code></pre>
 <p>Every click, every variable and a troubleshooting table are in the <a href="{{ guide_url }}" rel="noopener">full self-hosting guide on GitHub</a>.</p>
 
 <h2 id="cost">What does running my own copy cost?</h2>
-<p class="answer">The software is free and MIT-licensed. Bot RBAC is designed to fit Vercel’s free Hobby plan with Upstash Redis on its free plan. Optional file sending uses Vercel Blob, and its default limits are set below Blob’s free allowance. If your usage grows past any provider’s free tier, that provider’s own pricing applies.</p>
+<p class="answer">The software is free and MIT-licensed. Bot RBAC is designed to fit Vercel’s free Hobby plan (for personal use only) with Upstash Redis on its free plan. Optional file sending uses Vercel Blob, and its default limits are set below Blob’s free allowance. If your usage grows past any provider’s free tier, that provider’s own pricing applies.</p>
 
 <h2 id="publish">Do I need Google to verify my app?</h2>
 <p class="answer">Not for a copy only you use. Publish the Google app in Google Cloud so Drive connections are not ended every 7 days, as they are in testing mode, and accept the unverified-app warning when you sign in. Opening your copy to the public needs Google’s brand verification, but no security assessment, because <code>drive.file</code> is not a restricted scope.</p>

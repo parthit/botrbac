@@ -51,7 +51,7 @@ from .ingest import (
 )
 from .provenance import DROPPED_FIELDS, SEALED_FIELDS
 from .provenance import FIELDS as PROVENANCE_FIELDS
-from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, READ_ONLY, RoleError, TerminalRoles
+from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, FORMER_NAMES, READ_ONLY, RoleError, TerminalRoles
 from .webhook import AuditWebhook, WebhookError
 
 Handler = Callable[[Request], Awaitable[Response]]
@@ -1197,7 +1197,10 @@ class TerminalFeature:
                 can_webhook=self.webhook.ready,
                 stories=present.stories(opened),
                 fix_link=present.fix_link,
-                roles_by_name={r.name: r for r in await _run(self.roles.all, email)},
+                roles_by_name={
+                    **{old: BUILTIN[role_id] for old, role_id in FORMER_NAMES.items()},
+                    **{r.name: r for r in await _run(self.roles.all, email)},
+                },
                 trouble=present.trouble,
                 agent_name=present.agent_name,
                 recording=recording,

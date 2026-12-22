@@ -9,47 +9,72 @@ import anyio.to_thread
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+
+def limits(**schema: Any) -> dict[str, Any]:
+    """JSON Schema keywords (enum, maximum, maxLength, ...) shown for a parameter and not
+    enforced by the schema layer: the service behind each tool checks the value itself,
+    accepts what it always accepted (another letter case, for one) and answers a wrong
+    one with `invalid_input` and words that say what is allowed. For a value the server
+    lowers instead of refusing, say so in the description: no `maximum` there."""
+    return schema
+
+
+def choice(*values: str | None, description: str) -> Any:
+    """A parameter with a fixed set of values (None among them when it may be null)."""
+    return Field(description=description, json_schema_extra=limits(enum=list(values)))
+
+
+def up_to(most: int) -> Any:
+    """How many items a list or search returns, on a tool that lowers a larger number."""
+    return Field(description=f"Most items to return, up to {most}.")
+
+
 # Parameter descriptions shown in each tool's input schema, shared so the same parameter
 # reads the same in every tool.
-FILE_ID = Field(description="The file's id, as returned by a list or search tool.")
-FOLDER_ID = Field(
-    description="A folder's id from a list or search tool. Omit to list the top-level "
-    "items that were allowed."
+FILE_ID = Field(description="Its id, from a list or search tool.")
+FOLDER_ID = Field(description="A folder's id. Omit to list the items your human allowed.")
+PARENT_ID = Field(description="Folder id. Omit only when one folder is allowed.")
+QUERY = Field(
+    description="Words to look for (at most 200 characters).",
+    json_schema_extra=limits(maxLength=200),
 )
-PARENT_ID = Field(
-    description="Id of the folder to create this in. May be omitted only when exactly one "
-    "folder is allowed."
-)
-MAX_RESULTS = Field(
-    description="Most items to return. The result's truncated flag is true when there were more."
-)
-QUERY = Field(description="Words to look for (at most 200 characters).")
-OWNER = Field(
-    description="Email of the paired person who shares the item, as listed by list_shared_with_me."
-)
-NEW_NAME = Field(description="The name to give it, with its extension for a file.")
-CONTENT_TEXT = Field(description="The file's content as plain text. Give this or content_base64.")
-CONTENT_BASE64 = Field(description="The file's bytes, base64-encoded. Give this or content_text.")
-PAGE_TOKEN = Field(
-    description="To continue a listing: the next_page_token from the previous page of the "
-    "same call with the same arguments. Omit for the first page."
-)
+OWNER = Field(description="Email of the person who shares it, from list_shared_with_me.")
+NEW_NAME = Field(description="The new name, with a file's extension.")
+CONTENT_TEXT = Field(description="The content as plain text.")
+CONTENT_BASE64 = Field(description="Or its bytes, base64-encoded.")
+PAGE_TOKEN = Field(description="The last page's next_page_token. Keep the other arguments.")
 OFFSET = Field(
-    description="Character position to start reading from: the next_offset of the "
-    "previous chunk. Omit (0) to start at the beginning."
+    description="next_offset of the previous part.",
+    json_schema_extra=limits(minimum=0),
 )
 BYTE_OFFSET = Field(
-    description="Byte position to start from: the next_byte_offset of the previous part. "
-    "Omit (0) to start at the beginning."
+    description="next_byte_offset of the previous part.",
+    json_schema_extra=limits(minimum=0),
 )
-MAX_CHARS = Field(
-    description="Most characters of text to return. It can only lower the server's own "
-    "limit (see list_allowed), never raise it."
+MAX_CHARS = Field(description="Most characters to return, below the server's limit.")
+EXPORT_FORMATS = (
+    "pdf",
+    "docx",
+    "odt",
+    "rtf",
+    "txt",
+    "md",
+    "html",
+    "epub",
+    "xlsx",
+    "ods",
+    "csv",
+    "tsv",
+    "pptx",
+    "odp",
 )
-EXPORT_FORMAT = Field(
-    description="Target format. Docs: pdf, docx, odt, rtf, txt, md, html, epub. Sheets: "
-    "pdf, xlsx, ods, csv, tsv. Slides: pdf, pptx, odp, txt."
+EXPORT_FORMAT = choice(
+    *EXPORT_FORMATS,
+    description="Docs: pdf, docx, odt, rtf, txt, md, html (a zip), epub. Sheets: pdf, xlsx, "
+    "ods, csv, tsv. Slides: pdf, pptx, odp, txt.",
 )
+
+EXPORT_FORMAT_AGAIN = Field(description="As in export_file, e.g. pdf, docx, xlsx.")
 
 # `policy.require` with the access-request handler already bound (see server.create_mcp).
 Guarded = Callable[[str], Callable[[Callable[..., Any]], Callable[..., Any]]]
@@ -59,6 +84,11 @@ READ_ONLY = ToolAnnotations(
 )
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
+# The same three for a tool that reaches other people or the public: a post, a mail draft,
+# a file handed to someone, another person's folder, an outside address or API.
+OPEN_READ = READ_ONLY.model_copy(update={"openWorldHint": True})
+OPEN_WRITE = WRITE.model_copy(update={"openWorldHint": True})
+OPEN_DESTRUCTIVE = DESTRUCTIVE.model_copy(update={"openWorldHint": True})
 
 
 async def _run[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -66,23 +96,15 @@ async def _run[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     return await anyio.to_thread.run_sync(partial(fn, *args, **kwargs))
 
 
-MIME_TYPE = Field(description="The file's media type, e.g. text/markdown or application/pdf.")
+MIME_TYPE = Field(description="The file's media type, e.g. text/markdown.")
 DOC_TITLE = Field(description="The new document's title.")
 DOC_CONTENT = Field(description="The text to write, as plain text.")
 FOLDER_NAME = Field(description="The new folder's name.")
 FILE_NAME = Field(description="The file's name, with its extension.")
-SAVE_NAME = Field(
-    description="Name for the saved file. Omit to use the original's name plus the "
-    "format's extension."
-)
+SAVE_NAME = Field(description="Name for the saved file. Omit to use the original's name.")
 SAVE_PARENT = Field(description="Id of the folder to save into. Omit to save beside the original.")
-SHARED_PARENT = Field(
-    description="Id of the editable shared folder (or a folder inside it) to create this in."
-)
+SHARED_PARENT = Field(description="The editable shared folder (or one inside it) to create it in.")
 SHARED_FOLDER_ID = Field(
-    description="Id of a shared folder to list inside. Omit to list the items that person shares."
+    description="A shared folder's id. Omit to list the items that person shares."
 )
-OWNER_FILTER = Field(
-    description="Email of one paired person to search. Omit to search everyone who shares "
-    "with your human."
-)
+OWNER_FILTER = Field(description="Email of one person to search. Omit to search everyone.")

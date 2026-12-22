@@ -8,8 +8,10 @@ import importlib.util
 import json
 import os
 import platform
+import shutil
 import socket
 import sqlite3
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -19,9 +21,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import __version__, policy, state
+from . import __version__, policy, runs, state
 from .api import DEFAULT_SERVER, Api, ApiError, KeyChanged, NotLoggedIn, disconnected
-from .patterns import RESERVED_SERVERS, normalize_server
+from .patterns import (
+    RESERVED_SERVERS,
+    chain_allows_command,
+    has_command_rules,
+    normalize_server,
+)
 from .queue import KEEP_SENT, AuditQueue
 from .sandbox import vm
 
@@ -236,6 +243,9 @@ def _role_line(patterns: list[str], limit: int = 6) -> str:
         shown += ("; " if shown else "") + "shell runs only " + ", ".join(programs[:limit])
         if len(programs) > limit:
             shown += f", +{len(programs) - limit} more"
+        free = runs.open_ended(patterns)
+        if free:
+            shown += f" ({', '.join(free[:3])}{' …' if len(free) > 3 else ''} can run anything)"
     return shown
 
 
@@ -580,6 +590,52 @@ def _doctor_checks(lines: list[str]) -> list[dict[str, Any]]:
     return checks
 
 
+def _shell_lines() -> list[str]:
+    """What the role in force leaves open although it lists programs for the shell."""
+    try:
+        layers, _name, _why = policy.Enforcer().layers()
+    except (state.Damaged, OSError):
+        return []  # said elsewhere in the report
+    limited = [patterns for _layer, patterns in layers if has_command_rules(patterns)]
+    if not limited:
+        return []  # the shell may run any program, or none: nothing is promised
+    lines = []
+    # A program runs only when every role in force allows it: the tightest one counts.
+    free = min((runs.open_ended(patterns) for patterns in limited), key=len)
+    if free:
+        lines.append(
+            f"! this role limits the shell to listed programs, but allowing {', '.join(free)} "
+            "allows anything: they run whatever code or commands they are given"
+        )
+        lines.append(
+            "    see https://github.com/parthit/botrbac/blob/main/docs/terminal-reference.md"
+            "#programs-that-run-anything"
+        )
+    if all(chain_allows_command([patterns], "git") for patterns in limited) and not _safe_bare():
+        lines.append(
+            "! git here uses a bare repository it finds in any folder, with the programs its "
+            "config names: an agent can write one as ordinary files"
+        )
+        lines.append("    fix: git config --global safe.bareRepository explicit")
+    return lines
+
+
+def _safe_bare() -> bool:
+    """Whether git is told to use a bare repository only when it is named (or git is not
+    here to ask)."""
+    git = shutil.which("git")
+    if git is None:
+        return True
+    try:
+        answer = subprocess.run(  # noqa: S603 - git with fixed arguments
+            [git, "config", "--global", "--get", "safe.bareRepository"],
+            capture_output=True, text=True, timeout=5, check=False, cwd=Path.home(),
+        )  # fmt: skip
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return answer.stdout.strip() == "explicit"
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Exit code 0: nothing to fix. 1: a `fail` check, or an unguarded server."""
     from .coverage import unguarded
@@ -618,9 +674,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             say("    fix: botrbac sync (needs internet), then run doctor again")
     else:
         say("✗ no policy cached: every tool is blocked")
-        if creds:
-            say("    fix: botrbac sync (needs internet)")
+        first = "" if creds else "botrbac login, then "
+        say(f"    fix: {first}botrbac sync (needs internet)")
         problems += 1
+    for line in _shell_lines():
+        say(line)
     servers = load_servers()
     say(f"✓ {len(servers)} server(s) behind the gateway" if servers else "! no servers yet")
     from .hooks import hook_report, launcher_lines
@@ -768,6 +826,8 @@ def cmd_servers(args: argparse.Namespace) -> int:
             ]
             print(json.dumps({"servers": listed}))
             return 0
+        if not servers:
+            print("No MCP servers yet. Add one: botrbac servers add NAME (see --help).")
         for name, spec in sorted(servers.items()):
             target = spec.get("url") or " ".join([spec.get("command", ""), *spec.get("args", [])])
             print(f"{name:<16} {target}")
@@ -1072,7 +1132,11 @@ def main(argv: list[str] | None = None) -> int:
     if "--" in argv:
         cut = argv.index("--")
         argv, tail = argv[:cut], argv[cut + 1 :]
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    if not argv:
+        parser.print_help()
+        return 0
+    args = parser.parse_args(argv)
     args.command_line = tail
     try:
         if args.home:

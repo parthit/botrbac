@@ -110,7 +110,7 @@ def test_roles_pages(world, memstore, oauth) -> None:
     dash.login(c)
     page = c.get("/terminal/roles")
     assert page.status_code == 200
-    assert "Read-only" in page.text and "Full access" in page.text
+    assert "Look only" in page.text and "No limits" in page.text
     assert c.get("/terminal/roles/new").status_code == 200
     assert c.get("/terminal/roles/full").status_code == 200
     assert c.get("/terminal/roles/r_missing").status_code == 404

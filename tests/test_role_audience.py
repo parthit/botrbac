@@ -166,16 +166,16 @@ def test_the_allowed_page_shows_who_can_use_each_item(owner_c) -> None:
     save_role(owner_c, "Folder A", "viewer", "loose-doc")
     audience(owner_c, "everyone", "proj")
     page = owner_c.get(ALLOWED).text
-    assert 'id="audience-lead"' in page and "Who can use it" in page
+    assert 'id="audience-lead"' in page and "<th>File lists</th>" in page
     assert 'id="audience-mail-note"' not in page
     for value in ("audience_everyone", "audience_roles", "audience_none"):
         assert f'value="{value}"' in page
     assert 'name="role" value="folder-a"' in page
-    assert page.count(">Every assistant</span>") == 1
+    assert page.count(">All file lists</span>") == 1
     assert '<span class="pill">Folder A</span>' in page
-    assert '<span class="muted">Assistants without a file list</span>' in page
+    assert '<span class="muted">Not on one</span>' in page
     settings = owner_c.get("/connections").text
-    assert 'id="role-shared-folder-a"' in settings and "plus 1 for" in settings
+    assert 'id="role-shared-folder-a"' in settings and "plus 1 on" in settings
 
 
 def test_the_other_filter_includes_an_item_with_no_type(owner_c, world, p2_app) -> None:

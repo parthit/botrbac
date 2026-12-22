@@ -14,6 +14,7 @@ administrator. It limits where the extension works, not what it does there: that
 Tab Guard (tabguard.py), which also applies `site-read/`.
 """
 
+import getpass
 import json
 import plistlib
 import sys
@@ -212,16 +213,113 @@ def drift(found: dict[str, Any], rules: dict[str, Any]) -> bool:
     return any(entry != host_rules(rules) for entry in entries.values())
 
 
+MAC_PREFERENCES = "/Library/Managed Preferences"
+# A company can hand Chrome its policy over the network; these files say that it does.
+CLOUD_TOKENS = (
+    "/etc/opt/chrome/policies/enrollment/CloudManagementEnrollmentToken",
+    "/etc/opt/edge/policies/enrollment/CloudManagementEnrollmentToken",
+    "/Library/Google/Chrome/CloudManagementEnrollmentToken",
+    "/Library/Microsoft/Edge/CloudManagementEnrollmentToken",
+)
+
+
+def _policy_files(browser: str) -> list[Path]:
+    """The files this browser's policy is in on this computer. Raises OSError when they
+    cannot be listed."""
+    folder, domain, _key = BROWSERS[browser]
+    linux = sys.platform.startswith("linux")
+    if linux:
+        try:
+            return sorted(p for p in Path(folder).iterdir() if p.is_file())
+        except FileNotFoundError:
+            return []
+    # What macOS writes for an installed profile, for the computer and for one person.
+    root = Path(MAC_PREFERENCES)
+    return [root / f"{domain}.plist", root / getpass.getuser() / f"{domain}.plist"]
+
+
+def policy_installed(browser: str) -> bool | None:
+    """Whether this browser has a policy here that keeps some extension off some site, from
+    botrbac or anyone. None when that cannot be told (Windows, a file this user may not
+    read, a company's policy over the network). Reads files only; needs no administrator."""
+    if sys.platform == "win32":
+        return None
+    unsure = any(Path(token).exists() for token in CLOUD_TOKENS)
+    try:
+        files = _policy_files(browser)
+    except (OSError, KeyError):  # KeyError: getpass, for a user without a name
+        return None
+    for path in files:
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            unsure = True
+            continue
+        try:
+            data = plistlib.loads(raw) if path.suffix == ".plist" else json.loads(raw)
+        except Exception:  # noqa: BLE001 - whatever the parser raises, it is not readable
+            unsure = True
+            continue
+        if not isinstance(data, dict):
+            continue
+        unsure = unsure or "CloudManagementEnrollmentToken" in data
+        entries = data.get("ExtensionSettings")
+        if isinstance(entries, str):  # some tools write a dictionary as its JSON
+            try:
+                entries = json.loads(entries)
+            except ValueError:
+                unsure = True
+                continue
+        for entry in entries.values() if isinstance(entries, dict) else ():
+            if isinstance(entry, dict) and entry.get("runtime_blocked_hosts"):
+                return True
+    return None if unsure else False
+
+
+def never_sites(rules: dict[str, Any]) -> bool:
+    """Whether the role has never-sites Chrome's policy could hold."""
+    return bool(rules["off_all"] or set(rules["off"]) - set(unblockable(rules)))
+
+
+def missing_policy(rules: dict[str, Any], browsers: list[str]) -> list[tuple[str, str]]:
+    """(what is missing, the command to run) for each of these browsers that surely has no
+    policy for the role's never-sites. Tab Guard sees only an assistant with a debugger; an
+    extension that reads those sites some other way is stopped by the policy alone."""
+    if not never_sites(rules):
+        return []
+    return [
+        (
+            f"no {browser} policy is installed for the role's never-sites: an extension that "
+            "reads them without a debugger is not stopped",
+            "botrbac chrome-policy" + ("" if browser == "chrome" else f" --browser {browser}"),
+        )
+        for browser in browsers
+        if policy_installed(browser) is False
+    ]
+
+
+def _doctor_missing(rules: dict[str, Any]) -> list[str]:
+    from .tabguard import installed_in
+
+    lines = []
+    for what, command in missing_policy(rules, installed_in() or ["chrome"]):
+        lines += [f"! {what}", f"    fix: {command} (it prints the policy and how to install it)"]
+    return lines
+
+
 def doctor_lines() -> tuple[list[str], int]:
-    """Lines for `botrbac doctor`, and how many of them are failures. Linux only: there
-    the policy is a file this command can read back. Says nothing when the role names no
-    site for Chrome and no file is installed."""
-    if not sys.platform.startswith("linux"):
-        return [], 0
+    """Lines for `botrbac doctor`, and how many of them are failures. Whether the policy
+    still says what the role says is told on Linux only: there it is a file this command
+    can read back. Says nothing when the role names no site for Chrome and no file is
+    installed."""
     try:
         _name, rules = role_sites()
     except ChromePolicyError:
         rules = None
+    if not sys.platform.startswith("linux"):
+        return (_doctor_missing(rules) if rules else []), 0
     lines: list[str] = []
     problems = 0
     found_any = False
@@ -243,7 +341,9 @@ def doctor_lines() -> tuple[list[str], int]:
             )
         else:
             lines.append(f"✓ {browser} extension sites match the role")
-    if rules is not None and not found_any:
+    if rules is not None and never_sites(rules):
+        lines += _doctor_missing(rules)
+    elif rules is not None and not found_any:
         lines.append("! the role names sites for browser extensions, but no policy is installed")
         lines.append("    fix: botrbac chrome-policy (it prints the policy and how to install it)")
     return lines, problems

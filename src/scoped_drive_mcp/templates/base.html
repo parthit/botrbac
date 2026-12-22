@@ -59,6 +59,7 @@
 </head>
 <body>
 {% from "_icons.html" import icon %}
+{% from "_stage.html" import stage as menu_stage %}
 {% macro current(on) %}{% if on %}class="on" aria-current="page"{% endif %}{% endmacro %}
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -78,20 +79,33 @@
     <a class="btn nav-menu-link" href="#site-nav">Menu</a>
     <nav id="site-nav" aria-label="Dashboard">
       <div class="nav-menu-close"><a href="#main">Close menu</a></div>
-      {#- While Drive is still being connected, the other pages have nothing to show yet. -#}
-      {% if not (nav.startswith('/connect') and drive_connected is defined and not drive_connected) %}
       <a href="/overview" {{ current(nav == '/overview') }}>{{ icon("overview") }}Overview</a>
       {#- One count for everything that waits on a decision: requests from assistants and
           people, and pairings to approve. The pages they live on no longer carry it. -#}
       {#- Requests is part of Inbox (its "Requests" filter), so it has no menu item of its own. -#}
       <a href="/inbox" {{ current(nav.startswith('/inbox') or nav.startswith('/requests')) }}>{{ icon("inbox") }}Inbox{% if waiting %} <span class="count" aria-label="{{ waiting }} waiting" title="{{ waiting }} waiting for your decision">{{ waiting }}</span>{% endif %}</a>
-      <a href="/files" {{ current(nav.startswith('/files')) }}>{{ icon("files") }}Files</a>
+      <a href="/files" {{ current(nav.startswith('/files') and not in_vault) }}>{{ icon("files") }}Files</a>
       <a href="/connections" {{ current(nav.startswith('/connections') or nav.startswith('/connect')) }}>{{ icon("connections") }}Connections</a>
-      {#- Terminal sits beside Connections: both say what an assistant may use. -#}
-      {% if terminal_tab %}<a href="/terminal" {{ current(nav.startswith('/terminal') or nav.startswith('/device')) }}>{{ icon("terminal") }}Terminal</a>{% endif %}
-      <a href="/sharing" {{ current(nav.startswith('/shar')) }}>{{ icon("sharing") }}Sharing</a>
-      <a href="/activity" {{ current(nav == '/activity') }}>{{ icon("activity") }}Activity</a>
-      {% endif %}
+      <a href="/activity" {{ current(nav == '/activity' and not in_mailbox) }}>{{ icon("activity") }}Activity</a>
+      {#- The five pages everyone uses, then Extras: the parts only some people use. The
+          button names the part being shown, so the bar always says where you are.
+          (Pages share these names: `here` and `more` are taken.) -#}
+      {%- set menu_more = [
+        ("/sharing", "sharing", "Sharing", "with people you trust", nav.startswith('/shar'), True, 'sharing'),
+        ("/activity?tab=mailbox", "mail", "Mailbox", "between your own assistants", in_mailbox, mailbox_part, 'mailbox'),
+        ("/files?tab=vault", "lock", "Vault", "passwords and API keys", in_vault or nav.startswith('/keys/'), vault_part, 'vault'),
+        ("/terminal", "terminal", "Terminal", "coding agents on your computer", nav.startswith('/terminal') or nav.startswith('/device'), terminal_tab, 'terminal'),
+      ] %}
+      {%- set menu_here = menu_more | selectattr(4) | map(attribute=2) | first %}
+      <details class="nav-more{% if menu_here %} on{% endif %}">
+        <summary>Extras{% if menu_here %}<span class="nav-here">: {{ menu_here }}</span>{% endif %}</summary>
+        <div class="nav-more-menu">
+          <p class="nav-note">Optional. You don’t need these to give an assistant files. The same rule holds in each: you choose, everything else is refused.</p>
+          {% for href, mark, label, what, on, offered, part in menu_more if offered %}
+          <a href="{{ href }}" {{ current(on) }}>{{ icon(mark) }}<span>{{ label }} {{ menu_stage(part) }} <span class="nav-what">{{ what }}</span></span></a>
+          {% endfor %}
+        </div>
+      </details>
       {#- Help and Settings stay in view at the right, as round icon buttons with their names
           as tooltips; in the phone menu they are ordinary rows with their names written out. -#}
       <span class="nav-end">
@@ -144,6 +158,7 @@
       <a href="/about">About</a>
       <a href="/docs/security">Security</a>
       {% endif %}
+      {% if not focused %}<a href="/status">Status</a>{% endif %}
       <a href="/privacy">Privacy policy</a>
       <a href="/terms">Terms of service</a>
       <a href="{{ site.repo_url }}" rel="noopener">{{ site.repo_name }}</a>

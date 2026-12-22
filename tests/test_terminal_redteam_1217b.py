@@ -580,7 +580,7 @@ _ZSH = shutil.which("zsh")
 @pytest.mark.skipif(_ZSH is None, reason="needs zsh")
 def test_every_integer_variable_of_zsh_is_listed() -> None:
     """An integer or float parameter zsh has (its modules loaded) evaluates what is
-    assigned to it: each must be in _ARITHMETIC_NAMES. Read-only ones cannot be assigned."""
+    assigned to it: each must be in _ARITHMETIC_NAMES. Look only ones cannot be assigned."""
     assert _ZSH
     script = (
         "zmodload zsh/datetime zsh/system zsh/zle zsh/watch 2>/dev/null; "

@@ -23,12 +23,12 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("BOTRBAC_HOME", str(tmp_path / "home" / ".config" / "botrbac"))
     monkeypatch.delenv(policy.SESSION_ENV, raising=False)
     monkeypatch.chdir(tmp_path)
-    # Full access, so only the protection can refuse.
+    # No limits, so only the protection can refuse.
     state.write_json(
         "policy.json",
         {
             "policy": {
-                "role": {"id": "full", "name": "Full access", "patterns": ["*"]},
+                "role": {"id": "full", "name": "No limits", "patterns": ["*"]},
                 "roles": [],
                 "revoked_sessions": [],
             },

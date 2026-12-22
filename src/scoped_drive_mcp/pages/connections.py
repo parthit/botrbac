@@ -30,7 +30,7 @@ from ..onedrive.client import scopes_acceptable as onedrive_scopes_acceptable
 from ..onedrive.client import scopes_can_write as onedrive_scopes_can_write
 from ..onedrive.service import can_write as onedrive_can_write
 from ..policy import PayloadToolError
-from .common import STATE_MAX_AGE, beside
+from .common import STATE_MAX_AGE, beside, for_owner
 from .kit import FormHandler, Handler, Kit
 
 
@@ -351,7 +351,7 @@ def connection_pages(
                             query, allowed_ids=lambda: set(listed.result()), record=record
                         )
                     except PayloadToolError as exc:
-                        out["notion_error"] = str(exc.payload.get("message") or "Notion refused.")
+                        out["notion_error"] = for_owner(exc, "Notion refused.")
                     except NotionApiError:
                         out["notion_error"] = "Notion didn’t answer. Reload the page in a minute."
             finally:
@@ -375,7 +375,7 @@ def connection_pages(
         try:
             entry = await blocking(ctx.notion.allow, form.get("page_id", ""))
         except PayloadToolError as exc:
-            return action_done(request, "error", str(exc.payload.get("message")), back)
+            return action_done(request, "error", for_owner(exc, "The service refused."), back)
         except NotionApiError:
             return action_done(request, "error", "Notion didn’t answer. Try again.", back)
         if entry is None:
@@ -631,7 +631,7 @@ def connection_pages(
                     folder or None, query, entries=entries, record=record
                 )
             except PayloadToolError as exc:
-                out["onedrive_error"] = str(exc.payload.get("message") or "Microsoft refused.")
+                out["onedrive_error"] = for_owner(exc, "Microsoft refused.")
             except OneDriveApiError:
                 out["onedrive_error"] = "OneDrive didn’t answer. Reload the page in a minute."
             return out
@@ -661,7 +661,7 @@ def connection_pages(
         try:
             entry = await blocking(ctx.onedrive.allow, form.get("file_id", ""))
         except PayloadToolError as exc:
-            return action_done(request, "error", str(exc.payload.get("message")), back)
+            return action_done(request, "error", for_owner(exc, "The service refused."), back)
         except OneDriveApiError:
             return action_done(request, "error", "OneDrive didn’t answer. Try again.", back)
         if entry is None:

@@ -9,11 +9,14 @@ The public /health route stays a liveness check and does not repeat that list.
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+if TYPE_CHECKING:
+    from .store.wrappers import KeyRing
 
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _TOKEN_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -163,6 +166,10 @@ class Settings(BaseSettings):
     contact_email: str | None = None
     session_secret: SecretStr | None = None
     encryption_key: SecretStr | None = None
+    # While ENCRYPTION_KEY is being replaced: the key (or keys, comma-separated, newest
+    # first) it replaced. They open and check what is stored; nothing new is written with
+    # them. Remove it once /admin says nothing needs it (docs/incident-response.md).
+    encryption_key_previous: SecretStr | None = None
     # Local testing only: also accept this server's own /oauth/done as an OAuth redirect.
     oauth_test_callback: bool = False
     # Also accept http://localhost:8787/callback and http://127.0.0.1:8787/callback as
@@ -247,7 +254,7 @@ class Settings(BaseSettings):
     # Off by default. On, the Terminal installer tries PyPI (`botrbac==X.Y.Z`) before git
     # when TERMINAL_INSTALL_REF is a release tag (vX.Y.Z) of the upstream repository. Turn
     # it on only once that release is on PyPI: whoever holds the `botrbac` name there
-    # decides what such an install runs (docs/releasing.md).
+    # decides what such an install runs (docs/maintainers/releasing.md).
     terminal_install_from_pypi: bool = False
     # Set by Vercel for a deployment made from git ("Automatically expose System
     # Environment Variables", on by default). Never set these by hand.
@@ -307,6 +314,11 @@ class Settings(BaseSettings):
     login_rate_limit: int = Field(default=30, ge=1, le=10_000)
     login_rate_window_seconds: int = Field(default=600, ge=1, le=86_400)
     mcp_rate_limit: int = Field(default=300, ge=1, le=100_000)
+    # /mcp calls all of one person's connections may make together in the same window. Never
+    # less than one connection may (server.py takes the larger).
+    mcp_account_rate_limit: int = Field(default=1200, ge=1, le=1_000_000)
+    # Dashboard requests one signed-in account may make a minute, all its browsers together.
+    dashboard_rate_limit: int = Field(default=240, ge=1, le=100_000)
     # On (the default): an unsigned allowlist, app or pairing record is ignored. Set it
     # to 0 only on an older deployment, until /admin has signed the records from before.
     require_signed_records: bool = True
@@ -334,6 +346,7 @@ class Settings(BaseSettings):
         "google_oauth_refresh_token",
         "session_secret",
         "encryption_key",
+        "encryption_key_previous",
         "redis_rest_token",
         "database_url",
         mode="before",
@@ -569,6 +582,27 @@ class Settings(BaseSettings):
             ) from None
         return value
 
+    @field_validator("encryption_key_previous")
+    @classmethod
+    def _check_encryption_key_previous(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        from cryptography.fernet import Fernet
+
+        keys = [key.strip() for key in value.get_secret_value().split(",") if key.strip()]
+        try:
+            for key in keys:
+                Fernet(key.encode())
+        except (ValueError, TypeError):
+            keys = []
+        if not keys:
+            raise ValueError(
+                "ENCRYPTION_KEY_PREVIOUS is not usable. It holds the ENCRYPTION_KEY value "
+                "you replaced, exactly as it was (several are separated by commas). Remove "
+                "it if you are not changing the key"
+            )
+        return value
+
     @field_validator("api_tokens", mode="before")
     @classmethod
     def _parse_tokens(cls, value: object) -> object:
@@ -745,7 +779,19 @@ class Settings(BaseSettings):
             and self.encryption_key is None
         ):
             raise ValueError("REQUIRE_SIGNED_RECORDS needs ENCRYPTION_KEY to be set")
+        if self.encryption_key_previous is not None and self.encryption_key is None:
+            raise ValueError("ENCRYPTION_KEY_PREVIOUS needs ENCRYPTION_KEY to be set")
         return self
+
+    def key_ring(self) -> "KeyRing | None":
+        """ENCRYPTION_KEY with the keys it replaced, or None when it is not set."""
+        from .store.wrappers import KeyRing
+
+        if self.encryption_key is None:
+            return None
+        older = self.encryption_key_previous
+        previous = tuple(older.get_secret_value().split(",")) if older is not None else ()
+        return KeyRing(self.encryption_key.get_secret_value(), previous)
 
     def dashboard_missing(self) -> list[str]:
         """Settings the web dashboard cannot run without (Redis may fall back to memory).

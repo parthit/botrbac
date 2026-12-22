@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "_tabs.html" import files_tabs %}
 {% block title %}Mail from Gmail{% endblock %}
+{% from "_stage.html" import stage %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('gmail', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
+{{ files_tabs('gmail', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 {% if not gmail_connected %}
 <div class="card empty" id="gmail-connect">
   <h2>Gmail isn’t connected</h2>
@@ -16,7 +17,7 @@
   </form>
 </div>
 {% else %}
-<p class="muted lead">Your assistants can read only mail under the labels you <b>Allow</b> here, and only if you turn <b>Gmail</b> on for them under <a href="/connections#assistants">Connections</a>. Mail in spam or trash stays closed. Bot RBAC never sends, labels or deletes mail.{% if mailbox %} Account: <b>{{ mailbox }}</b>.{% endif %}</p>
+<p class="muted lead">{{ stage("gmail") }} Your assistants can read only mail under the labels you <b>Allow</b> here, and only if you turn <b>Gmail</b> on for them under <a href="/connections#assistants">Connections</a>. Mail in spam or trash stays closed. Bot RBAC never sends, labels or deletes mail.{% if mailbox %} Account: <b>{{ mailbox }}</b>.{% endif %}</p>
 
 <h2>Allowed <span class="count neutral">{{ allowed | length }}</span></h2>
 {% if allowed %}

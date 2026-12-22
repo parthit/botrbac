@@ -1,19 +1,23 @@
 {% extends "base.html" %}
-{% from "_tabs.html" import files_tabs %}
 {% block title %}Vault{% endblock %}
+{% from "_stage.html" import stage %}
 {% block content %}
-<h1>Files</h1>
-{{ files_tabs('vault', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
+<h1>Vault {{ stage("vault") }}</h1>
 <p class="muted lead" id="vault-lead">Keep an API key, a password or a small file here. Assistants with <b>Vault</b> on under <a href="/connections#assistants">Connections</a> see each item’s <b>name and description</b>, and get a value only when they ask for that item and say why. Every request is in the log below.</p>
 <p class="warn small" id="vault-caution"><b>A value an assistant reads is in that assistant’s hands.</b> Its maker may process it, and it can end up in the conversation. Store keys you can replace, with as little power as the job needs, and replace one when in doubt.</p>
 <details class="disclosure-form" id="vault-how"><summary>How Vault works</summary>
 <p class="muted small" id="vault-stored">Values are encrypted in storage and are never shown on this page again.</p>
 <p class="muted small" id="vault-saving">An assistant you turn <b>Save to Vault</b> on for can add items, such as a key it made for you. It can read back what it saved; your other assistants can’t until you turn that item on for them under <b>Who can read</b>. It can never change or delete an item.</p>
+{% if keys_offered %}<p class="muted small" id="vault-keys">{{ stage("keys") }} An API key can also be kept as one that assistants <b>use and never read</b>: they call its API through Bot RBAC, which adds the key and sends it only to the base URL you give. Such a key needs <b>Keys</b>, not Vault, turned on for the assistant: tick <b>Keys</b> on its card under <a href="/connections#assistants">Connections</a>. <a href="{{ site.repo_url }}/blob/main/docs/keys.md" rel="noopener">How Keys work</a>.</p>{% endif %}
 </details>
-{% if keys_offered %}<p class="muted small" id="vault-keys">An API key can also be kept as one that assistants <b>use and never read</b>: they call its API through Bot RBAC, which adds the key and sends it only to the base URL you give. Such a key needs <b>Keys</b>, not Vault, turned on for the assistant: tick <b>Keys</b> on its card under <a href="/connections#assistants">Connections</a>. <a href="{{ site.repo_url }}/blob/main/docs/keys.md" rel="noopener">How Keys work</a>.</p>{% endif %}
 
+{% if rows %}
+<details class="card advanced" id="vault-add">
+  <summary><h2>Add an item</h2></summary>
+{% else %}
 <div class="card" id="vault-add">
   <h2>Add an item</h2>
+{% endif %}
   <form class="stack" method="post" action="/vault/add" enctype="multipart/form-data" autocomplete="off">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Name
@@ -31,6 +35,8 @@
       <input type="file" name="file">
     </label>
     {% if keys_offered %}
+    <details class="extras" id="vault-use-fold">
+    <summary>API key that assistants use but never read <span class="muted">optional</span></summary>
     <fieldset id="vault-use">
       <legend>Assistants can</legend>
       <label class="check"><input type="radio" name="use" value="read" checked> <span>Read it <span class="muted hint">an assistant with Vault on gets the value when it asks, and each read is logged</span></span></label>
@@ -45,7 +51,10 @@
         {% for a in auth_choices %}<option value="{{ a }}">{% if a == 'bearer' %}Authorization: Bearer (most APIs){% else %}{{ a }} header{% endif %}</option>{% endfor %}
       </select>
     </label>
+    </details>
     {% endif %}
+    <details class="extras" id="vault-limits">
+    <summary>Limits <span class="muted">optional: when it is erased, how often it can be read</span></summary>
     <label>Keep it for
       <select name="keep_for">
         <option value="">Until I delete it</option>
@@ -59,9 +68,10 @@
       <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric" aria-describedby="vault-reads-help">
     </label>
     <p class="muted small" id="vault-reads-help">When the time or the reads run out, the value is erased. One item is handed out at most {{ reads_per_hour }} times an hour.</p>
+    </details>
     <div class="actions"><button class="primary" type="submit">Save item</button></div>
   </form>
-</div>
+{% if rows %}</details>{% else %}</div>{% endif %}
 
 <h2>Items <span class="count neutral">{{ rows | length }}</span></h2>
 {% if rows %}

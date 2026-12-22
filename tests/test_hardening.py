@@ -62,7 +62,7 @@ def test_expired_or_odd_form_token_is_refused_with_a_message(owner_c) -> None:
         "/revoke", data={"file_id": "proj", "csrf": "stale"}, headers={"Accept": "application/json"}
     )
     assert refused.status_code == 403
-    assert "reload the page" in refused.json()["message"]
+    assert "reload it" in refused.json()["message"]
     # Non-ASCII is refused the same way, not a crash.
     assert owner_c.post("/revoke", data={"file_id": "proj", "csrf": "é"}).status_code == 403
 

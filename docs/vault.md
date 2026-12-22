@@ -7,13 +7,13 @@ The Vault holds things an assistant needs now and then and should not see until 
 password, a small file. You give each item a **name** and a **description**. An assistant can see those,
 never the value, until it asks for that one item and says why. Every such request is logged.
 
-It is offered wherever `ENCRYPTION_KEY` is set (every copy with a dashboard), under **Files → Vault**.
+It is offered wherever `ENCRYPTION_KEY` is set (every copy with a dashboard), under **Extras → Vault**.
 
 ## How it works
 
 ```mermaid
 sequenceDiagram
-    participant Y as You (Files → Vault)
+    participant Y as You (Extras → Vault)
     participant V as Vault
     participant A as Assistant
     Y->>V: name, description, value
@@ -47,7 +47,7 @@ the app and under **Connections** afterwards, and it starts **off** for every ap
 connected before the Vault existed. With the switch off the two tools are neither listed nor callable.
 
 Two kinds of caller never get the Vault through `/mcp`: a pre-shared `API_TOKENS` entry (it has no switch to turn on)
-and a call through a named role (`/mcp/role/<role>`). Any level can read once switched on: reading a
+and a call through a file list (`/mcp/role/<role>`). Any level can read once switched on: reading a
 value is a read, so **Read only** is enough.
 
 An app with the **Vault** switch on can read every item you added yourself, unless you narrowed that
@@ -84,8 +84,8 @@ An agent running on one of your computers, behind [`botrbac gateway`](terminal.m
 Vault items too. Two things have to be true, and both start off:
 
 1. **The computer's role allows the tools.** They are `botrbac/vault_list` and `botrbac/vault_read`.
-   Add them to the role on the website (or `botrbac/vault_*`). **Read-only**, the role a new computer
-   gets, does not carry them; **Full access** does.
+   Add them to the role on the website (or `botrbac/vault_*`). **Look only**, the role a new computer
+   gets, does not carry them; **No limits** does.
 2. **You chose the computer for the item.** Under **Who can read** on the item, pick *Only these
    assistants and computers* and tick the computer. A computer has no switch for the whole Vault:
    *Every assistant with Vault on* never includes one.
@@ -136,7 +136,7 @@ is `vault_rate_limited`.
 
 ## What is logged
 
-- **The Vault's own log**, at the bottom of Files → Vault: the newest 100 of the last 1000 requests for a
+- **The Vault's own log**, at the bottom of Extras → Vault: the newest 100 of the last 1000 requests for a
   real item. Each row has the time, the assistant, the item's name and the **version** it asked for,
   whether it got the value, and the reason it gave. A save by an assistant is a row too. Refusals of one item for one reason are written once
   an hour, so they cannot push the reads out.

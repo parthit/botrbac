@@ -73,7 +73,10 @@ def test_reading_a_paired_persons_file_points_at_read_shared_file(world, memstor
     payload = result["structuredContent"]
     assert result["isError"] is True
     assert payload["error"] == "shared_with_you" and payload["owner"] == OWNER_EMAIL
-    assert "read_shared_file" in payload["message"] and "approval_url" not in payload
+    assert (
+        'read_file(service="shared", owner="' in payload["message"]
+        and "approval_url" not in payload
+    )
     assert "memo beta" not in json.dumps(result)
     # Nothing was filed that Eve could never approve.
     assert "Approve or deny" not in eve.get("/requests").text
@@ -112,7 +115,7 @@ def test_old_request_for_a_paired_persons_file_says_it_is_not_in_your_drive(
     )
     page = eve.get(f"/requests/{req.id}").text
     assert "This file isn\u2019t in your Drive" in page
-    assert OWNER_EMAIL in page and "read_shared_file" in page
+    assert OWNER_EMAIL in page and 'service="shared"' in page
     assert "Sign in again" not in page and "picker" not in page.lower()
     assert "Deny" in page
 
@@ -179,7 +182,7 @@ def test_request_page_names_the_app_and_shows_its_reason(world, memstore, oauth)
     )["structuredContent"]
     page = owner.get(f"/requests/{asked['request_id']}").text
     headline = re.search(r"<h2>(.*?)</h2>", page).group(1)
-    assert headline == "Grok Ada is asking to use the Q3 budget."
+    assert headline == "Grok Ada is asking to use a file it describes as “the Q3 budget”."
     reason = page[page.index('id="request-reason"') :].split("</blockquote>", 1)[0]
     assert "To summarise spending for the board" in reason
     assert page.index('id="request-reason"') < page.index("Technical details")
@@ -274,7 +277,7 @@ def test_connect_page_heading_after_drive_is_connected(owner_c) -> None:
 
 def test_overview_says_what_to_do_next(owner_c) -> None:
     page = owner_c.get("/overview").text
-    assert "Pick the folders your assistant can read" in page
+    assert "Allow a file or folder" in page
     assert 'href="/files">Pick files and folders</a>' in page
     assert "setup cards above" not in page
     assert "Copy the server address above" in owner_c.get("/connections").text
@@ -392,7 +395,7 @@ def test_not_linked_message_names_the_mailbox_page(world, memstore, oauth) -> No
 
 def test_list_folder_note_and_consent_deny_wording(owner_c) -> None:
     listed = mcp_call(owner_c, "list_folder")["structuredContent"]
-    assert listed["note"].startswith("These are the items the user allowed you to use.")
+    assert listed["note"].startswith("These are the items your human allowed you to use.")
     client_id = register(owner_c, GROK).json()["client_id"]
     _, params = auth_params(client_id, GROK)
     assert owner_c.get("/oauth/authorize", params=params).status_code == 200

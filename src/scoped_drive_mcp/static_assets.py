@@ -199,7 +199,10 @@ SPECULATION_RULES = json.dumps(
                 "where": {
                     "and": [
                         {"href_matches": "/*"},
-                        {"selector_matches": "#site-nav > a[href], main nav.tabs a[href]"},
+                        {
+                            "selector_matches": "#site-nav > a[href], "
+                            ".nav-more-menu a[href], main nav.tabs a[href]"
+                        },
                         {"not": {"selector_matches": "a[href^='#']"}},
                     ]
                 },

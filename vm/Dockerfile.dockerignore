@@ -3,6 +3,8 @@
 !pyproject.toml
 !README.md
 !LICENSE
+!hatch_build.py
+!vm/requirements.txt
 !src/**
 !vm/entrypoint.sh
 **/__pycache__

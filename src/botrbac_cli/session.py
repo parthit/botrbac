@@ -25,6 +25,9 @@ class SessionError(Exception):
     pass
 
 
+_FORMER_NAMES = {"read-only": "read-only", "full access": "full"}
+
+
 def find_role(pol: dict[str, Any], wanted: str) -> dict[str, Any] | None:
     """By exact id first, then by name (any case). Two roles with that name is an error,
     never a silent pick."""
@@ -37,7 +40,11 @@ def find_role(pol: dict[str, Any], wanted: str) -> dict[str, Any] | None:
     if len(named) > 1:
         ids = ", ".join(str(r.get("id")) for r in named)
         raise SessionError(f"More than one role is called {wanted!r}. Use its id: {ids}")
-    return named[0] if named else None
+    if named:
+        return named[0]
+    # What the built-in roles were called before: scripts may still say it.
+    former = _FORMER_NAMES.get(key)
+    return next((r for r in roles if r.get("builtin") and r.get("id") == former), None)
 
 
 def _names(parent: dict[str, Any] | None) -> list[str]:

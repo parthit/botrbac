@@ -34,7 +34,12 @@ Neither body ever holds configuration, counts or error text.
 or less often, and alert when it is not 200 twice in a row. That one URL covers the function, its
 settings and the store. Once a minute is about 43,000 store reads a month, which fits Upstash's free
 plan; a free-tier monitor with a 5-minute interval is enough for a personal copy. Nothing in this
-repository signs up for or configures a monitor.
+repository signs up for a monitor.
+
+**After a deploy**, run `scripts/site-check https://<your-domain>`. It needs no sign-in and changes nothing:
+it checks that the site, its storage and the sign-in address answer, that `/mcp` refuses a missing or made-up
+token, and that the dashboard asks a stranger to sign in. For botrbac.com, GitHub Actions runs it after each
+production deploy and every 3 hours (`.github/workflows/site-check.yml`); GitHub emails the maintainer when it fails. GitHub turns scheduled runs off after 60 days without activity in the repository, so after a quiet spell check that it is still on under **Actions**.
 
 ### Request ids
 
@@ -200,7 +205,7 @@ people sent each other, which are held for a day or so and expire.
 - **Upstash Redis:** use the backup or export in the Upstash console (what is offered depends on the
   plan), or copy the `sdm:*` keys with any Redis client.
 - **Moving from Redis to Postgres** is built in: with both configured, the Redis data is copied to
-  Postgres once and Postgres is used from then on ([self-hosting.md](self-hosting.md#reference-all-environment-variables)).
+  Postgres once and Postgres is used from then on ([settings.md](settings.md#reference-all-environment-variables)).
   The copy runs only into a Postgres that holds none of the admin's records yet, and once it is done it
   marks Redis as moved, so it never runs again, even if someone deletes the flag in Postgres. **Remove the
   Redis variables (`KV_REST_API_*` / `UPSTASH_REDIS_REST_*`) once the move is done**, and disconnect the
@@ -229,9 +234,9 @@ The table of every secret, when to rotate it and what that costs is in
 [incident-response.md → Rotate secrets](incident-response.md#3-rotate-secrets-operator). The two
 that need care:
 
-- **`ENCRYPTION_KEY`** cannot be rotated in place: changing it makes every stored sign-in and signed
-  record unreadable, so everyone reconnects and allows again. Do it only when the store and the key
-  both leaked. See [security.md](security.md) on signed records.
+- **`ENCRYPTION_KEY`**: never change it on its own. With the old key in `ENCRYPTION_KEY_PREVIOUS`
+  everything keeps working while the stored records are written again
+  ([the steps](incident-response.md#replace-encryption_key)).
 - **`GOOGLE_OAUTH_CLIENT_SECRET`**: create a second secret on the same client in Google Cloud
   Console, put it in Vercel, redeploy, check sign-in works, then delete the old secret. Stored Drive
   sign-ins keep working because the client id did not change.
@@ -269,6 +274,43 @@ Below 1.0 a release can change things you rely on; such changes are called out u
   rollback to undo the tie between an address and its Google account
   ([self-hosting.md](self-hosting.md#upgrade-note-addresses-are-tied-to-google-accounts)).
 - Off Vercel: `git pull && uv sync --no-dev`, then restart the server process.
+
+## Tell people about a problem
+
+- **`/admin` → Notice to everyone** puts a short message on every signed-in person's Overview and on
+  `/status`. Use it for an outage at a service, planned work or an incident
+  ([what to write](incident-response.md#4-tell-people)).
+- **`/status`** is public and needs no sign-in: whether the site and its storage answer, the notice, and the
+  version. It is live, not a history, and it goes down with the site. If people depend on your copy, point an
+  outside monitor at `/health/ready` as well ([above](#health-checks)).
+
+## If you stop running it
+
+One person usually holds every key to a copy. If other people use it, settle this before you are away, ill or
+done with it.
+
+**Someone else can take over.** Name one person and check with them, once a year:
+
+- [ ] They know they are the one, and where this page is.
+- [ ] They can open the **hosting project** (Vercel team member, or a login to the server) and the **database**.
+- [ ] They can open the **Google Cloud project** (added as an owner under IAM), and the Notion, Microsoft and X
+      developer apps if you use them.
+- [ ] They can reach the **domain** and the mailbox in `CONTACT_EMAIL`.
+- [ ] They can get **`ENCRYPTION_KEY`** without you. Keep a copy outside the hosting project: a shared password
+      manager vault, or a sealed envelope. Without it the database and every backup are unreadable. With it and
+      the database one can act as your users, so give it to nobody who does not need it, and do not keep it
+      beside the backups.
+- [ ] They have opened a [backup](#back-up-and-restore-the-store) once, in an empty copy, with that key.
+
+**Handing over.** The new person sets `OWNER_EMAIL` to their address and redeploys. The admin's own records
+(lists, assistants, connected services, Vault) go with the setting, so before that you use **Settings →
+Delete my account**. Then [replace `ENCRYPTION_KEY`](incident-response.md#replace-encryption_key) and the other
+secrets you knew, and take yourself out of the projects above.
+
+**Closing it.** Post a notice with the date, at least two weeks ahead if you can. Point people to **Settings →
+Download (JSON)** and **Delete my account**. On the day: delete the OAuth clients (every stored sign-in stops
+working), then the database, its backups and the deployment. Leave the domain registered for a while, so
+nobody else can pick up the address people connected their assistants to.
 
 ## The hosted instance (botrbac.com)
 

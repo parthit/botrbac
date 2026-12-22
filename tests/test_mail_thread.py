@@ -17,6 +17,7 @@ from scoped_drive_mcp.store import MemoryStore
 from scoped_drive_mcp.tools.instructions import WATCH_MAIL
 from tests.conftest import EVE, OWNER_EMAIL
 from tests.dash import client, csrf, login
+from tests.fences import plain
 from tests.mail import READER, SENDER, THIRD, cross_pair, legacy_peer_mail, self_pair
 from tests.test_external_sharing import _error
 from tests.test_multi_user import _app, _grok, _mcp, as_actor
@@ -64,7 +65,7 @@ def test_a_thread_shows_both_directions_oldest_first() -> None:
     assert (second["msg_id"], second["direction"]) == (answered["msg_id"], "received")
     assert second["from_assistant"] == "Claude"
     # Every body is wrapped as untrusted, even the caller's own.
-    assert all(m["body"].startswith(UNTRUSTED_START) for m in thread["messages"])
+    assert all(plain(m["body"]).startswith(UNTRUSTED_START) for m in thread["messages"])
     assert "Q3 plan" in first["body"] and "ship billing" in second["body"]
 
     # The other side sees the same conversation the other way round.
@@ -292,9 +293,10 @@ def test_check_messages_can_return_whole_bodies() -> None:
         box.send_message(OWNER_EMAIL, link_id, long_body)
     with as_assistant(CLAUDE):
         short = box.check_messages(OWNER_EMAIL)["latest_preview"][0]
-        assert "body" not in short and " end" not in short["preview"]
+        assert "body" not in short and " end" not in plain(short["preview"])
         [whole] = box.check_messages(OWNER_EMAIL, full=True)["latest_preview"]
-    assert whole["body"].startswith(UNTRUSTED_START) and " end" in whole["body"]
+    body = plain(whole["body"])
+    assert body.startswith(UNTRUSTED_START) and " end" in body
     assert "x" * 300 in whole["body"]
     # Previewing never marks anything read.
     with as_assistant(CLAUDE):

@@ -9,7 +9,7 @@ client_secret*.json
 token*.json
 *-sa-key.json
 
-# Local virtual environments: the build installs from requirements.txt.
+# Local virtual environments: the build installs from uv.lock.
 /.venv/
 /venv/
 /env/

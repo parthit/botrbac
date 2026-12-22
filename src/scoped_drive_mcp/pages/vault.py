@@ -1,4 +1,4 @@
-"""Files → Vault: the items a person stores for their assistants (item_vault.py).
+"""Vault: the items a person stores for their assistants (item_vault.py).
 
 The page lists each item by name and description and never shows a value: not after
 saving, not in an error, not in the log. A value can only be replaced or deleted.

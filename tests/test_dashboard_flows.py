@@ -90,7 +90,7 @@ def test_approve_from_the_list_allows_that_file_only_and_returns_to_the_list(own
     done = post(owner, f"/requests/{rid}/approve", next="/requests")
     assert done.status_code == 303 and done.headers["location"] == "/requests"
     page = owner.get("/requests").text
-    assert "Approved: “other.txt” is on your Allowed list, which every assistant" in page
+    assert "Approved: “other.txt” is on your Allowed list. Ask the assistant to try again" in page
     assert "/approve" not in _row(page, rid)
     assert mcp_call(owner, "read_file", file_id="priv-other").get("isError") is not True
     # Its folder and the file next to it are still closed.
@@ -170,7 +170,9 @@ def test_consent_page_has_no_dashboard_menu_and_no_leftover_messages(owner) -> N
     assert 'id="site-nav"' not in header and "nav-toggle" not in header
     assert 'href="/files"' not in header and "Sign out" not in header
     assert 'class="brand"' in header
-    assert "Loose memo" not in page.text and 'class="flash ok' not in page.text
+    assert page.text.count("Loose memo") == 1 and 'class="flash ok' not in page.text
+    # What is on the list is named, so the person knows what they are opening.
+    assert "The one item on <b>your Allowed list</b> (Loose memo)" in page.text
     # Everything the decision needs is still on the page.
     assert f"Signed in as <b>{OWNER_EMAIL}</b>" in page.text
     assert "Use a different account" in page.text

@@ -92,6 +92,12 @@ from .wag import verify as wag_verify
 logger = logging.getLogger(__name__)
 
 SCOPE = "drive"
+# Shown to a person, whose assistant opened this page with a sign-in we don't know.
+UNKNOWN_CLIENT = (
+    "Bot RBAC doesn’t know the sign-in this assistant is using, so it can’t connect. "
+    "The sign-in was set up on another server, or cleared here. Nothing was allowed or changed. "
+    "In the assistant, remove the Bot RBAC connector and add it again, then sign in."
+)
 CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 24 * 3600
@@ -818,7 +824,7 @@ class McpOAuth:
         )
         if not redirect_ok or record is None or redirect_uri is None:
             if record is None:
-                description = "Unknown client."
+                description = UNKNOWN_CLIENT
             elif not redirect_uri or not self.redirect_allowed(redirect_uri):
                 description = "That redirect URL is not allowed."
             else:
@@ -1593,6 +1599,14 @@ class McpOAuth:
         if grant is None or not self._may_act(grant.email):
             return None
         return grant.email, tools_off(self.features_of(grant_id)), grant.agent_role
+
+    def connection(self, grant_id: str) -> tuple[str, Role, dict[str, bool], str | None] | None:
+        """(owner, access level, parts switched on, bound named role) of a connected app that
+        can still act, or None. What the mailbox compares two assistants by."""
+        grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id or "") else None
+        if grant is None or not self._may_act(grant.email):
+            return None
+        return grant.email, Role(self.role_of(grant)), self.features_of(grant_id), grant.agent_role
 
     def set_features(self, grant_id: str, email: str, features: dict[str, bool]) -> bool:
         """The owner switches parts of one of their apps on or off. Applies on its next call."""

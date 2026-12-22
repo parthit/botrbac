@@ -188,7 +188,7 @@ def test_login_page_is_public(c) -> None:
         (
             "/",
             (
-                "Give each AI agent a role",
+                "You pick what your AI assistants may use; everything else is refused.",
                 "OneDrive files you allow",
                 "Google Drive",
                 ">Privacy policy</a>",
@@ -230,6 +230,34 @@ def test_dashboard_not_configured(world) -> None:
     health = c.get("/health").json()
     assert health == {"status": "ok"}
     assert "SESSION_SECRET" not in str(health)
+
+
+def test_setup_page_lists_every_step_in_order_and_no_value(world) -> None:
+    app = build_app(
+        make_settings(owner_email=None, google_oauth_client_secret=None),
+        world.as_user(OWNER_EMAIL),
+        store=MemoryStore(),
+    )
+    page = client(app).get("/").text
+    order = ["The site’s address", "The admin", "Google sign-in", "The two secrets", "A database"]
+    places = [page.index(f"<b>{title}</b>") for title in order]
+    assert places == sorted(places)
+    assert "2 steps are left" in page
+    assert "/auth/callback" in page
+    settings = make_settings()
+    for secret in (settings.session_secret, settings.encryption_key):
+        assert secret is not None and secret.get_secret_value() not in page
+
+
+def test_every_required_setting_has_a_setup_step() -> None:
+    from scoped_drive_mcp.config import Settings
+    from scoped_drive_mcp.setup_check import setup_steps
+
+    empty = Settings()
+    named = {name for step in setup_steps(empty, on_vercel=True) for name in step.names}
+    for missing in empty.missing_settings():
+        assert named & set(missing.split(" / ")), missing
+    assert not any(step.done for step in setup_steps(empty, on_vercel=True))
 
 
 def test_setup_page_says_where_to_set_the_missing_names(world, monkeypatch) -> None:
@@ -590,7 +618,7 @@ def test_logout_form_post_as_the_browser(owner_c) -> None:
     login(owner_c)
     denied = owner_c.post("/logout", headers={"Origin": origin})
     assert denied.status_code == 403
-    assert "reload the page and try again" in denied.text
+    assert "reload it and try again" in denied.text
     assert "Back to home" in denied.text
     assert owner_c.get("/overview").status_code == 200
 
@@ -1034,13 +1062,13 @@ def test_row_actions_answer_json_so_only_the_row_updates(owner_c) -> None:
     assert r.json() == {
         "ok": True,
         "kind": "ok",
-        "message": "Allowed “Projects” for the assistant.",
+        "message": "Allowed “Projects” for your assistants.",
         "changed": True,
         # The Allowed tab's number, so the page can update it without a reload.
         "allow_count": 1,
     }
     # No flash left behind for the next full page load.
-    assert "for the assistant." not in owner_c.get("/files?tab=allowed").text.split("<h1>")[0]
+    assert "for your assistants." not in owner_c.get("/files?tab=allowed").text.split("<h1>")[0]
     assert "Projects" in owner_c.get("/files?tab=allowed").text
 
     r = _post_json(owner_c, "/revoke", file_id="proj", next="/browse")
@@ -1117,7 +1145,7 @@ def test_activity_page(owner_c) -> None:
     mcp_call(owner_c, "read_file", file_id="loose-doc")
     mcp_call(owner_c, "read_file", file_id="priv-secret")
     page = owner_c.get("/activity").text
-    assert "You allowed “Loose memo” for your assistant." in page
+    assert "You allowed “Loose memo” for your assistants." in page
     assert "Your assistant (viewer token) read “Loose memo”." in page
     # A denied read names the file from the access request it filed.
     assert (
@@ -1252,4 +1280,4 @@ def test_row_action_messages_carry_no_bidi_controls(owner_c, world) -> None:
         headers={"accept": "application/json"},
     )
     assert r.status_code == 200
-    assert r.json()["message"] == "Allowed \u201cinvoicegpj.exe\u201d for the assistant."
+    assert r.json()["message"] == "Allowed \u201cinvoicegpj.exe\u201d for your assistants."

@@ -225,9 +225,9 @@ def test_role_layers_from_the_cached_policy(home):
 
 
 def test_role_without_file_rules_does_not_restrict(home):
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     text = fslayers.role_file_text()
-    assert "[role] Full access" in text
+    assert "[role] No limits" in text
     assert parse_role_file(text) == []
 
 

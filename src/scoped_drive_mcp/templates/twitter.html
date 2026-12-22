@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "_tabs.html" import files_tabs %}
 {% block title %}Files from X{% endblock %}
+{% from "_stage.html" import stage %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('twitter', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
+{{ files_tabs('twitter', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 {% if not twitter_connected %}
 <div class="card empty" id="twitter-connect">
   <h2>X isn’t connected</h2>
@@ -15,7 +16,7 @@
   </form>
 </div>
 {% else %}
-<p class="muted lead">Your assistants can reach only the X accounts and lists you <b>Allow</b> here, and do only what you turn on below.{% if account %} Account: <b>@{{ account }}</b>.{% endif %}</p>
+<p class="muted lead">{{ stage("twitter") }} Your assistants can reach only the X accounts and lists you <b>Allow</b> here, and do only what you turn on below.{% if account %} Account: <b>@{{ account }}</b>.{% endif %}</p>
 
 <h2 id="x-actions">What your assistants may do on X</h2>
 <form class="stack" method="post" action="/twitter/actions" id="twitter-actions">

@@ -90,6 +90,9 @@ dev = [
 
 [tool.uv]
 default-groups = ["dev", "site"]
+# The one tool that builds the packages, at a version that was tried. The range below stays
+# for people who build with something else.
+build-constraint-dependencies = ["hatchling==1.33.0"]
 
 [build-system]
 # The SPDX `license` string and `license-files` (PEP 639) need hatchling 1.27 or newer.

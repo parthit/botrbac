@@ -1,17 +1,51 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
-{% from "_tabs.html" import activity_tabs %}
 {% block title %}Mailbox{% endblock %}
+{% from "_stage.html" import stage %}
 {% block content %}
-<h1>Activity</h1>
-{{ activity_tabs('mailbox', True) }}
+<h1>Mailbox {{ stage("mailbox") }}</h1>
 {% macro head(kind, mark, label, title) -%}
 <div class="card-head"><h3>{{ title }}</h3><span class="pill {{ kind }}"><span aria-hidden="true">{{ mark }}</span> {{ label }}</span></div>
 {%- endmacro %}
 {% macro back() %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="/activity?tab=mailbox">{% endmacro %}
+{#- Shown only where the reader may do more than the sender: ticking it accepts exactly
+    the two levels named here (the value is a fingerprint of them). -#}
+{% macro accept_box(side, name, token, required=False, me=False) %}
+<label class="check"><input type="checkbox" name="{{ name }}" value="{{ token }}"{% if required %} required{% endif %}> <span>{% if me %}Yes, treat {{ side.name }} as me although {{ side.other }} may do more{% else %}Also let {{ side.other }} act on what {{ side.name }} sends without asking me{% endif %} <span class="muted hint">{{ side.name }}: {{ access_text(side.access) }}. {{ side.other }}: {{ access_text(side.other_access) }}. {{ side.other }} may do more: {{ access_more(side.other_access, side.access) }}. {{ side.name }}, or something it read, could use that.</span></span></label>
+{% endmacro %}
+{% if wake_asks %}
+<section id="wake-asks" aria-labelledby="wake-asks-title">
+<h2 id="wake-asks-title">Wake-up changes to approve</h2>
+<p class="muted">A wake-up address is pinged when mail arrives for an assistant. The ping has no message text, but it shows when your assistants talk, and it starts whatever is at that address.</p>
+{% for w in wake_asks %}
+<div class="card" id="wake-ask-{{ w.id }}">
+  {{ head("pending", "●", "Needs your approval", w.label ~ " wants a new wake-up address") }}
+  <dl class="grant">
+    <dt>Asked by</dt><dd>{{ w.label }}, {{ w.at | when }}, not by you</dd>
+    <dt>New address</dt><dd><b>{{ w.host }}</b><br><code>{{ w.url }}</code></dd>
+    <dt>Now</dt><dd>{% if w.now_url %}<b>{{ w.now_host }}</b><br><code>{{ w.now_url }}</code>{% else %}No wake-up (the last one was removed){% endif %}</dd>
+    <dt>This request ends</dt><dd>{{ w.until | when(date_only=True) }}</dd>
+  </dl>
+  <p class="muted">Approve only if you asked for this change. Until then the wake-up stays as it is.</p>
+  <div class="actions">
+    {% for act, words, css in (("approve", "Approve new address", "primary"), ("decline", "Decline", "danger")) %}
+    <form class="inline" method="post" action="/bridge/webhook">
+      {{ back() }}
+      <input type="hidden" name="app" value="{{ w.app or "account" }}">
+      <input type="hidden" name="ask" value="{{ w.id }}">
+      <input type="hidden" name="action" value="{{ act }}">
+      <button class="{{ css }}" type="submit">{{ words }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</div>
+{% endfor %}
+</section>
+{% endif %}
 <section id="pairs" aria-labelledby="pairs-title">
 <h2 id="pairs-title">Paired assistants</h2>
 <p class="muted">Let two of your own assistants, say Claude and Cursor, message each other: ask one to start a pairing and the other to join with its code, then approve here. Each still opens only what it could before.</p>
+<p class="muted" id="pairs-people">Pairing with another <b>person</b>, to share files? That is on <a href="/sharing">Sharing › Pairings</a>.</p>
 {% for link in pairs %}
 {% set pair = link.assistants | join(" ↔ ") %}
 <div class="card" id="link-{{ link.link_id }}">
@@ -27,7 +61,11 @@
     <li><b>{{ side.name }}</b>: {% if side.last_seen %}last here {{ side.last_seen | when }}{% else %}not seen yet{% endif %}{% if side.status %} · “{{ side.status }}”{% endif %}{% if side.about %}<br><span>{{ side.about }}</span>{% endif %}</li>
     {% endfor %}
   </ul>
-  <form method="post" action="/bridge/{{ link.link_id }}/autonomy" id="autonomy-{{ link.link_id }}"{% if d.autonomy != "act" %} data-confirm="Let these two assistants act on each other’s requests without asking you first? Each still uses only the files and tools it already has, and every message stays listed here."{% endif %}>
+  {% set differ = d.sides | selectattr("accept_act") | list %}
+  <dl class="grant pair-access" id="access-{{ link.link_id }}">
+    {% for side in d.sides %}<dt>{{ side.name }} may</dt><dd>{{ access_text(side.access) }}</dd>{% endfor %}
+  </dl>
+  <form method="post" action="/bridge/{{ link.link_id }}/autonomy" id="autonomy-{{ link.link_id }}"{% if d.autonomy != "act" %} data-confirm="Let {% for side in d.sides %}{{ side.name }} ({{ access_text(side.access) }}){% if not loop.last %} and {% endif %}{% endfor %} act on each other’s requests without asking you first? {% for side in differ %}{{ side.other }} may do more than {{ side.name }}, so it keeps asking you about what {{ side.name }} sends unless you ticked the box. {% endfor %}Each still uses only the files and tools it already has, and every message stays listed here."{% endif %}>
     {{ back() }}
     {% if d.autonomy == "act" %}
     <p><span class="pill ok"><span aria-hidden="true">✓</span> Works without asking</span> <span class="muted">Each may do what the other asks with the tools it already has, and reply, without waiting for you.</span></p>
@@ -35,20 +73,39 @@
     <div class="actions"><button type="submit">Ask me first again</button></div>
     {% else %}
     <p class="muted">Each assistant shows you what the other asked and waits for your yes.</p>
+    {% for side in differ %}{{ accept_box(side, "accept_" ~ side.side, side.accept_act) }}{% endfor %}
     <input type="hidden" name="mode" value="act">
     <div class="actions"><button type="submit">Let them work without asking</button></div>
     {% endif %}
   </form>
+  {% if d.autonomy == "act" %}
+  {% for side in differ if not side.act_covered %}
+  <form class="warn" method="post" action="/bridge/{{ link.link_id }}/autonomy" id="held-{{ link.link_id }}-{{ side.side }}">
+    {{ back() }}
+    <p><b>{{ side.other }} still asks you</b> before it acts on what {{ side.name }} sends, because it may do more than {{ side.name }}.</p>
+    <input type="hidden" name="mode" value="act">
+    {#- The other side's own answer, so saving this one does not take it back. -#}
+    {% for o in differ if o.side != side.side and o.act_covered %}<input type="hidden" name="accept_{{ o.side }}" value="{{ o.accept_act }}">{% endfor %}
+    {{ accept_box(side, "accept_" ~ side.side, side.accept_act, True) }}
+    <div class="actions"><button type="submit">Allow this too</button></div>
+  </form>
+  {% endfor %}
+  {% endif %}
   {% for side in d.sides %}
-  <form method="post" action="/bridge/{{ link.link_id }}/trust" id="trust-{{ link.link_id }}-{{ side.side }}"{% if not side.as_me %} data-confirm="Treat what {{ side.name }} asks {{ side.other }} as asked by you? {{ side.other }} will no longer see {{ side.name }}’s messages marked as untrusted, and may act on them as on your own request. Anything {{ side.name }} read in a file, page or post could reach {{ side.other }} this way. Don’t turn this on if {{ side.name }} reads things you don’t trust."{% endif %}>
+  <form method="post" action="/bridge/{{ link.link_id }}/trust" id="trust-{{ link.link_id }}-{{ side.side }}"{% if not side.as_me %} data-confirm="Treat what {{ side.name }} ({{ access_text(side.access) }}) asks {{ side.other }} ({{ access_text(side.other_access) }}) as asked by you? {{ side.other }} will no longer see {{ side.name }}’s messages marked as untrusted, and may act on them as on your own request.{% if side.accept_me %} Warning: {{ side.other }} may do more than {{ side.name }}, so {{ side.name }} could get done what it may not do itself.{% endif %} Anything {{ side.name }} read in a file, page or post could reach {{ side.other }} this way. Don’t turn this on if {{ side.name }} reads things you don’t trust."{% endif %}>
     {{ back() }}
     <input type="hidden" name="key" value="{{ side.side }}">
     {% if side.as_me %}
+    {% if side.me_covered %}
     <p><span class="pill ok"><span aria-hidden="true">✓</span> Treated as you</span> <span class="muted">{{ side.other }} takes what {{ side.name }} asks as asked by you.</span></p>
+    {% else %}
+    <p class="warn"><b>On hold:</b> you chose to treat what {{ side.name }} asks as asked by you, but {{ side.other }} may do more than {{ side.name }} ({{ access_more(side.other_access, side.access) }}). It is marked as coming from an assistant until you stop this and choose it again.</p>
+    {% endif %}
     <input type="hidden" name="mode" value="off">
     <div class="actions"><button type="submit">Stop treating {{ side.name }} as me</button></div>
     {% else %}
     <input type="hidden" name="mode" value="on">
+    {% if side.accept_me %}{{ accept_box(side, "accept", side.accept_me, True, True) }}{% endif %}
     <div class="actions"><button type="submit">Treat what {{ side.name }} asks {{ side.other }} as me</button></div>
     {% endif %}
   </form>
@@ -98,7 +155,11 @@
   </form>
   {% elif link.status == "pending_approval" %}
   {{ head("pending", "●", "Needs your approval", pair) }}
-  <p class="muted">These two assistants want to message each other.</p>
+  <p class="muted">These two assistants want to message each other. Approve only if you asked for this.</p>
+  <dl class="grant">
+    <dt>Invite</dt><dd>{{ started_text(link.made_by) }}</dd>
+    <dt>Joined</dt><dd>{{ started_text(link.started_by) }}</dd>
+  </dl>
   <div class="actions">
     <form class="inline" method="post" action="/bridge/{{ link.link_id }}/approve">
       {{ back() }}

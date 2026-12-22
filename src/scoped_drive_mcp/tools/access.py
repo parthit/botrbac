@@ -1,38 +1,40 @@
-"""Tools for asking the owner for access to something outside the shared items."""
+"""Tools for asking the person for access to something outside the shared items."""
 
 from typing import Annotated, Any, Literal
 
 from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from ..access import AccessService
 from ..auth import current_principal
-from ..policy import PayloadToolError, require
+from ..policy import CodedToolError, PayloadToolError, require
 from .common import READ_ONLY, WRITE, _run
 
 
+def _not_configured() -> CodedToolError:
+    return CodedToolError(
+        "not_configured", "access requests are not configured (APP_BASE_URL is not set)"
+    )
+
+
 def register(mcp: FastMCP, access: AccessService | None) -> None:
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Access: ask for an item", annotations=WRITE)
     @require("request_access")
     async def request_access(
         description: Annotated[
-            str, Field(description="What you need, in words the owner will recognise.")
+            str, Field(description="What you need, in words your human will recognise.")
         ],
-        reason: Annotated[str, Field(description="Why you need it. The owner reads this.")],
-        file_id: Annotated[
-            str | None, Field(description="The item's id, if you know it. Omit otherwise.")
-        ] = None,
+        reason: Annotated[str, Field(description="Why you need it.")],
+        file_id: Annotated[str | None, Field(description="The item's id, if you know it.")] = None,
         service: Annotated[
             Literal["google_drive", "onedrive"],
-            Field(description="Where the item lives: google_drive (default) or onedrive."),
+            Field(description="Where the item is."),
         ] = "google_drive",
     ) -> dict[str, Any]:
-        """Ask the owner for access to a file or folder you cannot see. Describe what you
-        need (and give file_id if you know it). service is "onedrive" for a OneDrive item.
-        Show the returned approval_url to the user."""
+        """Ask your human for a file or folder you cannot see. Show them the returned
+        approval_url."""
         if access is None:
-            raise ToolError("access requests are not configured (APP_BASE_URL is not set)")
+            raise _not_configured()
         principal = current_principal.get()
         result = await _run(
             access.request_access,
@@ -47,14 +49,14 @@ def register(mcp: FastMCP, access: AccessService | None) -> None:
             raise PayloadToolError(result)
         return result
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(title="Access: check a request", annotations=READ_ONLY)
     @require("check_access_request")
     async def check_access_request(
         request_id: Annotated[
             str, Field(description="The request_id an access_required answer gave you.")
         ],
     ) -> dict[str, Any]:
-        """Check whether the owner approved or denied an access request."""
+        """Check whether your human approved or denied an access request."""
         if access is None:
-            raise ToolError("access requests are not configured (APP_BASE_URL is not set)")
+            raise _not_configured()
         return await _run(access.check_access_request, request_id)

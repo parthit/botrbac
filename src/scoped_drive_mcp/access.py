@@ -107,6 +107,10 @@ class AccessRequest:
     # The item's Drive type when the request was filed (a folder allows everything in it).
     # None for requests filed before this was kept, or when Drive did not say.
     mime_type: str | None = None
+    # Which connection asked (audit.app_tag), as the server knew it from the call: two apps
+    # may register the same name. None for an API token, and for requests from before this
+    # was kept, which are told apart by `token_name` as they always were.
+    app: str | None = None
 
     @property
     def is_onedrive(self) -> bool:
@@ -142,7 +146,8 @@ class AccessRequest:
         )
         return (
             f"Allow “{self.file_name}”? {allowed} It goes on your Allowed list, which every "
-            "assistant you connected can use."
+            "assistant you connected can use (one limited to a file list sees it only once "
+            "you add it to that list)."
         )
 
     def to_json(self) -> str:
@@ -160,7 +165,24 @@ def _slot(file_id: str, source: str = SOURCE_DRIVE) -> str:
     return f"onedrive:{file_id}" if source == SOURCE_ONEDRIVE else file_id
 
 
-def _denied_key(file_id: str, token_name: str | None) -> str:
+def _pending_key(slot: str, app: str | None) -> str:
+    """Where the request waiting for an item is noted, one per app that asked for it."""
+    return f"req:pending:{slot}" + (f":app:{app}" if app else "")
+
+
+def _caller_app() -> str | None:
+    """The tag of the connected app making this call, from its token. None for an API token
+    (it has no connection of its own) and on the dashboard."""
+    from .audit import app_tag
+    from .auth import current_principal
+
+    principal = current_principal.get()
+    return app_tag(principal.grant_id) if principal and principal.grant_id else None
+
+
+def _denied_key(file_id: str, token_name: str | None, app: str | None = None) -> str:
+    if app:
+        return f"req:denied:{file_id}:app:{app}"
     # An assistant with no name (rare) still gets its own slot, apart from named ones. The
     # name is hashed so any characters in it are safe inside a key.
     actor = hashlib.sha256((token_name or "-").encode()).hexdigest()[:24]
@@ -184,11 +206,22 @@ class AccessRequests:
         self.on_create = on_create
 
     def recent_denial(
-        self, file_id: str, token_name: str | None, source: str = SOURCE_DRIVE
+        self,
+        file_id: str,
+        token_name: str | None,
+        source: str = SOURCE_DRIVE,
+        app: str | None = None,
     ) -> AccessRequest | None:
-        """The request the owner denied for this file and assistant within DENIAL_WINDOW."""
-        file_id = _slot(file_id, source)
-        key = _denied_key(file_id, token_name)
+        """The request the owner denied for this file and app within DENIAL_WINDOW. A
+        denial from before requests named their app holds for every app of that name."""
+        slot = _slot(file_id, source)
+        if app is not None:
+            own = self._denial(slot, _denied_key(slot, token_name, app))
+            if own is not None:
+                return own
+        return self._denial(slot, _denied_key(slot, token_name))
+
+    def _denial(self, file_id: str, key: str) -> AccessRequest | None:
         raw = self.store.get(key)
         if not raw:
             return None
@@ -252,14 +285,24 @@ class AccessRequests:
     def save(self, req: AccessRequest) -> None:
         self.store.set(f"req:{req.id}", req.to_json(), ex=REQUEST_TTL)
 
-    def pending_for(self, file_id: str, source: str = SOURCE_DRIVE) -> AccessRequest | None:
-        rid = self.store.get(f"req:pending:{_slot(file_id, source)}")
-        if not rid:
-            return None
-        req = self.get(rid)
-        if req is None or req.status != PENDING:
-            return None
-        return req
+    def pending_for(
+        self,
+        file_id: str,
+        source: str = SOURCE_DRIVE,
+        app: str | None = None,
+        token_name: str | None = None,
+    ) -> AccessRequest | None:
+        """The request waiting for this item from the same app. One from before requests
+        named their app is matched by the app's name."""
+        slot = _slot(file_id, source)
+        for key in dict.fromkeys((_pending_key(slot, app), _pending_key(slot, None))):
+            rid = self.store.get(key)
+            req = self.get(rid) if rid else None
+            if req is None or req.status != PENDING:
+                continue
+            if app is None or req.app == app or (req.app is None and req.token_name == token_name):
+                return req
+        return None
 
     def create(
         self,
@@ -273,13 +316,14 @@ class AccessRequests:
         max_pending: int | None = None,
         source: str = SOURCE_DRIVE,
         mime_type: Callable[[], str | None] | None = None,
+        app: str | None = None,
     ) -> tuple[AccessRequest, bool]:
-        """Create a pending request, or return the existing pending one for `file_id`.
+        """Create a pending request, or return this app's pending one for `file_id`.
         Returns (request, created). Raises TooManyPending when `max_pending` requests
         from this app are already waiting: nothing is saved then. `mime_type` is asked
         only when a new request is saved."""
         if file_id is not None:
-            existing = self.pending_for(file_id, source)
+            existing = self.pending_for(file_id, source, app, token_name)
             if existing is not None:
                 # An assistant that hit a refusal can say afterwards what the item is, so
                 # the approval page names it in words (Google does not tell us its name).
@@ -292,7 +336,7 @@ class AccessRequests:
                         self.save(fresh)
                         existing = fresh
                 return existing, False
-        if max_pending is not None and self.pending_from(token_name) >= max_pending:
+        if max_pending is not None and self.pending_from(token_name, app) >= max_pending:
             raise TooManyPending(max_pending)
         req = AccessRequest(
             id=new_request_id(),
@@ -304,10 +348,11 @@ class AccessRequests:
             reason=reason,
             source=source,
             mime_type=mime_type() if mime_type is not None else None,
+            app=app,
         )
         self.save(req)
         if file_id is not None:
-            self.store.set(f"req:pending:{_slot(file_id, source)}", req.id, ex=REQUEST_TTL)
+            self.store.set(_pending_key(_slot(file_id, source), app), req.id, ex=REQUEST_TTL)
         self.store.lpush(INDEX_KEY, req.id)
         self.store.ltrim(INDEX_KEY, 0, INDEX_MAX - 1)
         self.store.lpush(PENDING_INDEX, req.id)
@@ -335,23 +380,26 @@ class AccessRequests:
         req.granted_name = granted_name
         self.save(req)
         slot = _slot(req.file_id, req.source) if req.file_id is not None else None
-        if slot is not None and self.store.get(f"req:pending:{slot}") == req.id:
-            self.store.delete(f"req:pending:{slot}")
+        if slot is not None and self.store.get(_pending_key(slot, req.app)) == req.id:
+            self.store.delete(_pending_key(slot, req.app))
         if status != PENDING:
             self.store.lrem(PENDING_INDEX, req.id)
         if status == DENIED and slot is not None:
             self.store.set(
-                _denied_key(slot, req.token_name),
+                _denied_key(slot, req.token_name, req.app),
                 f"{req.id} {self.clock():.3f}",
                 ex=DENIAL_WINDOW,
             )
         return req
 
-    def pending_from(self, token_name: str | None) -> int:
-        """How many waiting requests this app filed. Read only when it files another."""
+    def pending_from(self, token_name: str | None, app: str | None = None) -> int:
+        """How many waiting requests this app filed. Read only when it files another. One
+        that names no app counts for every app of that name."""
         count = 0
         for req in self.get_many(self.store.lrange(PENDING_INDEX, 0, -1)).values():
-            if req is not None and req.status == PENDING and req.token_name == token_name:
+            if req is None or req.status != PENDING:
+                continue
+            if req.app == app if app and req.app else req.token_name == token_name:
                 count += 1
         return count
 
@@ -458,7 +506,9 @@ class AccessService:
             and fields.get("source", SOURCE_DRIVE) == SOURCE_DRIVE
         ):
             fields["mime_type"] = lambda: kind(file_id)
-        req, created = self.requests.create(max_pending=self.max_pending, **fields)
+        req, created = self.requests.create(
+            max_pending=self.max_pending, app=_caller_app(), **fields
+        )
         if created and self.notify is not None:
             try:
                 self.notify(req)
@@ -476,7 +526,7 @@ class AccessService:
             "approval_url": self.approval_url(req.id),
             "file_id": req.file_id,
             "message": (
-                "This item is not on the owner's Allowed list. Show the user this approval link "
+                "This item is not on your human's Allowed list. Show your human this approval link "
                 f"and ask them to approve access: {self.approval_url(req.id)} . After they "
                 "approve, retry the same call (or check with check_access_request using "
                 "request_id)."
@@ -487,13 +537,13 @@ class AccessService:
             # sign-in can open from a made-up id (audit 2026-12-11).
             out["message"] += (
                 " If you know what it is, call request_access with this file_id and a short "
-                "description so the user knows what they are approving."
+                "description so your human knows what they are approving."
             )
         if req.is_onedrive:
             out["service"] = SOURCE_ONEDRIVE
             out["message"] = (
                 "That OneDrive item is not allowed for assistants, or does not exist. Show "
-                f"the user this approval link: {self.approval_url(req.id)} . If they approve, "
+                f"your human this approval link: {self.approval_url(req.id)} . If they approve, "
                 "retry the same call (or check with check_access_request using request_id)."
             )
         return out
@@ -505,8 +555,8 @@ class AccessService:
             "request_id": req.id,
             "file_id": req.file_id,
             "message": (
-                "The owner denied access to this item. Do not retry it or ask again. "
-                "Tell the user you cannot open it. If they change their mind, they can "
+                "Your human denied access to this item. Do not retry it or ask again. "
+                "Tell your human you cannot open it. If they change their mind, they can "
                 "allow it themselves on the dashboard."
             ),
         }
@@ -536,9 +586,9 @@ class AccessService:
                 "file_id": file_id,
                 "owner": owner,
                 "message": (
-                    f"This file is not in the user's own Drive. {owner} shares it with them "
-                    f'through a pairing. Use read_shared_file(owner="{owner}", '
-                    f'file_id="{file_id}") or download_shared_file with the same owner. '
+                    f"This file is not in your human's own Drive. {owner} shares it with them "
+                    f'through a pairing. Use read_file(service="shared", owner="{owner}", '
+                    f'file_id="{file_id}") or download_file with the same service and owner. '
                     "No approval is needed, and none was requested."
                 ),
             }, None
@@ -548,7 +598,7 @@ class AccessService:
             "error": "not_found",
             "file_id": file_id,
             "message": (
-                "No file with this id is in the user's Google Drive, or their account cannot "
+                "No file with this id is in your human's Google Drive, or their account cannot "
                 "open it, so there is nothing to approve and no approval link was created. "
                 "Check the id with search_files or list_folder, or call request_access "
                 "without file_id and describe what you need."
@@ -561,7 +611,7 @@ class AccessService:
         A recent denial for the same file and assistant is returned as is: no new
         request is opened (see DENIAL_WINDOW). Ids that cannot be approved here (not in
         the person's Drive, or shared by a paired person) file no request either."""
-        denied = self.requests.recent_denial(file_id, token_name)
+        denied = self.requests.recent_denial(file_id, token_name, app=_caller_app())
         if denied is not None:
             return self._denied_payload(denied)
         unreachable, name = self._lookup(file_id)
@@ -590,7 +640,7 @@ class AccessService:
         clean = normalize_item_id(item_id)
         if clean is None or self.onedrive_allowed is None:
             return None
-        denied = self.requests.recent_denial(clean, token_name, SOURCE_ONEDRIVE)
+        denied = self.requests.recent_denial(clean, token_name, SOURCE_ONEDRIVE, _caller_app())
         if denied is not None:
             return self._denied_payload(denied)
         try:
@@ -609,8 +659,8 @@ class AccessService:
         out: dict[str, Any] = {
             "error": "too_many_requests",
             "message": (
-                f"This app already has {limit} access requests waiting for the user, so no "
-                "new one was created and there is no approval link. Ask the user to approve "
+                f"This app already has {limit} access requests waiting for your human, so no "
+                "new one was created and there is no approval link. Ask your human to approve "
                 "or deny the waiting requests on the dashboard's Requests page, then try again."
             ),
         }
@@ -648,7 +698,7 @@ class AccessService:
                     "file_id": file_id,
                     "message": "You already have access to this item.",
                 }
-            denied = self.requests.recent_denial(file_id, token_name)
+            denied = self.requests.recent_denial(file_id, token_name, app=_caller_app())
             if denied is not None:
                 return self._denied_payload(denied)
         else:
@@ -678,7 +728,7 @@ class AccessService:
             "request_id": req.id,
             "approval_url": self.approval_url(req.id),
             "message": (
-                "Show the user this link so they can approve or deny the request: "
+                "Show your human this link so they can approve or deny the request: "
                 f"{self.approval_url(req.id)} . Then call check_access_request with request_id."
             ),
         }
@@ -703,7 +753,7 @@ class AccessService:
                     "file_id": clean,
                     "message": "You already have access to this item.",
                 }
-            denied = self.requests.recent_denial(clean, token_name, SOURCE_ONEDRIVE)
+            denied = self.requests.recent_denial(clean, token_name, SOURCE_ONEDRIVE, _caller_app())
             if denied is not None:
                 return self._denied_payload(denied)
         try:
@@ -733,16 +783,19 @@ class AccessService:
             out["granted_name"] = req.granted_name
             if req.granted_id:
                 label = f"\u201c{req.granted_name}\u201d" if req.granted_name else "the item"
-                lister = "onedrive_list_folder" if req.is_onedrive else "list_folder"
+                lister = "list_folder"
+                if req.is_onedrive:
+                    lister += ' with service="onedrive"'
                 out["message"] = (
-                    f"Approved. The user shared {label} (id {req.granted_id}) with you. "
-                    f"Retry your call; if they shared a folder, use {lister} with that id."
+                    f"Approved. Your human shared {label} (id {req.granted_id}) with you. "
+                    f"Retry your call; if they shared a folder, use {lister} and that id "
+                    "as folder_id."
                 )
             else:
                 out["message"] = "Approved. Retry your call."
         elif req.status == DENIED:
-            out["message"] = "The user denied this request. Do not retry it."
+            out["message"] = "Your human denied this request. Do not retry it."
         else:
-            out["message"] = "Still waiting for the user. Remind them of the approval link."
+            out["message"] = "Still waiting for your human. Remind them of the approval link."
             out["approval_url"] = self.approval_url(req.id)
         return out

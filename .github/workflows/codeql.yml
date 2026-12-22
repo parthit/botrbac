@@ -2,7 +2,7 @@ name: CodeQL
 
 # Static analysis of the Python code (the server and the botrbac CLI) and the JavaScript
 # (the dashboard's scripts and the Node signer). Findings appear under Security → Code
-# scanning. Needs code scanning's "default setup" switched off: see docs/releasing.md.
+# scanning. Needs code scanning's "default setup" switched off: see docs/maintainers/releasing.md.
 on:
   pull_request:
     branches: [main]

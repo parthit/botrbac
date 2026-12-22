@@ -87,6 +87,13 @@ def bind(src: Path, dst: str, *, read_only: bool = False) -> list[str]:
     return ["--mount", out.getvalue()]
 
 
+# Processes and threads at once: far above what a big build with several agents uses.
+PIDS_LIMIT = 8192
+ROOT_CAPABILITIES = (
+    "CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETPCAP", "SETUID",
+)  # fmt: skip
+
+
 def docker_args(
     *,
     engine: str,
@@ -115,6 +122,13 @@ def docker_args(
         # Mounting FUSE needs CAP_SYS_ADMIN in the sandbox. Only the filesystem (root) keeps
         # it; the entrypoint drops every capability before it starts the agent.
         "--cap-add", "SYS_ADMIN",
+        # Of Docker's usual capabilities, root in the sandbox keeps only what it uses: to
+        # become the agent, to act on the shared folder's files, and to stop its helpers.
+        "--cap-drop", "ALL",
+        *(word for name in ROOT_CAPABILITIES for word in ("--cap-add", name)),
+        "--security-opt", "no-new-privileges",
+        # A runaway loop of processes stops here, not at the computer's own limit.
+        "--pids-limit", str(PIDS_LIMIT),
         # Docker's default AppArmor profile refuses the FUSE mount on Ubuntu hosts.
         "--security-opt", "apparmor=unconfined",
         # In clone mode the agent works on a copy, so the folder itself is never written.

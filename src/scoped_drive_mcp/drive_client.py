@@ -156,7 +156,7 @@ def drive_not_connected_message(base_url: str | None = None) -> str:
     where = f" ({base_url.rstrip('/')}/connect)" if base_url else ""
     return (
         "Google Drive is not connected for this account, so there is nothing to read yet. "
-        f"Ask the user to open Connections on the Bot RBAC dashboard{where}, connect Google "
+        f"Ask your human to open Connections on the Bot RBAC dashboard{where}, connect Google "
         "Drive under Services, then try again."
     )
 
@@ -165,7 +165,7 @@ def drive_not_connected_message(base_url: str | None = None) -> str:
 # thing the Files page says under "Reconnect Google Drive" (templates/browse.html).
 DRIVE_CONNECTION_ENDED = (
     "Google ended this account's Google Drive connection, or the Google client settings "
-    "changed, so nothing can be read. Ask the user to open Connections on the Bot RBAC "
+    "changed, so nothing can be read. Ask your human to open Connections on the Bot RBAC "
     "dashboard, reconnect Google Drive under Services, then try again."
 )
 
@@ -792,8 +792,12 @@ class RoutingDriveClient:
         token_for: Callable[[str], str | None],
         factory: Callable[[str], DriveClient],
         not_connected_message: str = OWNER_NOT_SIGNED_IN,
+        *,
+        strict: bool = False,
     ):
         self._admin = admin_client
+        # With `strict` a call with no actor set raises, instead of using the admin's Drive.
+        self._strict = strict
         self._not_connected_message = not_connected_message
         self._admin_email = admin_email
         self._token_for = token_for
@@ -821,9 +825,9 @@ class RoutingDriveClient:
             check()
 
     def _client(self) -> DriveClient:
-        from .auth import current_actor
+        from .auth import current_actor, require_actor
 
-        actor = current_actor.get()
+        actor = require_actor() if self._strict else current_actor.get()
         if not actor or actor == self._admin_email:
             return self._admin
         # One read of the stored sign-in per request and account, not one per Drive call

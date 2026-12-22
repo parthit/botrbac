@@ -16,10 +16,9 @@
     var setNav = function (open, returnFocus) {
       nav.classList.toggle("open", open);
       navBtn.setAttribute("aria-expanded", open ? "true" : "false");
-      // The phone menu shows the account section (Settings, Sign out) already open:
-      // Settings lives there now, and should not need a second tap.
-      var acct = nav.querySelector("details.account");
-      if (acct && open) acct.open = true;
+      // The phone menu shows its two sections (More, and the account) already open, so
+      // nothing in it needs a second tap.
+      if (open) Array.prototype.forEach.call(nav.querySelectorAll("details"), function (d) { d.open = true; });
       if (!open && returnFocus) navBtn.focus();
     };
     var navOpen = function () { return nav.classList.contains("open"); };
@@ -38,23 +37,25 @@
     });
   }
 
-  var account = document.querySelector("details.account");
-  if (account) {
-    // While the phone menu is open the account section stays open inside it (see setNav).
-    var inPhoneMenu = function () {
-      var siteNav = document.getElementById("site-nav");
-      return !!siteNav && siteNav.classList.contains("open");
-    };
+  // The header's two menus (Extras, and the account): one open at a time, closed by a click
+  // elsewhere, by Escape, and when focus leaves. In the phone menu both stay open (setNav).
+  var menus = Array.prototype.slice.call(document.querySelectorAll("details.account, details.nav-more"));
+  var inPhoneMenu = function () { return !!nav && nav.classList.contains("open"); };
+  menus.forEach(function (menu) {
     document.addEventListener("click", function (event) {
-      if (account.open && !account.contains(event.target) && !inPhoneMenu()) account.open = false;
+      if (menu.open && !menu.contains(event.target) && !inPhoneMenu()) menu.open = false;
     });
     document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && account.open && !inPhoneMenu()) {
-        account.open = false;
-        account.querySelector("summary").focus();
+      if (event.key === "Escape" && menu.open && !inPhoneMenu()) {
+        menu.open = false;
+        menu.querySelector("summary").focus();
       }
     });
-  }
+    menu.addEventListener("focusout", function (event) {
+      var to = event.relatedTarget;
+      if (to && !menu.contains(to) && !inPhoneMenu()) menu.open = false;
+    });
+  });
 
   function fallbackCopy(value) {
     var area = document.createElement("textarea");
@@ -128,7 +129,7 @@
 
   // The Terminal role page: tick boxes, the shell's programs and typed patterns are one
   // list. This keeps them in step: a tool a wider pattern already allows is marked, each
-  // group counts what it allows, and All / Read-only / None tick a whole group. Without
+  // group counts what it allows, and All / Look only / None tick a whole group. Without
   // JavaScript the page still saves; the server works out the same list.
   var editor = document.querySelector("form[data-role-editor]");
   if (editor) {
@@ -137,6 +138,8 @@
     var programs = editor.querySelector("#programs");
     var sum = editor.querySelector("#role-sum");
     var shellOpen = editor.querySelector("#shell-open");
+    var anything = editor.querySelector("#shell-anything");
+    var anyNames = anything ? anything.getAttribute("data-names").split(" ") : [];
     var toolBoxes = editor.querySelectorAll("input[data-tool]");
     var lines = function (text) {
       return (text || "").split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
@@ -177,6 +180,15 @@
       (programs ? programs.value : "").split(/[,\s]+/).forEach(function (n) { if (n) names.push(n.replace(/^cmd\//, "")); });
       lines(area && area.value).forEach(function (p) { if (p.indexOf("cmd/") === 0) names.push(p.slice(4)); });
       if (shellOpen) shellOpen.hidden = names.length > 0;
+      if (anything) {
+        var free = names.filter(function (n, i) {
+          if (names.indexOf(n) !== i) return false;
+          if (n.slice(-1) === "*") return anyNames.some(function (k) { return k.indexOf(n.slice(0, -1)) === 0; });
+          return anyNames.indexOf(n.replace(/-?[0-9][0-9.]*$/, "")) !== -1 || anyNames.indexOf(n) !== -1;
+        });
+        anything.hidden = !free.length;
+        anything.querySelector("[data-which]").textContent = free.join(", ");
+      }
       if (sum) {
         var everything = lines(area && area.value).indexOf("*") !== -1;
         var text = everything ? "Allows every tool." : "Allows " + allowed + " of the " + toolBoxes.length + " tools listed.";
@@ -435,6 +447,13 @@
   function setAllowCount(n) {
     var count = document.querySelector('.tabs a[href="/files?tab=allowed"] .count');
     if (count) count.textContent = String(n);
+    // The "waiting to connect" banner (_waiting.html) follows too.
+    var waiting = document.getElementById("unfinished-connection");
+    if (!waiting) return;
+    Array.prototype.forEach.call(waiting.querySelectorAll("[data-waiting]"), function (part) {
+      part.hidden = (part.getAttribute("data-waiting") === "yes") !== n > 0;
+    });
+    waiting.querySelector("a.btn").classList.toggle("primary", n > 0);
   }
 
   // Tabs stay on one row and scroll sideways on a narrow screen; keep the current one in view.
@@ -953,9 +972,10 @@
         });
       });
     }
-    var done = requestId ? "/requests/" + requestId : next;
     return chain.then(function () {
-      window.location.assign(done);
+      // `next` is this page's own address, so showing the result is a reload.
+      if (requestId) window.location.assign("/requests/" + encodeURIComponent(requestId));
+      else window.location.reload();
     }).catch(function (err) {
       if (err && err.message === "shown") return;
       var note = document.getElementById("pick-error");
@@ -1671,7 +1691,7 @@
   var PAGE = /^\/(?:$|overview$|inbox$|files$|connections$|requests(?:\/[^/.]+)?$|sharing$|shared\/(?:browse|search)$|keys\/[^/.]+$|activity$|settings$|admin$|device$|terminal(?:$|\/roles(?:\/[^/.]+)?$|\/activity$|\/sessions\/[^/.]+$))/;
   var TITLES = {
     "/": "Overview", "/overview": "Overview", "/inbox": "Inbox", "/files": "Files", "/connections": "Connections",
-    "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
+    "/files?tab=vault": "Vault", "/activity?tab=mailbox": "Mailbox", "/requests": "Requests", "/sharing": "Sharing", "/activity": "Activity",
     "/settings": "Settings", "/admin": "People", "/terminal": "Terminal",
     "/terminal/roles": "Terminal roles", "/terminal/activity": "Terminal activity",
     "/device": "Connect a terminal"
@@ -1807,9 +1827,11 @@
     nav.classList.remove("open");
     var toggle = document.querySelector(".nav-toggle");
     if (toggle) toggle.setAttribute("aria-expanded", "false");
-    var best = null;
-    Array.prototype.forEach.call(nav.querySelectorAll(":scope > a[href]"), function (a) {
-      var path = new URL(a.href).pathname;
+    var best = null, items = ":scope > a[href], .nav-more-menu a[href]";
+    Array.prototype.forEach.call(nav.querySelectorAll(items), function (a) {
+      var to = new URL(a.href), path = to.pathname;
+      // Vault and Mailbox have an address inside another page (?tab=).
+      if (to.search) { if (path === url.pathname && to.search === url.search) best = a; return; }
       var hit = path === "/" ? url.pathname === "/" : url.pathname.indexOf(path) === 0 ||
         (path === "/sharing" && url.pathname.indexOf("/shared/") === 0) ||
         (path === "/terminal" && url.pathname === "/device");
@@ -1817,7 +1839,7 @@
     });
     if (!best) return;
     savedNav = [];
-    Array.prototype.forEach.call(nav.querySelectorAll(":scope > a[href]"), function (a) {
+    Array.prototype.forEach.call(nav.querySelectorAll(items), function (a) {
       savedNav.push([a, a.className, a.getAttribute("aria-current")]);
       var on = a === best;
       a.classList.toggle("on", on);
@@ -1831,7 +1853,7 @@
     var samePage = url.pathname === location.pathname;
     var h1 = main.querySelector("h1");
     var tabs = main.querySelector("nav.tabs");
-    var title = TITLES[url.pathname];
+    var title = TITLES[url.pathname + url.search] || TITLES[url.pathname];
     // Parts that are the same whatever the page shows (the Sharing steps, the Inbox
     // heading and filter) stay as they are.
     var kept = samePage ? Array.prototype.slice.call(main.querySelectorAll("[data-skeleton-keep]")) : [];
@@ -2045,6 +2067,10 @@
       });
       if (!scroll) return;
       var target = id && document.getElementById(id);
+      // A link to something inside a fold opens the fold.
+      for (var fold = target; fold && fold !== root; fold = fold.parentNode) {
+        if (fold.tagName === "DETAILS") fold.open = true;
+      }
       // A tab keeps the page heading and the tabs in view; a deeper anchor scrolls to it.
       if (!target) window.scrollTo(0, 0);
       else target.scrollIntoView();
@@ -2061,7 +2087,7 @@
       if (!window.fetch || !window.FormData || !window.URLSearchParams || !window.__postForm) return;
       var actions = form.querySelector(".actions");
       if (actions) actions.hidden = true;
-      var note = form.querySelector(".autosave-note");
+      var note = document.querySelector(".autosave-note");
       if (note) note.hidden = false;
       form.setAttribute("data-autosave", "");
       function values() { return new URLSearchParams(new FormData(form)).toString(); }

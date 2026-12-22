@@ -48,7 +48,7 @@ def test_messaging_and_shared_start_unticked(owner_c) -> None:
     assert 'name="feature_shared" value="on" checked' not in page
 
 
-def test_unticked_parts_are_neither_listed_nor_callable(owner_c, p2_app) -> None:
+def test_unticked_parts_are_neither_listed_nor_callable(owner_c, p2_app, everything_set_up) -> None:
     _client, token = connect(owner_c, features_shown="mailbox,shared")
     names = tool_names(owner_c, token["access_token"])
     assert not names & MAILBOX
@@ -73,7 +73,7 @@ def test_unticked_parts_are_neither_listed_nor_callable(owner_c, p2_app) -> None
     assert call_tool(owner_c, token["access_token"], "check_messages").get("isError") is not True
 
 
-def test_ticked_parts_stay_on(owner_c) -> None:
+def test_ticked_parts_stay_on(owner_c, everything_set_up) -> None:
     _client, token = connect(
         owner_c, features_shown="mailbox,shared", feature_mailbox="on", feature_shared="on"
     )
@@ -81,7 +81,9 @@ def test_ticked_parts_stay_on(owner_c) -> None:
     assert MAILBOX <= names and SHARED <= names
 
 
-def test_a_consent_page_from_before_the_switches_leaves_everything_on(owner_c) -> None:
+def test_a_consent_page_from_before_the_switches_leaves_everything_on(
+    owner_c, everything_set_up
+) -> None:
     # No features_shown: the page did not offer the boxes, so nothing is switched off.
     _client, token = connect(owner_c)
     names = tool_names(owner_c, token["access_token"])
@@ -112,6 +114,8 @@ def test_switches_belong_to_their_owner(owner_c, p2_app) -> None:
         "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
 
 
@@ -234,7 +238,7 @@ def test_unknown_address_signed_in_is_a_404(owner_c) -> None:
 
 def test_overview_checklist_and_pending_banner(owner_c, p2_app) -> None:
     page = owner_c.get("/overview").text
-    assert 'id="next-step"' in page and "Get your assistant reading one folder" in page
+    assert 'id="next-step"' in page and "Finish setting up" in page
     assert 'id="pending-banner"' not in page
     _client, token = connect(owner_c)
     # The assistant asks for a file that is not allowed: a request waits for the owner.
@@ -273,13 +277,14 @@ def test_contact_email_must_be_one_address() -> None:
         make_settings(contact_email="a@b.com, c@d.com")
 
 
-def test_nav_has_assistants_and_hides_while_connecting_drive(p2_app) -> None:
+def test_the_menu_stays_while_connecting_drive(p2_app) -> None:
     from tests.dash import sign_in
 
     c = client(p2_app)
     sign_in(c)
     connect_page = c.get("/connect").text
-    assert 'href="/files"' not in connect_page.split("</nav>")[0]
+    for place in ("/overview", "/files", "/connections", "/activity"):
+        assert f'href="{place}"' in connect_page.split("</nav>")[0], place
     assert login(c).status_code in (200, 303)
     page = c.get("/overview").text
     nav = page.split('id="site-nav"')[1].split("</nav>")[0]
@@ -326,6 +331,8 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
     # A form that showed nothing changes nothing.
     post(owner_c, "/oauth/grants/features", grant_id=gid)
@@ -341,21 +348,24 @@ def test_settings_form_leaves_a_part_it_did_not_show_alone(owner_c, p2_app) -> N
         "vault_save": False,
         "attachments_send": False,
         "attachments_read": False,
+        "teamwork": True,
+        "teamwork_ticked": False,
     }
     # The Settings form says which parts it shows.
-    parts = "mailbox,shared,vault,vault_save,attachments_send,attachments_read"
+    parts = "mailbox,shared,vault,vault_save,attachments_send,attachments_read,teamwork"
     shown = f'name="features_shown" value="{parts}"'
     assert shown in owner_c.get("/connections").text
 
 
-def test_mailbox_lives_under_activity_and_old_address_redirects(owner_c) -> None:
+def test_mailbox_is_a_page_under_more_and_old_address_redirects(owner_c) -> None:
     old = owner_c.get("/sharing?tab=mailbox", follow_redirects=False)
     assert old.status_code == 308 and old.headers["location"] == "/activity?tab=mailbox"
     page = owner_c.get("/activity?tab=mailbox").text
-    assert "<h1>Activity</h1>" in page and 'aria-label="Activity"' in page
-    assert 'href="/activity?tab=mailbox" aria-current="true"' in page
+    assert "<h1>Mailbox" in page and "<title>Mailbox" in page
+    assert 'href="/activity?tab=mailbox" class="on" aria-current="page"' in page
     log = owner_c.get("/activity").text
-    assert 'href="/activity" aria-current="true">Log</a>' in log
+    assert "<h1>Activity</h1>" in log and '<a href="/activity" class="on"' in log
+    assert '<a href="/activity" class="on"' not in page
     sharing = owner_c.get("/sharing").text
     assert 'href="/sharing?tab=mailbox"' not in sharing
 

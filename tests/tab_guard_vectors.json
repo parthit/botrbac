@@ -240,7 +240,7 @@
       "look_only": true
     },
     {
-      "name": "an address by number is not a name",
+      "name": "a public number: it could be any site",
       "rules": {
         "only": null,
         "off": [
@@ -253,6 +253,145 @@
         "read_all": false
       },
       "host": "203.0.113.7",
+      "blocked": true,
+      "look_only": true
+    },
+    {
+      "name": "never: a public number, which could be the site",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "never: a public IPv6 number",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "[2606:2800:220:1:248:1893:25c8:1946]",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "never: this computer by number",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "127.0.0.1",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "never: a private network by number",
+      "rules": {
+        "only": null,
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "192.168.1.20",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "look only: a public number",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [
+          "mail.google.com"
+        ],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": false,
+      "look_only": true
+    },
+    {
+      "name": "look only: a private number",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [
+          "mail.google.com"
+        ],
+        "read_all": false
+      },
+      "host": "10.0.0.7",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "only: a number that is on the list",
+      "rules": {
+        "only": [
+          "93.184.216.34"
+        ],
+        "off": [
+          "chase.com"
+        ],
+        "off_all": false,
+        "read": [
+          "x.test"
+        ],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": false,
+      "look_only": false
+    },
+    {
+      "name": "only: a number that is not on the list",
+      "rules": {
+        "only": [
+          "github.com"
+        ],
+        "off": [],
+        "off_all": false,
+        "read": [
+          "x.test"
+        ],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
+      "blocked": true,
+      "look_only": false
+    },
+    {
+      "name": "no rules: a number",
+      "rules": {
+        "only": null,
+        "off": [],
+        "off_all": false,
+        "read": [],
+        "read_all": false
+      },
+      "host": "93.184.216.34",
       "blocked": false,
       "look_only": false
     }

@@ -18,7 +18,7 @@ from ..store import KeyValueStore, purpose_fernet
 from ..wake import WakeSettings
 from .attachments import AttachmentMixin, AttachmentRights
 from .collab import CollabMixin
-from .common import _iso
+from .common import Access, _iso
 from .holds import HoldsMixin
 from .mail import MailMixin
 from .pairing import PairingMixin
@@ -71,6 +71,10 @@ class Mailbox(
         self.on_attachment_event: Callable[[str, str, str, dict[str, str | None]], None] | None = (
             None
         )
+        # What a connected app may do now (level, named role, parts switched on), from its
+        # grant, or None once it is gone. server.py always sets it when apps can connect.
+        # Without it there are no grants, and nothing to compare (collab.py `_covered`).
+        self.access_of: Callable[[str], Access | None] | None = None
         # The rights a download link's reader has now (attachments.py `open_download`).
         self.reader_rights: Callable[[str, str | None], AttachmentRights | None] | None = None
         self.wake = wake or WakeSettings()

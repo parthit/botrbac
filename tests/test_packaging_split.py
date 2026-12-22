@@ -2,7 +2,7 @@
 `server` extra, the Pythons it claims, and the description PyPI shows.
 
 Each test replaces a sentence someone would otherwise have to remember when adding an import
-or a dependency. docs/releasing.md ("What is in the package") is the prose version.
+or a dependency. docs/maintainers/releasing.md ("What is in the package") is the prose version.
 """
 
 import ast
@@ -291,7 +291,7 @@ def test_the_pypi_description_has_no_link_that_only_works_in_the_repository() ->
         in text
     )
     assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/images/request.png)" in text
-    assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/sharing.md#mailbox)" in text
+    assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/mailbox.md#mailbox)" in text
     # Anchors on the page and addresses that were absolute are as they were.
     assert "](#run-your-own-copy)" in text and "](https://botrbac.com)" in text
     assert "blob/v1.2.3/https" not in text and "blob/v1.2.3/#" not in text
@@ -331,7 +331,8 @@ def metadata_ok(description: str) -> bool:
 
 def test_the_readme_itself_still_names_no_pypi_install() -> None:
     """The Install section exists only in the description built for PyPI, a page nobody sees
-    until the project owns the name there (docs/releasing.md, "After the first release")."""
+    until the project owns the name there (docs/maintainers/releasing.md, "After the first
+    release")."""
     assert "\n## Install\n" not in README and "pip install" not in README
     build = PROJECT["tool"]["hatch"]
     assert PROJECT["project"]["dynamic"] == ["readme"] and "readme" not in PROJECT["project"]

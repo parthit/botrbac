@@ -5,10 +5,14 @@
 {% from "_batch.html" import batch_bar, batch_check, batch_all with context %}
 {% block title %}Files{% endblock %}
 {% macro keep(extra) -%}{% if picking %}&request={{ picking.id | urlencode }}{% endif %}{% if peer_picking %}&peer_request={{ peer_picking.id | urlencode }}{% endif %}{{ extra }}{%- endmacro %}
+{% from "_waiting.html" import waiting_banner %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, vault_tab) }}
+{{ files_tabs('all', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 <p class="muted lead"><b>Allow</b> lets your own assistants use an item; an allowed folder includes everything inside it.{% if has_pairing %} <b>Share</b> lets paired people’s assistants read it.{% else %} To share with a person, <a href="/sharing#pair-start">invite them</a> first.{% endif %}</p>
+{% if unfinished %}
+{{ waiting_banner(unfinished, allow_count) }}
+{% endif %}
 {% if picking %}
 <div class="warn">Choosing an item for this request:
   <b>{{ picking.description or picking.file_name or "a file the assistant asked for" }}</b>.
@@ -98,8 +102,9 @@
 <div class="activity-filters file-filter" role="group" aria-label="Show" data-file-filter hidden>
   <span class="filter-label">Show</span>
   <button type="button" class="chip" data-show="all" aria-pressed="true">All <span class="muted" data-n></span></button>
-  <button type="button" class="chip" data-show="on" aria-pressed="false">Assistants can open <span class="muted" data-n></span></button>
+  <button type="button" class="chip" data-show="on" aria-pressed="false"><span class="wide-only">Assistants can open </span><span class="phone-only">Can open </span><span class="muted" data-n></span></button>
   <button type="button" class="chip" data-show="off" aria-pressed="false">Can’t open <span class="muted" data-n></span></button>
+  <span class="muted small wide-only">Counts what is inside allowed folders too</span>
 </div>
 <p class="muted" data-file-filter-empty hidden>Nothing on this page matches.</p>
 {% endif %}
@@ -147,7 +152,7 @@
       {{ file_icon(r.icon or ("folder" if r.is_folder else "file")) }}
       {% if r.is_folder %}<a class="folder-link" href="/files?folder={{ r.id | urlencode }}{{ keep('') }}">{{ r.name }}<span class="chev" aria-hidden="true">›</span></a>
       {% elif r.link %}<a href="{{ r.link }}" target="_blank" rel="noopener noreferrer">{{ r.name }}</a>
-      {% else %}{{ r.name }}{% endif %}
+      {% else %}<span class="file-label">{{ r.name }}</span>{% endif %}
       {% if r.path %}<span class="muted file-path">in <a href="/files?folder={{ r.parent_id | urlencode }}{{ keep('') }}">{{ r.path }}</a></span>{% endif %}
     </div>
     <div class="file-meta">

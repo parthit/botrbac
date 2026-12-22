@@ -210,6 +210,17 @@ class RedisStore:
         """Replace a list in one Redis script so two copies cannot interleave item by item."""
         self._redis.eval(_REPLACE_LIST_SCRIPT, keys=[key], args=list(items))
 
+    def scan_keys(self, prefix: str, kind: str | None = None) -> list[str]:
+        # Characters that mean something in a Redis pattern stand for themselves.
+        pattern = "".join("\\" + ch if ch in "*?[]\\" else ch for ch in prefix) + "*"
+        found: dict[str, None] = {}  # SCAN may name a key twice
+        cursor: int | str = 0
+        while True:
+            cursor, keys = self._redis.scan(int(cursor), match=pattern, count=1000, type=kind)
+            found.update(dict.fromkeys(str(key) for key in keys or []))
+            if str(cursor) == "0":
+                return list(found)
+
     def read_many(self, reads: list[Read]) -> list[str | None]:
         if not reads:
             return []

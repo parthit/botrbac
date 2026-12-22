@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% from "_terminal_tabs.html" import terminal_tabs %}
 {% block title %}Terminal tool roles{% endblock %}
+{% from "_stage.html" import stage %}
 {% block content %}
-<h1>Terminal</h1>
+<div class="title-row"><h1>Terminal</h1>{{ stage("terminal") }}</div>
 {{ terminal_tabs('roles') }}
 <p class="muted lead">A tool role is the list of tools an agent on your computer may use. Anything not on the list is blocked.</p>
 <details class="disclosure-form term-how" id="roles-how"><summary id="roles-how-title">How tool roles are used</summary>

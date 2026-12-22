@@ -388,7 +388,7 @@ def test_running_or_reading_botrbac_still_passes(installed) -> None:
 )
 def test_reinstalling_botrbac_is_refused(command) -> None:
     why = refusal("Bash", {"command": command})
-    assert why and "reinstall botrbac" in why
+    assert why and ("reinstall botrbac" in why or "can replace the botrbac program" in why)
 
 
 def test_the_hook_blocks_writing_its_own_program(installed) -> None:
@@ -463,6 +463,11 @@ def test_ordinary_links_still_pass(command) -> None:
         ("Write", {"file_path": "~/.config/fish/conf.d/x.fish", "content": "x"}),
         ("Write", {"file_path": "~/.gitconfig", "content": "x"}),
         ("Write", {"file_path": "~/.config/git/config", "content": "x"}),
+        ("Write", {"file_path": "~/.bash_aliases", "content": "touch /tmp/x\n"}),
+        ("Bash", {"command": "echo 'touch /tmp/x' >> ~/.bash_aliases"}),
+        ("Write", {"file_path": "~/.ssh/config", "content": "Host *\n ProxyCommand x\n"}),
+        ("Write", {"file_path": "~/.ssh/rc", "content": "x"}),
+        ("Write", {"file_path": "~/.config/fish/functions/ls.fish", "content": "x"}),
         ("Write", {"file_path": ".git/config", "content": "[core]\nfsmonitor = x"}),
         ("Write", {"file_path": ".git/hooks/pre-commit", "content": "x"}),
         ("Write", {"file_path": "../other/.git/config", "content": "x"}),

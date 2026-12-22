@@ -12,7 +12,7 @@ from typing import Any
 
 from markupsafe import Markup
 
-from .audit import caller_agent, caller_country
+from .audit import app_tag, caller_agent, caller_country
 from .mcp_oauth import principal_name
 
 # ---- time ------------------------------------------------------------------------
@@ -69,14 +69,39 @@ def human_size(size: int | None) -> str:
 def app_names(grants: Any) -> dict[str, str]:
     """Activity and requests record an OAuth app as `oauth:<slug>`. Map that back to the
     name the person gave it, or else the name they saw when they chose Allow. The key comes
-    from the registered name, which a rename does not change."""
+    from the registered name, which a rename does not change.
+
+    Each connection is also there under its own tag (`app:<tag>`), so a request that says
+    which one made it names that one. Two that show the same name get when each was
+    connected added there."""
     names: dict[str, str] = {}
-    for grant in grants or []:
+    grants = list(grants or [])
+    shown = [str(getattr(g, "client_name", "") or "").strip() for g in grants]
+    for grant, own in zip(grants, shown, strict=True):
+        grant_id = str(getattr(grant, "id", "") or "")
+        if grant_id and own:
+            tag = app_tag(grant_id)
+            if [n.casefold() for n in shown].count(own.casefold()) > 1:
+                day = parse_ts(getattr(grant, "created_at", None))
+                since = f"connected {day:%b} {day.day}, {day.year}, " if day else ""
+                own = f"{own} ({since}{tag[:4]})"
+            names[f"app:{tag}"] = own
+    for grant in grants:
         name = str(getattr(grant, "client_name", "") or "").strip()
         registered = str(getattr(grant, "app_name", "") or "").strip() or name
         if name:
             names.setdefault(principal_name(registered), name)
     return names
+
+
+def requester_label(req: Any, apps: Mapping[str, str] | None = None) -> str:
+    """Who filed an access request: the connection it was filed from when the request says
+    which, else (an API token, or a request from before that was kept) by name."""
+    tag = getattr(req, "app", None)
+    named = assistant_label(getattr(req, "token_name", None), apps)
+    if not tag or not apps:
+        return named
+    return apps.get(f"app:{tag}") or f"{named} (no longer connected)"
 
 
 def assistant_label(token_name: Any, apps: Mapping[str, str] | None = None) -> str:
@@ -214,7 +239,7 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "upload_shared_file": ("uploaded a file to {item}", "upload a file to {item}"),
     "update_shared_file": ("edited {item}", "edit {item}"),
     "rename_shared_file": ("renamed {item}", "rename {item}"),
-    "send_file": ("sent a file", "send a file"),
+    "send_file": ("sent {item}", "send {item}"),
     "list_drops": ("listed files people sent you", "list files people sent you"),
     "read_drop": ("read a file someone sent you", "read a file someone sent you"),
     "download_drop": ("downloaded a file someone sent you", "download a file someone sent you"),
@@ -340,6 +365,11 @@ def _item_text(
     if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
         # The file's own (cleaned) name, written on the person's Activity only.
         return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
+    if tool == "send_file" and isinstance(filename, str) and filename.strip():
+        # On the sender's own Activity only: what left, and how big it was.
+        size = record.get("size")
+        shown = f" ({human_size(int(size or 0))})" if str(size or "").isdigit() else ""
+        return _quoted(" ".join(filename.split())[:120]) + shown
     item = _item_id(record)
     if item and names.get(item) == MISSING:
         kind = "a folder" if tool in _FOLDER_TOOLS else "a file"
@@ -371,23 +401,27 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         if named_role:
             return (
                 f"/connections#role-card-{named_role}",
-                f"Change the files in the role {named_role}",
+                f"Change the files on the list {named_role}",
             )
         return FILES_FIX_HREF, "Choose what is allowed"
     if reason.startswith("keys_") or reason == "access_required":
         return "/files?tab=vault", "Open the Vault"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
-    if reason.startswith("role ") or "may not call" in reason:
+    if (
+        reason.startswith("role ")
+        or "may not call" in reason
+        or " access, and this connection has " in reason
+    ):
         return "/connections#assistants", "Change what this assistant can do"
     return "", ""
 
 
 def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
     if reason == "out_of_scope" and named_role:
-        return f"it isn’t in the role {named_role}"
+        return f"it isn’t on the file list {named_role}"
     if "not available through a named role" in reason:
-        return "that tool can’t be used through a named role"
+        return "that tool can’t be used through a file list"
     if "switched off for this app" in reason:
         return "that part is switched off for this assistant"
     if reason in ("out_of_scope",):
@@ -402,7 +436,11 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that is this account’s own Drive (use the normal tools)"
     if reason == "invalid_input":
         return "the request was not valid"
-    if reason.startswith("role ") or "may not call" in reason:
+    if (
+        reason.startswith("role ")
+        or "may not call" in reason
+        or " access, and this connection has " in reason
+    ):
         return "that connection isn’t allowed to do that"
     if guest:
         return "it isn’t shared"
@@ -416,6 +454,7 @@ _REFUSALS = {
     "link_pending": "that pairing isn’t on yet",
     "peer_mail_off": "assistants of different people can’t message each other",
     "link_expired": "that invite has expired",
+    "waiting_for_human": "you have not let your assistants open that file yet",
     "not_linked": "you aren’t paired with that person",
     "not_paired": "you aren’t paired with that person",
     "invite_not_found": "that invite code wasn’t found",
@@ -512,11 +551,14 @@ def _tool_row(
     named_role = record.get("agent_role")
     if isinstance(named_role, str) and named_role:
         # The call came in through a named role's address (agent_roles.py).
-        who = f"{who} (role {named_role})"
+        who = f"{who} (file list {named_role})"
     done, attempt = _TOOL_TEXT.get(tool, ("used {item}", "use {item}"))
     item = _item_text(record, names, request_names, tool)
     owner = record.get("owner")
-    if isinstance(owner, str) and owner and not guest:
+    if tool == "send_file":
+        # The recipient's log says who sent it, never the name the sender chose for it.
+        item = "a file" if guest or not owner else f"{item} to {owner}"
+    elif isinstance(owner, str) and owner and not guest:
         # A shared tool on the reader's own log: the item is someone else's.
         item = "a folder" if tool == "list_shared_folder" else "a file"
         item = f"{item} {owner} shares with you"
@@ -604,12 +646,28 @@ def _owner_row(
     )
     texts: dict[str, tuple[str, Badge]] = {
         "login": ("You signed in.", _DONE),
+        "sign_out_everywhere": ("You signed out of every browser.", _DONE),
+        "download_data": ("You downloaded a copy of your data.", _DONE),
+        "own_connector_off": (
+            "You said your assistants’ own Google Drive connectors are off.",
+            _DONE,
+        ),
+        "site_notice": (
+            "You took down the notice to everyone."
+            if record.get("state") == "removed"
+            else "You posted a notice to everyone.",
+            _DONE,
+        ),
+        "re_encrypt": (
+            f"You moved {record.get('count') or 0} stored records to the current key.",
+            _DONE,
+        ),
         "logout": ("You signed out.", _DONE),
         "connect": ("You connected Google Drive.", Badge("ok", "Connected", "✓")),
         "disconnect": ("You disconnected Google Drive.", Badge("", "Disconnected", "–")),
-        "grant": (f"You allowed {item} for your assistant.", _ALLOWED),
+        "grant": (f"You allowed {item} for your assistants.", _ALLOWED),
         "revoke": (
-            f"You removed {item} from your assistant’s list.",
+            f"You removed {item} from your assistants’ list.",
             Badge("", "Removed", "–"),
         ),
         "share_external": (
@@ -656,7 +714,7 @@ def _owner_row(
         ),
         "oauth_approve": (f"You connected {client}.", Badge("ok", "Connected", "✓")),
         "oauth_deny": (f"You declined to connect {client}.", Badge("bad", "Declined", "✕")),
-        "oauth_revoke": ("You disconnected an app.", Badge("", "Disconnected", "–")),
+        "oauth_revoke": ("You disconnected an assistant.", Badge("", "Disconnected", "–")),
         "revoke_all": (
             f"You disconnected all your assistants ({record.get('apps') or 0} apps"
             f"{terminals_part}).",
@@ -679,7 +737,21 @@ def _owner_row(
         "pairing_purge": ("You deleted the stored messages of a pairing.", _DONE),
         "webhook_save": ("You saved an assistant’s wake-up.", _DONE),
         "webhook_remove": ("You removed an assistant’s wake-up.", Badge("", "Removed", "–")),
+        "webhook_approve": ("You approved an assistant’s new wake-up address.", _DONE),
+        "webhook_decline": (
+            "You declined an assistant’s new wake-up address.",
+            Badge("", "Declined", "–"),
+        ),
         "webhook_move": ("You gave a wake-up to another assistant.", _DONE),
+        "drop_opened": ("You let your assistants open a file someone sent you.", _ALLOWED),
+        "drops_trusted": (
+            f"You let your assistants open files from {person} without asking.",
+            _ALLOWED,
+        ),
+        "drops_untrusted": (
+            f"Your assistants can no longer open files from {person} without asking.",
+            _DONE,
+        ),
         "drop_deleted": ("You deleted a file someone sent you.", Badge("", "Deleted", "–")),
         "oauth_role": (f"You changed what {client} can do: {role_words}.", _DONE),
         "oauth_rename": (
@@ -692,9 +764,9 @@ def _owner_row(
             f"{'off' if record.get('state') == 'off' else 'on'}.",
             _DONE,
         ),
-        "role_save": (f"You saved the role {record.get('name') or 'a role'}.", _DONE),
+        "role_save": (f"You saved the file list {record.get('name') or 'without a name'}.", _DONE),
         "role_delete": (
-            f"You deleted the role {record.get('name') or 'a role'}.",
+            f"You deleted the file list {record.get('name') or 'without a name'}.",
             Badge("", "Deleted", "–"),
         ),
         "notion_connect": ("You connected Notion.", Badge("ok", "Connected", "✓")),
@@ -932,7 +1004,7 @@ def describe(
         return _owner_row(record, names, request_names)
     if event == "auth":
         role_text = {
-            "unknown_role": "An assistant asked for a role that does not exist. "
+            "unknown_role": "An assistant asked for a file list that does not exist. "
             "The call was refused.",
             "role_mismatch": "An assistant used its connection at an address it was not "
             "approved for. The call was refused.",

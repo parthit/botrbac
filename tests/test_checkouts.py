@@ -186,7 +186,8 @@ def test_a_checked_out_folder_refuses_the_other_apps_writes(world, memstore, oau
         is False
     )
     [seen] = _mcp(owner, claude, "list_checkouts")["structuredContent"]["checkouts"]
-    assert seen["yours"] is False and seen["note"] == "reworking the roadmap"
+    assert seen["yours"] is False and "reworking the roadmap" in seen["note"]
+    assert seen["note"].startswith("<<<UNTRUSTED")  # another assistant's words
     assert _mcp(owner, claude, "checkin", file_id="proj-sub")["isError"] is True
 
     # A file outside the Allowed list cannot be held.

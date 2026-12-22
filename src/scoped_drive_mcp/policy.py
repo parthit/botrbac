@@ -4,7 +4,7 @@ import functools
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, ParamSpec, TypeVar
 
 import anyio
@@ -28,6 +28,7 @@ from .observability import reference_note
 from .onedrive.client import OneDriveApiError
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError, TrashedError
 from .twitter.client import TwitterApiError
+from .untrusted import safe_labels
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +237,18 @@ ROLE_TOOLS: dict[Role, frozenset[str]] = {
 
 ALL_TOOLS = ADMIN_TOOLS
 
+# Working closely together: listed only once in use, or once the owner ticks the "teamwork"
+# switch for the app (tool_listing.py). The switch also turns them off.
+PLAN_TOOLS: frozenset[str] = frozenset(
+    {"start_plan", "list_plans", "get_plan", "update_step", "change_plan"}
+)
+BOARD_TOOLS: frozenset[str] = frozenset({"read_board", "write_board", "erase_board"})
+CHECKOUT_TOOLS: frozenset[str] = frozenset({"checkout", "checkin", "list_checkouts"})
+WAKEUP_TOOLS: frozenset[str] = frozenset({"get_webhook", "set_webhook", "clear_webhook"})
+TEAMWORK_TICKED = "teamwork_ticked"
+# Not a tool: in a connection's tools_off unless its owner ticked "teamwork".
+TEAMWORK_ALL = "teamwork:all"
+
 # Parts of a connection the owner can switch off for one app (consent page, Settings).
 # "mailbox": messages and pairings between the owner's own assistants, and wake-ups.
 # "shared": what paired people share with the owner, and files they send.
@@ -261,17 +274,10 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
             "read_board",
             "write_board",
             "erase_board",
-            # Work in several steps (bridge/plans.py).
-            "start_plan",
-            "list_plans",
-            "get_plan",
-            "update_step",
-            "change_plan",
-            "get_webhook",
-            "set_webhook",
-            "clear_webhook",
         }
-    ),
+    )
+    | PLAN_TOOLS
+    | WAKEUP_TOOLS,
     "shared": GUEST_TOOLS
     | GUEST_WRITE_TOOLS
     | frozenset({"list_drops", "read_drop", "download_drop", "send_file", "save_drop"}),
@@ -292,6 +298,12 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     # Files on mailbox messages: sending them, and opening them. Both need "mailbox" too.
     "attachments_send": frozenset({ATTACHMENT_SEND}),
     "attachments_read": ATTACHMENT_READ_TOOLS | {ATTACHMENT_READ},
+    # "teamwork": plans, the board, checkouts and wake-ups, for this app. The first two and
+    # the last need "mailbox" too.
+    "teamwork": PLAN_TOOLS | BOARD_TOOLS | CHECKOUT_TOOLS | WAKEUP_TOOLS,
+    # Not a switch of its own: whether the owner ticked "teamwork" for this app, rather
+    # than never having been asked (chosen_features). It refuses nothing.
+    TEAMWORK_TICKED: frozenset({TEAMWORK_ALL}),
 }
 FEATURES: tuple[str, ...] = tuple(FEATURE_TOOLS)
 # A part with no saved choice for an app is on, as for every app connected before the
@@ -309,11 +321,32 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "vault_save": False,
     "attachments_send": False,
     "attachments_read": False,
+    # Every app connected before the "teamwork" switch may still use those tools; what is
+    # not known is whether its owner wants them listed.
+    TEAMWORK_TICKED: False,
 }
 
 
 def feature_default(name: str) -> bool:
     return FEATURE_DEFAULTS.get(name, True)
+
+
+def chosen_features(form: Mapping[str, str], current: Mapping[str, bool]) -> dict[str, bool]:
+    """The parts of an app after a form with its switches: a part the form showed
+    (`features_shown`) is on when its box was ticked, and any other stays as it is."""
+    shown = set((form.get("features_shown") or "").split(","))
+    out = {
+        name: form.get(f"feature_{name}") == "on" if name in shown else current[name]
+        for name in FEATURES
+    }
+    if "teamwork" in shown:
+        out[TEAMWORK_TICKED] = out["teamwork"]
+    return out
+
+
+def switches_off(features: Mapping[str, bool]) -> str:
+    """The switches that are off, for an Activity row."""
+    return ",".join(n for n, on in features.items() if not on and n != TEAMWORK_TICKED) or "-"
 
 
 def tools_off(features: dict[str, bool] | None) -> frozenset[str]:
@@ -511,6 +544,8 @@ _AUDITED_ID_ARGS = (
     "path",
     # The Vault: which item a value was asked for.
     "item_id",
+    # A file a paired person sent.
+    "drop_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -566,6 +601,45 @@ def may_call(principal: Principal | None, tool: str) -> bool:
     return is_allowed(principal.role, tool)
 
 
+# What the dashboard calls each level. Assistants are told these names, never the stored
+# ones; tests/test_tool_surface.py checks them against the dashboard's own labels.
+LEVEL_NAMES: dict[Role, str] = {
+    Role.VIEWER: "Read only",
+    Role.EDITOR: "Read and edit",
+    Role.ADMIN: "Full",
+}
+
+
+def level_name(role: Role | str | None) -> str | None:
+    try:
+        return None if role is None else LEVEL_NAMES[Role(role)]
+    except ValueError:
+        return None
+
+
+def where_level_is_set(principal: Principal) -> str:
+    """Where the human changes this connection's level."""
+    if principal.agent_role is not None:
+        return (
+            f"in Bot RBAC under Connections, on the role '{principal.agent_role}' and on "
+            "this app under Assistants (the lower of the two counts)"
+        )
+    if principal.grant_id is None:
+        return "in the server's API_TOKENS setting: this connection uses an API token"
+    return "in Bot RBAC under Connections, Assistants, on this assistant's card"
+
+
+def _level_refusal(principal: Principal, tool: str) -> str:
+    needed = next((LEVEL_NAMES[r] for r in LEVEL_NAMES if is_allowed(r, tool)), None)
+    if needed is None:
+        return f"'{tool}' is not available"
+    return (
+        f"'{tool}' needs {needed} access, and this connection has "
+        f"{level_name(principal.role) or 'no'} access. Your human can change it "
+        f"{where_level_is_set(principal)}"
+    )
+
+
 def check_permission(principal: Principal | None, tool: str) -> Principal:
     if principal is None:
         raise PermissionDeniedError("not authenticated")
@@ -574,16 +648,17 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
     if outside_its_role(principal, tool):
         if tool in AGENT_ROLE_MAIL_TOOLS and principal.grant_id is not None:
             raise PermissionDeniedError(
-                f"'{tool}' is not available through a named role unless its owner lets the "
+                f"'{tool}' is not available through a named role unless your human lets the "
                 "role message their other assistants (Bot RBAC Connections, Roles)"
             )
         raise PermissionDeniedError(f"'{tool}' is not available through a named role")
     if _switched_off(principal, tool):
         raise PermissionDeniedError(
-            f"'{tool}' is switched off for this app; its owner can turn it on in Connections"
+            f"'{tool}' is switched off for this app; your human can turn it on in Bot RBAC "
+            "under Connections, Assistants"
         )
     if not is_allowed(principal.role, tool):
-        raise PermissionDeniedError(f"role '{principal.role}' may not call '{tool}'")
+        raise PermissionDeniedError(_level_refusal(principal, tool))
     if _app_only(principal, tool):
         raise PermissionDeniedError(
             f"'{tool}' is only for an app connected by signing in, with its switch turned "
@@ -593,9 +668,116 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
     if missing:
         raise PermissionDeniedError(
             f"'{tool}' needs the {missing} permission, which is off for this connection; "
-            "its owner can turn it on in Bot RBAC Connections"
+            "your human can turn it on in Bot RBAC Connections"
         )
     return principal
+
+
+# What an assistant does about an error, beside its `error` code: one word to act on.
+SHOW_URL = "show_url"  # show approval_url to the human, wait, then retry
+TELL_HUMAN = "tell_human"  # only the human (or nobody) can change this: say what happened
+FIX_ARGUMENTS = "fix_arguments"  # change the call, or use the tool the message names
+RETRY_LATER = "retry_later"  # the same call may work after a wait
+REAUTHORIZE = "reauthorize"  # the human connects the service, or signs in, again
+ERROR_ACTIONS: tuple[str, ...] = (SHOW_URL, TELL_HUMAN, FIX_ARGUMENTS, RETRY_LATER, REAUTHORIZE)
+
+_CODE_ACTIONS: dict[str, str] = {
+    "access_required": SHOW_URL,
+    "gmail_drafts_not_granted": REAUTHORIZE,
+    "notion_cannot_create": REAUTHORIZE,
+    "onedrive_read_only": REAUTHORIZE,
+    "not_connected": REAUTHORIZE,
+    "twitter_cannot_engage": REAUTHORIZE,
+    "twitter_cannot_post": REAUTHORIZE,
+    "unauthenticated": REAUTHORIZE,
+    **dict.fromkeys(
+        (
+            "busy",
+            "checked_out",
+            "checkout_unknown",
+            "gmail_unavailable",
+            "keys_daily_limit",
+            "onedrive_locked",
+            "onedrive_unavailable",
+            "retry",
+            "unavailable",
+            "upload_busy",
+            "upload_unavailable",
+            "upstream_error",
+            "vault_unavailable",
+            "drive_unavailable",
+        ),
+        RETRY_LATER,
+    ),
+    **dict.fromkeys(
+        (
+            "already_paired",
+            "ambiguous",
+            "attachment_too_large",
+            "attachment_type_mismatch",
+            "attachment_type_unsupported",
+            "attachments_too_large",
+            "body_too_large",
+            "chunk_conflict",
+            "direct_unavailable",
+            "idempotency_conflict",
+            "integrity_mismatch",
+            "invalid_chunk",
+            "invalid_cursor",
+            "invalid_input",
+            "invalid_state",
+            "invalid_webhook_url",
+            "invite_not_found",
+            "missing_chunks",
+            "name_taken",
+            "not_a_request",
+            "not_found",
+            "not_your_step",
+            "note_exists",
+            "onedrive_changed",
+            "own_drive",
+            "plan_closed",
+            "read_only",
+            "shared_with_you",
+            "task_closed",
+            "task_exists",
+            "thread_mismatch",
+            "too_large",
+            "too_many_attachments",
+            "too_many_checkouts",
+            "too_many_uploads",
+            "unknown_tool",
+            "upload_not_found",
+            "upload_not_received",
+            "version_conflict",
+            "keys_not_found",
+        ),
+        FIX_ARGUMENTS,
+    ),
+}
+
+
+def complete_error(payload: dict[str, Any]) -> dict[str, Any]:
+    """`payload` with the four fields every error carries: `error`, `message`, `retryable`
+    and `action`. What the payload already says is kept. `retryable` means the same call,
+    unchanged and with nobody doing anything, may work later. A code with no action of
+    its own is the human's to hear about: never a reason to loop."""
+    code = str(payload.get("error") or "error")
+    action = payload.get("action") or _CODE_ACTIONS.get(code)
+    if action is None:
+        if code.endswith(("_not_connected", "_reconnect")):
+            action = REAUTHORIZE
+        elif code.endswith("rate_limited"):
+            action = RETRY_LATER
+        else:
+            action = TELL_HUMAN
+    retryable = bool(payload.get("retryable", action == RETRY_LATER))
+    if retryable and action == TELL_HUMAN:
+        action = RETRY_LATER
+    elif not retryable and action == RETRY_LATER:
+        action = TELL_HUMAN  # it may have been done: a blind retry could do it twice
+    message = payload.get("message") or f"The call failed ({code})."
+    return {**payload, "error": code, "message": message, "retryable": retryable, "action": action}
 
 
 class PayloadToolError(ToolError):
@@ -622,7 +804,9 @@ class CodedToolError(ToolError):
         self.retryable = retryable
 
     def payload(self) -> dict[str, Any]:
-        return {"error": self.code, "message": str(self), "retryable": self.retryable}
+        return complete_error(
+            {"error": self.code, "message": str(self), "retryable": self.retryable}
+        )
 
 
 def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
@@ -636,6 +820,7 @@ def coded_error_result(text: str, exc: CodedToolError) -> CallToolResult:
 
 
 def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
+    payload = complete_error(safe_labels(payload))
     return CallToolResult(
         content=[
             TextContent(type="text", text=f"Error executing tool {tool}: {json.dumps(payload)}")
@@ -646,6 +831,7 @@ def payload_error_result(tool: str, payload: dict[str, Any]) -> CallToolResult:
 
 
 def access_required_result(payload: dict[str, Any]) -> CallToolResult:
+    payload = complete_error(safe_labels(payload))
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload))],
         structuredContent=payload,
@@ -687,6 +873,30 @@ def _audit_row(row: dict[str, Any]) -> None:
     audit(**row)
 
 
+def _caller(principal: Principal | None) -> dict[str, str | None]:
+    """Who made a call, for its Activity row."""
+    who = {
+        "token_name": principal.token_name if principal else None,
+        "role": str(principal.role) if principal else None,
+    }
+    if principal and principal.grant_id:
+        # Which connection made the call: two apps may register the same name.
+        who["app"] = app_tag(principal.grant_id)
+    if principal and principal.workload:
+        # Which agent of a trusted issuer (WAG): many agents share one connection.
+        who["agent"] = principal.workload
+    if principal and principal.agent_role:
+        who["agent_role"] = principal.agent_role
+    return who
+
+
+async def record_bad_arguments(tool: str) -> None:
+    """The Activity row of a call refused for its arguments before the tool's own wrapper ran
+    (server.py). Nothing the caller sent is in it."""
+    who = _caller(current_principal.get())
+    await _record(tool=tool, decision="error", reason="invalid_input", **who)
+
+
 def require(
     tool: str,
     *,
@@ -715,19 +925,8 @@ def require(
                 k: kwargs.get(k) if isinstance(kwargs.get(k), str) else None
                 for k in _AUDITED_ID_ARGS
             }
-            who = {
-                "token_name": principal.token_name if principal else None,
-                "role": str(principal.role) if principal else None,
-            }
-            if principal and principal.grant_id:
-                # Which connection made the call: two apps may register the same name.
-                who["app"] = app_tag(principal.grant_id)
-            if principal and principal.workload:
-                # Which agent of a trusted issuer (WAG): many agents share one connection.
-                who["agent"] = principal.workload
+            who = _caller(principal)
             named_role = principal.agent_role if principal else None
-            if named_role:
-                who["agent_role"] = named_role
             try:
                 check_permission(principal, tool)
             except PermissionDeniedError as exc:
@@ -746,7 +945,9 @@ def require(
                 )
 
             try:
-                result = await fn(*args, **kwargs)
+                # Names and titles in the answer were written by other people and apps, and
+                # stand outside the untrusted markers (untrusted.py).
+                result = safe_labels(await fn(*args, **kwargs))
             except OutOfScopeError as exc:
                 await _record(tool=tool, decision="deny", reason="out_of_scope", **who, **ids)
                 if named_role:
@@ -755,7 +956,7 @@ def require(
                     raise CodedToolError(
                         "role_scope",
                         f"Forbidden: not available to the role '{named_role}'. "
-                        "Its owner chooses the role's files in Bot RBAC Connections.",
+                        "Your human chooses the role's files in Bot RBAC Connections.",
                     ) from None
                 if on_scope_denied is None:
                     raise CodedToolError("forbidden", f"Forbidden: {exc}") from None

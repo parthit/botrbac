@@ -1,7 +1,7 @@
 # Releasing
 
 For maintainers. A release is a tag `vX.Y.Z` on `main`. Pushing the tag runs
-[`.github/workflows/release.yml`](../.github/workflows/release.yml), which publishes the package to PyPI as
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml), which publishes the package to PyPI as
 [`botrbac`](https://pypi.org/project/botrbac/) and creates the GitHub release. Nothing is uploaded by hand
 and no PyPI token is stored anywhere.
 
@@ -26,7 +26,7 @@ and no PyPI token is stored anywhere.
    ```bash
    uv lock
    ```
-3. **Cut the changelog.** In [CHANGELOG.md](../CHANGELOG.md):
+3. **Cut the changelog.** In [CHANGELOG.md](../../CHANGELOG.md):
    - rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (today, UTC) and put a new, empty
      `## [Unreleased]` above it;
    - if the section is long, add a `### Highlights` list of a few lines at its top;
@@ -59,7 +59,7 @@ and no PyPI token is stored anywhere.
    ```
 
 The hosted site does not wait for a release: on Vercel the Terminal installer is pinned to the commit the
-site runs ([terminal.md](terminal.md#which-version-gets-installed)). A site that sets
+site runs ([terminal-reference.md](../terminal-reference.md#which-version-gets-installed)). A site that sets
 `TERMINAL_INSTALL_REF=vX.Y.Z` installs that tag from the repository; with `TERMINAL_INSTALL_FROM_PYPI=true`
 as well, it tries the release on PyPI first ([after the first release](#after-the-first-release)).
 
@@ -75,7 +75,7 @@ One wheel and one source distribution, named `botrbac`, holding both Python pack
 | **`botrbac[vm]`** | Also `mfusepy`, for `botrbac vm fs`. |
 | **Python** | 3.12, 3.13 and 3.14 (`requires-python = ">=3.12"`). CI tests all three; the hosted site runs 3.12 (`.python-version`). |
 | **Systems** | Linux and macOS. CI installs and runs the wheel on both: on Linux with each supported Python, on macOS with the oldest and newest (3.12 and 3.14), in the one macOS job. |
-| **The page on PyPI** | Not README.md as it is: [`hatch_build.py`](../hatch_build.py) makes the description from it at build time, with an Install section in front and every relative link pointed at the release's tag on GitHub. The README itself gets no PyPI command until the name is ours ([after the first release](#after-the-first-release)); the PyPI page cannot be seen before that. |
+| **The page on PyPI** | Not README.md as it is: [`hatch_build.py`](../../hatch_build.py) makes the description from it at build time, with an Install section in front and every relative link pointed at the release's tag on GitHub. The README itself gets no PyPI command until the name is ours ([after the first release](#after-the-first-release)); the PyPI page cannot be seen before that. |
 
 Three places must agree about this, and tests hold them together (`tests/test_packaging_split.py`): the
 two dependency lists in `pyproject.toml`, the imports in `src/`, and what `scripts/release.py wheel`
@@ -95,8 +95,8 @@ In order; a failed job stops everything after it.
 | Job | What it does |
 | --- | --- |
 | **Tag matches the version** | `scripts/release.py check`: the tag equals `version` in `pyproject.toml`, `__version__`, the version in `uv.lock` and `version` in `server.json`; CHANGELOG.md has a dated section for it and its link. The tagged commit is on `main`. |
-| **Checks** | Every job of [`ci.yml`](../.github/workflows/ci.yml) on the tagged commit: lint, format, types, the tests (on Python 3.12, 3.13 and 3.14), `requirements.txt`, the Node signer, the dependency audit, and the wheel built, installed and run on Linux with each of those Pythons and on macOS with 3.12 and 3.14. |
-| **Build and inspect** | `uv build` (the source distribution, then the wheel from it). `twine check --strict`. `scripts/release.py wheel`: only the two packages, the templates and the licence are in the wheel, no tests or secret-looking files, and `botrbac` is its entry point; a plain install requires only the command's three packages; the description for PyPI has its Install section and no link that only works in the repository. Then [`scripts/smoke-install`](../scripts/smoke-install): the wheel installed into empty environments as `botrbac` (the command runs, no server package came along) and as `botrbac[server]` (`botrbac serve --init` and `--check`, and an import of the server). |
+| **Checks** | Every job of [`ci.yml`](../../.github/workflows/ci.yml) on the tagged commit: lint, format, types, the tests (on Python 3.12, 3.13 and 3.14), `requirements.txt`, the Node signer, the dependency audit, and the wheel built, installed and run on Linux with each of those Pythons and on macOS with 3.12 and 3.14. |
+| **Build and inspect** | `uv build` (the source distribution, then the wheel from it). `twine check --strict`. `scripts/release.py wheel`: only the two packages, the templates and the licence are in the wheel, no tests or secret-looking files, and `botrbac` is its entry point; a plain install requires only the command's three packages; the description for PyPI has its Install section and no link that only works in the repository. Then [`scripts/smoke-install`](../../scripts/smoke-install): the wheel installed into empty environments as `botrbac` (the command runs, no server package came along) and as `botrbac[server]` (`botrbac serve --init` and `--check`, and an import of the server). |
 | **Build provenance** | Signs a statement that these exact files were built by this workflow from this commit ([`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance)). |
 | **Publish to PyPI** | Uploads both files through [Trusted Publishing](https://docs.pypi.org/trusted-publishers/), in the `pypi` environment. PyPI also records its own attestation for each file. |
 | **GitHub release** | Creates the release for the tag, titled `Bot RBAC X.Y.Z`, with that version's CHANGELOG.md section as its notes and both files attached. |
@@ -146,7 +146,7 @@ installs that name no version; it does not delete it, and an exact pin
 3. If any site names it (`TERMINAL_INSTALL_REF=vX.Y.Z`), change that first: an exact pin is what the
    installer uses, so a yank alone does not stop it.
 4. Release the fix as the next version, with a line in its changelog saying which version it replaces. For
-   a security bug, publish an advisory too ([SECURITY.md](../SECURITY.md)).
+   a security bug, publish an advisory too ([SECURITY.md](../../SECURITY.md)).
 
 Do not delete the release from PyPI, and do not delete or move its tag: installs pinned to it would break,
 and the version number could not be used again anyway.
@@ -194,7 +194,7 @@ steps 1 and 2 are done.
 
    Or **Settings → Code security → Private vulnerability reporting → Enable**.
 
-4. **Code scanning.** [`codeql.yml`](../.github/workflows/codeql.yml) is the "advanced" setup, and GitHub
+4. **Code scanning.** [`codeql.yml`](../../.github/workflows/codeql.yml) is the "advanced" setup, and GitHub
    refuses its results while the "default" setup is on. Switch the default one off:
 
    ```bash
@@ -247,7 +247,7 @@ steps 1 and 2 are done.
 
    The names are the jobs' `name:` values; if a job is renamed, change it here too, or pull requests wait
    for a check that never reports. When a second maintainer joins, set `required_approving_review_count`
-   to `1` and `require_code_owner_reviews` to `true` ([`CODEOWNERS`](../.github/CODEOWNERS) names who).
+   to `1` and `require_code_owner_reviews` to `true` ([`CODEOWNERS`](../../.github/CODEOWNERS) names who).
    `Dependency audit` goes red when a new advisory is published for a pinned dependency, and then blocks
    every merge until the dependency is updated. That is on purpose.
 
@@ -271,7 +271,7 @@ steps 1 and 2 are done.
 
 7. **Check it took.** `gh api repos/parthit/botrbac/branches/main/protection --jq '.required_status_checks.checks[].context'`
    lists the four checks. Scorecard picks the change up at the next run of
-   [`scorecard.yml`](../.github/workflows/scorecard.yml) on `main`.
+   [`scorecard.yml`](../../.github/workflows/scorecard.yml) on `main`.
 
 ## After the first release
 
@@ -291,8 +291,8 @@ README has no PyPI badge. Do these only once "Publish to PyPI" has passed and
 2. **Let a site use it**, if you want its installer to try PyPI first: on a deployment that sets
    `TERMINAL_INSTALL_REF=vX.Y.Z`, also set `TERMINAL_INSTALL_FROM_PYPI=true` and redeploy. The hosted
    site is pinned to a commit, not a release tag, and keeps installing from the repository either way.
-3. **Say so in the docs.** In [terminal.md](terminal.md) ("Set up" and "Which version gets installed"),
-   [self-hosting.md](self-hosting.md#run-it-from-the-package), the README's "The `botrbac` package"
+3. **Say so in the docs.** In [terminal.md](../terminal.md) ("Set up" and "Which version gets installed"),
+   [self-hosting.md](../self-hosting.md#run-it-from-the-package), the README's "The `botrbac` package"
    section, the package-name paragraph of the changelog's next release and `SECURITY.md`, change "once it
    is published" to the fact, and add the PyPI command (a line naming a version, `botrbac==X.Y.Z` or
    `"botrbac[server]==X.Y.Z"`) next to the repository one. The message `botrbac serve` prints in an

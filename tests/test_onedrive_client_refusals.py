@@ -350,6 +350,39 @@ def test_a_download_follows_graphs_redirect_without_the_token_and_is_cut_at_the_
     assert to_cdn.url.host == "download.example.net" and "authorization" not in to_cdn.headers
 
 
+def ranged(answer: httpx.Response) -> tuple[HttpOneDriveApi, list[httpx.Request]]:
+    return graph(
+        serving(
+            graph_microsoft_com=httpx.Response(302, headers={"location": CDN}),
+            download_example_net=answer,
+        )
+    )
+
+
+def test_a_later_part_of_a_download_asks_for_its_range() -> None:
+    headers = {"content-range": "bytes 10-99/100"}
+    api, seen = ranged(httpx.Response(206, headers=headers, content=b"abcdef"))
+    assert api.download(ITEM, 4, start=10) == b"abcd"
+    assert "range" not in seen[0].headers and seen[1].headers["range"] == "bytes=10-"
+
+
+def test_a_part_past_the_end_is_empty_and_a_wrong_range_is_refused() -> None:
+    api, _ = ranged(httpx.Response(416))
+    assert api.download(ITEM, 4, start=10) == b""
+    headers = {"content-range": "bytes 0-99/100"}
+    api, _ = ranged(httpx.Response(206, headers=headers, content=b"abcdef"))
+    assert api_error(lambda: api.download(ITEM, 4, start=10)).code == "wrong_range"
+
+
+def test_a_host_that_ignores_the_range_still_gives_the_right_part(monkeypatch) -> None:
+    api, _ = ranged(httpx.Response(200, content=b"0123456789"))
+    assert api.download(ITEM, 3, start=4) == b"456"
+    assert api.download(ITEM, 3, start=40) == b""
+    # It reads and drops only so much to get there.
+    monkeypatch.setattr("scoped_drive_mcp.onedrive.client.MAX_SKIP", 3)
+    assert api_error(lambda: api.download(ITEM, 3, start=4)).code == "no_ranges"
+
+
 def test_a_download_graph_serves_itself_is_cut_at_the_limit_too() -> None:
     api, _ = graph(always(200, content=b"x" * 1000))
     assert api.download(ITEM, 10) == b"x" * 10

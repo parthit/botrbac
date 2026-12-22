@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_stage.html" import stage %}
 {% block title %}Allow access{% endblock %}
 {% block content %}
 <div class="card consent">
@@ -26,6 +27,12 @@
     <p id="consent-app" class="small">The assistant calls itself “{{ client_name }}” <span class="muted">(not checked: any assistant can choose that name). Access goes to <b>{{ platform.host }}</b>.</span></p>
   </div>
 
+  {% if list_empty %}
+  <div class="warn" id="consent-empty">
+    <p><b>Pick a file first.</b> Your Allowed list is empty, so {{ platform.label }} could open nothing. Choose a file or folder, then finish with the <b>Finish connecting</b> button on that page.</p>
+    <p><a class="btn primary" href="/files">Pick a file</a></p>
+  </div>
+  {% endif %}
   <h2>What it can do</h2>
   {% if agent_role %}
   <p id="consent-agent-role"><b>This connection is for your file list “{{ agent_role.name }}” only.</b>
@@ -33,14 +40,16 @@
     never does more than the list allows, whatever you choose below. It does not work at any other address.</p>
   {% if role_mailbox %}
   <p id="consent-role-mailbox">This list may <b>message your other assistants</b>: short text only, once you approve
-    each pair under Activity › Mailbox. It can pass on what the list’s files say that way. You can turn this off for the list in Connections.</p>
+    each pair in Mailbox. It can pass on what the list’s files say that way. You can turn this off for the list in Connections.</p>
   {% endif %}
   {% endif %}
   <dl class="outcome consent-can">
     <dt>Can use</dt>
-    <dd>{% if agent_role %}Only the items on that file list, as far as you choose below. Everything else is refused.{% else %}The items on <b>your Allowed list</b>, as far as you choose below. Everything else is refused.{% endif %}</dd>
+    <dd>{% if agent_role %}Only the items on that file list, as far as you choose below. Everything else is refused.{% else %}{% set n, names = allowed_now or (0, []) %}{% if n %}The {{ "one item" if n == 1 else n ~ " items" }} on <b>your Allowed list</b>{% if names %} ({{ names | join(", ") }}{% if n > names | length %} and {{ n - names | length }} more{% endif %}){% endif %}, and anything you add later{% else %}The items on <b>your Allowed list</b>{% endif %}. Everything else is refused.{% if n %} <a href="/files?tab=allowed" target="_blank" rel="noopener">See the list</a>{% endif %}{% endif %}</dd>
     <dt>Never</dt>
     <dd>Changes who a file is shared with, or permanently deletes a file.</dd>
+    <dt>Not covered</dt>
+    <dd id="consent-own-connector">{{ platform.label }}’s own Google Drive connector, if it has one: that goes around Bot RBAC. Turn it off in {{ platform.label }}.</dd>
   </dl>
   {% if requested_scope and requested_scope != scope %}
   <details>
@@ -58,32 +67,34 @@
           <span class="muted">Search, list, read and download.</span></span></label>
       <label class="role"><input type="radio" name="role" value="editor">
         <span><b>Read and edit</b>
-          <span class="muted">Also create, edit and rename.</span></span></label>
+          <span class="muted">Also edit them, and create and rename files inside allowed folders.</span></span></label>
       <label class="role"><input type="radio" name="role" value="admin">
         <span><b>Full</b>
-          <span class="muted">Also move items to Drive trash (recoverable for 30 days).</span></span></label>
+          <span class="muted">Also move files inside allowed folders to Drive trash (recoverable for 30 days).</span></span></label>
     </fieldset>
     {% if mailbox_on or shared_on or x_on or gmail_on or vault_on or keys_on %}
     {#- Closed while every box inside is unticked, so nothing is granted out of sight; a box
         that starts ticked opens it. -#}
-    <details class="disclosure-form consent-more" id="consent-more"{% if mailbox_default or shared_default or x_default %} open{% endif %}>
-    <summary><span>Also allow <span class="muted">(optional; you can change these later in Connections)</span></span></summary>
+    <details class="disclosure-form consent-more" id="consent-more"{% if mailbox_default or shared_default %} open{% endif %}>
+    <summary><span>Extras <span class="muted">(optional; you can change these later in Connections)</span></span></summary>
     <fieldset class="features" id="consent-features">
-      <legend class="sr-only">Also allow</legend>
+      <legend class="sr-only">Extras</legend>
       <input type="hidden" name="features_shown" value="{{ features_shown }}">
+      {% if mailbox_on or shared_on %}<p class="features-group">Other assistants and people</p>{% endif %}
       {% if mailbox_on %}
       <label class="role"><input type="checkbox" name="feature_mailbox" value="on"{% if mailbox_default %} checked{% endif %}>
-        <span><b>Message your other assistants</b>
-          <span class="muted">Short text, once you approve the pair under Activity › Mailbox. Never with another person’s assistant.</span></span></label>
+        <span><b>Message your other assistants</b> {{ stage("mailbox") }}
+          <span class="muted">Short text, once you approve the pair in Mailbox. Never with another person’s assistant.</span></span></label>
       {% endif %}
       {% if shared_on %}
       <label class="role"><input type="checkbox" name="feature_shared" value="on"{% if shared_default %} checked{% endif %}>
-        <span><b>Shared with me</b>
-          <span class="muted">Read what paired people share with you, and files they send you.</span></span></label>
+        <span><b>Shared with me</b> {{ stage("sharing") }}
+          <span class="muted">Read what paired people share with you, and files they send you. With Read and edit, also send them files (which can’t be taken back) and change items they let you edit.</span></span></label>
       {% endif %}
+      {% if x_on or gmail_on %}<p class="features-group">Other services</p>{% endif %}
       {% if x_on %}
-      <label class="role"><input type="checkbox" name="feature_x" value="on"{% if x_default %} checked{% endif %}>
-        <span><b>X (Twitter)</b>
+      <label class="role"><input type="checkbox" name="feature_x" value="on">
+        <span><b>X (Twitter)</b> {{ stage("twitter") }}
           <span class="muted">Read and search the X accounts and lists you allow on Files › From X, if you’ve turned that on there.</span></span></label>
       {% endif %}
       {% if x_write_on %}
@@ -93,21 +104,22 @@
       {% endif %}
       {% if gmail_on %}
       <label class="role"><input type="checkbox" name="feature_gmail" value="on">
-        <span><b>Gmail</b>
+        <span><b>Gmail</b> {{ stage("gmail") }}
           <span class="muted">Read and search mail under the labels you allow on Files › From Gmail. It never sends, labels or deletes mail.</span></span></label>
       <label class="role"><input type="checkbox" name="feature_gmail_drafts" value="on">
         <span><b>Gmail drafts</b>
           <span class="muted">Save drafts for you to check and send yourself. Needs drafts allowed on Files › From Gmail, and Read and edit. It never sends.</span></span></label>
       {% endif %}
+      {% if keys_on or vault_on %}<p class="features-group">Passwords and API keys</p>{% endif %}
       {% if keys_on %}
       <label class="role"><input type="checkbox" name="feature_keys" value="on">
-        <span><b>Keys</b>
-          <span class="muted">Call APIs with the keys you keep on Files › Vault, inside the limits you set there. It never sees a key. Calls that change data need Read and edit.</span></span></label>
+        <span><b>Keys</b> {{ stage("keys") }}
+          <span class="muted">Call APIs with the keys you keep in the Vault, inside the limits you set there. It never sees a key. Calls that change data need Read and edit.</span></span></label>
       {% endif %}
       {% if vault_on %}
       <label class="role"><input type="checkbox" name="feature_vault" value="on">
-        <span><b>Vault</b>
-          <span class="muted">See the names of what you stored on Files › Vault, and read a value when it asks. Each read is logged.</span></span></label>
+        <span><b>Vault</b> {{ stage("vault") }}
+          <span class="muted">See the names of what you stored in the Vault, and read a value when it asks. Each read is logged.</span></span></label>
       <label class="role"><input type="checkbox" name="feature_vault_save" value="on">
         <span><b>Save to Vault</b>
           <span class="muted">Add items to your Vault; needs Read and edit. It never changes or deletes an item, and reads back only what it saved.</span></span></label>
@@ -116,7 +128,7 @@
     </details>
     {% endif %}
     <div class="actions">
-      <button class="primary" type="submit" name="decision" value="allow">Allow</button>
+      <button {% if not list_empty %}class="primary" {% endif %}type="submit" name="decision" value="allow">Allow</button>
       <button class="danger" type="submit" name="decision" value="deny">Deny</button>
     </div>
     <p class="muted small consent-after">After you choose, you go back to <b>{{ return_host }}</b>.

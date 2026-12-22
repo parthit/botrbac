@@ -30,16 +30,17 @@ assistants may take. Only actions this deployment offers are shown.
   the action's name, and the assistant is told to ask the person rather than try another way.
 - **Assistants can see the list.** `twitter_list_allowed` (and `list_allowed` under `services.x`) returns
   `actions`, e.g. `{"read": true, "search": true, "post": false, "reply": true}`. An action is `true` only
-  when it is ticked, the X connection was granted what it needs, and the calling assistant's role and own
+  when it is ticked, the X connection was granted what it needs, and the calling assistant's access level and own
   switches allow it.
-- **It adds to roles, never replaces them.** Writes still need an editing connection (**Read and edit** or
+- **It adds to the access level, never replaces it.** Writes still need an editing connection (**Read and edit** or
   **Full**). A ticked write does nothing for a read-only assistant.
 - **Then per assistant.** Under **Connections → Assistants**, each connected app has two switches (also on
   its consent page): **X (Twitter)**, whether it reaches X at all, and **Act on X for you**, whether it may
   use the write actions ticked here. So Claude can post while Cursor only reads and Grok can't see X.
   An app without **X (Twitter)** has no `twitter_` tools; one without **Act on X for you** has no
-  write tools. **Act on X for you** always starts unticked, also for apps connected before it existed.
-  Pre-shared `API_TOKENS` have no switches: only their role and this list apply.
+  write tools. Both start unticked when you approve a new assistant. Assistants approved before the switches existed keep
+  **X (Twitter)** and start without **Act on X for you**.
+  Pre-shared `API_TOKENS` have no switches: only their access level and this list apply.
 - **The allowed accounts and lists stay visible.** `twitter_list_allowed` lists them even with Read and
   Search off, so an assistant can tell the person what it could reach; it can't read any post.
 - **A choice outlives the setting.** If the operator turns `TWITTER_ALLOW_POST` or `TWITTER_ALLOW_ENGAGE`
@@ -91,7 +92,7 @@ link; a handle is looked up at X and compared by id. A post seen in an allowed l
 is not an allowed account can't be read alone with `twitter_read_post`.
 
 `list_allowed` shows the same accounts and lists under `services.x`. `twitter_read_timeline` and
-`twitter_search` return up to 100 posts in one call and have no further pages. Named roles
+`twitter_search` return up to 100 posts in one call and have no further pages. File lists
 (`/mcp/role/<role>`) carry Drive tools only, so the X tools are not available through one.
 
 Something not allowed and something that does not exist get the same `twitter_not_allowed` answer. Post
@@ -149,7 +150,7 @@ page say Bot RBAC never posts.
 | `twitter_create_post(text, reply_to?)` | A public post on the person's account, or a reply to a post by an allowed account |
 
 - **Who.** With the setting on, only `editor` and `admin` connections (**Read and edit** and **Full**) have
-  this tool. Read-only connections do not see it and are refused if they call it.
+  this tool. Read only connections do not see it and are refused if they call it.
 - **The person ticks it.** **Post** and **Reply** start off on Files → From X; a call for one that is off
   answers `twitter_action_off`.
 - **The person approves too.** X's screen asks the person to allow posting. If they did not (or connected

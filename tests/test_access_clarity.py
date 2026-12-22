@@ -126,7 +126,7 @@ def test_remove_inside_an_allowed_folder_says_it_is_still_available(c) -> None:
     r = post(c, "/revoke", file_id="proj-sub", next="/access")
     assert r.status_code == 303
     message = _flash(c)
-    assert "Removed “Sub”, but the assistant can still use it because “Projects” is allowed." in (
+    assert "Removed “Sub”, but your assistants can still use it because “Projects” is allowed." in (
         message
     )
     assert "can no longer use it" not in message
@@ -312,7 +312,7 @@ def test_allowing_a_shortcut_updates_its_row_without_js(c, p2_app) -> None:
     r = post(c, "/grant", file_id="proj-shortcut", next="/browse?folder=proj")
     assert r.status_code == 303
     page = c.get("/files?folder=proj").text
-    assert "Allowed “payroll.txt”, the shortcut’s target, for the assistant." in page
+    assert "Allowed “payroll.txt”, the shortcut’s target, for your assistants." in page
     row = _row(page, "link to payroll")
     assert "Target allowed: payroll.txt (in Private, a different folder)" in _shown(row)
     assert "Target not allowed" not in _shown(row)

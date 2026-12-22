@@ -144,10 +144,14 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
      `test_starlette_testclient_with_lifespan`; and the admin's count
      and the viewer's tool names in `tests/test_mcp_oauth.py`;
    - the size budget of `tools/list` in `tests/test_speed_1214.py`. It sits just above today's size on
-     purpose, so a new tool normally raises it: by about the size your tool adds, said in the commit.
+     purpose, so a new tool normally raises it: by about the size your tool adds, said in the commit;
+   - the number of tools and the size with everything set up, and the rules for a tool's title, description
+     and arguments, in `tests/test_tool_surface.py`. A tool that needs something set up first (a connected
+     service, a pairing) also goes in a feature in `tool_listing.py`, so it is not listed before then.
 
-   While you work, these four files cover the tool lists in about half a minute, not the full run's minutes:
-   `uv run pytest -q tests/test_policy.py tests/test_app.py tests/test_mcp_oauth.py tests/test_speed_1214.py`.
+   While you work, these five files cover the tool lists in about half a minute, not the full run's minutes:
+   `uv run pytest -q tests/test_policy.py tests/test_app.py tests/test_mcp_oauth.py tests/test_speed_1214.py
+   tests/test_tool_surface.py`.
 
    Put tests for what the tool returns in the test file for its area (`tests/test_<area>.py`); files
    named after a review (`test_audit_1207_*.py`, `test_*_review_fixes.py`, `test_speed_1214.py`) are older
@@ -224,15 +228,15 @@ explicitly about that.
 
 For maintainers. A release is a tag `vX.Y.Z` on `main`; pushing it runs the release workflow, which
 publishes `botrbac` to PyPI and creates the GitHub release. 0.3.0 was its first release on PyPI.
-[docs/releasing.md](docs/releasing.md) is the full runbook: what the workflow does, what to do when a
+[docs/maintainers/releasing.md](docs/maintainers/releasing.md) is the full runbook: what the workflow does, what to do when a
 step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
 
 In short: set the version in `pyproject.toml` and `src/botrbac_cli/__init__.py`, date the
 **Unreleased** section of the changelog, merge that, then tag the merge commit. The steps and their
-checks are in [Cut a release](docs/releasing.md#cut-a-release).
+checks are in [Cut a release](docs/maintainers/releasing.md#cut-a-release).
 
 A published version cannot be replaced. To withdraw one, yank it on PyPI and release the next version
-([how](docs/releasing.md#yank-a-release)); never delete or move a release tag.
+([how](docs/maintainers/releasing.md#yank-a-release)); never delete or move a release tag.
 
 A pull request that changes `src/` or `api/` needs a line under **Unreleased** in the changelog; CI
 fails without one. If nobody will notice the change, put `Changelog: none` in a commit message.

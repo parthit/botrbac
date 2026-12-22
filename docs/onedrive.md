@@ -37,7 +37,7 @@ lists `Files.ReadWrite` (someone who approved editing once before), and no refre
 connecting again with editing chosen and granted does. Switching either way on the same account keeps the
 allowed list.
 
-### Read-only connections
+### Read only connections
 
 Connections made before writing existed were granted `Files.Read`. They keep working for reading, and are
 refreshed with the read scopes they were granted (a refresh can't ask for more than the person approved).
@@ -48,11 +48,14 @@ is read-only the same way.
 
 ## Tools
 
+Assistants see these as the Drive tools with `service="onedrive"`, for example `read_file(service="onedrive", …)`
+([tools.md](tools.md#which-tools-are-listed)). The names below work too.
+
 | Tool | Roles | What it does |
 |---|---|---|
 | `onedrive_list_folder(folder_id?)` | all | No folder: the allowed files and folders. A folder: its contents, when it is allowed or inside one |
 | `onedrive_read_file(file_id)` | all | Text of an allowed file (same formats as `read_file`: Word, PDF, PowerPoint, Excel, RTF, text) |
-| `onedrive_download_file(file_id)` | all | Size-capped base64 of an allowed file |
+| `onedrive_download_file(file_id, byte_offset?)` | all | Base64 of an allowed file, 1 MiB at a time |
 | `onedrive_search(query, max_results?)` | all | Microsoft's search (names and content) inside each allowed folder; an allowed single file is matched by name |
 | `onedrive_create_folder(name, parent_id?)` | editor, admin | A new folder in an allowed folder (or one inside it) |
 | `onedrive_upload_file(name, content_text \| content_base64, parent_id?)` | editor, admin | A new file there. The type comes from the extension. A taken name fails with `name_taken`; nothing is overwritten |

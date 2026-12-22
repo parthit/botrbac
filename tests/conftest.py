@@ -1,9 +1,11 @@
 import hashlib
 import secrets
+from typing import Any
 
 import pytest
 from cryptography.fernet import Fernet
 
+from scoped_drive_mcp import auth as _auth
 from scoped_drive_mcp.access import AccessRequests, AccessService
 from scoped_drive_mcp.config import Settings
 from scoped_drive_mcp.drive_client import FOLDER_MIME, SHORTCUT_MIME
@@ -11,7 +13,13 @@ from scoped_drive_mcp.scope import ScopeGuard
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME, DriveService
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
+from scoped_drive_mcp.tool_families import DRIVE, FAMILIES
+from scoped_drive_mcp.tool_listing import ToolListing
 from tests.fake_drive import FakeDrive
+
+# Tests look into a built app (`app.state.dashboard...`) from outside any request, as its
+# admin. Inside a request the app still raises when nobody said whose data it is after.
+_auth.unset_actor_outside_requests = True
 
 ROOT = "root-folder-0001"
 BASE_URL = "https://drive-test.example.com"
@@ -95,6 +103,25 @@ def make_settings(**overrides) -> Settings:
     }
     values.update(overrides)
     return Settings(**values)
+
+
+def offered(tools: list[dict[str, Any]]) -> set[str]:
+    """The tools a tools/list result offers: those it names, and those it offers as a
+    `service` of the Drive tool that does the same job (tool_families.py)."""
+    names = {tool["name"] for tool in tools}
+    for tool in tools:
+        service = tool["inputSchema"].get("properties", {}).get("service", {})
+        for value in service.get("enum", []) if tool["name"] in FAMILIES else []:
+            if value != DRIVE:
+                names.add(FAMILIES[tool["name"]][value].tool)
+    return names
+
+
+@pytest.fixture
+def everything_set_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """tools/list as for a person who has set up every feature: for tests about what an
+    access level, a role or a switch lists (what is set up: test_tool_surface.py)."""
+    monkeypatch.setattr(ToolListing, "missing", lambda self, principal, registered: frozenset())
 
 
 @pytest.fixture

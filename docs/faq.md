@@ -20,8 +20,8 @@ something here doesn't match what you see, [open an issue](https://github.com/pa
 | Allow a whole folder | Pick the folder and allow it. Everything inside it is on your list. Google may still need you to pick some files in it ([below](#when-something-doesnt-work)) |
 | Approve or deny a request | Open the link the assistant showed you, or **Inbox**. Requests expire after 7 days |
 | Change what an assistant may do | **Connections → Assistants**, its card, **Access level**: Read only, Read and edit, or Full |
-| Give one agent only some files | Make a file list (named role) and connect the agent to its address ([roles.md](roles.md)) |
-| See what assistants did | **Activity**: every read, change, refusal and approval, newest first. Never file contents |
+| Give one agent only some files | Make a file list and connect the agent to its address ([roles.md](roles.md)) |
+| See what assistants did | **Activity**: reads, changes, refusals and approvals, newest first (the last 500). Never file contents |
 | Share a file with a colleague | Pair with them first (the steps are in [sharing.md](sharing.md)), then choose **Share** next to the file on **Files** |
 
 <p align="center"><img src="images/request.png" width="640" alt="Inbox: Claude asks for access to a file, with its reason, and Approve and Deny buttons"></p>
@@ -59,8 +59,8 @@ and you choose **Allow** once more.
 | --- | --- |
 | An agent says "Blocked by Bot RBAC: … not in role …" | The computer's role does not list that tool. The message names the pattern to add; add it on **Terminal → Tool roles** if you want to allow it ([terminal.md](terminal.md#roles)) |
 | "Blocked by Bot RBAC: not logged in" for every tool | Run `botrbac login` on that computer. `botrbac doctor` lists anything else that is missing, each with its fix |
-| Every tool is blocked after a while offline | The computer could not check in for longer than the role's offline grace. Reconnect, then run `botrbac sync` ([Offline](terminal.md#offline)) |
-| A computer's calls don't show on **Terminal → Activity** | They are sent every minute from a running gateway, after `botrbac run`, and on `botrbac sync`. Run `botrbac status` to see how many rows are waiting |
+| Every tool is blocked after a while offline | The computer could not check in for longer than the role's offline grace. Reconnect, then run `botrbac sync` ([Offline](terminal-reference.md#offline)) |
+| A computer's calls don't show on **Terminal → Agent activity** | They are sent every minute from a running gateway, after `botrbac run`, and on `botrbac sync`. Run `botrbac status` to see how many rows are waiting |
 | The Tab Guard icon shows **!** | The extension cannot reach `botrbac` on this computer. Run `botrbac tab-guard install` again; the popup says what it last heard. The last rules it got stay in force |
 | Tab Guard limits nothing | A role with no browser sites limits nothing. Add sites under **Terminal → Tool roles → Assistants in the browser** ([tab-guard.md](tab-guard.md#set-it-up)) |
 
@@ -90,12 +90,22 @@ off is in [data and permissions at a glance](security.md#data-and-permissions-at
 
 **Can a document trick the assistant?** It can try. A file can contain text written to steer an
 assistant, and that can make it misuse the other files it may reach. Give assistants **Read only** unless
-they need to write, and allow only what they need ([prompt injection](security.md#prompt-injection)).
+they need to write, and allow only what they need ([prompt injection](security-details.md#prompt-injection)).
 
-**How do I delete my data?** Disconnect each service and assistant (above), remove your items, and
-remove Bot RBAC from your Google account at <https://myaccount.google.com/permissions>. There is no
-single **Delete my account** button yet; what remains (your address, list and activity) stays until the
-person running the server removes it.
+**How do I delete my data?** **Settings → Delete my account**. The page says what goes, what is not
+touched and what is kept, and asks you to type your address. It then disconnects your assistants and
+computers, asks each service to end Bot RBAC's access, deletes what is stored for you and signs you out
+everywhere. Your files in Google Drive, OneDrive and Notion stay as they are. If a service did not confirm,
+the last page says which one, so you can remove Bot RBAC there yourself. Backups the person running the
+server has made keep an old copy until they are deleted.
+
+**Can I have a copy first?** Yes: **Settings → Download (JSON)** gives your lists, connections,
+requests, messages, activity and the names in your Vault. It never holds a password, a token or a saved
+value.
+
+**I left myself signed in on another computer.** **Settings → Signed-in browsers** says how many are
+signed in and since when. **Sign out everywhere** ends all of them, this one included. Your assistants stay
+connected; end those under **Connections**.
 
 ## Getting help
 

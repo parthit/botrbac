@@ -172,9 +172,11 @@ def test_card_saves_answer_json_and_log_only_real_changes(owner_c, p2_app, capsy
 def test_assistant_card_keeps_a_save_button_without_javascript(owner_c, p2_app) -> None:
     connect(owner_c)
     gid = _grant(p2_app).id
-    card = owner_c.get("/connections").text.split(f'id="app-{gid}"', 1)[1].split("</article>", 1)[0]
+    page = owner_c.get("/connections").text
+    card = page.split(f'id="app-{gid}"', 1)[1].split("</article>", 1)[0]
     assert 'type="submit">Save changes' in card
-    assert 'class="muted small autosave-note" hidden' in card
+    # Said once, above the cards, and only when the script that does it runs.
+    assert page.count('autosave-note" hidden') == 1 and "autosave-note" not in card
 
 
 def test_assistant_card_saves_one_change_at_a_time() -> None:
@@ -199,17 +201,20 @@ def test_menu_items_have_icons_and_help_and_settings_stay_in_view(owner_c) -> No
     for name in ("Overview", "Inbox", "Files", "Connections", "Sharing", "Activity"):
         # Each item's icon is decorative and sits before the name that labels the link.
         icon = r'<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>'
-        assert re.search(icon + name, top), name
+        assert re.search(icon + "(?:<span>)?" + name, top), name
     end = nav.split('class="nav-end"')[1].split('<details class="account')[0]
     assert '<span class="nav-icon-label">Help</span>' in end
     assert '<span class="nav-icon-label">Settings</span>' in end
-    # Terminal, where shown, comes right after Connections.
-    if 'href="/terminal"' in top:
-        order = [top.index(f'href="/{p}"') for p in ("connections", "terminal", "sharing")]
-        assert order == sorted(order)
+    # Five core pages; the parts only some people use share one menu.
+    core, more = top.split('<details class="nav-more', 1)
+    assert core.count('<a href="/') == 5
+    assert 'href="/sharing"' in more and 'href="/connections"' not in more
 
 
 def test_overview_cards_and_empty_states_have_icons(owner_c) -> None:
+    # Nothing to count yet: no tiles, only what to do next.
+    assert 'class="stat-label"' not in owner_c.get("/overview").text
+    post(owner_c, "/grant", file_id="proj")
     page = owner_c.get("/overview").text
     assert page.count('<span class="stat-label"><svg class="icon"') >= 3
     empty = owner_c.get("/files?q=nothing-is-called-this").text

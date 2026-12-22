@@ -24,7 +24,7 @@ from ..access import (
 )
 from ..audit import app_tag, audit_owner
 from ..auth import current_actor
-from ..drive_client import DriveNotFoundError, is_connection_ended
+from ..drive_client import FOLDER_MIME, DriveNotFoundError, is_connection_ended
 from ..errors import report_exception
 from ..grants import GrantError
 from ..humanize import (
@@ -208,6 +208,7 @@ def request_pages(kit: Kit) -> RequestPages:
             owner_meta=meta,
             onedrive_connected=connected,
             onedrive_error=error,
+            open_through=await blocking(already_open, req) if options else None,
             apps=await blocking(my_app_names),
             describe_mime=describe_mime,
         )
@@ -248,6 +249,38 @@ def request_pages(kit: Kit) -> RequestPages:
         audit_owner("approve_request", request_id=req.id, file_id=granted_id, connection="onedrive")
         return done
 
+    def denied_inside(grants: Any, options: Any, req: Any) -> dict[str, list[str]]:
+        """What each folder on offer would open that was denied before. Nothing is shown
+        when Drive does not answer."""
+        found: dict[str, list[str]] = {}
+        for option in options:
+            if option.mime_type != FOLDER_MIME:
+                continue
+            try:
+                names = grants.denied_inside(option.id, req.file_id)
+            except Exception as exc:
+                report_exception(exc, where="request folder")
+                continue
+            if names:
+                found[option.id] = names
+        return found
+
+    def already_open(req: Any) -> str | None:
+        """The allowed item that already opens what this request names, if any. Only the
+        wording depends on it, so a service that does not answer counts as none."""
+        try:
+            if req.is_onedrive:
+                if ctx.onedrive is None or not req.file_id:
+                    return None
+                covered = ctx.onedrive.covered_item(req.file_id)
+                return str(covered["name"]) if covered else None
+            root = ctx.visible_root_folder_id()
+            extra = {root: "the folder set on the server"} if root else None
+            return ctx.grants().already_open(req, extra)
+        except Exception as exc:
+            report_exception(exc, where="request already open")
+            return None
+
     async def request_detail(request: Request) -> Response:
         rid = request.path_params["rid"]
         req = await blocking(ctx.requests.get, rid)
@@ -261,12 +294,14 @@ def request_pages(kit: Kit) -> RequestPages:
         drive_ended = False
         shared_by = None
         kept_out = None
+        inside: dict[str, list[str]] = {}
         if req.file_id and req.status == PENDING:
             grants = ctx.grants()
             try:
                 options = await blocking(grants.approval_options, req)
                 owner_meta = await blocking(grants.owner_meta, req.file_id)
                 kept_out = await blocking(grants.kept_out_item, req)
+                inside = await blocking(denied_inside, grants, options, req)
             except (InvalidInputError, OwnerNotConnectedError):
                 raise
             except Exception as exc:
@@ -288,6 +323,8 @@ def request_pages(kit: Kit) -> RequestPages:
             drive_ended=drive_ended,
             shared_by=shared_by,
             kept_out=kept_out,
+            denied_inside=inside,
+            open_through=await blocking(already_open, req) if options else None,
             apps=await blocking(my_app_names),
             picker_ready=settings.picker_configured,
             describe_mime=describe_mime,
@@ -327,8 +364,8 @@ def request_pages(kit: Kit) -> RequestPages:
             grants = ctx.grants()
             entry = await blocking(grants.approve, req, validate_drive_id(target))
             said = (
-                f"Approved: \u201c{entry.name}\u201d is on your Allowed list, which every "
-                "assistant you connected can use."
+                f"Approved: \u201c{entry.name}\u201d is on your Allowed list. Ask the "
+                "assistant to try again. To take it back: Files › Allowed."
             )
             still_out = await blocking(grants.kept_out_item, req)
             if still_out is not None:
@@ -349,7 +386,16 @@ def request_pages(kit: Kit) -> RequestPages:
             return await missing_request(request, rid)
         try:
             await blocking(ctx.grants().deny, req)
-            flash(request, "ok", "Request denied.")
+            through = await blocking(already_open, req)
+            if through:
+                flash(
+                    request,
+                    "error",
+                    f"Request denied, but assistants can still open this: “{through}” is on "
+                    "your Allowed list. To close it, choose Remove on the item in Files.",
+                )
+            else:
+                flash(request, "ok", "Request denied.")
         except GrantError as exc:
             flash(request, "error", str(exc))
             return after_decision(form, req, ok=False)
@@ -484,7 +530,6 @@ def request_pages(kit: Kit) -> RequestPages:
             app=app,
             apps=[(tag, name, href(app=tag)) for tag, name in app_choices.items()],
             all_apps_href=href(app=""),
-            mailbox_tab=ctx.mailbox is not None,
         )
 
     return RequestPages(

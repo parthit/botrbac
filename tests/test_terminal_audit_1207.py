@@ -1,13 +1,13 @@
 """Regressions from the 2026-12-07 audit, Terminal side.
 
 - A read tool handed a folder (Gemini CLI's `read_many_files`) read botrbac's login file
-  and signing key under the Read-only role.
+  and signing key under the Look only role.
 - An agent could uninstall botrbac, after which its hook cannot run and most agents let
   every call through.
 - `botrbac check` exited 1 with a traceback when its folder could not be used, which
   agents read as "allow".
 - One web MCP server that could not be reached took the whole gateway down.
-- Cursor's `Read` and Gemini CLI's `glob` were not in the Read-only role.
+- Cursor's `Read` and Gemini CLI's `glob` were not in the Look only role.
 """
 
 import io
@@ -222,7 +222,7 @@ async def test_gateway_survives_a_web_server_it_cannot_reach(capfd) -> None:
     assert "could not start web" in capfd.readouterr().err
 
 
-# ---- the Read-only role covers every agent's file read ---------------------------------
+# ---- the Look only role covers every agent's file read ---------------------------------
 
 
 @pytest.mark.parametrize(

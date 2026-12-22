@@ -1,0 +1,8 @@
+{#- An assistant whose approval page is waiting for a first file (pages/consent.py). Both states
+    are here: ui.js switches them when something is allowed in place (setAllowCount). -#}
+{% macro waiting_banner(unfinished, ready) -%}
+<div class="warn action-banner" id="unfinished-connection">
+  <p><b>{{ unfinished.name }} is waiting to connect.</b> <span data-waiting="no"{% if ready %} hidden{% endif %}>Allow a file or folder first, then finish.</span><span data-waiting="yes"{% if not ready %} hidden{% endif %}>You have allowed something. Finish when you are ready.</span></p>
+  <a class="btn{{ ' primary' if ready }}" href="{{ unfinished.href }}">Finish connecting</a>
+</div>
+{%- endmacro %}

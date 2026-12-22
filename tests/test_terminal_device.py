@@ -202,7 +202,7 @@ def test_device_page_warns_first_and_shows_the_claimed_name_as_a_claim(
     warning = page.index('id="device-warning"')
     assert "Approve only a code you started yourself" in page
     assert warning < page.index('id="device-claimed-name"') < page.index(">Approve</button>")
-    assert "choose Refuse" in page
+    assert "choose Deny" in page
 
 
 def test_terminal_actions(world, memstore, oauth) -> None:

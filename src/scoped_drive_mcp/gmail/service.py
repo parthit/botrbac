@@ -75,6 +75,8 @@ MAX_THREAD_MESSAGES = 50
 # A draft: its text, subject and recipients at most.
 DRAFT_BODY_CHARS = 50_000
 SUBJECT_CHARS = 250
+# Drafts one person's assistants may save an hour, so a loop cannot bury their Drafts.
+DRAFTS_PER_HOUR = 20
 MAX_RECIPIENTS = 20
 # One address, as an assistant may give it or a reply may take it from a header: no
 # display name, no comments, no spaces, nothing that could start another header.
@@ -211,7 +213,7 @@ class GmailService:
             {
                 "error": "gmail_reconnect",
                 "message": (
-                    "Google no longer accepts this Gmail connection. Ask the person to "
+                    "Google no longer accepts this Gmail connection. Ask your human to "
                     f"choose Connect Gmail again at {self._settings_url()}."
                 ),
             }
@@ -223,8 +225,8 @@ class GmailService:
                 "error": "gmail_not_allowed",
                 "id": what[:100],
                 "message": (
-                    "That message or thread is not under a label the person allowed, or "
-                    "does not exist. The person can allow labels at "
+                    "That message or thread is not under a label your human allowed, or "
+                    "does not exist. Your human can allow labels at "
                     f"{self._files_url()}. Call gmail_list_allowed to see what is allowed."
                 ),
             }
@@ -235,7 +237,7 @@ class GmailService:
             {
                 "error": "gmail_drafts_not_granted",
                 "message": (
-                    "The person hasn't let assistants write Gmail drafts. Ask them to "
+                    "Your human hasn't let assistants write Gmail drafts. Ask them to "
                     f"choose Let assistants write drafts at {self._files_url()}."
                 ),
             }
@@ -470,10 +472,10 @@ class GmailService:
                 "them, gmail_read_message for one, and gmail_read_thread for a "
                 "conversation. "
                 + (
-                    "gmail_create_draft and gmail_draft_reply save drafts the person sends "
+                    "gmail_create_draft and gmail_draft_reply save drafts your human sends "
                     "themselves. "
                     if self.drafts_granted()
-                    else "The person hasn't allowed drafts. "
+                    else "Your human hasn't allowed drafts. "
                 )
                 + "Nothing here can send, label or delete mail."
             ),
@@ -508,6 +510,7 @@ class GmailService:
 
         def run(api: GmailApi) -> dict[str, Any]:
             ids: list[str] = []
+            more = False
             for label_id in searched:
                 try:
                     page = api.list_messages(query, label_id, limit)
@@ -515,6 +518,7 @@ class GmailService:
                     # A label deleted in Gmail, or a query Gmail could not read.
                     continue
                 found = page.get("messages")
+                more = more or bool(page.get("nextPageToken"))
                 for item in found if isinstance(found, list) else []:
                     mid = valid_id(item.get("id")) if isinstance(item, dict) else None
                     if mid and mid not in ids:
@@ -530,8 +534,13 @@ class GmailService:
                     fetched.append(message)
             fetched.sort(key=lambda m: int(str(m.get("internalDate") or 0) or 0), reverse=True)
             entries = [self._entry(m, allowed, full=False) for m in fetched[:limit]]
-            messages, content, truncated = self._blocks(entries)
-            out: dict[str, Any] = {"messages": messages, "content": content}
+            messages, content, cut = self._blocks(entries)
+            truncated = cut or more or len(fetched) > limit
+            out: dict[str, Any] = {
+                "messages": messages,
+                "truncated": truncated,
+                "content": content,
+            }
             notes = ["Each result shows the start of the message; read it with gmail_read_message."]
             if not label and len(allowed) > len(searched):
                 notes.append(
@@ -539,7 +548,10 @@ class GmailService:
                     "Pass label (an id from gmail_list_allowed) to search one of the others."
                 )
             if truncated:
-                out["truncated"] = True
+                notes.append(
+                    "More mail matches than is shown, and there is no next page: narrow the "
+                    "query (from:, subject:, before:YYYY/MM/DD) to reach the rest."
+                )
             out["note"] = " ".join(notes)
             return out
 
@@ -645,7 +657,19 @@ class GmailService:
     def _save_draft(
         self, api: GmailApi, raw: str, thread_id: str | None
     ) -> tuple[str, str, str | None]:
-        """(draft id, message id, thread id) of a new draft."""
+        """(draft id, message id, thread id) of a new draft. Counted before it is saved."""
+        hour = int(time.time()) // 3600
+        if self.allowlist.store.incr(f"gmail:drafts:{hour}", ex=3700) > DRAFTS_PER_HOUR:
+            raise PayloadToolError(
+                {
+                    "error": "rate_limited",
+                    "message": (
+                        f"At most {DRAFTS_PER_HOUR} Gmail drafts an hour. No draft was saved. "
+                        "Tell your human, and try again later."
+                    ),
+                    "retry_after_seconds": max(1, (hour + 1) * 3600 - int(time.time())),
+                }
+            )
         try:
             made = api.create_draft(raw, thread_id)
         except GmailNotFoundError:
@@ -680,7 +704,7 @@ class GmailService:
             "sent": False,
             **extra,
             "note": (
-                "Saved in the person's Gmail Drafts. Nothing was sent: they read it, change "
+                "Saved in your human's Gmail Drafts. Nothing was sent: they read it, change "
                 "it if they like, and send it themselves from Gmail."
             ),
         }
@@ -770,7 +794,7 @@ class GmailService:
                 shown += f"Cc: {', '.join(cc)}\n"
             shown += f"Subject: {title}\n"
             note = (
-                "Saved in the person's Gmail Drafts, in the conversation. Nothing was "
+                "Saved in your human's Gmail Drafts, in the conversation. Nothing was "
                 "sent: tell them who it is addressed to; they check it and send it "
                 "themselves from Gmail."
             )
@@ -778,7 +802,7 @@ class GmailService:
                 note += (
                     " The original's Reply-To names an address at another domain than its "
                     "From, and the draft is addressed per that Reply-To, not to the sender "
-                    "shown: tell the person so."
+                    "shown: tell your human so."
                 )
             return {
                 "draft_id": draft_id,

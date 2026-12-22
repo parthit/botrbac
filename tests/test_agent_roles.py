@@ -292,7 +292,7 @@ def test_activity_names_the_role(owner_c, p2_app) -> None:
     assert "agent_role" not in plain
     assert (allowed["agent_role"], allowed["decision"]) == ("researcher", "allow")
     assert (denied["agent_role"], denied["decision"]) == ("researcher", "deny")
-    assert "(role researcher)" in owner_c.get("/activity").text
+    assert "(file list researcher)" in owner_c.get("/activity").text
 
 
 # ---- a connection is bound to the role it signed in through -----------------
@@ -461,7 +461,7 @@ def test_consent_names_the_role_and_refuses_one_you_do_not_have(owner_c) -> None
     assert "Researcher" in page.text and "Use your Mailbox" not in page.text
     _v, params = auth_params(client_id, GROK, resource=ROLE_RESOURCE + "nobody")
     missing = owner_c.get("/oauth/authorize", params=params)
-    assert missing.status_code == 404 and "no role named" in missing.text
+    assert missing.status_code == 404 and "no file list named" in missing.text
     _v, params = auth_params(client_id, GROK, resource=ROLE_RESOURCE + "Bad_Slug")
     bad = owner_c.get("/oauth/authorize", params=params)
     assert bad.status_code == 303 and "invalid_target" in bad.headers["location"]
@@ -494,7 +494,7 @@ def test_list_allowed_through_a_role_shows_only_the_roles_files(owner_c) -> None
     assert roots == listed
     assert "proj" not in str(seen) and "loose-two" not in str(seen)
     # A role cannot call request_access, so the note does not send it there.
-    assert "request_access" not in seen["note"] and "Roles" in seen["note"]
+    assert "request_access" not in seen["note"] and "File lists" in seen["note"]
 
 
 def test_list_allowed_roots_are_the_first_of_what_list_folder_shows(owner_c, world) -> None:
@@ -548,7 +548,7 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
     code = code_from(posted_redirect(owner_c, allowed))
     assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
     page = owner_c.get("/connections").text
-    assert "Not limited to a file list" in page
+    assert "This address reaches your whole Allowed list" in page
     assert "can’t be moved onto one" in page
 
 
