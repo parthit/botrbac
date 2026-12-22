@@ -9,9 +9,10 @@ import logging
 import secrets
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from ..store import KeyValueStore
+from ..store.protocol import WholeStore
 from .common import (
     _INVITE_ALPHABET,
     INVITE_TTL,
@@ -449,6 +450,35 @@ class PairingMixin:
         }
         self.store.set(f"bridge:link:{link_id}", json.dumps(link))
         return self._public_link(link, you)
+
+    def erase_person(self, email: str) -> int:
+        """Delete every pairing this address is on, with its messages, notes and plans, for
+        both sides. Also the ones they took off their own list, whose records remain.
+        Returns how many pairings went."""
+        you = _email(email)
+        store = cast(WholeStore, self.store)
+        prefix = "bridge:link:"
+        ids = {k[len(prefix) :] for k in store.keys_containing(prefix) if k.startswith(prefix)}
+        gone: set[str] = set()
+        for link_id in sorted(ids | set(self._user_link_ids(you))):
+            link = self._link(link_id)
+            peer = self._peer(link_id)
+            if link is None or you not in _parties(link, peer):
+                continue
+            if not self._revoked(link_id, link):
+                # Ended first, which also takes each off the other's Sharing list.
+                self._end(link, you, "turned_off")
+            self._purge(link_id)
+            self.store.delete(f"bridge:invite:{link['invite_code']}")
+            for person in {str(link["email_a"]), peer or you}:
+                self.store.hdel(f"bridge:user:{person}", link_id)
+            gone.add(link_id)
+        if gone:
+            # What is left is keyed by the pairing: its record, approvals and threads.
+            store.delete_many(
+                [k for k in store.keys_containing("bridge:") if gone & set(k.split(":"))]
+            )
+        return len(gone)
 
     def end_assistant_links(self, email: str, grant_id: str) -> int:
         """End this assistant's same-account links and open invites, and drop its wake-up

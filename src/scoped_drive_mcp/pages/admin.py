@@ -10,6 +10,7 @@ from ..audit import audit_owner
 from ..auth import current_actor
 from ..humanize import parse_ts
 from ..store import SignedStore, sign_existing_records
+from .account import disconnect_everything, run_step
 from .kit import FormHandler, Handler, Kit
 from .metrics import metrics_of, operations_summary
 
@@ -172,111 +173,20 @@ def admin_pages(kit: Kit) -> AdminPages:
             flash(request, "error", "Tick the box to confirm, then try again. Nothing changed.")
             return RedirectResponse("/admin", status_code=303)
 
-        def step(name: str, done: dict[str, str], failed: list[str], work: Any) -> None:
-            """One part of the clean-up. A failure is noted and the rest still runs."""
-            try:
-                done[name] = str(work())
-            except Exception:
-                logger.exception("account reset: the %s step failed", name)
-                failed.append(name)
-
-        def end_apps() -> int:
-            if ctx.mcp_oauth is None:
-                return 0
-            ended, not_ended = ctx.mcp_oauth.revoke_all(email)
-            if not_ended:
-                raise RuntimeError("some connections were not ended")
-            return ended
-
-        def end_terminals() -> int:
-            if ctx.terminal is None:
-                return 0
-            terminals = ctx.terminal.terminals
-            return sum(1 for t in terminals.for_person(email) if terminals.revoke(email, t.id))
-
-        def end_drive() -> str:
-            # Removed here first, whatever Google then says: the next account to sign
-            # in with this address must not find the earlier account's Drive sign-in.
-            token = ctx.disconnect_drive()
-            ctx.forget_drive(email)
-            if not token:
-                return "none"
-            return "revoked" if oauth.revoke(token) else "unconfirmed"
-
-        def end_notion() -> str:
-            if ctx.notion is None:
-                return "off"
-            record = ctx.notion_record()
-            ctx.vault.clear_notion()
-            ctx.notion.clear()
-            if not record:
-                return "none"
-            confirmed = True
-            for key in ("t", "r"):
-                if record.get(key):
-                    confirmed = ctx.notion.oauth.revoke(record[key]) and confirmed
-            return "revoked" if confirmed else "unconfirmed"
-
-        def end_onedrive() -> str:
-            if ctx.onedrive is None:
-                return "off"
-            had = ctx.onedrive_record() is not None
-            ctx.vault.clear_onedrive()
-            ctx.onedrive.clear()
-            # Microsoft offers no revoke call; the tokens are deleted here.
-            return "cleared" if had else "none"
-
-        def end_twitter() -> str:
-            if ctx.twitter is None:
-                return "off"
-            record = ctx.twitter_record()
-            ctx.vault.clear_twitter()
-            # The list belongs to that X account, like the token.
-            ctx.twitter.clear()
-            if not record:
-                return "none"
-            if ctx.twitter.oauth is None:
-                return "cleared"
-            confirmed = True
-            for key, hint in (("t", "access_token"), ("r", "refresh_token")):
-                if record.get(key):
-                    confirmed = ctx.twitter.oauth.revoke(record[key], hint) and confirmed
-            return "revoked" if confirmed else "unconfirmed"
-
-        def end_gmail() -> str:
-            if ctx.gmail is None:
-                return "off"
-            record = ctx.gmail_record()
-            ctx.vault.clear_gmail()
-            # The list belongs to that mailbox, like the token.
-            ctx.gmail.clear()
-            if not record:
-                return "none"
-            if ctx.gmail.oauth is None:
-                return "cleared"
-            # One revoke ends the whole grant at Google.
-            token = record.get("r") or record.get("t") or ""
-            return "revoked" if ctx.gmail.oauth.revoke(token) else "unconfirmed"
-
         def run() -> tuple[bool, dict[str, str], list[str]] | None:
             assert ctx.directory is not None
             if email not in ctx.directory.known_users():
                 return None
             done: dict[str, str] = {}
             failed: list[str] = []
-            # As the person whose account it is: their vault, lists and Drive client.
-            as_them = current_actor.set(email)
-            try:
-                step("sessions", done, failed, lambda: ctx.directory.end_sessions(email))
-                step("apps", done, failed, end_apps)
-                step("terminals", done, failed, end_terminals)
-                step("drive", done, failed, end_drive)
-                step("notion", done, failed, end_notion)
-                step("onedrive", done, failed, end_onedrive)
-                step("twitter", done, failed, end_twitter)
-                step("gmail", done, failed, end_gmail)
-            finally:
-                current_actor.reset(as_them)
+            run_step(
+                "sessions",
+                done,
+                failed,
+                lambda: ctx.directory.end_sessions(email),
+                logger,
+            )
+            disconnect_everything(ctx, oauth, email, done, failed, logger)
             # Last, and whatever happened above: the address is free to be tied again.
             had = ctx.directory.reset_account_id(email)
             # Until that moment the earlier account could still sign in. A session it

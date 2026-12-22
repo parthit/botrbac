@@ -133,6 +133,8 @@ def signin_pages(kit: Kit, picked: PickedHandler) -> SigninPages:
             purpose=purpose,
             purpose_hint=hint,
             signed_out=request.query_params.get("signed_out") == "1",
+            deleted=request.query_params.get("deleted") == "1",
+            unconfirmed=request.query_params.get("unconfirmed") == "1",
         )
 
     def supplied_login_hint(request: Request) -> str | None:

@@ -67,6 +67,17 @@ class MemoryStore:
         with self._lock:
             self._values.pop(key, None)
 
+    def keys_containing(self, text: str) -> list[str]:
+        with self._lock:
+            return [
+                key for key in list(self._values) if text in key and self._live(key) is not None
+            ]
+
+    def delete_many(self, keys: list[str]) -> None:
+        with self._lock:
+            for key in keys:
+                self._values.pop(key, None)
+
     def hset(self, key: str, field: str, value: str) -> None:
         with self._lock:
             current = self._live(key)

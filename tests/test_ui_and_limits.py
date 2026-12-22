@@ -110,7 +110,7 @@ def test_privacy_names_gmail_and_everything_stored(c) -> None:
         "Browser notifications",
     ):
         assert kept in page, kept
-    assert "no button yet that deletes your whole account" in page
+    assert "choose Delete account in Settings" in page
 
 
 def test_privacy_states_this_servers_retention(c) -> None:

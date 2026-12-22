@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Delete account{% endblock %}
+{% block content %}
+<h1>Delete your account</h1>
+<p class="lead">This deletes everything Bot RBAC stores for <b>{{ owner }}</b>, right away. It can’t be undone.</p>
+<div class="card">
+  <h2>What goes</h2>
+  <ul>
+    <li>Every assistant{% if terminal_tab %} and terminal{% endif %} is disconnected.</li>
+    <li>Every connected service is disconnected, and your Allowed and Sharing lists are deleted.</li>
+    {% if vault_on %}<li>Passwords and API keys in your Vault are erased. Copy any you still need first.</li>{% endif %}
+    <li>Pairings end, and your messages, notes, plans and Activity are deleted.</li>
+  </ul>
+  <h2>What stays</h2>
+  <ul>
+    <li>Your own files, pages and mail. Nothing in Google Drive or any other service is deleted.</li>
+    <li>Files and requests you already sent to people. An unsaved file goes within {{ hold_hours }} hours of being sent, a request within 14 days.</li>
+    {% if onedrive_on %}<li>Microsoft’s own record of the permission, if you connected OneDrive. Remove it at account.live.com/consent/Manage, or myapps.microsoft.com for a work or school account.</li>{% endif %}
+  </ul>
+</div>
+<div class="card">
+  <form class="stack" method="post" action="/settings/delete-account">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label><span>Type <b>{{ owner }}</b> to confirm</span>
+      <input type="text" inputmode="email" name="confirm" required autocomplete="off" autocapitalize="none" spellcheck="false">
+    </label>
+    <p class="actions"><button class="danger" type="submit">Delete my account</button> <a class="btn" href="/settings">Cancel</a></p>
+  </form>
+</div>
+{% endblock %}

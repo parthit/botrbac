@@ -69,8 +69,11 @@ class Resp:
         args = [key, value] + (["EX", ex] if ex else []) + (["NX"] if nx else [])
         return self._call("SET", *args)
 
-    def delete(self, key):
-        return self._call("DEL", key)
+    def delete(self, *keys):
+        return self._call("DEL", *keys)
+
+    def scan(self, cursor, match, count):
+        return self._call("SCAN", cursor, "MATCH", match, "COUNT", count)
 
     def hgetall(self, key):
         flat = self._call("HGETALL", key)
@@ -130,6 +133,25 @@ def test_strings(b: Backend) -> None:
     s.set(key, "x")
     s.delete(key)
     assert s.get(key) is None
+
+
+def test_keys_containing_and_delete_many(b: Backend) -> None:
+    s = b.store
+    s.set(b.k("u:ann@x.com:a"), "1")
+    s.hset(b.k("u:ann@x.com:h"), "f", "1")
+    s.lpush(b.k("log:ann@x.com"), "1")
+    s.set(b.k("u:bob@x.com:a"), "1")
+    s.set(b.k("u:annXx.com:a"), "1")
+    for n in range(1200):  # more than one scan page and one delete batch
+        s.set(b.k(f"many:{n}"), "1")
+    mine = {b.k("u:ann@x.com:a"), b.k("u:ann@x.com:h"), b.k("log:ann@x.com")}
+    assert set(s.keys_containing(b.k("u:ann@x.com"))) == mine - {b.k("log:ann@x.com")}
+    assert {k for k in s.keys_containing("ann@x.com") if k.startswith(b.ns)} == mine
+    # Pattern characters are ordinary text.
+    assert s.keys_containing(b.k("u:ann*")) == [] and s.keys_containing(b.k("u:ann?x")) == []
+    s.delete_many(sorted(mine) + s.keys_containing(b.k("many:")))
+    s.delete_many([])
+    assert sorted(s.keys_containing(b.ns)) == [b.k("u:annXx.com:a"), b.k("u:bob@x.com:a")]
 
 
 def test_compare_and_swap(b: Backend) -> None:

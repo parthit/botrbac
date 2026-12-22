@@ -7,13 +7,14 @@ import logging
 import re
 import secrets
 import time
-from typing import Any
+from typing import Any, cast
 
 from .keys import (
     USERS_INDEX,
 )
 from .protocol import (
     KeyValueStore,
+    WholeStore,
     utc_now,
 )
 from .records import (
@@ -298,6 +299,45 @@ class TenantDirectory:
         had = self.account_id_bound(email)
         self.store.delete(_account_id_key(email))
         return had
+
+    # ---- deleting an account -------------------------------------------------------
+
+    def _whole(self) -> WholeStore:
+        return cast(WholeStore, self.store)
+
+    def _keys_of(self, email: str) -> list[str]:
+        """Every key that names this address: `u:{email}:...`, and the shared ones such as
+        `term:activity:{email}` or `bridge:inbox:{email}#{grant}`. The address must be a
+        whole part of the key, so ann@example.com never matches ann@example.com.au or
+        joann@example.com."""
+        named = re.compile(rf"(?:^|:){re.escape(email)}(?=$|[:#])")
+        return [key for key in self._whole().keys_containing(email) if named.search(key)]
+
+    def erase(self, email: str) -> int:
+        """Delete everything stored under this address, then the sign-in itself. Returns
+        how many records went. The admin is refused: their records have no address in
+        their keys, and the server cannot run without them.
+
+        The person's data goes first. If that fails they are still signed in and can try
+        again; the records that let them in are only removed once the rest is gone."""
+        tenant_prefix(email)  # refuses an address that could break out of its own key
+        if email == self.admin_email:
+            raise ValueError("the admin account cannot be erased")
+        sign_in = {_account_id_key(email), _sessions_index(email)}
+        data = [key for key in self._keys_of(email) if key not in sign_in]
+        # Which account each open access request belongs to: the address is in the value.
+        store = self._whole()
+        owners = store.keys_containing("reqowner:")
+        whose = self.store.read_many([(key, None) for key in owners]) if owners else []
+        data += [key for key, who in zip(owners, whose, strict=True) if who == email]
+        store.delete_many(data)
+        self.store.hdel(USERS_INDEX, email)
+        self.end_sessions(email)
+        # Again, with the sign-in records: a call that was already running when the
+        # person's assistants were disconnected may have written a last row.
+        rest = self._keys_of(email)
+        store.delete_many(rest)
+        return len(data) + len(rest)
 
     def has_owner_refresh(self, email: str) -> bool:
         """Any stored Drive sign-in, including an old one that is no longer used."""

@@ -112,7 +112,8 @@ first.
 
 ### Delete what is stored for them
 
-There is no button for this yet. Each person's records, except the admin's, are under keys that start
+While they can still sign in, they can do it themselves with **Settings → Delete account**, which also
+disconnects everything. There is no button for doing it to someone else. Each person's records, except the admin's, are under keys that start
 with `sdm:u:<their address>:`, so they can be deleted in the database after the two steps above. A few
 records sit outside that prefix and stay (the list of who has signed in, pairings and mailbox messages,
 which expire after 14 days); none of them hold file contents.

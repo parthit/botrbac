@@ -92,10 +92,10 @@ off is in [data and permissions at a glance](security.md#data-and-permissions-at
 assistant, and that can make it misuse the other files it may reach. Give assistants **Read only** unless
 they need to write, and allow only what they need ([prompt injection](security.md#prompt-injection)).
 
-**How do I delete my data?** Disconnect each service and assistant (above), remove your items, and
-remove Bot RBAC from your Google account at <https://myaccount.google.com/permissions>. There is no
-single **Delete my account** button yet; what remains (your address, list and activity) stays until the
-person running the server removes it.
+**How do I delete my data?** Choose **Settings → Delete account**. It disconnects every service and
+assistant and deletes everything stored for you, right away; your own files are not touched. What you
+already sent to a paired person stays with them until it expires. The person running the server cannot
+delete their own account this way.
 
 ## Getting help
 

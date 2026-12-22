@@ -100,9 +100,10 @@ the maintainer, on your own copy it is you ([what it does not protect against](#
 | Everything, even if the server is gone | Remove Bot RBAC at each service: Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) (Drive and Gmail), Notion under Settings → Connections, Microsoft and X as in [operations.md](operations.md#the-hosted-instance-botrbaccom). The tokens the server holds stop working |
 | A person on your own copy | Take their address out of `ALLOWED_EMAILS` and redeploy, then **Reset** it on `/admin` ([teams.md](teams.md#remove-a-person)) |
 
-There is no **Delete my account** button yet. Disconnecting every service and assistant ends all access;
-your address, list and Activity stay in the store until the operator removes them
-([how](teams.md#delete-what-is-stored-for-them)). The privacy policy
+**Settings → Delete account** disconnects every service, assistant and terminal and deletes everything
+stored for that person, for both sides of their pairings. If a step fails they stay signed in and can press
+it again. Files and requests already sent to someone else stay with that person until they expire. The
+admin's account cannot be deleted this way. The operator's Activity gets one row, with counts and no address. The privacy policy
 at `/privacy` on each server is the full statement for that server.
 
 ## Threat model in one page
