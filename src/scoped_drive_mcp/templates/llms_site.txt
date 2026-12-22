@@ -17,6 +17,8 @@ Key facts:
 
 ## Guides and answers
 
+Add `.md` to any address in this section for the page as Markdown.
+
 {% for p in site_pages %}
 - [{{ p.title }}]({{ base }}{{ p.path }}): {{ p.description }}
 {% endfor %}

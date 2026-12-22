@@ -396,6 +396,8 @@ built from it.
   and answers 404 without it.
 - **`/llms.txt`** is a short summary of the product for AI assistants, with links to the guides and FAQ.
   (The `llms.txt` at the root of the repository is a different file, for agents working on the code.)
+- **Every guide as Markdown:** add `.md` to its address (`/docs/roles.md`, `/faq.md`). It is made from the
+  page itself, so the two say the same thing, and it names the page as the canonical address.
 - **Share previews** (Open Graph and Twitter tags, a 1200×630 image at `/icons/og-image.png`) and
   canonical addresses appear on public pages only, and need `APP_BASE_URL`. `/login`, error pages and
   every signed-in page carry `noindex`.

@@ -102,8 +102,8 @@ Tags: `access-control`, `rbac`, `security`, `google-drive`, `notion`, `onedrive`
 ### awesome-mcp-servers line
 
 Read the list's CONTRIBUTING file first; its format and categories change. It now refuses a pull
-request unless this repository's README or website links to the Glama listing, and neither does yet:
-add that link first, and name it in the pull request. At the time of writing, a line in the *Security*
+request unless this repository's README or website links to the Glama listing. The README does, under
+*Getting help*: say so in the pull request. At the time of writing, a line in the *Security*
 category looks like this (🐍 Python, ☁️ cloud service, 🏠 can run locally):
 
 ```markdown
@@ -230,4 +230,5 @@ Read in December 2026. Most of it shows what goes together, not what causes what
   ChatGPT not once in 32 days. Nobody had acted on it. Pages that assistants did not already cite got
   nothing in any format, so for us sections 3, 5 and 7 come first.
 - **Do not copy the hidden part.** Text that only bots see, asking them to pass on an offer, looks like
-  the prompt injection this product warns about. Anything we give to bots should say what the page says.
+  the prompt injection this product warns about. Our
+  Markdown copies of the guides (`/docs/roles.md` and so on) are made from the page and say the same.
