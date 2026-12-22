@@ -160,7 +160,7 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 ## Checks
 
 ```bash
-scripts/check     # everything CI's lint, test and timing jobs run (about 5 minutes; the tests alone, about 2)
+scripts/check     # everything CI's "Lint and test" check covers (about 5 minutes; the tests alone, about 2)
 ```
 
 | Step | Command it runs | Notes |
