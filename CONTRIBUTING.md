@@ -160,7 +160,7 @@ Fill in `.env` on your own machine. It is git-ignored. Do not commit secrets, to
 ## Checks
 
 ```bash
-scripts/check     # everything CI's lint-and-test job runs, in the same order (about 6 minutes; the tests alone, about 3)
+scripts/check     # everything CI's lint, test and timing jobs run (about 5 minutes; the tests alone, about 2)
 ```
 
 | Step | Command it runs | Notes |
@@ -174,6 +174,8 @@ scripts/check     # everything CI's lint-and-test job runs, in the same order (a
 
 Day to day, `uv run pytest -q -n auto` runs the whole suite fastest (the timing tests are then skipped
 with the command that runs them).
+
+In CI the Python 3.14 job measures coverage: `coverage.py` needs far less time there than on 3.12.
 
 The parallel part also measures line and branch coverage of `src/` (`--cov`, with `branch = true`
 in `pyproject.toml`) and fails when the two together are below `fail_under` there. The serial `wall_clock` part is not measured, so code that only it reaches (all of

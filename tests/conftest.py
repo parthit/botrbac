@@ -1,9 +1,14 @@
+import copy
 import hashlib
+import inspect
 import secrets
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
 from cryptography.fernet import Fernet
+from mcp.server.fastmcp.tools import base as _tool_base
+from mcp.server.fastmcp.utilities.func_metadata import ArgModelBase, FuncMetadata
 
 from scoped_drive_mcp import auth as _auth
 from scoped_drive_mcp.access import AccessRequests, AccessService
@@ -20,6 +25,50 @@ from tests.fake_drive import FakeDrive
 # Tests look into a built app (`app.state.dashboard...`) from outside any request, as its
 # admin. Inside a request the app still raises when nobody said whose data it is after.
 _auth.unset_actor_outside_requests = True
+
+
+def _remember_tool_schemas() -> None:
+    """Work out each tool's argument model and JSON schemas once per test process.
+
+    Most of `build_app` is the MCP SDK turning some 66 tool signatures into pydantic models
+    and schemas, and over a thousand tests build an app. The result depends only on what is
+    compared here (the name, the options and the whole evaluated signature), so a tool whose
+    signature differs gets its own. Schemas are handed out as copies: a test that changes one
+    changes only its own app. The tools themselves, their role checks and their registration
+    are made anew for every app, as in production.
+    """
+    make = _tool_base.func_metadata
+    made: dict[tuple[Any, ...], list[tuple[inspect.Signature, FuncMetadata]]] = {}
+
+    def func_metadata(
+        func: Callable[..., Any],
+        skip_names: Sequence[str] = (),
+        structured_output: bool | None = None,
+    ) -> FuncMetadata:
+        signature = inspect.signature(func, eval_str=True)
+        known = made.setdefault((func.__name__, tuple(skip_names), structured_output), [])
+        meta = next((m for s, m in known if s == signature), None)
+        if meta is None:
+            meta = make(func, skip_names=skip_names, structured_output=structured_output)
+            known.append((signature, meta))
+        return meta.model_copy(update={"output_schema": copy.deepcopy(meta.output_schema)})
+
+    _tool_base.func_metadata = func_metadata
+
+    write_schema = ArgModelBase.model_json_schema.__func__
+    written: dict[tuple[Any, ...], dict[str, Any]] = {}
+
+    def model_json_schema(cls: type[ArgModelBase], by_alias: bool = True, **options: Any) -> Any:
+        if options:
+            return write_schema(cls, by_alias=by_alias, **options)
+        if (cls, by_alias) not in written:
+            written[cls, by_alias] = write_schema(cls, by_alias=by_alias)
+        return copy.deepcopy(written[cls, by_alias])
+
+    ArgModelBase.model_json_schema = classmethod(model_json_schema)
+
+
+_remember_tool_schemas()
 
 ROOT = "root-folder-0001"
 BASE_URL = "https://drive-test.example.com"

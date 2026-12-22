@@ -26,7 +26,7 @@ Getting listed in search engines and MCP directories, with text ready to paste, 
 - The core: the Google Drive allowlist, a role for each connected app, approval links, the activity
   log, self-hosting. The [README](../../README.md#how-mature-each-part-is) labels everything else beta or
   experimental, and says all of it is pre-1.0.
-- `scripts/check` runs what CI's "Lint and test" job runs: lint, format, a strict type check of all of
+- `scripts/check` runs what CI's "Lint and test" check covers: lint, format, a strict type check of all of
   `src/` and `api/`, the test suite (over 7,000 tests, no network) with a coverage floor (lines and branches), and the
   Node signer's tests. CI also audits the pinned dependencies.
 - The README shows the real dashboard (`scripts/make_screenshots.py` regenerates the pictures from
