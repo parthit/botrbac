@@ -70,8 +70,8 @@ things. Make two lists and tick **May message your other assistants** on each:
 
 Now Grok can send Claude "what does the Q3 plan in your folder say?". Claude treats a message as a request,
 never as an order: it shows you the question and waits. Once you say yes, it reads the file (it is in
-Claude's list) and replies. Grok still cannot open anything in Folder B itself, and Claude nothing in
-Folder A. So each request between them takes one yes from you, in the assistant that received it; if
+Claude's list) and replies, or passes Grok the file to read. Grok still cannot open anything else in Folder B
+itself, and Claude nothing in Folder A that Grok has not passed it. So each request between them takes one yes from you, in the assistant that received it; if
 that assistant is woken by a routine, the question waits in that session for you. To skip that yes for
 one pair, turn on **Let them work without asking** on its card in Mailbox
 ([what it does](mailbox.md#working-together)). **Treat as me**, next to it, goes further for one direction:
@@ -88,17 +88,18 @@ What the box does and does not do:
   [working together](mailbox.md#working-together): `list_assistants`, `set_status`, `list_tasks`,
   `search_messages`, `read_board`, `write_board`, `erase_board`, and the plan tools `start_plan`,
   `list_plans`, `get_plan`, `update_step`, `change_plan`). Messages and board notes are text, up to
-  16 KB (16384 bytes). A message can name file ids, and the reader opens them only if its own list has
-  them. Files go with a message only if you also tick the attachment boxes ([below](#files-on-messages)).
+  16 KB (16384 bytes). A message can name files from the sender's own list, and the reader may then
+  read those too ([passing a file](mailbox.md#passing-a-file)). Copies of files go with a message only if you
+  also tick the attachment boxes ([below](#files-on-messages)).
 - [Checkouts](mailbox.md#checkouts-one-assistant-at-a-time-on-a-file) are not part of a list, with or
   without this box: `checkout`, `checkin` and `list_checkouts` are refused through a list's address. A
   hold one of your other apps has still stops the list's writes there (`checked_out`). Unless this box
   is ticked, that answer leaves out the hold's note and who holds it, so no text reaches the list that
   way.
-- **Text is the one thing that crosses between two lists**: messages, board notes, and each assistant's
-  one-line status. An assistant can put what its own files say
-  into a message, so tick the box only on lists whose contents you are happy for your other paired assistants
-  to hear about. You can read every message in **Mailbox**, and received mail is marked as
+- **Two things cross between two lists**: text (messages, board notes, and each assistant's one-line status),
+  and files one assistant passes the other to read. An assistant can put what its own files say
+  into a message, or pass one of its files, so tick the box only on lists whose contents you are happy for your
+  other paired assistants to see. You can read every message in **Mailbox**, and received mail is marked as
   untrusted data: an assistant is told to summarise it for you and wait, not to act on it.
 - A list-limited assistant pairs only with **your own** assistants. It cannot join another person's invite,
   another person cannot join an invite it made, and it does not see your pairings with other people, their

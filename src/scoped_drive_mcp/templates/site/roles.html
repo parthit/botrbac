@@ -49,7 +49,7 @@
 <h2 id="named">What is a file list?</h2>
 <p class="answer">A file list is part of your Allowed list, with its own name and access level. You create it under Connections, File lists. An assistant uses it by connecting to its own address, which ends in <code>/mcp/role/</code> plus the list’s name. That assistant reaches only the items on the list, at the lower of the two levels.</p>
 <p class="proof guide-url"><code>{{ home }}/mcp/role/researcher</code></p>
-<p>A file list only narrows. It holds items from your Allowed list, so it can never reach a file you have not allowed, and taking an item off the Allowed list takes it out of every file list. A Read only connection through a Read and edit list is still Read only. A list that does not exist answers <code>403 unknown_role</code>; it never falls back to your whole list.</p>
+<p>A file list only narrows. It holds items from your Allowed list, so it can never reach a file you have not allowed, and taking an item off the Allowed list takes it out of every file list. If you let the list message your other assistants, one of them can also pass it a file to read. A Read only connection through a Read and edit list is still Read only. A list that does not exist answers <code>403 unknown_role</code>; it never falls back to your whole list.</p>
 <table class="gtable">
   <caption>Plain address compared with a file list’s address</caption>
   <thead><tr><th scope="col"><span class="sr-only">Compared</span></th><th scope="col">Plain <code>/mcp</code></th><th scope="col"><code>/mcp/role/&lt;role&gt;</code></th></tr></thead>

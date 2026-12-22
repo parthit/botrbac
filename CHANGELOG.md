@@ -158,6 +158,11 @@ A summary; each item is described in full below.
 
 ### Changed
 
+- **An assistant can pass a file to another of your assistants.** Naming a Drive file in a message's `file_ids`
+  now lets the assistant that gets it read that file, even when it is limited to a file list without it.
+  Before, it was refused. Only a file on the sender's own list is passed, to read only, for as long as the
+  message, the pairing and your Allowed list have it. Nothing to turn on: it applies to every pairing you
+  approved. [docs/mailbox.md](docs/mailbox.md#passing-a-file)
 - The `watch_mailbox` prompt asks for the shortest schedule the app allows, down to 15 minutes. It asked for every
   15 minutes, which apps with an hourly limit, such as Claude, refuse.
 - **A simpler dashboard.** Pages say much less, the arrows are gone, and options that were folded away are now on

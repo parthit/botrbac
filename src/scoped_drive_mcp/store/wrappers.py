@@ -200,6 +200,8 @@ _SIGNED_PREFIXES = (
     "bridge:att:",
     "bridge:attpart:",
     "bridge:attdl:",
+    # A file one assistant passed another (bridge/passing.py): it opens that file.
+    "bridge:passed:",
     # Which Google account an address belongs to (tenancy.py): it decides who may sign in.
     "acct:sub:",
 )
@@ -236,7 +238,12 @@ def signs(key: str) -> bool:
 # Records that were signed from the day they existed: refused unsigned even with
 # REQUIRE_SIGNED_RECORDS off, so a hand-written download link or a swapped piece of a
 # file never reads as real.
-_NEVER_UNSIGNED_PREFIXES = ("bridge:att:", "bridge:attpart:", "bridge:attdl:")
+_NEVER_UNSIGNED_PREFIXES = (
+    "bridge:att:",
+    "bridge:attpart:",
+    "bridge:attdl:",
+    "bridge:passed:",
+)
 
 
 def _never_unsigned(key: str) -> bool:
