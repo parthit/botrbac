@@ -904,8 +904,7 @@
         /[\u0000-\u0020\u007f]/.test(value)) {
       return "/files";
     }
-    // Quotes and angle brackets are escaped too; escapes already in it stay as they are.
-    return encodeURI(value).replace(/%25/g, "%");
+    return value;
   }
 
   function grantPicked(docs) {
@@ -973,9 +972,10 @@
         });
       });
     }
-    var done = requestId ? "/requests/" + requestId : next;
     return chain.then(function () {
-      window.location.assign(done);
+      // `next` is this page's own address, so showing the result is a reload.
+      if (requestId) window.location.assign("/requests/" + encodeURIComponent(requestId));
+      else window.location.reload();
     }).catch(function (err) {
       if (err && err.message === "shown") return;
       var note = document.getElementById("pick-error");
