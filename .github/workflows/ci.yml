@@ -142,7 +142,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          [ "$RESULTS" = "success success success" ]
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   # Known vulnerabilities in what gets deployed. Its own job, so a red result here reads as
   # "a dependency has an advisory", not "this change broke the tests". No secrets, no installs

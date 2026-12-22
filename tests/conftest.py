@@ -53,6 +53,7 @@ def _remember_tool_schemas() -> None:
         meta = made[key]
         return meta.model_copy(update={"output_schema": copy.deepcopy(meta.output_schema)})
 
+    func_metadata.__wrapped__ = make  # the SDK's own, for tests/test_remembered_schemas.py
     _tool_base.func_metadata = func_metadata
 
     write_schema = ArgModelBase.model_json_schema.__func__

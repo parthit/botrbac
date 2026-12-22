@@ -130,8 +130,8 @@ filterwarnings = [
 
 # Line coverage of src/, measured by the parallel test run (`--cov` in scripts/check, and in CI's
 # Python 3.14 job, where measuring is cheap) and only there: the serial wall_clock run is not
-# traced, because tracing slows the very code whose time those tests bound. Code reached only by that run (tests/test_extract.py is all wall_clock)
-# needs a test outside it to count.
+# traced, because tracing slows the very code whose time those tests bound. Code reached only by
+# that run (tests/test_extract.py is all wall_clock) needs a test outside it to count.
 [tool.coverage.run]
 source = ["src"]
 branch = true
