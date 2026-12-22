@@ -40,4 +40,12 @@ for header in content-security-policy strict-transport-security x-frame-options 
     failed=1
   fi
 done
+# Being there is not enough: scripts must stay limited to named places.
+scripts="$(grep '^content-security-policy:' <<<"$headers" | tr ';' '\n' | grep -E '(^| )script-src ' || true)"
+if [ -n "$scripts" ] && ! grep -qE "unsafe-inline|unsafe-eval|[ ]\*( |$)" <<<"$scripts"; then
+  echo "ok    scripts are limited to named places"
+else
+  echo "FAIL  content-security-policy lets any script run, or names no script-src"
+  failed=1
+fi
 exit "$failed"

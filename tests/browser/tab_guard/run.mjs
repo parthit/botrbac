@@ -382,7 +382,7 @@ try {
   await A("attach", tab2);
   await sleep(SETTLE);
   const socket = (to) =>
-    A("run", tab2, `new Promise((ok) => { const s = new WebSocket(${JSON.stringify(to)}); s.onopen = () => ok("open"); s.onerror = () => ok("blocked"); })`);
+    A("run", tab2, `new Promise((ok) => { const s = new WebSocket(${JSON.stringify(to).replace(/</g, "\\u003c")}); s.onopen = () => ok("open"); s.onerror = () => ok("blocked"); })`);
   await step("look only: the page cannot open a WebSocket, to its own site or another", async () => {
     sockets.length = 0;
     assert.equal(await socket(MAIL.replace("http", "ws")), "blocked");

@@ -397,6 +397,8 @@ A summary; each item is described in full below.
 
 ### Security
 
+- **Terminal: a program that is a link can't be replaced through it.** On a system that links `ls` or `git` to
+  a file elsewhere (Homebrew, newer Ubuntu), an agent with the rights could write over the real file.
 - Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. Best
   effort: [docs/tab-guard.md](docs/tab-guard.md) lists what gets round it.
 - Text from files, mail, pages and messages is marked with a random id in its start and end markers, so it cannot

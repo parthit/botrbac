@@ -82,7 +82,7 @@ def test_page_is_served_with_one_h1_title_and_date(c, path: str) -> None:
 @pytest.mark.parametrize("path", PAGE_IDS)
 def test_page_has_no_inline_script(c, path: str) -> None:
     text = _get(c, path)
-    for tag, body in re.findall(r"(<script\b[^>]*>)(.*?)</script>", text, re.S):
+    for tag, body in re.findall(r"(<script\b[^>]*>)(.*?)</script[^>]*>", text, re.S | re.I):
         if 'type="application/ld+json"' in tag:
             json.loads(body)  # a data block, never run; it must at least be valid JSON
             continue

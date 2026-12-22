@@ -972,9 +972,10 @@
         });
       });
     }
-    var done = requestId ? "/requests/" + requestId : next;
+    var done = requestId ? "requests/" + encodeURIComponent(requestId) : String(next || "files");
     return chain.then(function () {
-      window.location.assign(done);
+      // Always a page of this site: one leading slash, whatever the attribute held.
+      window.location.assign("/" + done.replace(/^[\/\\]+/, ""));
     }).catch(function (err) {
       if (err && err.message === "shown") return;
       var note = document.getElementById("pick-error");

@@ -416,7 +416,8 @@ def test_item_ids_and_scopes() -> None:
 def test_connect_form_may_redirect_to_microsoft() -> None:
     from scoped_drive_mcp.dashboard import STRICT_CSP
 
-    assert b"https://login.microsoftonline.com" in STRICT_CSP
+    sources = set(STRICT_CSP.decode().replace(";", " ").split())
+    assert {"https://login.microsoftonline.com"} <= sources
 
 
 # ---- connecting ----------------------------------------------------------------------

@@ -473,7 +473,7 @@ def test_callback_needs_sign_in(app) -> None:
 def test_connect_form_may_redirect_to_notion() -> None:
     from scoped_drive_mcp.dashboard import STRICT_CSP
 
-    assert b"https://api.notion.com" in STRICT_CSP
+    assert {"https://api.notion.com"} <= set(STRICT_CSP.decode().replace(";", " ").split())
 
 
 def test_disconnect_removes_and_revokes_the_token_and_clears_the_list(

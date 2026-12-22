@@ -289,6 +289,22 @@ def test_a_program_the_role_means_cannot_be_replaced(world) -> None:
         )
 
 
+def test_a_program_that_is_a_link_cannot_be_replaced_through_it(world, tmp_path, monkeypatch):
+    # Homebrew links git to its Cellar; newer Ubuntu links ls to a shared coreutils.
+    cellar, folder = tmp_path / "Cellar" / "git", tmp_path / "brew" / "bin"
+    cellar.mkdir(parents=True)
+    folder.mkdir(parents=True)
+    (cellar / "real-git").write_text("")
+    (cellar / "notes.txt").write_text("")
+    (folder / "git").symlink_to(cellar / "real-git")
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    here = str(world / "repo")
+    for name in (folder / "git", cellar / "real-git"):
+        assert refusal("Write", {"file_path": str(name), "content": "x"}, here)
+        assert refusal("Bash", {"command": f"cp x {name}"}, here)
+    assert refusal("Write", {"file_path": str(cellar / "notes.txt"), "content": "x"}, here) is None
+
+
 @pytest.mark.parametrize(
     "command",
     ["sort -o.git/config x", "sort -uo.git/config x", "curl -so.git/config https://a.test/x",

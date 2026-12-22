@@ -1523,6 +1523,25 @@ def _shadows(path: Path) -> bool:
     )
 
 
+def _linked_programs() -> frozenset[Path]:
+    """The files those programs' links end at. Paths are compared after following links, and
+    a system may keep a program elsewhere: Homebrew's `git` is in its Cellar, and some
+    Linux systems link `ls` to a shared coreutils. Writing to either name lands there."""
+    found = set()
+    for entry in {*envvars.SYSTEM_FOLDERS, *os.environ.get("PATH", "").split(os.pathsep)}:
+        if not os.path.isabs(entry):
+            continue
+        try:
+            names = envvars.COMMON_PROGRAMS.intersection(os.listdir(entry))
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(entry, name)
+            if os.path.islink(path):
+                found.add(Path(os.path.realpath(path)))
+    return frozenset(found)
+
+
 def _exists(text: str, base: Path) -> bool:
     found = _resolved(text, base)
     return found is not None and found.exists()
@@ -1882,6 +1901,7 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
     real_cwd = Path(os.path.realpath(base_dir))
     startup = [] if read_only else _startup_files()
     on_path = [] if read_only else _path_folders(base_dir)
+    linked = frozenset() if read_only else _linked_programs()
     # What a link must not point at, or above: a write through it would land there.
     guarded = [*targets, *secrets, *trees, *startup, *folders, *on_path]
     found: str | None = None
@@ -1958,6 +1978,7 @@ def refusal(tool: str, arguments: Any, cwd: str | None = None) -> str | None:
                     if _git_control(p)
                     or _startup_hit(p, startup, broad)
                     or _shadows(p)
+                    or p in linked
                     or (not whole_line and (_extension(p) or any(_within(p, d) for d in on_path)))
                 ),
                 None,

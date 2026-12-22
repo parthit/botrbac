@@ -473,7 +473,8 @@ def test_a_token_without_reading_is_refused(c, memstore, x_oauth) -> None:
 def test_connect_form_may_redirect_to_x() -> None:
     from scoped_drive_mcp.dashboard import STRICT_CSP
 
-    assert b"https://x.com" in STRICT_CSP and b"https://twitter.com" in STRICT_CSP
+    sources = set(STRICT_CSP.decode().replace(";", " ").split())
+    assert {"https://x.com", "https://twitter.com"} <= sources
 
 
 def test_disconnect_revokes_both_tokens_and_clears_the_list(allowed, memstore, x_oauth) -> None:

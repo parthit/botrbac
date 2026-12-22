@@ -279,7 +279,7 @@ def test_the_download_url_is_presigned_and_only_for_the_recipient(setup, blob, s
     assert r.status_code == 200
     body = r.json()
     path = BlobParts.path(row["id"], row["exp"], 1)
-    assert body["direct"] is True and body["url"].startswith("https://store.private.blob")
+    assert body["direct"] is True and urlsplit(body["url"]).netloc.startswith("store.private.blob")
     assert body["path"] == path
     assert signer.gets == [(path, 5 * 60)]
     # With the key, the recipient's page opens what it fetches from Blob.

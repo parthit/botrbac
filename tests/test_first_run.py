@@ -39,7 +39,7 @@ def test_overview_goes_straight_to_google(new_c) -> None:
     refused = new_c.post("/connect/google_drive", data={"next": "/files"})
     assert refused.status_code == 403
     r = post(new_c, "/connect/google_drive", next="/files")
-    assert r.status_code == 303 and r.headers["location"].startswith("https://accounts.google")
+    assert r.status_code == 303 and r.headers["location"].startswith("https://accounts.google.com/")
 
 
 def test_a_new_account_has_no_tiles_at_zero(new_c) -> None:

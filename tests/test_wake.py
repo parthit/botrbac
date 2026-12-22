@@ -322,8 +322,7 @@ def test_claude_routine_scheme_only_targets_a_routine_fire_url() -> None:
 
 
 def test_anthropic_is_on_the_default_allowlist() -> None:
-    assert "api.anthropic.com" in WakeSettings().allowlist
-    assert "api2.cursor.sh" in WakeSettings().allowlist
+    assert {"api.anthropic.com", "api2.cursor.sh"} <= set(WakeSettings().allowlist)
 
 
 def test_saved_key_is_not_carried_to_a_different_host() -> None:

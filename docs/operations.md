@@ -39,7 +39,7 @@ repository signs up for a monitor.
 **After a deploy**, run `scripts/site-check https://<your-domain>`. It needs no sign-in and changes nothing:
 it checks that the site, its storage and the sign-in address answer, that `/mcp` refuses a missing or made-up
 token, and that the dashboard asks a stranger to sign in. For botrbac.com, GitHub Actions runs it after each
-production deploy and every 3 hours (`.github/workflows/site-check.yml`); GitHub emails the maintainer when it fails.
+production deploy and every 3 hours (`.github/workflows/site-check.yml`); GitHub emails the maintainer when it fails. GitHub turns scheduled runs off after 60 days without activity in the repository, so after a quiet spell check that it is still on under **Actions**.
 
 ### Request ids
 
