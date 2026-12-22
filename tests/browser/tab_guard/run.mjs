@@ -453,6 +453,7 @@ try {
       c.createDataChannel("x");
       await c.setLocalDescription(await c.createOffer());
       await new Promise((ok) => setTimeout(ok, 500));
+      c.close();  // or it keeps retrying into the next step, where nothing may arrive
       return "sent";
     })).then((out) => out.join());
   })()`;

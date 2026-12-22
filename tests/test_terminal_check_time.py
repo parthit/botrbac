@@ -111,7 +111,7 @@ sys.exit(c.run({agent!r}, None, False, {fmt!r}))
 _STUCK_IN_PYTHON = "while True: pass"
 _STUCK_IN_A_SEARCH = "re.search('(a+)+b', 'a' * 60)"
 # No signal ends these: the handler only runs when the main thread runs Python again.
-_STUCK_OUTSIDE = "import signal; signal.pthread_sigmask(0, [signal.SIGALRM]); time.sleep(60)"
+_STUCK_OUTSIDE = "import signal; signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGALRM]); time.sleep(60)"
 _CATCHES_ERRORS = """
     while True:
         try:

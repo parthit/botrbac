@@ -225,7 +225,8 @@ In detail:
   - a script that borrows it from a frame with an address that has not loaded yet (tried: it works);
   - the assistant's own scripts, when it runs them apart from the page's (an extension's content script, or
     a separate "world" of the debugger; tried: both still have it);
-  - a page that took hold of it, or had a call open, before the assistant took the tab;
+  - a page that took hold of it, or had a call open, before the assistant took the tab or
+    its role changed (reload the page to end it);
   - the first page of a tab that a page opens, and a page that the site's service worker answers for itself.
     Tab Guard removes it there too, but only once it hears of the page, and the page's first script can be
     faster.

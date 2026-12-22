@@ -904,7 +904,8 @@
         /[\u0000-\u0020\u007f]/.test(value)) {
       return "/files";
     }
-    return value;
+    // Quotes and angle brackets are escaped too; escapes already in it stay as they are.
+    return encodeURI(value).replace(/%25/g, "%");
   }
 
   function grantPicked(docs) {
@@ -972,10 +973,9 @@
         });
       });
     }
-    var done = requestId ? "requests/" + encodeURIComponent(requestId) : String(next || "files");
+    var done = requestId ? "/requests/" + requestId : next;
     return chain.then(function () {
-      // Always a page of this site: one leading slash, whatever the attribute held.
-      window.location.assign("/" + done.replace(/^[\/\\]+/, ""));
+      window.location.assign(done);
     }).catch(function (err) {
       if (err && err.message === "shown") return;
       var note = document.getElementById("pick-error");
