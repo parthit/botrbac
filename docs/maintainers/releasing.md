@@ -2,8 +2,8 @@
 
 For maintainers. A release is a tag `vX.Y.Z` on `main`. Pushing the tag runs
 [`.github/workflows/release.yml`](../../.github/workflows/release.yml), which publishes the package to PyPI as
-[`botrbac`](https://pypi.org/project/botrbac/) and creates the GitHub release. Nothing is uploaded by hand
-and no PyPI token is stored anywhere.
+[`botrbac`](https://pypi.org/project/botrbac/), creates the GitHub release and updates the MCP Registry
+entry. Nothing is uploaded by hand and no token is stored anywhere.
 
 - [Cut a release](#cut-a-release)
 - [What is in the package](#what-is-in-the-package)
@@ -21,7 +21,7 @@ and no PyPI token is stored anywhere.
    - `version` in `pyproject.toml`
    - `__version__` in `src/botrbac_cli/__init__.py` (what `botrbac --version` prints)
    - `version` in `server.json` (the [MCP Registry](https://registry.modelcontextprotocol.io) entry;
-     publish it after the release, see [listings.md](listings.md#official-mcp-registry))
+     the release workflow publishes it)
 
    ```bash
    uv lock
@@ -100,9 +100,10 @@ In order; a failed job stops everything after it.
 | **Build provenance** | Signs a statement that these exact files were built by this workflow from this commit ([`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance)). |
 | **Publish to PyPI** | Uploads both files through [Trusted Publishing](https://docs.pypi.org/trusted-publishers/), in the `pypi` environment. PyPI also records its own attestation for each file. |
 | **GitHub release** | Creates the release for the tag, titled `Bot RBAC X.Y.Z`, with that version's CHANGELOG.md section as its notes and both files attached. |
+| **MCP Registry** | Publishes `server.json` to the [MCP Registry](https://registry.modelcontextprotocol.io) ([`mcp-registry.yml`](../../.github/workflows/mcp-registry.yml)). It signs in as this repository through OIDC, and does nothing if the version is there already. |
 
 Every action is pinned to a full commit, and each job holds only the permissions it uses: `id-token: write`
-exists in the provenance and publish jobs only, and `contents: write` in the release job only.
+exists in the provenance, PyPI and MCP Registry jobs only, and `contents: write` in the release job only.
 
 ## When something goes wrong
 
@@ -124,6 +125,8 @@ exists in the provenance and publish jobs only, and `contents: write` in the rel
   list) and shows as skipped otherwise; `main` and a release always run it.
 - **"Publish to PyPI" passed and "GitHub release" failed.** Re-run the failed job. Do not tag again: the
   version is on PyPI already.
+- **"MCP Registry" failed.** The release itself is out. Re-run the failed job, or run the workflow by hand
+  on `main`: Actions → **MCP Registry** → **Run workflow**.
 - **PyPI answers `invalid-publisher`.** The trusted publisher on PyPI does not match the run: check the five
   values in [step 1 of the setup](#one-time-setup) letter by letter, including the environment name.
 

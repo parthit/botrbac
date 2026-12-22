@@ -24,6 +24,11 @@ class SitePage:
     updated: dt.date  # shown on the page and used as the sitemap's lastmod
     nav_label: str = ""  # label in the guides menu; empty keeps it out of the menu
 
+    @property
+    def markdown_path(self) -> str:
+        """The same page as Markdown, for AI assistants (site_markdown.py)."""
+        return f"{self.path}.md"
+
 
 @dataclass(frozen=True)
 class FaqItem:
@@ -325,7 +330,8 @@ def page_for(path: str) -> SitePage | None:
 def site_routes() -> list[Route]:
     # Imported here: rendering imports this module for the page menu.
     from .pages.common import SESSION_COOKIES
-    from .rendering import cached_for_everyone, render, render_plain
+    from .rendering import _env, cached_for_everyone, render, render_plain
+    from .site_markdown import guide_markdown
 
     def handler(page: SitePage):  # type: ignore[no-untyped-def]
         async def endpoint(request: Request) -> Response:
@@ -346,7 +352,23 @@ def site_routes() -> list[Route]:
 
         return endpoint
 
+    def markdown_handler(page: SitePage):  # type: ignore[no-untyped-def]
+        async def endpoint(_: Request) -> Response:
+            html = render_plain(page.template, page=page, site_pages=SITE_PAGES, nav=page.path)
+            base = str(_env.globals["site"]["base_url"])  # type: ignore[index]
+            text = guide_markdown(
+                bytes(html.body).decode(), page.path, base, page.updated.isoformat()
+            )
+            response = Response(text, media_type="text/markdown; charset=utf-8")
+            if base:
+                # The page is the one to index and to cite; this is the same text again.
+                response.headers["link"] = f'<{base}{page.path}>; rel="canonical"'
+            return cached_for_everyone(response)
+
+        return endpoint
+
     routes = [Route(p.path, handler(p), methods=["GET"]) for p in SITE_PAGES]
+    routes += [Route(p.markdown_path, markdown_handler(p), methods=["GET"]) for p in SITE_PAGES]
     if any(p.path == "/docs" for p in SITE_PAGES):
         # A hand-typed /docs/ would otherwise reach the catch-all and a 404.
         routes.append(Route("/docs/", lambda _: RedirectResponse("/docs", 308), methods=["GET"]))

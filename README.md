@@ -246,6 +246,8 @@ Everything is in [docs/](docs/README.md), which lists every page by what you are
   [self-hosting troubleshooting](docs/self-hosting.md#troubleshooting) covers setup errors.
 - **Still stuck, or found a bug:** [open an issue](https://github.com/parthit/botrbac/issues/new/choose).
   Leave out tokens, `.env` contents and the names of private files.
+- **Browse the tools before you connect:** Bot RBAC is listed on
+  [Glama](https://glama.ai/mcp/servers/parthit/botrbac).
 - **A security problem:** report it privately, never in an issue ([SECURITY.md](SECURITY.md)).
 - There is no support desk or SLA: one person maintains the project
   ([the hosted instance](docs/operations.md#the-hosted-instance-botrbaccom)).

@@ -8,6 +8,7 @@
 {% import "_jsonld.html" as ld with context %}
 {#- Structured data is for crawlers, who are never signed in (like the share tags). -#}
 {% if not owner %}
+<link rel="alternate" type="text/markdown" href="{{ site.base_url }}{{ page.markdown_path }}">
 {{ ld.breadcrumbs(page) }}
 {% block jsonld scoped %}{{ ld.article(page) }}{% endblock %}
 {% endif %}
