@@ -14,6 +14,7 @@ from typing import Any
 from cryptography.fernet import Fernet, InvalidToken
 
 from ..store import KeyValueStore, parse_inbox_token
+from ..untrusted import MAX_NAME, safe_label
 from .attachments import (
     MAX_BODY_BYTES,
     OVERFLOW_MODES,
@@ -546,6 +547,30 @@ class MailMixin:
             "unread_count": on_thread if thread_id else len(entries) - unloadable,
             "latest_preview": previews,
         }
+
+    def waiting_mail(self, email: str, grant_id: str) -> dict[str, Any] | None:
+        """How much unread mail one connected app has and which assistants sent it, for the
+        notice on its other tool calls. None when there is none. No message is loaded and
+        nothing is written: with no mail this is one read of the app's own inbox."""
+        you = _email(email)
+        address = _self_addr(you, grant_id)
+        now = self._now()
+        by_link: dict[str, set[str]] = {}
+        for raw in self.store.lrange(f"bridge:inbox:{address}", 0, -1):
+            parsed = parse_inbox_token(raw)
+            if parsed is not None and parsed[4] and parsed[3] > now:
+                by_link.setdefault(parsed[1], set()).add(parsed[0])
+        count = 0
+        names: set[str] = set()
+        for link_id, msg_ids in by_link.items():
+            link = self._link(link_id)
+            # The same mail check_messages shows (see `_read_inbox`).
+            if link is None or not link.get("same_account"):
+                continue
+            count += len(msg_ids)
+            side = "b" if link.get("grant_a") == grant_id else "a"
+            names.add(safe_label(link.get(f"label_{side}"), MAX_NAME) or "Assistant")
+        return {"count": count, "from": sorted(names, key=str.casefold)} if count else None
 
     def _retire_unloadable(self, you: str, msg_id: str) -> None:
         """Mark the inbox row of a message that cannot be loaded as read."""

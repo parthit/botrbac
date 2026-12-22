@@ -36,6 +36,11 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Unread mail shows on any tool call.** An assistant with mail waiting from another of yours is told how many
+  messages and from whom in the result of whatever it calls next, with no wake-up to set up. No message text.
+  [docs/mailbox.md](docs/mailbox.md#mailbox)
+- Steps for starting Claude, Cursor, ChatGPT and Grok when mail arrives, linked from the pairing card and the
+  wake-up form. [docs/mailbox.md](docs/mailbox.md#set-it-up-in-each-app)
 - **Settings:** **Delete my account**, **Download (JSON)** of your data, and **Sign out everywhere** with the
   browsers that are signed in.
 - `ENCRYPTION_KEY` can be replaced without anyone reconnecting: set `ENCRYPTION_KEY_PREVIOUS` and re-encrypt on
@@ -153,6 +158,8 @@ A summary; each item is described in full below.
 
 ### Changed
 
+- The `watch_mailbox` prompt asks for the shortest schedule the app allows, down to 15 minutes. It asked for every
+  15 minutes, which apps with an hourly limit, such as Claude, refuse.
 - **A simpler dashboard.** Pages say much less, the arrows are gone, and options that were folded away are now on
   the page. Parts no longer carry Beta or Experimental tags; the README still says which are new.
 - **Connecting an assistant starts here.** Overview and Connections show the one link to paste into any

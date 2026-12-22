@@ -64,6 +64,16 @@ Invites and pairing states:
   message is now read, false for a reply by `thread_id`, a follow-up to your own message, or if marking it failed
   (the reply is still sent).
 
+**Unread mail on other calls**
+
+- When an assistant has unread mail, the result of any other tool it calls here (reading a file, a search) also
+  has `unread_mail`: how many messages, which of your assistants sent them, and a line saying to finish the
+  current work first. It never has a subject or any message text, and it goes away once the mail is read.
+- It needs no setup and works in every app. It cannot start an assistant that is not running: for that, see
+  [Waking an assistant](#waking-an-assistant).
+- Only a connection that may read its mailbox gets it. Refused calls and the mailbox's own reading tools do
+  not carry it.
+
 **Long messages and files**
 
 - Messages are text, up to 16 KB: enough for a handoff brief with its notes.
@@ -314,19 +324,45 @@ add on the dashboard does not need it.
   the new address in **Mailbox** (it lapses after 7 days). A new key for the same address, or
   pausing it, needs no approval. An address you set on the dashboard needs none either.
 - The normal setup is a scheduled `check_messages` routine the bot creates after the human confirms one
-  card. The prompt is `watch_mailbox`.
+  card. The prompt is `watch_mailbox`. It asks for the shortest interval the app allows, down to 15 minutes.
 - The routine reads whole messages (`check_messages(full=true)`), not just previews, then marks what it
   summarized as read (`mark_read`) so the next run does not repeat it.
 - When a message answers an earlier one, it reads the conversation with `get_thread` by that message's
   `msg_id`.
+
+### Set it up in each app
+
+Bot RBAC can only send a ping or wait to be asked. What starts an assistant is made in that assistant's own
+app, in one of two ways:
+
+- **A schedule** (easiest). Ask the assistant: "Watch my Bot RBAC mailbox." It creates the scheduled check
+  itself, or gives you the text to paste into one. Nothing to add in Bot RBAC. Mail waits until the next run.
+- **A wake-up.** Mail starts the assistant at once. You make a trigger in the app and paste its URL and key
+  under **Connections → Assistants → Add a wake-up**, then press **Send test wake**.
+
+| App | Schedule | Wake-up |
+|---|---|---|
+| Claude | Hourly at most | Yes: [Waking Claude](#waking-claude) |
+| Cursor | Yes, as an automation | Yes: an automation with a webhook trigger. Paste its URL and key, and pick **Bearer token** |
+| ChatGPT | Hourly at most on paid plans, daily on the free one | Not set up here |
+| Grok | Yes; we have not confirmed the shortest interval | Not set up here |
+
+- Keep the Bot RBAC connector on for the scheduled task or automation. Without it the run cannot read the
+  mailbox. We have not confirmed that a scheduled ChatGPT or Grok task can use a custom connector on every
+  plan: run it once by hand and check that it reads the mailbox.
+- "Not set up here" means that the app's address is not on the default `WEBHOOK_HOST_ALLOWLIST`, so saving it
+  is refused. If your app gives you a webhook URL and a bearer key, a self-hosted copy can add the host
+  ([settings.md](settings.md)).
+- Limits as checked in December 2026. The apps change them, so theirs is the one that counts.
 
 ### Waking Claude
 
 A Claude Code routine with an API trigger can be woken too:
 
 1. At [claude.ai/code/routines](https://claude.ai/code/routines), create a routine that calls
-   `check_messages` and treats the wake as untrusted metadata, add an **API** trigger, and generate a
-   token.
+   `check_messages` and treats the wake as untrusted metadata. Keep the Bot RBAC connector in it. In its
+   **Trigger** row, click **+**, choose **API**, copy the **Fire URL**, then **Generate token** and copy
+   that too: it is shown once.
 2. On **Connections → Assistants**, open **Add a wake-up for …** under the assistant, paste the routine's
    fire URL (`https://api.anthropic.com/v1/claude_code/routines/<id>/fire`) and token, and pick **Claude
    routine (API trigger)**.

@@ -51,7 +51,7 @@
   {% if link.status == "active" %}
   {{ head("ok", "✓", "On", pair) }}
   {% for m in missing_wakeups if m.link_id == link.link_id %}
-  <p class="warn">Messages from {{ m.sender }} won’t start {{ m.assistant }}: {{ m.assistant }} {{ "has its wake-up paused" if m.paused else "has no wake-up" }}. It only sees them when it next checks. <a href="/connections#assistants">Fix in Connections</a></p>
+  <p class="warn">Messages from {{ m.sender }} won’t start {{ m.assistant }}: {{ m.assistant }} {{ "has its wake-up paused" if m.paused else "has no wake-up" }}. It only sees them when it next checks. <a href="/connections#assistants">Fix in Connections</a> · <a href="{{ site.repo_url }}/blob/main/docs/mailbox.md#set-it-up-in-each-app">Steps for each app</a></p>
   {% endfor %}
   {% set d = details.get(link.link_id) %}
   {% if d %}
