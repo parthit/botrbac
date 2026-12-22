@@ -121,8 +121,13 @@ How an assistant proves who it is and what its role lets it call.
   A role offers the mailbox only when its owner ticks **May message your other assistants** on it, and only to
   a connected app. Through a role the mailbox is narrowed as well: the assistant joins only its own person's
   invites, an invite it makes cannot be joined by another person, and it sees only the pairings it is a side
-  of. Text in a message is the one deliberate path between two roles: an assistant can repeat what its own
-  files say, so the switch is off by default and the owner can read every message.
+  of. A message is the one deliberate path between two roles, so the switch is off by default and the owner can
+  read every message. Its text can repeat what the sender's own files say, and the Drive files it names in
+  `file_ids` are [passed](mailbox.md#passing-a-file): the reader may read them outside its own role. Only a file
+  the sender's own role reaches is passed (never a folder, nor one it was itself passed), to read whatever the
+  reader's level, while the message, the pairing, the reader's mailbox and the owner's Allowed list all still
+  stand. Each is checked on every read, and the record is signed. An assistant steered by a document could
+  pass a file its human did not mean to hand over, as it could already repeat that file's text.
 - <a id="tokens"></a>**Tokens:** only SHA-256 hashes are stored on the server and compared in constant time. Tokens you give to
   xAI are stored by xAI as part of your requests. Use long random tokens (the script makes 256-bit ones) and
   rotate them by editing `API_TOKENS`. To hash a token you already have, run

@@ -160,6 +160,7 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "get_attachment": ("opened a file from a mailbox message", "open a file from a message"),
     # One row per file, beside the tool's own row (tools/mailbox.py audit_attachment).
     "attachments:send": ("attached {item} to a mailbox message", "attach {item} to a message"),
+    "files:pass": ("passed {item} to another of your assistants", "pass {item} on"),
     "attachments:read": ("opened {item} from a mailbox message", "open {item} from a message"),
     "list_assistants": ("checked which assistants it can reach", "check its paired assistants"),
     "set_status": ("updated its status for your other assistants", "update its status"),
@@ -291,6 +292,7 @@ _MAIL_BADGES: dict[str, Badge] = {
     "send_message": _SENT,
     "reply": _SENT,
     "send_file": _SENT,
+    "files:pass": _SENT,
     "request_link": Badge("pending", "Pairing", "\u25cf"),
     "list_links": _DONE,
     "list_inbox": _DONE,

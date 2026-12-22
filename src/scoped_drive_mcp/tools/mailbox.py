@@ -99,7 +99,7 @@ P_PRIORITY = choice(
     *PRIORITIES, description="low does not start the other assistant; urgent is read first."
 )
 P_FILE_IDS = Field(
-    description="Ids of files or pages it is about; the reader opens them with its own access.",
+    description="Ids of files or pages it is about. The reader can open each Drive file you can.",
     json_schema_extra=limits(maxItems=MAX_FILE_IDS),
 )
 P_STATUS = choice(
@@ -216,6 +216,8 @@ P_ENABLED = Field(
 )
 
 
+# Not a tool: what the audit log calls passing a file with a message (bridge/passing.py).
+FILE_PASSED = "files:pass"
 _SERVER_KEYS = frozenset({"source", "data"})
 
 
@@ -355,10 +357,27 @@ def audit_attachment(
     )
 
 
+def audit_passed(file_id: str, reader: str) -> None:
+    """One audit line for each file a message let another assistant open."""
+    principal = current_principal.get()
+    audit(
+        tool=FILE_PASSED,
+        decision="allow",
+        reason="ok",
+        token_name=principal.token_name if principal else None,
+        role=str(principal.role) if principal else None,
+        app=app_tag(principal.grant_id) if principal and principal.grant_id else None,
+        agent_role=principal.agent_role if principal else None,
+        file_id=file_id,
+        recipient=_address_tag(reader),
+    )
+
+
 def register(
     mcp: FastMCP, guarded: Guarded, box: Mailbox, uploads: UploadSessions | None = None
 ) -> None:
     box.on_attachment_event = audit_attachment
+    box.on_passed = audit_passed
 
     def caller() -> str:
         principal = current_principal.get()

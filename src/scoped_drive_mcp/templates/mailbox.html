@@ -43,7 +43,7 @@
 {% endif %}
 <section id="pairs" aria-labelledby="pairs-title">
 <h2 id="pairs-title">Paired assistants</h2>
-<p class="muted">Two of your own assistants can message each other. Tell one “Start a Bot RBAC pairing”, give its code to the other, then approve here.</p>
+<p class="muted">Two of your own assistants can message each other and pass each other files to read. Tell one “Start a Bot RBAC pairing”, give its code to the other, then approve here.</p>
 <p class="muted" id="pairs-people">To share files with a person, use <a href="/sharing">Sharing</a>.</p>
 {% for link in pairs %}
 {% set pair = link.assistants | join(" and ") %}
@@ -154,7 +154,7 @@
   </form>
   {% elif link.status == "pending_approval" %}
   {{ head("pending", "●", "Needs your approval", pair) }}
-  <p class="muted">These two assistants want to message each other. Approve only if you asked for this.</p>
+  <p class="muted">These two assistants want to message each other and pass each other files to read. Approve only if you asked for this.</p>
   <dl class="grant">
     <dt>Invite</dt><dd>{{ started_text(link.made_by) }}</dd>
     <dt>Joined</dt><dd>{{ started_text(link.started_by) }}</dd>

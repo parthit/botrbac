@@ -443,6 +443,8 @@ def _sent(
             out[name] = message[name]
     if out.get("attachments"):
         out["attachments"] = public_attachments(message)
+    if message.get("passed"):
+        out["opened_for_reader"] = message["passed"]
     if wake is not None:
         out["wake"] = wake
     return out

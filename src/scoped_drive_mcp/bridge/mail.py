@@ -107,6 +107,9 @@ class MailMixin:
     _purge_attachments: Callable[[dict[str, Any]], None]
     _attachment_event: Callable[..., None]
     _attachments_sent: Callable[[dict[str, Any], list[Prepared]], None]
+    # From `PassingMixin` (passing.py).
+    _choose_passed: Callable[[dict[str, Any]], None]
+    _save_passed: Callable[[dict[str, Any]], None]
 
     def send_message(
         self,
@@ -949,7 +952,9 @@ class MailMixin:
         another copy. `charged`: the day the files were counted under."""
         if files:
             self._store_attachments(message, files, charged)
+        self._choose_passed(message)
         self._save_message(message)
+        self._save_passed(message)
         link_id = message["link_id"]
         thread = message["thread_id"]
         self.store.set(f"bridge:thread:{link_id}:{thread}", link_id, ex=MESSAGE_TTL)
