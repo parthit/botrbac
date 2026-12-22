@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 
 from scoped_drive_mcp.config import Role
-from scoped_drive_mcp.maturity import MATURITY
 from scoped_drive_mcp.policy import OPT_IN_TOOLS, ROLE_TOOLS
 
 REPO = Path(__file__).resolve().parent.parent
@@ -431,35 +430,14 @@ def test_an_assistant_has_an_access_level_not_a_role() -> None:
     assert not found, f"say access level or file list: {found}"
 
 
-_PART_IN_README = {
-    "Terminal": "terminal",
-    "Notion": "notion",
-    "OneDrive": "onedrive",
-    "File lists": "file_lists",
-    "Sharing": "sharing",
-    "Gmail": "gmail",
-    "X": "twitter",
-    "Vault": "vault",
-    "Keys": "keys",
-    "Mailbox": "mailbox",
-    "Tab Guard": "tab_guard",
-    "Sandbox VM": "sandbox_vm",
-    "Agent identity": "agent_identity",
-}
-
-
-def test_maturity_marks_match_the_readme() -> None:
-    """The dashboard's Beta and Experimental marks (maturity.py) and README.md say the same."""
-    text = (REPO / "README.md").read_text()
-    table = text.split("## How mature each part is", 1)[1].split("\n## ", 1)[0]
-    beta = next(line for line in table.splitlines() if line.startswith("| **Beta**"))
-    documented = {"Terminal": "Beta"} if "[Terminal]" in beta else {}
-    extras = text.split("## Also included", 1)[1].split("\n## ", 1)[0]
-    for line in extras.splitlines():
-        cells = [c.strip() for c in line.strip("| ").split(" | ")]
-        if len(cells) == 3 and cells[0].startswith("["):
-            for name in re.findall(r"\[([^\]]+)\]", cells[0]):
-                documented[name[0].upper() + name[1:]] = cells[2]
-    documented["Mailbox"] = documented.pop("Mailbox and plans")
-    assert set(documented) == set(_PART_IN_README), "name the new part in _PART_IN_README"
-    assert {_PART_IN_README[name]: status for name, status in documented.items()} == MATURITY
+def test_pages_carry_no_stage_tags_and_no_arrows() -> None:
+    """Which parts are new is in README.md. Pages show no Beta or Experimental tag, and
+    write a path through a menu with commas instead of arrows."""
+    found = []
+    for path in sorted((SRC / "templates").rglob("*.html")):
+        text = re.sub(r"\{#.*?#\}", "", path.read_text(), flags=re.DOTALL)
+        found += [f"{path.name}: {m[0]}" for m in re.finditer(r"[›→↔»▸▾]", text)]
+        if path.parent.name == "templates":
+            tags = re.finditer(r">\s*(Beta|Experimental)\s*<", text)
+            found += [f"{path.name}: {m[1]}" for m in tags]
+    assert not found, found

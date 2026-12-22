@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
 {% block title %}Mailbox{% endblock %}
-{% from "_stage.html" import stage %}
 {% block content %}
-<h1>Mailbox {{ stage("mailbox") }}</h1>
+<h1>Mailbox</h1>
 {% macro head(kind, mark, label, title) -%}
 <div class="card-head"><h3>{{ title }}</h3><span class="pill {{ kind }}"><span aria-hidden="true">{{ mark }}</span> {{ label }}</span></div>
 {%- endmacro %}
@@ -16,7 +15,7 @@
 {% if wake_asks %}
 <section id="wake-asks" aria-labelledby="wake-asks-title">
 <h2 id="wake-asks-title">Wake-up changes to approve</h2>
-<p class="muted">A wake-up address is pinged when mail arrives for an assistant. The ping has no message text, but it shows when your assistants talk, and it starts whatever is at that address.</p>
+<p class="muted">A ping goes to this address when mail arrives. It carries no message text, but it shows when your assistants talk, and it starts whatever is there.</p>
 {% for w in wake_asks %}
 <div class="card" id="wake-ask-{{ w.id }}">
   {{ head("pending", "●", "Needs your approval", w.label ~ " wants a new wake-up address") }}
@@ -44,10 +43,10 @@
 {% endif %}
 <section id="pairs" aria-labelledby="pairs-title">
 <h2 id="pairs-title">Paired assistants</h2>
-<p class="muted">Let two of your own assistants, say Claude and Cursor, message each other: ask one to start a pairing and the other to join with its code, then approve here. Each still opens only what it could before.</p>
-<p class="muted" id="pairs-people">Pairing with another <b>person</b>, to share files? That is on <a href="/sharing">Sharing › Pairings</a>.</p>
+<p class="muted">Two of your own assistants can message each other. Tell one “Start a Bot RBAC pairing”, give its code to the other, then approve here.</p>
+<p class="muted" id="pairs-people">To share files with a person, use <a href="/sharing">Sharing</a>.</p>
 {% for link in pairs %}
-{% set pair = link.assistants | join(" ↔ ") %}
+{% set pair = link.assistants | join(" and ") %}
 <div class="card" id="link-{{ link.link_id }}">
   {% if link.status == "active" %}
   {{ head("ok", "✓", "On", pair) }}
@@ -111,8 +110,8 @@
   </form>
   {% endfor %}
   {% for p in d.plans %}
-  <details class="board plan" id="plan-{{ p.plan_id }}"{% if p.state == "active" %} open{% endif %}>
-    <summary>Plan: {{ p.title }} <span class="pill {{ "ok" if p.state == "done" else "bad" if p.state == "cancelled" or p.stuck else "pending" }}">{{ "stuck" if p.stuck else p.state }} · {{ p.progress }}</span></summary>
+  <div class="board plan" id="plan-{{ p.plan_id }}">
+    <p><b>Plan: {{ p.title }} <span class="pill {{ "ok" if p.state == "done" else "bad" if p.state == "cancelled" or p.stuck else "pending" }}">{{ "stuck" if p.stuck else p.state }} · {{ p.progress }}</span></b></p>
     {% if p.goal %}<p class="muted">{{ p.goal }}</p>{% endif %}
     <ol class="plan-steps">
       {% for s in p.steps %}
@@ -128,11 +127,11 @@
       <button type="submit">Cancel plan</button>
     </form>
     {% endif %}
-  </details>
+  </div>
   {% endfor %}
   {% if d.notes %}
-  <details class="board" id="board-{{ link.link_id }}">
-    <summary>Shared board · {{ d.notes | length }} note{{ "" if d.notes | length == 1 else "s" }}</summary>
+  <div class="board" id="board-{{ link.link_id }}">
+    <p><b>Shared board · {{ d.notes | length }} note{{ "" if d.notes | length == 1 else "s" }}</b></p>
     <ol class="convo-msgs">
       {% for n in d.notes %}
       <li class="mail">
@@ -146,7 +145,7 @@
       </li>
       {% endfor %}
     </ol>
-  </details>
+  </div>
   {% endif %}
   {% endif %}
   <form method="post" action="/bridge/{{ link.link_id }}/revoke" data-confirm="Disconnect this pairing? Your two assistants will not be able to message each other.">
@@ -219,7 +218,7 @@
   <li class="card convo" id="convo-{{ c.id }}">
     <details{% if loop.first or c.unread %} open{% endif %}>
       <summary>
-        <span class="convo-head"><b>{{ c.people | join(" ↔ ") }}</b>
+        <span class="convo-head"><b>{{ c.people | join(" and ") }}</b>
           {% if c.task %}<span class="pill {{ "ok" if c.task.state == "done" else "bad" if c.task.state in ("failed", "declined", "cancelled") else "pending" }}">Request · {{ c.task.state | replace("_", " ") }}</span>{% endif %}
           <span class="muted">· {{ c.messages | length }} message{{ "" if c.messages | length == 1 else "s" }} · {{ c.last_at | when }}{% if c.unread %} · <span class="pill pending">{{ c.unread }} unread</span>{% endif %}{% if c.link_status != "active" %} · pairing off{% endif %}</span></span>
         <span class="convo-preview muted">{{ c.preview }}</span>
@@ -227,7 +226,7 @@
       <ol class="convo-msgs">
         {% for m in c.messages %}
         <li class="mail" id="msg-{{ m.msg_id }}">
-          <p class="mail-head"><b>{{ m.from }}</b> <span aria-hidden="true">→</span><span class="sr-only">to</span> <b>{{ m.to }}</b>
+          <p class="mail-head"><b>{{ m.from }}</b> to <b>{{ m.to }}</b>
             <span class="muted">· {{ m.created_at | when }}{% if m.subject %} · {{ m.subject }}{% endif %}{% if m.kind == "request" %} · request{% endif %}{% if m.status %} · marked {{ m.status | replace("_", " ") }}{% endif %}{% if m.priority %} · {{ m.priority }}{% endif %}{% if not m.read_at %} · <span class="pill pending">Unread by {{ m.to }}</span>{% endif %}</span></p>
           <pre class="mail-body">{{ m.body }}</pre>
         </li>

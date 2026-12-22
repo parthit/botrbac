@@ -152,7 +152,7 @@ An assistant is refused a file that is not on the list, and reads it after you a
 6. Ask the assistant to list your allowed files. Then ask for one you did not allow: it should come back
    with an approval link instead of the content.
 
-<p align="center"><img src="docs/images/assistants.png" width="640" alt="Connections, Assistants tab: the server address with a Copy address button, and a card for Claude showing when it was added and when the connection ends, its access level set to Read only, optional extras, and Disconnect and Rename buttons"></p>
+<p align="center"><img src="docs/images/assistants.png" width="640" alt="Connections, Assistants tab: the server address with a Copy address button, and a card for Claude showing when it was added and when the connection ends, its access level set to Read only, switches for what else it may use, and Disconnect and Rename buttons"></p>
 
 Connected assistants are listed under **Connections → Assistants**, where you change their access level
 or disconnect them.

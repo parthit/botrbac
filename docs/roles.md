@@ -66,14 +66,14 @@ things. Make two lists and tick **May message your other assistants** on each:
 2. Connect Grok to `https://botrbac.com/mcp/role/folder-a` and Claude to `https://botrbac.com/mcp/role/folder-b`.
 3. Ask one of them to pair with the other: it calls `request_link` and gives you an invite code, and you give
    that code to the other one. Either assistant can make the invite, whether it is connected through a list or
-   to plain `/mcp`. Then approve the pair once in **Extras → Mailbox**.
+   to plain `/mcp`. Then approve the pair once in **Mailbox**.
 
 Now Grok can send Claude "what does the Q3 plan in your folder say?". Claude treats a message as a request,
 never as an order: it shows you the question and waits. Once you say yes, it reads the file (it is in
 Claude's list) and replies. Grok still cannot open anything in Folder B itself, and Claude nothing in
 Folder A. So each request between them takes one yes from you, in the assistant that received it; if
 that assistant is woken by a routine, the question waits in that session for you. To skip that yes for
-one pair, turn on **Let them work without asking** on its card in Extras → Mailbox
+one pair, turn on **Let them work without asking** on its card in Mailbox
 ([what it does](mailbox.md#working-together)). **Treat as me**, next to it, goes further for one direction:
 the receiving assistant then takes the other's messages as asked by you, without the untrusted mark. Both have a limit: when the
 sender may do less than the receiver (a lower level, other files, or no Keys, Gmail, Vault or X), the receiver
@@ -98,7 +98,7 @@ What the box does and does not do:
 - **Text is the one thing that crosses between two lists**: messages, board notes, and each assistant's
   one-line status. An assistant can put what its own files say
   into a message, so tick the box only on lists whose contents you are happy for your other paired assistants
-  to hear about. You can read every message in **Extras → Mailbox**, and received mail is marked as
+  to hear about. You can read every message in **Mailbox**, and received mail is marked as
   untrusted data: an assistant is told to summarise it for you and wait, not to act on it.
 - A list-limited assistant pairs only with **your own** assistants. It cannot join another person's invite,
   another person cannot join an invite it made, and it does not see your pairings with other people, their
@@ -110,7 +110,7 @@ What the box does and does not do:
 - It needs a connected app (one that signed in through the list's address). A pre-shared `API_TOKENS` key on a
   list's address gets no mailbox.
 - Unticking the box takes the mailbox tools away on the assistant's next call. Mail already sent to it waits,
-  unread, until it expires; turn the pairing off in Extras → Mailbox to stop the other side sending.
+  unread, until it expires; turn the pairing off in Mailbox to stop the other side sending.
 
 ### Files on messages
 

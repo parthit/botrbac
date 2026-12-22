@@ -17,8 +17,8 @@ A summary; each item is described in full below.
 
 - **Fewer tools for your assistant to read:** with only Drive connected, a Read only app now sees 11 tools
   instead of about 50, and with every service on the list is about 40% smaller.
-- **A shorter first run:** Overview takes you straight to Google's Drive sign-in, and parts you don't use stay
-  folded away.
+- **A simpler dashboard:** far fewer words, every option in view, and buttons that add Bot RBAC to Claude or
+  Cursor for you.
 - **Your account is yours to end:** delete it, download its data or sign out everywhere, under Settings.
 - **A leak after an account reset is closed:** see **Fixed**.
 - **Terminal and Tab Guard are much harder to get around:** see **Security**.
@@ -153,7 +153,11 @@ A summary; each item is described in full below.
 
 ### Changed
 
-- **The More menu is now called Extras**, the word the rest of the dashboard already used for optional parts.
+- **A simpler dashboard.** Pages say much less, the arrows are gone, and options that were folded away are now on
+  the page. Parts no longer carry Beta or Experimental tags; the README still says which are new.
+- **Connecting an assistant starts here.** Overview and Connections have a button for Claude and one for Cursor
+  that open the app with the address filled in, and a short instruction with a copy button for ChatGPT, Grok
+  Bot, Claude Code and others. File lists have the same buttons.
 - Approving a request with its whole folder now says that everything in the folder opens, links to what is
   inside, and names anything in it you denied before.
 - The Access level text says that creating, renaming and trashing work inside allowed folders only.
@@ -167,8 +171,8 @@ A summary; each item is described in full below.
   use one, or when you tick the box; clear it to turn them off. Apps already using them keep them.
 - Large shared, received and OneDrive files can be downloaded in parts, as Drive files could.
 - A tool call with a missing or wrong argument, or an unknown pairing id, gets a plain sentence saying what to do.
-- **A shorter menu.** Overview, Inbox, Files, Connections and Activity stay in the bar; Sharing, Mailbox, Vault and
-  Terminal are under **More**. Mailbox and Vault are pages of their own now. Their addresses are the same.
+- **One flat menu.** Every page is a link in it, with Help, Settings and Sign out at the end. Mailbox and Vault are
+  pages of their own now. Their addresses are the same. Manage people is in Settings.
 - Approving an assistant while your Allowed list is empty: the page suggests picking a file first, and Files then offers
   **Finish connecting**, so the assistant has something to open.
 - The approval page says that an assistant's own Google Drive connector goes around Bot RBAC, and that **Shared with me**
@@ -184,7 +188,7 @@ A summary; each item is described in full below.
 - Sign-in and the Security guide say that Bot RBAC is new, looked after by one person and has had no outside security
   audit. Activity says how much it keeps.
 - Error pages say what happened in the heading, and an assistant whose return address isn't accepted gets steps.
-- A new account's Overview keeps **Connect an assistant** folded until a file is allowed.
+- A new account's Overview shows **Connect an assistant** once a file is allowed.
 - Tab Guard 0.3.0 holds a tab within about 30 to 60 milliseconds of an assistant taking it (it was 60 to 80), and keeps
   holding it when the assistant lets go and takes it again at once.
 - `botrbac doctor`, `botrbac tab-guard install` and Tab Guard's popup say when the role has sites set to Never and this
@@ -200,9 +204,8 @@ A summary; each item is described in full below.
 - One person's assistants share a limit on `/mcp`: 1,200 calls a minute together, beside 300 each
   (`MCP_ACCOUNT_RATE_LIMIT`).
 - **X starts unticked when you approve a new assistant.** Assistants already connected keep their setting.
-- Overview's first step goes straight to Google's Drive sign-in; other services are under **Add another service**. The
+- Overview's first step goes straight to Google's Drive sign-in; other services are under **More services**. The
   main menu stays while you connect, and a new account no longer shows tiles at zero.
-- Optional parts are marked Beta or Experimental and stay folded until you use them.
 - Approving a request from the table says the item opens to every assistant without a file list, and disconnecting a
   service says what happens to what you allowed from it.
 - Terminal's Activity tab is now **Agent activity**, and the two kinds of pairing link to each other.
@@ -364,7 +367,7 @@ A summary; each item is described in full below.
   the file. The request now names the folder that opens it, and Deny says how to close the file.
 - Allowing a folder on Files names anything directly in it that you denied before.
 - The home page said Read and edit lets an assistant send files to people you paired with. Sending files
-  needs **Shared with me** under Extras.
+  needs **Files shared with me** on the assistant's card.
 - **Terminal no longer calls a computer "Protected" before it has reported in.** It says "Not checked yet".
 - The guide to how Bot RBAC works said file names are never logged. Activity does show item names; file
   contents, search text and secrets are what is never recorded.

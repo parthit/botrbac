@@ -84,11 +84,6 @@ def test_a_service_that_opens_the_whole_account_says_so_while_connected() -> Non
     assert {k for k, c in CONNECTIONS.items() if c.whole} == {"onedrive", "twitter", "gmail"}
 
 
-def test_the_menu_calls_the_extras_optional_and_marks_them(owner_c) -> None:
-    menu = owner_c.get("/overview").text.split('class="nav-more-menu"')[1].split("</details>")[0]
-    assert "Optional." in menu and "Beta" in menu and "Experimental" in menu
-
-
 def test_sign_in_mentions_terminal_only_on_the_way_there(p2_app) -> None:
     c = client(p2_app)
     said = "Each computer you add to Terminal"

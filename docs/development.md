@@ -65,9 +65,10 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   the Requests table, `/requests/<id>`): `request_pill`/`status_pill`, `reason_quote` for an assistant's
   own words, and `quick_decide` for Approve / Deny / More choices. Change them there, not per page; the
   Inbox's facts (`inbox.py`) keep the request page's order.
-- The header menu reads Overview, Inbox, Files, Connections, Activity, **Extras** (Sharing, Mailbox, Vault, Terminal), then **Help**
-  (the public guides) and **Settings** as round icon buttons at the right, then the account menu (Manage
-  people for admins, Sign out). Their names are tooltips and visually hidden labels on wide screens and
+- The header menu lists every page as a plain link: Overview, Inbox, Files, Connections, Activity, Sharing,
+  Mailbox, Vault, Terminal (the last four only where the server offers them), then **Help** (the public
+  guides), **Settings** and **Sign out** as round icon buttons at the right. Admins reach Manage people from
+  Settings. The names of the round buttons are tooltips and visually hidden labels on wide screens and
   written out in the phone menu. Icons come from `icon()` in `_icons.html`: line drawings in
   `currentColor`, always `aria-hidden`, always beside text that names them. Overview's cards and the
   empty states (`empty_icon()`) use the same set. Add a new icon there, not as a one-off SVG.
@@ -77,16 +78,19 @@ wired together, and nothing else imports it (`tests/test_repo_guards.py`). The o
   is set up again after a live search swaps the results in.
 - Connections → Services names the services this server could offer but doesn't (their keys are not set)
   in one **Not on this server** card, from `DashboardContext.unoffered_connections()`.
-- The menu is on every signed-in page, `/connect` included. Core parts come first; the rest are extras: a
-  part that is not Core carries its **Beta** or **Experimental** mark from `_stage.html`, and an extra nobody
-  has used yet sits in a folded `<details>` (“Add another service”, “Extras”) that is open or gone once it is
-  in use. `maturity.py` holds the marks and a guard test keeps it equal to README.md's tables.
+- The menu is on every signed-in page, `/connect` included.
+- Few words, nothing hidden: an option is on the page, not inside a fold. A `<details>` is only for a form a
+  button opens (`disclosure-form` with a `btn` summary: Rename, Edit list) or a long record. No Beta or
+  Experimental tags on pages (README.md says which parts are new), and no arrows; a guard test checks both.
+- Adding an assistant is drawn by `connect_assistant()` in `_connect_assistant.html`: one row per app with the
+  one thing to press. `install_links()` in `rendering.py` builds the Claude and Cursor links that open with
+  the address filled in.
 - Names in the UI: what a person connects is an **assistant** (not an app or an agent) on every dashboard
   page and the consent page; Terminal alone says **coding agents**, for tools such as Claude Code running
   on a computer. An assistant's Read only / Read and edit / Full is its **access level**; a set of files
   with its own MCP address is a **file list** (Connections → File lists; `agent_roles` and “file list”
   in code and docs); a computer's list of tools is a **tool role** (Terminal → Tool roles). Pages under
-  tabs keep one title (Inbox, Terminal) and the tab names the part; locations in text are written with ›.
+  tabs keep one title (Inbox, Terminal) and the tab names the part; locations in text are written with commas (Settings, Connectors).
 - A guide with four or more `<h2 id>` sections gets an "On this page" list (`site/_layout.html`, built by
   the `headings` filter in `rendering.py`). A guide that already has its own `.guide-toc` (the FAQ) keeps
   only that one.

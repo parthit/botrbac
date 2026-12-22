@@ -124,7 +124,6 @@ def test_settings_says_what_each_assistant_can_open(owner_c, p2_app) -> None:
     post(owner_c, "/grant", file_id="proj")
     page = owner_c.get("/connections").text
     assert "Can open <b>1 allowed item</b>" in page
-    assert "the same for every assistant" in page
     # One form per card: the switches ride along with the role, saved on each change.
     assert 'name="features_shown"' in page and 'action="/oauth/grants/features"' in page
 
@@ -167,7 +166,7 @@ def test_mailbox_page_groups_messages_by_conversation(owner_c, p2_app) -> None:
     assert q3 < page.index("In Projects.") < page.index("Thanks.")
     assert page.index("Thanks.") < page.index("Separate topic: lunch?")
     assert re.search(r"·\s*3 messages\s*·", page) and re.search(r"·\s*1 message\s*·", page)
-    assert "Grok ↔ Claude" in page
+    assert "Grok and Claude" in page
 
 
 def test_group_conversations_orders_and_counts() -> None:

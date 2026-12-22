@@ -1,0 +1,41 @@
+{#- Adding an assistant, wherever it is offered: Overview and Connections. One row per app,
+    each with the one thing to press. Claude and Cursor open with the address filled in
+    (install_links in rendering.py); the person still confirms there, then signs in here. -#}
+{% macro add_buttons(address, name) -%}
+{% set to = install_links(address, name) %}
+<a class="btn primary" href="{{ to.claude }}" target="_blank" rel="noopener">Add to Claude</a>
+<a class="btn" href="{{ to.cursor }}">Add to Cursor</a>
+{%- endmacro %}
+
+{% macro claude_code_command(address, name) -%}
+{% if site.claude_code %}claude mcp add --transport http --callback-port 8787 {{ name }} {{ address }}{% else %}claude mcp add --web {{ name }} {{ address }}{% endif %}
+{%- endmacro %}
+
+{% macro connect_assistant(address) -%}
+{% set to = install_links(address, "Bot RBAC") %}
+{% set command = claude_code_command(address, "botrbac") | trim %}
+<div class="card" id="mcp-address">
+  <h3>1. Add Bot RBAC to your assistant</h3>
+  <ul class="apps">
+    <li><b>Claude</b><span>Opens filled in. Choose Add, then Connect.</span>
+      <a class="btn primary" href="{{ to.claude }}" target="_blank" rel="noopener">Add to Claude</a></li>
+    <li><b>Cursor</b><span>Opens filled in. Choose Install.</span>
+      <a class="btn" href="{{ to.cursor }}">Add to Cursor</a></li>
+    <li><b>ChatGPT</b><span>In Settings, Apps, turn on developer mode. Choose Create, paste the address and pick OAuth.</span>
+      <button type="button" data-copy="{{ address }}">Copy address<span class="sr-only"> for ChatGPT</span></button></li>
+    <li><b>Grok Bot</b><span>Send it this message.</span>
+      <button type="button" data-copy="Add this MCP server: {{ address }}">Copy message</button></li>
+    <li><b>Claude Code</b><span>Run this in your terminal{% if site.claude_code %}, then type <code>/mcp</code> to sign in{% endif %}.</span>
+      <button type="button" data-copy="{{ command }}">Copy command</button></li>
+    <li><b>Any other</b><span>Add a custom connector (remote MCP server) with this address.</span>
+      <button type="button" data-copy="{{ address }}">Copy address</button></li>
+  </ul>
+  <label class="sr-only" for="mcp-url">Server address</label>
+  <input id="mcp-url" type="text" readonly value="{{ address }}">
+  <h3>2. Choose Allow</h3>
+  <p class="muted">Your assistant sends you back here to approve it.</p>
+  <h3>3. Try it</h3>
+  <div class="try-row"><p class="muted">Ask it: “What can you open in Bot RBAC?”</p>
+    <button type="button" data-copy="What can you open in Bot RBAC?">Copy question</button></div>
+</div>
+{%- endmacro %}

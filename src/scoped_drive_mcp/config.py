@@ -228,7 +228,7 @@ class Settings(BaseSettings):
     twitter_allow_post: bool = False
     # Off: nothing likes or reposts. On: connections that may edit get twitter_like and
     # twitter_repost, and Connect X also asks X for permission to like and post. Each
-    # person still chooses, on Files → From X, which of these their assistants may do.
+    # person still chooses, on Files → X, which of these their assistants may do.
     twitter_allow_engage: bool = False
     # Optional: Gmail, read-only, under the labels each person allows. A Google OAuth
     # client of its own, in a Google Cloud project apart from the Drive one (Gmail's

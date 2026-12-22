@@ -28,8 +28,8 @@
   {% if owner_meta and owner_meta.webViewLink %}
   <p><a href="{{ owner_meta.webViewLink }}" target="_blank" rel="noopener noreferrer">Open in Drive</a></p>
   {% endif %}
-  <details class="disclosure-form">
-    <summary>Technical details</summary>
+  <div class="tech-facts">
+    <h2>Technical details</h2>
     <dl>
       {% if req.is_onedrive %}<dt>Service</dt><dd>OneDrive</dd>{% endif %}
       {% if req.file_id %}<dt>{{ "OneDrive item id" if req.is_onedrive else "File id" }}</dt><dd><code>{{ req.file_id }}</code></dd>{% endif %}
@@ -38,7 +38,7 @@
       <dt>Tool</dt><dd>{{ tool_label(req.tool) }} <span class="muted">({{ req.tool }})</span></dd>
       {% if req.granted_id %}<dt>Allowed item id</dt><dd><code>{{ req.granted_id }}</code></dd>{% endif %}
     </dl>
-  </details>
+  </div>
 </div>
 
 {% if req.status == "pending" %}
@@ -77,7 +77,7 @@
         <dt>If you approve</dt>
         <dd>It goes on your Allowed list. <b>Every assistant you connected</b> can use it, each at its own access level. One limited to a file list sees it only once you add it to that list. Want only one assistant to have it? Deny this, and give that assistant a <a href="/connections#roles">file list</a>.</dd>
         <dt>To undo</dt>
-        <dd>Remove it on <a href="/files?tab=allowed">Files › Allowed</a>. Assistants lose it within seconds.</dd>
+        <dd>Remove it on <a href="/files?tab=allowed">Allowed files</a>. Assistants lose it within seconds.</dd>
       </dl>
     </form>
     {% elif owner_meta %}

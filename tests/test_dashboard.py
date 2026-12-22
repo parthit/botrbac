@@ -585,7 +585,7 @@ _FORM_POST_KEEPS_ORIGIN = frozenset(
     }
 )
 _LOGOUT_FORM = re.compile(
-    r'<form class="inline" method="post" action="/logout">\s*'
+    r'<form class="nav-signout" method="post" action="/logout">\s*'
     r'<input type="hidden" name="csrf" value="([^"]+)">'
 )
 
@@ -1014,8 +1014,8 @@ def test_files_tab_says_where_files_come_from(owner_c) -> None:
     and choosing a file is not the same as allowing it."""
     page = unescape(owner_c.get("/files").text)
     tabs = page[page.index('<nav class="tabs" aria-label="Files">') :].split("</nav>", 1)[0]
-    assert ">From Google Drive</a>" in tabs and "All files" not in tabs
-    assert "is allowed for your assistants straight away" in page
+    assert ">Google Drive</a>" in tabs and "All files" not in tabs
+    assert "is open to your assistants right away" in page
 
 
 def test_grant_errors_are_shown(owner_c) -> None:
@@ -1209,10 +1209,11 @@ def test_activity_is_capped(p2_app) -> None:
 
 
 def test_overview_and_health_report_status(owner_c) -> None:
+    # Nothing is allowed yet, so an assistant would have nothing to open.
+    assert f"{BASE_URL}/mcp" not in owner_c.get("/overview").text
+    post(owner_c, "/grant", file_id="proj")
     page = owner_c.get("/overview").text
     assert f"{BASE_URL}/mcp" in page
-    assert "never sign in to Google as you" in page
-    assert "files and folders you allow" in page
     assert "Assistant acts as" not in page
     # Operator notes moved from Overview to Settings, admin only.
     assert "make_token.py" not in page
@@ -1223,12 +1224,10 @@ def test_overview_and_health_report_status(owner_c) -> None:
 
 def test_non_admin_overview_hides_operator_notes(c) -> None:
     login(c, "eve-code")
-    page = c.get("/overview").text
-    assert "never sign in to Google as you" in page
-    assert "files and folders you allow" in page
+    page = c.get("/overview").text + c.get("/connections").text
     # One MCP address for every client.
-    assert page.count(f'data-copy="{BASE_URL}/mcp"') == 1
-    for name in ("Claude", "ChatGPT", "Dots", "Grok", "Muse", "Cursor"):
+    assert set(re.findall(r'data-copy="(https?://[^"]*)"', page)) == {f"{BASE_URL}/mcp"}
+    for name in ("Claude", "Cursor", "ChatGPT", "Grok Bot", "Claude Code", "Any other"):
         assert f"<b>{name}</b>" in page
     for operator_note in ("make_token.py", "UPSTASH_REDIS_REST_URL", "Vercel", "BOT_EMAIL"):
         assert operator_note not in page
@@ -1239,7 +1238,7 @@ def test_non_admin_overview_hides_operator_notes(c) -> None:
 def test_mailbox_empty_state_is_plain_language(owner_c) -> None:
     page = owner_c.get("/sharing?tab=people").text
     assert "request_link" not in page
-    assert "ask your assistant to start a pairing" in page
+    assert "you both approve" in page
     assert "Invite someone" in page
 
 

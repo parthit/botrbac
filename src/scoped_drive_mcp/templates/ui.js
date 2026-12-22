@@ -16,16 +16,12 @@
     var setNav = function (open, returnFocus) {
       nav.classList.toggle("open", open);
       navBtn.setAttribute("aria-expanded", open ? "true" : "false");
-      // The phone menu shows its two sections (More, and the account) already open, so
-      // nothing in it needs a second tap.
-      if (open) Array.prototype.forEach.call(nav.querySelectorAll("details"), function (d) { d.open = true; });
       if (!open && returnFocus) navBtn.focus();
     };
     var navOpen = function () { return nav.classList.contains("open"); };
     navBtn.addEventListener("click", function () { setNav(!navOpen(), false); });
     document.addEventListener("keydown", function (event) {
       if (event.key !== "Escape" || !navOpen()) return;
-      // In the phone menu the account section is part of the menu: Escape closes both.
       setNav(false, true);
     });
     document.addEventListener("click", function (event) {
@@ -36,26 +32,6 @@
       if (navOpen() && to && !nav.contains(to) && to !== navBtn) setNav(false, false);
     });
   }
-
-  // The header's two menus (Extras, and the account): one open at a time, closed by a click
-  // elsewhere, by Escape, and when focus leaves. In the phone menu both stay open (setNav).
-  var menus = Array.prototype.slice.call(document.querySelectorAll("details.account, details.nav-more"));
-  var inPhoneMenu = function () { return !!nav && nav.classList.contains("open"); };
-  menus.forEach(function (menu) {
-    document.addEventListener("click", function (event) {
-      if (menu.open && !menu.contains(event.target) && !inPhoneMenu()) menu.open = false;
-    });
-    document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && menu.open && !inPhoneMenu()) {
-        menu.open = false;
-        menu.querySelector("summary").focus();
-      }
-    });
-    menu.addEventListener("focusout", function (event) {
-      var to = event.relatedTarget;
-      if (to && !menu.contains(to) && !inPhoneMenu()) menu.open = false;
-    });
-  });
 
   function fallbackCopy(value) {
     var area = document.createElement("textarea");
@@ -1344,8 +1320,8 @@
   });
 })();
 
-// Tick several items and act on them together (Files › Allowed, Files › From Google Drive,
-// Sharing › Shared by me; markup in _batch.html). Without JavaScript the bar is a plain
+// Tick several items and act on them together (Files, Allowed; Files, Google Drive;
+// Sharing, Shared by me; markup in _batch.html). Without JavaScript the bar is a plain
 // form that is always shown. Here it appears once something is ticked, each button counts
 // the ticked items it would change, and anything that takes access away asks first.
 (function () {
@@ -1827,7 +1803,7 @@
     nav.classList.remove("open");
     var toggle = document.querySelector(".nav-toggle");
     if (toggle) toggle.setAttribute("aria-expanded", "false");
-    var best = null, items = ":scope > a[href], .nav-more-menu a[href]";
+    var best = null, items = ":scope > a[href]";
     Array.prototype.forEach.call(nav.querySelectorAll(items), function (a) {
       var to = new URL(a.href), path = to.pathname;
       // Vault and Mailbox have an address inside another page (?tab=).

@@ -863,7 +863,7 @@ def test_overview_summarises_mailbox_and_shared_with_me(p2_app) -> None:
     page = owner.get("/overview").text
     assert 'id="mailbox-summary"' in page
     assert "1 needs your approval" in page
-    assert "View sharing" in page
+    assert '<a href="/sharing" class="card stat" id="mailbox-summary">' in page
 
 
 def test_mailbox_dates_are_local_time_elements() -> None:

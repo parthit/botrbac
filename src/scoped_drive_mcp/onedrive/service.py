@@ -3,7 +3,7 @@
 Microsoft's `Files.ReadWrite` (or `Files.Read`, for a connection made before writing
 existed) lets Bot RBAC's connection reach the person's whole OneDrive, so the limit
 assistants are held to is Bot RBAC's own allowlist (`ONEDRIVE_ALLOWLIST_KEY`), chosen on
-Files → From OneDrive. An assistant may read a file or folder only when it is on that
+Files → OneDrive. An assistant may read a file or folder only when it is on that
 list, or sits under an allowed folder (its parent chain reaches an allowed item). That
 is the same rule as a Drive file inside an allowed folder.
 
@@ -246,7 +246,7 @@ class OneDriveService:
             raise self._not_allowed(item_id)
 
     def _not_allowed(self, item_id: str) -> PayloadToolError:
-        where = f"{self.base_url}/files?tab=onedrive" if self.base_url else "Files → From OneDrive"
+        where = f"{self.base_url}/files?tab=onedrive" if self.base_url else "Files, OneDrive"
         return PayloadToolError(
             {
                 "error": "onedrive_not_allowed",
@@ -990,7 +990,7 @@ class OneDriveService:
         entries: dict[str, AllowEntry] | None = None,
         record: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """For Files → From OneDrive: a folder's contents (the top of the drive when no
+        """For Files → OneDrive: a folder's contents (the top of the drive when no
         folder), or search results, each marked allowed or allowed through a folder.
 
         `entries` and `record` are this person's allowlist and stored connection when the

@@ -60,9 +60,8 @@
   </div>
 </details>
 {%- endmacro %}
-{% from "_stage.html" import stage %}
 {% block content %}
-<div class="title-row"><h1>Terminal</h1>{{ stage("terminal") }}</div>
+<h1>Terminal</h1>
 {{ terminal_tabs('activity') }}
 <p class="muted lead">What AI agents did on your computers, newest first. Each card is one thing an agent was asked to do, and every step it took. What assistants did with your files is under <a href="/activity">Activity</a>.</p>
 {% if can_record and not recording %}
@@ -146,8 +145,8 @@
 </div>
 {% endif %}
 
-<details class="card term-advanced" id="activity-settings"{% if webhook %} open{% endif %}>
-  <summary><h2>Recording, exports and webhook</h2></summary>
+<div class="card" id="activity-settings">
+  <h2>Recording, exports and webhook</h2>
   {% if can_record %}
   <section class="term-record" id="record-commands" aria-labelledby="record-title">
     <h3 id="record-title">Record commands {% if recording %}<span class="pill ok">on</span>{% else %}<span class="pill">off</span>{% endif %}</h3>
@@ -202,5 +201,5 @@
     {% endif %}
   </section>
   {% endif %}
-</details>
+</div>
 {% endblock %}

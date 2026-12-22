@@ -123,12 +123,11 @@
     <textarea id="sites_read" name="sites_read" rows="{{ [2, editor.sites_read.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-read-help">{{ editor.sites_read }}</textarea>
     <label class="term-later"><input type="checkbox" name="read_all" value="1"{% if editor.read_all %} checked{% endif %}> <span>Look only on every site</span></label>
     <p class="muted small" id="sites-read-help">An assistant can read these sites, but what it sends, saves or deletes there is blocked. It goes by the kind of request: a plain link that changes something is stopped only if its address says so (<code>/unsubscribe</code>, <code>/logout</code>). This part needs the Tab Guard extension.</p>
-    <details class="term-more"{% if editor.sites_only %} open{% endif %}>
-      <summary>Hold assistants to a few sites</summary>
+    <div>
       <label for="sites_only">Only on these sites</label>
       <textarea id="sites_only" name="sites_only" rows="{{ [2, editor.sites_only.count('\n') + 2] | max }}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="sites-only-help">{{ editor.sites_only }}</textarea>
       <p class="muted small" id="sites-only-help">With a site here, every other site is off for assistants, and a page they are on can load nothing from any other site. Add the other hosts a site needs for its own pictures and scripts; Tab Guard’s popup lists what it blocked.</p>
-    </details>
+    </div>
   </fieldset>
   {% if terminals %}
   <fieldset id="use-on">
@@ -143,8 +142,8 @@
   {% else %}
   <p class="muted small" id="use-on-none">A role does nothing until a computer uses it. <a href="/terminal#setup">Connect a computer</a>, then come back and tick it here.</p>
   {% endif %}
-  <details class="term-more term-advanced" id="advanced"{% if editor.patterns or f.field in ('patterns', 'offline_days') %} open{% endif %}>
-    <summary>Patterns and offline use</summary>
+  <div id="advanced">
+    <h2>Patterns and offline use</h2>
     <label for="patterns">Patterns, one per line</label>
     <div class="term-help" id="patterns-help">
       <p class="small">For tools that are not listed above. A pattern is <code>server/tool</code>. End it with <code>*</code> to match the start of a name, or use <code>*</code> alone for everything. Examples:</p>
@@ -160,7 +159,7 @@
       <input type="number" inputmode="numeric" name="offline_days" min="1" max="30" value="{{ f.offline_days if typed else (role.offline_days if role else default_offline) }}"{% if f.field == 'offline_days' %} aria-invalid="true" aria-describedby="role-error" autofocus{% endif %}>
     </label>
     <p class="muted small">Without internet, computers keep this role for this many days, then block every tool until they can check in.</p>
-  </details>
+  </div>
   <div class="actions term-try">
     <span class="term-test-ask"><button type="submit" formaction="/terminal/roles/test" id="role-test-button">Test against past activity</button>
     <label class="sr-only" for="test_days">Days of activity to test against</label>

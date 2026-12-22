@@ -303,4 +303,3 @@ def test_each_connection_says_when_it_ends(world, memstore, oauth) -> None:
     day = dt.datetime.fromtimestamp(grant.ends_at, dt.UTC)
     assert "ends on <time datetime=" in page
     assert f"{day:%b} {day.day}, {day.year}</time>" in page
-    assert "ends 30 days after you approve it" in page

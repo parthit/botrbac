@@ -6,12 +6,14 @@ templates call (`request_headline`, `status_label`, `tool_label`) are here too, 
 registered on the environment at the bottom of the module.
 """
 
+import base64
 import json
 import os
 import re
 import secrets
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
@@ -21,7 +23,6 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 from .bridge.common import Access
 from .config import DEFAULT_SOURCE_REPO, clean_source_repo
 from .humanize import assistant_label, human_size, requester_label, when
-from .maturity import maturity
 from .observability import current_request_id
 from .pages.common import ROLE_LABELS, describe_mime, icon_kind, shared_href
 from .security_headers import PICKER_CSP, PICKER_TEMPLATES, direct_drop_csp
@@ -91,10 +92,26 @@ def observability_on() -> bool:
     return flag not in {"0", "off", "false", "no"}
 
 
+def install_links(address: str, name: str) -> dict[str, str]:
+    """Links that open an app's own "add a connector" screen with `address` filled in. They
+    only prefill: the person confirms in the app, then approves the connection here."""
+    config = base64.b64encode(json.dumps({"url": address}).encode()).decode()
+    claude = {
+        "modal": "add-custom-connector",
+        "connectorName": name,
+        "connectorUrl": address,
+    }
+    return {
+        "claude": "https://claude.ai/customize/connectors?" + urlencode(claude, quote_via=quote),
+        "cursor": "cursor://anysphere.cursor-deeplink/mcp/install?"
+        + urlencode({"name": name, "config": config}, quote_via=quote),
+    }
+
+
 _env.globals["observability_on"] = observability_on
 _env.globals["asset_url"] = lambda name: asset_url(name)
 _env.globals["request_id"] = current_request_id
-_env.globals["maturity"] = maturity
+_env.globals["install_links"] = install_links
 _env.globals["site"] = {
     "base_url": "",
     "contact": None,
@@ -207,7 +224,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx: Any) 
     ctx.setdefault("tabs_used", getattr(request.state, "tabs_used", ()))
     ctx.setdefault("twitter_post", getattr(request.app.state, "twitter_post", False))
     ctx.setdefault("twitter_engage", getattr(request.app.state, "twitter_engage", False))
-    # Parts with an address inside another page, and their own place under Extras in the menu.
+    # Parts with an address inside another page, and their own place in the menu.
     tab = request.query_params.get("tab")
     ctx.setdefault("mailbox_part", getattr(request.app.state, "mailbox_part", False))
     ctx.setdefault("vault_part", getattr(request.app.state, "vault_part", False))

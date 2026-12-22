@@ -257,65 +257,14 @@ header .nav-menu-link, #site-nav > .nav-menu-close { display: none; }
 }
 /* Line icons (_icons.html) take the text colour; in the menu they sit a little lighter. */
 .icon { flex: none; display: block; }
-#site-nav a .icon, .account-menu .icon { color: var(--ink3); }
-#site-nav a.on .icon, #site-nav a:hover .icon, .account-menu button:hover .icon { color: var(--ink); }
-/* Help, Settings and the account menu, kept together at the right of the bar. */
+#site-nav a .icon { color: var(--ink3); }
+#site-nav a.on .icon, #site-nav a:hover .icon { color: var(--ink); }
+/* Help and Settings, kept together at the right of the bar. */
 .nav-end { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 #site-nav a.nav-icon { width: 44px; padding: 0; justify-content: center; }
 .nav-icon-label {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
-}
-.account { position: relative; margin: 0 0 0 4px; border-top: 0; }
-.account summary {
-  list-style: none;
-  cursor: pointer;
-  border-radius: 999px;
-  padding: 4px;
-}
-.account summary::-webkit-details-marker { display: none; }
-.account summary:hover, .account[open] summary { background: var(--wash); color: inherit; }
-/* On Settings (now in this menu) the avatar marks where you are. */
-.account.on .avatar { background: var(--ink); color: var(--card); }
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  border: 1.5px solid var(--ink);
-  background: var(--card);
-  color: var(--ink);
-  font-weight: 600;
-  font-size: 14px;
-}
-.account-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  min-width: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: var(--menu-shadow);
-}
-#site-nav .account-menu a { width: 100%; }
-.summary-email { display: none; }
-.account-menu form, .account-menu button { width: 100%; }
-.account-menu button { justify-content: flex-start; }
-.nav-user {
-  padding: 4px 10px 8px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 4px;
-  color: var(--ink2);
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 main {
   max-width: 1120px;
@@ -385,8 +334,8 @@ p { margin: 0 0 12px; }
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-.stat a { font-weight: 600; font-size: 15px; padding: 12px 0; margin: -12px 0; }
-.stat a::after { content: " →"; }
+a.stat { color: inherit; text-decoration: none; }
+a.stat:hover { border-color: var(--ink3); color: inherit; }
 a { color: var(--accent); }
 a:hover { color: var(--ink); }
 form.inline { display: inline; margin: 0; }
@@ -849,11 +798,6 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   #site-nav a.nav-icon { width: 100%; justify-content: flex-start; padding: 0 10px; }
   #site-nav a.nav-icon .icon { width: 18px; height: 18px; }
   .nav-icon-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-  .account { margin: 8px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
-  .account summary { display: flex; align-items: center; gap: 10px; padding: 4px 6px; color: var(--ink2); font-size: 14px; }
-  .summary-email { display: inline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .account .nav-user { display: none; }
-  .account-menu { position: static; display: flex; box-shadow: none; border: 0; padding: 0; background: transparent; min-width: 0; }
   .trust { flex-direction: column; align-items: flex-start; text-align: left; max-width: 420px; }
   .trust li + li::before { display: none; }
 }
@@ -863,7 +807,6 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   button.dismiss { width: 44px; height: 44px; margin: -10px -12px -10px 0; }
   .gsi-button { line-height: 44px; }
   #site-nav a { height: 44px; }
-  .account summary { min-height: 44px; }
   footer a { min-height: 44px; }
   input[type="text"], input[type="search"], input[type="url"], input[type="password"], select { height: 44px; }
   /* Names that are links (file rows, table cells) get a taller hit area, same layout. */
@@ -1139,8 +1082,6 @@ table.cards td.when { white-space: nowrap; }
 details.disclosure-form { border-top: 0; margin-top: 4px; }
 details.disclosure-form > summary, details.how > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; }
 details.disclosure-form > summary::-webkit-details-marker, details.how > summary::-webkit-details-marker { display: none; }
-details.disclosure-form > summary::before, details.how > summary::before { content: "›"; display: inline-block; transition: transform 0.15s; font-weight: 600; }
-details[open].disclosure-form > summary::before, details[open].how > summary::before { transform: rotate(90deg); }
 details.how { border-top: 1px solid var(--line); margin-top: 0; }
 details.how > summary { padding: 0; }
 details.how > summary h2 { display: inline; margin: 0; }
@@ -1201,7 +1142,6 @@ button.dismiss:hover { background: color-mix(in srgb, currentColor 12%, transpar
 
 /* Overview: equal cards, every CTA on one baseline. */
 .grid.stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.stat a { margin: auto 0 -12px; }
 
 /* Files rows: SVG icons on the text's centre line, steady button widths. */
 .file-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
@@ -1317,7 +1257,7 @@ section > h2.section-title:first-child, .preview-text > h2.section-title { margi
 ol.steps { list-style: none; margin: 0; counter-reset: step; }
 ol.steps > li { counter-increment: step; }
 
-/* Dashboard preview: markup and CSS only, mirroring Files › Allowed and a request. */
+/* Dashboard preview: markup and CSS only, mirroring Allowed files and a request. */
 .preview { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px 56px; align-items: center; }
 .preview-text p { color: var(--ink2); font-size: 18px; max-width: 30em; margin: 0; }
 .mock { margin: 0; }
@@ -1357,7 +1297,6 @@ ol.steps > li { counter-increment: step; }
 .faq-item p { color: var(--ink2); margin: 0; }
 .more-link { margin: 16px 0 0; }
 .more-link a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
-.more-link a::after { content: "\00a0→"; }
 
 /* Closing call to action. */
 .closing { text-align: center; margin-top: 72px; padding: 48px 24px 44px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 16px; box-shadow: var(--shadow); }
@@ -1505,7 +1444,6 @@ form.searching input[type="search"] { border-color: var(--accent); }
   .grid.stats .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .grid.stats .stat { font-size: 15px; }
   .grid.stats .stat a { font-size: 14px; }
-  .grid.stats .stat a::after { content: "\00a0→"; }
   .copy-row input { font-size: 12px; }
 }
 
@@ -1909,8 +1847,6 @@ details.exact > summary { cursor: pointer; min-height: 44px; display: inline-fle
 #next-step > h2 { margin-top: 0; }
 details.explain > summary, details.exact > summary { list-style: none; gap: 8px; }
 details.explain > summary::-webkit-details-marker, details.exact > summary::-webkit-details-marker { display: none; }
-details.explain > summary::before, details.exact > summary::before { content: "›"; display: inline-block; font-weight: 600; transition: transform 0.15s; }
-details[open].explain > summary::before, details[open].exact > summary::before { transform: rotate(90deg); }
 fieldset.features legend .muted { font-weight: 400; }
 
 /* Terminal activity as stories: one card per prompt, its steps in order. */
@@ -1977,8 +1913,6 @@ details.term-advanced { margin-top: 28px; border-top: 1px solid var(--line); }
 details.term-advanced > summary { padding: 0; }
 .term-advanced > summary { cursor: pointer; list-style: none; }
 .term-advanced > summary h2 { display: inline; font-size: 18px; }
-.term-advanced > summary::before { content: "›"; display: inline-block; margin-right: 8px; transition: transform 0.15s; font-weight: 600; }
-.term-advanced[open] > summary::before { transform: rotate(90deg); }
 .term-advanced section { margin-top: 18px; }
 .term-advanced h3 { font-size: 16px; margin: 0 0 6px; }
 @media (max-width: 640px) { .term-tech dl { grid-template-columns: 1fr; } .story { padding: 16px; } }
@@ -1998,8 +1932,6 @@ details.term-how-fold { border-top: 1px solid var(--line); }
 details.term-how-fold > summary { list-style: none; cursor: pointer; padding: 0; }
 details.term-how-fold > summary::-webkit-details-marker { display: none; }
 details.term-how-fold > summary h2 { display: inline; margin: 0; }
-details.term-how-fold > summary::before { content: "›"; display: inline-block; margin-right: 8px; transition: transform 0.15s; font-weight: 600; }
-details.term-how-fold[open] > summary::before { transform: rotate(90deg); }
 details.term-how-fold[open] > summary { margin-bottom: 10px; }
 .role-steps { margin: 8px 0 12px; padding-left: 1.4em; }
 .role-steps li { margin: 4px 0; }
@@ -2012,8 +1944,6 @@ ol.sharing-steps li { margin: 2px 0; }
 /* Inbox (inbox.html): a list beside the open item; on a phone, one at a time. */
 .inbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 0 0 12px; }
 .inbox-lead { margin: 0 0 20px; }
-.mode-note { margin: 0 0 20px; padding: 2px 0 2px 16px; border-left: 3px solid var(--line2); color: var(--ink2); max-width: 760px; }
-.mode-note b { color: var(--ink); }
 .inbox-pick p { margin: 0 0 6px; }
 .inbox-head h1 { margin: 0; }
 .inbox-filter { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 999px; }
@@ -2207,7 +2137,6 @@ details.faq-item > p { padding: 0 0 16px; }
 .guide-side a[aria-current="page"] { color: var(--ink); font-weight: 600; border-left-color: var(--accent); }
 .guide-side .guide-side-repo a { border-left: 0; padding-left: 0; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; font-size: 14px; }
 .guide-crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 0; }
-.guide-crumbs li + li::before { content: "›"; color: var(--ink3); margin: 0 8px; }
 .guide-crumbs [aria-current] { color: var(--ink); }
 .guide-head { margin-bottom: 8px; }
 .guide-head h1 { font-size: clamp(36px, 4.6vw, 56px); }
@@ -2434,7 +2363,6 @@ form.role-form select { width: min(100%, 280px); }
 .settings-links a { font-weight: 600; margin-right: 6px; }
 /* Home hero: Google's button is the one main action; "See how it works" reads as a link. */
 .hero .btn.cta-more { border-color: transparent; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line2); }
-.hero .btn.cta-more::after { content: "→"; text-decoration: none; display: inline-block; }
 .hero .btn.cta-more:hover { background: transparent; text-decoration-color: currentColor; }
 .login-facts { max-width: 560px; margin: 8px auto 24px; padding: 0 0 0 1.2em; text-align: left; color: var(--ink2); font-size: 15.5px; line-height: 1.55; }
 .login-facts li { margin: 0 0 8px; }
@@ -2521,8 +2449,6 @@ button.chip { background: transparent; cursor: pointer; }
 }
 details.card.advanced > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
 details.card.advanced > summary h3 { margin: 0; }
-details.card.advanced > summary::before { content: "›"; font-weight: 600; transition: transform .15s; }
-details.card.advanced[open] > summary::before { transform: rotate(90deg); }
 details.card.advanced > summary::-webkit-details-marker { display: none; }
 /* Desktop Files rows: tighter, with the two kinds of action side by side. */
 @media (min-width: 1101px) {
@@ -2543,11 +2469,8 @@ details.card.advanced > summary::-webkit-details-marker { display: none; }
   .file-actions:has(.act-line) { align-items: flex-end; }
   .file-actions .act-who { display: none; }
 }
-/* The picker help folds with the same › marker as every other fold. */
 .safari-note summary { list-style: none; }
 .safari-note summary::-webkit-details-marker { display: none; }
-.safari-note summary::before { content: "›"; display: inline-block; margin-right: 6px; font-weight: 600; transition: transform 0.15s; }
-.safari-note details[open] > summary::before { transform: rotate(90deg); }
 .req-unchecked { font-size: 14px; color: var(--ink3); }
 /* Inbox's Unread / All / Requests are the same underline tabs as every other page. */
 .inbox-head h1 { flex: 1 1 auto; }
@@ -2556,11 +2479,8 @@ details.card.advanced > summary::-webkit-details-marker { display: none; }
 .tabs.inbox-filter a { border-radius: 0; min-height: 44px; padding: 0 14px; background: transparent; color: var(--ink2); font-weight: 600; font-size: 15px; }
 .tabs.inbox-filter a[aria-current="page"] { background: transparent; color: var(--ink); border-bottom-color: var(--accent); }
 @media (max-width: 600px) { .tabs.inbox-filter a { padding-inline: 12px; } }
-/* One fold marker everywhere: › that turns when open. */
 :is(details.term-tech, details.board) > summary { list-style: none; }
 :is(details.term-tech, details.board) > summary::-webkit-details-marker { display: none; }
-:is(details.term-tech, details.board) > summary::before { content: "›"; display: inline-block; margin-right: 8px; font-weight: 600; transition: transform 0.15s; }
-:is(details.term-tech, details.board)[open] > summary::before { transform: rotate(90deg); }
 details.term-tech > summary { font-size: 14px; }
 
 /* ---- Design pass 4: readable small print, bigger targets ----------------------------- */
@@ -2646,33 +2566,9 @@ details.consent-more > summary .muted { font-weight: 400; }
 .plain-list li:first-child { border-top: 0; }
 form + p.small { margin-top: 10px; }
 
-/* "Beta" / "Experimental" beside a part's name (_stage.html). Outlined, so it never looks
-   like a state such as Connected. */
-.pill.stage { background: transparent; border: 1px solid var(--line2); color: var(--ink2); padding: 1px 8px; vertical-align: middle; }
-h2 .pill.stage, h3 .pill.stage, dt .pill.stage { letter-spacing: 0; text-transform: none; }
-.lead .pill.stage { margin-right: 4px; }
 .title-row h1 { margin: 0; }
 .title-row { margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 
-/* Optional parts, folded under one line that says what is inside (or how many are on). */
-details.extras { margin: 12px 0; border-top: 1px solid var(--line); }
-details.extras > summary { list-style: none; cursor: pointer; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding: 8px 0 8px 18px; font-weight: 600; }
-details.extras > summary::-webkit-details-marker { display: none; }
-details.extras > summary::before { content: "›"; position: absolute; left: 2px; top: 10px; font-weight: 600; transition: transform 0.15s; }
-details[open].extras > summary::before { transform: rotate(90deg); }
-details.extras > summary .muted { font-weight: 400; font-size: 15px; }
-.card details.extras > :last-child { margin-bottom: 12px; }
-.tabs-extras { margin: 0; border: 0; display: inline-flex; flex: none; }
-.tabs-extras > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; color: var(--ink2); font-weight: 500; font-size: 15px; white-space: nowrap; }
-.tabs-extras > summary::-webkit-details-marker { display: none; }
-.tabs-extras > summary::after { content: "›"; font-weight: 600; transition: transform 0.15s; }
-.tabs-extras[open] > summary::after { transform: rotate(90deg); }
-.tabs-extras > summary:focus-visible { outline-offset: -3px; border-radius: 6px; }
-@media (max-width: 720px) {
-  .tabs-extras { display: block; max-width: 100%; }
-  .tabs-extras[open] { flex: 1 1 100%; }
-  .tabs-extras > summary { box-shadow: inset 0 -1px 0 var(--line); }
-}
 details.card.advanced > summary h2 { margin: 0; }
 details.card.advanced[open] > summary { margin-bottom: 12px; }
 
@@ -2708,37 +2604,27 @@ details.card.advanced[open] > summary { margin-bottom: 12px; }
 }
 p#extras { margin-top: 20px; }
 
-/* More: the parts only some people use (Sharing, Mailbox, Vault, Terminal), one menu. */
-.nav-more { position: relative; margin: 0; border-top: 0; }
-.nav-more > summary {
-  list-style: none; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px;
-  border-radius: 999px; color: var(--ink2); font-weight: 400; font-size: 15px; white-space: nowrap;
+.nav-signout { margin: 0; }
+.nav-signout button { width: 44px; height: 44px; padding: 0; justify-content: center; border: 0; background: transparent; color: var(--ink2); }
+.nav-signout button:hover { background: var(--wash); color: var(--ink); }
+.nav-signout .icon { color: var(--ink3); }
+@media (max-width: 1100px) {
+  .nav-signout button { width: 100%; justify-content: flex-start; gap: 6px; padding: 0 10px; font-weight: 400; font-size: 15px; }
+  .nav-signout .icon { width: 18px; height: 18px; }
 }
-.nav-more > summary::-webkit-details-marker { display: none; }
-.nav-more > summary::after { content: "›"; font-weight: 600; transform: rotate(90deg); }
-.nav-more > summary:hover, .nav-more[open] > summary, .nav-more.on > summary { color: var(--ink); background: var(--wash); }
-.nav-here { margin-left: -6px; }
-.nav-more-menu {
-  position: absolute; left: 0; top: calc(100% + 8px); min-width: 300px; display: flex; flex-direction: column;
-  gap: 2px; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-  box-shadow: var(--menu-shadow);
-}
-#site-nav .nav-more-menu a { width: 100%; height: auto; min-height: 52px; border-radius: 10px; line-height: 1.3; }
-.nav-what { display: block; color: var(--ink2); font-size: 13px; }
+/* The phone menu scrolls when it is taller than the screen. */
 @media (max-width: 1100px) {
   #site-nav { max-height: calc(100dvh - 64px); overflow-y: auto; }
-  /* In the phone menu the four are ordinary rows under a small heading. */
-  .nav-more { margin: 8px 0 0; border-top: 1px solid var(--line); padding-top: 4px; }
-  .nav-more > summary { height: 44px; padding: 0 10px; width: 100%; }
-  .nav-more.on > summary, .nav-more[open] > summary { background: transparent; }
-  .nav-more-menu { position: static; min-width: 0; padding: 0; border: 0; box-shadow: none; background: transparent; }
+}
+/* On a wide screen the menu is words only; icons mark the rows on a phone. */
+@media (min-width: 1101px) {
+  #site-nav > a > .icon { display: none; }
 }
 
 /* A small heading between groups of extras (consent, assistant cards). */
 .features-group { margin: 14px 0 4px; color: var(--ink2); font-size: 14px; font-weight: 600; }
 .features-group:first-of-type { margin-top: 4px; }
 
-.nav-note { margin: 0; padding: 4px 10px 8px; color: var(--ink2); font-size: 13px; }
 .consent-check + .warn { margin-top: 12px; }
 /* Under a centred headline the pitch is centred too; on a phone everything starts at the left. */
 @media (min-width: 900px) {
@@ -2746,3 +2632,34 @@ p#extras { margin-top: 20px; }
 }
 .inbox-scope { flex-basis: 100%; margin: 0 0 4px; }
 .inbox-actions .row-decide { justify-content: flex-start; }
+
+/* Connect an assistant: one row per app, its button at the right. */
+.apps { list-style: none; max-width: none; margin: 8px 0 16px; padding: 0; }
+.apps li {
+  display: grid; grid-template-columns: 120px 1fr 160px; gap: 4px 16px; align-items: center;
+  padding: 12px 0; border-top: 1px solid var(--line);
+}
+.apps li:first-child { border-top: 0; }
+.apps span:not(.sr-only) { color: var(--ink2); font-size: 15px; }
+.apps .btn, .apps button { width: 100%; }
+#mcp-address > input { width: 100%; max-width: none; font: 500 13px var(--mono); }
+#mcp-address > h3:not(:first-child) { margin-top: 28px; }
+#mcp-address p { margin: 0; }
+.try-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+@media (max-width: 640px) {
+  .apps li { grid-template-columns: 1fr 156px; gap: 2px 12px; }
+  .apps li > span { grid-column: 1; }
+  .apps li > :last-child { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+/* What an assistant may also use: every switch in view, two to a row where there is room. */
+.switches { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 24px; }
+.switches legend { padding: 0; }
+
+/* A form that a button opens (Rename, Edit list): the button is the summary. */
+details.disclosure-form > summary.btn { list-style: none; }
+details.disclosure-form[open] > summary.btn { margin-bottom: 12px; }
+
+/* Vault: where the key is sent matters only for a key used for API calls. */
+#vault-add form:not(:has(input[name="use"][value="api"]:checked)) .api-only { display: none; }
+.add-assistant { margin-top: 20px; }

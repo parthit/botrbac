@@ -81,7 +81,7 @@ def test_own_assistants_pair_and_message_through_the_mcp_tools(world, memstore, 
     )
 
     page = owner.get(MAILBOX).text
-    assert "Grok Ada ↔ Claude Ada" in page
+    assert "Grok Ada and Claude Ada" in page
     assert "Paired assistants" in page
     # Sharing is for other people: the pair is not listed there.
     assert f"/bridge/{link_id}/approve" not in owner.get("/sharing?tab=people").text

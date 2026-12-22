@@ -17,7 +17,7 @@ There are two gates, both checked on every call:
 1. **Notion's consent screen.** Connecting Notion opens Notion's own screen, where the person picks a
    workspace and the pages to share with Bot RBAC. Anything not picked is invisible to the server.
    Each person connects one workspace at a time; connecting again replaces it.
-2. **Bot RBAC's Notion allowlist.** On **Files → From Notion**, the person chooses **Allow** on the pages
+2. **Bot RBAC's Notion allowlist.** On **Files → Notion**, the person chooses **Allow** on the pages
    and databases their assistants may read. Everything inside an allowed page (sub-pages, databases,
    rows) is included, like a file in an allowed Drive folder. Allowed pages are listed, with Drive and OneDrive
    items, on **Files → Allowed**.
@@ -135,7 +135,7 @@ If it doesn't work:
 | Notion is listed under **Not on this server** on **Connections → Services** | One of the two variables is missing, empty or still starts with `REPLACE`, or `APP_BASE_URL` is unset. Set them and redeploy |
 | Notion shows an error about the redirect URI instead of its consent screen | The connection's redirect URI must be exactly `<APP_BASE_URL>/connect/notion/callback`: same scheme and host, no trailing slash |
 | "Notion connection expired" | Connecting took too long or finished in another browser. Choose **Connect Notion** again |
-| A page is missing from **Files → From Notion** | It wasn't shared on Notion's screen. Use **Pick pages in Notion** on that tab |
+| A page is missing from **Files → Notion** | It wasn't shared on Notion's screen. Use **Pick pages in Notion** on that tab |
 | An assistant gets `not_allowed` for a page you can see there | Sharing it with Bot RBAC isn't enough: choose **Allow** on it (or on a page above it) |
 
 ### Turning page creation on
@@ -149,7 +149,7 @@ Both switches are needed. Either one alone leaves Notion read-only.
 3. Each person who already connected chooses **Connect Notion** again on **Connections → Services**, so
    Notion's screen shows the new permission and they can accept it.
 4. Give the assistant **Read and edit** or **Full** on its connection, and allow the parent page or
-   database on **Files → From Notion**.
+   database on **Files → Notion**.
 
 The person's own Notion account must also be able to edit the parent page or database. To turn creation off again,
 unset `NOTION_ALLOW_CREATE` (the tool disappears) and untick **Insert content**.

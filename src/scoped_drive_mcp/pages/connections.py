@@ -324,13 +324,13 @@ def connection_pages(
                 request,
                 "error",
                 "Notion is disconnected here, but Notion didn’t confirm it ended the "
-                "connection. In Notion, open Settings → Connections and remove Bot RBAC "
+                "connection. In Notion, open Settings, Connections and remove Bot RBAC "
                 "to be sure.",
             )
         return RedirectResponse("/connections#services", status_code=303)
 
     async def notion_files(request: Request) -> Response:
-        """Files → From Notion: what assistants may read, and what Notion shows Bot RBAC."""
+        """Files, Notion: what assistants may read, and what Notion shows Bot RBAC."""
         query = (request.query_params.get("q") or "").strip()[:200]
 
         def gather() -> dict[str, Any]:
@@ -442,7 +442,7 @@ def connection_pages(
                     "yourself. Ask your IT administrator to approve Bot RBAC for your "
                     "organization, then try again. Nothing changed. Some organizations let "
                     "you approve reading but not editing: you can try Connect for reading "
-                    "only on Files → From OneDrive."
+                    "only on Files, OneDrive."
                 )
                 retry_actions = [
                     {
@@ -592,7 +592,7 @@ def connection_pages(
         return RedirectResponse("/connections#services", status_code=303)
 
     async def onedrive_files(request: Request) -> Response:
-        """Files → From OneDrive: what assistants may read, and the person's drive."""
+        """Files, OneDrive: what assistants may read, and the person's drive."""
         query = (request.query_params.get("q") or "").strip()[:200]
         folder = (request.query_params.get("folder") or "").strip()[:256]
         rid = (request.query_params.get("request") or "").strip()[:64]

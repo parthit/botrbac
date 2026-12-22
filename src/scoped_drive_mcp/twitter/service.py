@@ -1,7 +1,7 @@
 """X (Twitter) for assistants: what they may read, the read tools, and posting.
 
 X's scopes reach the whole account, so the limit assistants are held to is Bot RBAC's
-own allowlist (`TWITTER_ALLOWLIST_KEY`), chosen on Files → From X. It holds X
+own allowlist (`TWITTER_ALLOWLIST_KEY`), chosen on Files → X. It holds X
 **accounts** (by their numeric id, never their handle, which can change hands) and
 **lists**. Checked on every call:
 
@@ -370,7 +370,7 @@ class TwitterService:
         return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
     def _files_url(self) -> str:
-        return f"{self.base_url}/files?tab=twitter" if self.base_url else "Files → From X"
+        return f"{self.base_url}/files?tab=twitter" if self.base_url else "Files, X"
 
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(
@@ -1066,7 +1066,7 @@ class TwitterService:
         record: dict[str, str] | None = None,
         allowed_ids: Callable[[], set[str]] | None = None,
     ) -> list[dict[str, Any]]:
-        """The connected account's own lists, for Files → From X.
+        """The connected account's own lists, for Files → X.
 
         A page that has the stored connection and the allowlist in hand passes them:
         `allowed_ids` is asked only once X has answered, so the page can read the list

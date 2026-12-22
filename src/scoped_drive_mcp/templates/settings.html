@@ -2,12 +2,11 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<p class="muted lead">Your account and your data{% if notify_on %} and how Bot RBAC tells you about new requests{% endif %}.</p>
 <section id="account" aria-labelledby="account-h">
 <h2 id="account-h">Account</h2>
 <div class="card set-rows">
 <div class="set-row account-card">
-  <p>Signed in as <b>{{ owner }}</b>. Your allowed files, assistants and pairings belong to this Google account only.</p>
+  <p>Signed in as <b>{{ owner }}</b></p>
   <form class="inline" method="post" action="/logout">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Sign out</button>
@@ -16,18 +15,16 @@
 {% if browsers %}
 <div class="set-row" id="browsers">
   <h3>Signed-in browsers</h3>
-  <p>{% if browsers | length == 1 %}Only this browser is signed in.{% else %}{{ browsers | length }} browsers are signed in to your account.{% endif %} <span class="muted">Each sign-in ends by itself after {{ session_hours }} hours.</span></p>
-  {% if browsers | length > 1 %}
-  <details class="extras"><summary>Show them</summary><ul class="plain-list">
+  <p class="muted">Each sign-in ends after {{ session_hours }} hours.</p>
+  <ul class="plain-list">
     {% for b in browsers[:10] %}<li>{{ "This browser" if b.current else "Another browser" }} <span class="muted">signed in {{ b.since | when }}</span></li>{% endfor %}
     {% if browsers | length > 10 %}<li class="muted">and {{ browsers | length - 10 }} more</li>{% endif %}
-  </ul></details>
-  {% endif %}
+  </ul>
   <form method="post" action="/settings/sign-out-everywhere">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Sign out everywhere</button>
   </form>
-  <p class="muted small">Signs out this browser too. Your assistants stay connected: end those under <a href="/connections#disconnect-all">Connections</a>.</p>
+  <p class="muted small">This browser too. <a href="/connections#disconnect-all">Assistants</a> stay connected.</p>
 </div>
 {% endif %}
 </div>
@@ -39,10 +36,10 @@
   <h3>By email</h3>
   <form class="feature-form" method="post" action="/settings/notifications">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="check"><input type="checkbox" name="requests" value="on"{% if notify_requests %} checked{% endif %}> <span>Email me when an assistant asks for access <span class="muted hint">sent to {{ owner }}, with a link to approve or deny</span></span></label>
+    <label class="check"><input type="checkbox" name="requests" value="on"{% if notify_requests %} checked{% endif %}> <span>Email me when an assistant asks for access</span></label>
     <button type="submit">Save<span class="sr-only"> notification settings</span></button>
   </form>
-  <p class="muted small">The email names the assistant and links to the request here. It never includes the assistant’s own words or a file name. At most 6 an hour.</p>
+  <p class="muted small">Never includes a file name or the assistant’s own words. At most 6 an hour.</p>
 </div>
 </section>
 {% endif %}
@@ -52,11 +49,11 @@
 {% if not notify_on %}<h2>Notifications</h2>{% endif %}
 <div class="card">
   <h3 id="push-h">On this device</h3>
-  <p>Get a notification here when an assistant asks for access, or a person you are paired with asks you for something or sends you a file. Tapping it opens the item in your <a href="/inbox">Inbox</a>.</p>
+  <p>Get a notification when something needs you.</p>
   <p class="push-row"><span data-push-status role="status">Checking this browser…</span>
     <button type="button" data-push-toggle hidden>Turn on for this browser</button></p>
   <p class="small muted" data-push-ios hidden>In Safari, tap Share, then Add to Home Screen. Open Bot RBAC from the Home Screen and come back here.</p>
-  <p class="muted small">A notification says only what kind of thing is waiting, never an assistant’s name, a file name or the assistant’s own words. At most 12 an hour. Each browser is turned on separately.</p>
+  <p class="muted small">Never includes names, file names or messages. At most 12 an hour.</p>
 </div>
 </section>
 <script src="{{ asset_url('push.js') }}" defer></script>
@@ -67,12 +64,12 @@
 <div class="card set-rows">
 <div class="set-row">
   <h3>Download your data</h3>
-  <p class="muted">One file with your lists, connections, requests, messages and activity. No passwords, tokens or saved values are in it.</p>
+  <p class="muted">No passwords, tokens or saved values are in it.</p>
   <p><a class="btn" href="/settings/data.json" download>Download (JSON)</a></p>
 </div>
 <div class="set-row" id="leave">
   <h3>Delete your account</h3>
-  <p class="muted">Disconnects everything and deletes what Bot RBAC stores for you. Your files in Google Drive, OneDrive and Notion are not touched. You see exactly what goes before you confirm.</p>
+  <p class="muted">Deletes everything Bot RBAC stores for you. Your own files are not touched. You confirm on the next page.</p>
   <p><a class="btn danger" href="/settings/delete">Delete my account</a></p>
 </div>
 </div>
@@ -82,7 +79,6 @@
 <section id="server">
 <h2>Server</h2>
 <div class="card">
-  <p class="muted">Only admins see this section.</p>
   {% if missing %}
   <div class="warn">Missing settings: {% for m in missing %}<code>{{ m }}</code>{{ ", " if not loop.last }}{% endfor %}.
     {% if store_kind == "memory" %}Without Redis or Postgres, grants and requests are kept in memory and are lost when the server restarts.{% endif %}
@@ -94,11 +90,9 @@
   {% if env_token_set %}
   <p>A refresh token is set in the server environment (<code>GOOGLE_OAUTH_REFRESH_TOKEN</code>) and overrides this account’s dashboard sign-in. Bot RBAC only ever asks Google for per-file access with it and refuses anything wider. Remove it to use the dashboard connection instead.</p>
   {% endif %}
-  <p><a class="btn" href="/admin">Manage people</a> <span class="muted">Everyone who has signed in to this server. Only you, the person running it, can open it.</span></p>
-  <details class="disclosure-form" id="server-details"><summary>Details for the person running this server</summary>
+  <p><a class="btn" href="/admin">Manage people</a></p>
   {% if root_folder_id %}<p>Also allowed through <code>ROOT_FOLDER_ID</code>: <code>{{ root_folder_id }}</code> (change it in the server settings).</p>{% endif %}
-  <p class="muted">Storage: {{ store_kind }}. An API token from <code>make_token.py</code> is not listed with assistants. The public site address is <code>APP_BASE_URL</code>.</p>
-  </details>
+  <p class="muted small" id="server-details">Storage: {{ store_kind }}. API tokens from <code>make_token.py</code> are not listed with assistants.</p>
 </div>
 </section>
 {% endif %}

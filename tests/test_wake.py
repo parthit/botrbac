@@ -794,7 +794,7 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
     assert login(owner).status_code == 303
     _grok(owner, "Grok Ada")
     page = owner.get("/connections").text
-    assert "Add a wake-up for Grok Ada" in page
+    assert 'Add a wake-up<span class="sr-only"> for Grok Ada</span>' in page
     grant = re.search(r'id="app-([^"]+)"', page).group(1)
 
     # A wake-up pasted without saying which assistant it starts is refused, not filed

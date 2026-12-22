@@ -1,5 +1,5 @@
 """Gmail pages: connecting (Google's OAuth with Gmail's own client), disconnecting, and
-Files → From Gmail, where the person allows the labels assistants may read.
+Files, Gmail, where the person allows the labels assistants may read.
 
 /connect/gmail and /connect/gmail/disconnect are routed through pages/connections.py
 like every other service; it calls `start` and `disconnect` here. Once the Gmail OAuth client
@@ -271,7 +271,7 @@ def gmail_pages(kit: Kit) -> GmailPages:
         return RedirectResponse(SERVICES, status_code=303)
 
     async def gmail_files(request: Request) -> Response:
-        """Files → From Gmail: the allowed labels, the Inbox and the labels the person made."""
+        """Files, Gmail: the allowed labels, the Inbox and the labels the person made."""
 
         def gather() -> dict[str, Any]:
             listed = beside(ctx.gmail.allowlist.entries)

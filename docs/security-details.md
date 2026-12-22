@@ -131,9 +131,8 @@ How an assistant proves who it is and what its role lets it call.
 - <a id="oauth-for-assistants"></a>**OAuth for assistants:** remote MCP clients that cannot hold a static bearer register themselves and send you
   through a consent page. Access tokens last about an hour and refresh tokens about 30 days; only their
   SHA-256 hashes are stored. The connection acts on `/mcp` with the access level you choose on the consent page
-  (Read only unless you pick more) and still cannot pass the allowlist. Under **Extras**, the consent page has a box
-  each for **Message your other assistants** (the Mailbox) and **Shared with me**; the section starts
-  closed unless one of its boxes starts ticked. Unticked, that part's tools are
+  (Read only unless you pick more) and still cannot pass the allowlist. Under **May it also use anything else?**, the consent page has a box
+  each for **Mailbox** (messages to your other assistants) and **Shared with me**. Unticked, that part's tools are
   neither listed nor callable for the app (`policy.FEATURE_TOOLS`); with Shared with me off, a refused
   `read_file` also does not say which paired person shares that file. Messaging starts unticked (least
   access by default; tick it here or later in Connections), and two assistants exchange no messages until
@@ -151,7 +150,7 @@ How an assistant proves who it is and what its role lets it call.
   (every `gmail_` tool) and a **Gmail drafts** box (saving drafts); both always start unticked, for new apps and
   for apps approved before they existed. A damaged switch record turns every part off rather than on.
   Revoke it under **Assistants** in Connections. The owner can read mail between their own assistants on
-  Extras → Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
+  Mailbox; that view marks nothing as read. Pre-shared `API_TOKENS` bearers keep working and are not OAuth tokens.
   Redirect URLs are an exact allow list (Claude, ChatGPT/Dots, Cursor, Grok Bot, Muse). The consent page
   names the app by the service its redirect belongs to; the name the app registered with is shown only as
   a secondary line, because any app can choose any name. `http://localhost:8787/callback` and
@@ -763,7 +762,7 @@ are handled like Notion's. The tokens are encrypted with `ENCRYPTION_KEY` and na
 to. Connecting a different X account clears the list.
 
 Each person also chooses what assistants may do on X (read, search, post, reply, like, repost) on Files →
-From X. The choice is a signed hash per person (`twitter_actions`) and is checked on every call before X is
+X. The choice is a signed hash per person (`twitter_actions`) and is checked on every call before X is
 called; a refused call answers `twitter_action_off`. Reading and searching start on and every write starts
 off, and a missing or unreadable field counts as its default, so deleting the record can never turn a
 write on. Disconnecting X, connecting a different X account or an admin reset sets it back to the defaults.

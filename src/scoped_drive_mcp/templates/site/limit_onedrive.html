@@ -3,7 +3,7 @@
 {%- set mcp_url = home ~ "/mcp" -%}
 {%- set howto_steps = [
   "Sign in at " ~ home ~ " and connect Google Drive first; OneDrive is added next to it.",
-  "On Files, open From OneDrive and choose Connect OneDrive, or Connect for reading only if assistants should never write.",
+  "On Files, open OneDrive and choose Connect OneDrive, or Connect for reading only if assistants should never write.",
   "Browse your OneDrive and choose Allow on the folder or files an assistant may use.",
   "Add " ~ mcp_url ~ " to ChatGPT, Claude, Grok or Cursor as a custom connector, sign in, and choose Read only.",
   "Ask for a file you did not allow and check that it is refused with an approval link.",
@@ -20,7 +20,7 @@
 <p class="answer">Sign in to Bot RBAC, connect OneDrive, and choose Allow on the folder the assistant may use. Then add Bot RBAC’s address to your assistant as a custom connector and give it an access level. Every OneDrive call is checked against your list before Bot RBAC asks Microsoft for anything, and the rest is refused.</p>
 <ol class="guide-steps">
   <li><b>Sign in</b> at <a href="/login">{{ home }}</a>. Google Drive is the first connection; OneDrive is added next to it.</li>
-  <li><b>Connect OneDrive</b> on <b>Files → From OneDrive</b>. Choose <b>Connect for reading only</b> if assistants should never write.</li>
+  <li><b>Connect OneDrive</b> on <b>Files, OneDrive</b>. Choose <b>Connect for reading only</b> if assistants should never write.</li>
   <li><b>Allow the folder.</b> Browse your OneDrive and choose <b>Allow</b>. Everything inside an allowed folder is included. The top of the drive cannot be allowed, so the whole drive is never shared by one click.</li>
   <li><b>Connect the assistant</b> to <code>{{ mcp_url }}</code>, sign in, and choose <b>Read only</b> to start.</li>
   <li><b>Test it.</b> Ask for a file outside the folder; it should be refused, with an approval link for you.</li>

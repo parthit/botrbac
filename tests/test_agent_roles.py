@@ -520,8 +520,7 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
     assert created.headers["location"].endswith("/connections#role-card-researcher")
     page = owner_c.get("/connections").text
     # The steps, the role's own address in each client's instructions, and no user yet.
-    assert 'id="roles-steps"' in page
-    assert 'id="connect-role-researcher" open' in page
+    assert 'id="connect-role-researcher"' in page and "Add to Claude" in page
     assert "/mcp/role/researcher" in page
     # OAUTH_LOOPBACK_CALLBACK is off here, so Claude Code's own sign-in would be refused.
     assert "claude mcp add --web drive-researcher" in page
@@ -534,8 +533,6 @@ def test_settings_shows_how_to_give_a_role_to_an_assistant(owner_c, p2_app) -> N
     assert f'Used by <a href="#app-{grant.id}">{grant.client_name}</a>' in page
     # Connected through a role, so it is not told to move onto one.
     assert "Not limited to a role" not in page
-    # Once something uses it, the steps fold away.
-    assert 'id="connect-role-researcher" open' not in page
     assert 'id="connect-role-researcher"' in page
 
 
@@ -548,8 +545,8 @@ def test_a_plain_connection_says_how_to_limit_it_to_a_role(owner_c) -> None:
     code = code_from(posted_redirect(owner_c, allowed))
     assert exchange(owner_c, client_id, code, verifier, GROK, resource=RESOURCE).status_code == 200
     page = owner_c.get("/connections").text
-    assert "This address reaches your whole Allowed list" in page
-    assert "can’t be moved onto one" in page
+    assert "Give one assistant only some of your allowed files" in page
+    assert "If the assistant also has the main address" in page
 
 
 def test_role_page_ids_never_match_a_role_card(owner_c) -> None:
