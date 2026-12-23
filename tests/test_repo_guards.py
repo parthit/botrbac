@@ -334,7 +334,9 @@ def test_relative_links_in_the_docs_resolve() -> None:
 
 def test_settings_md_lists_every_name_in_env_example() -> None:
     """docs/settings.md says it has all of them."""
-    names = re.findall(r"^#? ?([A-Z][A-Z_]+)=", (REPO / ".env.example").read_text(), re.MULTILINE)
+    names = re.findall(
+        r"^#? ?([A-Z][A-Z0-9_]+)=", (REPO / ".env.example").read_text(), re.MULTILINE
+    )
     assert len(names) > 20
     settings = (REPO / "docs" / "settings.md").read_text()
     missing = [n for n in names if f"`{n}`" not in settings]
