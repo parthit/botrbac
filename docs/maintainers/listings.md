@@ -33,18 +33,18 @@ engines read them first, so change them when the product changes.
 People looking for an MCP server search these, and AI assistants read them. Each listing is also a
 link back to the site.
 
-Checked on 22 December 2026. "Not found" means a web search did not show a listing; look on the site
-itself before submitting.
+Checked on 23 December 2026. What is said about Smithery and PulseMCP comes from search results, not
+from their own pages.
 
 | Directory | How | Status |
 | --- | --- | --- |
-| Official MCP Registry | `server.json` in the repo; each release publishes it (below) | Listed, but as 0.2.0. Run the workflow once for 0.3.0 |
+| Official MCP Registry | `server.json` in the repo; each release publishes it (below) | Listed, 0.3.0 |
 | Glama (`glama.ai/mcp/servers/parthit/botrbac`) | `glama.json` in the repo proves you maintain it | Listed; its page says "Not tested" |
 | LobeHub (`lobehub.com/mcp/parthit-botrbac`) | Nothing to submit | Listed; its page says "Unvalidated" |
-| Smithery (`smithery.ai/new`) | Add a remote server: `https://botrbac.com/mcp` | Not found |
-| PulseMCP (`pulsemcp.com/submit`) | Submit the GitHub URL; it also reads the official registry | Not found |
-| mcp.so | *Submit* with the GitHub URL | Not found |
-| awesome-mcp-servers (`github.com/punkpeye/awesome-mcp-servers`) | Pull request adding one line (below) | Not listed |
+| Smithery (`smithery.ai`) | None: it closed its hosting on 31 October 2026 and stays up as a public directory ([notice](https://www.smithery.ai/future)) | Skip |
+| PulseMCP (`pulsemcp.com`) | None: direct submissions are reported paused, with listings to come from the official registry | Nothing to do |
+| mcp.so | Paid only: $69 or $99 on its submit page | Not listed. Skip |
+| awesome-mcp-servers (`github.com/punkpeye/awesome-mcp-servers`) | Pull request adding one line (below) | [Open since 16 December](https://github.com/punkpeye/awesome-mcp-servers/pull/23285) |
 
 Update the Status column as you go.
 
