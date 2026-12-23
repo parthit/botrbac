@@ -1,6 +1,25 @@
 # Documentation
 
-Pick the group that fits what you are doing. The [README](../README.md) is the place to start.
+New here? The [README](../README.md) says what it is, and these get you going:
+
+| I want to… | Start with |
+| --- | --- |
+| Use the hosted site | [Get started](../README.md#get-started-hosted) |
+| Run my own copy | [self-hosting.md](self-hosting.md), or let a coding agent do it: [agent-setup.md](agent-setup.md) |
+| Limit coding agents on my computer | [terminal.md](terminal.md#set-up) |
+| Fix a problem | [faq.md](faq.md), or [self-hosting troubleshooting](self-hosting.md#troubleshooting) for your own copy |
+
+## If you are an AI agent
+
+Open the page for your task; each can be followed on its own.
+
+| Your task | Page |
+| --- | --- |
+| Set up a copy, on Vercel or on a computer | [agent-setup.md](agent-setup.md#instructions-for-the-agent) |
+| Set up Terminal on a computer | [terminal-agent-setup.md](terminal-agent-setup.md) |
+| Use the MCP tools, or make sense of an error | [tools.md](tools.md), its [error codes](tools.md#error-codes) |
+| Look up a setting | [settings.md](settings.md) |
+| Change the code | [AGENTS.md](../AGENTS.md) |
 
 ## Using it
 
@@ -16,6 +35,7 @@ Pick the group that fits what you are doing. The [README](../README.md) is the p
 | [keys.md](keys.md) | Keys: letting an assistant call an API with a key it never holds |
 | [vault.md](vault.md) | The Vault: API keys and small files an assistant sees by name and reads only by asking, each read logged |
 | [terminal.md](terminal.md) | The `botrbac` command: roles for coding agents on your computer |
+| [terminal-agent-setup.md](terminal-agent-setup.md) | The steps a coding agent follows to set Terminal up for you |
 | [terminal-reference.md](terminal-reference.md) | How commands and edits are checked, offline use, and the limits |
 | [tab-guard.md](tab-guard.md) | Tab Guard, the Chrome extension for assistants in the browser |
 | [agent-identity.md](agent-identity.md) | Agents that connect with their own signed grants |
@@ -25,14 +45,14 @@ Pick the group that fits what you are doing. The [README](../README.md) is the p
 
 | Page | What it covers |
 | --- | --- |
-| [self-hosting.md](self-hosting.md) | Setting it up on Vercel or on your computer, and every setting |
+| [self-hosting.md](self-hosting.md) | Setting it up on Vercel or on your computer, step by step, and fixing setup errors |
 | [teams.md](teams.md) | One copy for several people: who may sign in, adding and removing people |
 | [settings.md](settings.md) | Every environment variable |
 | [security.md](security.md) | What it protects and does not, what is stored, and how to cut access off |
 | [security-details.md](security-details.md) | Every security rule, for someone reviewing the code |
 | [operations.md](operations.md) | Health checks, logs, alerts, backups, upgrades |
 | [incident-response.md](incident-response.md) | What to do when a token or key may have leaked |
-| [agent-setup.md](agent-setup.md), [terminal-agent-setup.md](terminal-agent-setup.md) | Instructions a coding agent follows to set it up for you |
+| [agent-setup.md](agent-setup.md) | A prompt to paste into a coding agent, and the steps it follows to set a copy up for you |
 
 ## Changing the code
 

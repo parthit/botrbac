@@ -36,6 +36,10 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Setting up is easier to follow, for people and for coding agents.** The self-hosting guide and
+  [docs/agent-setup.md](docs/agent-setup.md) start with your site's address, so you visit Google's console
+  once, and their checks catch a setup that is only half done. [docs/README.md](docs/README.md) and
+  `/llms.txt` say which page to open for each task.
 - **Every public guide is also served as Markdown**, for AI assistants: add `.md` to its address, as in
   `/docs/roles.md`. [docs/self-hosting.md](docs/self-hosting.md#public-pages-and-search-engines)
 - **Unread mail shows on any tool call.** An assistant with mail waiting from another of yours is told how many
@@ -370,6 +374,8 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- The public self-hosting guide's commands for running a copy on your computer printed the secrets without
+  saving them, so the site never finished setting up. It also said there were no releases yet.
 - **A waiting request says when its file is already open.** After you allowed a folder, a request for a file
   inside it still said nothing was shared, and Deny said only "Request denied" while assistants kept reading
   the file. The request now names the folder that opens it, and Deny says how to close the file.

@@ -40,6 +40,7 @@ class FaqItem:
 _UPDATED = dt.date(2026, 12, 21)
 _NEW = dt.date(2026, 12, 10)
 _RBAC_GUIDE = dt.date(2026, 12, 14)
+_SELF_HOSTING = dt.date(2026, 12, 23)
 
 # The order is the order of the guides menu and of the previous / next links.
 SITE_PAGES: list[SitePage] = [
@@ -175,7 +176,7 @@ SITE_PAGES: list[SitePage] = [
         "Self-host Bot RBAC on Vercel's free plan",
         "Run your own copy of Bot RBAC: one Python function on Vercel's free plan plus Upstash "
         "Redis or Postgres, so the encrypted tokens stay with you.",
-        _UPDATED,
+        _SELF_HOSTING,
         "Self-hosting",
     ),
     SitePage(
