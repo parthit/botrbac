@@ -2,7 +2,7 @@
 
 How to run one copy of Bot RBAC for several people, what each person controls, and what the admin does.
 If you have not set up a copy yet, start with [self-hosting.md](self-hosting.md) and come back here at
-step 3.
+[step 2](#what-the-admin-has-to-do).
 
 **Checklist for a rollout** (each line links to its detail):
 

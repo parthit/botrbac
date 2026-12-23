@@ -28,7 +28,7 @@ common ones with comments; this table has all of them.
 | Name | Default | What it does |
 | --- | --- | --- |
 | `ALLOWED_EMAILS` | anyone | comma-separated addresses allowed to sign in (`OWNER_EMAIL` always is) |
-| `API_TOKENS` | none | static bearer tokens for the admin (`name:role:sha256`, comma-separated). See step 6 |
+| `API_TOKENS` | none | static bearer tokens for the admin (`name:role:sha256`, comma-separated). [How to make one](self-hosting.md#static-bearer-tokens-xai-api-scripts-mcp-inspector) |
 | `AUTH_MODE` | `oauth_bot` | how the server gets Drive credentials. `oauth_bot` (each person's own Google sign-in, limited to `drive.file`) is the only value, and any other is a configuration error. Leave it unset |
 | `ROOT_FOLDER_ID` | none | a Drive folder that is always allowed for the admin, on top of the ticks. It must also be picked, or Google won't open it |
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | none | overrides the admin's dashboard Drive connection (from `scripts/bootstrap_oauth.py`, which needs a Desktop client). Every access token it yields is limited to `drive.file` |
@@ -71,7 +71,8 @@ common ones with comments; this table has all of them.
 | `KEYS_DAILY_CALLS` | `200` | the daily call limit a newly saved key starts with (1 to 10000); each person can change it per key |
 | `KEYS_TIMEOUT_SECONDS` | `20` | how long one call through a saved key may take (1 to 60) |
 | `WAG_ISSUER_HOSTS` | `identity.anthropic.com` | hosts whose agent issuers owners may trust, comma separated; empty turns agent identity off ([agent-identity.md](agent-identity.md)) |
-| `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([sharing.md](sharing.md)) |
+| `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([mailbox.md](mailbox.md#waking-an-assistant)) |
+| `CONTACT_EMAIL` | unset | one plain address visitors can write to, shown on the home page, the footer and the About page |
 | `SOURCE_REPO_URL` | `https://github.com/parthit/botrbac` | the repository this copy's code comes from: the site's source links, and what the Terminal installer installs `botrbac` from. A plain `https://` repository address with no user name, token, query or spaces; anything else stops the server from starting. Automatic pinning needs it written exactly as `https://github.com/<owner>/<repo>` ([What a fork must change](self-hosting.md#what-a-fork-must-change)) |
 | `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch. ([terminal-reference.md](terminal-reference.md#which-version-gets-installed)) |
 | `TERMINAL_INSTALL_FROM_PYPI` | `false` | `true`: when `TERMINAL_INSTALL_REF` is a release tag (`v0.2.0`) of `https://github.com/parthit/botrbac`, the installer and the setup guide try that exact release on PyPI (`botrbac==0.2.0`) before git. Turn it on only once that release is on PyPI: whoever holds the name there decides what such an install runs ([releasing.md](maintainers/releasing.md#after-the-first-release)). No effect for a commit, a branch, a fork or no version |

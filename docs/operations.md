@@ -258,14 +258,16 @@ git push                # Vercel deploys it
 ```
 
 Below 1.0 a release can change things you rely on; such changes are called out under **Changed** or
-**Removed** in its notes, and anything you must do is in an "Upgrade note".
+**Removed** in its notes, and anything you must do yourself is under
+**Upgrading** at the top of its section.
 
 - **Before upgrading:** note the commit you run (Vercel → **Deployments**: the production deployment
   shows its commit; on your computer, `git log -1 --oneline` in the checkout, or `botrbac --version`
   for an installed package), read [CHANGELOG.md](../CHANGELOG.md) from that commit forward, and look for "Upgrade note" sections in [self-hosting.md](self-hosting.md).
 - **Upgrade:** bring your fork up to date with this repository. On GitHub, open your fork and click
   **Sync fork → Update branch**; from a terminal, `git pull https://github.com/parthit/botrbac main`
-  and push. Vercel deploys on push. Then open `/health/ready` (it should say `{"status":"ok"}`), sign
+  and push. Vercel deploys on push when the project is connected to your fork (**Settings → Git**);
+  if it is not, run `vercel deploy --prod` in the checkout. Then open `/health/ready` (it should say `{"status":"ok"}`), sign
   in, and ask an assistant to list its allowed files.
 - **Roll back:** in Vercel → **Deployments**, open the last good deployment → **⋯ → Promote to
   Production** (or Instant Rollback). Environment variables are not rolled back with it.

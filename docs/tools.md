@@ -1,6 +1,7 @@
 # Tools and access levels
 
-What a connected assistant can call, by access level. Pairing, the mailbox and sharing between people are in [sharing.md](sharing.md).
+What a connected assistant can call, by access level. Pairing and sharing between people are in
+[sharing.md](sharing.md); messages between your own assistants are in [mailbox.md](mailbox.md).
 
 Through a file list's address (`/mcp/role/<role>`, see [roles.md](roles.md)) only the first seven tools, the
 write tools for your own files (`save_export`, `create_folder`, `create_doc`, `upload_file`,

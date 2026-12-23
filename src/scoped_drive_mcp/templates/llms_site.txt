@@ -13,6 +13,13 @@ Key facts:
 - Terminal: the `botrbac` command checks each tool call a coding agent makes on your computer against a role you define on the site, and sends the activity log to your account.
 - File contents an assistant reads go only to the assistants you connect. Bot RBAC does not keep, sell, use for ads or train AI models on them. The assistant's maker receives what it reads, and its own terms and settings decide what happens to it there.
 - Free to use; the code has no billing. You can use the hosted site or run your own copy.
+
+## Setting it up
+
+{% if site_pages %}
+- [Connect an assistant]({{ base }}/docs/connect.md): the steps for Claude, ChatGPT, Grok, Cursor and others. A person has to sign in and choose the files and the access level.
+{% endif %}
+- [Limit coding agents on a computer]({{ base }}/terminal/setup.md): steps for a coding agent to follow. A person approves one login code.
 {% if site_pages %}
 
 ## Guides and answers
@@ -40,6 +47,9 @@ Add `.md` to any address in this section for the page as Markdown.
 ## Optional
 
 - [Source code]({{ site.repo_url }}): the allowlist check, access levels and the whole server, MIT licensed.
+{% if site.repo_url.startswith("https://github.com/") %}
+- [Set up your own copy]({{ site.repo_url }}/blob/main/docs/agent-setup.md): steps for a coding agent to follow, section "Instructions for the agent".
+{% endif %}
 - [Sign in]({{ base }}/login)
 {% if site.contact %}
 - Contact: {{ site.contact }}

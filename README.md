@@ -74,6 +74,8 @@ account.
 | Run it for my team, and add or remove people | [docs/teams.md](docs/teams.md) |
 | Limit one assistant to only some of my files | [File lists](docs/roles.md) |
 | Know what data it holds and where it goes | [Data and permissions at a glance](docs/security.md#data-and-permissions-at-a-glance) |
+| Limit Claude Code, Codex, Cursor or Gemini CLI on my computer | [Terminal: set up](docs/terminal.md#set-up) |
+| Point an AI agent at the right page | [llms.txt](llms.txt) |
 | Fix a problem | [FAQ and troubleshooting](docs/faq.md) |
 | Upgrade my own copy | [Upgrade and roll back](docs/operations.md#upgrade-and-roll-back) |
 
@@ -147,6 +149,7 @@ An assistant is refused a file that is not on the list, and reads it after you a
    | ChatGPT | Turn on developer mode in ChatGPT's settings, then Settings → Apps → Create, and choose OAuth |
    | Grok Bot | Say "Add this MCP server: https://botrbac.com/mcp" in the chat |
    | Cursor, Muse | Add a remote MCP server with that address |
+   | Claude Code, others | [Steps for each](https://botrbac.com/docs/connect#clients) |
 5. **Disconnect the assistant's own Google Drive connector**, if it has one. Otherwise it can go around
    Bot RBAC and read your whole Drive.
 6. Ask the assistant to list your allowed files. Then ask for one you did not allow: it should come back
@@ -175,7 +178,7 @@ My Google address (OWNER_EMAIL): <you@example.com>
 The agent installs, tests, generates secrets and deploys. It stops to tell you what to click in Google
 Cloud and Vercel. More prompts (including a local-only one) are in [docs/agent-setup.md](docs/agent-setup.md).
 
-**By hand.** About 30 minutes: create a Google OAuth client and a file-picker key, deploy to Vercel,
+**By hand.** About 30 minutes: deploy your fork to Vercel, create a Google OAuth client and a file-picker key,
 connect Upstash, set eight environment variables. Step by step: [docs/self-hosting.md](docs/self-hosting.md).
 
 **On your computer.** You need [uv](https://docs.astral.sh/uv/) (install it with

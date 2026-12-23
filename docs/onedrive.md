@@ -28,8 +28,8 @@ school account). The dashboard says so when they disconnect.
 
 ### Connecting for reading only
 
-**Connect OneDrive** asks for `Files.ReadWrite`. **Connect for reading only** (next to it on Files → From
-OneDrive, Settings and the first-run page) asks only for `Files.Read`, `User.Read` and `offline_access`:
+**Connect OneDrive** asks for `Files.ReadWrite`. **Connect for reading only** (next to it on **Files →
+OneDrive** and **Connections → Services**) asks only for `Files.Read`, `User.Read` and `offline_access`:
 use it when assistants should only read, or when a school or work account lets people approve reading
 but not editing. The Microsoft error page for "your organization has to approve" points to it. The choice
 travels in the signed `state`. A connection made for reading only never writes, even if Microsoft's token

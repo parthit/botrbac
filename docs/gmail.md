@@ -175,5 +175,5 @@ Workspace organization's own accounts) needs no review.
 
 Disconnecting Gmail deletes the stored tokens, asks Google to revoke the grant, and clears the list of
 allowed labels. If Google doesn't confirm the revoke, remove Bot RBAC at
-[myaccount.google.com/permissions](https://myaccount.google.com/permissions). An admin's **Reset account**
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions). **Reset address** on `/admin`
 does the same.

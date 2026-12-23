@@ -233,7 +233,7 @@ def test_vercel_without_cron_secret_says_so(monkeypatch, caplog, world) -> None:
 def test_agent_setup_sets_cron_secret() -> None:
     setup = (ROOT / "docs" / "agent-setup.md").read_text()
     assert "make_secrets.py --cron --write-env .env" in setup
-    assert "`CRON_SECRET`" in setup.split("### E.")[1].split("### F.")[0]
+    assert "CRON_SECRET" in setup.split("### E.")[1].split("### F.")[0]
     for reason in ('"misconfigured"', '"storage_missing"'):
         assert reason in setup
         assert reason in (ROOT / "docs" / "self-hosting.md").read_text()

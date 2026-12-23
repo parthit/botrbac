@@ -332,6 +332,48 @@ def test_relative_links_in_the_docs_resolve() -> None:
     assert not broken, "broken relative links:\n" + "\n".join(broken)
 
 
+def test_settings_md_lists_every_name_in_env_example() -> None:
+    """docs/settings.md says it has all of them."""
+    names = re.findall(r"^#? ?([A-Z][A-Z_]+)=", (REPO / ".env.example").read_text(), re.MULTILINE)
+    assert len(names) > 20
+    settings = (REPO / "docs" / "settings.md").read_text()
+    missing = [n for n in names if f"`{n}`" not in settings]
+    assert not missing, f"add to docs/settings.md: {missing}"
+
+
+def test_the_docs_index_links_every_page() -> None:
+    index = (REPO / "docs" / "README.md").read_text()
+    pages = [p.name for p in sorted((REPO / "docs").glob("*.md")) if p.name != "README.md"]
+    missing = [name for name in pages if f"({name}" not in index]
+    assert not missing, f"add to docs/README.md: {missing}"
+
+
+def test_docs_pages_named_outside_the_docs_exist() -> None:
+    """Code, comments, scripts and .env.example send people to docs/ pages by name."""
+    files = [REPO / ".env.example", REPO / "AGENTS.md"]
+    files += [p for d in ("src", "scripts", "api") for p in sorted((REPO / d).rglob("*"))]
+    missing = []
+    for path in files:
+        if path.suffix not in ("", ".example", ".py", ".html", ".txt", ".md", ".sh", ".js", ".mjs"):
+            continue
+        if not path.is_file():
+            continue
+        for name in re.findall(
+            r"(?<![\w/])docs/(?:maintainers/|audits/)?[\w-]+\.md", path.read_text()
+        ):
+            if not (REPO / name).exists():
+                missing.append(f"{path.relative_to(REPO)}: {name}")
+    assert not missing, missing
+
+
+def test_the_public_guides_name_no_version() -> None:
+    """A version written into a guide is wrong after the next release."""
+    found = []
+    for path in sorted((SRC / "templates" / "site").glob("*.html")):
+        found += [f"{path.name}: {m}" for m in re.findall(r"\b0\.\d+\.\d+\b", path.read_text())]
+    assert not found, found
+
+
 # --- Deploys: `vercel deploy` never uploads a secrets file ----------------------------------
 
 

@@ -32,12 +32,13 @@ My Google address (OWNER_EMAIL): &lt;you@example.com&gt;</code></pre>
 <p>More prompts, including one that runs everything on your computer only, are in the repository’s <a href="{{ agent_url }}" rel="noopener">agent setup guide</a>.</p>
 
 <h2 id="steps">What are the steps by hand?</h2>
-<p class="answer">Allow about 30 minutes. Create a Google OAuth client and a file-picker key, fork the repository and deploy it to Vercel, connect Upstash Redis, set eight environment variables, and redeploy. Then sign in, allow a test folder, connect an assistant and check that a file outside the folder is refused.</p>
+<p class="answer">Allow about 30 minutes. Fork the repository and deploy it to Vercel, create a Google OAuth client and a file-picker key, connect Upstash Redis, set eight environment variables, and redeploy. Then sign in, allow a test folder, connect an assistant and check that a file outside the folder is refused.</p>
 <ol class="guide-steps">
+  <li><b>Vercel.</b> Fork the repository, import your fork as a new project and deploy. Note your site’s address: Google asks for it next.</li>
   <li><b>Google Cloud.</b> Create a project, enable the Google Drive API and Google Picker API, set up the consent screen with <code>openid</code>, <code>email</code> and <code>drive.file</code>, then create a web OAuth client and a Picker API key restricted to your domain.</li>
-  <li><b>Vercel.</b> Import your fork as a new project and deploy. Connect Upstash for Redis (or Neon Postgres) under Storage.</li>
+  <li><b>Storage.</b> In the Vercel project, connect Upstash for Redis (or Neon Postgres) under Storage.</li>
   <li><b>Environment variables.</b> Set the Google client id and secret, your Google address as <code>OWNER_EMAIL</code>, your site’s address, two generated secrets, the Picker key and the Google project number. Setting <code>ALLOWED_EMAILS</code> to your own addresses is strongly recommended.</li>
-  <li><b>Deploy and check.</b> Redeploy, then open <code>/health</code> on your domain; it answers <code>{"status":"ok"}</code>. A missing setting shows a page that lists what to add.</li>
+  <li><b>Deploy and check.</b> Redeploy, then open your site. If a setting is missing, the page lists what to add; when nothing is, it shows <b>Sign in with Google</b>.</li>
   <li><b>Sign in and test.</b> Allow a test folder, <a href="/docs/connect">connect an assistant</a> to your own <code>/mcp</code> address, and ask for a file outside the folder.</li>
 </ol>
 <p>Every click, every variable and a troubleshooting table are in the <a href="{{ guide_url }}" rel="noopener">full self-hosting guide on GitHub</a>.</p>
@@ -50,15 +51,16 @@ My Google address (OWNER_EMAIL): &lt;you@example.com&gt;</code></pre>
 <p>Once published, any Google account can reach your sign-in page, so set <code>ALLOWED_EMAILS</code> to the people who may use your copy.</p>
 
 <h2 id="local">Can I run it on my own computer?</h2>
-<p class="answer">Yes, for trying it out or development. You need uv and a Google OAuth client that allows <code>localhost:8000</code>. Clone the repository, run <code>uv sync</code>, fill in the settings file with two generated secrets, and start uvicorn. Data is kept in memory. The test suite needs no Google account or network: run <code>uv run pytest</code>.</p>
+<p class="answer">Yes, for trying it out or development. You need uv and a Google OAuth client that allows <code>localhost:8000</code>. Clone the repository, let <code>serve --init</code> write a settings file with two new secrets, add your Google settings and address to it, and start the server. Data is kept in memory, so it is lost when the server stops.</p>
 <pre class="guide-code"><code>git clone {{ site.repo_url }} &amp;&amp; cd {{ site.repo_url.rstrip('/').split('/')[-1] }}
 uv sync
-cp .env.example .env
-uv run python scripts/make_secrets.py
-uv run --env-file .env uvicorn api.index:app --reload --port 8000</code></pre>
+uv run botrbac serve --init     # writes .env with new secrets; fill in the Google settings
+uv run botrbac serve --check    # names anything still missing
+uv run botrbac serve            # http://localhost:8000</code></pre>
+<p>To look around without a Google account, run <code>uv run python scripts/demo.py</code>: the real dashboard with made-up data.</p>
 
 <h2 id="updates">How do I keep my copy up to date?</h2>
-<p class="answer">Bot RBAC is young: version 0.1.0, with no tagged releases yet. Fixes land on the main branch, which is also what the hosted site runs. Note the commit you deployed, and read the changelog and commit history before you update, because behaviour, tools and environment variables can still change between commits.</p>
+<p class="answer">Sync your fork, and Vercel deploys it. The hosted site runs the main branch; for a team, move to a tagged release instead. Note the commit you deployed, and read the changelog before you update, because behaviour, tools and environment variables can still change between commits.</p>
 <p>Security fixes land on the main branch too, so update to the latest main to get them; <a href="/about#security">About</a> explains how to report an issue privately. Questions about your own deployment are welcome as a GitHub issue.</p>
 {% endblock %}
 {% block cta %}
