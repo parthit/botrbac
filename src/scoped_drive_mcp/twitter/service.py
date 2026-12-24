@@ -1213,14 +1213,14 @@ class TwitterService:
                 source = SOURCE_FOLLOWS if which == FOLLOWING else None
                 self.allowlist.add(replace(entry, source=source))
                 added += 1
-            elif which == FOLLOWERS and old.source is not None:
+            elif which == FOLLOWERS and self._still_synced(old):
                 # Now also chosen as a follower, so a later sync keeps it.
                 self.allowlist.add(replace(old, source=None))
         removed = 0
         if which == FOLLOWING and whole:
             followed = {entry.id for entry in entries}
             for entry_id, old in existing.items():
-                if old.source == SOURCE_FOLLOWS and entry_id not in followed:
+                if entry_id not in followed and self._still_synced(old):
                     self.allowlist.remove(entry_id)
                     removed += 1
         return FollowsImport(
@@ -1230,6 +1230,14 @@ class TwitterService:
             removed=removed,
             whole=whole,
         )
+
+    def _still_synced(self, seen: AllowEntry) -> bool:
+        """Whether an entry a sync added is still one, read again just before changing it:
+        the person may have allowed it by handle, or removed it, since the list was read."""
+        if seen.source != SOURCE_FOLLOWS:
+            return False
+        now = self.allowlist.get(seen.id)
+        return now is not None and now.source == SOURCE_FOLLOWS
 
     def remove_accounts(self) -> int:
         """Take every account (not the lists) off the person's X allowlist."""

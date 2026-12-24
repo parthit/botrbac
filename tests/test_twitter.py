@@ -28,6 +28,7 @@ from scoped_drive_mcp.store import (
     TWITTER_EPOCH_KEY,
     TWITTER_TOKEN_KEY,
     AllowEntry,
+    Allowlist,
     MemoryStore,
 )
 from scoped_drive_mcp.twitter.client import (
@@ -609,6 +610,37 @@ def test_allowing_followers_again_says_they_were_already_allowed(c) -> None:
     import_follows(c, "followers")
     import_follows(c, "followers")
     assert "All your followers were already allowed." in c.get("/files?tab=twitter").text
+
+
+@pytest.mark.parametrize(
+    ("which", "path", "source", "kept"),
+    [
+        ("following", "/twitter/allow", "@bob", True),
+        ("followers", "/twitter/remove", f"user:{BOB}", False),
+    ],
+)
+def test_a_change_made_while_a_sync_runs_wins(
+    c, x, memstore, monkeypatch, which, path, source, kept
+) -> None:
+    connect(c)
+    import_follows(c, "following")
+    x.following[ME] = [CAROL]
+    x.followers[ME] = [BOB]
+    token = csrf(c, "/files?tab=twitter")
+    real = Allowlist.entries
+    done = []
+
+    def entries(self):
+        found = real(self)
+        if self.key == TWITTER_ALLOWLIST_KEY and not done:
+            done.append(1)
+            c.post(path, data={"csrf": token, "source": source})
+        return found
+
+    monkeypatch.setattr(Allowlist, "entries", entries)
+    c.post("/twitter/import", data={"csrf": token, "which": which})
+    assert done
+    assert (f"user:{BOB}" in allowed_ids(memstore)) is kept
 
 
 def test_sync_keeps_accounts_stored_before_syncs_were_marked(c, x, memstore) -> None:
