@@ -340,6 +340,8 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                 message += " X didn’t give a complete list, so none were removed."
         elif not done.added and not done.already:
             message = "X listed nobody in your followers."
+        elif not done.added and not done.more:
+            message = "All your followers were already allowed."
         else:
             accounts = "account" if done.added == 1 else "accounts"
             message = f"Allowed {done.added} {accounts} from your followers."

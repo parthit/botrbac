@@ -604,6 +604,13 @@ def test_sync_keeps_what_the_person_allowed_themselves(allowed, x, memstore) -> 
     }  # fmt: skip
 
 
+def test_allowing_followers_again_says_they_were_already_allowed(c) -> None:
+    connect(c)
+    import_follows(c, "followers")
+    import_follows(c, "followers")
+    assert "All your followers were already allowed." in c.get("/files?tab=twitter").text
+
+
 def test_sync_keeps_accounts_stored_before_syncs_were_marked(c, x, memstore) -> None:
     def old_json(entry: AllowEntry) -> str:
         data = asdict(entry)
@@ -623,6 +630,7 @@ def test_sync_keeps_accounts_stored_before_syncs_were_marked(c, x, memstore) -> 
     "page",
     [
         {},
+        {"data": []},
         {"data": [], "errors": [{"title": "Partial"}]},
         {"data": [{"username": "no-id"}]},
         {"meta": {"result_count": 3}},

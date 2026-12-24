@@ -1186,8 +1186,8 @@ class TwitterService:
                     return list(found.values()), False, False
                 data = page.get("data")
                 meta = page.get("meta")
-                if not isinstance(data, list):
-                    # X answers an account that follows nobody with a count of 0.
+                if not isinstance(data, list) or not data:
+                    # Nobody on this page counts only when X says so, with a count of 0.
                     whole = whole and isinstance(meta, dict) and meta.get("result_count") == 0
                     data = []
                 if page.get("errors"):
