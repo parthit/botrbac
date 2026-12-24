@@ -142,7 +142,10 @@ def _real_secret(value: SecretStr | None) -> bool:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False)
+    # A value that is refused is never repeated in the error: it may be a secret.
+    model_config = SettingsConfigDict(
+        env_file=None, extra="ignore", case_sensitive=False, hide_input_in_errors=True
+    )
 
     # Optional since phase 2: when set it is one more allowlisted root folder.
     root_folder_id: str | None = None
@@ -235,6 +238,15 @@ class Settings(BaseSettings):
     # scopes are restricted; see docs/gmail.md). Offered only when both are set.
     gmail_oauth_client_id: SecretStr | None = None
     gmail_oauth_client_secret: SecretStr | None = None
+    # Optional: Link by Stripe, for one-time cards the person approves one by one. The
+    # three values of an application registered (and approved by Stripe) under Link
+    # settings in the Stripe Dashboard. Offered only when all are set, with an
+    # ENCRYPTION_KEY. See docs/link.md.
+    link_oauth_client_id: SecretStr | None = None
+    link_oauth_client_secret: SecretStr | None = None
+    link_publishable_key: SecretStr | None = None
+    # Off: every purchase gets a test card, which pays for nothing. On: real money.
+    link_live: bool = False
     # Optional: Keys. Off: nobody can save an API key here and no keys_ tool exists. On
     # (and with ENCRYPTION_KEY): each person can save API keys with the base URL each is
     # for, and assistants they turn Keys on for call those APIs through this server
@@ -564,6 +576,18 @@ class Settings(BaseSettings):
             raise ValueError("SESSION_SECRET must be at least 32 characters")
         return value
 
+    @field_validator("link_publishable_key")
+    @classmethod
+    def _check_link_publishable_key(cls, value: SecretStr | None) -> SecretStr | None:
+        # It travels in the address of Link's sign-in page, so a secret key pasted here by
+        # mistake would be shown to browsers and logs.
+        if value is not None and value.get_secret_value().strip().startswith(("sk_", "rk_")):
+            raise ValueError(
+                "LINK_PUBLISHABLE_KEY must be the publishable key (pk_...), never a secret "
+                "key. Roll that secret key in Stripe if it was saved here"
+            )
+        return value
+
     @field_validator("encryption_key")
     @classmethod
     def _check_encryption_key(cls, value: SecretStr | None) -> SecretStr | None:
@@ -691,6 +715,18 @@ class Settings(BaseSettings):
         """KEYS_ENABLED is on and there is an ENCRYPTION_KEY to seal saved keys with, and
         a public address for approval links."""
         return self.keys_enabled and _real_secret(self.encryption_key) and bool(self.app_base_url)
+
+    @property
+    def link_configured(self) -> bool:
+        """Link's three values are set (not placeholders), with an ENCRYPTION_KEY to seal the
+        sign-in and sign the limits and purchases with, and a public address."""
+        return (
+            _real_secret(self.link_oauth_client_id)
+            and _real_secret(self.link_oauth_client_secret)
+            and _real_secret(self.link_publishable_key)
+            and _real_secret(self.encryption_key)
+            and bool(self.app_base_url)
+        )
 
     @property
     def twitter_configured(self) -> bool:

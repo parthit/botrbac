@@ -77,6 +77,18 @@ def page_reads() -> Iterator[None]:
             reads.values.clear()
 
 
+@contextmanager
+def read_anew() -> Iterator[None]:
+    """Read the store itself until the block ends, also while a page is being built. For
+    work that must see what another request just did: renewing a connection, ending one."""
+    token = _current.set(None)
+    try:
+        yield
+    finally:
+        _current.reset(token)
+        changed()  # what the block wrote is not what the page remembers
+
+
 def active() -> bool:
     reads = _current.get()
     return reads is not None and not reads.closed

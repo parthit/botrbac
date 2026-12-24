@@ -36,6 +36,10 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Link (experimental, off unless set up):** an assistant asks to buy one thing, you approve it in Stripe's Link,
+  and it gets a one-time card for that purchase, once. You set the most for one purchase and for 24 hours,
+  how many, and which shops, and can pause everything. Test cards until `LINK_LIVE=1`. See
+  [docs/link.md](docs/link.md).
 - **Hours:** let one assistant use something only at set times, such as one API key from 05:00 to 05:05 each day.
   A rule covers one Vault item, one part (Files, Mailbox, Gmail and so on) or everything, under **Connections →
   Hours**. Outside them a call is refused with when it opens next. [docs/hours.md](docs/hours.md)

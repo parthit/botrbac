@@ -308,6 +308,7 @@ def settings_pages(
                             ("gmail", ctx.gmail_offered()),
                             ("keys", ctx.keys is not None),
                             ("vault", ctx.item_vault is not None),
+                            ("link", ctx.link is not None),
                         )
                         if shown
                     ),
@@ -324,6 +325,7 @@ def settings_pages(
                 and (ctx.twitter_post or ctx.twitter_engage),
                 "gmail_feature": ctx.gmail_offered(),
                 "keys_feature": ctx.keys is not None,
+                "link_feature": ctx.link is not None,
                 "vault_feature": ctx.item_vault is not None,
                 "vault_used": bool(vault_items),
                 "features_shown": ",".join(
@@ -341,6 +343,7 @@ def settings_pages(
                         ("keys", ctx.keys is not None),
                         ("vault", ctx.item_vault is not None),
                         ("vault_save", ctx.item_vault is not None),
+                        ("link", ctx.link is not None),
                         ("attachments_send", ctx.mailbox is not None),
                         ("attachments_read", ctx.mailbox is not None),
                         ("teamwork", ctx.mailbox is not None),

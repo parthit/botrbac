@@ -12,6 +12,7 @@ from typing import Any
 
 from ..auth import current_actor
 from ..request_memo import DRIVE_SIGN_IN, forget
+from . import page_reads
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -23,6 +24,8 @@ from .keys import (
     GMAIL_EPOCH_KEY,
     GMAIL_TOKEN_KEY,
     GUEST_ROW_EVERY,
+    LINK_EPOCH_KEY,
+    LINK_TOKEN_KEY,
     NOTION_EPOCH_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_EPOCH_KEY,
@@ -336,11 +339,8 @@ class TokenVault:
         sealed = {**payload, "slot": key}
         return self._fernet.encrypt(json.dumps(sealed).encode()).decode()
 
-    def _take(self, key: str) -> dict[str, str] | None:
+    def _opened(self, raw: str) -> dict[str, str] | None:
         if self._fernet is None:
-            return None
-        raw = self.store.get(key)
-        if not raw:
             return None
         from cryptography.fernet import InvalidToken
 
@@ -348,7 +348,14 @@ class TokenVault:
             record = json.loads(self._fernet.decrypt(raw.encode()))
         except (InvalidToken, ValueError):
             return None
-        if not isinstance(record, dict):
+        return record if isinstance(record, dict) else None
+
+    def _take(self, key: str) -> dict[str, str] | None:
+        if self._fernet is None:
+            return None
+        raw = self.store.get(key)
+        record = self._opened(raw) if raw else None
+        if record is None:
             return None
         # A record saved for another slot was moved here: refused. One saved before
         # records named their slot has none, and is read as before.
@@ -486,16 +493,18 @@ class TokenVault:
         what this call wrote. Checked before the write and again after it, so a disconnect
         that lands while the write happens is still honoured: the connection is removed
         rather than brought back (the person reconnects in the rare case that a new
-        connection was made at that very moment)."""
-        if self.connection_epoch(epoch_key) != epoch:
+        connection was made at that very moment). A page that renews a connection must not
+        answer these checks from what it read earlier, hence `read_anew`."""
+        with page_reads.read_anew():
+            if self.connection_epoch(epoch_key) != epoch:
+                return False
+            self.store.set(token_key, blob)
+            if self.connection_epoch(epoch_key) == epoch:
+                return True
+            current = self._take(token_key)
+            if current and current.get("t") == access_token:
+                self.store.delete(token_key)
             return False
-        self.store.set(token_key, blob)
-        if self.connection_epoch(epoch_key) == epoch:
-            return True
-        current = self._take(token_key)
-        if current and current.get("t") == access_token:
-            self.store.delete(token_key)
-        return False
 
     def set_onedrive(
         self,
@@ -614,6 +623,62 @@ class TokenVault:
     def clear_twitter(self) -> None:
         # A refresh still running sees the new epoch and does not write back.
         self._change(TWITTER_EPOCH_KEY, lambda: self.store.delete(TWITTER_TOKEN_KEY))
+
+    def set_link(
+        self,
+        access_token: str,
+        refresh_token: str,
+        email: str,
+        expires_at: float,
+        connection_id: str,
+        *,
+        epoch: str | None = None,
+    ) -> bool:
+        """This person's Link connection. Encrypted like the Drive token, and naming the
+        account it belongs to, so a record copied into another person's slot is refused.
+        `connection_id` is random and new each time Link is connected, so a purchase made
+        with an earlier connection is told apart. `epoch` works as for set_onedrive."""
+        payload = {
+            "t": access_token,
+            "r": refresh_token,
+            "email": email,
+            "at": utc_now(),
+            "exp": str(int(expires_at)),
+            "cid": connection_id,
+        }
+        blob = self._seal(LINK_TOKEN_KEY, payload)
+        if epoch is not None:
+            return self._put_refreshed(LINK_TOKEN_KEY, LINK_EPOCH_KEY, epoch, access_token, blob)
+        self._change(LINK_EPOCH_KEY, lambda: self.store.set(LINK_TOKEN_KEY, blob))
+        return True
+
+    def link(self) -> dict[str, str] | None:
+        """The stored Link connection for the current person, or None. Unlike the older
+        connections, a record that does not name its slot or its person is refused."""
+        record = self._take(LINK_TOKEN_KEY)
+        if not record or not record.get("t") or record.get("slot") != LINK_TOKEN_KEY:
+            return None
+        want = self.expected() if self.expected is not None else None
+        have = record.get("email")
+        if not have or (want and str(have).strip().lower() != want.strip().lower()):
+            logger.warning("stored Link connection belongs to a different account; ignored")
+            return None
+        return record
+
+    def clear_link(self) -> None:
+        # A refresh still running sees the new epoch and does not write back.
+        self._change(LINK_EPOCH_KEY, lambda: self.store.delete(LINK_TOKEN_KEY))
+
+    def seal_text(self, name: str, text: str) -> str:
+        """`text` encrypted for one place (`name`), to be kept inside another record."""
+        return self._seal(name, {"text": text})
+
+    def open_text(self, name: str, sealed: str) -> str | None:
+        """What `seal_text` sealed under the same name, or None."""
+        record = self._opened(sealed)
+        if record is None or record.get("slot") != name:
+            return None
+        return record.get("text")
 
     def set_gmail(
         self,

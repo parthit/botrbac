@@ -103,6 +103,11 @@ listed as one set with the Drive ones ([below](#which-tools-are-listed)).
 | `vault_list()` (only where the Vault is offered, [vault.md](vault.md); names and descriptions, never values) | ✓ | ✓ | ✓ |
 | `vault_read(item_id, reason)` (one item's value; logged every time) | ✓ | ✓ | ✓ |
 | `vault_save(name, description, value?, content_base64?, filename?, mime_type?)` (adds an item; never changes or deletes one) |  | ✓ | ✓ |
+| `link_overview()` (only when Link is configured, and only for an app connected by signing in with **Ask to buy with Link** on, [link.md](link.md)) |  | ✓ | ✓ |
+| `link_request_purchase(shop_name, shop_url, amount, currency, what)` (asks the person to approve one purchase in Link) |  | ✓ | ✓ |
+| `link_check_purchase(purchase_id)` |  | ✓ | ✓ |
+| `link_get_card(purchase_id)` (the one-time card of an approved purchase, given once) |  | ✓ | ✓ |
+| `link_cancel_purchase(purchase_id)` |  | ✓ | ✓ |
 | `notion_create_page(parent_page_id, title, content?, properties?)` (only with `NOTION_ALLOW_CREATE=1`; new page under an allowed Notion page, or new row in an allowed database, [notion.md](notion.md#creating-a-page)) |  | ✓ | ✓ |
 | `create_folder(name, parent_id?)` |  | ✓ | ✓ |
 | `create_doc(title, content, parent_id?)` |  | ✓ | ✓ |
@@ -195,8 +200,8 @@ tool's name. An error names the tool the assistant called. The names in the tabl
 are not listed, but still work when an assistant calls them.
 
 With only Drive in use a **Read only** app gets 11 tools and a **Read and edit** app 21. With OneDrive, Notion, X,
-Gmail, Keys, the Vault, the mailbox and sharing all in use, a **Read only** app gets about 43 and a **Full** one
-about 60.
+Gmail, Link, Keys, the Vault, the mailbox and sharing all in use, a **Read only** app gets about 43 and a **Full** one
+about 65.
 [`list_allowed`](#what-can-i-reach-list_allowed) names the features left out and how you turn each one on. An app
 usually keeps the tool list it read when it connected: after you connect a service, approve a pairing or tick a
 switch, start a new chat, or disconnect and connect Bot RBAC in the app, to see the new tools.
@@ -287,7 +292,7 @@ as `null` counts as left out.
 | `attachment_type_mismatch` | an attachment's bytes or name do not match its `mime_type` | fix the type or the name and send again |
 
 The Keys tools' own codes (`keys_read_only`, `keys_endpoint_blocked`, `keys_daily_limit` and others) are
-listed in [keys.md](keys.md#errors).
+listed in [keys.md](keys.md#errors), and the Link tools' in [link.md](link.md#errors).
 
 Other tools add their own codes (for example `peer_mail_off`, `name_taken`, `not_allowed`,
 `onedrive_read_only`, `gmail_not_allowed`) in the same shape.

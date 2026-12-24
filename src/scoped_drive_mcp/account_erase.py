@@ -565,6 +565,10 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         token = record.get("r") or record.get("t") or ""
         return "revoked" if ctx.gmail.oauth.revoke(token) else "unconfirmed"
 
+    def end_link() -> str:
+        # Cancels what is open, deletes the tokens and ends the grant at Link.
+        return str(ctx.link.disconnect()) if ctx.link is not None else "off"
+
     # As the person whose account it is: their vault, lists and Drive client.
     as_them = current_actor.set(email)
     try:
@@ -577,6 +581,7 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         step("onedrive", end_onedrive)
         step("twitter", end_twitter)
         step("gmail", end_gmail)
+        step("link", end_link)
     finally:
         current_actor.reset(as_them)
     return result

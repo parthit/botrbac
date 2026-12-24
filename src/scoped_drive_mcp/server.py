@@ -86,6 +86,7 @@ from .gmail.client import GmailApi, GmailOAuth, HttpGmailApi
 from .gmail.service import GmailService
 from .item_vault import ItemVault
 from .key_rotation import KeyRotation
+from .link import HttpLinkApi, LinkApi, LinkOAuth, LinkService
 from .mcp_oauth import MAX_BODY as OAUTH_MAX_BODY
 from .mcp_oauth import McpOAuth, protected_resource_metadata_url
 from .metrics import Metrics, prometheus_route, usable_metrics_token
@@ -160,6 +161,7 @@ from .tools import drive as drive_tools
 from .tools import drops as drop_tools
 from .tools import gmail as gmail_tools
 from .tools import keys as keys_tools
+from .tools import link as link_tools
 from .tools import mailbox as mailbox_tools
 from .tools import notion as notion_tools
 from .tools import onedrive as onedrive_tools
@@ -171,6 +173,7 @@ from .tools.instructions import (
     GMAIL_INSTRUCTIONS,
     INSTRUCTIONS,
     KEYS_INSTRUCTIONS,
+    LINK_INSTRUCTIONS,
     MAILBOX_INSTRUCTIONS,
     NOTION_CREATE_INSTRUCTIONS,
     NOTION_INSTRUCTIONS,
@@ -672,6 +675,7 @@ def create_mcp(
     keys: KeysService | None = None,
     item_vault: ItemVault | None = None,
     listing: ToolListing | None = None,
+    link: LinkService | None = None,
 ) -> ScopedFastMCP:
     # Each optional part of the instructions, with the tools it is about: a connection is
     # told about a part only when it may call one of them (ScopedFastMCP.instructions_for).
@@ -696,6 +700,8 @@ def create_mcp(
         parts.append((frozenset({"gmail_list_allowed"}), GMAIL_INSTRUCTIONS))
     if keys is not None:
         parts.append((frozenset({"keys_list"}), KEYS_INSTRUCTIONS))
+    if link is not None:
+        parts.append((frozenset({"link_request_purchase"}), LINK_INSTRUCTIONS))
     mcp = ScopedFastMCP(
         "bot-rbac",
         instructions="".join(text for _, text in parts),
@@ -738,6 +744,7 @@ def create_mcp(
     gmail_tools.register(mcp, gmail)
     keys_tools.register(mcp, keys)
     vault_tools.register(mcp, item_vault)
+    link_tools.register(mcp, link)
 
     return mcp
 
@@ -1112,6 +1119,53 @@ def _twitter_service(
     )
 
 
+def _when_app_ends(mailbox: Mailbox, link: LinkService | None) -> Callable[[str, str], None]:
+    def ended(email: str, grant_id: str) -> None:
+        try:
+            mailbox.end_assistant_links(email, grant_id)
+        finally:
+            if link is not None:
+                # As the person whose purchases they are.
+                reset = current_actor.set(email)
+                try:
+                    if link.stop_all(grant_id):
+                        audit_owner("link_unconfirmed")
+                finally:
+                    current_actor.reset(reset)
+
+    return ended
+
+
+def _link_service(
+    settings: Settings,
+    vault: TokenVault,
+    actor_kv: KeyValueStore,
+    api_factory: Callable[[str], LinkApi] | None,
+    link_oauth: LinkOAuth | None,
+) -> LinkService | None:
+    # Link: offered only when its application is configured. A test passes its own Link,
+    # and still needs the rest of the settings.
+    if not settings.link_configured:
+        return None
+    assert settings.link_oauth_client_id is not None
+    assert settings.link_oauth_client_secret is not None
+    assert settings.link_publishable_key is not None
+    oauth = link_oauth or LinkOAuth(
+        settings.link_oauth_client_id.get_secret_value().strip(),
+        settings.link_oauth_client_secret.get_secret_value().strip(),
+        settings.link_publishable_key.get_secret_value().strip(),
+        f"{settings.app_base_url}/connect/link/callback",
+    )
+    return LinkService(
+        lambda: vault,
+        actor_kv,
+        oauth,
+        api_factory or HttpLinkApi,
+        base_url=settings.app_base_url,
+        live=settings.link_live,
+    )
+
+
 def _gmail_service(
     settings: Settings,
     vault: TokenVault,
@@ -1303,6 +1357,8 @@ def build_app(
     onedrive_oauth: OneDriveOAuth | None = None,
     twitter_api_factory: Callable[[str], TwitterApi] | None = None,
     twitter_oauth: TwitterOAuth | None = None,
+    link_api_factory: Callable[[str], LinkApi] | None = None,
+    link_oauth: LinkOAuth | None = None,
     gmail_api_factory: Callable[[str], GmailApi] | None = None,
     gmail_oauth: GmailOAuth | None = None,
     keys_lookup: KeyLookup | None = None,
@@ -1591,6 +1647,7 @@ def build_app(
     notion = _notion_service(settings, vault, actor_kv, notion_api_factory, notion_oauth)
     twitter = _twitter_service(settings, vault, actor_kv, twitter_api_factory, twitter_oauth)
     gmail = _gmail_service(settings, vault, actor_kv, gmail_api_factory, gmail_oauth)
+    link = _link_service(settings, vault, actor_kv, link_api_factory, link_oauth)
     # The Vault needs a key to encrypt with: without ENCRYPTION_KEY it is not offered.
     item_vault = (
         ItemVault(
@@ -1647,6 +1704,7 @@ def build_app(
         keys=keys,
         item_vault=item_vault,
         listing=ToolListing(vault, mailbox, drop_box, item_vault, teamwork),
+        link=link,
     )
 
     if oauth is None and settings.oauth_client_configured and settings.app_base_url:
@@ -1688,8 +1746,12 @@ def build_app(
         else None
     )
     if mcp_oauth is not None:
-        # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings.
-        mcp_oauth.on_revoke = mailbox.end_assistant_links
+        if link is not None:
+            apps = mcp_oauth
+            link.may_still = lambda grant_id: apps.may_still(grant_id, "link_get_card")
+        # Disconnecting an app (or its grant being dropped) ends its own-assistant pairings,
+        # and the purchases it asked for.
+        mcp_oauth.on_revoke = _when_app_ends(mailbox, link)
         # Whether "work without asking" covers a message depends on what each side may do.
         mailbox.access_of = mailbox_tools.access_lookup(mcp_oauth.connection, agent_roles)
     # A download link checks its reader's attachment rights again when it is opened. With
@@ -1747,6 +1809,7 @@ def build_app(
         twitter_engage=twitter is not None and settings.twitter_allow_engage,
         gmail=gmail,
         keys=keys,
+        link=link,
         item_vault=item_vault,
         drops=drop_box,
         terminal=terminal,

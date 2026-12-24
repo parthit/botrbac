@@ -84,7 +84,7 @@ from .oauth_records import (  # noqa: F401
     RegistrationError,
     TokenError,
 )
-from .policy import FEATURES, tools_off
+from .policy import FEATURES, HOUR_PARTS, ROLE_TOOLS, tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
 from .wag import ACCESS_TTL as WAG_ACCESS_TTL
@@ -1619,6 +1619,20 @@ class McpOAuth:
         if grant is None or not self._may_act(grant.email):
             return None
         return grant.email, Role(self.role_of(grant)), self.features_of(grant_id), grant.agent_role
+
+    def may_still(self, grant_id: str, tool: str) -> bool:
+        """Whether a connected app, not one on a file list, may use `tool` at this moment,
+        read anew: its connection, level, switches and hours."""
+        grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id or "") else None
+        if grant is None or not self._may_act(grant.email) or grant.agent_role is not None:
+            return False
+        parts = [ALL_HOURS, *(name for name, tools in HOUR_PARTS.items() if tool in tools)]
+        hours = self._hours(grant)
+        return (
+            tool in ROLE_TOOLS[Role(self.role_of(grant))]
+            and tool not in tools_off(self.features_of(grant_id))
+            and not any(hours.closed(part) for part in parts)
+        )
 
     def set_features(self, grant_id: str, email: str, features: dict[str, bool]) -> bool:
         """The owner switches parts of one of their apps on or off. Applies on its next call."""
