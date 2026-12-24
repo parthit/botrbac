@@ -153,7 +153,8 @@ That is how the template is stored exactly, with no guessing which parts of a pa
 - **The body is JSON**, at most 64 KB. A `GET` or `HEAD` carries none.
 - **Extra headers** (a version header, for example) are allowed, at most 8. Not allowed: anything that
   carries a key (`Authorization`, `Cookie`, `X-Api-Key`, …), `Host`, the headers that frame a request,
-  and the ones some servers take the method or path from (`X-HTTP-Method-Override`, `X-Original-URL`, …).
+  and the ones some servers take the method or path from (`X-HTTP-Method-Override`, `X-Original-URL`, …),
+  or that ask for part of an answer or another encoding (`Range`, `Accept-Encoding`, …), where a repeated key could hide.
 - **The answer:** the status, the `Content-Type`, `Retry-After`, `Link` and `Location` headers, and the
   body if it is text or JSON, up to the server's text limit (`MAX_CHARS`). A longer answer is cut and
   says so; a binary answer is left out. There is no way to read the rest of a cut answer: ask the API
@@ -161,7 +162,9 @@ That is how the template is stored exactly, with no guessing which parts of a pa
 - **One time limit for the whole call** (`KEYS_TIMEOUT_SECONDS`), from connecting to the last byte of
   the answer. A host that sends slowly does not get more.
 - **The key is taken out of the answer** before the assistant sees it: as it is, escaped for JSON, HTML
-  or a URL, in hex, and in base64 with something before or after it (`Bearer …`, `user:…`).
+  or a URL, in hex, and in base64 with something before or after it (`Bearer …`, `user:…`), in any
+  letter case. An API that answers with *another* key, such as one that makes keys, is not caught: allow such
+  an endpoint only if you mean to.
 
 ## How the key is stored
 

@@ -41,6 +41,14 @@
     </label>
     </div>
     {% endif %}
+    <fieldset id="vault-who">
+      <legend>Who can {{ 'use' if keys_offered else 'read' }} it</legend>
+      <label class="check"><input type="radio" name="who" value="all" checked> <span>Every assistant with Vault{{ ' or Keys' if keys_offered }} on</span></label>
+      <label class="check"><input type="radio" name="who" value="chosen"> <span>Only these</span></label>
+      {% for a in apps %}
+      <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}"> <span>{{ a.name }}</span></label>
+      {% endfor %}
+    </fieldset>
     <label>Keep it for
       <select name="keep_for">
         <option value="">Until I delete it</option>
@@ -92,6 +100,9 @@
           <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}"{% if i.readers is not none and a.id in i.readers %} checked{% endif %}> <span>{{ a.name }}</span></label>
           {% else %}
           <p class="muted small">No assistant or computer is connected yet.</p>
+          {% endfor %}
+          {% for a in r.agents %}
+          <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}" checked> <span>{{ a.name }}</span></label>
           {% endfor %}
           <div class="actions"><button type="submit">Save who can {{ 'use' if i.api else 'read' }}</button></div>
         </form>

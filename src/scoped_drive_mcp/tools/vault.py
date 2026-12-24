@@ -8,6 +8,7 @@ Registered only where the Vault is offered (ENCRYPTION_KEY is set), and listed o
 an app whose owner turned a Vault switch on (policy.FEATURE_TOOLS "vault", "vault_save").
 """
 
+from dataclasses import replace
 from typing import Annotated, Any
 
 from mcp.server.fastmcp import FastMCP
@@ -43,13 +44,25 @@ def register(mcp: FastMCP, vault: ItemVault | None) -> None:
         if principal is None:
             return Caller("unknown", sees_all=False)
         name = principal.client_name or principal.token_name
-        return Caller(
+        grant = principal.grant_id
+
+        def again() -> Caller | None:
+            """The same app as its owner has it set up at this moment."""
+            if grant is None or vault.standing is None:
+                return who
+            now = vault.standing(grant)
+            return None if now is None else replace(who, sees_all=now[0], hours=now[1])
+
+        who = Caller(
             name,
             app_tag(principal.grant_id) if principal.grant_id else None,
             grant=principal.grant_id,
             sees_all=VAULT_ALL not in principal.tools_off,
             hours=principal.hours,
+            agent=principal.workload,
+            again=again,
         )
+        return who
 
     def run(item_id: str | None = None, reason: str = "") -> dict[str, Any]:
         try:

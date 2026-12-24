@@ -84,7 +84,7 @@ from .oauth_records import (  # noqa: F401
     RegistrationError,
     TokenError,
 )
-from .policy import FEATURES, HOUR_PARTS, ROLE_TOOLS, tools_off
+from .policy import FEATURES, HOUR_PARTS, ROLE_TOOLS, VAULT_ALL, tools_off
 from .ratelimit import allow, ip_identity
 from .store import KeyValueStore, purpose_fernet, read_many, utc_now
 from .wag import ACCESS_TTL as WAG_ACCESS_TTL
@@ -1597,6 +1597,16 @@ class McpOAuth:
         grant = self._grant(grant_id) if _GRANT_ID.fullmatch(grant_id) else None
         saved_before = grant.features_saved if grant is not None else True
         return _features_from(self.store.get(_features_key(grant_id)), saved_before)
+
+    def may_read_vault(self, grant_id: str) -> tuple[bool, Hours] | None:
+        """Read anew, just before a Vault value leaves: whether this app has the whole Vault
+        on, and its hours. None: it may not read there at all any more."""
+        if not self.may_still(grant_id, "vault_read"):
+            return None
+        grant = self._grant(grant_id)
+        if grant is None:
+            return None
+        return VAULT_ALL not in tools_off(self.features_of(grant_id)), self._hours(grant)
 
     def standing(self, grant_id: str) -> tuple[str, frozenset[str], str | None] | None:
         """(owner, tools switched off, bound named role) of a connected app that can still

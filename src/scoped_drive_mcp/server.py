@@ -1746,6 +1746,8 @@ def build_app(
         else None
     )
     if mcp_oauth is not None:
+        if item_vault is not None:
+            item_vault.standing = mcp_oauth.may_read_vault
         if link is not None:
             apps = mcp_oauth
             link.may_still = lambda grant_id: apps.may_still(grant_id, "link_get_card")

@@ -60,6 +60,7 @@ OWN = {
     "inbox:read",
     "items:index",
     "items:log",
+    "items:log:other",
     "items:value:*",
     "link:claim:*",
     "link:marks",
@@ -86,6 +87,7 @@ OWN = {
     "requests:pending",
     "requests:pending_ready",
     "rl:vault:*",
+    "rl:vaultapp:*",
     "rl:vaultsave:*",
     "setup:*",
     "vault:gmail_token",
@@ -151,6 +153,7 @@ HELPERS = {
     "bridge/webhooks.py:_claim_wake": "bridge:woke:*",
     "drops.py:begin": "drops:upload:*",
     "drops.py:put_piece": "drops:upload:*",
+    "item_vault.py:_log": "items:log:other",
     "item_vault.py:add": "items:index",
     "item_vault.py:replace_value": "items:index",
     "peer_requests.py:create": "peerreq:*",
@@ -328,7 +331,7 @@ def put_own(store: MemoryStore, prefix: str) -> None:
         name = kind.replace("*", "x1")
         if name in ("drops:index", "drops:off", "drops:pending"):
             store.hset(prefix + name, "x", "1")
-        elif name in ("first_reads", "requests:index", "activity", "items:log"):
+        elif name in ("first_reads", "requests:index", "activity", "items:log", "items:log:other"):
             store.lpush(prefix + name, "a line")
         elif name in ("allowlist", "ext_allowlist"):
             store.hset(prefix + name, "file", "{}")

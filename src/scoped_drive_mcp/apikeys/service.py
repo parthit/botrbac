@@ -307,6 +307,7 @@ class KeysService:
         auth: str = shape.BEARER,
         *,
         expires_at: str | None = None,
+        readers: list[str] | None = None,
     ) -> ApiKey:
         """Save an API key as a Vault item that is used and never read. Raises ShapeError
         or item_vault.VaultError, each with words for the person, when something is off."""
@@ -336,6 +337,7 @@ class KeysService:
             description,
             text=value,
             expires_at=expires_at,
+            readers=readers,
             api={"host": base.host, "base": base.path, "auth": how},
         )
         now = int(self.clock())
@@ -963,7 +965,8 @@ def _base64_cores(secret: str) -> set[str]:
 def _patterns(secret: str) -> tuple[re.Pattern[str], ...]:
     # The characters beside a core hold the rest of the key's first and last bytes.
     edge = r"[A-Za-z0-9+/_-]{0,2}"
-    found = [re.compile(_any_escaping(secret))]
+    # Some hosts change the case of what they repeat, and many keys survive that.
+    found = [re.compile(_any_escaping(secret), re.IGNORECASE)]
     found += [
         re.compile(edge + _any_escaping(core) + edge + "=*")
         for core in sorted(_base64_cores(secret))
@@ -978,6 +981,8 @@ def _scrub(text: str, secret: str) -> str:
     for JSON, HTML or a URL, in hex, or in base64 with something before or after it."""
     if not secret:
         return text
+    # A text in UTF-16 is the key with an empty character after each of its own.
+    text = text.replace("\x00", "")
     for pattern in _patterns(secret):
         text = pattern.sub(REMOVED, text)
     return text

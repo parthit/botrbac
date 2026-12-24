@@ -7,7 +7,7 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,7 @@ from starlette.routing import Route
 from botrbac_cli import chain, sealing, signing
 from botrbac_cli.api import DEFAULT_SERVER
 from botrbac_cli.identity import VAULT_LIST_PATH, VAULT_READ_PATH
+from botrbac_cli.patterns import allows
 from botrbac_cli.patterns import validate as validate_pattern
 from botrbac_cli.patterns import validate_all as validate_patterns
 
@@ -35,6 +36,7 @@ from ..auth import current_actor, extract_token
 from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
 from ..item_vault import Caller, VaultError, terminal_reader
 from ..ratelimit import allow, ip_identity
+from ..untrusted import safe_labels
 from . import backtest, identity, present
 from . import export as otlp_export
 from .coverage import clean_coverage, unhooked
@@ -72,14 +74,16 @@ class Kit:
     flash: Callable[[Request, str, str], None]
 
 
-def vault_caller(terminal: Terminal, agent: Any = "") -> Caller:
+def vault_caller(terminal: Terminal, agent: Any = "", barred: bool = False) -> Caller:
     """Who the Vault's log names for a read from a computer. It reads only the items
     that name it: a computer has no "whole Vault" switch."""
     said = _AGENT_NAME.sub("", agent if isinstance(agent, str) else "")[:40].strip()
     computer = terminal.name or "a computer"
     # The agent's name is its own word for itself; the computer's is the owner's.
     name = f"{said} on {computer}" if said else computer
-    return Caller(name, "terminal", grant=terminal_reader(terminal.id), sees_all=False)
+    return Caller(
+        name, "terminal", grant=terminal_reader(terminal.id), sees_all=False, barred=barred
+    )
 
 
 async def _run(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -701,19 +705,35 @@ class TerminalFeature:
                 data = None
             if not isinstance(data, dict):
                 return JSONResponse({"error": "invalid_request"}, status_code=400)
-            who = vault_caller(terminal, data.get("agent"))
             reading = request.url.path == VAULT_READ_PATH
+
+            def caller_now() -> Caller | None:
+                # The gateway checks the role too, on the computer. An agent there could
+                # sign a request without the gateway, so it is decided here as well.
+                now = self.terminals.get(terminal.id)
+                if now is None or now.email != terminal.email:
+                    return None
+                role = self.roles.effective(now.email, now.role_id)
+                tool = "botrbac/vault_read" if reading else "botrbac/vault_list"
+                return vault_caller(now, data.get("agent"), not allows(role.patterns, tool))
+
+            asked = await _run(caller_now)
+            if asked is None:
+                return JSONResponse({"error": "invalid_token"}, status_code=401)
+            who = replace(asked, again=caller_now)
 
             def work() -> dict[str, Any]:
                 # The Vault is kept per person: this computer's owner, nobody else.
                 actor = current_actor.set(terminal.email)
                 try:
                     if not reading:
-                        return dict(self.item_vault.list_for_assistant(who))
+                        return dict(safe_labels(self.item_vault.list_for_assistant(who)))
                     item_id = str(data.get("item_id") or "")
                     out = dict(
-                        self.item_vault.read_for_assistant(
-                            item_id, str(data.get("reason") or ""), who
+                        safe_labels(
+                            self.item_vault.read_for_assistant(
+                                item_id, str(data.get("reason") or ""), who
+                            )
                         )
                     )
                     # A refusal is in the Vault's own log; a value handed out is on
