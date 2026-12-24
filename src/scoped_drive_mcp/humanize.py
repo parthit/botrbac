@@ -683,6 +683,8 @@ def _owner_row(
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
     vault_name = str(record.get("name") or "an item")
+    # Records from before syncs existed have no `removed`: those only allowed accounts.
+    x_synced = record.get("which") == "following" and "removed" in record
     person = str(record.get("person") or "Someone you are paired with")
     terminals = str(record.get("terminals") or "0")
     terminals_part = f", {terminals} terminals" if terminals != "0" else ""
@@ -930,10 +932,19 @@ def _owner_row(
             Badge("", "Deleted", "–"),
         ),
         "twitter_import": (
-            f"You allowed {record.get('added') or 0} X accounts from "
-            + ("everyone you follow" if record.get("which") == "following" else "your followers")
-            + " for your assistants.",
-            _ALLOWED,
+            (
+                f"You synced who you follow on X: {record.get('added') or 0} accounts allowed, "
+                f"{record.get('removed') or 0} removed."
+                if x_synced
+                else f"You allowed {record.get('added') or 0} X accounts from "
+                + (
+                    "everyone you follow"
+                    if record.get("which") == "following"
+                    else "your followers"
+                )
+                + " for your assistants."
+            ),
+            _DONE if x_synced else _ALLOWED,
         ),
         "twitter_remove_accounts": (
             f"You removed all {record.get('removed') or 0} X accounts from your assistants’ list.",

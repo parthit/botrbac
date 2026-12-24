@@ -51,6 +51,9 @@ A summary; each item is described in full below.
   `/llms.txt` say which page to open for each task.
 - **Every public guide is also served as Markdown**, for AI assistants: add `.md` to its address, as in
   `/docs/roles.md`. [docs/self-hosting.md](docs/self-hosting.md#public-pages-and-search-engines)
+- X: **Sync who you follow** replaces **Allow everyone you follow** on Files → X. It also removes accounts an
+  earlier sync added that you've since unfollowed, and keeps the ones you allowed yourself. Accounts added by
+  the old button are kept until you remove them. [docs/twitter.md](docs/twitter.md)
 - **Unread mail shows on any tool call.** An assistant with mail waiting from another of yours is told how many
   messages and from whom in the result of whatever it calls next, with no wake-up to set up. No message text.
   [docs/mailbox.md](docs/mailbox.md#mailbox)
