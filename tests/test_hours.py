@@ -285,6 +285,28 @@ def test_a_vault_item_and_a_whole_part(c, clock) -> None:  # noqa: F811
     assert said["opens_at"] == "2027-01-05T22:00:00+00:00"
 
 
+def test_hours_and_a_number_of_reads_hold_together(c, clock) -> None:  # noqa: F811
+    """A few times, and only in those minutes. A refused try uses up no read."""
+    clock.set("2027-01-05T09:00:00")
+    data = {"name": "CARD", "value": "s3cret-value", "max_reads": "2"}
+    c.post("/vault/add", data={"csrf": csrf(c, "/files?tab=vault"), **data})
+    vault_id = re.search(r'id="vault-(vi_[^"]+)"', c.get("/files?tab=vault").text).group(1)
+    _, granted = connect(
+        c, CLAUDE, name="Reader", role="viewer", features_shown="vault", feature_vault="on"
+    )
+    token = granted["access_token"]
+    add_hours(c, "Reader", item(vault_id))
+    read = {"item_id": vault_id, "reason": "test"}
+    for _ in range(3):
+        assert refused(call_tool(c, token, "vault_read", **read))["error"] == "outside_hours"
+    clock.set("2027-01-05T10:01:00")
+    assert ok(call_tool(c, token, "vault_read", **read))["reads_left"] == 1
+    clock.set("2027-01-06T10:01:00")
+    assert ok(call_tool(c, token, "vault_read", **read))["reads_left"] == 0
+    said = refused(call_tool(c, token, "vault_read", **read))
+    assert said["error"] == "vault_item_unavailable"
+
+
 def test_closed_files_are_not_named_by_list_allowed_and_all_closes_it_too(c, clock) -> None:  # noqa: F811
     clock.set("2027-01-05T09:00:00")
     token = app_token(c)

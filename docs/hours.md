@@ -29,6 +29,21 @@ when Grok may read it, but once read it stays in Grok's hands: see
 Bot RBAC does not start the assistant. Schedule that in the assistant's own app, for a moment after
 the hours open.
 
+## Example: a payment card, a few times
+
+A card number an assistant has read keeps working after the hours close and after the reads run out. So
+hand over a number that is itself limited, not the card in your wallet:
+
+1. Get a virtual card with its own spending limit or a single use. Some banks offer them, and so does
+   Link, Stripe's wallet: its [Link CLI](https://github.com/stripe/link-cli) lets an agent ask for a card
+   for one purchase, which you approve on your phone. An agent that can run that tool needs nothing from
+   the Vault.
+2. Otherwise save the virtual card in the [Vault](vault.md) as an item assistants **read**, and set **Reads
+   allowed** to how many times. After the last one the number is erased from the Vault.
+3. Tick **Vault** for the assistant, choose only it under **Who can read**, and add hours for the item.
+
+Hours and reads both have to allow it. A try outside the hours uses up no read.
+
 ## How the rules work
 
 - **Hours only narrow.** They turn nothing on: the assistant still needs its access level, its switch and
