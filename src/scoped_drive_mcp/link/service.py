@@ -63,13 +63,16 @@ REFRESH_WAITS = (0.2, 0.4, 0.8, 1.5, 2.5, 3.0)
 CURRENCIES: dict[str, int] = {
     "usd": 2, "cad": 2, "mxn": 2, "aud": 2, "jpy": 0, "sgd": 2, "eur": 2, "gbp": 2,
 }  # fmt: skip
-# The most the limits can be set to: Link's own cap is $500 for one purchase.
+# The most the limits can be set to. Link has its own cap, $500 for one purchase, and refuses
+# above it whatever is set here in another currency.
 MOST_EACH = {code: 100_000 if places == 0 else 50_000 for code, places in CURRENCIES.items()}
 MOST_COUNT = 10
 MAX_SHOPS = 50
 SHOP_CHARS = 100
 # How often one connection may ask in an hour, answered or not: a loop costs little.
 ASKS_PER_HOUR = 30
+# Opening the page starts no further call to Link after this many seconds: Pause all is on it.
+PAGE_SECONDS = 5.0
 WHY_CHARS = 400
 
 ASKING = "asking"  # written down before Link was asked
@@ -1112,7 +1115,8 @@ class LinkService:
 
     def refresh_open(self, most: int = 5) -> None:
         """Read where the newest open purchases stand, for the page, and ask Link again to
-        end those it didn't confirm. Failures are left."""
+        end those it didn't confirm. Failures are left, and the rest when Link is slow."""
+        began = time.monotonic()
         with read_anew():
             marks = self.marks()
             ours = [p for p in self.purchases() if p.request and self._live(p)]
@@ -1125,7 +1129,9 @@ class LinkService:
                     else:
                         self._advance(p)
                 except PayloadToolError:
-                    continue
+                    pass
+                if time.monotonic() - began > PAGE_SECONDS:
+                    break
 
     def rows(self) -> list[dict[str, Any]]:
         """For the page: what waits for the person first, then the newest."""

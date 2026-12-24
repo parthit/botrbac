@@ -1276,3 +1276,20 @@ def test_an_assistant_in_a_loop_is_stopped_from_asking(ready, world_link) -> Non
         ok(buy(c, token))  # the same purchase each time: it is asked for once
     assert refused(buy(c, token))["error"] == "link_rate_limited"
     assert [n for n, *_ in world_link.calls].count("create") == 1
+
+
+def test_a_slow_link_does_not_hold_the_page_with_the_pause_button(
+    ready, world_link, monkeypatch
+) -> None:
+    c, token = ready
+    ok(buy(c, token))
+    ok(buy(c, token, amount="12.00"))
+
+    def opened() -> int:
+        world_link.calls.clear()
+        assert "Pause all" in c.get("/link").text
+        return len([n for n, *_ in world_link.calls if n == "read"])
+
+    assert opened() == 2
+    monkeypatch.setattr(link_module, "PAGE_SECONDS", -1)  # the first call took too long
+    assert opened() == 1
