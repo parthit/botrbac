@@ -49,8 +49,8 @@ def _actor() -> str | None:
 
 
 # Shown on the person's own Activity page, which needs them, but never written to the
-# server log: item and role names (the person's own words).
-_ACTIVITY_ONLY = ("name", "label")
+# server log: item and role names (the person's own words), and what a purchase cost.
+_ACTIVITY_ONLY = ("name", "label", "amount")
 # An email address anywhere in a logged value (a paired person in `person`, `guest`,
 # `owner`, `audience` or a `guest:<email> (App)` token name) becomes its tag.
 _EMAIL = re.compile(r"[^\s,;:<>()\[\]\"']+@[^\s,;:<>()\[\]\"']+\.[A-Za-z]{2,}")

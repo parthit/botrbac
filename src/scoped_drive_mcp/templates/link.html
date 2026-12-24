@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Link{% endblock %}
+{% block content %}
+<h1>Link</h1>
+{% if not connected %}
+<div class="card empty" id="link-connect">
+  <h2>Link isn’t connected</h2>
+  <p><a class="btn" href="/connections#connection-link">Open Connections</a></p>
+</div>
+{% else %}
+<article class="card" id="link-status">
+  <div class="card-head"><h2>Purchases</h2>
+    {% if limits.paused %}<span class="pill bad"><span aria-hidden="true">!</span> Paused</span>
+    {% elif live %}<span class="pill ok"><span aria-hidden="true">✓</span> Real money</span>
+    {% else %}<span class="pill">Test cards only</span>{% endif %}
+  </div>
+  <p class="muted">You approve each one in Link.</p>
+  <form class="inline" method="post" action="/link/pause">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="to" value="{{ 'resume' if limits.paused else 'pause' }}">
+    <button class="{{ '' if limits.paused else 'danger' }}" type="submit">{{ "Resume" if limits.paused else "Pause all" }}</button>
+  </form>
+</article>
+{% endif %}
+
+{% if purchases %}
+<table class="cards" id="link-purchases">
+  <thead><tr><th>Shop</th><th>Amount</th><th>Assistant</th><th>Status</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for r in purchases %}
+  {% set p = r.purchase %}
+  <tr id="{{ p.id }}">
+    <td data-label="Shop"><b>{{ p.shop }}</b><div class="muted small">{{ p.host }}</div><div class="small">{{ p.why }}</div></td>
+    <td data-label="Amount">{{ p.total }}{% if p.test %}<div class="muted small">test</div>{% endif %}</td>
+    <td data-label="Assistant">{{ p.app }}<div class="muted small">{{ p.created | epoch | when }}</div></td>
+    <td data-label="Status"><span class="pill{{ ' pending' if r.waiting }}">{{ "Stopped, not confirmed by Link" if r.stopped and r.open else state_words.get(p.state, p.state) }}</span>
+      {% if r.card_given %}<div class="muted small">Card given</div>{% endif %}
+      {% if r.waiting and p.note %}<div class="small">{{ p.note }}</div>{% endif %}</td>
+    <td{% if connected and r.open %} data-label="Action"{% endif %}>
+      {% if connected and r.waiting %}
+      <form class="inline" method="post" action="/link/approve">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="purchase" value="{{ p.id }}">
+        <button class="primary" type="submit">Open in Link<span class="sr-only"> to approve {{ p.shop }}, {{ p.total }}</span></button>
+      </form>
+      {% endif %}
+      {% if connected and r.open %}
+      <form class="inline" method="post" action="/link/cancel" data-confirm="Cancel {{ p.shop }}, {{ p.total }}? An order already paid isn’t refunded." data-confirm-action="Cancel purchase">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="purchase" value="{{ p.id }}">
+        <button class="danger" type="submit">Cancel<span class="sr-only"> {{ p.shop }}, {{ p.total }}</span></button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% elif connected %}
+<p class="muted" id="link-none">No purchases yet. <a href="/connections#assistants">Turn Link on</a> for an assistant.</p>
+{% endif %}
+
+{% if connected %}
+<article class="card" id="link-limits">
+  <h2>Limits</h2>
+  <form class="stack" method="post" action="/link/limits">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Currency
+      <select name="currency">
+        {% for code in currencies %}<option{% if code | lower == limits.currency %} selected{% endif %}>{{ code }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Most for one purchase
+      <input type="text" inputmode="decimal" name="most_each" required maxlength="10" value="{{ limits.amount_text(limits.most_each) }}" autocomplete="off">
+    </label>
+    <label>Most in 24 hours
+      <input type="text" inputmode="decimal" name="most_day" required maxlength="10" value="{{ limits.amount_text(limits.most_day) }}" autocomplete="off">
+    </label>
+    <label>Purchases in 24 hours
+      <input type="number" name="count_day" required min="1" max="{{ most_count }}" value="{{ limits.count_day }}">
+    </label>
+    <label>Only these shops <span class="muted hint">optional, one per line</span>
+      <textarea name="shops" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com">{{ limits.shops | join("\n") }}</textarea>
+    </label>
+    <div class="actions"><button class="primary" type="submit">Save limits</button></div>
+  </form>
+</article>
+{% endif %}
+{% endblock %}

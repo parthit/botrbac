@@ -103,11 +103,24 @@ VAULT_SAVE_TOOLS: frozenset[str] = frozenset({"vault_save"})
 # can tell an app that reads every item from one that reads only the items naming it.
 VAULT_ALL = "vault:all"
 
-# Tools that use or hand out a secret the person stored (Keys, the Vault), so they are
+# Purchases with Link (link/service.py): asking for one, and collecting the one-time card of
+# one the person approved in Link. Offered only when the deployment set Link up, for a
+# connection that may edit, and off for every app until its owner turns Link on for it.
+LINK_TOOLS: frozenset[str] = frozenset(
+    {
+        "link_overview",
+        "link_request_purchase",
+        "link_check_purchase",
+        "link_get_card",
+        "link_cancel_purchase",
+    }
+)
+
+# Tools that use or hand out a secret the person stored (Keys, the Vault, Link), so they are
 # only for a connected app whose owner turned the feature's switch on. A pre-shared API
 # token has no switch to turn on and never gets them; a named role does not carry them
 # (AGENT_ROLE_TOOLS).
-APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS
+APP_ONLY_TOOLS: frozenset[str] = KEYS_TOOLS | VAULT_TOOLS | VAULT_SAVE_TOOLS | LINK_TOOLS
 
 # Files on mailbox messages (bridge/attachments.py). Two permissions, each off for every
 # app and named role until its owner turns it on (FEATURE_DEFAULTS, AgentRole):
@@ -217,6 +230,7 @@ EDITOR_TOOLS: frozenset[str] = (
     | ONEDRIVE_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
     | VAULT_SAVE_TOOLS
+    | LINK_TOOLS
     | {
         "create_folder",
         "create_doc",
@@ -297,6 +311,8 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "vault": VAULT_TOOLS | {VAULT_ALL},
     # "vault_save": adding items to the Vault, for this app.
     "vault_save": VAULT_SAVE_TOOLS,
+    # "link": asking for purchases with the person's Link, for this app.
+    "link": LINK_TOOLS,
     # Files on mailbox messages: sending them, and opening them. Both need "mailbox" too.
     "attachments_send": frozenset({ATTACHMENT_SEND}),
     "attachments_read": ATTACHMENT_READ_TOOLS | {ATTACHMENT_READ},
@@ -321,6 +337,8 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     # Handing an app stored secrets is chosen per app, never assumed.
     "vault": False,
     "vault_save": False,
+    # So is asking to spend money.
+    "link": False,
     "attachments_send": False,
     "attachments_read": False,
     # Every app connected before the "teamwork" switch may still use those tools; what is
@@ -347,6 +365,7 @@ HOUR_PARTS: dict[str, frozenset[str]] = {
     "gmail": FEATURE_TOOLS["gmail"],
     "keys": KEYS_TOOLS,
     "vault": VAULT_TOOLS | VAULT_SAVE_TOOLS,
+    "link": LINK_TOOLS,
 }
 
 
@@ -527,6 +546,10 @@ SENDING_TOOLS: frozenset[str] = frozenset(
         "keys_save_note",
         # A value handed out of the Vault: every one stays on Activity.
         "vault_read",
+        # Asking to spend money, handing out a card, and stopping a purchase.
+        "link_request_purchase",
+        "link_get_card",
+        "link_cancel_purchase",
     }
 )
 
@@ -555,6 +578,16 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
         # The Vault said no: the item is paused, ended, used up or not there.
         "vault_item_unavailable",
         "vault_rate_limited",
+        # Link: paused, outside the limits, or not (or no longer) the assistant's to have.
+        "link_paused",
+        "link_over_limit",
+        "link_daily_limit",
+        "link_shop_not_allowed",
+        "link_purchase_not_found",
+        "link_not_approved",
+        "link_ended",
+        "link_card_given",
+        "link_mismatch",
         # Outside the hours the person set for the assistant or the item.
         "outside_hours",
     }
@@ -592,6 +625,8 @@ _AUDITED_ID_ARGS = (
     "item_id",
     # A file a paired person sent.
     "drop_id",
+    # Link: which purchase.
+    "purchase_id",
 )
 
 # (file_id, tool, token_name) -> access_required payload; runs in a worker thread.
@@ -771,6 +806,7 @@ _CODE_ACTIONS: dict[str, str] = {
             "checkout_unknown",
             "gmail_unavailable",
             "keys_daily_limit",
+            "link_unavailable",
             "onedrive_locked",
             "onedrive_unavailable",
             "retry",
@@ -1158,6 +1194,15 @@ def require(
                 # The new item, so the row says which one was saved.
                 saved = result.get("id")
                 ids["item_id"] = saved if isinstance(saved, str) else None
+            if tool in LINK_TOOLS and isinstance(result, dict):
+                # Which purchase, where and for how much: never a card.
+                paid = result.get("pay_only") or result
+                for name, value in (
+                    ("purchase_id", result.get("purchase_id")),
+                    ("name", paid.get("shop")),
+                    ("amount", paid.get("amount")),
+                ):
+                    ids[name] = value if isinstance(value, str) else None
             if tool == "notion_create_page" and isinstance(result, dict):
                 # The new page, next to the parent it was asked for (parent_page_id).
                 pid = result.get("id")

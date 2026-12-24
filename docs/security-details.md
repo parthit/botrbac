@@ -4,7 +4,7 @@ The full list of rules behind [security.md](security.md), for someone reviewing 
 threat model, what is stored and how to cut access off.
 
 On this page: [Security notes](#security-notes) · [How the restriction works](#how-the-restriction-works) ·
-[Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [X (Twitter)](#x-twitter) · [Keys](#keys) ·
+[Notion](#notion) · [OneDrive](#onedrive) · [Gmail](#gmail) · [X (Twitter)](#x-twitter) · [Link](#link) · [Keys](#keys) ·
 [Terminal](#terminal)
 
 ## Security notes
@@ -373,7 +373,7 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   token only carries `drive.file`, a leaked one reaches only the files that person picked, not their Drive.
   The operator is in the same position: they can reach picked files, never the rest of the Drive.
 - **One key, one job.** `ENCRYPTION_KEY` itself encrypts only stored connection sign-ins: Google Drive,
-  Notion, OneDrive, X and Gmail. Each sealed record names the slot it was saved for, so one copied into
+  Notion, OneDrive, X, Gmail and Link. Each sealed record names the slot it was saved for, so one copied into
   another connection's slot (a Gmail sign-in put where X's goes, say) is refused rather than sent to the
   wrong service. A record saved before this names no slot and is read as before until it is next written.
   Mailbox text and the
@@ -742,6 +742,29 @@ are bare addresses (an assistant's are refused otherwise; a header's are dropped
 `EmailMessage` rejects a line break in any header, so no text can add one such as `Bcc`. A draft is never
 sent by Bot RBAC: an assistant steered by mail could put mail text in a draft to any address, so the
 person reads it before sending.
+
+## Link
+
+Link is an optional connection ([link.md](link.md)), off for every app until its owner ticks it. The scope is
+`payment_methods.agentic`; a token with less, or with anything but it and `userinfo:read`, is revoked and not
+stored. The client has five calls (create, read, read with card, ask for approval, cancel), and a test fails
+if it gains another; none approves or changes a purchase. Hosts are fixed and redirects are not followed.
+
+The approval is Link's. Bot RBAC's own checks run on every call and again after a card has arrived, before it is
+returned: not paused, inside the limits, not stopped, the same Link connection and mode, and the app's
+connection, level, switch and hours read anew. A purchase is written down before the limits are counted, so
+calls at the same time count each other. The card is claimed in one atomic step, and the claim is given back
+only when no card reached the server. "Card given" and "stopped" are records of their own, so a status saved at
+the same moment can't undo them. Settings, purchases and those two records are signed and never read unsigned;
+settings that are missing or don't verify read as paused.
+
+Link's refresh tokens work once, so one call refreshes and the others wait for its result. A disconnect during a
+refresh wins, and the token it produced is revoked. Disconnecting, erasing the account or disconnecting the app
+cancels open purchases at Link; if Link does not confirm, the person is told (Activity, for a disconnected app)
+and the Link page asks again each time it is opened. Someone who can write to the store can delete the records
+that a card was given or a purchase stopped, or put back older limits; they still need the app that asked and an
+approval in Link. Card data, tokens and Link's error
+texts are in no log, record or page, and Link's approval address is stored encrypted and never given to an app.
 
 ## X (Twitter)
 

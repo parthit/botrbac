@@ -56,6 +56,13 @@ NOTION_EPOCH_KEY = "vault:notion_epoch"
 ONEDRIVE_EPOCH_KEY = "vault:onedrive_epoch"
 TWITTER_EPOCH_KEY = "vault:twitter_epoch"
 GMAIL_EPOCH_KEY = "vault:gmail_epoch"
+LINK_TOKEN_KEY = "vault:link_token"  # noqa: S105 - a key name
+LINK_EPOCH_KEY = "vault:link_epoch"
+# Link (link/service.py): the limits the person set, each purchase, and the two facts about
+# a purchase that are written once (its card was handed over; it was stopped).
+LINK_SETTINGS_KEY = "link:settings"
+LINK_PURCHASES_KEY = "link:purchases"
+LINK_MARKS_KEY = "link:marks"
 USERS_INDEX = "users:index"
 REDIS_IMPORT_FLAG = "sdm:meta:redis_admin_imported"  # on the raw store, not the sdm: view
 REDIS_IMPORT_LOCK = "sdm:meta:redis_admin_import_lock"  # same raw store; expires if a copy dies

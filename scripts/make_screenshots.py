@@ -113,13 +113,17 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-EVERY_SERVICE = ("notion", "onedrive", "twitter", "gmail")
+EVERY_SERVICE = ("notion", "onedrive", "twitter", "gmail", "link")
 
 
 def every_service() -> dict[str, object]:
     """Made-up app keys for every optional service, so the site offers all of them. Nothing
     is sent to one: connecting it here only goes as far as its sign-in address."""
-    keys: dict[str, object] = {"keys_enabled": True, "notion_allow_create": True}
+    keys: dict[str, object] = {
+        "keys_enabled": True,
+        "notion_allow_create": True,
+        "link_publishable_key": "pk_demo",
+    }
     for name in EVERY_SERVICE:
         keys[f"{name}_oauth_client_id"] = "11111111-2222-3333-4444-555555555555"
         keys[f"{name}_oauth_client_secret"] = "demo-" + secrets.token_hex(12)
@@ -169,6 +173,8 @@ def serve(
             vault.set_onedrive("demo", "demo", OWNER, 4e9)
             vault.set_twitter("demo", "demo", OWNER, 4e9)
             vault.set_gmail("demo", "demo", OWNER, 4e9, " ".join(GMAIL_SCOPES))
+            vault.set_link("demo", "demo", OWNER, 4e9, "demo")
+            app.state.dashboard.link.first_settings()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):

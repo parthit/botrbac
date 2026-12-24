@@ -113,6 +113,11 @@
         <span><b>Save to Vault</b>
           <span class="muted">Add items and read back what it saved. Needs Read and edit.</span></span></label>
       {% endif %}
+      {% if link_on %}
+      <label class="role"><input type="checkbox" name="feature_link" value="on">
+        <span><b>Link</b>
+          <span class="muted">Ask to buy things. You approve each purchase in Link. Needs Read and edit.</span></span></label>
+      {% endif %}
     </fieldset>
     {% endif %}
     <div class="actions">
