@@ -408,6 +408,8 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         return "/files?tab=vault", "Open the Vault"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
+    if reason == "outside_hours":
+        return "/connections#hours", "Change its hours"
     if (
         reason.startswith("role ")
         or "may not call" in reason
@@ -424,6 +426,8 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that tool can’t be used through a file list"
     if "switched off for this app" in reason:
         return "that part is switched off for this assistant"
+    if reason == "outside_hours":
+        return "it was outside the hours you set"
     if reason in ("out_of_scope",):
         return "it isn’t on your list"
     if reason == "access_required" or reason.startswith("keys_"):
@@ -756,6 +760,18 @@ def _owner_row(
         ),
         "drop_deleted": ("You deleted a file someone sent you.", Badge("", "Deleted", "–")),
         "oauth_role": (f"You changed what {client} can do: {role_words}.", _DONE),
+        "hours_add": (
+            f"You set hours for {client}: {record.get('name')}, {record.get('hours')}.",
+            _DONE,
+        ),
+        "hours_remove": (
+            f"You removed hours of {client}: {record.get('name')}, {record.get('hours')}.",
+            Badge("", "Removed", "–"),
+        ),
+        "hours_clear": (
+            f"You cleared all hours of {client}.",
+            Badge("", "Removed", "–"),
+        ),
         "oauth_rename": (
             f"You renamed {client} to {str(record.get('label') or client)}.",
             _DONE,

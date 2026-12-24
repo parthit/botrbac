@@ -28,6 +28,7 @@ Open the page for your task; each can be followed on its own.
 | [glossary.md](glossary.md) | What each word means, and the older words for the same thing |
 | [faq.md](faq.md) | Everyday questions and problems, in plain words |
 | [roles.md](roles.md) | File lists: giving an agent only part of your list |
+| [hours.md](hours.md) | Hours: letting an assistant use something only at set times |
 | [sharing.md](sharing.md) | Pairing with people, sharing and sending files |
 | [mailbox.md](mailbox.md) | Your own assistants writing to each other: messages, tasks, plans |
 | [tools.md](tools.md) | Every MCP tool and the level that may use it |

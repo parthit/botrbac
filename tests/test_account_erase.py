@@ -60,6 +60,7 @@ OWN = {
     "inbox:read",
     "items:index",
     "items:log",
+    "items:log:other",
     "items:value:*",
     "notify:requests",
     "notify:requests:sent",
@@ -81,6 +82,7 @@ OWN = {
     "requests:pending",
     "requests:pending_ready",
     "rl:vault:*",
+    "rl:vaultapp:*",
     "rl:vaultsave:*",
     "setup:*",
     "vault:gmail_token",
@@ -144,6 +146,7 @@ HELPERS = {
     "bridge/webhooks.py:_claim_wake": "bridge:woke:*",
     "drops.py:begin": "drops:upload:*",
     "drops.py:put_piece": "drops:upload:*",
+    "item_vault.py:_log": "items:log:other",
     "item_vault.py:add": "items:index",
     "item_vault.py:replace_value": "items:index",
     "peer_requests.py:create": "peerreq:*",
@@ -211,7 +214,16 @@ def shared(email: str, n: str) -> Rows:
         "oauth:wagtenant:*": [(f"oauth:wagtenant:{_digest(tenant)}", s, grant)],
         **{
             f"oauth:{kind}:*": [(f"oauth:{kind}:{grant}", s, "1")]
-            for kind in ("role", "rolechosen", "rolepinned", "features", "label", "seen", "revoked")
+            for kind in (
+                "role",
+                "rolechosen",
+                "rolepinned",
+                "features",
+                "hours",
+                "label",
+                "seen",
+                "revoked",
+            )
         },
         "bridge:user:*": [(f"bridge:user:{email}", "hash", f"{link}=2026")],
         "bridge:link:*": [(f"bridge:link:{link}", s, pair)],
@@ -312,7 +324,7 @@ def put_own(store: MemoryStore, prefix: str) -> None:
         name = kind.replace("*", "x1")
         if name in ("drops:index", "drops:off", "drops:pending"):
             store.hset(prefix + name, "x", "1")
-        elif name in ("first_reads", "requests:index", "activity", "items:log"):
+        elif name in ("first_reads", "requests:index", "activity", "items:log", "items:log:other"):
             store.lpush(prefix + name, "a line")
         elif name in ("allowlist", "ext_allowlist"):
             store.hset(prefix + name, "file", "{}")

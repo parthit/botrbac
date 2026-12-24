@@ -104,7 +104,7 @@ allowed list, so Bot RBAC's list is the only limit there.
   if you turn on **Record commands**), kept 180 days or 20,000 rows, whichever comes first
   (`TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS`).
 - If you use the Vault: each item's name and description, its value **encrypted** with a key derived
-  from `ENCRYPTION_KEY` for the Vault alone, and the last 1000 requests for a value (who, which item,
+  from `ENCRYPTION_KEY` for the Vault alone, and the last 1000 values handed out and 1000 other requests (who, which item,
   the reason given; never the value). A value with an end date or a read limit is erased when it runs
   out ([vault.md](vault.md#how-a-value-is-stored)).
 - Mailbox messages, requests between paired people and files sent between them, encrypted, kept up to

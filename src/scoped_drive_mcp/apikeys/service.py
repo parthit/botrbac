@@ -34,8 +34,10 @@ from typing import Any
 
 from ..auth import current_principal
 from ..config import Role
+from ..hours import Closed
+from ..hours import item as hours_item
 from ..item_vault import ItemVault, VaultItem
-from ..policy import PayloadToolError
+from ..policy import PayloadToolError, outside_hours
 from ..scope import InvalidInputError
 from ..store import KeyValueStore
 from ..store.keys import API_KEY_ENDPOINTS_KEY, API_KEY_NOTES_KEY, API_KEYS_KEY
@@ -305,6 +307,7 @@ class KeysService:
         auth: str = shape.BEARER,
         *,
         expires_at: str | None = None,
+        readers: list[str] | None = None,
     ) -> ApiKey:
         """Save an API key as a Vault item that is used and never read. Raises ShapeError
         or item_vault.VaultError, each with words for the person, when something is off."""
@@ -334,6 +337,7 @@ class KeysService:
             description,
             text=value,
             expires_at=expires_at,
+            readers=readers,
             api={"host": base.host, "base": base.path, "auth": how},
         )
         now = int(self.clock())
@@ -514,6 +518,11 @@ class KeysService:
         grant = principal.grant_id if principal else None
         return grant is not None and grant in key.readers
 
+    def _closed(self, key: ApiKey) -> Closed | None:
+        """Whether the calling assistant is outside the hours its owner set for this key."""
+        principal = current_principal.get()
+        return principal.hours.closed(hours_item(key.id)) if principal else None
+
     def _need(self, key_id: object) -> ApiKey:
         """The key an assistant named. One answer whether it does not exist, is paused or
         ended, or is not for this app, so the tool does not say which."""
@@ -524,6 +533,9 @@ class KeysService:
                 "No key with that key_id is available to you. Call keys_list for the keys "
                 "you can use; your human adds and removes them in the Bot RBAC Vault.",
             )
+        closed = self._closed(key)
+        if closed is not None:
+            raise PayloadToolError(outside_hours(closed))
         return key
 
     def _counter(self, key_id: str) -> str:
@@ -537,7 +549,9 @@ class KeysService:
 
     def _describe(self, key: ApiKey) -> dict[str, Any]:
         now = self.clock()
+        closed = self._closed(key)
         return {
+            **({"open_now": False, **closed.fields()} if closed else {}),
             "key_id": key.id,
             "name": key.name,
             "description": key.description,
@@ -951,7 +965,8 @@ def _base64_cores(secret: str) -> set[str]:
 def _patterns(secret: str) -> tuple[re.Pattern[str], ...]:
     # The characters beside a core hold the rest of the key's first and last bytes.
     edge = r"[A-Za-z0-9+/_-]{0,2}"
-    found = [re.compile(_any_escaping(secret))]
+    # Some hosts change the case of what they repeat, and many keys survive that.
+    found = [re.compile(_any_escaping(secret), re.IGNORECASE)]
     found += [
         re.compile(edge + _any_escaping(core) + edge + "=*")
         for core in sorted(_base64_cores(secret))
@@ -966,6 +981,8 @@ def _scrub(text: str, secret: str) -> str:
     for JSON, HTML or a URL, in hex, or in base64 with something before or after it."""
     if not secret:
         return text
+    # A text in UTF-16 is the key with an empty character after each of its own.
+    text = text.replace("\x00", "")
     for pattern in _patterns(secret):
         text = pattern.sub(REMOVED, text)
     return text

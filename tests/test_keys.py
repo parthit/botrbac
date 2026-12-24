@@ -365,6 +365,11 @@ def test_methods_are_exact() -> None:
         "x-forwarded-host",
         "Content-Length",
         "Transfer-Encoding",
+        # A host that repeats the key could send it back in part, or in another encoding.
+        "Range",
+        "If-Range",
+        "Accept-Encoding",
+        "Accept-Charset",
         "bad name",
     ],
 )
@@ -1188,6 +1193,13 @@ def test_a_key_is_taken_out_however_the_host_echoes_it(secret) -> None:
         assert secret not in out and echoed not in out, name
         assert not any(piece in out for piece in pieces), name
         assert "[key removed]" in out, name
+
+
+def test_a_key_in_another_case_or_encoding_is_taken_out_too() -> None:
+    from scoped_drive_mcp.apikeys.service import _scrub
+
+    for changed in (SECRET.upper(), SECRET.lower(), "\x00".join(SECRET)):
+        assert SECRET.lower() not in _scrub(changed, SECRET).replace("\x00", "").lower()
 
 
 def test_an_answer_without_the_key_is_left_alone() -> None:

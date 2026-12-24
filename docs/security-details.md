@@ -211,7 +211,8 @@ What an assistant's request for access can and cannot carry.
   signed-in browser cannot make the server send requests elsewhere. At most 12 an hour per person, of
   which a paired person's items may use only 8, so they cannot crowd out an assistant asking for access;
   errors are logged by type, since a push address works as a secret. The service worker has no `fetch`
-  handler: it never answers or caches a page.
+  handler: it never answers or caches a page. For the number on the app's icon the browser keeps the
+  Inbox count, a number and nothing else.
 
 ### Documents are untrusted
 
@@ -436,6 +437,8 @@ What is kept in the store, how it is encrypted, and why a copied record does not
     choices of what assistants may do work the same way: a connection made or remade since this
     version says they were written down, and a missing choice then counts as off. An access token
     carries its own end time.
+    The [hours](hours.md) of an app work like its switches: its signed grant says hours were saved, and a
+    missing or unreadable hours record then closes everything for that app.
   - **What signing does not stop.** Someone who copied signed records earlier and can still write to the
     store can put them back: an app you disconnected can be restored that way until its tokens end (an
     hour for access, 30 days from connection for refresh). Someone who can read the store can see open

@@ -36,9 +36,13 @@ sequenceDiagram
   (1 to 1000). When either runs out the value is erased from storage; the item's row stays, marked
   **Ended** or **Used up**, until you delete it or save a new value. A value with an end date is
   stored with that expiry, so the store drops it at that time even if nobody opens the Vault again.
+- **Hours** let one assistant read an item only at set times: [hours.md](hours.md).
 - **Pause** hides an item from assistants and refuses reads until you **Resume** it.
 - At most 100 items per person. One item is handed out at most 30 times an hour, to all assistants
-  together, so an assistant stuck in a loop cannot fill the log.
+  together, and one assistant gets at most 60 values an hour, of all items together. So an assistant
+  that is stuck in a loop, or was tricked, cannot empty the Vault in one go or fill the log.
+- **Taking access away holds for a read already under way.** Who can read, the app's switch and hours, and a
+  computer's role are looked up again just before a value leaves.
 
 ## Which assistants
 
@@ -51,8 +55,9 @@ and a call through a file list (`/mcp/role/<role>`). Any level can read once swi
 value is a read, so **Read only** is enough.
 
 An app with the **Vault** switch on can read every item you added yourself, unless you narrowed that
-item. Each item has **Who can read**: *every assistant with Vault on* (how your own items start), or
-only the apps you tick. Ticking no app means no assistant can read it.
+item. Each item has **Who can read**: *every assistant with Vault on* (how your own items start, unless you
+choose when you add one), or only the apps you tick. Ticking no app means no assistant can read it.
+*Every assistant* includes ones you connect later, so tick names for anything that matters.
 
 ## Assistants saving items
 
@@ -62,6 +67,8 @@ to **Read and edit**.
 
 - **The app that saved an item can read it straight away.** It needs no other switch for that: with
   only Save to Vault on, it sees and reads the items it saved (and any you ticked it for), nothing else.
+- **Where many agents share one connection** (a [trusted issuer](agent-identity.md)), only the agent that saved
+  the item can read it. Tick the connection under **Who can read** to give it to all of them.
 - **Every other assistant waits.** The item starts readable by the saving app alone, even for apps with
   the Vault switch on. You turn it on for others under **Who can read** on the item.
 - **Saving only adds.** An assistant cannot replace, describe, pause or delete an item, its own
@@ -85,7 +92,8 @@ Vault items too. Two things have to be true, and both start off:
 
 1. **The computer's role allows the tools.** They are `botrbac/vault_list` and `botrbac/vault_read`.
    Add them to the role on the website (or `botrbac/vault_*`). **Look only**, the role a new computer
-   gets, does not carry them; **No limits** does.
+   gets, does not carry them; **No limits** does. The website checks this too, so an agent that goes around
+   the gateway gets nothing, and giving a computer **No tools** stops its Vault reads at once.
 2. **You chose the computer for the item.** Under **Who can read** on the item, pick *Only these
    assistants and computers* and tick the computer. A computer has no switch for the whole Vault:
    *Every assistant with Vault on* never includes one.
@@ -132,14 +140,16 @@ Such an item is still one of your Vault's items, with a name, a description, ver
 `vault_list` shows an app only the items it may read. An id that does not exist, an item that app may
 not read, and an item that is paused, ended or used up, all get the same answer,
 `vault_item_unavailable`, so the tool does not tell an assistant which it was. Too many reads in an hour
-is `vault_rate_limited`.
+is `vault_rate_limited`. `vault_unlogged` means the read could not be written to the log, so the value was
+not handed out.
 
 ## What is logged
 
-- **The Vault's own log**, at the bottom of Vault: the newest 100 of the last 1000 requests for a
-  real item. Each row has the time, the assistant, the item's name and the **version** it asked for,
-  whether it got the value, and the reason it gave. A save by an assistant is a row too. Refusals of one item for one reason are written once
-  an hour, so they cannot push the reads out.
+- **The Vault's own log**, at the bottom of Vault: the newest 100 values handed out, with refusals and saves
+  among them. The last 1000 of each are kept, apart from each other, so refusals, saves and an assistant
+  reading back what it saved itself never push out a read of one of your items. No row, no value.
+  Each row has the time, the assistant, the item's name and the **version** it asked for, whether it got the
+  value, and the reason it gave. Refusals of one item to one assistant for one reason are written once an hour.
 - **Activity**: every allowed `vault_read` is kept as its own row (it is never folded into "repeated
   calls" the way file reads are), next to your own adds, new values, pauses and deletes. Refused calls,
   including ones for made-up ids, are there too.
@@ -155,7 +165,7 @@ Each item also shows how many times it was read, and when and by which assistant
 |---|---|
 | `items:index` | Per item: name, description, kind, size, version, limits, read count. **Signed**, like the allowed list, so someone who can write to the store cannot write an item's facts of their own: un-pause it, say, or give it a read limit it never had |
 | `items:value:<id>` | The value, encrypted (Fernet: AES-128-CBC with HMAC-SHA256) with a key derived from `ENCRYPTION_KEY` for the Vault alone, so no other feature's key opens it. Also signed |
-| `items:log` | The log rows above |
+| `items:log`, `items:log:other` | The log rows above: values handed out, and everything else |
 
 The encrypted record names its item, its owner and its version, and a read checks all three. For an API
 key that is used and never read it also names the host, base path and header the key goes to, and
@@ -178,6 +188,7 @@ if the store may have been reached.
   process it, and a careless or misled assistant can repeat it. The tool tells assistants not to, which
   is a request, not a control. Store keys you can replace, give them as little power as the job needs,
   use *Reads allowed* and *Keep it for*, and replace a key when the log shows a read you did not expect.
+  An API key does best as one that is [used and never read](#api-keys-that-are-used-never-read).
 - **Whoever runs the server can read the values**, as with everything else Bot RBAC stores: the server
   holds `ENCRYPTION_KEY`. On your own copy that is you.
 - **Text an assistant read elsewhere can ask it for a secret** (prompt injection). The Vault limits what

@@ -397,7 +397,7 @@ button.soft:hover, .btn.soft:hover { background: var(--accent); border-color: va
 .btn.ghost { background: transparent; }
 .btn[aria-disabled="true"], button:disabled { opacity: 0.45; pointer-events: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-input[type="text"], input[type="email"], input[type="search"], input[type="url"], input[type="password"], select {
+input[type="text"], input[type="email"], input[type="search"], input[type="url"], input[type="password"], #new-hours input:is([type="time"], [type="date"]), select {
   font: 400 16px/1.4 var(--font);
   padding: 0 12px;
   height: 42px;
@@ -808,7 +808,7 @@ label input[type="checkbox"], label input[type="radio"] { accent-color: var(--ac
   .gsi-button { line-height: 44px; }
   #site-nav a { height: 44px; }
   footer a { min-height: 44px; }
-  input[type="text"], input[type="search"], input[type="url"], input[type="password"], select { height: 44px; }
+  input[type="text"], input[type="search"], input[type="url"], input[type="password"], #new-hours input:is([type="time"], [type="date"]), select { height: 44px; }
   /* Names that are links (file rows, table cells) get a taller hit area, same layout. */
   /* Vertical padding on an inline link grows its hit area without moving any line. */
   .file-name a, table.cards td a:not(.btn) { padding: 11px 0; }
@@ -2644,6 +2644,9 @@ p#extras { margin-top: 20px; }
 details.disclosure-form > summary.btn { list-style: none; }
 details.disclosure-form[open] > summary.btn { margin-bottom: 12px; }
 
+/* Hours: a date is asked for only with "One day only". */
+#new-hours form:not(:has(option[value="once"]:checked)) .once-only { display: none; }
+#new-hours input[type="time"], #new-hours input[type="date"] { width: min(100%, 16rem); }
 /* Vault: where the key is sent matters only for a key used for API calls. */
 #vault-add form:not(:has(input[name="use"][value="api"]:checked)) .api-only { display: none; }
 .add-assistant { margin-top: 20px; }

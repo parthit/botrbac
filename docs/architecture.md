@@ -91,7 +91,7 @@ sequenceDiagram
    caller's own account and narrows the call to it, and it refuses a connection used at an address it
    was not approved for. On plain `/mcp` it passes the call on.
 6. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
-7. **`policy.require("read_file")`** checks the role, writes the audit row whatever happens, and maps
+7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), writes the audit row whatever happens, and maps
    errors. Registration refuses any tool that is not wrapped this way for its own name
    (`ScopedFastMCP.add_tool`), so there is no tool this step does not cover.
 8. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
@@ -194,7 +194,7 @@ that handles one person's data cannot name another's.
 | Access requests | `req:<id>`, pending index | TTL; deduplicated per app and file |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
-| Vault | `items:index` (hash), `items:value:<id>`, `items:log` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
+| Vault | `items:index` (hash), `items:value:<id>`, `items:log`, `items:log:other` | **Signed** facts; values encrypted with a key derived for the Vault alone. Not the `vault:*` sign-ins above ([vault.md](vault.md#how-a-value-is-stored)) |
 | Terminal | `term:*` | **Signed.** Roles, terminals, tokens, revoked sessions |
 | Rate limits, idempotency marks, upload pieces | `rl:*`, `once:*`, `upload:*` | TTL only |
 

@@ -270,6 +270,7 @@ as `null` counts as left out.
 | --- | --- | --- |
 | `access_required` | the item is not on the Allowed list, or (Keys) the endpoint is outside what the saved key takes | show `approval_url`, wait, retry |
 | `permission_denied` | the connection's access level (or a switched-off tool) does not allow this tool; the message names the level it needs and where it is set | tell the human; do not retry |
+| `outside_hours` | your human allows this only at set times ([hours.md](hours.md)); `opens_at` says when it opens next, in UTC | call again then; without `opens_at`, tell the human |
 | `role_scope` | a file list does not include this item | tell the human; the owner edits the file list, there is no approval link |
 | `trashed` | the item is in the Google Drive trash | tell the human; they can restore it |
 | `access_denied` | the owner denied a request for this item (also from `request_access`) | do not ask again; tell the human |

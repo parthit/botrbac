@@ -572,10 +572,10 @@ class AccessService:
         # Who shares the file is part of "Shared with me": an app the owner switched that
         # off for (or a named role, or a call with no caller) is not told (audit 2026-12-11).
         from .auth import current_principal
-        from .policy import may_call
+        from .policy import may_call_now
 
         owner = None
-        if self.sharer_of is not None and may_call(current_principal.get(), "read_shared_file"):
+        if self.sharer_of is not None and may_call_now(current_principal.get(), "read_shared_file"):
             try:
                 owner = self.sharer_of(file_id)
             except Exception:

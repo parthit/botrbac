@@ -36,6 +36,11 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **A number on the app's icon.** With push notifications on, Bot RBAC on your Home Screen shows how many
+  things wait in your Inbox, like other apps.
+- **Hours:** let one assistant use something only at set times, such as one API key from 05:00 to 05:05 each day.
+  A rule covers one Vault item, one part (Files, Mailbox, Gmail and so on) or everything, under **Connections →
+  Hours**. Outside them a call is refused with when it opens next. [docs/hours.md](docs/hours.md)
 - **Setting up is easier to follow, for people and for coding agents.** The self-hosting guide and
   [docs/agent-setup.md](docs/agent-setup.md) start with your site's address, so you visit Google's console
   once, and their checks catch a setup that is only half done. [docs/README.md](docs/README.md) and
@@ -417,6 +422,17 @@ A summary; each item is described in full below.
 
 ### Security
 
+- **Vault, after attacking it ourselves:** taking an item away from an assistant, switching its Vault off, ending
+  its hours or disconnecting it now also stops a value already on its way. A read that can't be logged gives no
+  value. One assistant gets at most 60 values an hour, and can no longer push its reads out of the log. A
+  computer's role is checked on the website too, so **No tools** stops its Vault reads even for an agent that goes
+  around the gateway. Agents sharing one connection no longer see what each other saved. A value can't stay
+  behind when its item is deleted while a new value is being saved.
+- **Vault:** choose who can read an item while adding it. Before, it was open to every assistant with Vault on until
+  you changed it.
+- Opening a page can no longer bring back a Notion, OneDrive, X or Gmail connection that was ended at that moment.
+- **Keys:** an assistant can no longer ask an API for part of an answer or another encoding, which could have hidden
+  a repeated key from the check that takes it out.
 - **Terminal: a program that is a link can't be replaced through it.** On a system that links `ls` or `git` to
   a file elsewhere (Homebrew, newer Ubuntu), an agent with the rights could write over the real file.
 - Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. Best

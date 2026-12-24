@@ -23,6 +23,8 @@ from .drive_client import (
     is_drive_unavailable,
 )
 from .gmail.client import GmailApiError
+from .hours import ALL as ALL_HOURS
+from .hours import Closed
 from .notion.client import NotionApiError
 from .observability import reference_note
 from .onedrive.client import OneDriveApiError
@@ -327,6 +329,27 @@ FEATURE_DEFAULTS: dict[str, bool] = {
 }
 
 
+# The parts of a connection its owner can set hours for (hours.py), and the tools of each.
+# Coarser than the switches above: "x" covers writing on X too. Every tool is in one,
+# except the few that only say what there is or ask for more; "all" closes those as well.
+_ALWAYS_THERE: frozenset[str] = frozenset(
+    {"list_allowed", "request_access", "check_access_request"}
+)
+HOUR_PARTS: dict[str, frozenset[str]] = {
+    # Everything no switch covers: Google Drive, OneDrive and Notion, and holding a file.
+    "files": (
+        (ADMIN_TOOLS | NOTION_WRITE_TOOLS).difference(*FEATURE_TOOLS.values()) - _ALWAYS_THERE
+    )
+    | CHECKOUT_TOOLS,
+    "mailbox": FEATURE_TOOLS["mailbox"] | set(ATTACHMENT_PERMISSIONS),
+    "shared": FEATURE_TOOLS["shared"],
+    "x": FEATURE_TOOLS["x"],
+    "gmail": FEATURE_TOOLS["gmail"],
+    "keys": KEYS_TOOLS,
+    "vault": VAULT_TOOLS | VAULT_SAVE_TOOLS,
+}
+
+
 def feature_default(name: str) -> bool:
     return FEATURE_DEFAULTS.get(name, True)
 
@@ -400,6 +423,15 @@ AGENT_ROLE_MAIL_TOOLS: frozenset[str] = FEATURE_TOOLS["mailbox"]
 
 
 def has_permission(principal: Principal | None, permission: str) -> bool:
+    """`holds_permission`, and inside the hours its owner set for the app."""
+    return (
+        principal is not None
+        and holds_permission(principal, permission)
+        and closed_now(principal, permission) is None
+    )
+
+
+def holds_permission(principal: Principal | None, permission: str) -> bool:
     """Whether this call holds one of ATTACHMENT_PERMISSIONS. Only a connected app can:
     through a named role, when its owner turned the permission on for the role (and the
     role's mailbox); otherwise when its owner turned it on for the app. API tokens and
@@ -413,6 +445,17 @@ def has_permission(principal: Principal | None, permission: str) -> bool:
     if principal.agent_role is not None:
         return principal.role_mailbox and permission in principal.role_attachments
     return "send_message" not in principal.tools_off and permission not in principal.tools_off
+
+
+def closed_now(principal: Principal, tool: str) -> Closed | None:
+    """Why this connection's hours refuse the tool right now, or None. Hours on a single
+    Vault item are checked where the item is (item_vault.py, apikeys/service.py)."""
+    parts = (name for name, tools in HOUR_PARTS.items() if tool in tools)
+    for what in (ALL_HOURS, *parts):
+        closed = principal.hours.closed(what)
+        if closed is not None:
+            return closed
+    return None
 
 
 # What the two attachment switches of an app turn off (FEATURE_TOOLS). Through a named
@@ -431,7 +474,7 @@ def _switched_off(principal: Principal, tool: str) -> bool:
 
 def _needs_permission(principal: Principal, tool: str) -> str | None:
     """The permission a tool also needs that this call does not hold, if any."""
-    if tool in ATTACHMENT_READ_TOOLS and not has_permission(principal, ATTACHMENT_READ):
+    if tool in ATTACHMENT_READ_TOOLS and not holds_permission(principal, ATTACHMENT_READ):
         return ATTACHMENT_READ
     return None
 
@@ -498,6 +541,7 @@ def changes_something(tool: str) -> bool:
 
 # Refusals a tool returns as a payload (PayloadToolError) that are a permission saying no,
 # not a bad call: audited as `deny`, like a role check, not as `error`.
+OUTSIDE_HOURS = "outside_hours"
 DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
     {
         "attachments_not_allowed",
@@ -511,6 +555,8 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
         # The Vault said no: the item is paused, ended, used up or not there.
         "vault_item_unavailable",
         "vault_rate_limited",
+        # Outside the hours the person set for the assistant or the item.
+        "outside_hours",
     }
 )
 
@@ -572,6 +618,24 @@ class PermissionDeniedError(Exception):
     """The caller's role does not include this tool."""
 
 
+class OutsideHoursError(PermissionDeniedError):
+    """The caller may use this tool, but not at this time."""
+
+    def __init__(self, closed: Closed) -> None:
+        super().__init__(closed.sentence())
+        self.payload = outside_hours(closed)
+
+
+def outside_hours(closed: Closed) -> dict[str, Any]:
+    """The refusal an assistant gets. It is told to come back only if there is a time to."""
+    return {
+        "error": OUTSIDE_HOURS,
+        "message": closed.sentence(),
+        "retryable": closed.opens_at is not None,
+        **closed.fields(),
+    }
+
+
 def is_allowed(role: Role | str | None, tool: str) -> bool:
     if role is None:
         return False
@@ -589,7 +653,9 @@ def off_its_role(principal: Principal) -> bool:
 
 
 def may_call(principal: Principal | None, tool: str) -> bool:
-    """The level check, plus the shorter tool list of a call made through a named role."""
+    """The level check, plus the shorter tool list of a call made through a named role.
+    Hours are left out: a tool is listed while it is closed, since an app reads the list
+    once and would not see it when it opens. `may_call_now` adds them."""
     if principal is None or off_its_role(principal):
         return False
     if outside_its_role(principal, tool):
@@ -599,6 +665,10 @@ def may_call(principal: Principal | None, tool: str) -> bool:
     if _needs_permission(principal, tool) or _app_only(principal, tool):
         return False
     return is_allowed(principal.role, tool)
+
+
+def may_call_now(principal: Principal | None, tool: str) -> bool:
+    return principal is not None and may_call(principal, tool) and not closed_now(principal, tool)
 
 
 # What the dashboard calls each level. Assistants are told these names, never the stored
@@ -670,6 +740,10 @@ def check_permission(principal: Principal | None, tool: str) -> Principal:
             f"'{tool}' needs the {missing} permission, which is off for this connection; "
             "your human can turn it on in Bot RBAC Connections"
         )
+    # Last: an app that may never use a tool is not told when it opens.
+    closed = closed_now(principal, tool)
+    if closed is not None:
+        raise OutsideHoursError(closed)
     return principal
 
 
@@ -929,6 +1003,9 @@ def require(
             named_role = principal.agent_role if principal else None
             try:
                 check_permission(principal, tool)
+            except OutsideHoursError as exc:
+                await _record(tool=tool, decision="deny", reason=OUTSIDE_HOURS, **who, **ids)
+                return payload_error_result(tool, exc.payload)  # type: ignore[return-value]
             except PermissionDeniedError as exc:
                 await _record(tool=tool, decision="deny", reason=str(exc), **who, **ids)
                 raise CodedToolError("permission_denied", f"Permission denied: {exc}") from None

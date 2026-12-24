@@ -59,6 +59,8 @@ server = [
     "vercel-blob>=0.6.2",
     # Workload Authorization Grants (wag.py) are JWTs. Already installed through mcp.
     "pyjwt[crypto]>=2.10",
+    # The time zones hours.py reads: a serverless image may come without the system's.
+    "tzdata>=2026.1",
 ]
 # `botrbac vm fs`, the sandbox's rules-checked filesystem (prototype). Needs libfuse.
 vm = ["mfusepy>=3.2,<4"]

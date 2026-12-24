@@ -73,6 +73,7 @@ What the Vault does for every item, it does for a key:
 - **New value** replaces the key (after you rotated it at the API, say). Its limits, endpoints and notes
   stay.
 - **Who can use** narrows it to the assistants you tick. It starts as every assistant with Keys on.
+- **Hours** let one assistant use it only at set times ([hours.md](hours.md)).
 - **Pause** stops every call with it until you resume it. **Keep it for** erases the value after a time.
 - **Delete** removes the key with its limits, endpoints and notes.
 
@@ -152,7 +153,8 @@ That is how the template is stored exactly, with no guessing which parts of a pa
 - **The body is JSON**, at most 64 KB. A `GET` or `HEAD` carries none.
 - **Extra headers** (a version header, for example) are allowed, at most 8. Not allowed: anything that
   carries a key (`Authorization`, `Cookie`, `X-Api-Key`, …), `Host`, the headers that frame a request,
-  and the ones some servers take the method or path from (`X-HTTP-Method-Override`, `X-Original-URL`, …).
+  and the ones some servers take the method or path from (`X-HTTP-Method-Override`, `X-Original-URL`, …),
+  or that ask for part of an answer or another encoding (`Range`, `Accept-Encoding`, …), where a repeated key could hide.
 - **The answer:** the status, the `Content-Type`, `Retry-After`, `Link` and `Location` headers, and the
   body if it is text or JSON, up to the server's text limit (`MAX_CHARS`). A longer answer is cut and
   says so; a binary answer is left out. There is no way to read the rest of a cut answer: ask the API
@@ -160,7 +162,9 @@ That is how the template is stored exactly, with no guessing which parts of a pa
 - **One time limit for the whole call** (`KEYS_TIMEOUT_SECONDS`), from connecting to the last byte of
   the answer. A host that sends slowly does not get more.
 - **The key is taken out of the answer** before the assistant sees it: as it is, escaped for JSON, HTML
-  or a URL, in hex, and in base64 with something before or after it (`Bearer …`, `user:…`).
+  or a URL, in hex, and in base64 with something before or after it (`Bearer …`, `user:…`), in any
+  letter case. An API that answers with *another* key, such as one that makes keys, is not caught: allow such
+  an endpoint only if you mean to.
 
 ## How the key is stored
 
@@ -199,6 +203,7 @@ and its notes, and the first two are [signed](security-details.md#signed-records
 | `keys_endpoint_blocked` | the person blocked this endpoint | do not try another way; tell the human |
 | `keys_daily_limit` | the key reached its calls for the day | stop; tell the human |
 | `keys_too_many_waiting` | 20 endpoints of this key already wait for the person | tell the human to decide them |
+| `outside_hours` | the person allows this key only at set times ([hours.md](hours.md)) | call again at `opens_at` |
 | `keys_not_found` | no key with that `key_id` is available to this assistant: it does not exist, is paused or ended, or the person did not tick this assistant for it. The answer is the same for all of them | call `keys_list` |
 | `keys_host_failed` | the host could not be looked up or reached, or is not public (`reason` says which) | after a timeout, check before repeating a write |
 | `keys_unreadable` | the key's stored value can no longer be opened | tell the human to save a new value for it in the Vault |

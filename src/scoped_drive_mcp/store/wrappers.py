@@ -236,7 +236,7 @@ def signs(key: str) -> bool:
 # Records that were signed from the day they existed: refused unsigned even with
 # REQUIRE_SIGNED_RECORDS off, so a hand-written download link or a swapped piece of a
 # file never reads as real.
-_NEVER_UNSIGNED_PREFIXES = ("bridge:att:", "bridge:attpart:", "bridge:attdl:")
+_NEVER_UNSIGNED_PREFIXES = ("bridge:att:", "bridge:attpart:", "bridge:attdl:", "items:")
 
 
 def _never_unsigned(key: str) -> bool:

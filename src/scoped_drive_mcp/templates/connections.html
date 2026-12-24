@@ -100,6 +100,7 @@
 <nav class="tabs" aria-label="Connections sections" data-hash-tabs-nav>
   <a href="#services">Services</a>
   <a href="#assistants">Assistants</a>
+  <a href="#hours">Hours</a>
   {% if roles_on %}<a href="#roles">File lists</a>{% endif %}
   {% if wake_on and account_hook and account_hook.configured %}<a href="#other-people">Old wake-up</a>{% endif %}
 </nav>
@@ -204,6 +205,7 @@
   </form>
   {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>
   {% endif %}
+  {% if a.hours.windows or a.hours.unreadable %}<p class="muted small" id="hours-of-{{ a.id }}"><a href="#hours">Only at set hours</a></p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
   <dl class="talks-to">
@@ -318,6 +320,83 @@
   </details>
 </div>
 {% endif %}
+</section>
+
+<section id="hours">
+<h2 class="sr-only">Hours</h2>
+<p class="muted lead">Let an assistant use something only at set times.</p>
+{% for a in hours_unreadable %}
+<div class="warn" role="status" id="hours-unreadable-{{ a.id }}">
+  <p>The hours of <b>{{ assistant_name(a) }}</b> can’t be read, so it can use nothing.</p>
+  <form class="inline" method="post" action="/hours/remove" data-confirm="Clear the hours of {{ a.name }}? It can then use what it has at any time." data-confirm-action="Clear hours">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="grant_id" value="{{ a.id }}">
+    <button class="danger" type="submit">Clear hours<span class="sr-only"> of {{ a.name }}</span></button>
+  </form>
+</div>
+{% endfor %}
+{% if hours_rows %}
+<table class="cards" id="hours-list">
+  <thead><tr><th>Assistant</th><th>What</th><th>When</th><th>Now</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for r in hours_rows %}
+  <tr id="hours-{{ r.window.id }}">
+    <td data-label="Assistant"><b>{{ assistant_name(r.app) }}</b></td>
+    <td data-label="What">{{ r.what }}{% if r.off %}<div class="small"><a href="{{ r.fix }}">{{ r.off }}</a></div>{% endif %}</td>
+    <td data-label="When">{{ r.window.words() }}</td>
+    <td data-label="Now">{% if r.open %}<span class="pill ok"><span aria-hidden="true">✓</span> Open</span>{% elif r.opens_at %}<span class="pill">Closed</span><div class="muted small">opens {{ r.opens_at | when }}</div>{% else %}<span class="pill">Over</span>{% endif %}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/hours/remove" data-confirm="Remove these hours?{% if r.last %} {{ r.app.name }} can then use {{ r.what }} at any time, if it is turned on for it.{% endif %}" data-confirm-action="Remove">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="grant_id" value="{{ r.app.id }}">
+        <input type="hidden" name="window" value="{{ r.window.id }}">
+        <button class="danger" type="submit">Remove<span class="sr-only"> hours of {{ r.app.name }} for {{ r.what }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<article class="card" id="new-hours">
+  <h3>Add hours</h3>
+  {% if assistants %}
+  <form class="stack" method="post" action="/hours/add">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Assistant
+      <select name="grant_id">
+        {% for a in assistants %}<option value="{{ a.id }}">{{ a.name }}{% if (assistants | selectattr("name", "equalto", a.name) | list | length) > 1 %} …{{ a.short_id }}{% endif %}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Can use
+      <select name="what">
+        {% if hours_items %}<optgroup label="Vault items">{% for what, name in hours_items %}<option value="{{ what }}">{{ name }}</option>{% endfor %}</optgroup>{% endif %}
+        <optgroup label="Parts">{% for what, name in hours_parts %}<option value="{{ what }}">{{ name }}</option>{% endfor %}</optgroup>
+      </select>
+    </label>
+    <label>From
+      <input type="time" name="start" required>
+    </label>
+    <label>Until
+      <input type="time" name="end" required>
+    </label>
+    <label>Repeat
+      <select name="repeat">
+        {% for key, label in hours_repeats.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="once-only">Date
+      <input type="date" name="date">
+    </label>
+    <label>Time zone
+      <input type="text" name="tz" required maxlength="64" value="{{ hours_tz }}"{% if not hours_rows %} data-local-zone{% endif %} autocapitalize="off" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="actions"><button class="primary" type="submit">Add hours</button></div>
+  </form>
+  {% else %}
+  <p class="muted"><a href="#assistants">Connect an assistant</a> first.</p>
+  {% endif %}
+</article>
 </section>
 
 {% if roles_on %}

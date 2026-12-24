@@ -12,6 +12,7 @@ from typing import Any
 
 from ..auth import current_actor
 from ..request_memo import DRIVE_SIGN_IN, forget
+from . import page_reads
 from .keys import (
     ACCESS_EDIT,
     ACCESS_READ,
@@ -494,16 +495,18 @@ class TokenVault:
         what this call wrote. Checked before the write and again after it, so a disconnect
         that lands while the write happens is still honoured: the connection is removed
         rather than brought back (the person reconnects in the rare case that a new
-        connection was made at that very moment)."""
-        if self.connection_epoch(epoch_key) != epoch:
+        connection was made at that very moment). A page that renews a connection must not
+        answer these checks from what it read earlier, hence `read_anew`."""
+        with page_reads.read_anew():
+            if self.connection_epoch(epoch_key) != epoch:
+                return False
+            self.store.set(token_key, blob)
+            if self.connection_epoch(epoch_key) == epoch:
+                return True
+            current = self._take(token_key)
+            if current and current.get("t") == access_token:
+                self.store.delete(token_key)
             return False
-        self.store.set(token_key, blob)
-        if self.connection_epoch(epoch_key) == epoch:
-            return True
-        current = self._take(token_key)
-        if current and current.get("t") == access_token:
-            self.store.delete(token_key)
-        return False
 
     def set_onedrive(
         self,
