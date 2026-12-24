@@ -269,13 +269,23 @@ try {
     assert.doesNotMatch((await call("search_files", { query: "Vendor" })).body, /Vendor contracts/);
   });
 
-  await step("Approving a request answers it", async () => {
+  await step("The app's icon shows the Inbox count, and approving a request lowers it", async () => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "setAppBadge", { value: async (n) => { window.iconCount = n; } });
+    });
     await page.goto(`${base}/requests`);
+    const before = await page.evaluate(() => window.iconCount);
+    assert.ok(before > 0);
+    assert.equal(before, Number(await page.locator("#site-nav .count").first().textContent()));
     const link = page.locator('a[href^="/requests/"]').first();
     await page.goto(base + (await link.getAttribute("href")));
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await page.waitForLoadState();
     assert.equal(await page.getByRole("button", { name: "Approve", exact: true }).count(), 0);
+    await page.goto(`${base}/inbox`);
+    assert.equal(await page.evaluate(() => window.iconCount), before - 1);
+    const kept = () => caches.open("badge").then((c) => c.match("/badge")).then((r) => r && r.text());
+    assert.equal(await page.evaluate(kept), String(before - 1));
   });
 
   await step("Disconnect refuses the assistant from its next call", async () => {

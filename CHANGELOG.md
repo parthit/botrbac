@@ -36,6 +36,8 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **A number on the app's icon.** With push notifications on, Bot RBAC on your Home Screen shows how many
+  things wait in your Inbox, like other apps.
 - **Link (experimental, off unless set up):** an assistant asks to buy one thing, you approve it in Stripe's Link,
   and it gets a one-time card for that purchase, once. You set the most for one purchase and for 24 hours,
   how many, and which shops, and can pause everything. Test cards until `LINK_LIVE=1`. See

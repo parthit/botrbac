@@ -467,6 +467,9 @@ are off`.
 - A notification says only what kind of thing waits ("An assistant is asking for access"). The message
   carries the Inbox item's id and nothing else, encrypted to the browser, so neither a lock screen nor the
   push service sees an app name, a file name or anyone's words ([security.md](security.md)).
+- On a Home Screen or installed app, the icon shows how many things wait in the Inbox. Each notification
+  adds one and opening Bot RBAC sets the exact number, so something you answered on another device still
+  counts until then. On iPhone, **Settings → Notifications → Bot RBAC → Badges** must be on.
 - Messages go only to Google's, Mozilla's, Apple's and Microsoft's push services, over HTTPS, without
   following redirects. At most 12 an hour per person, of all kinds together (an assistant that files many
   requests can use them up; the rest still wait in the Inbox), and 10 browsers per person. Paired

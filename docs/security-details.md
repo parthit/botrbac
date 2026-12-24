@@ -211,7 +211,8 @@ What an assistant's request for access can and cannot carry.
   signed-in browser cannot make the server send requests elsewhere. At most 12 an hour per person, of
   which a paired person's items may use only 8, so they cannot crowd out an assistant asking for access;
   errors are logged by type, since a push address works as a secret. The service worker has no `fetch`
-  handler: it never answers or caches a page.
+  handler: it never answers or caches a page. For the number on the app's icon the browser keeps the
+  Inbox count, a number and nothing else.
 
 ### Documents are untrusted
 
