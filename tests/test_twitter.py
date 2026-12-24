@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import time
+from dataclasses import asdict
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -26,6 +27,7 @@ from scoped_drive_mcp.store import (
     TWITTER_ALLOWLIST_KEY,
     TWITTER_EPOCH_KEY,
     TWITTER_TOKEN_KEY,
+    AllowEntry,
     MemoryStore,
 )
 from scoped_drive_mcp.twitter.client import (
@@ -537,7 +539,7 @@ def import_follows(c, which: str):
 
 def test_allow_everyone_you_follow_adds_each_account_by_id(c, x, memstore) -> None:
     connect(c)
-    assert "Allow everyone you follow" in c.get("/files?tab=twitter").text
+    assert "Sync who you follow" in c.get("/files?tab=twitter").text
     x.users["5"] = {"id": "5", "username": "erin", "name": "Erin"}
     x.following[ME] = [BOB, CAROL, "5"]  # two pages
     r = import_follows(c, "following")
@@ -570,6 +572,94 @@ def test_allow_follows_with_nobody_followed_adds_nothing(c, x, memstore) -> None
     x.following[ME] = []
     assert import_follows(c, "following").status_code == 303
     assert memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}") == {}
+
+
+def allowed_ids(memstore) -> set[str]:
+    return set(memstore.hgetall(f"{KEY_PREFIX}{TWITTER_ALLOWLIST_KEY}"))
+
+
+def test_sync_removes_the_unfollowed_and_adds_the_new(c, x, memstore) -> None:
+    connect(c)
+    import_follows(c, "following")
+    x.following[ME] = [CAROL, DAVE]
+    import_follows(c, "following")
+    assert allowed_ids(memstore) == {f"user:{CAROL}", f"user:{DAVE}"}
+    assert "1 added, 1 removed" in c.get("/files?tab=twitter").text
+    out = call(c, "twitter_read_timeline", source="@bob")
+    assert out["structuredContent"]["error"] == "twitter_not_allowed"
+
+
+def test_sync_keeps_what_the_person_allowed_themselves(allowed, x, memstore) -> None:
+    # Bob was allowed by handle before the sync, Carol by handle after it, Dave as a follower.
+    x.following[ME] = [BOB, CAROL, DAVE]
+    import_follows(allowed, "following")
+    allow(allowed, "@carol")
+    x.followers[ME] = [DAVE]
+    import_follows(allowed, "followers")
+    x.users["5"] = {"id": "5", "username": "erin", "name": "Erin"}
+    x.following[ME] = ["5"]
+    import_follows(allowed, "following")
+    assert allowed_ids(memstore) == {
+        f"user:{BOB}", f"user:{CAROL}", f"user:{DAVE}", "user:5", f"list:{FRIENDS}",
+    }  # fmt: skip
+
+
+def test_sync_keeps_accounts_stored_before_syncs_were_marked(c, x, memstore) -> None:
+    def old_json(entry: AllowEntry) -> str:
+        data = asdict(entry)
+        del data["source"]
+        return json.dumps(data)
+
+    connect(c)
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(AllowEntry, "to_json", old_json)
+        import_follows(c, "following")
+    x.following[ME] = [CAROL]
+    import_follows(c, "following")
+    assert allowed_ids(memstore) == {f"user:{BOB}", f"user:{CAROL}"}
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        {},
+        {"data": [], "errors": [{"title": "Partial"}]},
+        {"data": [{"username": "no-id"}]},
+        {"meta": {"result_count": 3}},
+    ],
+)
+def test_sync_removes_nobody_when_x_gives_an_incomplete_list(
+    c, x, memstore, monkeypatch, page
+) -> None:
+    connect(c)
+    import_follows(c, "following")
+    monkeypatch.setattr(FakeTwitterApi, "follows", lambda *a, **k: page)
+    import_follows(c, "following")
+    assert allowed_ids(memstore) == {f"user:{BOB}", f"user:{CAROL}"}
+    assert "none were removed" in c.get("/files?tab=twitter").text
+
+
+def test_sync_removes_nobody_when_x_fails_or_is_cut_at_the_cap(c, x, memstore, monkeypatch) -> None:
+    from scoped_drive_mcp.twitter import service
+
+    connect(c)
+    import_follows(c, "following")
+    x.following[ME] = []  # the fake answers 404
+    import_follows(c, "following")
+    assert allowed_ids(memstore) == {f"user:{BOB}", f"user:{CAROL}"}
+    monkeypatch.setattr(service, "MAX_FOLLOWS_IMPORT", 1)
+    x.following[ME] = [CAROL, DAVE]
+    import_follows(c, "following")
+    assert allowed_ids(memstore) == {f"user:{BOB}", f"user:{CAROL}"}
+
+
+def test_sync_removes_everyone_when_x_says_nobody_is_followed(c, x, memstore, monkeypatch) -> None:
+    connect(c)
+    import_follows(c, "following")
+    empty = {"meta": {"result_count": 0}}
+    monkeypatch.setattr(FakeTwitterApi, "follows", lambda *a, **k: empty)
+    import_follows(c, "following")
+    assert allowed_ids(memstore) == set()
 
 
 def test_allow_follows_needs_the_scope(c, x, x_oauth, memstore) -> None:

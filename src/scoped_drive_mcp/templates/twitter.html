@@ -71,12 +71,12 @@
 
 <h2>Allow everyone you follow</h2>
 {% if can_read_follows %}
-<p class="muted">Adds each account at once, as X lists them now. Someone you follow later isn’t added by itself: press again to add them. Someone you unfollow stays allowed until you remove them.</p>
+<p class="muted">Sync adds everyone you follow and removes anyone it added that you’ve unfollowed. Press it again whenever that changes.</p>
 <div class="actions" id="twitter-import">
   <form class="inline" method="post" action="/twitter/import">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="which" value="following">
-    <button type="submit">Allow everyone you follow</button>
+    <button type="submit">Sync who you follow</button>
   </form>
   <form class="inline" method="post" action="/twitter/import" data-confirm="Allow every account that follows you? Anyone can follow you, so this can include accounts you don’t know." data-confirm-action="Allow followers">
     <input type="hidden" name="csrf" value="{{ csrf }}">
