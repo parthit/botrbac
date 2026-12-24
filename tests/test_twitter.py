@@ -1383,7 +1383,7 @@ def test_apps_connected_before_the_switches_keep_reading_but_not_acting(c, x, x_
     assert oauth.features_of(gid) == {"mailbox": True, "shared": True, "x": True,
                                       "x_write": False, "gmail": False,
                                       "gmail_drafts": False, "keys": False,
-                                      "vault": False, "vault_save": False, "link": False,
+                                      "vault": False, "vault_save": False,
                                       "attachments_send": False,
                                       "attachments_read": False,
                                       "teamwork": True, "teamwork_ticked": False}  # fmt: skip

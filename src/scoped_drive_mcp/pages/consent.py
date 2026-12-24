@@ -196,8 +196,6 @@ def consent_pages(kit: Kit) -> ConsentPages:
             keys_on = agent_role is None and ctx.keys is not None
             # The Vault always starts unticked too: stored secrets are chosen per app.
             vault_on = agent_role is None and ctx.item_vault is not None
-            # So does Link: asking to spend money.
-            link_on = agent_role is None and ctx.link is not None
             consent_id = secrets.token_urlsafe(16)
             platform = ctx.mcp_oauth.platform(pending.redirect_uri)
             request.session["mcp_auth"] = {**pending.to_dict(), "consent_id": consent_id}
@@ -244,7 +242,6 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 gmail_on=gmail_on,
                 keys_on=keys_on,
                 vault_on=vault_on,
-                link_on=link_on,
                 features_shown=",".join(
                     name
                     for name, shown in (
@@ -257,7 +254,6 @@ def consent_pages(kit: Kit) -> ConsentPages:
                         ("keys", keys_on),
                         ("vault", vault_on),
                         ("vault_save", vault_on),
-                        ("link", link_on),
                     )
                     if shown
                 ),

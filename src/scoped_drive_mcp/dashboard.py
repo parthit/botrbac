@@ -82,7 +82,6 @@ from .pages.hours import hours_pages
 from .pages.inbox import inbox_pages
 from .pages.keys import keys_pages
 from .pages.kit import Handler, Kit
-from .pages.link import link_pages
 from .pages.metrics import metrics_pages
 from .pages.push import push_pages
 from .pages.requests import request_pages
@@ -636,7 +635,6 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     signin = signin_pages(kit, picked)
     x_pages = twitter_pages(kit)
     mail_pages = gmail_pages(kit)
-    buy_pages = link_pages(kit)
     key_pages = keys_pages(kit)
     kept = vault_pages(kit)
     conn = connection_pages(
@@ -645,7 +643,6 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         login_rate_limited=signin.login_rate_limited,
         twitter=x_pages,
         gmail=mail_pages,
-        link=buy_pages,
     )
     files = file_pages(kit)
     share = sharing_pages(kit, still_covered=files.still_covered)
@@ -736,12 +733,6 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/connect/gmail/callback", owner_only(mail_pages.gmail_callback), methods=["GET"]),
         Route("/gmail/allow", csrf_protected(mail_pages.gmail_allow), methods=["POST"]),
         Route("/gmail/remove", csrf_protected(mail_pages.gmail_remove), methods=["POST"]),
-        Route("/connect/link/callback", owner_only(buy_pages.link_callback), methods=["GET"]),
-        Route("/link", owner_only(buy_pages.link_page), methods=["GET"]),
-        Route("/link/limits", csrf_protected(buy_pages.link_limits), methods=["POST"]),
-        Route("/link/pause", csrf_protected(buy_pages.link_pause), methods=["POST"]),
-        Route("/link/approve", csrf_protected(buy_pages.link_approve), methods=["POST"]),
-        Route("/link/cancel", csrf_protected(buy_pages.link_cancel), methods=["POST"]),
         Route("/keys", owner_only(key_pages.keys_home), methods=["GET"]),
         Route("/keys/{key_id}", owner_only(key_pages.key_page), methods=["GET"]),
         Route("/keys/{key_id}/limits", csrf_protected(key_pages.key_limits), methods=["POST"]),

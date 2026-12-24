@@ -27,7 +27,6 @@ SERVICE_NAMES = {
     "onedrive": "OneDrive",
     "twitter": "X",
     "gmail": "Gmail",
-    "link": "Link",
 }
 
 

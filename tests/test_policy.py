@@ -127,20 +127,11 @@ KEYS_TOOLS = {
 # connected app whose owner turned Vault on (test_vault.py), never for these tokens.
 VAULT_TOOLS = {"vault_list", "vault_read"}
 VAULT_SAVE_TOOLS = {"vault_save"}
-# Link: registered only where it is set up, for connections that may edit (test_link.py).
-LINK_TOOLS = {
-    "link_overview",
-    "link_request_purchase",
-    "link_check_purchase",
-    "link_get_card",
-    "link_cancel_purchase",
-}
 OPTIONAL_TOOLS = (
     GMAIL_DRAFT_TOOLS
     | KEYS_TOOLS
     | VAULT_TOOLS
     | VAULT_SAVE_TOOLS
-    | LINK_TOOLS
     | NOTION_READ_TOOLS
     | ONEDRIVE_READ_TOOLS
     | ONEDRIVE_WRITE_TOOLS
@@ -194,7 +185,6 @@ EXPECTED = {
     | UPLOAD_TOOLS
     | ONEDRIVE_WRITE_TOOLS
     | VAULT_SAVE_TOOLS
-    | LINK_TOOLS
     | GMAIL_DRAFT_TOOLS,
     Role.ADMIN: set(VALID_ARGS)
     | {"list_checkouts"}
@@ -213,8 +203,7 @@ EXPECTED = {
     | ONEDRIVE_WRITE_TOOLS
     | GMAIL_DRAFT_TOOLS
     | KEYS_TOOLS
-    | VAULT_SAVE_TOOLS
-    | LINK_TOOLS,
+    | VAULT_SAVE_TOOLS,
 }
 
 FORBIDDEN_TOOL_WORDS = ("move", "share", "permission", "delete", "parent")

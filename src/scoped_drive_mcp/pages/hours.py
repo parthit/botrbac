@@ -25,7 +25,6 @@ PART_WORDS = {
     "gmail": "Gmail",
     "keys": "API keys",
     "vault": "Vault",
-    "link": "Link",
 }
 # What a connection made with a file list's address can have at all.
 FILE_LIST_PARTS = (ALL, "files", "mailbox")

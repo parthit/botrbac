@@ -38,10 +38,6 @@ A summary; each item is described in full below.
 
 - **A number on the app's icon.** With push notifications on, Bot RBAC on your Home Screen shows how many
   things wait in your Inbox, like other apps.
-- **Link (experimental, off unless set up):** an assistant asks to buy one thing, you approve it in Stripe's Link,
-  and it gets a one-time card for that purchase, once. You set the most for one purchase and for 24 hours,
-  how many, and which shops, and can pause everything. Test cards until `LINK_LIVE=1`. See
-  [docs/link.md](docs/link.md).
 - **Hours:** let one assistant use something only at set times, such as one API key from 05:00 to 05:05 each day.
   A rule covers one Vault item, one part (Files, Mailbox, Gmail and so on) or everything, under **Connections →
   Hours**. Outside them a call is refused with when it opens next. [docs/hours.md](docs/hours.md)
@@ -431,6 +427,7 @@ A summary; each item is described in full below.
   behind when its item is deleted while a new value is being saved.
 - **Vault:** choose who can read an item while adding it. Before, it was open to every assistant with Vault on until
   you changed it.
+- Opening a page can no longer bring back a Notion, OneDrive, X or Gmail connection that was ended at that moment.
 - **Keys:** an assistant can no longer ask an API for part of an answer or another encoding, which could have hidden
   a repeated key from the check that takes it out.
 - **Terminal: a program that is a link can't be replaced through it.** On a system that links `ls` or `git` to

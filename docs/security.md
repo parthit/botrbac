@@ -90,7 +90,6 @@ allowed list, so Bot RBAC's list is the only limit there.
 | OneDrive (beta) | `Files.ReadWrite`, `User.Read`, `offline_access` (or `Files.Read` with **Connect for reading only**): Microsoft has no per-file permission for personal accounts | Whole OneDrive ([onedrive.md](onedrive.md)) |
 | Gmail (experimental) | `gmail.readonly`, plus `gmail.compose` only if you allow drafts: Google has no per-label permission | Whole mailbox ([gmail.md](gmail.md)). Nothing sends mail |
 | Keys (experimental, off unless the server turns it on) | none: you paste an API key and the base URL it is for | Whatever that key can do at that API ([keys.md](keys.md)). Bot RBAC's limits are the only check on assistants, and nothing limits the server |
-| Link (experimental) | `payment_methods.agentic`: to ask for purchases | Asking you to approve a purchase in Link, and the one-time card of each one you approve. Not your saved cards ([link.md](link.md#what-keeps-it-safe)) |
 | X (experimental) | `tweet.read`, `users.read`, `list.read`, `follows.read`, `offline.access`; posting scopes only if the server enables posting | Whole account ([twitter.md](twitter.md)) |
 
 **What the server stores.** In its database (Upstash Redis or Postgres, chosen by whoever runs it):
@@ -131,7 +130,7 @@ the maintainer, on your own copy it is you ([what it does not protect against](#
 | One assistant | Dashboard: **Connections → Assistants → Disconnect** (its tokens are deleted at once) |
 | Every assistant at once | **Connections → Assistants → Disconnect all assistants** |
 | Access to one file | **Files → Allowed → Remove**. The next call is refused within about 2 seconds |
-| A service (Drive, Notion, OneDrive, Gmail, X, Link) | **Connections → Services → Disconnect**: deletes the stored token and asks the service to revoke it |
+| A service (Drive, Notion, OneDrive, Gmail, X) | **Connections → Services → Disconnect**: deletes the stored token and asks the service to revoke it |
 | Everything, even if the server is gone | Remove Bot RBAC at each service: Google at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) (Drive and Gmail), Notion under Settings → Connections, Microsoft and X as in [operations.md](operations.md#the-hosted-instance-botrbaccom). The tokens the server holds stop working |
 | A person on your own copy | Take their address out of `ALLOWED_EMAILS` and redeploy, then **Reset** it on `/admin` ([teams.md](teams.md#remove-a-person)) |
 | Every browser you are signed in with | **Settings → Sign out everywhere** |

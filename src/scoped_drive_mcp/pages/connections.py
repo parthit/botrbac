@@ -64,10 +64,8 @@ def connection_pages(
     login_rate_limited: Callable[[Request], Awaitable[Response | None]],
     twitter: Any = None,
     gmail: Any = None,
-    link: Any = None,
 ) -> ConnectionPages:
-    """`twitter` is pages.twitter.TwitterPages, `gmail` pages.gmail.GmailPages and `link`
-    pages.link.LinkPages:
+    """`twitter` is pages.twitter.TwitterPages and `gmail` pages.gmail.GmailPages:
     connecting and disconnecting them start here like every other service, and the rest
     of their pages live in those modules."""
     ctx = kit.ctx
@@ -125,8 +123,6 @@ def connection_pages(
             return render(request, "error.html", 404, message="Unknown connection.")
         if connection.provider == "gmail" and (ctx.gmail is None or gmail is None):
             return render(request, "error.html", 404, message="Unknown connection.")
-        if connection.provider == "link" and (ctx.link is None or link is None):
-            return render(request, "error.html", 404, message="Unknown connection.")
         limited = await login_rate_limited(request)
         if limited is not None:
             return limited
@@ -139,8 +135,6 @@ def connection_pages(
             return await twitter.start(request)
         if connection.provider == "gmail":
             return await gmail.start(request, drafts=form.get("drafts") == "on")
-        if connection.provider == "link":
-            return await link.start(request)
         if connection.key == "google_drive":
             # An old full-Drive token is revoked before Google's consent screen. Revoking
             # ends this app's whole grant for the account, so doing it after the new
@@ -183,10 +177,6 @@ def connection_pages(
             if ctx.gmail is None or gmail is None:
                 return render(request, "error.html", 404, message="Unknown connection.")
             return await gmail.disconnect(request)
-        if connection.provider == "link":
-            if ctx.link is None or link is None:
-                return render(request, "error.html", 404, message="Unknown connection.")
-            return await link.disconnect(request)
         email = current_actor.get()
         # An old full-Drive token is kept until Google confirms it is revoked, so a failed
         # revoke can be retried. It is never used meanwhile.

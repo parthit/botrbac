@@ -81,12 +81,7 @@ def test_the_way_back_to_a_waiting_connection(owner_c) -> None:
 def test_a_service_that_opens_the_whole_account_says_so_while_connected() -> None:
     from scoped_drive_mcp.connections import CONNECTIONS
 
-    assert {k for k, c in CONNECTIONS.items() if c.whole} == {
-        "onedrive",
-        "twitter",
-        "gmail",
-        "link",
-    }
+    assert {k for k, c in CONNECTIONS.items() if c.whole} == {"onedrive", "twitter", "gmail"}
 
 
 def test_sign_in_mentions_terminal_only_on_the_way_there(p2_app) -> None:

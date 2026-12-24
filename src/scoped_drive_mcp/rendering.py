@@ -397,7 +397,6 @@ _PART_WORDS = {
     "keys": "Keys",
     "vault": "Vault",
     "vault_save": "Save to Vault",
-    "link": "Link",
 }
 
 
@@ -455,10 +454,9 @@ _EXTRA_NAMES = {
     "keys": "Keys",
     "vault": "Vault",
     "vault_save": "saving to Vault",
-    "link": "asking to buy with Link",
 }
 # Ticked, but of no use to an assistant that may only read.
-_EXTRAS_THAT_WRITE = frozenset({"x_write", "gmail_drafts", "vault_save", "link"})
+_EXTRAS_THAT_WRITE = frozenset({"x_write", "gmail_drafts", "vault_save"})
 
 
 def _extra_name(part: str, role: str) -> str:

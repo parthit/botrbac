@@ -65,7 +65,7 @@ SHARED_PREFIXES = (
     "drops:blob:",
 )
 # Counters under `rl:` that are kept per person, not per server (item_vault.py).
-_PERSON_COUNTERS = ("rl:vault:", "rl:vaultapp:", "rl:vaultsave:", "rl:linkask:")
+_PERSON_COUNTERS = ("rl:vault:", "rl:vaultapp:", "rl:vaultsave:")
 # Counters of what someone already used of a shared allowance. They carry a digest, not an
 # address, and expire. Deleting them would hand a new allowance to anyone who deletes their
 # account and signs up again. The counters kept under a digest that is nobody's id
@@ -565,10 +565,6 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         token = record.get("r") or record.get("t") or ""
         return "revoked" if ctx.gmail.oauth.revoke(token) else "unconfirmed"
 
-    def end_link() -> str:
-        # Cancels what is open, deletes the tokens and ends the grant at Link.
-        return str(ctx.link.disconnect()) if ctx.link is not None else "off"
-
     # As the person whose account it is: their vault, lists and Drive client.
     as_them = current_actor.set(email)
     try:
@@ -581,7 +577,6 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         step("onedrive", end_onedrive)
         step("twitter", end_twitter)
         step("gmail", end_gmail)
-        step("link", end_link)
     finally:
         current_actor.reset(as_them)
     return result

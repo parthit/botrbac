@@ -233,14 +233,6 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "gmail_draft_reply": ("saved a reply draft", "save a reply draft"),
     "vault_list": ("looked at the names in your Vault", "look at your Vault"),
     "vault_read": ("read a value from your Vault", "read a value from your Vault"),
-    "link_overview": ("looked at its Link purchases", "look at its Link purchases"),
-    "link_request_purchase": (
-        "asked you to approve a purchase with Link: {item}",
-        "ask for a purchase with Link",
-    ),
-    "link_check_purchase": ("checked a Link purchase: {item}", "check a Link purchase"),
-    "link_get_card": ("got the one-time card for {item}", "get a card from Link"),
-    "link_cancel_purchase": ("cancelled a Link purchase: {item}", "cancel a Link purchase"),
     "vault_save": ("saved an item in your Vault", "save an item in your Vault"),
     "create_shared_doc": ("created a doc in {item}", "create a doc in {item}"),
     "create_shared_folder": ("created a folder in {item}", "create a folder in {item}"),
@@ -258,14 +250,7 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
 
 # The assistant asking "anything new?" on a timer. Hidden unless asked for.
 POLLING_TOOLS = frozenset(
-    {
-        "check_access_request",
-        "check_messages",
-        "list_inbox",
-        "list_links",
-        "get_webhook",
-        "link_check_purchase",
-    }
+    {"check_access_request", "check_messages", "list_inbox", "list_links", "get_webhook"}
 )
 _FOLDER_TOOLS = frozenset(
     {
@@ -308,11 +293,6 @@ _MAIL_BADGES: dict[str, Badge] = {
     "send_file": _SENT,
     "request_link": Badge("pending", "Pairing", "\u25cf"),
     "list_links": _DONE,
-    "link_overview": _DONE,
-    "link_request_purchase": Badge("pending", "Asked", "\u25cf"),
-    "link_check_purchase": _DONE,
-    "link_get_card": Badge("ok", "Card given", "✓"),
-    "link_cancel_purchase": Badge("", "Cancelled", "–"),
     "list_inbox": _DONE,
     "check_messages": _DONE,
     "get_thread": _DONE,
@@ -382,11 +362,6 @@ def _item_text(
         if isinstance(method, str) and isinstance(path, str) and method and path:
             return f"{method} {path}"
         return "an API"
-    if tool.startswith("link_"):
-        shop, amount = record.get("name"), record.get("amount")
-        if isinstance(shop, str) and isinstance(amount, str):
-            return f"{amount} at {_quoted(shop)}"
-        return "a purchase"
     if tool in ("attachments:send", "attachments:read") and isinstance(filename, str):
         # The file's own (cleaned) name, written on the person's Activity only.
         return _quoted(" ".join(filename.split())[:120]) if filename.strip() else "a file"
@@ -431,8 +406,6 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         return FILES_FIX_HREF, "Choose what is allowed"
     if reason.startswith("keys_") or reason == "access_required":
         return "/files?tab=vault", "Open the Vault"
-    if reason in ("link_paused", "link_over_limit", "link_daily_limit", "link_shop_not_allowed"):
-        return "/link", "Change the limits"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
     if reason == "outside_hours":
@@ -457,7 +430,7 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "it was outside the hours you set"
     if reason in ("out_of_scope",):
         return "it isn’t on your list"
-    if reason == "access_required" or reason.startswith(("keys_", "link_")):
+    if reason == "access_required" or reason.startswith("keys_"):
         return _REFUSALS.get(reason, "it isn’t allowed")
     if reason == "not_shared":
         return "it isn’t on your Sharing list"
@@ -533,20 +506,6 @@ _REFUSALS = {
     "gmail_not_connected": "Gmail isn’t connected",
     "gmail_reconnect": "Gmail needs to be connected again",
     "gmail_drafts_not_granted": "you haven’t allowed Gmail drafts",
-    "link_paused": "purchases are paused",
-    "link_over_limit": "it is outside your limits for one purchase",
-    "link_daily_limit": "your limit for 24 hours is used up",
-    "link_shop_not_allowed": "that shop isn’t one you allow",
-    "link_purchase_not_found": "it asked for no such purchase",
-    "link_not_approved": "you haven’t approved that purchase",
-    "link_ended": "that purchase is over",
-    "link_card_given": "that purchase’s card was already handed over",
-    "link_mismatch": "Link’s record didn’t match what was asked, so it was cancelled",
-    "link_refused": "Link refused it",
-    "link_rate_limited": "Link was limiting purchases",
-    "link_unavailable": "Link didn’t answer",
-    "link_not_connected": "Link isn’t connected",
-    "link_reconnect": "Link needs to be connected again",
     "gmail_error": "Gmail returned an error",
     "gmail_rate_limited": "Gmail was limiting calls",
     "gmail_unavailable": "Google didn’t answer",
@@ -892,24 +851,6 @@ def _owner_row(
         "gmail_remove": (
             f"You removed the Gmail label {notion_name} from your assistants’ list.",
             Badge("", "Removed", "–"),
-        ),
-        "link_connect": ("You connected Link.", Badge("ok", "Connected", "✓")),
-        "link_disconnect": ("You disconnected Link.", Badge("", "Disconnected", "–")),
-        "link_limits": (
-            f"You set the limits for Link: {record.get('each')} for one purchase, "
-            f"{record.get('day')} {record.get('currency')} and {record.get('count')} purchases "
-            "in 24 hours.",
-            Badge("", "Changed", "✎"),
-        ),
-        "link_pause": ("You paused purchases with Link.", Badge("", "Paused", "–")),
-        "link_unconfirmed": (
-            "Link didn’t confirm that a purchase was cancelled. Check the Link page.",
-            Badge("pending", "Check", "●"),
-        ),
-        "link_resume": ("You turned purchases with Link on again.", _DONE),
-        "link_cancel": (
-            f"You cancelled a purchase at {notion_name}, {record.get('amount') or ''}.",
-            Badge("", "Cancelled", "–"),
         ),
         "vault_terminal_read": (
             f"{record.get('computer') or 'An agent on one of your computers'} read "

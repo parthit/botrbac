@@ -26,9 +26,6 @@ MICROSOFT_FORM_HOSTS = b"https://login.microsoftonline.com https://login.live.co
 # Connect X does the same with X's consent screen (older links still use twitter.com).
 TWITTER_FORM_HOSTS = b"https://x.com https://twitter.com https://api.x.com"
 
-# Connect Link does the same with Link's sign-in, and "Open in Link" with a purchase.
-LINK_FORM_HOSTS = b"https://link.com https://*.link.com"
-
 # Every page: scripts and everything else only from this site. Sign-in forms redirect to
 # Google, which form-action checks along the redirect chain. frame-ancestors stays none
 # so this site is not embedded.
@@ -46,8 +43,6 @@ STRICT_CSP = (
     + MICROSOFT_FORM_HOSTS
     + b" "
     + TWITTER_FORM_HOSTS
-    + b" "
-    + LINK_FORM_HOSTS
     + b"; "
     b"frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
 )

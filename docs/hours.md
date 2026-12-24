@@ -8,7 +8,7 @@ You set hours in **Connections → Hours**. Each rule says three things:
 | | Choices |
 | --- | --- |
 | **Who** | One connected assistant |
-| **What** | One Vault item (a stored value, or an API key it uses and never sees), one part (Files, Mailbox, Files shared with me, X, Gmail, API keys, Vault, Link), or Everything |
+| **What** | One Vault item (a stored value, or an API key it uses and never sees), one part (Files, Mailbox, Files shared with me, X, Gmail, API keys, Vault), or Everything |
 | **When** | From and until, on the clock of a time zone. Every day, weekdays, weekends, one weekday, or one day only |
 
 ## Example: an account for five minutes a day
@@ -34,10 +34,12 @@ the hours open.
 A card number an assistant has read keeps working after the hours close and after the reads run out. So
 hand over a number that is itself limited, not the card in your wallet:
 
-1. If your server offers [Link](link.md), use it instead: the assistant gets a one-time card for each purchase
-   you approve, and hours on **Link** say when it may ask.
-2. Otherwise get a virtual card with its own spending limit or a single use, which some banks offer. Save it
-   in the [Vault](vault.md) as an item assistants **read**, and set **Reads allowed** to how many times. After the last one the number is erased from the Vault.
+1. Get a virtual card with its own spending limit or a single use. Some banks offer them, and so does
+   Link, Stripe's wallet: its [Link CLI](https://github.com/stripe/link-cli) lets an agent ask for a card
+   for one purchase, which you approve on your phone. An agent that can run that tool needs nothing from
+   the Vault.
+2. Otherwise save the virtual card in the [Vault](vault.md) as an item assistants **read**, and set **Reads
+   allowed** to how many times. After the last one the number is erased from the Vault.
 3. Tick **Vault** for the assistant, choose only it under **Who can read**, and add hours for the item.
 
 Hours and reads both have to allow it. A try outside the hours uses up no read.
