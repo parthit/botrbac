@@ -41,6 +41,10 @@ logger = logging.getLogger("scoped_drive_mcp.store")
 # ---- allowlist -------------------------------------------------------------
 
 
+# AllowEntry.source: added by syncing who the person follows on X.
+SOURCE_FOLLOWS = "follows"
+
+
 @dataclass(frozen=True)
 class AllowEntry:
     id: str
@@ -59,6 +63,9 @@ class AllowEntry:
     # Only on external entries: "read" (default), or "edit" to let the people who can see it
     # have their assistants create, edit and rename inside it (never trash or move).
     access: str = "read"
+    # Only on X accounts: SOURCE_FOLLOWS when syncing who the person follows added it, so a
+    # later sync may take it off again. None is one the person chose, which a sync keeps.
+    source: str | None = None
 
     def to_json(self) -> str:
         data = asdict(self)
@@ -97,6 +104,7 @@ class AllowEntry:
             audience=_audience(data.get("audience")),
             expires_at=data.get("expires_at") or None,
             access=ACCESS_EDIT if data.get("access") == ACCESS_EDIT else ACCESS_READ,
+            source=SOURCE_FOLLOWS if data.get("source") == SOURCE_FOLLOWS else None,
         )
 
 

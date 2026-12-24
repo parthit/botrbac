@@ -29,7 +29,7 @@ follows, sends messages or deletes anything.
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ..auth import current_principal
@@ -37,6 +37,7 @@ from ..paging import read_reach, read_window, window
 from ..policy import PayloadToolError, may_call
 from ..scope import InvalidInputError
 from ..store import TWITTER_EPOCH_KEY, AllowEntry, Allowlist, KeyValueStore, TokenVault
+from ..store.records import SOURCE_FOLLOWS
 from ..untrusted import register, wrap
 from .client import (
     BY_HANDLE,
@@ -84,7 +85,7 @@ MAX_POSTS = 100
 QUERY_CHARS = 200
 # X's limit on a whole recent-search query (on the smaller API plans).
 SEARCH_QUERY_CHARS = 512
-# Accounts one "allow everyone you follow" (or "your followers") adds at most: one page
+# Accounts one sync of who you follow (or "allow your followers") adds at most: one page
 # from X, and one write each to the store.
 MAX_FOLLOWS_IMPORT = FOLLOWS_PAGE
 
@@ -232,12 +233,18 @@ def _user_entry(data: dict[str, Any]) -> AllowEntry | None:
 
 @dataclass(frozen=True)
 class FollowsImport:
-    """What allowing everyone the person follows (or their followers) did."""
+    """What syncing who the person follows (or allowing their followers) did."""
 
     added: int
     already: int
     # X had more accounts than MAX_FOLLOWS_IMPORT; the rest were not added.
     more: bool
+    # Accounts an earlier sync added that the person no longer follows.
+    removed: int = 0
+    # Accounts a sync had added that allowing followers now keeps.
+    kept: int = 0
+    # X gave the whole list. When it did not, nothing was removed.
+    whole: bool = True
 
 
 def _invalid(message: str) -> PayloadToolError:
@@ -1143,9 +1150,11 @@ class TwitterService:
         """Allow, as separate accounts, everyone the connected account follows
         (FOLLOWING) or everyone who follows it (FOLLOWERS), as X lists them now.
 
-        A copy, made once: an account followed later is not added by itself, and one
-        unfollowed later stays allowed until the person removes it. Accounts already
-        allowed are left as they are. At most MAX_FOLLOWS_IMPORT accounts."""
+        FOLLOWING is a sync: it also takes off the accounts an earlier sync added that
+        are no longer followed. It never takes off one the person allowed another way
+        (or one added before syncs were marked), and takes nothing off unless X gave the
+        whole list, so a cut or odd answer cannot remove anyone. FOLLOWERS only adds.
+        Nothing runs by itself. At most MAX_FOLLOWS_IMPORT accounts are read."""
         if which not in (FOLLOWING, FOLLOWERS):
             raise ValueError(which)
         record = self._vault().twitter()
@@ -1163,8 +1172,10 @@ class TwitterService:
                 }
             )
 
-        def run(api: TwitterApi) -> tuple[list[AllowEntry], bool]:
+        def run(api: TwitterApi) -> tuple[list[AllowEntry], bool, bool]:
+            """(accounts, X had more than the cap, X gave the whole list)."""
             found: dict[str, AllowEntry] = {}
+            whole = True
             token: str | None = None
             while len(found) < MAX_FOLLOWS_IMPORT:
                 try:
@@ -1172,29 +1183,65 @@ class TwitterService:
                         record["user_id"], which, MAX_FOLLOWS_IMPORT - len(found), token
                     )
                 except TwitterNotFoundError:
-                    # X answers an account that follows nobody with no data.
-                    return list(found.values()), False
+                    # Nobody to list, or X could not find the account: not proof that
+                    # everyone was unfollowed.
+                    return list(found.values()), False, False
                 data = page.get("data")
-                for item in data if isinstance(data, list) else []:
-                    entry = _user_entry(item) if isinstance(item, dict) else None
-                    if entry is not None and len(found) < MAX_FOLLOWS_IMPORT:
-                        found.setdefault(entry.id, entry)
                 meta = page.get("meta")
+                if not isinstance(data, list) or not data:
+                    # Nobody on this page counts only when X says so, with a count of 0.
+                    whole = whole and isinstance(meta, dict) and meta.get("result_count") == 0
+                    data = []
+                if page.get("errors"):
+                    whole = False
+                for item in data:
+                    entry = _user_entry(item) if isinstance(item, dict) else None
+                    if entry is None or len(found) >= MAX_FOLLOWS_IMPORT:
+                        whole = False
+                    else:
+                        found.setdefault(entry.id, entry)
                 nxt = meta.get("next_token") if isinstance(meta, dict) else None
                 token = nxt if isinstance(nxt, str) and nxt else None
                 if token is None:
-                    return list(found.values()), False
-            return list(found.values()), True
+                    return list(found.values()), False, whole
+            return list(found.values()), True, False
 
-        entries, more = self._run(run, record)
+        entries, more, whole = self._run(run, record)
         existing = self.allowlist.entries()
-        added = 0
+        added = kept = 0
         for entry in entries:
-            if entry.id in existing:
-                continue
-            self.allowlist.add(entry)
-            added += 1
-        return FollowsImport(added=added, already=len(entries) - added, more=more)
+            old = existing.get(entry.id)
+            if old is None:
+                source = SOURCE_FOLLOWS if which == FOLLOWING else None
+                self.allowlist.add(replace(entry, source=source))
+                added += 1
+            elif which == FOLLOWERS and self._still_synced(old):
+                # Now also chosen as a follower, so a later sync keeps it.
+                self.allowlist.add(replace(old, source=None))
+                kept += 1
+        removed = 0
+        if which == FOLLOWING and whole:
+            followed = {entry.id for entry in entries}
+            for entry_id, old in existing.items():
+                if entry_id not in followed and self._still_synced(old):
+                    self.allowlist.remove(entry_id)
+                    removed += 1
+        return FollowsImport(
+            added=added,
+            already=len(entries) - added,
+            more=more,
+            removed=removed,
+            kept=kept,
+            whole=whole,
+        )
+
+    def _still_synced(self, seen: AllowEntry) -> bool:
+        """Whether an entry a sync added is still one, read again just before changing it:
+        the person may have allowed it by handle, or removed it, since the list was read."""
+        if seen.source != SOURCE_FOLLOWS:
+            return False
+        now = self.allowlist.get(seen.id)
+        return now is not None and now.source == SOURCE_FOLLOWS
 
     def remove_accounts(self) -> int:
         """Take every account (not the lists) off the person's X allowlist."""
