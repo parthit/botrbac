@@ -241,6 +241,8 @@ class FollowsImport:
     more: bool
     # Accounts an earlier sync added that the person no longer follows.
     removed: int = 0
+    # Accounts a sync had added that allowing followers now keeps.
+    kept: int = 0
     # X gave the whole list. When it did not, nothing was removed.
     whole: bool = True
 
@@ -1206,7 +1208,7 @@ class TwitterService:
 
         entries, more, whole = self._run(run, record)
         existing = self.allowlist.entries()
-        added = 0
+        added = kept = 0
         for entry in entries:
             old = existing.get(entry.id)
             if old is None:
@@ -1216,6 +1218,7 @@ class TwitterService:
             elif which == FOLLOWERS and self._still_synced(old):
                 # Now also chosen as a follower, so a later sync keeps it.
                 self.allowlist.add(replace(old, source=None))
+                kept += 1
         removed = 0
         if which == FOLLOWING and whole:
             followed = {entry.id for entry in entries}
@@ -1228,6 +1231,7 @@ class TwitterService:
             already=len(entries) - added,
             more=more,
             removed=removed,
+            kept=kept,
             whole=whole,
         )
 

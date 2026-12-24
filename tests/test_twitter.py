@@ -605,11 +605,37 @@ def test_sync_keeps_what_the_person_allowed_themselves(allowed, x, memstore) -> 
     }  # fmt: skip
 
 
-def test_allowing_followers_again_says_they_were_already_allowed(c) -> None:
+def test_allowing_followers_again_says_they_were_already_allowed(c, monkeypatch) -> None:
+    from scoped_drive_mcp.pages import twitter as pages
+    from scoped_drive_mcp.twitter import service
+
     connect(c)
     import_follows(c, "followers")
     import_follows(c, "followers")
     assert "All your followers were already allowed." in c.get("/files?tab=twitter").text
+    monkeypatch.setattr(service, "MAX_FOLLOWS_IMPORT", 1)
+    monkeypatch.setattr(pages, "MAX_FOLLOWS_IMPORT", 1)
+    import_follows(c, "followers")
+    assert "The first 1 of your followers were already allowed." in c.get("/files?tab=twitter").text
+
+
+def test_keeping_a_synced_account_as_a_follower_is_recorded(c, x, capsys) -> None:
+    connect(c)
+    import_follows(c, "following")
+    x.followers[ME] = [CAROL]
+    capsys.readouterr()
+    import_follows(c, "followers")
+    assert '"action":"twitter_import","which":"followers"' in capsys.readouterr().out
+    import_follows(c, "followers")  # nothing left to change
+    assert '"action":"twitter_import"' not in capsys.readouterr().out
+
+
+def test_activity_words_a_sync_and_an_older_import() -> None:
+    record = {"event": "owner", "action": "twitter_import", "decision": "allow", "added": "2"}
+    old = describe({**record, "which": "following"}).text
+    assert "You allowed 2 X accounts from everyone you follow" in old
+    new = describe({**record, "which": "following", "removed": "1"}).text
+    assert "You synced who you follow on X: 2 accounts allowed, 1 removed." in new
 
 
 @pytest.mark.parametrize(

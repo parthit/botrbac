@@ -325,7 +325,8 @@ def twitter_pages(kit: Kit) -> TwitterPages:
             return action_done(request, "error", for_owner(exc, "X refused."), BACK, changed=False)
         except TwitterApiError:
             return action_done(request, "error", "X didn’t answer. Try again.", BACK)
-        if done.added or done.removed:
+        changed = bool(done.added or done.removed or done.kept)
+        if changed:
             audit_owner(
                 "twitter_import", which=which, added=str(done.added), removed=str(done.removed)
             )
@@ -340,14 +341,18 @@ def twitter_pages(kit: Kit) -> TwitterPages:
                 message += " X didn’t give a complete list, so none were removed."
         elif not done.added and not done.already:
             message = "X listed nobody in your followers."
-        elif not done.added and not done.more:
-            message = "All your followers were already allowed."
+        elif not done.added:
+            message = (
+                f"The first {MAX_FOLLOWS_IMPORT:,} of your followers were already allowed. "
+                "The rest weren’t read."
+                if done.more
+                else "All your followers were already allowed."
+            )
         else:
             accounts = "account" if done.added == 1 else "accounts"
             message = f"Allowed {done.added} {accounts} from your followers."
             if done.more:
                 message += f" Only the first {MAX_FOLLOWS_IMPORT:,} were read."
-        changed = bool(done.added or done.removed)
         return action_done(request, "ok", message, BACK, changed=changed)
 
     async def twitter_remove_accounts(request: Request, form: dict[str, str]) -> Response:
