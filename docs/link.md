@@ -128,5 +128,5 @@ way, so a test never turns into a real one. Everyone who can sign in can then co
 | `link_ended` | the purchase was stopped, is over a day old, or belongs to an earlier connection |
 | `link_mismatch` | Link's record was not what was asked, so it was cancelled |
 | `link_purchase_not_found` | this assistant asked for no such purchase |
-| `link_refused`, `link_rate_limited` | Link said no |
+| `link_refused`, `link_rate_limited` | Link said no, or the assistant asked more than 30 times in an hour |
 | `link_unavailable` | Link did not answer; the same call can be tried again |

@@ -820,6 +820,21 @@ class ItemVault:
             current = self._get(item.id)
         return None
 
+    def _give_back(self, taken: VaultItem) -> None:
+        """Undo the count of a read whose value was not handed over."""
+
+        def undo(now: VaultItem) -> VaultItem | None:
+            if now.version != taken.version or now.erased:
+                return None
+            left = None if now.reads_left is None else now.reads_left + 1
+            return replace(now, reads=max(now.reads - 1, 0), reads_left=left)
+
+        try:
+            self._update(taken.id, undo)
+        except Exception:
+            # The store is failing. One read fewer is the safe side.
+            logger.warning("could not give a vault read back", exc_info=True)
+
     def read_for_assistant(self, item_id: str, reason: str, caller: Caller) -> dict[str, Any]:
         """One item's value, for the assistant that asked. Logged whatever happens."""
         why = _clean(reason or "", MAX_REASON)
@@ -892,6 +907,7 @@ class ItemVault:
         if taken is None:
             raise self._unavailable()
         if not self._log(caller, "allow", "ok", item, why):
+            self._give_back(taken)
             raise VaultError(
                 "vault_unlogged",
                 "This read could not be logged, so the value was not handed out. Try again "

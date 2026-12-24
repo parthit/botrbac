@@ -758,13 +758,18 @@ def test_an_app_is_looked_up_again_before_a_value_leaves(vault, now) -> None:
 
 
 def test_a_value_that_cannot_be_logged_does_not_leave(vault, store) -> None:
-    item = vault.add("KEY_A", text=SECRET)
+    item = vault.add("KEY_A", text=SECRET, max_reads=1)
+    working = store.lpush
 
     def down(*_args):
         raise RuntimeError("store down")
 
     store.lpush = down
     assert refused(vault, item.id) == "vault_unlogged"
+    # Nothing was handed over, so its one read is still there.
+    store.lpush = working
+    assert vault.get(item.id).reads == 0
+    assert vault.read_for_assistant(item.id, "deploying", BOT)["value"] == SECRET
 
 
 def test_an_assistant_cannot_push_a_read_out_of_the_log(vault, clock) -> None:

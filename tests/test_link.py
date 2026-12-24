@@ -1268,3 +1268,11 @@ def test_activity_lines() -> None:
            "amount": "3.00 USD", "purchase_id": "buy_1"}  # fmt: skip
     assert "3.00 USD at “Paper”" in describe(row).text
     assert current_principal.get() is None
+
+
+def test_an_assistant_in_a_loop_is_stopped_from_asking(ready, world_link) -> None:
+    c, token = ready
+    for _ in range(link_module.ASKS_PER_HOUR):
+        ok(buy(c, token))  # the same purchase each time: it is asked for once
+    assert refused(buy(c, token))["error"] == "link_rate_limited"
+    assert [n for n, *_ in world_link.calls].count("create") == 1

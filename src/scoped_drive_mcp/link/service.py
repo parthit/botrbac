@@ -68,6 +68,8 @@ MOST_EACH = {code: 100_000 if places == 0 else 50_000 for code, places in CURREN
 MOST_COUNT = 10
 MAX_SHOPS = 50
 SHOP_CHARS = 100
+# How often one connection may ask in an hour, answered or not: a loop costs little.
+ASKS_PER_HOUR = 30
 WHY_CHARS = 400
 
 ASKING = "asking"  # written down before Link was asked
@@ -593,6 +595,14 @@ class LinkService:
         if len(reason) < 15:
             raise _invalid("what must say what you are buying and why, in a sentence.")
         self._fits(settings, host, units, code)
+
+        digest = hashlib.sha256((caller.grant_id or "").encode()).hexdigest()[:32]
+        if self.store.incr(f"rl:linkask:{digest}", 3600) > ASKS_PER_HOUR:
+            raise _refusal(
+                "link_rate_limited",
+                "You asked too often in the last hour. Stop asking, and tell your human.",
+                retryable=False,
+            )
 
         now = int(self.clock())
         before = self.purchases()

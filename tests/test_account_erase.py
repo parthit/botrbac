@@ -86,6 +86,7 @@ OWN = {
     "requests:index",
     "requests:pending",
     "requests:pending_ready",
+    "rl:linkask:*",
     "rl:vault:*",
     "rl:vaultapp:*",
     "rl:vaultsave:*",
