@@ -29,6 +29,7 @@ from ..policy import TEAMWORK_TICKED, chosen_features, switches_off
 from ..wag import WagError
 from .account import browser_rows
 from .common import ROLE_LABELS, SESSION_MAX_AGE, WAKE_HOME, beside, describe_mime
+from .hours import hours_view
 from .kit import FormHandler, Handler, Kit
 
 # Invites made from the dashboard that nobody has joined yet. Each press of "Invite someone"
@@ -209,6 +210,7 @@ def settings_pages(
                     "agent_role": g.agent_role,
                     "created_at": g.created_at,
                     "last_used": g.last_used,
+                    "hours": g.hours,
                     "ends_at": g.ends_at,
                     "paired_with": ", ".join(m["name"] for m in mates.get(g.id, [])) or None,
                     "mates": mates.get(g.id, []),
@@ -288,10 +290,28 @@ def settings_pages(
         def gather() -> dict[str, Any]:
             entries = ctx.allowlist.entries()
             roles = ctx.agent_roles.all() if ctx.agent_roles is not None else []
+            assistants = assistant_rows(email)
+            vault_items = ctx.item_vault.items() if ctx.item_vault is not None else []
             return {
                 "rows": ctx.connection_rows(),
                 "unoffered": ctx.unoffered_connections(),
-                **assistant_rows(email),
+                **assistants,
+                **hours_view(
+                    assistants["assistants"],
+                    vault_items,
+                    (
+                        name
+                        for name, shown in (
+                            ("mailbox", ctx.mailbox is not None),
+                            ("shared", ctx.shared_with_me is not None),
+                            ("x", ctx.twitter is not None),
+                            ("gmail", ctx.gmail_offered()),
+                            ("keys", ctx.keys is not None),
+                            ("vault", ctx.item_vault is not None),
+                        )
+                        if shown
+                    ),
+                ),
                 "roles_on": ctx.agent_roles is not None,
                 "wag_on": ctx.mcp_oauth is not None and ctx.mcp_oauth.wag_on,
                 "wag_hosts": ctx.mcp_oauth.wag_keys.hosts
@@ -305,7 +325,7 @@ def settings_pages(
                 "gmail_feature": ctx.gmail_offered(),
                 "keys_feature": ctx.keys is not None,
                 "vault_feature": ctx.item_vault is not None,
-                "vault_used": ctx.item_vault is not None and bool(ctx.item_vault.items()),
+                "vault_used": bool(vault_items),
                 "features_shown": ",".join(
                     name
                     for name, shown in (

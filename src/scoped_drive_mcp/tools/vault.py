@@ -48,6 +48,7 @@ def register(mcp: FastMCP, vault: ItemVault | None) -> None:
             app_tag(principal.grant_id) if principal.grant_id else None,
             grant=principal.grant_id,
             sees_all=VAULT_ALL not in principal.tools_off,
+            hours=principal.hours,
         )
 
     def run(item_id: str | None = None, reason: str = "") -> dict[str, Any]:

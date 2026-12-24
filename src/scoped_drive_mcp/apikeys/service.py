@@ -34,8 +34,10 @@ from typing import Any
 
 from ..auth import current_principal
 from ..config import Role
+from ..hours import Closed
+from ..hours import item as hours_item
 from ..item_vault import ItemVault, VaultItem
-from ..policy import PayloadToolError
+from ..policy import PayloadToolError, outside_hours
 from ..scope import InvalidInputError
 from ..store import KeyValueStore
 from ..store.keys import API_KEY_ENDPOINTS_KEY, API_KEY_NOTES_KEY, API_KEYS_KEY
@@ -514,6 +516,11 @@ class KeysService:
         grant = principal.grant_id if principal else None
         return grant is not None and grant in key.readers
 
+    def _closed(self, key: ApiKey) -> Closed | None:
+        """Whether the calling assistant is outside the hours its owner set for this key."""
+        principal = current_principal.get()
+        return principal.hours.closed(hours_item(key.id)) if principal else None
+
     def _need(self, key_id: object) -> ApiKey:
         """The key an assistant named. One answer whether it does not exist, is paused or
         ended, or is not for this app, so the tool does not say which."""
@@ -524,6 +531,9 @@ class KeysService:
                 "No key with that key_id is available to you. Call keys_list for the keys "
                 "you can use; your human adds and removes them in the Bot RBAC Vault.",
             )
+        closed = self._closed(key)
+        if closed is not None:
+            raise PayloadToolError(outside_hours(closed))
         return key
 
     def _counter(self, key_id: str) -> str:
@@ -537,7 +547,9 @@ class KeysService:
 
     def _describe(self, key: ApiKey) -> dict[str, Any]:
         now = self.clock()
+        closed = self._closed(key)
         return {
+            **({"open_now": False, **closed.fields()} if closed else {}),
             "key_id": key.id,
             "name": key.name,
             "description": key.description,

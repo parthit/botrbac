@@ -73,6 +73,7 @@ What the Vault does for every item, it does for a key:
 - **New value** replaces the key (after you rotated it at the API, say). Its limits, endpoints and notes
   stay.
 - **Who can use** narrows it to the assistants you tick. It starts as every assistant with Keys on.
+- **Hours** let one assistant use it only at set times ([hours.md](hours.md)).
 - **Pause** stops every call with it until you resume it. **Keep it for** erases the value after a time.
 - **Delete** removes the key with its limits, endpoints and notes.
 
@@ -199,6 +200,7 @@ and its notes, and the first two are [signed](security-details.md#signed-records
 | `keys_endpoint_blocked` | the person blocked this endpoint | do not try another way; tell the human |
 | `keys_daily_limit` | the key reached its calls for the day | stop; tell the human |
 | `keys_too_many_waiting` | 20 endpoints of this key already wait for the person | tell the human to decide them |
+| `outside_hours` | the person allows this key only at set times ([hours.md](hours.md)) | call again at `opens_at` |
 | `keys_not_found` | no key with that `key_id` is available to this assistant: it does not exist, is paused or ended, or the person did not tick this assistant for it. The answer is the same for all of them | call `keys_list` |
 | `keys_host_failed` | the host could not be looked up or reached, or is not public (`reason` says which) | after a timeout, check before repeating a write |
 | `keys_unreadable` | the key's stored value can no longer be opened | tell the human to save a new value for it in the Vault |

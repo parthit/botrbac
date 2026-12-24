@@ -436,6 +436,8 @@ What is kept in the store, how it is encrypted, and why a copied record does not
     choices of what assistants may do work the same way: a connection made or remade since this
     version says they were written down, and a missing choice then counts as off. An access token
     carries its own end time.
+    The [hours](hours.md) of an app work like its switches: its signed grant says hours were saved, and a
+    missing or unreadable hours record then closes everything for that app.
   - **What signing does not stop.** Someone who copied signed records earlier and can still write to the
     store can put them back: an app you disconnected can be restored that way until its tokens end (an
     hour for access, 30 days from connection for refresh). Someone who can read the store can see open

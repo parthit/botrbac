@@ -36,6 +36,7 @@ sequenceDiagram
   (1 to 1000). When either runs out the value is erased from storage; the item's row stays, marked
   **Ended** or **Used up**, until you delete it or save a new value. A value with an end date is
   stored with that expiry, so the store drops it at that time even if nobody opens the Vault again.
+- **Hours** let one assistant read an item only at set times: [hours.md](hours.md).
 - **Pause** hides an item from assistants and refuses reads until you **Resume** it.
 - At most 100 items per person. One item is handed out at most 30 times an hour, to all assistants
   together, so an assistant stuck in a loop cannot fill the log.

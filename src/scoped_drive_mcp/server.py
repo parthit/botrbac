@@ -110,8 +110,9 @@ from .policy import (
     CodedToolError,
     coded_error_result,
     guarded_tool,
-    has_permission,
+    holds_permission,
     may_call,
+    may_call_now,
     record_bad_arguments,
     require,
 )
@@ -390,7 +391,7 @@ class ScopedFastMCP(FastMCP):
 
         def may_use(what: str) -> bool:
             if what in ATTACHMENT_PERMISSIONS:
-                return has_permission(principal, what)
+                return holds_permission(principal, what)
             return what in shown
 
         out = []
@@ -562,7 +563,7 @@ class ScopedFastMCP(FastMCP):
             or principal is None
             or not principal.email
             or not principal.grant_id
-            or not may_call(principal, "check_messages")
+            or not may_call_now(principal, "check_messages")
             or not isinstance(result, tuple)
             or len(result) != 2
             or not isinstance(result[1], dict)

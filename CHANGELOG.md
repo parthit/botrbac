@@ -36,6 +36,9 @@ A summary; each item is described in full below.
 
 ### Added
 
+- **Hours:** let one assistant use something only at set times, such as one API key from 05:00 to 05:05 each day.
+  A rule covers one Vault item, one part (Files, Mailbox, Gmail and so on) or everything, under **Connections →
+  Hours**. Outside them a call is refused with when it opens next. [docs/hours.md](docs/hours.md)
 - **Setting up is easier to follow, for people and for coding agents.** The self-hosting guide and
   [docs/agent-setup.md](docs/agent-setup.md) start with your site's address, so you visit Google's console
   once, and their checks catch a setup that is only half done. [docs/README.md](docs/README.md) and

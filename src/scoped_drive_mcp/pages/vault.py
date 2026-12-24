@@ -37,6 +37,7 @@ REFUSED_WORDS = {
     "too_many_reads": "refused: too many reads in an hour",
     "unreadable": "failed: the stored value could not be read",
     "not_allowed": "refused: you haven’t turned this item on for it",
+    "outside_hours": "refused: outside the hours you set",
     "use_only": "refused: this key is used for API calls, never read",
 }
 STATE_WORDS = {

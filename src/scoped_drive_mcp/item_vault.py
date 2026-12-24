@@ -36,6 +36,8 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .hours import ANY_TIME, Closed, Hours
+from .hours import item as hours_item
 from .store import KeyValueStore, utc_now
 from .store.wrappers import purpose_fernet
 from .untrusted import register, wrap
@@ -94,6 +96,7 @@ REFUSED_BUSY = "too_many_reads"
 REFUSED_UNREADABLE = "unreadable"
 REFUSED_NOT_ALLOWED = "not_allowed"
 REFUSED_USE_ONLY = "use_only"
+REFUSED_OUTSIDE_HOURS = "outside_hours"
 
 # What an item used for API calls names (VaultItem.api): the host and base path its
 # value may be sent to, and the header it goes in.
@@ -103,13 +106,14 @@ API_FIELDS = ("host", "base", "auth")
 class VaultError(Exception):
     """A Vault action that was refused, with a stable code and words for the caller."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, **more: Any) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.more = more
 
     def payload(self) -> dict[str, Any]:
-        return {"error": self.code, "message": self.message}
+        return {"error": self.code, "message": self.message, **self.more}
 
 
 @dataclass(frozen=True)
@@ -237,11 +241,16 @@ class Caller:
     # Its owner turned the app's Vault switch on, so it reads every item that names no
     # readers. Off, it reads only the items that name it (the ones it saved, at first).
     sees_all: bool = True
+    # When its owner lets it use what it has (hours.py): here, single items.
+    hours: Hours = ANY_TIME
 
     def may_read(self, item: "VaultItem") -> bool:
         if item.readers is None:
             return self.sees_all
         return self.grant is not None and self.grant in item.readers
+
+    def closed(self, item: "VaultItem") -> Closed | None:
+        return self.hours.closed(hours_item(item.id))
 
 
 def terminal_reader(terminal_id: str) -> str:
@@ -699,13 +708,21 @@ class ItemVault:
         ]
         listed.sort(key=lambda i: (i.name.lower(), i.id))
         return {
-            "items": [i.for_assistant() for i in listed],
+            "items": [self._listed(i, caller) for i in listed],
             "values_hidden": True,
             "note": (
                 "Values are not listed. Call vault_read with an item's id, and why you "
                 "need it, to get one value; each read is logged for your human."
             ),
         }
+
+    @staticmethod
+    def _listed(item: VaultItem, caller: Caller) -> dict[str, Any]:
+        """An item outside its hours is still listed, with when it opens: the assistant may
+        read it then, and has to know to come back."""
+        closed = caller.closed(item)
+        out = item.for_assistant()
+        return out if closed is None else {**out, "open_now": False, **closed.fields()}
 
     def _unavailable(self) -> VaultError:
         return VaultError(
@@ -767,6 +784,15 @@ class ItemVault:
         if state != "on":
             self._log_refusal(caller, item.erased or state, item, why)
             raise self._unavailable()
+        closed = caller.closed(item)
+        if closed is not None:
+            self._log_refusal(caller, REFUSED_OUTSIDE_HOURS, item, why)
+            raise VaultError(
+                REFUSED_OUTSIDE_HOURS,
+                closed.sentence(),
+                retryable=closed.opens_at is not None,
+                **closed.fields(),
+            )
         if self.store.incr(f"rl:vault:{item.id}", _HOUR) > READS_PER_HOUR:
             self._log_refusal(caller, REFUSED_BUSY, item, why)
             raise VaultError(

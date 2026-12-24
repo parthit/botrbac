@@ -2055,6 +2055,13 @@
     show(true);
     if (document.readyState !== "complete") window.addEventListener("load", function () { show(true); });
   })();
+  // Hours: start with the reader's own time zone. The server checks whatever is sent.
+  (function () {
+    var zone = window.Intl && Intl.DateTimeFormat && Intl.DateTimeFormat().resolvedOptions().timeZone;
+    Array.prototype.forEach.call(document.querySelectorAll("input[data-local-zone]"), function (el) {
+      if (zone) el.value = zone;
+    });
+  })();
   // An assistant's card saves itself: changing the access level or ticking a box posts the
   // form in the background and says so in a toast. If the server refuses, the card goes back
   // to what is saved. Without this script the card keeps its Save changes button.

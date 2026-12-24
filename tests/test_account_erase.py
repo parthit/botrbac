@@ -211,7 +211,16 @@ def shared(email: str, n: str) -> Rows:
         "oauth:wagtenant:*": [(f"oauth:wagtenant:{_digest(tenant)}", s, grant)],
         **{
             f"oauth:{kind}:*": [(f"oauth:{kind}:{grant}", s, "1")]
-            for kind in ("role", "rolechosen", "rolepinned", "features", "label", "seen", "revoked")
+            for kind in (
+                "role",
+                "rolechosen",
+                "rolepinned",
+                "features",
+                "hours",
+                "label",
+                "seen",
+                "revoked",
+            )
         },
         "bridge:user:*": [(f"bridge:user:{email}", "hash", f"{link}=2026")],
         "bridge:link:*": [(f"bridge:link:{link}", s, pair)],

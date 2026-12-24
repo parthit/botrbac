@@ -78,6 +78,7 @@ from .pages.consent import consent_pages
 from .pages.drops import drop_pages
 from .pages.files import file_pages
 from .pages.gmail import gmail_pages
+from .pages.hours import hours_pages
 from .pages.inbox import inbox_pages
 from .pages.keys import keys_pages
 from .pages.kit import Handler, Kit
@@ -652,6 +653,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
     admin = admin_pages(kit)
     consent = consent_pages(kit)
     account = account_pages(kit)
+    times = hours_pages(kit)
     prefs = settings_pages(
         kit,
         drive_row_connected=conn.drive_row_connected,
@@ -798,6 +800,8 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route(
             "/oauth/grants/features", csrf_protected(prefs.oauth_grant_features), methods=["POST"]
         ),
+        Route("/hours/add", csrf_protected(times.hours_add), methods=["POST"]),
+        Route("/hours/remove", csrf_protected(times.hours_remove), methods=["POST"]),
         Route(
             "/settings/notifications",
             csrf_protected(prefs.notifications_save),

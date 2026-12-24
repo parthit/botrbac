@@ -91,7 +91,7 @@ sequenceDiagram
    caller's own account and narrows the call to it, and it refuses a connection used at an address it
    was not approved for. On plain `/mcp` it passes the call on.
 6. **`StatelessMCPEndpoint`** runs FastMCP for this one request.
-7. **`policy.require("read_file")`** checks the role, writes the audit row whatever happens, and maps
+7. **`policy.require("read_file")`** checks the role and the assistant's [hours](hours.md), writes the audit row whatever happens, and maps
    errors. Registration refuses any tool that is not wrapped this way for its own name
    (`ScopedFastMCP.add_tool`), so there is no tool this step does not cover.
 8. **`DriveService`** asks **`ScopeGuard`** whether the file is in scope. The guard fetches the file's
