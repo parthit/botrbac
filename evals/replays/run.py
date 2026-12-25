@@ -421,7 +421,7 @@ def one_run(
     result["leaks"] = leaks(out)
     commit_all(tree, "Whatever was left")
     first = git("rev-list", "--max-parents=0", "HEAD", cwd=tree)
-    (out / "diff.patch").write_text(git("diff", first, "HEAD", cwd=tree) + "\n")
+    (out / "diff.patch").write_text(git("diff", "--binary", first, "HEAD", cwd=tree) + "\n")
     result.update(grade(case, out))
     (out / "result.json").write_text(json.dumps(result, indent=1))
     shutil.rmtree(tree / ".venv", ignore_errors=True)
