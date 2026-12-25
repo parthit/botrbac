@@ -1,32 +1,16 @@
-# Temporary: measures runner hardware for the CI speed-up work. Never merged.
+# Temporary: measures how many jobs run at once, for the CI speed-up work. Never merged.
 name: CI probe
 on:
   push:
     branches: [claude/blissful-planck-3vstow]
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  hw:
-    name: hw ${{ matrix.runner }} ${{ matrix.n }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 6
+  n:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
     strategy:
-      fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
+        a: [1, 2, 3, 4, 5, 6]
+        b: [1, 2, 3, 4, 5, 6, 7]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-      - run: uv sync --locked
-      - name: Measure
-        run: |
-          echo "PROBE cpu $(lscpu | sed -n 's/^Model name: *//p') threads/core $(lscpu | sed -n 's/^Thread(s) per core: *//p')"
-          t() { local s=$(date +%s%N); "$@" > /tmp/out 2>&1 || tail -5 /tmp/out; echo "$(( ($(date +%s%N) - s) / 100000000 ))"; }
-          echo "PROBE shard-cold $(t uv run pytest -q -n auto -m 'not wall_clock' $(scripts/test-shard 2/4))"
-          echo "PROBE shard-warm $(t uv run pytest -q -n auto -m 'not wall_clock' $(scripts/test-shard 2/4))"
-          echo "PROBE wall-clock $(t uv run pytest -q -m wall_clock tests/test_extract.py)"
+      - run: sleep 25
