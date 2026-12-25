@@ -1018,8 +1018,9 @@ fieldset.roles { padding-top: 0; }
 
 /* ---- Navigation restructure (Files · Requests · Sharing, Settings) -------------- */
 /* One row on wider screens; if it still does not fit it scrolls sideways. Phones wrap it
-   instead (below), so no tab is hidden off the edge. The base line is an inset shadow
-   because overflow would clip a tab border pulled over a real border. */
+   instead (below), so no tab is hidden off the edge. The row's base line is an inset shadow
+   because overflow would clip a tab border pulled over a real border; on phones each tab
+   draws it too (below). */
 .tabs {
   display: flex;
   gap: 4px;
