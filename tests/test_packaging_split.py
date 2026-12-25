@@ -166,9 +166,9 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
     install = CI.split("\n  install:\n", 1)[1]
     # 3.12 is the `test` job (.python-version); the rest have their own test job.
     assert f"python: {claimed[1:]}".replace("'", '"') in compat
-    assert f"python: {claimed}".replace("'", '"') in install
-    assert "runs-on: ubuntu-latest" in install
-    assert "run: scripts/smoke-install" in install and "needs: package" in install
+    assert "runs-on: ubuntu-latest" in install and "needs: package" in install
+    for word in claimed:
+        assert f"run: scripts/smoke-install dist/*.whl {word}\n" in install
     # macOS: the one macOS job installs the same wheel with the oldest and newest Python.
     macos = CI.split("\n  cli-macos:\n", 1)[1].split("\n  compat:\n", 1)[0]
     assert "runs-on: macos-latest" in macos and "needs: package" in macos
@@ -183,69 +183,12 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
     assert systems == {"Operating System :: MacOS", "Operating System :: POSIX :: Linux"}
 
 
-def _cli_changed(*paths: str) -> bool:
-    done = subprocess.run(  # noqa: S603
-        ["bash", str(REPO / "scripts" / "cli-changed")],  # noqa: S607
-        input="".join(f"{p}\n" for p in paths),
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    assert done.returncode in (0, 1), done.stderr
-    return done.returncode == 0
-
-
-def test_a_pull_request_runs_the_macos_job_only_when_it_changes_the_cli() -> None:
+def test_only_a_pull_request_skips_the_macos_job() -> None:
     macos = CI.split("\n  cli-macos:\n", 1)[1].split("\n  compat:\n", 1)[0]
-    assert "    if: needs.package.outputs.cli == 'true'\n" in macos
-    package = CI.split("\n  package:\n", 1)[1].split("\n  install:\n", 1)[0]
-    assert "      cli: ${{ steps.cli.outputs.changed }}\n" in package
-    assert (
-        "fetch-depth: 2" in package
-        and "scripts/cli-changed || { [ $? -eq 1 ] && changed=false; }" in package
-    )
-    # Anything but a pull request (main, the weekly run, a release) always runs it, and so
-    # does a diff that cannot be read: the answer starts as true.
-    step = package.split("id: cli\n", 1)[1].split("\n      - uses:", 1)[0]
-    assert step.index("changed=true") < step.index('"$EVENT" = pull_request')
-
-    for path in (
-        "src/botrbac_cli/main.py",
-        "src/botrbac_cli/sandbox/run.py",
-        "src/scoped_drive_mcp/terminal/ingest.py",
-        "tests/test_terminal_cli.py",
-        "tests/terminal_helpers.py",
-        "tests/dash.py",
-        "tests/conftest.py",
-        "scripts/smoke-install",
-        "scripts/cli-changed",
-        "pyproject.toml",
-        "uv.lock",
-        ".github/workflows/ci.yml",
-    ):
-        assert _cli_changed("docs/faq.md", path), path
-    assert not _cli_changed()
-    assert not _cli_changed(
-        "src/scoped_drive_mcp/grants.py",
-        "src/scoped_drive_mcp/templates/browse.html",
-        "tests/test_kept_out.py",
-        "docs/security.md",
-        "CHANGELOG.md",
-    )
-    assert "git diff --name-only --no-renames HEAD^1 HEAD" in package
-    # A test file of its own kind runs on Linux only.
-    assert not _cli_changed("tests/test_scope.py")
-    # Whatever the terminal tests import from tests/ is on the list.
-    shared: set[str] = set()
-    for path in (REPO / "tests").glob("test_terminal_*.py"):
-        text = path.read_text()
-        shared |= set(re.findall(r"^\s*from tests\.(\w+) import", text, re.M))
-        for names in re.findall(r"^\s*from tests import ([\w, ]+)", text, re.M):
-            shared |= {n.strip() for n in names.split(",")}
-    assert "dash" in shared and "terminal_helpers" in shared
-    for name in sorted(shared):
-        assert _cli_changed(f"tests/{name}.py"), name
-    # Every test file the job runs is on the list.
+    # main, the weekly run, a manual run and a release (which calls ci.yml) all run it.
+    assert re.findall(r"^    if: .+$", macos, re.M) == [
+        "    if: github.event_name != 'pull_request'"
+    ]
     assert 'uv run pytest -q -n auto -m "not wall_clock" tests/test_terminal_*.py' in macos
 
 

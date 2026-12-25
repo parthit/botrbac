@@ -235,7 +235,7 @@ def test_botrbac_cli_does_not_import_the_server() -> None:
 def test_check_script_runs_every_ci_command() -> None:
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     job = ci.split("\n  audit:", 1)[0]
-    # CI runs the suite in shares, `$(scripts/test-shard 1/4)`; the script runs all of it.
+    # CI runs the suite in shares, `$(scripts/test-shard 1/3)`; the script runs all of it.
     commands = {
         re.sub(r" \$\(scripts/test-shard .*\)$", "", line.strip().removeprefix("run:").strip())
         for line in job.splitlines()

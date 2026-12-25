@@ -313,10 +313,10 @@ A summary; each item is described in full below.
   3.12, 3.13 and 3.14. macOS runners are scarce, and a job that waits too long for one is cancelled
   and marks the run failed without running anything. See
   [docs/maintainers/releasing.md](docs/maintainers/releasing.md).
-- **CI: the macOS job runs on a pull request only when the CLI changes.** "CLI tests and install
-  (macOS)" shows as skipped on a pull request that leaves the CLI, its tests and the packaging alone
-  (`scripts/cli-changed` has the list). `main`, the weekly run and a release always run it. A
-  server-only pull request no longer turns red because no macOS runner was free.
+- **CI: pull requests no longer wait for a macOS runner.** "CLI tests and install (macOS)" runs on
+  `main`, every week, before a release and when you run CI by hand on a branch, and shows as skipped on
+  a pull request. Waiting for a free macOS runner often took longer than all the other jobs together,
+  and turned runs red when none came.
 - **Terminal: `site`, `site-off`, `site-read` and `tab-guard` are reserved server names**, as `cmd` is.
   `botrbac servers add site` is refused, and an MCP server already called one of them is checked as
   `<name>-upstream/…`, so a role that named its tools as `site/…` needs `site-upstream/…` instead.
