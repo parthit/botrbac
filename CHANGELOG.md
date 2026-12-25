@@ -382,6 +382,7 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- On a phone, the tabs in Inbox and the other pages sit on one line across the page. Inbox showed two.
 - The public self-hosting guide's commands for running a copy on your computer printed the secrets without
   saving them, so the site never finished setting up. It also said there were no releases yet.
 - **A waiting request says when its file is already open.** After you allowed a folder, a request for a file

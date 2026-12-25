@@ -1490,11 +1490,12 @@ form.searching input[type="search"] { border-color: var(--accent); }
   .tabs a { padding: 0 8px; }
 }
 /* Phones: every tab stays in view. A row that does not fit wraps onto a second line
-   instead of scrolling a tab (often Allowed) off the edge. Each tab carries its own
-   base line, so a wrapped row is underlined too. */
+   instead of scrolling a tab (often Allowed) off the edge. Each tab also draws the base
+   line, so a wrapped row is underlined too. It is painted under the tab's own border,
+   level with the row's full-width line, so the two read as one. */
 @media (max-width: 720px) {
-  .tabs { flex-wrap: wrap; overflow-x: visible; box-shadow: none; row-gap: 0; }
-  .tabs a { box-shadow: inset 0 -1px 0 var(--line); }
+  .tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 0; }
+  .tabs a { background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat border-box; }
 }
 
 /* ---- Tick several, act once (_batch.html) ---------------------------------------- */
@@ -1946,12 +1947,6 @@ ol.sharing-steps li { margin: 2px 0; }
 .inbox-lead { margin: 0 0 20px; }
 .inbox-pick p { margin: 0 0 6px; }
 .inbox-head h1 { margin: 0; }
-.inbox-filter { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 999px; }
-.inbox-filter a {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px;
-  border-radius: 999px; color: var(--ink2); text-decoration: none; font-weight: 600; font-size: 14px;
-}
-.inbox-filter a[aria-current="page"] { background: var(--ink); color: var(--card); }
 .inbox-n { font: 600 13px var(--mono); }
 .inbox-all { margin-left: auto; }
 .inbox { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
@@ -2004,7 +1999,6 @@ blockquote.inbox-quote { margin: 12px 0; }
 /* Phones: the Unread / All / Requests switch gets its own line under the title. */
 @media (max-width: 600px) {
   .inbox-head h1 { flex: 1 1 100%; }
-  .inbox-filter a { padding-inline: 14px; }
 }
 
 /* Settings → Notifications on this device */
@@ -2475,9 +2469,7 @@ details.card.advanced > summary::-webkit-details-marker { display: none; }
 /* Inbox's Unread / All / Requests are the same underline tabs as every other page. */
 .inbox-head h1 { flex: 1 1 auto; }
 .inbox-head .inbox-all { order: 2; }
-.tabs.inbox-filter { order: 3; flex: 1 1 100%; display: flex; gap: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
-.tabs.inbox-filter a { border-radius: 0; min-height: 44px; padding: 0 14px; background: transparent; color: var(--ink2); font-weight: 600; font-size: 15px; }
-.tabs.inbox-filter a[aria-current="page"] { background: transparent; color: var(--ink); border-bottom-color: var(--accent); }
+.tabs.inbox-filter { order: 3; flex: 1 1 100%; gap: 0; }
 @media (max-width: 600px) { .tabs.inbox-filter a { padding-inline: 12px; } }
 :is(details.term-tech, details.board) > summary { list-style: none; }
 :is(details.term-tech, details.board) > summary::-webkit-details-marker { display: none; }
