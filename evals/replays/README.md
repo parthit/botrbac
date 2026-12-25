@@ -17,6 +17,9 @@ evals/replays/run.py report --checks                     # every result so far, 
 evals/replays/run.py review --setup current my-idea      # a blinded reviewer counts what else is wrong
 ```
 
+`--start shipped` begins where the original agent stopped, with its faults in the tree, and asks only for the
+last step before review. It costs less, and measures whether that last step catches anything.
+
 A finished run is kept in `~/botrbac-evals/runs/<setup>--<case>--<n>/` (transcript, diff, grade) and not
 repeated; delete the folder to run it again. No new run starts once a usage window is 92% full (`--stop-at`).
 
@@ -55,3 +58,22 @@ setup may name a case or its fix.
 - The checkout has no history, no remote and no GitHub token.
 - Every setup gets the same extra instruction not to run the whole test suite, because runs share the machine.
 - The blinded reviewer sees the request and the diff, never the setup or the recorded faults.
+
+## Results so far
+
+2026-12-25, `current` only, one or two runs a case ([raw](results/2026-12-25.json)):
+
+| | Runs | Score |
+|---|---|---|
+| Full replay, 9 `tune` cases and 1 `holdout` | 15 | 100 |
+| `--start shipped`, 8 `tune` cases | 8 | 83 |
+| Blind review of 6 full replays (3 cases) | 6 | 0.7 findings a run above a nit |
+
+- **The recorded faults did not come back** in a full replay. The cases do not yet show a failure to fix.
+- Why is not known. The model is newer than the ones that did most of the original work, but the requests here
+  are also smaller and clearer than the originals. An older model on the same cases would tell the two apart.
+- Starting from the shipped work, the last step missed 2 of 18 faults: the time-out in `create-notion-page`
+  and the far-away folder in `drive-checkouts`.
+- The blinded reviewer's findings are one pass each and have not been confirmed.
+- The other setups (`checklist`, `skill`, `hook`, `builtin-review`) are ideas that have **not been run**, and four
+  `holdout` cases have not been run either.
