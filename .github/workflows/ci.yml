@@ -403,7 +403,9 @@ jobs:
   # phone width, light and dark, against axe's WCAG 2.2 AA rules, and the clicks people rely on.
   dashboard:
     name: Dashboard (Chromium)
-    runs-on: ubuntu-latest
+    # An ARM runner, free like the x64 one: five screen sizes at once keep all four cores
+    # busy, and there each is a whole core.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
