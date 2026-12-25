@@ -6,32 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  dash:
-    name: dash ${{ matrix.os }} ${{ matrix.n }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
-        n: [1, 2, 3, 4, 5]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-      - run: uv sync --locked
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: tests/browser/package-lock.json
-      - name: Chromium
-        run: tests/browser/install --only-shell
-      - name: Pages
-        run: lscpu | grep "Model name"; node tests/browser/dashboard/run.mjs
   codeql:
     name: codeql ${{ matrix.skip }} ${{ matrix.n }}
     runs-on: ubuntu-latest
@@ -49,6 +23,7 @@ jobs:
         with:
           languages: python
           build-mode: none
+          queries: security-extended
           config: ${{ matrix.skip == 'no-tests' && '{"paths-ignore":["tests","evals"]}' || '{}' }}
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
