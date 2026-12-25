@@ -363,14 +363,10 @@ jobs:
   # on each Python it claims, and run: scripts/smoke-install. On Linux here; the macOS job
   # above does the same on a Mac.
   install:
-    name: Install (Linux, Python ${{ matrix.python }})
+    name: Install (Linux)
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -383,8 +379,18 @@ jobs:
           name: package-check
           path: dist/
 
-      - name: Install and run
-        run: scripts/smoke-install dist/*.whl "${{ matrix.python }}"
+      # One after the other in one job: each takes about six seconds, and a job of its own
+      # nine more to get there. All three run even if one fails.
+      - name: Install and run (Python 3.12)
+        run: scripts/smoke-install dist/*.whl 3.12
+
+      - name: Install and run (Python 3.13)
+        if: success() || failure()
+        run: scripts/smoke-install dist/*.whl 3.13
+
+      - name: Install and run (Python 3.14)
+        if: success() || failure()
+        run: scripts/smoke-install dist/*.whl 3.14
 
   # Tab Guard in a real Chromium: the extension, its native-messaging link to botrbac and
   # a stand-in assistant (run.mjs), then the website's role page and Activity (pages.mjs).
