@@ -542,6 +542,8 @@ _REFUSALS = {
     "link_ended": "that purchase is over",
     "link_card_given": "that purchase’s card was already handed over",
     "link_mismatch": "Link’s record didn’t match what was asked, so it was cancelled",
+    "link_no_buffer_setting": "Link didn’t rule out charging above the price, so it was cancelled",
+    "link_card_out": "Link can’t take back that purchase’s card",
     "link_refused": "Link refused it",
     "link_rate_limited": "Link was limiting purchases",
     "link_unavailable": "Link didn’t answer",

@@ -20,6 +20,7 @@ from ..auth import current_actor
 from ..link.client import LinkOAuthError, pkce_pair, scopes_acceptable
 from ..link.service import (
     CURRENCIES,
+    ISSUED,
     MOST_COUNT,
     LinkSettings,
     LinkSettingsError,
@@ -241,7 +242,7 @@ def link_pages(kit: Kit) -> LinkPages:
             return action_done(
                 request,
                 "error",
-                f"Paused. {cards} already given can still pay: cancel below.",
+                f"Paused. {cards} already given can still pay. See below.",
                 BACK,
             )
         return action_done(request, "ok", "Paused. No assistant can buy anything.", BACK)
@@ -265,6 +266,14 @@ def link_pages(kit: Kit) -> LinkPages:
             return action_done(request, "ok", "That purchase is over.", BACK, changed=False)
         confirmed = await blocking(ctx.link.stop, purchase)
         audit_owner("link_cancel", name=purchase.shop, amount=purchase.total)
+        now = None if confirmed else await blocking(ctx.link.find, purchase.id)
+        if now is not None and now.state == ISSUED:
+            return action_done(
+                request,
+                "error",
+                f"Stopped here, but Link can’t take the card back. It can still pay {now.total}.",
+                BACK,
+            )
         if not confirmed:
             return action_done(
                 request,

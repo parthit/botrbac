@@ -761,7 +761,8 @@ settings that are missing or don't verify read as paused.
 Link's refresh tokens work once, so one call refreshes and the others wait for its result. A disconnect during a
 refresh wins, and the token it produced is revoked. Disconnecting, erasing the account or disconnecting the app
 cancels open purchases at Link; if Link does not confirm, the person is told (Activity, for a disconnected app)
-and the Link page asks again each time it is opened. Someone who can write to the store can delete the records
+and the Link page asks again each time it is opened. Link cancels no card it has set up (`submitted`): one that
+was handed over can still pay, and the page says so. Someone who can write to the store can delete the records
 that a card was given or a purchase stopped, or put back older limits; they still need the app that asked and an
 approval in Link. Card data, tokens and Link's error
 texts are in no log, record or page, and Link's approval address is stored encrypted and never given to an app.

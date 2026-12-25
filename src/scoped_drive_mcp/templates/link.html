@@ -33,7 +33,7 @@
     <td data-label="Shop"><b>{{ p.shop }}</b><div class="muted small">{{ p.host }}</div><div class="small">{{ p.why }}</div></td>
     <td data-label="Amount">{{ p.total }}{% if p.test %}<div class="muted small">test</div>{% endif %}</td>
     <td data-label="Assistant">{{ p.app }}<div class="muted small">{{ p.created | epoch | when }}</div></td>
-    <td data-label="Status"><span class="pill{{ ' pending' if r.waiting }}">{{ "Stopped, not confirmed by Link" if r.stopped and r.open else state_words.get(p.state, p.state) }}</span>
+    <td data-label="Status"><span class="pill{{ ' pending' if r.waiting }}">{{ "Card can still pay" if r.can_pay else "Cancelled" if r.withheld else "Stopped, not confirmed by Link" if r.stopped and r.open else state_words.get(p.state, p.state) }}</span>
       {% if r.card_given %}<div class="muted small">Card given</div>{% endif %}
       {% if r.waiting and p.note %}<div class="small">{{ p.note }}</div>{% endif %}</td>
     <td{% if connected and r.open %} data-label="Action"{% endif %}>
@@ -45,7 +45,7 @@
       </form>
       {% endif %}
       {% if connected and r.open %}
-      <form class="inline" method="post" action="/link/cancel" data-confirm="Cancel {{ p.shop }}, {{ p.total }}? An order already paid isn’t refunded." data-confirm-action="Cancel purchase">
+      <form class="inline" method="post" action="/link/cancel" data-confirm="Cancel {{ p.shop }}, {{ p.total }}? {{ "The card is already given and may still pay." if r.card_given else "An order already paid isn’t refunded." }}" data-confirm-action="Cancel purchase">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="purchase" value="{{ p.id }}">
         <button class="danger" type="submit">Cancel<span class="sr-only"> {{ p.shop }}, {{ p.total }}</span></button>

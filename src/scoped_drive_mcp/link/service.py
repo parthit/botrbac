@@ -83,7 +83,8 @@ WAITING = frozenset({CREATED, "pending_approval", "requires_action"})
 # Over, and no money moved unless its card had been handed over.
 ENDED_UNPAID = frozenset({"denied", "expired", "canceled", "failed", REFUSED})
 ENDED = ENDED_UNPAID | {"succeeded"}
-# Link set the card up at the shop. It may or may not have been paid, and can still be ended.
+# Approved, and Link set the card up. It can come right after the approval, before the card
+# was read here. Link cancels nothing from here on, and may never say whether it was paid.
 ISSUED = "submitted"
 KNOWN = WAITING | ENDED | {APPROVED, ISSUED}
 
@@ -797,7 +798,9 @@ class LinkService:
         if str(data.get("currency") or "").lower() != p.currency:
             return "currency"
         buffer = data.get("buffer_amount")
-        if (buffer is not None or p.unsaid) and (type(buffer) is not int or buffer != 0):
+        if buffer is None and p.unsaid:
+            return "unsaid"
+        if buffer is not None and (type(buffer) is not int or buffer != 0):
             return "buffer"
         if data.get("recurring"):
             return "recurring"
@@ -821,6 +824,14 @@ class LinkService:
         if wrong is not None:
             logger.warning("Link holds a different purchase than was asked for (%s)", wrong)
             self.stop(p)
+            if wrong == "unsaid":
+                raise _refusal(
+                    "link_no_buffer_setting",
+                    "Link didn’t say that the card pays the price and nothing on top, so the "
+                    "purchase was cancelled. It will happen each time: tell your human that "
+                    "Link has to turn on buffer_amount (docs/link.md).",
+                    purchase_id=p.id,
+                )
             raise _refusal(
                 "link_mismatch",
                 "Link’s record of this purchase is not what was asked for, so it was cancelled. "
@@ -857,6 +868,10 @@ class LinkService:
             out["test"] = True
         marks = self.marks() if marks is None else marks
         if f"{p.id}:stop" in marks:
+            if p.state == ISSUED and f"{p.id}:card" in marks:
+                out["next"] = "This purchase was stopped, but Link can't take its card back. "
+                out["next"] += "Do not use the card."
+                return out
             out["status"] = "canceled" if not p.over else p.state
             out["next"] = "This purchase was stopped. Do not ask again unless your human does."
             return out
@@ -868,8 +883,10 @@ class LinkService:
         if p.state in WAITING and self.base_url:
             # Not Link's own address: whoever has that may be able to approve with it.
             out["approve_at"] = f"{self.base_url}/link"
+        ready = p.state == ISSUED and "card_given" not in out
         out["next"] = NEXT_STEP.get(
-            p.state, "This purchase is over. Tell your human before you ask again."
+            APPROVED if ready else p.state,
+            "This purchase is over. Tell your human before you ask again.",
         )
         return out
 
@@ -900,6 +917,14 @@ class LinkService:
     def cancel(self, who: Principal | None, purchase_id: str) -> dict[str, Any]:
         p = self._own(purchase_id, self._caller(who))
         if not p.over and not self.stop(p):
+            if self._again(p).state == ISSUED:
+                raise _refusal(
+                    "link_card_out",
+                    "It is stopped here, but Link can't take back a card it has set up. Do not "
+                    f"use the card, and tell your human that it can still pay {p.total}.",
+                    purchase_id=p.id,
+                    retryable=False,
+                )
             raise _refusal(
                 "link_unavailable",
                 "It is stopped here, but Link didn’t confirm. Tell your human to check in Link.",
@@ -931,7 +956,7 @@ class LinkService:
         if f"{p.id}:card" in self.marks():
             raise self._already()
         p = self._advance(p)
-        if p.state != APPROVED:
+        if p.state not in (APPROVED, ISSUED):
             raise _refusal("link_not_approved", self._answer(p)["next"], **self._where(p))
         claim = self._claim_key(p.id)
         # Taken in one step, so of two calls at once one gets it.
@@ -957,26 +982,32 @@ class LinkService:
                     raise self._unavailable(purchase_id=p.id) from None
                 raise _refusal(
                     "link_not_approved",
-                    "Link has no card ready. Call link_check_purchase.",
+                    "Link set this card up but did not give it. Tell your human, and do not ask "
+                    "for the same purchase again unless they say so."
+                    if p.state == ISSUED
+                    else "Link has no card ready. Call link_check_purchase.",
                     **self._where(p),
                 ) from None
             raise self._unavailable(purchase_id=p.id) from None
         # From here on a card is in hand. It leaves only if every check below passes.
-        p = self._settle(p, data)
-        card = self._card(found)
-        if card is None:
-            self.stop(p)
-            raise _refusal(
-                "link_mismatch",
-                "Link sent a card that can’t be used, so the purchase was cancelled. Tell "
-                "your human.",
-                purchase_id=p.id,
-            )
         try:
+            p = self._settle(p, data)
+            card = self._card(found)
+            if card is None:
+                raise _refusal(
+                    "link_mismatch",
+                    "Link sent a card that can’t be used, so the purchase was cancelled. Tell "
+                    "your human.",
+                    purchase_id=p.id,
+                )
             self._ready(p)
             if not self.may_still(p.grant):
                 raise _refusal("permission_denied", "This connection can't make purchases.")
         except PayloadToolError:
+            # Stopped first, and the claim stays: this card is dropped here and no other call
+            # can have it, so it does not count as handed over.
+            self._mark(p.id, "stop")
+            self.store.hdel(LINK_MARKS_KEY, f"{p.id}:card")
             self.stop(p)
             raise
         return {
@@ -1037,8 +1068,9 @@ class LinkService:
 
     def stop(self, p: Purchase, token: str | None = None) -> bool:
         """End a purchase: here first, so its card can no longer be had, then at Link.
-        True when Link confirmed, or never held it. `token`: use this one as it is (the
-        connection is already gone from the vault)."""
+        True when Link confirmed, or never held it, or no card of it ever left here. Link
+        cancels no card it has set up: one that was handed over can still pay. `token`: use this
+        one as it is (the connection is already gone from the vault)."""
         self._mark(p.id, "stop")
         p = self._again(p)
         if p.over:
@@ -1064,6 +1096,9 @@ class LinkService:
         if status in ENDED:
             self._save(replace(p, state=status, page="", note=""))
             return True
+        if status == ISSUED:
+            self._save(replace(p, state=status, page="", note=""))
+            return f"{p.id}:card" not in self.marks()
         return False
 
     def _live(self, p: Purchase) -> bool:
@@ -1120,7 +1155,9 @@ class LinkService:
         with read_anew():
             marks = self.marks()
             ours = [p for p in self.purchases() if p.request and self._live(p)]
-            stopped = [p for p in ours if f"{p.id}:stop" in marks]
+            # Of a card Link has set up there is nothing left to cancel.
+            stopped = [p for p in ours if f"{p.id}:stop" in marks and p.state != ISSUED]
+            ours = [p for p in ours if p in stopped or f"{p.id}:stop" not in marks]
             waiting = [p for p in ours if p not in stopped and p.state != CREATED]
             for p in [*stopped[:most], *waiting[:most]]:
                 try:
@@ -1136,16 +1173,22 @@ class LinkService:
     def rows(self) -> list[dict[str, Any]]:
         """For the page: what waits for the person first, then the newest."""
         marks = self.marks()
-        rows = [
-            {
-                "purchase": p,
-                "waiting": bool(p.page) and p.state in WAITING and f"{p.id}:stop" not in marks,
-                "stopped": f"{p.id}:stop" in marks,
-                "card_given": f"{p.id}:card" in marks,
-                "open": self._live(p),
-            }
-            for p in self.purchases()
-        ]
+        rows = []
+        for p in self.purchases():
+            stopped, given = f"{p.id}:stop" in marks, f"{p.id}:card" in marks
+            # Stopped after Link set the card up: Link has nothing left to cancel.
+            fixed = stopped and p.state == ISSUED
+            rows.append(
+                {
+                    "purchase": p,
+                    "waiting": bool(p.page) and p.state in WAITING and not stopped,
+                    "stopped": stopped,
+                    "card_given": given,
+                    "can_pay": fixed and given and self._live(p),
+                    "withheld": fixed and not given,
+                    "open": self._live(p) and not fixed,
+                }
+            )
         return sorted(rows, key=lambda r: not r["waiting"])
 
     def find(self, purchase_id: str) -> Purchase | None:

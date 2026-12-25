@@ -588,6 +588,7 @@ DENIED_PAYLOAD_CODES: frozenset[str] = frozenset(
         "link_ended",
         "link_card_given",
         "link_mismatch",
+        "link_no_buffer_setting",
         # Outside the hours the person set for the assistant or the item.
         "outside_hours",
     }

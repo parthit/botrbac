@@ -19,8 +19,9 @@ it, once. It never sees the cards you saved.
 3. You open **Bot RBAC → Link**, press **Open in Link** and approve there. Link gives you 30 minutes.
 4. The assistant collects the card and pays. The card is handed over once and can't be asked for again.
 
-You can cancel a purchase on the same page until it is paid. Cancelling does not refund an order: the shop
-does that.
+You can cancel a purchase on the same page until Link has set up its card. After that Link cancels nothing:
+Bot RBAC stops handing the card out, but one an assistant already has can still pay. Cancelling does not
+refund an order: the shop does that.
 
 ## Turn it on for an assistant
 
@@ -43,7 +44,8 @@ does that.
 | **Only these shops** | Optional. `example.com` also allows `www.example.com` and `shop.example.com` |
 
 **Pause all** stops every assistant at once: no new purchase, and no card for one you already approved. A
-card an assistant already has can still pay: Pause tells you, and **Cancel** ends it.
+card an assistant already has can still pay, and Pause tells you. **Cancel** ends it only while Link still
+allows that; if it is too late, the page says **Card can still pay**.
 
 The shop's address is what the assistant said it is. Link shows it to you, and Bot RBAC checks it against
 your list, but Link's documentation does not say that a card only works at that shop. The amount is what
@@ -60,7 +62,7 @@ limits the card.
 - **One assistant, one card, once.** Only the connection that asked can collect the card, within a day. File
   lists, API tokens and connections shared by many agents can't use Link.
 - **Stopping wins.** Pause, cancel, switching Link off for the assistant, disconnecting it or disconnecting
-  Link all hold for a card already on its way.
+  Link all hold for a card already on its way, though not for one an assistant already has.
 - **Card numbers are never stored or logged.** Purchases (shop, price, reason, assistant, status) are kept for
   30 days, signed so they can't be changed in the database. Link's tokens are encrypted.
 - **The text you read in Link starts with what Bot RBAC checked** (amount and shop address). The assistant's own
@@ -103,6 +105,12 @@ Link connects only applications that Stripe has approved. You need a Stripe acco
 | `LINK_PUBLISHABLE_KEY` | your publishable key (`pk_live_…`). A secret key (`sk_…`) is refused |
 | `LINK_LIVE` | leave unset for **test cards**, which pay for nothing. `1` for real money |
 
+**Link's `buffer_amount` setting.** Bot RBAC tells Link to allow nothing above the price. Stripe's
+[Link CLI](https://github.com/stripe/link-cli) notes say Link takes that setting only from accounts it is turned
+on for. If yours is not one, Bot RBAC asks without it, and goes on only if Link's answer says the allowance is
+zero. Otherwise each purchase is cancelled with `link_no_buffer_setting`, before you are asked: ask Stripe to
+turn `buffer_amount` on for your account.
+
 Try a whole purchase with test cards first. Turning `LINK_LIVE` on or off ends every purchase that is under
 way, so a test never turns into a real one. Everyone who can sign in can then connect their own Link.
 
@@ -123,10 +131,12 @@ way, so a test never turns into a real one. Everyone who can sign in can then co
 | `link_not_connected`, `link_reconnect` | connect Link, or disconnect and connect it again |
 | `link_paused` | you paused purchases |
 | `link_over_limit`, `link_daily_limit`, `link_shop_not_allowed` | outside your limits |
-| `link_not_approved` | not approved yet, or denied |
+| `link_not_approved` | not approved yet, denied, or Link did not give the card |
 | `link_card_given` | the card was already handed over |
 | `link_ended` | the purchase was stopped, is over a day old, or belongs to an earlier connection |
 | `link_mismatch` | Link's record was not what was asked, so it was cancelled |
+| `link_no_buffer_setting` | Link didn't say that nothing is allowed above the price, so it was cancelled. See [Set it up](#set-it-up-operator) |
+| `link_card_out` | stopped, but Link can't take back the card: it can still pay |
 | `link_purchase_not_found` | this assistant asked for no such purchase |
 | `link_refused`, `link_rate_limited` | Link said no, or the assistant asked more than 30 times in an hour |
 | `link_unavailable` | Link did not answer; the same call can be tried again |

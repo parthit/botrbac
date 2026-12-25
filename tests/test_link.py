@@ -82,6 +82,7 @@ class FakeLink:
         self.change: dict = {}  # what Link answers instead of what was asked
         self.fail: dict[str, Exception] = {}
         self.during: dict = {}  # something that happens while a call is under way
+        self.issues = False  # reading a card moves the purchase to "submitted"
         self.lock = threading.Lock()
 
     def approve(self, request_id: str | None = None) -> None:
@@ -132,7 +133,9 @@ class FakeLinkApi:
                 self.world.change.get("approval_url")
                 or f"https://app.link.com/approve/{request_id}"
             )
-        if card and out["status"] == "approved":
+        if card and out["status"] in ("approved", "submitted"):
+            if self.world.issues:
+                out["status"] = self.world.requests[request_id]["status"] = "submitted"
             out["card"] = {
                 "id": "card_1", "brand": "visa", "number": NUMBER, "cvc": CVC,
                 "exp_month": 12, "exp_year": 2030, "valid_until": "2030-01-01",
@@ -154,7 +157,10 @@ class FakeLinkApi:
 
     def cancel(self, request_id: str) -> dict:
         self._begin("cancel", request_id)
-        if self.world.requests[request_id]["status"] in link_module.ENDED:
+        # What Link's documentation lists. Not a card it has set up ("submitted").
+        if self.world.requests[request_id]["status"] not in (
+            "created", "pending_approval", "approved",
+        ):  # fmt: skip
             raise LinkRefusedError(409)
         self.world.requests[request_id]["status"] = "canceled"
         return self._view(request_id)
@@ -708,9 +714,10 @@ def test_an_account_without_buffers_still_never_gets_one(ready, world_link) -> N
         assert world_link.bodies[0]["idempotency_key"] != world_link.bodies[1]["idempotency_key"]
         world_link.approve()
         world_link.change = {}
-        assert refused(card(c, token, purchase))["error"] == "link_mismatch"
+        assert refused(card(c, token, purchase))["error"] == "link_no_buffer_setting"
         world_link.fail["create"] = LinkRefusedError(400, "invalid_request", about_buffer=True)
-        assert refused(buy(c, token, amount="3"))["error"] == "link_mismatch"
+        said = refused(buy(c, token, amount="3"))
+        assert said["error"] == "link_no_buffer_setting" and said["action"] == "tell_human"
         assert {r["status"] for r in world_link.requests.values()} == {"canceled"}
     finally:
         FakeLinkApi.create = original
@@ -746,24 +753,88 @@ def test_an_assistant_cannot_write_the_text_the_person_approves(ready, world_lin
 def test_a_card_link_counts_as_issued_once_read_still_arrives(ready, world_link) -> None:
     c, token = ready
     purchase = approved(c, token, world_link)
-    original = FakeLinkApi._view
-
-    def view(self, request_id, card=False):
-        out = original(self, request_id, card)
-        if card:
-            out["status"] = self.world.requests[request_id]["status"] = "submitted"
-        return out
-
-    FakeLinkApi._view = view
-    try:
-        assert ok(card(c, token, purchase))["card"]["number"] == NUMBER
-    finally:
-        FakeLinkApi._view = original
+    world_link.issues = True
+    assert ok(card(c, token, purchase))["card"]["number"] == NUMBER
     assert refused(card(c, token, purchase))["error"] == "link_card_given"
     page = c.get("/link").text
     assert "Card issued" in page and "/link/cancel" in page
+
+
+def test_a_card_set_up_right_after_the_approval_is_handed_over_once(ready, world_link) -> None:
+    c, token = ready
+    purchase = ok(buy(c, token))["purchase_id"]
+    world_link.requests["spr_1"]["status"] = "submitted"
+    checked = ok(call_tool(c, token, "link_check_purchase", purchase_id=purchase))
+    assert checked["status"] == "submitted" and "link_get_card" in checked["next"]
+    assert ok(card(c, token, purchase))["card"]["number"] == NUMBER
+    assert refused(card(c, token, purchase))["error"] == "link_card_given"
+    checked = ok(call_tool(c, token, "link_check_purchase", purchase_id=purchase))
+    assert checked["card_given"] is True and "link_get_card" not in checked["next"]
+
+
+def test_a_card_set_up_but_lost_on_the_way_can_be_had_again(ready, world_link, monkeypatch) -> None:
+    c, token = ready
+    purchase = approved(c, token, world_link)
+    world_link.issues = True
+    original = FakeLinkApi.request
+
+    def lost(self, request_id, card=False):
+        out = original(self, request_id, card)
+        if card:
+            raise LinkApiError(0, "unreachable")
+        return out
+
+    monkeypatch.setattr(FakeLinkApi, "request", lost)
+    assert refused(card(c, token, purchase))["error"] == "link_unavailable"
+    monkeypatch.setattr(FakeLinkApi, "request", original)
+    assert ok(card(c, token, purchase))["card"]["number"] == NUMBER
+    assert refused(card(c, token, purchase))["error"] == "link_card_given"
+
+
+def test_a_card_link_set_up_and_does_not_give_is_said(ready, world_link) -> None:
+    c, token = ready
+    purchase = approved(c, token, world_link)
+    world_link.requests["spr_1"]["status"] = "submitted"
+    world_link.change = {"card": None}
+    original = FakeLinkApi._view
+    FakeLinkApi._view = lambda self, rid, card=False: original(self, rid)
+    try:
+        said = refused(card(c, token, purchase))
+    finally:
+        FakeLinkApi._view = original
+    assert said["error"] == "link_not_approved" and "did not give it" in said["message"]
+
+
+def test_a_card_that_is_out_and_set_up_cannot_be_taken_back_and_that_is_said(
+    ready, world_link
+) -> None:
+    c, token = ready
+    purchase = approved(c, token, world_link)
+    world_link.issues = True
+    ok(card(c, token, purchase))
     do_cancel(c)
-    assert world_link.requests["spr_1"]["status"] == "canceled"
+    page = c.get("/link").text
+    assert "can’t take the card back. It can still pay 24.99 USD" in page
+    assert "Card can still pay" in page and "/link/cancel" not in page
+    said = refused(call_tool(c, token, "link_cancel_purchase", purchase_id=purchase))
+    assert said["error"] == "link_card_out" and said["retryable"] is False
+    checked = ok(call_tool(c, token, "link_check_purchase", purchase_id=purchase))
+    assert checked["status"] == "submitted" and "Do not use the card" in checked["next"]
+    do_pause(c)
+    assert "1 card already given can still pay" in c.get("/link").text
+
+
+def test_a_card_set_up_but_never_handed_over_is_stopped_for_good(ready, world_link) -> None:
+    c, token = ready
+    purchase = ok(buy(c, token))["purchase_id"]
+    world_link.requests["spr_1"]["status"] = "submitted"
+    do_cancel(c)
+    page = c.get("/link").text
+    assert "Cancelled Paper Shop" in page and "can still pay" not in page
+    assert "/link/cancel" not in page
+    assert refused(card(c, token, purchase))["error"] == "link_ended"
+    checked = ok(call_tool(c, token, "link_check_purchase", purchase_id=purchase))
+    assert checked["status"] == "canceled"
 
 
 def test_a_status_this_server_does_not_know_gives_no_card(ready, world_link) -> None:
@@ -855,6 +926,27 @@ def test_stopping_wins_over_a_card_on_its_way(ready, world_link, stop) -> None:
     said = card(c, token, purchase)
     assert said["isError"] and NUMBER not in json.dumps(said)
     assert world_link.requests["spr_1"]["status"] == "canceled"
+
+
+@pytest.mark.parametrize(
+    "stop", [do_pause, do_cancel, do_disconnect_link, do_disconnect_bot, do_switch_off]
+)
+def test_stopping_wins_over_a_card_link_has_set_up(ready, world_link, stop) -> None:
+    c, token = ready
+    purchase = ok(buy(c, token))["purchase_id"]
+    world_link.requests["spr_1"]["status"] = "submitted"
+    world_link.during["card"] = lambda: stop(c)
+    said = card(c, token, purchase)
+    assert said["isError"] and NUMBER not in json.dumps(said)
+    # No assistant has it, so it neither counts as given nor can be fetched again.
+    with as_actor(OWNER_EMAIL):
+        assert service(c).cards_out() == 0
+        assert not service(c).rows()[0]["open"]
+    c.get("/link")  # shows, once, what the stop said while the card was on its way
+    assert "can still pay" not in c.get("/link").text
+    if stop is not do_disconnect_bot:
+        assert card(c, token, purchase).get("isError")
+    assert [n for n, *_ in world_link.calls].count("card") == 1
 
 
 @pytest.mark.parametrize("stop", [do_pause, do_cancel, do_disconnect_link])
