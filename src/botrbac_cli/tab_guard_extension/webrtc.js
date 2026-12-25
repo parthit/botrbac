@@ -1,6 +1,7 @@
 // Runs in the page's own world before the page's scripts, only while an assistant holds a
 // tab under "Only these sites" or "Look only" (sw.js registers it then). Chrome's request
-// rules never see WebRTC, so in a held page this takes RTCPeerConnection away.
+// rules never see WebRTC, so in a held page this takes RTCPeerConnection away. A newer
+// Chrome also blocks it itself there (rules.js, NO_CALLS); this is for the others.
 //
 // It runs in every page loaded meanwhile, the person's too, so it has to tell them apart:
 // a held page's answer carries a Server-Timing mark, which Chrome adds for the tabs an
