@@ -20,21 +20,27 @@ concurrency:
 
 jobs:
   test:
-    name: Test (Python 3.12)
+    name: Test (Python 3.12, ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     # Real servers for tests/test_store_backends.py: the production backends' SQL and Lua
     # run against the same contract as the in-memory store the rest of the suite uses.
+    # Only for shard 1, which scripts/test-shard gives that file: starting them takes 15
+    # seconds. GitHub starts no service whose image is empty.
     services:
       postgres:
-        image: postgres:16
+        image: ${{ matrix.shard == 1 && 'postgres:16' || '' }}
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
       redis:
-        image: redis:7
+        image: ${{ matrix.shard == 1 && 'redis:7' || '' }}
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 15
@@ -54,10 +60,10 @@ jobs:
       # all cores. No --cov: tracing lines on 3.12 more than doubles this step, so "Test
       # (Python 3.14)", where Python itself reports them, measures coverage.
       - name: Test
-        run: uv run pytest -q -n auto -m "not wall_clock"
+        run: uv run pytest -q -n auto -m "not wall_clock" $(scripts/test-shard ${{ matrix.shard }}/4)
         env:
-          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
-          TEST_REDIS_URL: redis://127.0.0.1:6379
+          TEST_DATABASE_URL: ${{ matrix.shard == 1 && 'postgresql://postgres@127.0.0.1:5432/postgres' || '' }}
+          TEST_REDIS_URL: ${{ matrix.shard == 1 && 'redis://127.0.0.1:6379' || '' }}
 
   # What needs one machine and little time, apart from the long parallel test runs so that
   # neither waits for the other.
@@ -144,6 +150,29 @@ jobs:
           echo "$RESULTS"
           for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
+      # Each shard of "Test (Python 3.14)" measured the files it ran. Together they are the
+      # suite, which has to reach `fail_under` ([tool.coverage.report] in pyproject.toml).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      # On the Python that measured it: another one numbers some branches differently.
+      - name: Coverage
+        env:
+          UV_PYTHON: "3.14"
+        run: |
+          uv run --locked --only-group dev coverage combine
+          uv run --locked --only-group dev coverage report
+
   # Known vulnerabilities in what gets deployed. Its own job, so a red result here reads as
   # "a dependency has an advisory", not "this change broke the tests". No secrets, no installs
   # of the project itself: it only reads the two pinned dependency lists.
@@ -217,25 +246,29 @@ jobs:
   # pyproject.toml; tests/test_packaging_split.py keeps the two lists the same). "Test
   # (Python 3.12)" above is the version the hosted site runs (.python-version).
   compat:
-    name: Test (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    name: Test (Python ${{ matrix.python }}, ${{ matrix.shard }}/2)
+    # GitHub's ARM runners, also free for a public repository: four real cores where the x64
+    # ones have two with two threads each, so these tests take 55 seconds there, not 95.
+    # "Test (Python 3.12)" stays on x64, which is what the hosted site runs on.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         python: ["3.13", "3.14"]
+        shard: [1, 2]
     env:
       UV_PYTHON: ${{ matrix.python }}
     services:
       postgres:
-        image: postgres:16
+        image: ${{ matrix.shard == 1 && 'postgres:16' || '' }}
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
       redis:
-        image: redis:7
+        image: ${{ matrix.shard == 1 && 'redis:7' || '' }}
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 15
@@ -251,14 +284,27 @@ jobs:
       - name: Install
         run: uv sync --locked
 
-      # On 3.14 --cov measures line and branch coverage of src/ and fails the step under
-      # `fail_under` ([tool.coverage.report] in pyproject.toml). There coverage.py uses
-      # sys.monitoring, which costs little; on 3.12 it has to trace every line.
+      # On 3.14 --cov measures line and branch coverage of src/; "Lint and test" adds the
+      # shards up and checks the total. There coverage.py uses sys.monitoring, which costs
+      # little; on 3.12 it has to trace every line.
       - name: Test
-        run: uv run pytest -q -n auto -m "not wall_clock" ${{ matrix.python == '3.14' && '--cov' || '' }}
+        run: >-
+          uv run pytest -q -n auto -m "not wall_clock"
+          ${{ matrix.python == '3.14' && '--cov --cov-report= --cov-fail-under=0' || '' }}
+          $(scripts/test-shard ${{ matrix.shard }}/2)
         env:
-          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
-          TEST_REDIS_URL: redis://127.0.0.1:6379
+          COVERAGE_FILE: .coverage.${{ matrix.shard }}
+          TEST_DATABASE_URL: ${{ matrix.shard == 1 && 'postgresql://postgres@127.0.0.1:5432/postgres' || '' }}
+          TEST_REDIS_URL: ${{ matrix.shard == 1 && 'redis://127.0.0.1:6379' || '' }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.python == '3.14'
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: .coverage.${{ matrix.shard }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
   # What a release would publish, on every pull request: the same build and the same checks
   # release.yml runs before it uploads anything, so a release never finds a packaging
