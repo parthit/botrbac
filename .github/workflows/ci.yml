@@ -402,9 +402,14 @@ jobs:
   # The dashboard in a real Chromium, on the demo's made-up data: every page at desktop and
   # phone width, light and dark, against axe's WCAG 2.2 AA rules, and the clicks people rely on.
   dashboard:
-    name: Dashboard (Chromium)
+    name: Dashboard (Chromium, ${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each half keeps every core busy. "phone" also does the clicks.
+        part: [desktop, phone]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -429,4 +434,4 @@ jobs:
           tests/browser/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Every page, and the main clicks
-        run: node tests/browser/dashboard/run.mjs
+        run: node tests/browser/dashboard/run.mjs ${{ matrix.part }}
