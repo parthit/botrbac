@@ -63,14 +63,14 @@ def test_the_version_is_the_same_everywhere_it_lives() -> None:
     # The newest release in the changelog is this version, unless work on the next has begun.
     changelog = (REPO / "CHANGELOG.md").read_text()
     released = re.findall(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog, re.MULTILINE)
-    assert released and released[0] == version, "see docs/maintainers/releasing.md, step 2 and 3"
+    assert released and released[0] == version, "see docs/maintainers/releasing.md, step 1"
     assert release.problems(f"v{version}") == []
 
 
 def test_the_mcp_registry_entry_matches_the_release() -> None:
     """server.json is what the official MCP Registry lists; publish it with each release."""
     entry = json.loads((REPO / "server.json").read_text())
-    assert entry["version"] == _project()["version"], "docs/maintainers/releasing.md, step 2"
+    assert entry["version"] == _project()["version"], "docs/maintainers/releasing.md, step 1"
     assert entry["name"] == "io.github.parthit/botrbac"
     assert len(entry["description"]) <= 100  # the registry's limit
     assert entry["remotes"] == [{"type": "streamable-http", "url": "https://botrbac.com/mcp"}]
@@ -745,7 +745,9 @@ def test_every_checkout_drops_its_credentials() -> None:
         )
 
 
-@pytest.mark.parametrize("name", ["release.yml", "mcp-registry.yml", "codeql.yml", "scorecard.yml"])
+@pytest.mark.parametrize(
+    "name", ["release.yml", "tag-release.yml", "mcp-registry.yml", "codeql.yml", "scorecard.yml"]
+)
 def test_new_workflows_grant_nothing_to_write_at_the_top(name) -> None:
     text = (WORKFLOWS / name).read_text()
     top = re.search(r"^permissions: (.*)$", text, re.MULTILINE)
@@ -756,10 +758,15 @@ def test_new_workflows_grant_nothing_to_write_at_the_top(name) -> None:
 
 def test_the_release_workflow_publishes_only_a_checked_tag_without_a_token() -> None:
     text = (WORKFLOWS / "release.yml").read_text()
-    assert re.search(r'^on:\n  push:\n    tags: \["v\*"\]\n\n', text, re.MULTILINE)
+    # A pushed tag, or tag-release.yml asking for one; asked for on a branch, it does nothing.
+    on = re.search(r"^on:\n((?:  .*\n)+)", text, re.MULTILINE)
+    assert on and re.sub(r" *#.*\n", "", on[1]) == (
+        '  push:\n    tags: ["v*"]\n  workflow_dispatch:\n'
+    )
     jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:    .*\n|\n)+)", text.split("\njobs:\n")[1], re.M))
     order = ["verify", "checks", "build", "provenance", "publish", "github-release", "mcp-registry"]
     assert list(jobs) == order
+    assert "    if: github.ref_type == 'tag'\n" in jobs["verify"]
     assert 'scripts/release.py check "$GITHUB_REF_NAME"' in jobs["verify"]
     assert "uses: ./.github/workflows/ci.yml" in jobs["checks"]
     assert "workflow_call:" in (WORKFLOWS / "ci.yml").read_text()

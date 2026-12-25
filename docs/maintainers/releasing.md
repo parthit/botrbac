@@ -1,7 +1,8 @@
 # Releasing
 
-For maintainers. A release is a tag `vX.Y.Z` on `main`. Pushing the tag runs
-[`.github/workflows/release.yml`](../../.github/workflows/release.yml), which publishes the package to PyPI as
+For maintainers. **Merging a release pull request publishes it.** Once CI passes on `main`,
+[`tag-release.yml`](../../.github/workflows/tag-release.yml) tags the version and starts
+[`release.yml`](../../.github/workflows/release.yml), which publishes the package to PyPI as
 [`botrbac`](https://pypi.org/project/botrbac/), creates the GitHub release and updates the MCP Registry
 entry. Nothing is uploaded by hand and no token is stored anywhere.
 
@@ -15,41 +16,25 @@ entry. Nothing is uploaded by hand and no token is stored anywhere.
 
 ## Cut a release
 
-1. **Choose the version** `X.Y.Z` ([Semantic Versioning](https://semver.org/)). Below 1.0 a breaking change
-   bumps the minor version; anything else bumps the patch.
-2. **Set it in three files**, then refresh the lock file:
-   - `version` in `pyproject.toml`
-   - `__version__` in `src/botrbac_cli/__init__.py` (what `botrbac --version` prints)
-   - `version` in `server.json` (the [MCP Registry](https://registry.modelcontextprotocol.io) entry;
-     the release workflow publishes it)
+1. **Write the version**, on a branch from the latest `main`:
 
    ```bash
-   uv lock
+   python3 scripts/release.py bump         # or: bump minor, bump patch, bump 0.6.0
    ```
-3. **Cut the changelog.** In [CHANGELOG.md](../../CHANGELOG.md):
-   - rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (today, UTC) and put a new, empty
-     `## [Unreleased]` above it;
-   - if the section is long, add a `### Highlights` list of a few lines at its top;
-   - at the bottom, point `[Unreleased]` at `compare/vX.Y.Z...main` and add
-     `[X.Y.Z]: https://github.com/parthit/botrbac/compare/vPREVIOUS...vX.Y.Z`.
-4. **Check it** before you open the pull request:
 
-   ```bash
-   python3 scripts/release.py check vX.Y.Z   # version, lock file and changelog agree
-   scripts/check                             # everything CI runs
-   ```
-5. **Open a pull request** with those changes and merge it once CI passes. The changelog check accepts a
+   It sets the version in `pyproject.toml`, `src/botrbac_cli/__init__.py`, `server.json`, `uv.lock` and the
+   docs that name it, and moves what is under **Unreleased** in [CHANGELOG.md](../../CHANGELOG.md) to a section with
+   today's date (UTC). It works the number out below 1.0: the next minor version when **Unreleased** has an
+   **Upgrading** or **Removed** section, else the next patch. From 1.0 on, say which.
+2. **Read the new changelog section.** If it is long, add a `### Highlights` list of a few lines at its top. Anything
+   a person has to do goes under `### Upgrading`; if you add that now, the version should be a minor one.
+3. **Open a pull request** called "Release X.Y.Z" once `scripts/check` passes. The changelog check accepts a
    pull request that adds a release heading, so it needs no line under **Unreleased**.
-6. **Tag the merge commit on `main` and push the tag:**
-
-   ```bash
-   git switch main && git pull --ff-only
-   git tag -a vX.Y.Z -m "Bot RBAC X.Y.Z"
-   git push origin vX.Y.Z
-   ```
-7. **Approve the run** if the `pypi` environment asks for a reviewer (Actions → Release → Review
+4. **Merge it when you want it published.** CI runs on `main`; when it passes, the merge commit is tagged and
+   the release starts. A commit merged after it is not part of the release.
+5. **Approve the run** if the `pypi` environment asks for a reviewer (Actions → Release → Review
    deployments), then watch it finish.
-8. **Check the result:**
+6. **Check the result:**
 
    ```bash
    uvx --from botrbac==X.Y.Z botrbac --version      # prints: botrbac X.Y.Z
@@ -57,6 +42,14 @@ entry. Nothing is uploaded by hand and no token is stored anywhere.
    gh release download vX.Y.Z --dir /tmp/botrbac-X.Y.Z
    gh attestation verify /tmp/botrbac-X.Y.Z/botrbac-X.Y.Z-py3-none-any.whl --repo parthit/botrbac
    ```
+
+**By hand.** Pushing the tag yourself still works, and the workflow then leaves that version alone:
+
+```bash
+git switch main && git pull --ff-only
+git tag -a vX.Y.Z -m "Bot RBAC X.Y.Z" <the merge commit>
+git push origin vX.Y.Z
+```
 
 The hosted site does not wait for a release: on Vercel the Terminal installer is pinned to the commit the
 site runs ([terminal-reference.md](../terminal-reference.md#which-version-gets-installed)). A site that sets
@@ -107,6 +100,10 @@ exists in the provenance, PyPI and MCP Registry jobs only, and `contents: write`
 
 ## When something goes wrong
 
+- **Merged, but no tag appeared.** Look at CI on `main` first: nothing is tagged until it passes. If a job was
+  cancelled or failed for a reason outside the code, re-run it. A later merge that passes also tags the
+  release, still on its own commit. If CI passed, open Actions → **Tag release** and re-run the failed job; it is safe to
+  run again.
 - **A job before "Publish to PyPI" failed.** Nothing was published. Fix it on `main` through a pull request.
   Then move the tag to the fixed commit and push it again; this is allowed only because nothing was
   published under it:
@@ -187,7 +184,8 @@ steps 1 and 2 are done.
    ```
 
    Then, in **Settings → Environments → pypi**, tick **Required reviewers** and add yourself, so each
-   publish waits for one click. Add no secrets: the workflow uses none.
+   publish waits for one click. Without it, merging a release pull request publishes with no further step.
+   Add no secrets: the workflow uses none.
 
 3. **Private vulnerability reporting** (SECURITY.md sends reporters there):
 

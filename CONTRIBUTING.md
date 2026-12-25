@@ -228,13 +228,13 @@ explicitly about that.
 
 ## Releasing
 
-For maintainers. A release is a tag `vX.Y.Z` on `main`; pushing it runs the release workflow, which
+For maintainers. Merging a release pull request tags it `vX.Y.Z` and runs the release workflow, which
 publishes `botrbac` to PyPI and creates the GitHub release. 0.3.0 was its first release on PyPI.
 [docs/maintainers/releasing.md](docs/maintainers/releasing.md) is the full runbook: what the workflow does, what to do when a
 step fails, how to yank a release, and the one-time setup on PyPI and GitHub.
 
-In short: set the version in `pyproject.toml` and `src/botrbac_cli/__init__.py`, date the
-**Unreleased** section of the changelog, merge that, then tag the merge commit. The steps and their
+In short: `python3 scripts/release.py bump`, read the changelog section it made, open the pull request, and
+merge it when you want it published. The steps and their
 checks are in [Cut a release](docs/maintainers/releasing.md#cut-a-release).
 
 A published version cannot be replaced. To withdraw one, yank it on PyPI and release the next version

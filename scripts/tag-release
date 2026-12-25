@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# CI, after the checks pass on main: tag the version main carries, if it has no tag yet, and
+# start the release workflow on that tag. So merging a release pull request publishes it.
+# Usage: scripts/tag-release <commit of main that passed CI>
+#
+# The tag goes on the commit that set the version, not on whatever was merged after it. Safe to
+# run again: a version whose release has started or is out is left alone.
+set -euo pipefail
+tested="${1:?usage: scripts/tag-release <commit>}"
+repo="${GITHUB_REPOSITORY:?}"
+git merge-base --is-ancestor "$tested" origin/main
+
+version="$(git show "$tested:pyproject.toml" | sed -n 's/^version = "\([0-9][0-9.]*\)"$/\1/p' | head -n 1)"
+tag="v${version:?no version in pyproject.toml}"
+
+if [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+  if gh api "repos/$repo/releases/tags/$tag" >/dev/null 2>&1; then
+    echo "$tag is released already."
+    exit 0
+  fi
+  runs="$(gh api "repos/$repo/actions/workflows/release.yml/runs?branch=$tag" --jq .total_count)"
+  if [ "$runs" != 0 ]; then
+    echo "$tag: its release has started already."
+    exit 0
+  fi
+else
+  commit="$(git log -1 --format=%H -S"version = \"$version\"" "$tested" -- pyproject.toml)"
+  if ! grep -qx '  workflow_dispatch:' <<<"$(git show "$commit:.github/workflows/release.yml")"; then
+    # 0.4.0 and older: their release workflow starts only when a person pushes the tag.
+    echo "::notice::$tag has no tag, and is from before this script. Tag it by hand."
+    exit 0
+  fi
+  tree="$(mktemp -d)"
+  git archive "$commit" | tar -x -C "$tree"
+  python3 "$tree/scripts/release.py" check "$tag"
+  gh api "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$commit" >/dev/null
+  echo "Tagged $commit as $tag."
+fi
+gh api -X POST "repos/$repo/actions/workflows/release.yml/dispatches" -f ref="$tag"
+echo "::notice::Started the release of $tag. It publishes once its checks pass."
