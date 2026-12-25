@@ -166,9 +166,9 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
     install = CI.split("\n  install:\n", 1)[1]
     # 3.12 is the `test` job (.python-version); the rest have their own test job.
     assert f"python: {claimed[1:]}".replace("'", '"') in compat
-    assert f"python: {claimed}".replace("'", '"') in install
-    assert "runs-on: ubuntu-latest" in install
-    assert "run: scripts/smoke-install" in install and "needs: package" in install
+    assert "runs-on: ubuntu-latest" in install and "needs: package" in install
+    for word in claimed:
+        assert f"run: scripts/smoke-install dist/*.whl {word}\n" in install
     # macOS: the one macOS job installs the same wheel with the oldest and newest Python.
     macos = CI.split("\n  cli-macos:\n", 1)[1].split("\n  compat:\n", 1)[0]
     assert "runs-on: macos-latest" in macos and "needs: package" in macos
