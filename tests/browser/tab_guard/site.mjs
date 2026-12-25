@@ -55,6 +55,12 @@ export function serve(port) {
       res.end("delivered");
       return;
     }
+    if (req.url.startsWith("/away?")) {
+      res.writeHead(302, { location: decodeURIComponent(req.url.slice(6)) });
+      res.end();
+      return;
+    }
+    if (req.url === "/slow") return; // never answers: a frame for it stays as it was made
     res.setHeader("content-type", "text/html");
     // What a page's very first script can use, before anything else has run.
     const early = "<!doctype html><script>self.early = typeof RTCPeerConnection + ' ' + typeof webkitRTCPeerConnection</script>";

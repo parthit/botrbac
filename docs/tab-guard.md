@@ -141,7 +141,9 @@ Request rules never see WebRTC, the browser's calls feature, which can send data
 assistant's tabs, before their first script runs. It knows those pages by a `Server-Timing: botrbac-held`
 line that Chrome adds to the site's answer in those tabs only; the page can see it. The small script that
 looks for it runs in every page that loads while an assistant holds such a tab, and does nothing in yours.
-This is best effort: [what gets round it](#what-it-does-not-do) is listed below. After the assistant leaves,
+In the same answer Tab Guard adds a `Connection-Allowlist` header that has Chrome itself refuse WebRTC on that
+page, in its frames and to the assistant's own scripts; it limits nothing else. A page that was already open has
+neither until it is loaded again: [what gets round this](#what-it-does-not-do) is listed below. After the assistant leaves,
 calls work on that page again once you reload it.
 
 The rules come from `botrbac` on the same computer, over Chrome's native messaging: Chrome starts
@@ -187,7 +189,8 @@ Read this before relying on it. The ones that matter most:
 - For sites that must never be read, install the [Chrome policy](terminal-reference.md#the-chrome-policy) as
   well. It has neither of those two gaps.
 - Look only goes by the kind of request. A plain link that changes something is not stopped.
-- WebRTC is taken away as best effort. A script written to get it back can.
+- On a page that was already open when the assistant took the tab, a script written to get WebRTC back can.
+  Reload the page to close that.
 
 In detail:
 
@@ -217,19 +220,17 @@ In detail:
   pictures, fonts or scripts from elsewhere, because any of those could carry what the page shows out
   in an address. Many sites keep those on other hosts, and look broken until you add them. The popup's
   log names what was blocked.
-- **WebRTC is held as best effort.** Chrome's blocking rules never see it, and Chrome's page policy against
-  it (`webrtc 'block'`) had no effect when tried. In Chromium, taking `RTCPeerConnection` away held for the
-  page itself, its new empty frames and its `srcdoc` frames, and nothing reached the test's server. A web
-  worker has no `RTCPeerConnection` to begin with. What still gets through, and can send what the page shows
-  to any server:
-  - a script that borrows it from a frame with an address that has not loaded yet (tried: it works);
-  - the assistant's own scripts, when it runs them apart from the page's (an extension's content script, or
-    a separate "world" of the debugger; tried: both still have it);
-  - a page that took hold of it, or had a call open, before the assistant took the tab or
-    its role changed (reload the page to end it);
-  - the first page of a tab that a page opens, and a page that the site's service worker answers for itself.
-    Tab Guard removes it there too, but only once it hears of the page, and the page's first script can be
-    faster.
+- **WebRTC is held on pages loaded while the assistant has the tab.** There Chrome itself refuses it, for the
+  page, its frames and the assistant's own scripts (tried in Chromium 159: nothing reached the test's server).
+  It goes by a `Connection-Allowlist` header that Tab Guard adds to the site's answer. An older Chrome that does
+  not know the header has only the removal of `RTCPeerConnection`, which a script written to get it back can undo.
+  What still gets through, and can send what the page shows to any server:
+  - **a page that was open before the assistant took the tab, or before its role changed.** `RTCPeerConnection` is
+    taken from it, but a script can borrow it from a frame that has not loaded yet, the assistant's own scripts
+    still have it, and a call that was open goes on. Reload the page to end this;
+  - the first page of a tab that a page opens, and a page that the site's service worker answers for itself:
+    these have no header, and the page's first script can be faster than the removal;
+  - a site that sends a `Connection-Allowlist` of its own that allows WebRTC. Chrome goes by the site's.
 
   A block here is not recorded in Activity. While an assistant holds such a tab, a frame in one of your own
   pages that is cut off from it (`sandbox`, `data:`) has no WebRTC either.

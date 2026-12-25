@@ -42,6 +42,9 @@ test("held pages are marked for webrtc.js, and only the tabs known to be held", 
   for (const { rule } of [...look, ...pageRules({ ...NO_RULES, only: ["a.test"] }, [7], 1)]) {
     assert.deepEqual(rule.condition.tabIds, [7]);
     assert.equal(rule.action.type, "modifyHeaders");
+    const added = Object.fromEntries(rule.action.responseHeaders.map((h) => [h.header, h]));
+    assert.match(added["connection-allowlist"].value, /;webrtc=block/);
+    assert.equal(added["connection-allowlist"].operation, "append"); // the site's own one stays
     // The allow rule for listed sites is at 2 and would switch a lower one off.
     assert.equal(rule.priority, 5);
   }

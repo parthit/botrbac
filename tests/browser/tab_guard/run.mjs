@@ -495,10 +495,73 @@ try {
       await agent.call((id) => chrome.tabs.remove(id), mine);
     });
   }
-  await step("known gap: a frame with an address lends its WebRTC until it loads", async () => {
-    // Not a wish: docs/tab-guard.md says this gets through. If this ever fails, say so there.
-    const lent = await A("run", caller, `(() => { const f = document.createElement("iframe"); f.src = "/"; document.body.append(f); return typeof f.contentWindow.RTCPeerConnection; })()`);
-    assert.equal(lent, "function");
+  // A frame whose address has not loaded has RTCPeerConnection, out of webrtc.js's reach, and
+  // so has a script in a world of its own. Chrome itself stops what they send.
+  const stun = `{ iceServers: [{ urls: "stun:127.0.0.1:${turn.address().port}" }] }`;
+  const callWith = (rtc) => `(async () => {
+    const Rtc = ${rtc};
+    if (!Rtc) return "gone";
+    try {
+      const c = new Rtc(${stun});
+      c.createDataChannel("x");
+      await c.setLocalDescription(await c.createOffer());
+      await new Promise((ok) => setTimeout(ok, 500));
+      c.close();
+    } catch (error) { return error.name; }
+    return "tried";
+  })()`;
+  const borrowed = callWith(`(() => { const f = document.createElement("iframe"); f.src = "/slow"; document.body.append(f); return f.contentWindow.RTCPeerConnection; })()`);
+  const apart = (id) =>
+    agent.call(
+      async (tabId, expression) => {
+        const target = { tabId };
+        const { frameTree } = await chrome.debugger.sendCommand(target, "Page.getFrameTree");
+        const { executionContextId: contextId } = await chrome.debugger.sendCommand(target, "Page.createIsolatedWorld", { frameId: frameTree.frame.id });
+        return (await chrome.debugger.sendCommand(target, "Runtime.evaluate", { contextId, expression, awaitPromise: true, returnByValue: true })).result.value;
+      },
+      id,
+      callWith("self.RTCPeerConnection"),
+    );
+  for (const [name, patterns] of [["look only", ["*", "site-read/mail.test"]], ["only these sites", ["*", "site/mail.test"]]]) {
+    await role(patterns);
+    await sleep(600);
+    await A("goto", caller, MAIL + "held");
+    await sleep(300);
+    await step(`${name}: WebRTC borrowed from a frame that has not loaded sends nothing`, async () => {
+      packets = 0;
+      assert.equal(await A("run", caller, borrowed), "tried");
+      assert.equal(packets, 0);
+    });
+    await step(`${name}: ...nor does the assistant's own script, in a world apart from the page's`, async () => {
+      packets = 0;
+      assert.equal(await apart(caller), "tried");
+      assert.equal(packets, 0);
+    });
+  }
+  await role(["*", "site-off/other.test"]);
+  await sleep(600);
+  await A("goto", caller, MAIL + "free");
+  await sleep(300);
+  await step("...and both do send in a held tab with neither rule, so the test can tell", async () => {
+    packets = 0;
+    assert.equal(await A("run", caller, borrowed), "tried");
+    assert.ok(packets > 0, "borrowed");
+    packets = 0;
+    assert.equal(await apart(caller), "tried");
+    assert.ok(packets > 0, "apart");
+  });
+  await role(["*", "site-read/mail.test"]);
+  await sleep(600);
+  await A("goto", caller, MAIL + "loads");
+  await sleep(300);
+  await step("look only: the page still loads from other sites, and through a redirect", async () => {
+    const got = (url) => A("run", caller, `fetch(${JSON.stringify(url)}, { mode: "no-cors" }).then(() => "loaded", String)`);
+    assert.equal(await got(OTHER), "loaded");
+    assert.equal(await got(MAIL + "away?" + encodeURIComponent(OTHER)), "loaded");
+    await A("goto", caller, MAIL + "away?" + encodeURIComponent(OTHER + "there"));
+    await sleep(300);
+    assert.equal(await A("url", caller), OTHER + "there");
+    await A("goto", caller, MAIL);
   });
   await A("detach", caller);
   await sleep(SETTLE);
