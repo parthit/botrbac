@@ -18,6 +18,9 @@ htmlcov/
 venv/
 env/
 
+# Security audit (contains working exploit steps — keep out of git)
+SECURITY_AUDIT.md
+
 # Secrets and credentials
 .env
 .env.*
