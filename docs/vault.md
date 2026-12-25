@@ -38,6 +38,8 @@ sequenceDiagram
   stored with that expiry, so the store drops it at that time even if nobody opens the Vault again.
 - **Hours** let one assistant read an item only at set times: [hours.md](hours.md).
 - **Pause** hides an item from assistants and refuses reads until you **Resume** it.
+- Items are added one at a time, so a name stays unique even when you and an assistant save it at the same
+  moment: the second is told the name is taken.
 - At most 100 items per person. One item is handed out at most 30 times an hour, to all assistants
   together, and one assistant gets at most 60 values an hour, of all items together. So an assistant
   that is stuck in a loop, or was tricked, cannot empty the Vault in one go or fill the log.

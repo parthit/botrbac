@@ -382,6 +382,7 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- Vault: two items can no longer get the same name when an assistant saves one at the moment you add one.
 - On a phone, the tabs in Inbox and the other pages sit on one line across the page. Inbox showed two.
 - The public self-hosting guide's commands for running a copy on your computer printed the secrets without
   saving them, so the site never finished setting up. It also said there were no releases yet.
@@ -436,8 +437,9 @@ A summary; each item is described in full below.
   a repeated key from the check that takes it out.
 - **Terminal: a program that is a link can't be replaced through it.** On a system that links `ls` or `git` to
   a file elsewhere (Homebrew, newer Ubuntu), an agent with the rights could write over the real file.
-- Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. Best
-  effort: [docs/tab-guard.md](docs/tab-guard.md) lists what gets round it.
+- Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. On
+  a page loaded while the assistant has the tab, Chrome 157 and later refuse it themselves, also to a script
+  that borrows it from a frame and to the assistant's own. [docs/tab-guard.md](docs/tab-guard.md) lists what is left.
 - Text from files, mail, pages and messages is marked with a random id in its start and end markers, so it cannot
   fake the end of its block. Names with hidden characters or line breaks are cleaned.
 - What an API puts in its headers, the descriptions of Vault items an assistant saved, and other assistants' status
