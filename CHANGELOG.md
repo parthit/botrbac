@@ -438,7 +438,7 @@ A summary; each item is described in full below.
 - **Terminal: a program that is a link can't be replaced through it.** On a system that links `ls` or `git` to
   a file elsewhere (Homebrew, newer Ubuntu), an agent with the rights could write over the real file.
 - Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. On
-  a page loaded while the assistant has the tab, Chrome itself refuses it (tried in Chromium 159), also to a script
+  a page loaded while the assistant has the tab, Chrome 157 and later refuse it themselves, also to a script
   that borrows it from a frame and to the assistant's own. [docs/tab-guard.md](docs/tab-guard.md) lists what is left.
 - Text from files, mail, pages and messages is marked with a random id in its start and end markers, so it cannot
   fake the end of its block. Names with hidden characters or line breaks are cleaned.

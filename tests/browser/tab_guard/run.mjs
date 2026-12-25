@@ -510,6 +510,8 @@ try {
     } catch (error) { return error.name; }
     return "tried";
   })()`;
+  const chromeVersion = await guard.call(() => CHROME);
+  assert.ok(chromeVersion > 0, "the extension knows Chrome's version");
   const borrowed = callWith(`(() => { const f = document.createElement("iframe"); f.src = "/slow"; document.body.append(f); return f.contentWindow.RTCPeerConnection; })()`);
   const apart = (id) =>
     agent.call(
@@ -527,6 +529,14 @@ try {
     await sleep(600);
     await A("goto", caller, MAIL + "held");
     await sleep(300);
+    if (chromeVersion < 157) {
+      // No header there, so this gets through (docs/tab-guard.md). The tab must live, though.
+      await step(`${name}: known gap before Chrome 157: borrowed WebRTC works, and the tab does not crash`, async () => {
+        assert.equal(await A("run", caller, borrowed), "tried");
+        assert.equal(await A("run", caller, "1 + 1"), 2);
+      });
+      continue;
+    }
     await step(`${name}: WebRTC borrowed from a frame that has not loaded sends nothing`, async () => {
       packets = 0;
       assert.equal(await A("run", caller, borrowed), "tried");
