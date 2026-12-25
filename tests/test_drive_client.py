@@ -1,9 +1,15 @@
 """Google Drive client behavior that the fake Drive does not exercise."""
 
+import json
+from pathlib import Path
+
 import pytest
+from google.oauth2.credentials import Credentials
 from googleapiclient.errors import HttpError
 
 from scoped_drive_mcp.drive_client import (
+    DRIVE_RETRIES,
+    DRIVE_TIMEOUT_SECONDS,
     DriveAccessError,
     DriveExportTooLargeError,
     DriveNotFoundError,
@@ -246,3 +252,16 @@ def test_a_drive_error_does_not_carry_the_search_text_into_logs() -> None:
     text = str(raised.value) + repr(raised.value)
     assert "payroll" not in text and "googleapis.com" not in text
     assert "500" in text and "Backend Error" in text
+
+
+def test_a_stalled_google_cannot_outlast_the_function() -> None:
+    """Every try of one Drive request, and the waits between them, end before the platform
+    stops the function, so the person gets an answer they can act on."""
+    vercel = json.loads((Path(__file__).parent.parent / "vercel.json").read_text())
+    limit = max(f["maxDuration"] for f in vercel["functions"].values())
+    service = GoogleDriveClient(Credentials(token="t"))._service()
+    timeout = service._http.http.timeout
+    assert timeout == DRIVE_TIMEOUT_SECONDS
+    tries = DRIVE_RETRIES + 1
+    waits = sum(2**n for n in range(1, tries))
+    assert timeout * tries + waits < limit

@@ -12,6 +12,8 @@ while IFS= read -r path; do
   case "$path" in
     src/botrbac_cli/* | src/scoped_drive_mcp/terminal/*) exit 0 ;;
     tests/test_terminal_*) exit 0 ;;
+    # tests/test_terminal_upload.py counts store calls with this file's helpers.
+    tests/test_round_trips.py) exit 0 ;;
     # Any other test file runs on Linux only; what is left in tests/ is shared by the tests
     # above (dash.py, terminal_helpers.py, conftest.py).
     tests/test_*) ;;

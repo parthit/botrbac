@@ -250,10 +250,6 @@ class ExternalShares:
 
     # ---- owner side ------------------------------------------------------
 
-    def shared_ids(self) -> set[str]:
-        """Ids on the current actor's external list (for the dashboard)."""
-        return set(self.allowlist.entries())
-
     # ---- guest side ------------------------------------------------------
 
     def shared_with_me(self, caller: str) -> dict[str, Any]:

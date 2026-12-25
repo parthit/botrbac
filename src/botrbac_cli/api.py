@@ -3,7 +3,7 @@
 import contextlib
 import json
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -14,6 +14,10 @@ from . import __version__, identity, state
 DEFAULT_SERVER = "https://botrbac.com"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 TIMEOUT = 10.0
+# A full batch of activity (queue.SEND_BATCH) can take the website longer to store. Given
+# up on too early, it would only be sent again.
+UPLOAD_TIMEOUT = httpx.Timeout(TIMEOUT, read=30.0)
+NOT_LOGGED_IN = "Not logged in. Run: botrbac login"
 
 
 class NotLoggedIn(Exception):
@@ -35,20 +39,23 @@ class KeyChanged(NotLoggedIn):
         self.server = server
 
 
-def pinned_keys() -> set[str]:
-    """Every policy key this computer keeps (policy.pinned_keys reads the same files)."""
-    found = []
-    for name in ("credentials.json", "state.json", identity.KEY_FILE):
-        data = state.read_json(name, {})
-        found.append(data.get("policy_key") if isinstance(data, dict) else None)
-    return {k for k in found if isinstance(k, str) and k}
-
-
 class ApiError(Exception):
     def __init__(self, status: int, code: str):
         super().__init__(f"{status} {code}")
         self.status = status
         self.code = code
+
+
+class NotTheWebsite(ApiError):
+    """Something answered, but not a Bot RBAC website: a wrong address, or the sign-in
+    page a hotel's or office's network puts in the way."""
+
+    def __init__(self, server: str):
+        super().__init__(200, "not_a_bot_rbac_website")
+        self.args = (
+            f"{server} answered, but not as a Bot RBAC website. Check the address, and "
+            "whether this network wants you to sign in first (open any page in a browser).",
+        )
 
 
 class Api:
@@ -57,6 +64,14 @@ class Api:
     def __init__(self, server: str | None = None, client: httpx.Client | None = None):
         self.server = (server or str(_creds().get("server") or "")).rstrip("/")
         self.client = client or httpx.Client(timeout=TIMEOUT)
+
+    def _answer(self, r: httpx.Response, *needs: str) -> dict[str, Any]:
+        """What a 200 answer says. Raises NotTheWebsite when it is no JSON object, or lacks
+        one of the fields the website always sends."""
+        data = _object(r)
+        if data is None or any(not data.get(field) for field in needs):
+            raise NotTheWebsite(self.server)
+        return data
 
     # ---- login -------------------------------------------------------------------
 
@@ -69,7 +84,7 @@ class Api:
         )
         if r.status_code != 200:
             raise ApiError(r.status_code, _code(r))
-        return r.json()
+        return self._answer(r, "device_code", "user_code", "verification_uri_complete")
 
     def poll_login(
         self, device_code: str, confirm_new_key: Callable[[str], bool] | None = None
@@ -83,7 +98,7 @@ class Api:
             data["public_key"] = public
         r = self.client.post(f"{self.server}/api/terminal/token", data=data)
         if r.status_code == 200:
-            issued = r.json()
+            issued = self._answer(r, "access_token", "refresh_token")
             allow = False
             if self._key_changes(issued):
                 if confirm_new_key is None or not confirm_new_key(str(issued["policy_key"])):
@@ -97,7 +112,7 @@ class Api:
     @staticmethod
     def _key_changes(issued: dict[str, Any]) -> bool:
         new = issued.get("policy_key")
-        pinned = pinned_keys()
+        pinned = identity.pinned_keys()
         return bool(new and pinned and pinned != {new})
 
     def _save(self, issued: dict[str, Any], allow_new_key: bool = False) -> None:
@@ -117,7 +132,6 @@ class Api:
                 # Pinned at login: later policies must be signed with its private half.
                 "policy_key": key,
             },
-            private=True,
         )
         identity.remember_policy_key(key)
         _forget_disconnected()
@@ -127,12 +141,12 @@ class Api:
     def _token(self, force_refresh: bool = False) -> str:
         creds = _creds()
         if not creds.get("refresh_token"):
-            raise NotLoggedIn("Not logged in. Run: botrbac login")
+            raise NotLoggedIn(NOT_LOGGED_IN)
         if not force_refresh and time.time() < float(creds.get("expires_at") or 0):
             return str(creds["access_token"])
         # Several gateways (one per agent) share these credentials, and each refresh
         # token works once. Refresh one at a time, and use what another process got.
-        with _refresh_lock():
+        with state.file_lock(".refresh.lock"):
             latest = _creds()
             if latest.get("refresh_token") != creds.get("refresh_token") and time.time() < float(
                 latest.get("expires_at") or 0
@@ -155,8 +169,9 @@ class Api:
             # The server this computer logged in to may rotate its key (ENCRYPTION_KEY
             # changed); any other server may not.
             same = self.server == str(latest.get("server") or "").rstrip("/")
-            self._save(r.json(), allow_new_key=same)
-            return str(r.json()["access_token"])
+            issued = self._answer(r, "access_token", "refresh_token")
+            self._save(issued, allow_new_key=same)
+            return str(issued["access_token"])
 
     def _call(
         self,
@@ -180,7 +195,7 @@ class Api:
                 continue
             if r.status_code != 200:
                 raise ApiError(r.status_code, _code(r))
-            return r.json()
+            return self._answer(r)
         raise ApiError(401, "invalid_token")
 
     def policy(self) -> dict[str, Any]:
@@ -188,7 +203,7 @@ class Api:
 
     def send_audit(self, body: dict[str, Any]) -> dict[str, Any]:
         content = json.dumps(body, separators=(",", ":")).encode()
-        return self._call("POST", identity.AUDIT_PATH, sign=content)
+        return self._call("POST", identity.AUDIT_PATH, sign=content, timeout=UPLOAD_TIMEOUT)
 
     def vault_list(self, agent: str = "") -> dict[str, Any]:
         """Names and descriptions of the Vault items this computer may read. No values."""
@@ -225,19 +240,16 @@ DISCONNECTED_TEXT = "This terminal was disconnected on the website. Run: botrbac
 def _note_disconnected() -> None:
     """Remember that the website ended this login, so `status` and `doctor` say so even
     while the role saved here still applies offline. A new login clears it."""
-    if state.problem("state.json"):
-        return
-    data = state.read_json("state.json", {}) or {}
-    data[DISCONNECTED] = {"at": time.time(), "terminal_id": _creds().get("terminal_id")}
+    mark = {"at": time.time(), "terminal_id": _creds().get("terminal_id")}
     with contextlib.suppress(OSError):
-        state.write_json("state.json", data)
+        state.update_json("state.json", lambda data: data.update({DISCONNECTED: mark}))
 
 
 def _forget_disconnected() -> None:
-    data = state.read_json("state.json", {})
-    if isinstance(data, dict) and DISCONNECTED in data:
-        data.pop(DISCONNECTED)
-        state.write_json("state.json", data)
+    def change(data: dict[str, Any]) -> None:
+        data.pop(DISCONNECTED, None)
+
+    state.update_json("state.json", change)
 
 
 def disconnected() -> bool:
@@ -253,24 +265,15 @@ def disconnected() -> bool:
     )
 
 
-@contextlib.contextmanager
-def _refresh_lock() -> Iterator[None]:
-    """An exclusive lock across processes (POSIX); without fcntl, no lock."""
-    with open(state.home() / ".refresh.lock", "a") as handle:
-        try:
-            import fcntl
-        except ImportError:  # Windows
-            yield
-            return
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+def _object(r: httpx.Response) -> dict[str, Any] | None:
+    """The JSON object in an answer, or None when it holds anything else."""
+    try:
+        data = r.json()
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _code(r: httpx.Response) -> str:
-    try:
-        return str(r.json().get("error") or r.status_code)
-    except ValueError:
-        return str(r.status_code)
+    """The website's error code, or the status in words when the answer has none."""
+    return str((_object(r) or {}).get("error") or r.reason_phrase or "error")

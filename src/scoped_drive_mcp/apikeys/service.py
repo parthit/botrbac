@@ -192,10 +192,6 @@ class Endpoint:
         return out
 
 
-def _invalid(message: str) -> InvalidInputError:
-    return InvalidInputError(message)
-
-
 def _refusal(code: str, message: str, **more: Any) -> PayloadToolError:
     return PayloadToolError({"error": code, "message": message, **more})
 
@@ -450,6 +446,10 @@ class KeysService:
         raw = self.store.hget(
             API_KEY_ENDPOINTS_KEY, f"{key_id}:{shape.endpoint_id(method, template)}"
         )
+        return self._parsed(raw, key_id, method, template)
+
+    @staticmethod
+    def _parsed(raw: str | None, key_id: str, method: str, template: str) -> Endpoint | None:
         if not raw:
             return None
         try:
@@ -463,6 +463,25 @@ class KeysService:
         self.store.hset(
             API_KEY_ENDPOINTS_KEY, f"{endpoint.key_id}:{endpoint.id}", endpoint.to_json()
         )
+
+    def _change(
+        self, endpoint: Endpoint, change: Callable[[Endpoint], Endpoint]
+    ) -> Endpoint | None:
+        """Change a saved endpoint in one step with reading it, so what the person decided
+        meanwhile (block, forget, read calls only) is never written over. `change` gets the
+        record as it is now. None when the endpoint is gone, or is being changed too often."""
+        name = f"{endpoint.key_id}:{endpoint.id}"
+        # ActorStore and SignedStore check and sign in `hreplace`; a bare store has `hswap`.
+        swap = getattr(self.store, "hreplace", None) or self.store.hswap  # type: ignore[attr-defined]
+        for _ in range(8):
+            raw = self.store.hget(API_KEY_ENDPOINTS_KEY, name)
+            current = self._parsed(raw, endpoint.key_id, endpoint.method, endpoint.path)
+            if current is None:
+                return None
+            changed = change(current)
+            if swap(API_KEY_ENDPOINTS_KEY, name, raw, changed.to_json()):
+                return changed
+        return None
 
     def decide(self, key_id: str, endpoint_id: str, action: str) -> Endpoint | None:
         """The person's decision on one endpoint: "approve" (waiting or blocked becomes
@@ -594,7 +613,7 @@ class KeysService:
         key = self._need(key_id)
         text = " ".join(note.split()) if isinstance(note, str) else ""
         if not text or len(text) > MAX_NOTE:
-            raise _invalid(f"note must be 1 to {MAX_NOTE} characters.")
+            raise InvalidInputError(f"note must be 1 to {MAX_NOTE} characters.")
         rows = self.notes(key.id)
         if any(r["text"] == text for r in rows):
             return {"saved": False, "reason": "That note is already saved.", "notes": len(rows)}
@@ -615,7 +634,7 @@ class KeysService:
         app = (principal.client_name or principal.token_name or "") if principal else ""
         return may_write, str(app)[:120]
 
-    def _check_write(self, key: ApiKey, method: str) -> None:
+    def _check_write(self, method: str) -> None:
         may_write, _ = self._caller()
         if method in shape.WRITE_METHODS and not may_write:
             raise _refusal(
@@ -708,8 +727,8 @@ class KeysService:
             template = shape.clean_template(path)
             declared = shape.declared_shape(query_params, body_params, header_names)
         except shape.ShapeError as exc:
-            raise _invalid(str(exc)) from None
-        self._check_write(key, verb)
+            raise InvalidInputError(str(exc)) from None
+        self._check_write(verb)
         words = (
             " ".join(description.split())[:MAX_DESCRIPTION] if isinstance(description, str) else ""
         )
@@ -726,24 +745,31 @@ class KeysService:
                 f"This key already has {MAX_ENDPOINTS} saved endpoints. Your human can "
                 f"remove some on {self.base_url}/keys/{key.id}",
             )
-        _, app = self._caller()
-        base = existing or Endpoint(
-            key_id=key.id,
-            method=verb,
-            path=template,
-            status=ACTIVE,
-            source="saved",
-            app=app,
-            created_at=int(self.clock()),
+        if existing is None:
+            _, app = self._caller()
+            new = Endpoint(
+                key_id=key.id,
+                method=verb,
+                path=template,
+                status=ACTIVE,
+                source="saved",
+                shape=shape.merge_shapes({}, declared),
+                description=words,
+                app=app,
+                created_at=int(self.clock()),
+            )
+            self._put(new)
+            return {"saved": True, **new.public()}
+        saved = self._change(
+            existing,
+            lambda now: replace(
+                now,
+                shape=shape.merge_shapes(now.shape, declared),
+                description=words or now.description,
+            ),
         )
-        saved = Endpoint(
-            **{
-                **asdict(base),
-                "shape": shape.merge_shapes(base.shape, declared),
-                "description": words or base.description,
-            }
-        )
-        self._put(saved)
+        if saved is None:
+            raise self._ask(key, verb, template, declared, words)
         return {"saved": True, **saved.public()}
 
     def call(
@@ -765,10 +791,10 @@ class KeysService:
             data = shape.clean_body(body)
             extra = shape.clean_headers(headers)
         except shape.ShapeError as exc:
-            raise _invalid(str(exc)) from None
+            raise InvalidInputError(str(exc)) from None
         if data is not None and verb in shape.READ_METHODS:
-            raise _invalid(f"A {verb} call can’t carry a body. Send its values in query.")
-        self._check_write(key, verb)
+            raise InvalidInputError(f"A {verb} call can’t carry a body. Send its values in query.")
+        self._check_write(verb)
         seen = shape.call_shape(pairs, body, extra)
         now = self.clock()
 
@@ -847,27 +873,40 @@ class KeysService:
         seen: dict[str, Any],
         now: int,
     ) -> None:
-        if endpoint is None:
-            if len(self.endpoints(key.id)) >= MAX_ENDPOINTS:
-                return
-            _, app = self._caller()
-            endpoint = Endpoint(
+        """Note a call that worked. The API took its time to answer, and the person may
+        have changed the key or decided this endpoint meanwhile: that stands."""
+        if endpoint is not None:
+            self._change(
+                endpoint,
+                lambda saved: replace(
+                    saved,
+                    shape=shape.merge_shapes(saved.shape, seen),
+                    last_used=now,
+                    calls=saved.calls + 1,
+                ),
+            )
+            return
+        current = self.get(key.id)
+        if current is None or not current.allows(method) or current.closed(now):
+            return
+        rows = self.endpoints(key.id)
+        if len(rows) >= MAX_ENDPOINTS or any(
+            row.method == method and row.path == template for row in rows
+        ):
+            return
+        _, app = self._caller()
+        self._put(
+            Endpoint(
                 key_id=key.id,
                 method=method,
                 path=template,
                 status=ACTIVE,
                 source="found",
+                shape=shape.merge_shapes({}, seen),
                 app=app,
                 created_at=now,
-            )
-        self._put(
-            Endpoint(
-                **{
-                    **asdict(endpoint),
-                    "shape": shape.merge_shapes(endpoint.shape, seen),
-                    "last_used": now,
-                    "calls": endpoint.calls + 1,
-                }
+                last_used=now,
+                calls=1,
             )
         )
 

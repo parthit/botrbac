@@ -190,7 +190,7 @@ that handles one person's data cannot name another's.
 |---|---|---|
 | Allowlist, Sharing list, Notion, OneDrive and X lists | `allowlist`, `ext_allowlist`, … (hashes) | **Signed.** Field is the file id |
 | Stored sign-ins | `vault:*` | Fernet-encrypted with `ENCRYPTION_KEY`; the record names its account |
-| Connected apps | `oauth:grants`, `oauth:at:<hash>`, `oauth:rt:<hash>`, `oauth:code:<hash>` | **Signed.** Tokens stored as SHA-256 only, each with a TTL |
+| Connected apps | `oauth:grants`, `oauth:at:<hash>`, `oauth:rt:<hash>`, `oauth:code:<hash>`, `oauth:of:<email>` (which connections to show a person; what revokes, erases or counts reads `oauth:grants` itself) | **Signed.** Tokens stored as SHA-256 only, each with a TTL |
 | Access requests | `req:<id>`, pending index | TTL; deduplicated per app and file |
 | Pairings and mail | `bridge:link:*`, `bridge:msg:*`, inbox lists | **Signed** links; mail expires after 14 days |
 | Activity | `activity` (list, newest first, 500 kept) | Names and ids, never contents |
@@ -215,7 +215,7 @@ on what the Files pages show:
 | Cache | TTL | What a stale entry can do |
 |---|---|---|
 | The allowlist | 2 s | A revoked file stays readable for up to 2 s on another instance |
-| Drive ancestry (which folder a file is in) | 60 s | A file **moved out** of an allowed folder stays readable for up to 60 s |
+| Drive ancestry (which folder a file is in) | 60 s | Files in a subfolder that was **moved out** of an allowed folder stay readable for up to 60 s. A file moved on its own is refused on the next call |
 | Folder names and parents on the Files pages (`FolderMemo`, one per signed-in person and connection) | 60 s (`SCOPE_CACHE_TTL`) | A folder **renamed or moved in Drive** shows its old name or place on Files for up to 60 s. Nothing is allowed or refused from it |
 
 The file's own metadata is never cached, and there is no cache for tokens, roles or pairings:
@@ -236,9 +236,10 @@ Inbox) also start them together, beside the menu badges (`warm` in `pages/common
 after another. `tests/test_page_reads.py` pins this.
 
 No store call is made on the event loop: each is a network round trip, and one made there holds up
-every other request the instance is serving. A tool call's Activity row is written from a worker
-thread, awaited before the answer goes out and shielded from cancellation, so it is recorded even
-when the client has gone away. `tests/test_speed_1214.py` fails if a store call runs on the loop.
+every other request the instance is serving. An Activity row is written from a worker thread and
+awaited before the answer goes out, so it is recorded even when the client has gone away or the
+instance is frozen after answering. The `memstore` test fixture fails any test in which a store call
+ran on the loop, and `tests/test_event_loop.py` sends every form through it.
 
 The public pages that read the same for everyone (the guides under `/docs`, `/faq`, `/about`,
 `/privacy`, `/terms`, `robots.txt`, `llms.txt`) are sent with `s-maxage=300, stale-while-revalidate`
@@ -274,14 +275,15 @@ Every store call is a network round trip, and every `/mcp` request makes several
 runs, so the two busiest paths are batched. `read_many` returns several strings and hash fields in
 one round trip (signatures are checked exactly as for single reads): checking a bearer token reads
 the grant and its role, name and switches that way. `log_row` writes an Activity row together with
-its once-an-hour check and its row budgets in one step. Both are one Lua script on Redis and one
-statement on Postgres. `tests/test_round_trips.py` pins how many round trips a request makes.
+its once-an-hour check and its row budgets in one step. `log_rows` stores a Terminal upload the same
+way: event ids, rows and chain state together, so a batch cut short can be sent again and loses
+nothing. Each is one Lua script on Redis and one statement on Postgres. `tests/test_round_trips.py` pins how many round trips a request makes.
 
 ## When something fails
 
 | Failure | Result |
 |---|---|
-| Store unreachable | Tool calls and pages fail (the allowlist cannot be read). `/health/ready` answers 503; `/health` stays 200. The rate limiter alone fails open: it guards load, not access |
+| Store unreachable, or it does not answer (Upstash 5 s, Postgres 10 s) | Tool calls and pages fail (the allowlist cannot be read). `/health/ready` answers 503; `/health` stays 200. The rate limiter alone fails open: it guards load, not access |
 | Google unreachable or the token revoked | The tool returns an error; the dashboard says Drive failed (502). Nothing is served from cache |
 | Record tampered with in the store | Reads as missing; the call is refused |
 | A document that tries to exhaust the parser | The child process hits its memory, CPU or time limit and is killed; the tool returns no text |

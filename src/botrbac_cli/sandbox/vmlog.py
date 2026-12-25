@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..words import count
+
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}
 _AGO = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhdw])\s*$")
 
@@ -135,7 +137,7 @@ def cmd_log(args: argparse.Namespace) -> int:
     if len(shown) < len(chosen):
         note += f" shown, the latest of {len(chosen)} (--limit 0 for all)"
     if skipped:
-        note += f"; {skipped} unreadable line{'s' if skipped != 1 else ''} skipped"
+        note += f"; {count(skipped, 'unreadable line')} skipped"
     print(f"{note}. From {folder}", file=sys.stderr)
     return 0
 

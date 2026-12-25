@@ -266,7 +266,7 @@ def test_review_bot_comments_only_on_its_pull_request_with_inline_text() -> None
 
 # --- relative links in the docs point at files and headings that exist ---------------------------
 
-_DOC_ROOTS = ("README.md", "CONTRIBUTING.md", "SECURITY.md", "llms.txt")
+_DOC_ROOTS = ("README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", "llms.txt")
 _LINK = re.compile(r"(?<!\!)\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 _FENCE = re.compile(r"^(```|~~~)")
 
@@ -485,3 +485,31 @@ def test_pages_carry_no_stage_tags_and_no_arrows() -> None:
             tags = re.finditer(r">\s*(Beta|Experimental)\s*<", text)
             found += [f"{path.name}: {m[1]}" for m in tags]
     assert not found, found
+
+
+def test_sentences_on_the_pages_use_the_curly_apostrophe() -> None:
+    """`pages/` and `connections.py` write only for people. Log lines and docstrings are
+    left alone, and so is everything an assistant reads."""
+    straight = re.compile(r"[a-z]'(?:s|t|re|ve|ll|d|m)\b", re.IGNORECASE)
+    logged = {"debug", "info", "warning", "error", "exception"}
+    found = []
+    for path in sorted([*(SRC / "pages").glob("*.py"), SRC / "connections.py"]):
+        tree = ast.parse(path.read_text())
+        skipped: set[ast.AST] = set()
+        for node in ast.walk(tree):
+            log_call = (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in logged
+            )
+            if log_call or (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):
+                skipped.update(ast.walk(node))
+        found += [
+            f"{path.name}:{node.lineno}: {node.value[:60]}"
+            for node in ast.walk(tree)
+            if node not in skipped
+            and isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and straight.search(node.value)
+        ]
+    assert not found, f"write ’ instead of ': {found}"

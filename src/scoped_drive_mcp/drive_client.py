@@ -49,9 +49,6 @@ for _name in ("googleapiclient.http", "googleapiclient.discovery"):
 # Picker and files the app created. Google enforces that, so a leaked token or a bug in
 # this server cannot reach the rest of the Drive. The allowlist narrows it further.
 DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
-# The whole Drive. Never requested, never stored, never used. A token that carries it is
-# refused at connect, treated as not connected if one is still stored, and revoked.
-FULL_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
 DRIVE_SCOPE = DRIVE_FILE_SCOPE
 # Everything a token may carry: drive.file plus the identity scopes sign-in uses. Anything
 # else (drive.readonly, drive.metadata.readonly, drive.photos.readonly, cloud-platform,
@@ -89,6 +86,10 @@ SHORTCUT_MIME = "application/vnd.google-apps.shortcut"
 GOOGLE_APPS_PREFIX = "application/vnd.google-apps."
 # Google's limit for a one-request (multipart) upload; larger ones are resumable.
 SIMPLE_UPLOAD_BYTES = 5 * 1024 * 1024
+# How long one request waits on Google. It is tried up to three times (DRIVE_RETRIES), and
+# all three must fit in the function’s time limit (maxDuration in vercel.json).
+DRIVE_TIMEOUT_SECONDS = 30
+DRIVE_RETRIES = 2
 
 # `description`, `appProperties` and (legacy) `properties` only carry who wrote a file (a
 # paired person's assistant writing into a folder shared with them); they never move a file
@@ -252,10 +253,6 @@ class DriveClient(Protocol):
 
 
 class OwnerDriveClient(DriveClient, Protocol):
-    def create_permission(self, file_id: str, email: str, role: str) -> str:
-        """Share `file_id` with `email` without a notification email; return the permission id."""
-        ...
-
     def delete_permission(self, file_id: str, permission_id: str) -> None: ...
 
 
@@ -276,10 +273,6 @@ def check_update_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
     if extra:
         raise ValueError(f"refusing to send metadata keys {sorted(extra)}")
     return metadata
-
-
-class CredentialsProvider(Protocol):
-    def __call__(self, settings: Settings) -> Any: ...
 
 
 def oauth_credentials(
@@ -376,27 +369,6 @@ def oauth_credentials(
     )
 
 
-def _oauth_bot_credentials(settings: Settings) -> Any:
-    refresh_token = settings.env_bot_refresh_token
-    if refresh_token is None:
-        raise BotNotConnectedError("GOOGLE_OAUTH_REFRESH_TOKEN is not set")
-    return oauth_credentials(settings, refresh_token)
-
-
-# A `service_account` provider can be registered here later.
-CREDENTIAL_PROVIDERS: dict[str, CredentialsProvider] = {
-    "oauth_bot": _oauth_bot_credentials,
-}
-
-
-def build_credentials(settings: Settings) -> Any:
-    try:
-        provider = CREDENTIAL_PROVIDERS[settings.auth_mode]
-    except KeyError:
-        raise ValueError(f"unsupported AUTH_MODE {settings.auth_mode!r}") from None
-    return provider(settings)
-
-
 # Google's limit on the calls in one batch request.
 BATCH_GET_LIMIT = 100
 
@@ -415,9 +387,18 @@ class GoogleDriveClient:
     def _service(self) -> Any:
         service = getattr(self._local, "service", None)
         if service is None:
+            from google_auth_httplib2 import AuthorizedHttp
             from googleapiclient.discovery import build
+            from googleapiclient.http import build_http
 
-            service = build("drive", "v3", credentials=self._credentials, cache_discovery=False)
+            http = build_http()
+            http.timeout = DRIVE_TIMEOUT_SECONDS
+            service = build(
+                "drive",
+                "v3",
+                http=AuthorizedHttp(self._credentials, http=http),
+                cache_discovery=False,
+            )
             self._local.service = service
         return service
 
@@ -427,7 +408,7 @@ class GoogleDriveClient:
 
         try:
             with upstream_call("drive"):  # timed for the request's metric line
-                return request.execute(num_retries=2)
+                return request.execute(num_retries=DRIVE_RETRIES)
         except HttpError as exc:
             if exc.resp is not None and exc.resp.status == 404:
                 raise DriveNotFoundError(str(exc.resp.status)) from None
@@ -629,19 +610,6 @@ class GoogleDriveClient:
 
 class GoogleOwnerDriveClient(GoogleDriveClient):
     """The owner's Drive, used only by the dashboard (browse, grant, revoke)."""
-
-    def create_permission(self, file_id: str, email: str, role: str) -> str:
-        permissions = self._service().permissions()
-        resp = self._execute(
-            permissions.create(
-                fileId=file_id,
-                body={"type": "user", "role": role, "emailAddress": email},
-                sendNotificationEmail=False,
-                supportsAllDrives=True,
-                fields="id",
-            )
-        )
-        return str(resp["id"])
 
     def delete_permission(self, file_id: str, permission_id: str) -> None:
         permissions = self._service().permissions()

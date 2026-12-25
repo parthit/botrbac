@@ -20,7 +20,7 @@
     <label>Value
       <textarea name="value" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     </label>
-    <label>Or a file <span class="muted">(up to {{ max_kb }} KB)</span>
+    <label><span>Or a file <span class="muted">(up to {{ max_kb }} KB)</span></span>
       <input type="file" name="file">
     </label>
     {% if keys_offered %}
@@ -58,7 +58,7 @@
         <option value="30d">30 days</option>
       </select>
     </label>
-    <label>Reads allowed <span class="muted">(empty: no limit)</span>
+    <label><span>Reads allowed <span class="muted">(empty: no limit)</span></span>
       <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric" aria-describedby="vault-reads-help">
     </label>
     <p class="muted small" id="vault-reads-help">The value is erased when either runs out. At most {{ reads_per_hour }} reads an hour.</p>
@@ -66,7 +66,7 @@
   </form>
 </div>
 
-<h2>Items <span class="count neutral">{{ rows | length }}</span></h2>
+<h2>Items{% if rows %} <span class="count neutral">{{ rows | length }}</span>{% endif %}</h2>
 {% if rows %}
 <table class="cards" id="vault-items">
   <thead><tr><th>Item</th><th>Value</th><th>Reads</th><th>Status</th><th>Action</th></tr></thead>
@@ -128,7 +128,7 @@
             </select>
           </label>
           {% if not i.api %}
-          <label>Reads allowed <span class="muted">(empty: no limit)</span>
+          <label><span>Reads allowed <span class="muted">(empty: no limit)</span></span>
             <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric">
           </label>
           {% endif %}

@@ -6,7 +6,7 @@ need first, and in what order.
 ## Reference: all environment variables
 
 Two tables: what every copy needs, then everything optional. You can leave every optional setting unset
-until you want what it turns on; the defaults are what the hosted site runs. `.env.example` has the
+until you want what it turns on. `.env.example` has the
 common ones with comments; this table has all of them.
 
 ### Needed by every copy
@@ -29,7 +29,6 @@ common ones with comments; this table has all of them.
 | --- | --- | --- |
 | `ALLOWED_EMAILS` | anyone | comma-separated addresses allowed to sign in (`OWNER_EMAIL` always is) |
 | `API_TOKENS` | none | static bearer tokens for the admin (`name:role:sha256`, comma-separated). [How to make one](self-hosting.md#static-bearer-tokens-xai-api-scripts-mcp-inspector) |
-| `AUTH_MODE` | `oauth_bot` | how the server gets Drive credentials. `oauth_bot` (each person's own Google sign-in, limited to `drive.file`) is the only value, and any other is a configuration error. Leave it unset |
 | `ROOT_FOLDER_ID` | none | a Drive folder that is always allowed for the admin, on top of the ticks. It must also be picked, or Google won't open it |
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | none | overrides the admin's dashboard Drive connection (from `scripts/bootstrap_oauth.py`, which needs a Desktop client). Every access token it yields is limited to `drive.file` |
 | `CRON_SECRET` | unset | a random string of 16+ characters (`openssl rand -hex 32`). Vercel sends it with the daily clean-up cron in `vercel.json` (`/internal/sweep`: expired Postgres rows, expired held-file pieces, unfinished app approvals). Unset: the route does not exist, the cron gets a 404, clean-up only happens during ordinary requests, and on Vercel the log says `CRON_SECRET is not set` at start-up. `scripts/make_secrets.py --cron --write-env .env` writes one into `.env` |
@@ -72,11 +71,11 @@ common ones with comments; this table has all of them.
 | `KEYS_TIMEOUT_SECONDS` | `20` | how long one call through a saved key may take (1 to 60) |
 | `WAG_ISSUER_HOSTS` | `identity.anthropic.com` | hosts whose agent issuers owners may trust, comma separated; empty turns agent identity off ([agent-identity.md](agent-identity.md)) |
 | `WEBHOOK_KEK`, `WEBHOOK_HOST_ALLOWLIST` | off until `WEBHOOK_KEK` is set | wake-up pings to paired assistants ([mailbox.md](mailbox.md#waking-an-assistant)) |
-| `CONTACT_EMAIL` | unset | one plain address visitors can write to, shown on the home page, the footer and the About page |
+| `CONTACT_EMAIL` | unset | one plain address visitors can write to, shown in the footer and on the About page, the FAQ, the privacy policy and the terms, and named in `/.well-known/security.txt` |
 | `SOURCE_REPO_URL` | `https://github.com/parthit/botrbac` | the repository this copy's code comes from: the site's source links, and what the Terminal installer installs `botrbac` from. A plain `https://` repository address with no user name, token, query or spaces; anything else stops the server from starting. Automatic pinning needs it written exactly as `https://github.com/<owner>/<repo>` ([What a fork must change](self-hosting.md#what-a-fork-must-change)) |
 | `TERMINAL_INSTALL_REF` | unset | the git tag, branch or commit the Terminal installer installs (letters, digits and `. _ / -`). Unset: on Vercel, the commit the deployment runs, when it was built from `SOURCE_REPO_URL`; otherwise the repository's default branch. ([terminal-reference.md](terminal-reference.md#which-version-gets-installed)) |
-| `TERMINAL_INSTALL_FROM_PYPI` | `false` | `true`: when `TERMINAL_INSTALL_REF` is a release tag (`v0.2.0`) of `https://github.com/parthit/botrbac`, the installer and the setup guide try that exact release on PyPI (`botrbac==0.2.0`) before git. Turn it on only once that release is on PyPI: whoever holds the name there decides what such an install runs ([releasing.md](maintainers/releasing.md#after-the-first-release)). No effect for a commit, a branch, a fork or no version |
+| `TERMINAL_INSTALL_FROM_PYPI` | `false` | `true`: when `TERMINAL_INSTALL_REF` is a release tag (`v0.2.0`) of `https://github.com/parthit/botrbac`, the installer and the setup guide try that exact release on PyPI (`botrbac==0.2.0`) before git. The release must be on PyPI (0.3.0 and later are). No effect for a commit, a branch, a fork or no version |
 | `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG` | set by Vercel | read to pin the Terminal installer to the running commit. Vercel sets them for a deployment made from git while **Automatically expose System Environment Variables** is on (the default). Never set them by hand |
-| `VERCEL_OBSERVABILITY` | on | `off` removes Vercel Speed Insights and Web Analytics scripts. On, Web Analytics also gets custom events named by `data-track` on a few links (Sign in, See how it works, GitHub) and on the "Exactly what Bot RBAC can see" disclosure; Vercel shows custom events only on plans that include them. Signed-in people land on `/overview`, so `/` in Web Analytics is the public home page alone |
+| `VERCEL_OBSERVABILITY` | on | `off` removes Vercel Speed Insights and Web Analytics scripts. On, Web Analytics also gets custom events named by `data-track` on a few public links (Sign in, See how it works, GitHub, Guides, FAQ); Vercel shows custom events only on plans that include them. Signed-in people land on `/overview`, so `/` in Web Analytics is the public home page alone |
 | `OAUTH_TEST_CALLBACK` | off | `1` accepts this server's own `/oauth/done` as an OAuth redirect, for local testing only |
 | `OAUTH_LOOPBACK_CALLBACK` | off | `1` accepts `http://localhost:8787/callback` and `http://127.0.0.1:8787/callback` as OAuth redirects, for a local MCP client such as Claude Code (`claude mcp add --transport http --callback-port 8787 …`). Whatever program listens on that port on the approver's computer gets the access; the consent page says so. With it on, the Connections page and the guides show the Claude Code command |

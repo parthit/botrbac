@@ -77,7 +77,7 @@ class FakeApi:
     def __init__(self, send=None):
         # A logged-in terminal whose server sends unsigned policies (as policy() does).
         if not state.read_json("credentials.json"):
-            state.write_json("credentials.json", SELF_HOSTED, private=True)
+            state.write_json("credentials.json", SELF_HOSTED)
         self.send = send
         self.bodies: list[dict] = []
 
@@ -97,9 +97,7 @@ def log_in_offline() -> None:
     """Logged in to a self-hosted server that refuses at once (a closed port on this
     computer). For a test that starts `botrbac run` or the gateway: they report to the
     server, and a made-up host would send that request out to the network."""
-    state.write_json(
-        "credentials.json", {"server": "https://127.0.0.1:9", "refresh_token": "r"}, private=True
-    )
+    state.write_json("credentials.json", {"server": "https://127.0.0.1:9", "refresh_token": "r"})
 
 
 def cache_policy(
@@ -109,7 +107,7 @@ def cache_policy(
     unless the test logged in already this also writes the credentials of a self-hosted
     server that has never sent a policy key (the only case unsigned policies are used)."""
     if not state.read_json("credentials.json"):
-        state.write_json("credentials.json", SELF_HOSTED, private=True)
+        state.write_json("credentials.json", SELF_HOSTED)
     state.write_json(
         "policy.json",
         {

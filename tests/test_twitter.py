@@ -100,6 +100,9 @@ class FakeTwitterApi:
         self.world = world
         self.token = token
 
+    def close(self) -> None:
+        pass
+
     def _check(self, *call) -> None:
         if self.token not in self.world.tokens:
             raise TwitterUnauthorizedError(401, "Unauthorized")
@@ -474,7 +477,7 @@ def test_a_token_without_reading_is_refused(c, memstore, x_oauth) -> None:
 
 
 def test_connect_form_may_redirect_to_x() -> None:
-    from scoped_drive_mcp.dashboard import STRICT_CSP
+    from scoped_drive_mcp.security_headers import STRICT_CSP
 
     sources = set(STRICT_CSP.decode().replace(";", " ").split())
     assert {"https://x.com", "https://twitter.com"} <= sources

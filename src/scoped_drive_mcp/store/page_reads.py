@@ -10,7 +10,7 @@ that was already made for this page is answered from what the store said then.
 Rules this module keeps:
 
 - Only inside `page_reads()`. `/mcp`, the OAuth endpoints, form posts and everything
-  else read the store every time, as before: no assistant's access check ever goes
+  else read the store every time: no assistant's access check ever goes
   through here.
 - It lives exactly as long as that page. It is held in a context variable and closed
   when the page is done; a worker thread that outlives the page reads straight through.

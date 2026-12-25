@@ -948,6 +948,70 @@ def test_a_key_stops_taking_new_endpoints_by_itself(service, api) -> None:
     assert len(api.requests) == 3
 
 
+def during_the_call(service, api, act) -> None:
+    """Have the API answer only after `act` ran, as when the person decides something on
+    the page while a call is out."""
+
+    def slow(request: KeyRequest) -> KeyResponse:
+        act()
+        return api(request)
+
+    service.sender = slow
+
+
+def test_blocking_an_endpoint_holds_while_a_call_to_it_is_out(service, api) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    service.call(key.id, "GET", "/a")
+    endpoint_id = shape.endpoint_id("GET", "/a")
+    during_the_call(service, api, lambda: service.decide(key.id, endpoint_id, "block"))
+    service.call(key.id, "GET", "/a")
+    # The call that was out is still counted; the block stands.
+    [kept] = service.endpoints(key.id)
+    assert (kept.status, kept.calls) == ("blocked", 2)
+    with pytest.raises(PayloadToolError) as exc:
+        service.call(key.id, "GET", "/a")
+    assert exc.value.payload["error"] == "keys_endpoint_blocked"
+
+
+def test_read_calls_only_holds_while_a_write_call_is_out(service, api) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    service.set_limits(key.id, "all", 100)
+    service.call(key.id, "POST", "/known")
+    during_the_call(service, api, lambda: service.set_limits(key.id, "read", 100))
+    service.call(key.id, "POST", "/known")
+    service.set_limits(key.id, "all", 100)
+    service.call(key.id, "POST", "/new")
+    service.sender = api
+    for path in ("/known", "/new"):
+        with pytest.raises(PayloadToolError) as exc:
+            service.call(key.id, "POST", path)
+        assert exc.value.payload["error"] == "access_required", path
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("act", ["forget", "lock", "delete"])
+def test_a_call_that_is_out_brings_nothing_back(service, api, act, known) -> None:
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    if known:
+        service.call(key.id, "GET", "/a")
+
+    def decided() -> None:
+        if act == "forget":
+            service.decide(key.id, shape.endpoint_id("GET", "/a"), "forget")
+        elif act == "lock":
+            service.set_locked(key.id, True)
+        else:
+            service.vault.delete(key.id)
+            service.forget(key.id)
+
+    during_the_call(service, api, decided)
+    service.call(key.id, "GET", "/a")
+    # Locking keeps what was found before it. A new endpoint was not saved yet, so there
+    # was nothing to forget, and the call that worked is remembered.
+    stays = (act == "lock" and known) or (act == "forget" and not known)
+    assert [e.path for e in service.endpoints(key.id)] == (["/a"] if stays else [])
+
+
 def test_an_endpoint_only_written_down_waits_once_the_key_locks_by_itself(service, api) -> None:
     key = service.add("EXAMPLE", "", BASE, SECRET)
     service.call(key.id, "GET", "/called")

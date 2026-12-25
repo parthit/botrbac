@@ -271,9 +271,11 @@ class Hours:
     def adding(self, window: Window) -> "Hours":
         if self.unreadable:
             # One new window in place of ones nobody can read would open the rest.
-            raise HoursError("This assistant's hours can't be read. Clear them first.")
+            raise HoursError("This assistant’s hours can’t be read. Clear them first.")
         if len(self.windows) >= MAX_WINDOWS:
-            raise HoursError(f"An assistant can have at most {MAX_WINDOWS} hours. Remove one.")
+            raise HoursError(
+                f"An assistant can have at most {MAX_WINDOWS} sets of hours. Remove one first."
+            )
         if any(replace(w, id=window.id) == window for w in self.windows):
             raise HoursError("Those hours are already set.")
         return Hours((*self.windows, window))

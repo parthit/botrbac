@@ -1,9 +1,7 @@
-"""The Postgres backend (`PostgresStore`, with the SQL it runs), and the name the other
-backends are imported under.
+"""The Postgres backend: `PostgresStore`, with the SQL it runs and its settings.
 
 The protocol is in `protocol.py`, the in-memory store in `memory.py` and Upstash Redis
-in `redis.py`; all three stay importable from here. `PostgresStore` stays in this module
-because its settings (`PG_IDLE_SECONDS` and the rest) are looked up here.
+in `redis.py`.
 """
 
 import contextlib
@@ -15,33 +13,16 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .memory import MemoryStore  # noqa: F401
-from .protocol import (  # noqa: F401
-    _INBOX_TOKEN,
+from .protocol import (
     Budget,
-    KeyValueStore,
+    HashValue,
+    NewRow,
     Once,
     OverNote,
     Read,
-    log_row,
-    log_row_in_steps,
-    parse_inbox_token,
-    read_many,
-    utc_now,
-)
-from .redis import (  # noqa: F401
-    _HSWAP_SCRIPT,
-    _INCR_SCRIPT,
-    _LDROP_EXPIRED_SCRIPT,
-    _LOG_ROW_SCRIPT,
-    _LREPLACE_SCRIPT,
-    _READ_MANY_SCRIPT,
-    _REPLACE_LIST_SCRIPT,
-    _SWAP_SCRIPT,
-    RedisStore,
 )
 
-# One logger name for the whole package, the one `store.py` logged under.
+# One logger name for the whole package, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.store")
 
 
@@ -160,6 +141,35 @@ _PG_LOG_ROW_ONCE = """
     RETURNING 1
 """
 
+# `log_rows` as one statement: the once keys are claimed as in set_if_absent, the rows whose
+# key was new go onto their lists in the order given (`pos` counts up in that order), and
+# `also` is set. A row on two lists comes twice in `lists`.
+_PG_LOG_ROWS_SQL = """
+WITH claimed AS (
+    INSERT INTO sdm_kv (key, value, expires_at)
+    SELECT s.key, s.mark, NOW() + (%(ex)s * INTERVAL '1 second')
+    FROM unnest(%(once)s::text[], %(marks)s::text[]) AS s(key, mark)
+    ON CONFLICT (key) DO UPDATE
+    SET value = EXCLUDED.value, expires_at = EXCLUDED.expires_at
+    WHERE sdm_kv.expires_at IS NOT NULL AND sdm_kv.expires_at <= NOW()
+    RETURNING key
+),
+pushed AS (
+    INSERT INTO sdm_list (key, value)
+    SELECT r.list, r.value
+    FROM unnest(%(lists)s::text[], %(row_once)s::text[], %(values)s::text[])
+        WITH ORDINALITY AS r(list, once, value, ord)
+    JOIN claimed c ON c.key = r.once
+    ORDER BY r.ord
+),
+also AS (
+    INSERT INTO sdm_hash (key, field, value)
+    SELECT %(hash)s, %(field)s, %(value)s WHERE %(hash)s::text IS NOT NULL
+    ON CONFLICT (key, field) DO UPDATE SET value = EXCLUDED.value
+)
+SELECT key FROM claimed
+"""
+
 
 def _close_quietly(conn: Any) -> None:
     with contextlib.suppress(Exception):  # already unusable; nothing to report
@@ -256,11 +266,11 @@ class PostgresStore:
         return "PostgresStore(kind='postgres')"
 
     def _connect(self) -> Any:
-        import psycopg
+        from .pg_connection import Connection
 
         # Neon’s pooled URL is PgBouncer in transaction mode, which rejects
         # psycopg’s automatic prepared statements.
-        conn = psycopg.connect(
+        conn = Connection.connect(
             self._url, autocommit=True, connect_timeout=5, prepare_threshold=None, **self._ssl
         )
         try:
@@ -441,7 +451,7 @@ class PostgresStore:
             # Inside someone's request: a small batch. The daily cron takes the rest.
             self.sweep_expired(batch=PG_SWEEP_INLINE)
         except Exception:  # noqa: BLE001 - housekeeping must not fail the caller's request
-            logging.getLogger(__name__).warning("postgres_sweep_failed", exc_info=True)
+            logger.warning("could not delete expired Postgres rows", exc_info=True)
 
     def get(self, key: str) -> str | None:
         def read(conn: Any) -> str | None:
@@ -777,3 +787,24 @@ class PostgresStore:
             return "noted" if pushed else "over"
 
         return str(self._run(write))
+
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        on_lists = [(key, once, value) for once, _, lists, value in rows for key in lists]
+        hash_key, field, hash_value = also or (None, None, None)
+        params = {
+            "ex": ex,
+            "once": [row[0] for row in rows],
+            "marks": [row[1] for row in rows],
+            "lists": [key for key, _, _ in on_lists],
+            "row_once": [once for _, once, _ in on_lists],
+            "values": [value for _, _, value in on_lists],
+            "hash": hash_key,
+            "field": field,
+            "value": hash_value,
+        }
+
+        def write(conn: Any) -> set[str]:
+            return {str(row[0]) for row in conn.execute(_PG_LOG_ROWS_SQL, params).fetchall()}
+
+        new = self._run(write)
+        return [row[0] in new for row in rows]

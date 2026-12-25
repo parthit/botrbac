@@ -330,9 +330,8 @@ def metadata_ok(description: str) -> bool:
 
 
 def test_the_readme_itself_still_names_no_pypi_install() -> None:
-    """The Install section exists only in the description built for PyPI, a page nobody sees
-    until the project owns the name there (docs/maintainers/releasing.md, "After the first
-    release")."""
+    """The Install section exists only in the description built for PyPI. The README sends
+    people to the website, whose installer takes the version that site runs."""
     assert "\n## Install\n" not in README and "pip install" not in README
     build = PROJECT["tool"]["hatch"]
     assert PROJECT["project"]["dynamic"] == ["readme"] and "readme" not in PROJECT["project"]
