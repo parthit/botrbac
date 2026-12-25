@@ -1,4 +1,4 @@
-// node tests/browser/dashboard/run.mjs
+// node tests/browser/dashboard/run.mjs [desktop|phone]
 //
 // The dashboard in a real Chromium, on the demo site (scripts/demo.py: made-up data, no
 // Google). Every page linked from the menu, the pages an assistant or a computer sends a
@@ -9,6 +9,9 @@
 // Then the clicks a person relies on: a file is allowed and removed, a request approved,
 // an assistant disconnected and refused from its next call, and a signed-out visitor sent
 // to sign in.
+//
+// Looking at every page keeps four cores busy for a minute, so CI gives the desktop sizes
+// one machine, and the phone sizes and the clicks another. Without an argument: all of it.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -49,6 +52,9 @@ const SIZES = [
   ["phone, light", { viewport: { width: 390, height: 844 }, colorScheme: "light" }],
   ["phone, dark", { viewport: { width: 390, height: 844 }, colorScheme: "dark" }],
 ];
+const PART = process.argv[2] ?? "";
+assert.ok(["", "desktop", "phone"].includes(PART), `desktop, phone or nothing, not ${PART}`);
+const sizes = SIZES.filter(([name]) => name.includes(PART));
 
 const freePort = () =>
   new Promise((resolve) => {
@@ -195,15 +201,15 @@ try {
   const { base, said } = await startDemo();
   const token = said.match(/Bearer (\S+)/)[1];
 
-  const fresh = await startDemo("--new-account");
-  const every = await startDemo("--every-service");
+  const [fresh, every] = await Promise.all([startDemo("--new-account"), startDemo("--every-service")]);
 
   const consents = [["", base], ["new account, ", fresh.base], ["every service, ", every.base]];
   for (const consent of consents) consent.push(await consentUrl(consent[1]));
   const code = new URL(await deviceUrl(base)).search;
+  const click = PART === "desktop" ? () => {} : step;
   // Every size at once, each in its own browser contexts: these steps only look at pages.
   // The steps after them change what the demo holds, so they run one at a time.
-  await Promise.all(SIZES.map(async ([name, options]) => {
+  await Promise.all(sizes.map(async ([name, options]) => {
     for (const [label, site, pages] of [
       ["", base, PAGES], ["new account, ", fresh.base, NEW_ACCOUNT], ["every service, ", every.base, EVERY_SERVICE],
     ]) {
@@ -234,7 +240,7 @@ try {
     await guest.context().close();
   }));
 
-  await step("A new account goes from Overview to Google in one click, then to Files", async () => {
+  await click("A new account goes from Overview to Google in one click, then to Files", async () => {
     const page = await signedIn(fresh.base, SIZES[0][1]);
     await page.goto(`${fresh.base}/overview`);
     assert.equal(await page.locator("#site-nav").getByRole("link", { name: "Connections" }).count(), 1);
@@ -258,7 +264,7 @@ try {
   const page = await signedIn(base, { viewport: { width: 1280, height: 800 } });
   const row = (name) => page.locator("li, tr, .row").filter({ hasText: name }).last();
 
-  await step("Allow gives an assistant a file, Remove takes it away", async () => {
+  await click("Allow gives an assistant a file, Remove takes it away", async () => {
     await page.goto(`${base}/files`);
     await row("Vendor contracts").getByRole("button", { name: /Allow/ }).click();
     await row("Vendor contracts").getByRole("button", { name: /Remove/ }).waitFor();
@@ -269,7 +275,7 @@ try {
     assert.doesNotMatch((await call("search_files", { query: "Vendor" })).body, /Vendor contracts/);
   });
 
-  await step("The app's icon shows the Inbox count, and approving a request lowers it", async () => {
+  await click("The app's icon shows the Inbox count, and approving a request lowers it", async () => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "setAppBadge", { value: async (n) => { window.iconCount = n; } });
     });
@@ -288,7 +294,7 @@ try {
     assert.equal(await page.evaluate(kept), String(before - 1));
   });
 
-  await step("Disconnect refuses the assistant from its next call", async () => {
+  await click("Disconnect refuses the assistant from its next call", async () => {
     assert.equal((await call("list_allowed")).status, 200);
     await page.goto(`${base}/connections#assistants`);
     await page.getByRole("button", { name: /^Disconnect\s+Claude/ }).click();
@@ -298,7 +304,7 @@ try {
     assert.equal((await call("list_allowed")).status, 401);
   });
 
-  await step("A signed-out visitor is sent to sign in, and back", async () => {
+  await click("A signed-out visitor is sent to sign in, and back", async () => {
     const guest = await (await browser.newContext()).newPage();
     await guest.goto(`${base}/files`);
     assert.equal(new URL(guest.url()).pathname, "/login");
