@@ -408,6 +408,8 @@ def _deny_fix(reason: str, guest: bool, named_role: str) -> tuple[str, str]:
         return "/files?tab=vault", "Open the Vault"
     if "switched off for this app" in reason:
         return "/connections#assistants", "Turn it on for this assistant"
+    if reason == "outside_hours":
+        return "/connections#hours", "Change its hours"
     if (
         reason.startswith("role ")
         or "may not call" in reason
@@ -424,6 +426,8 @@ def _deny_why(reason: str, guest: bool, named_role: str = "") -> str:
         return "that tool can’t be used through a file list"
     if "switched off for this app" in reason:
         return "that part is switched off for this assistant"
+    if reason == "outside_hours":
+        return "it was outside the hours you set"
     if reason in ("out_of_scope",):
         return "it isn’t on your list"
     if reason == "access_required" or reason.startswith("keys_"):
@@ -470,11 +474,12 @@ _REFUSALS = {
     "notion_not_connected": "Notion isn’t connected",
     "notion_reconnect": "Notion needs to be connected again",
     "notion_error": "Notion returned an error",
+    "drive_no_answer": "Google Drive didn’t answer",
     "notion_cannot_create": "the Notion connection isn’t allowed to add pages",
     # No longer returned (rows can be added to a database); kept for older Activity rows.
     "notion_parent_unsupported": "pages can’t be added to a Notion database",
     "notion_create_refused": "Notion refused the new page",
-    "notion_unavailable": "Notion didn’t answer; the page may or may not exist",
+    "notion_unavailable": "Notion didn’t answer; a page being added may or may not exist",
     "onedrive_not_allowed": "that OneDrive file isn’t allowed",
     "onedrive_not_connected": "OneDrive isn’t connected",
     "onedrive_reconnect": "OneDrive needs to be connected again",
@@ -497,7 +502,7 @@ _REFUSALS = {
     "twitter_cannot_engage": "the X connection isn’t allowed to like or repost",
     "twitter_action_off": "you haven’t turned that on for assistants on X",
     "twitter_post_refused": "X refused the post",
-    "twitter_unavailable": "X didn’t answer; the post may or may not exist",
+    "twitter_unavailable": "X didn’t answer; a post being made may or may not exist",
     "gmail_not_allowed": "that email isn’t under a label you allowed",
     "gmail_not_connected": "Gmail isn’t connected",
     "gmail_reconnect": "Gmail needs to be connected again",
@@ -638,6 +643,8 @@ def _owner_row(
     role_words = _ROLE_WORDS.get(str(record.get("role")), "its access")
     notion_name = _quoted(str(record.get("name") or "Untitled"))
     vault_name = str(record.get("name") or "an item")
+    # Records from before syncs existed have no `removed`: those only allowed accounts.
+    x_synced = record.get("which") == "following" and "removed" in record
     person = str(record.get("person") or "Someone you are paired with")
     terminals = str(record.get("terminals") or "0")
     terminals_part = f", {terminals} terminals" if terminals != "0" else ""
@@ -722,7 +729,8 @@ def _owner_row(
         ),
         "oauth_ended": (
             {
-                "expired": f"{client}’s connection ended: it was not used for 30 days.",
+                "expired": f"{client}’s connection ended: connections last 30 days. "
+                "Connect it again to keep using it.",
                 "evicted": f"{client} was disconnected to make room for a newer connection.",
             }.get(reason, f"{client} was disconnected."),
             Badge("", "Disconnected", "–"),
@@ -754,6 +762,18 @@ def _owner_row(
         ),
         "drop_deleted": ("You deleted a file someone sent you.", Badge("", "Deleted", "–")),
         "oauth_role": (f"You changed what {client} can do: {role_words}.", _DONE),
+        "hours_add": (
+            f"You set hours for {client}: {record.get('name')}, {record.get('hours')}.",
+            _DONE,
+        ),
+        "hours_remove": (
+            f"You removed hours of {client}: {record.get('name')}, {record.get('hours')}.",
+            Badge("", "Removed", "–"),
+        ),
+        "hours_clear": (
+            f"You cleared all hours of {client}.",
+            Badge("", "Removed", "–"),
+        ),
         "oauth_rename": (
             f"You renamed {client} to {str(record.get('label') or client)}.",
             _DONE,
@@ -855,10 +875,19 @@ def _owner_row(
             Badge("", "Deleted", "–"),
         ),
         "twitter_import": (
-            f"You allowed {record.get('added') or 0} X accounts from "
-            + ("everyone you follow" if record.get("which") == "following" else "your followers")
-            + " for your assistants.",
-            _ALLOWED,
+            (
+                f"You synced who you follow on X: {record.get('added') or 0} accounts allowed, "
+                f"{record.get('removed') or 0} removed."
+                if x_synced
+                else f"You allowed {record.get('added') or 0} X accounts from "
+                + (
+                    "everyone you follow"
+                    if record.get("which") == "following"
+                    else "your followers"
+                )
+                + " for your assistants."
+            ),
+            _DONE if x_synced else _ALLOWED,
         ),
         "twitter_remove_accounts": (
             f"You removed all {record.get('removed') or 0} X accounts from your assistants’ list.",

@@ -58,8 +58,10 @@ OWN = {
     "gmail:drafts:*",
     "guestdeny:*",
     "inbox:read",
+    "items:adding",
     "items:index",
     "items:log",
+    "items:log:other",
     "items:value:*",
     "notify:requests",
     "notify:requests:sent",
@@ -81,6 +83,7 @@ OWN = {
     "requests:pending",
     "requests:pending_ready",
     "rl:vault:*",
+    "rl:vaultapp:*",
     "rl:vaultsave:*",
     "setup:*",
     "vault:gmail_token",
@@ -120,7 +123,6 @@ SERVER = {
     "oauth:wagjwks:*": "an identity provider's public keys",
     "oauth:wagjwksfailed:*": "as above",
     "oauth:wagjwksfetch:*": "as above",
-    "reqowner_since": "a date",
     "rl:*": "rate-limit counters under a digest",
     "u:*": "the prefix of every person's own store",
 }
@@ -144,10 +146,12 @@ HELPERS = {
     "bridge/webhooks.py:_claim_wake": "bridge:woke:*",
     "drops.py:begin": "drops:upload:*",
     "drops.py:put_piece": "drops:upload:*",
+    "item_vault.py:_log": "items:log:other",
     "item_vault.py:add": "items:index",
     "item_vault.py:replace_value": "items:index",
     "peer_requests.py:create": "peerreq:*",
     "store/protocol.py:log_row_in_steps": "activity",
+    "store/protocol.py:log_rows_in_steps": "term:activity:*",
     "store/protocol.py:push": "activity",
     "store/records.py:__call__": "activity",
     "store/records.py:_new_epoch": "vault:notion_epoch",
@@ -155,7 +159,9 @@ HELPERS = {
     "store/records.py:_put_refreshed": "vault:owner_refresh_token",
     "store/records.py:add": "allowlist",
     "store/wrappers.py:log_row": "activity",
+    "store/wrappers.py:log_rows": "term:activity:*",
     "terminal/device.py:poll": "term:device:*",
+    "terminal/integrity.py:commit": "term:chainlink:*",
     "twitter/service.py:set": "twitter_actions",
 }
 
@@ -203,6 +209,7 @@ def shared(email: str, n: str) -> Rows:
         "upload:open:*": [(f"upload:open:{email}:0", s, up)],
         "upload:starts:*": [(f"upload:starts:{email}", s, "1")],
         "oauth:grants": [("oauth:grants", "hash", f"{grant}={row}")],
+        "oauth:of:*": [(f"oauth:of:{email}", "hash", f"{grant}=1")],
         "oauth:at:*": [(f"oauth:at:{at}", s, json.dumps({"grant_id": grant}))],
         "oauth:rt:*": [(f"oauth:rt:{rt}", s, json.dumps({"grant_id": grant}))],
         "oauth:rtused:*": [(f"oauth:rtused:{rt_old}", s, grant)],
@@ -211,7 +218,16 @@ def shared(email: str, n: str) -> Rows:
         "oauth:wagtenant:*": [(f"oauth:wagtenant:{_digest(tenant)}", s, grant)],
         **{
             f"oauth:{kind}:*": [(f"oauth:{kind}:{grant}", s, "1")]
-            for kind in ("role", "rolechosen", "rolepinned", "features", "label", "seen", "revoked")
+            for kind in (
+                "role",
+                "rolechosen",
+                "rolepinned",
+                "features",
+                "hours",
+                "label",
+                "seen",
+                "revoked",
+            )
         },
         "bridge:user:*": [(f"bridge:user:{email}", "hash", f"{link}=2026")],
         "bridge:link:*": [(f"bridge:link:{link}", s, pair)],
@@ -312,7 +328,7 @@ def put_own(store: MemoryStore, prefix: str) -> None:
         name = kind.replace("*", "x1")
         if name in ("drops:index", "drops:off", "drops:pending"):
             store.hset(prefix + name, "x", "1")
-        elif name in ("first_reads", "requests:index", "activity", "items:log"):
+        elif name in ("first_reads", "requests:index", "activity", "items:log", "items:log:other"):
             store.lpush(prefix + name, "a line")
         elif name in ("allowlist", "ext_allowlist"):
             store.hset(prefix + name, "file", "{}")

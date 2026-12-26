@@ -113,7 +113,7 @@ def test_a_session_from_an_older_botrbac_still_decides(monkeypatch) -> None:
 
     started = session.start("Reviewer", "claude")
     old = {k: v for k, v in started.items() if k != "role_names"}
-    state.write_json(f"sessions/{old['id']}.json", old, private=True)
+    state.write_json(f"sessions/{old['id']}.json", old)
     monkeypatch.setenv(policy.SESSION_ENV, old["id"])
     assert "is not in role 'Reviewer', a role this run" in _call("Edit")
     assert policy.Enforcer().decide("claude-code/Read").allowed

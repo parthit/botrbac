@@ -20,7 +20,7 @@
     <label>Value
       <textarea name="value" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     </label>
-    <label>Or a file <span class="muted">(up to {{ max_kb }} KB)</span>
+    <label><span>Or a file <span class="muted">(up to {{ max_kb }} KB)</span></span>
       <input type="file" name="file">
     </label>
     {% if keys_offered %}
@@ -41,6 +41,14 @@
     </label>
     </div>
     {% endif %}
+    <fieldset id="vault-who">
+      <legend>Who can {{ 'use' if keys_offered else 'read' }} it</legend>
+      <label class="check"><input type="radio" name="who" value="all" checked> <span>Every assistant with Vault{{ ' or Keys' if keys_offered }} on</span></label>
+      <label class="check"><input type="radio" name="who" value="chosen"> <span>Only these</span></label>
+      {% for a in apps %}
+      <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}"> <span>{{ a.name }}</span></label>
+      {% endfor %}
+    </fieldset>
     <label>Keep it for
       <select name="keep_for">
         <option value="">Until I delete it</option>
@@ -50,7 +58,7 @@
         <option value="30d">30 days</option>
       </select>
     </label>
-    <label>Reads allowed <span class="muted">(empty: no limit)</span>
+    <label><span>Reads allowed <span class="muted">(empty: no limit)</span></span>
       <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric" aria-describedby="vault-reads-help">
     </label>
     <p class="muted small" id="vault-reads-help">The value is erased when either runs out. At most {{ reads_per_hour }} reads an hour.</p>
@@ -58,7 +66,7 @@
   </form>
 </div>
 
-<h2>Items <span class="count neutral">{{ rows | length }}</span></h2>
+<h2>Items{% if rows %} <span class="count neutral">{{ rows | length }}</span>{% endif %}</h2>
 {% if rows %}
 <table class="cards" id="vault-items">
   <thead><tr><th>Item</th><th>Value</th><th>Reads</th><th>Status</th><th>Action</th></tr></thead>
@@ -93,6 +101,9 @@
           {% else %}
           <p class="muted small">No assistant or computer is connected yet.</p>
           {% endfor %}
+          {% for a in r.agents %}
+          <label class="check"><input type="checkbox" name="reader" value="{{ a.id }}" checked> <span>{{ a.name }}</span></label>
+          {% endfor %}
           <div class="actions"><button type="submit">Save who can {{ 'use' if i.api else 'read' }}</button></div>
         </form>
       </details>
@@ -117,7 +128,7 @@
             </select>
           </label>
           {% if not i.api %}
-          <label>Reads allowed <span class="muted">(empty: no limit)</span>
+          <label><span>Reads allowed <span class="muted">(empty: no limit)</span></span>
             <input type="number" name="max_reads" min="1" max="{{ max_reads }}" inputmode="numeric">
           </label>
           {% endif %}

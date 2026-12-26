@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict, dataclass, field
 
 from .config import Role
+from .hours import ANY_TIME, Hours
 
 
 class RegistrationError(Exception):
@@ -89,6 +90,9 @@ class OAuthGrant:
     # since does. The grant is signed, so from then on a switches record that goes
     # missing turns every part off instead of back on.
     features_saved: bool = False
+    # Set once hours (hours.py) were saved for this app, for the same reason: from then on
+    # an hours record that goes missing closes everything instead of opening it.
+    hours_saved: bool = False
     # Set when this is a trusted WAG issuer (trust_issuer), not an app that signed in,
     # with the `aud_tenant` the platform puts in each agent's grant.
     wag_issuer: str | None = None
@@ -101,6 +105,8 @@ class OAuthGrant:
         if self.wag_issuer is None:
             # An app's record stays exactly as it was before WAG existed.
             del data["wag_issuer"], data["wag_tenant"], data["wag_agents"]
+        if not self.hours_saved:
+            del data["hours_saved"]
         return json.dumps(data, separators=(",", ":"))
 
     @classmethod
@@ -125,6 +131,7 @@ class OAuthGrant:
             roles=bool(data.get("roles", False)),
             agent_role=str(data["agent_role"]) if data.get("agent_role") else None,
             features_saved=bool(data.get("features_saved", False)),
+            hours_saved=bool(data.get("hours_saved", False)),
             wag_issuer=str(data["wag_issuer"]) if data.get("wag_issuer") else None,
             wag_tenant=str(data["wag_tenant"]) if data.get("wag_tenant") else None,
             wag_agents=[str(a) for a in data.get("wag_agents") or [] if isinstance(a, str)],
@@ -148,6 +155,8 @@ class GrantView:
     agent_role: str | None = None
     # policy.FEATURES the owner left on for this app.
     features: dict[str, bool] = field(default_factory=dict)
+    # When it may use what it has. Hours() is any time.
+    hours: Hours = ANY_TIME
     # When the connection ends (seconds since 1970): REFRESH_TTL after approval, however
     # often it is used. 0 when not known yet. The app must be approved again after it.
     ends_at: int = 0

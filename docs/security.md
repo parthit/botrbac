@@ -99,12 +99,12 @@ allowed list, so Bot RBAC's list is the only limit there.
   `ENCRYPTION_KEY` ([stored secrets](security-details.md#stored-secrets)).
 - Your allowed list (the id, name and type of each file, page and label), connected assistants (their name, role, and a hash of
   their token, never the token), and open access requests (kept 7 days).
-- Your Activity list: the last 500 events, as ids, decisions and the names of some items. Never file contents or search text.
+- Your Activity list: the last 500 reads and refusals and the last 500 changes, as ids, decisions and the names of some items. Never file contents or search text.
 - If you use the Terminal: each computer's tool calls (tool names and decisions; command lines and prompts only
   if you turn on **Record commands**), kept 180 days or 20,000 rows, whichever comes first
   (`TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS`).
 - If you use the Vault: each item's name and description, its value **encrypted** with a key derived
-  from `ENCRYPTION_KEY` for the Vault alone, and the last 1000 requests for a value (who, which item,
+  from `ENCRYPTION_KEY` for the Vault alone, and the last 1000 values handed out and 1000 other requests (who, which item,
   the reason given; never the value). A value with an end date or a read limit is erased when it runs
   out ([vault.md](vault.md#how-a-value-is-stored)).
 - Mailbox messages, requests between paired people and files sent between them, encrypted, kept up to

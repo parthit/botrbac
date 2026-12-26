@@ -1,6 +1,7 @@
 """The Vault from a computer: an agent behind `botrbac gateway` lists and reads the items
 its owner chose that computer for, and nothing else (docs/vault.md)."""
 
+import asyncio
 import json
 
 import pytest
@@ -58,7 +59,7 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     monkeypatch,
 ) -> None:
     app, browser, _ = logged_in
-    item_id = _add_item(browser)
+    item_id = await asyncio.to_thread(_add_item, browser)
     api = Api(BASE_URL, client=http_client(app))
     queue = AuditQueue()
     gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
@@ -68,7 +69,7 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     blocked = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "ci"})
     assert blocked.isError and "Blocked by Bot RBAC" in blocked.content[0].text
 
-    terminal_id = _full_access(app, monkeypatch)
+    terminal_id = await asyncio.to_thread(_full_access, app, monkeypatch)
     gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
     assert [t.name for t in gateway.visible_tools()] == [
         "botrbac__vault_list",
@@ -120,3 +121,51 @@ def test_the_vault_answers_only_the_computers_own_key(world, memstore, oauth) ->
     assert r.status_code == 401
     # No token at all.
     assert browser.post(identity.VAULT_READ_PATH, content=body).status_code == 401
+
+
+@pytest.mark.parametrize("role", ["none", "read-only"])
+def test_the_role_holds_for_an_agent_that_goes_around_the_gateway(
+    logged_in,  # noqa: F811
+    monkeypatch,
+    role,
+) -> None:
+    """An agent on the computer can sign a request itself. The website checks the role too,
+    so "No tools" pauses the Vault for that computer whatever runs on it."""
+    app, browser, _ = logged_in
+    item_id = _add_item(browser)
+    terminal_id = _full_access(app, monkeypatch)
+    _choose(browser, item_id, terminal_reader(terminal_id))
+    api = Api(BASE_URL, client=http_client(app))
+    assert api.vault_read(item_id, "deploy")["value"] == SECRET
+    feature = app.state.dashboard.terminal
+    assert feature.terminals.update(OWNER_EMAIL, terminal_id, role_id=role) is not None
+    assert api.vault_list()["items"] == []
+    said = api.vault_read(item_id, "deploy")
+    assert said["error"] == "vault_item_unavailable" and SECRET not in json.dumps(said)
+    assert "role doesn’t allow the Vault" in browser.get("/files?tab=vault").text
+
+
+@pytest.mark.parametrize("what", ["role", "disconnected"])
+def test_a_computer_is_looked_up_again_before_a_value_leaves(
+    logged_in,  # noqa: F811
+    monkeypatch,
+    what,
+) -> None:
+    app, browser, _ = logged_in
+    item_id = _add_item(browser)
+    terminal_id = _full_access(app, monkeypatch)
+    _choose(browser, item_id, terminal_reader(terminal_id))
+    feature, vault = app.state.dashboard.terminal, app.state.dashboard.item_vault
+    opened = vault._open
+
+    def slow(item):
+        value = opened(item)
+        if what == "role":
+            feature.terminals.update(OWNER_EMAIL, terminal_id, role_id="none")
+        else:
+            feature.terminals.revoke(OWNER_EMAIL, terminal_id)
+        return value
+
+    monkeypatch.setattr(vault, "_open", slow)
+    said = Api(BASE_URL, client=http_client(app)).vault_read(item_id, "deploy")
+    assert SECRET not in json.dumps(said) and said["error"]

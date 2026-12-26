@@ -59,10 +59,12 @@ MAX_FILE_IDS = 10
 # A plan (plans.py): several steps, each one assistant's, done in order.
 PLAN_MAX_STEPS = 20
 PLAN_MAX_OPEN = 20
+# A step update re-reads and re-checks a plan this many times when another server changed
+# it between the read and the save (plans.py `_swap_plan`).
+PLAN_SWAP_TRIES = 4
 PLAN_TTL = 30 * DAY
 MAX_STEP_DETAIL = 1000
 MAX_STEP_RESULT = 2000
-STEP_STATES = ("waiting", "ready", "working", "blocked", "done", "failed", "skipped")
 # check_messages(wait_seconds=…) holds one call open at most this long.
 MAX_WAIT_SECONDS = 20
 # The shared board of one pairing (collab.py): how many notes, and how long one lives.

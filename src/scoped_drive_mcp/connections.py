@@ -93,7 +93,7 @@ NOTION = Connection(
     facts=(
         (
             "Notion gives Bot RBAC",
-            "Read access to the pages you share on Notion's screen, and what is inside them.",
+            "Read access to the pages you share on Notion’s screen, and what is inside them.",
         ),
         (
             "Your assistants get",
@@ -114,7 +114,7 @@ NOTION_WITH_CREATE = replace(
     facts=(
         (
             "Notion gives Bot RBAC",
-            "The pages you share on Notion's screen, and what is inside them.",
+            "The pages you share on Notion’s screen, and what is inside them.",
         ),
         (
             "Your assistants get",
@@ -144,7 +144,7 @@ ONEDRIVE = Connection(
         (
             "Microsoft gives Bot RBAC",
             (
-                "Read and edit on your whole OneDrive, and your name. Microsoft can't limit that "
+                "Read and edit on your whole OneDrive, and your name. Microsoft can’t limit that "
                 "to some files."
             ),
         ),
@@ -180,7 +180,7 @@ TWITTER = Connection(
         (
             "X gives Bot RBAC",
             (
-                "Reading posts, accounts and lists your X account can see. X can't limit that to "
+                "Reading posts, accounts and lists your X account can see. X can’t limit that to "
                 "some accounts."
             ),
         ),
@@ -207,7 +207,7 @@ TWITTER_WITH_POST = replace(
             "X gives Bot RBAC",
             (
                 "Reading posts, accounts and lists your X account can see, and posting for you. X"
-                " can't limit reading to some accounts."
+                " can’t limit reading to some accounts."
             ),
         ),
         (
@@ -243,7 +243,7 @@ def twitter_connection(allow_post: bool, allow_engage: bool) -> Connection:
                 "X gives Bot RBAC",
                 (
                     "Reading posts, accounts and lists your X account can see, posting, and "
-                    "liking posts. X can't limit reading to some accounts."
+                    "liking posts. X can’t limit reading to some accounts."
                 ),
             ),
             (
@@ -274,7 +274,7 @@ GMAIL = Connection(
     facts=(
         (
             "Google gives Bot RBAC",
-            "Read access to your email. Google can't limit that to some messages.",
+            "Read access to your email. Google can’t limit that to some messages.",
         ),
         (
             "Your assistants get",
@@ -290,7 +290,7 @@ GMAIL = Connection(
         ),
     ),
     warning=(
-        "Google first shows “Google hasn’t verified this app”: this deployment's Gmail access"
+        "Google first shows “Google hasn’t verified this app”: this deployment’s Gmail access"
         " is not verified by Google. To continue, choose Advanced, then Go to the app."
     ),
 )

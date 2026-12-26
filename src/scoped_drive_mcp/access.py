@@ -47,11 +47,10 @@ INDEX_MAX = 300
 READ_BATCH = 50
 # Requests one connected app may have waiting at once (MAX_PENDING_REQUESTS).
 MAX_PENDING_PER_APP = 50
-# Whole-server keys (not per person): request id -> the account it belongs to, and when
-# this index started. They let "this link is for a different account" be answered with one
-# read instead of looking through every account.
+# Whole-server keys (not per person): request id -> the account it belongs to. They let
+# "this link is for a different account" be answered with one read instead of looking
+# through every account.
 OWNER_INDEX = "reqowner:"
-OWNER_INDEX_SINCE = "reqowner_since"
 MAX_TEXT = 500
 
 # Where the requested item lives. Older requests have no source: they are Drive ones.
@@ -486,7 +485,7 @@ class AccessService:
         self.guard = guard
         self.peek_name = peek_name
         # probe(file_id) -> ("found", name) | ("missing", None) | ("unknown", None).
-        # Without it every denial files a request, as before.
+        # Without it every denial files a request.
         self.probe = probe
         # The paired person who shares file_id with this caller, if any (external.py).
         self.sharer_of = sharer_of
@@ -534,7 +533,7 @@ class AccessService:
         }
         if not req.description:
             # Not decided by whether the name was found: that would tell a file this
-            # sign-in can open from a made-up id (audit 2026-12-11).
+            # sign-in can open from a made-up id.
             out["message"] += (
                 " If you know what it is, call request_access with this file_id and a short "
                 "description so your human knows what they are approving."
@@ -570,12 +569,12 @@ class AccessService:
         if state != "missing":
             return None, name
         # Who shares the file is part of "Shared with me": an app the owner switched that
-        # off for (or a named role, or a call with no caller) is not told (audit 2026-12-11).
+        # off for (or a named role, or a call with no caller) is not told.
         from .auth import current_principal
-        from .policy import may_call
+        from .policy import may_call_now
 
         owner = None
-        if self.sharer_of is not None and may_call(current_principal.get(), "read_shared_file"):
+        if self.sharer_of is not None and may_call_now(current_principal.get(), "read_shared_file"):
             try:
                 owner = self.sharer_of(file_id)
             except Exception:

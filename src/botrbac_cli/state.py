@@ -16,7 +16,8 @@ import contextlib
 import json
 import os
 import tempfile
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,8 @@ FIXES = {
     "policy.json": "Run botrbac sync to fetch this computer's role again; it writes a new one.",
     "state.json": "Rename it (for example to state.json.damaged), then run botrbac sync; "
     "botrbac starts a new one.",
+    "config.json": "It lists your MCP servers: correct it in an editor, or rename it and add "
+    "them again with botrbac servers add.",
 }
 
 
@@ -135,6 +138,15 @@ def _shape(name: str, data: dict[str, Any]) -> str:
         for key in ("tools", "unguarded", "hooks_expected"):
             if data.get(key) is not None and not isinstance(data[key], list):
                 return f"its {key} is not a list"
+    elif name == "config.json":
+        servers = data.get("servers")
+        if servers is not None and not isinstance(servers, dict):
+            return "its servers is not an object"
+        for server, spec in (servers or {}).items():
+            if not isinstance(spec, dict):
+                return f"its server {server!r} is not an object"
+            if spec.get("args") is not None and not isinstance(spec["args"], list):
+                return f"the args of its server {server!r} are not a list"
     return ""
 
 
@@ -163,21 +175,46 @@ def require_intact(*names: str) -> None:
             raise Damaged(name, why)
 
 
-def write_json(name: str, data: Any, *, private: bool = False) -> Path:
-    """Atomic write; `private` files are readable by this user only."""
+def write_json(name: str, data: Any) -> Path:
+    """Write the file in one step, readable by this user only (mkstemp makes it so)."""
     target = home() / name
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".tmp-")
     try:
         with os.fdopen(fd, "w") as handle:
             json.dump(data, handle, indent=2, sort_keys=True)
-        if private:
-            os.chmod(tmp, 0o600)
         os.replace(tmp, target)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
     return target
+
+
+_updating = threading.local()
+
+
+def update_json(name: str, change: Callable[[dict[str, Any]], None]) -> None:
+    """Read the file, let `change` edit what it holds, and write it back if it differs.
+
+    One process (or thread) at a time, so two never lose each other's change. `change`
+    must only edit: the others wait for it, so nothing slow such as a request. A damaged
+    file is left as it is: writing over it would hide the damage."""
+    open_files: dict[str, dict[str, Any]] = _updating.__dict__
+    if name in open_files:  # from inside another update's `change`: part of that one
+        change(open_files[name])
+        return
+    with file_lock(f".{name}.lock"):
+        if problem(name):
+            return
+        data = read_json(name, {})
+        before = json.dumps(data, sort_keys=True)
+        open_files[name] = data
+        try:
+            change(data)
+        finally:
+            del open_files[name]
+        if json.dumps(data, sort_keys=True) != before:
+            write_json(name, data)
 
 
 def remove(name: str) -> None:
@@ -186,17 +223,16 @@ def remove(name: str) -> None:
 
 
 def note_seen(tools: list[str] | None = None, unguarded: list[str] | None = None) -> None:
-    """Remember what to report at the next sync (tools for the website's role picker).
-    A damaged state.json is left as it is: writing over it would hide the damage."""
-    if problem("state.json"):
-        return
-    data = read_json("state.json", {}) or {}
-    if tools:
-        known = set(data.get("tools") or [])
-        data["tools"] = sorted(known | set(tools))[:500]
-    if unguarded is not None:
-        data["unguarded"] = sorted(set(unguarded))[:50]
-    write_json("state.json", data)
+    """Remember what to report at the next sync (tools for the website's role picker)."""
+
+    def change(data: dict[str, Any]) -> None:
+        if tools:
+            known = set(data.get("tools") or [])
+            data["tools"] = sorted(known | set(tools))[:500]
+        if unguarded is not None:
+            data["unguarded"] = sorted(set(unguarded))[:50]
+
+    update_json("state.json", change)
 
 
 ROUTES_FILE = "routes.json"

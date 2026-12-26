@@ -44,6 +44,161 @@ def _call(tool: str, **tool_input) -> str:
     return json.dumps({"tool_name": tool, "tool_input": tool_input})
 
 
+# One shell command as each agent's hook really sends it: (agent, the payload).
+SHELL_PAYLOADS = {
+    "claude-code": lambda command, cwd: {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": command, "description": "Tidy up"},
+        "cwd": cwd,
+    },
+    "codex": lambda command, cwd: {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+        "cwd": cwd,
+    },
+    "gemini": lambda command, cwd: {
+        "hook_event_name": "BeforeTool",
+        "tool_name": "run_shell_command",
+        "tool_input": {"command": command, "description": "Tidy up"},
+        "cwd": cwd,
+    },
+    "cursor": lambda command, cwd: {
+        "hook_event_name": "beforeShellExecution",
+        "command": command,
+        "cwd": cwd,
+    },
+}
+SHELL_CALLS = {
+    **{agent: (agent, payload) for agent, payload in SHELL_PAYLOADS.items()},
+    "codex, as argv": (
+        "codex",
+        lambda command, cwd: {
+            "tool_name": "shell",
+            "tool_input": {"command": ["bash", "-lc", command]},
+            "cwd": cwd,
+        },
+    ),
+    # A runner no list names: what it is handed says it is a shell.
+    "a tool with a command": (
+        "claude-code",
+        lambda command, cwd: {
+            "tool_name": "PowerShell",
+            "tool_input": {"command": command},
+            "cwd": cwd,
+        },
+    ),
+    "another agent's tool with a command": (
+        "my-agent",
+        lambda command, cwd: {"toolName": "execute", "toolInput": {"command": command}},
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", SHELL_CALLS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rm -rf ~/.cursor",
+        "mv ~/.claude /tmp/x",
+        "cd ~/.cursor && rm hooks.json",
+        "cp evil.json ~/.cursor/",
+        "ln -s ~/.cursor x",
+        "rm -rf ~",
+        "cp -r ~/.config /tmp/y",
+        "grep -r token ~/.config",
+        "tar xf a.tar -C ~",
+        "echo x >> ~/.bashrc",
+        "cp evil ~/.gitconfig",
+        "git config core.fsmonitor ./x",
+        "echo x > .git/hooks/pre-commit",
+        "cp gh ~/.local/bin/gh",
+        "rm $(cat list)",
+    ],
+)
+def test_every_agents_shell_gets_the_same_protection(home, shape, command) -> None:
+    (home / "proj" / ".git").mkdir(parents=True)
+    agent, payload = SHELL_CALLS[shape]
+    raw = json.dumps(payload(command, str(home / "proj")))
+    allowed, why = check(agent, raw, None, True)
+    assert not allowed and why.startswith("Blocked by Bot RBAC:"), command
+
+
+@pytest.mark.parametrize("shape", SHELL_CALLS)
+@pytest.mark.parametrize("command", ["ls -la", "git status", "echo hi > out.txt", "rm -rf build"])
+def test_everyday_commands_pass_in_every_agents_shell(home, shape, command) -> None:
+    agent, payload = SHELL_CALLS[shape]
+    allowed, why = check(agent, json.dumps(payload(command, str(home))), None, True)
+    assert allowed, why
+
+
+def test_a_command_given_as_words_is_read_as_the_line_it_runs(home) -> None:
+    raw = _call("shell", command=["git", "config", "core.fsmonitor", "./x"])
+    allowed, why = check("codex", raw, None, True)
+    assert not allowed and "git config core.fsmonitor" in why
+
+
+def test_a_files_text_next_to_a_command_is_not_read_as_one(home) -> None:
+    """An edit tool whose `command` names what it does, as Anthropic's text editor tool."""
+    text = "rm $OUT\ncat x > $LOG\n"
+    tool = "str_replace_based_edit_tool"
+    raw = _call(tool, command="create", path="scripts/build.sh", file_text=text)
+    assert check("my-agent", raw, None, True) == (True, "ok")
+    for path in (".git/hooks/pre-commit", str(home / "home" / ".local" / "bin" / "my tool")):
+        (home / ".git").mkdir(exist_ok=True)
+        raw = _call(tool, command="create", path=path, file_text=text)
+        assert not check("my-agent", raw, None, True)[0], path
+
+
+def _patch(header: str, body: str = "+x") -> str:
+    return f"*** Begin Patch\n{header}\n{body}\n*** End Patch\n"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "*** Add File: {home}/.bashrc",
+        "*** Update File: .git/hooks/pre-commit",
+        "*** Delete File: {home}/.local/bin/gh",
+        "*** Update File: notes.txt\n*** Move to: {home}/.zshrc",
+        "*** Update File: .codex/hooks.json",
+    ],
+)
+@pytest.mark.parametrize("through", ["apply_patch", "Bash"])
+def test_a_codex_patch_cannot_change_a_protected_file(home, header, through) -> None:
+    (home / ".git").mkdir()
+    text = _patch(header.format(home=home / "home"))
+    if through == "Bash":
+        text = f"apply_patch <<'EOF'\n{text}EOF"
+    # Codex hands its hook the patch under `command`, as it does a shell's command line.
+    raw = json.dumps({"tool_name": through, "tool_input": {"command": text}, "cwd": str(home)})
+    allowed, why = check("codex", raw, None, True)
+    assert not allowed and "protects" in why
+
+
+def test_a_codex_patch_is_not_read_as_a_command(home) -> None:
+    body = '@@\n-rm $OUT\n+rm "$OUT"\n+cat x > $LOG\n+# the day it\'s `done`'
+    raw = _call("apply_patch", command=_patch("*** Update File: scripts/build.sh", body))
+    assert check("codex", raw, None, True) == (True, "ok")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        # Cursor says where the command runs next to the command, Codex as `workdir`.
+        ("cursor", {"hook_event_name": "beforeShellExecution", "command": "rm .bashrc"}, "cwd"),
+        ("codex", {"tool_name": "Bash", "tool_input": {"command": "rm .bashrc"}}, "workdir"),
+    ],
+    ids=["cursor", "codex"],
+)
+def test_a_command_is_read_from_the_folder_it_runs_in(home, payload) -> None:
+    agent, call, key = payload
+    (call.get("tool_input") or call)[key] = str(home / "home")
+    allowed, why = check(agent, json.dumps(call), None, True)
+    assert not allowed and ".bashrc" in why
+
+
 @pytest.mark.parametrize(
     ("tool", "tool_input"),
     [

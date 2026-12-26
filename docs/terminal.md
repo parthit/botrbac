@@ -5,7 +5,7 @@ On this page: [In one minute](#in-one-minute) · [Set up](#set-up) · [Roles](#r
 [Troubleshooting](#when-something-isnt-working) · [Uninstall](#uninstall) · [Commands](#commands). How commands,
 edits and browser extensions are checked: [terminal-reference.md](terminal-reference.md).
 
-**Status: beta.** The two self-reviews in [audits/](audits/README.md) found ways for an agent to get around a Terminal role; the ones found are fixed, and [what it can and cannot guarantee](terminal-reference.md#what-it-can-and-cannot-guarantee) lists the limits that remain. See the [maturity table](../README.md#how-mature-each-part-is).
+**Status: beta.** Self-reviews in [audits/](audits/README.md) found ways for an agent to get around a Terminal role; the ones found are fixed, and [what it can and cannot guarantee](terminal-reference.md#what-it-can-and-cannot-guarantee) lists the limits that remain. See the [maturity table](../README.md#how-mature-each-part-is).
 
 Roles defined on the website, enforced on your own computers by the `botrbac` CLI, for any agent that
 speaks MCP: Claude Code, Codex, Cursor, Gemini CLI and others. Coding agents setting it up: follow
@@ -64,8 +64,8 @@ they keep working offline until the role's grace runs out ([Offline](terminal-re
 
 ## Set up
 
-The **Terminal** page on the website offers three ways. Each ends with you approving one code in the
-browser.
+The **Terminal** page on the website offers two ways: paste one line into your agent, or one into your
+terminal. The same steps can be done by hand. Each way ends with you approving one code in the browser.
 
 - **Paste into your terminal:**
   `curl -fsSL https://botrbac.com/terminal/install.sh | sh -s -- --agent claude-code` (or `cursor`, `codex`,
@@ -82,12 +82,13 @@ browser.
   ([below](terminal-reference.md#which-version-gets-installed)).
 - **Paste into your agent:** `Set up Bot RBAC Terminal for me by following https://botrbac.com/terminal/setup.md`.
   The agent follows [terminal-agent-setup.md](terminal-agent-setup.md) (the same text the site serves).
-- **Step by step:**
-  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`). The **Terminal**
-     page shows this command with the site's version added (`…@<commit>`); copy it from there.
+- **By hand:**
+  1. `uv tool install git+https://github.com/parthit/botrbac` (or `pipx install git+…`). The setup steps the
+     site serves (`https://botrbac.com/terminal/setup.md`, linked from the **Terminal** page) show this
+     command with the site's version added (`…@<commit>`); copy it from there.
   2. `botrbac login`. Open the link it prints, check the code matches, pick a role and approve. It connects
-     to `https://botrbac.com` unless you give `--server URL` or set `BOTRBAC_SERVER`; the page shows the
-     right command for the site you are on.
+     to `https://botrbac.com` unless you give `--server URL` or set `BOTRBAC_SERVER`; the setup steps show
+     the right command for the site you are on.
   3. `claude mcp add --scope user botrbac -- botrbac --home ~/.config/botrbac gateway` for Claude Code, or `botrbac add-gateway --agent cursor`
      (also `codex`, `gemini`), which adds the gateway to that agent's file in your home directory, keeps the
      other servers and a backup, and does nothing when it is already there.
@@ -95,7 +96,8 @@ browser.
 Then put MCP servers behind the gateway so their tools follow the role:
 
 - `botrbac servers add github -- npx -y @modelcontextprotocol/server-github` or
-  `botrbac servers add notes --url https://…/mcp`, one server at a time; or
+  `botrbac servers add notes --url https://…/mcp`, one server at a time (to change one, remove it and add
+  it again); or
 - `botrbac wrap claude-code` (the project's `.mcp.json`; add `--user` for `~/.claude.json`, including
   servers set for one project), `botrbac wrap cursor`, `botrbac wrap gemini`, `botrbac wrap codex`, or
   `botrbac wrap other --file path/to/config.json`, which moves every server in the file. The original is kept
@@ -278,20 +280,21 @@ missing program.
 | --- | --- |
 | `botrbac login [--server URL] [--new-key]` | Connect this computer (device code approved on the website; default `https://botrbac.com`). A server whose role-signing key differs from the one this computer trusts is refused; `--new-key` accepts it after you confirm at the keyboard, and refuses to run through an agent |
 | `botrbac add-gateway --agent A` | Add the gateway to Cursor's, Codex's or Gemini CLI's config (others kept, backed up) |
-| `botrbac status` | Account, role, policy age, rows waiting, current session. `--json` prints one JSON object; exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
-| `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns. `--json` prints `{"role", "narrowed_to", "roles": [{"id", "name", "patterns", "this_computer"}]}` with every pattern of every role |
-| `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of. `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |
+| `botrbac status` | Account, role, policy age, rows waiting, current session. Without a saved role it says that every tool is blocked. `--json` prints one JSON object (`"policy_age_seconds": null` without a saved role; `"fix"` names the command to run when there is one); exit code 1 when not logged in or disconnected on the website (`"disconnected": true`) |
+| `botrbac roles [NAME]` | This computer's role and the roles `--role` can use; with a name, that role's patterns. `--json` prints `{"role", "narrowed_to", "roles": [{"id", "name", "patterns", "this_computer"}]}` with every pattern of every role, or `{"error": "not_logged_in"\|"no_policy"\|"no_such_role", …}` with exit code 1 |
+| `botrbac servers add/remove/list [--url U]` | The MCP servers the gateway sits in front of. `add` does not replace a server that is already there. `list --json` prints `{"servers": [{"name", "url"}, {"name", "command", "args"}]}` |
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts. Besides your servers' tools it offers `botrbac__vault_list` and `botrbac__vault_read` when the role allows `botrbac/vault_*` ([Vault](vault.md#from-a-computer-bot-rbac-terminal)) |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
-| `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session |
+| `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session. Ctrl-C goes to the command, and its exit code is returned (126: it could not be started, 127: not found) |
 | `botrbac chrome-policy [--browser B] [--format F] [--extension ID] [--out FILE]` | Print a Chrome policy that limits a browser extension to the role's `site/` and `site-off/` hosts, and how to install it ([browser extensions](terminal-reference.md#browser-extensions-sitehost)) |
 | `botrbac tab-guard install` (`remove`, `path`) `[--browser B]` | Link the [Tab Guard](tab-guard.md) extension to this computer's role, and say where the extension is to load |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |
 | `botrbac hooks install A [--user] [--allow-unguarded]` | Check the agent's own tools too: `claude-code`, `codex`, `gemini`, `cursor`. Any other agent exits 2 and says how to set its hook up by hand |
 | `botrbac hooks remove A [--user]` | Take botrbac's hook out of that agent's file (others kept, backed up) |
 | `botrbac check --agent A [--tool T] [--format json] [--block-unguarded]` | The hook adapter (reads the tool call on stdin) |
-| `botrbac sync [--retry-rejected]` / `botrbac log [-n N]` | Send waiting rows now (`--retry-rejected` also resends rows the site refused; it says when nobody is logged in or the terminal was disconnected, rather than "Offline") / show the last N rows (20) |
+| `botrbac sync [--retry-rejected]` | Send waiting rows and fetch the role now (`--retry-rejected` also resends rows the site refused). Exit code 1 when it could not: `Offline` means the site was not reached, `Not sent` that it answered but did not take the rows; it also says when nobody is logged in, the terminal was disconnected or the role could not be fetched |
+| `botrbac log [-n N] [--json]` | Show the last N rows (20) |
 | `botrbac verify [--offline]` | Check `audit.db`'s hash chain and the site's signed checkpoint |
 | `botrbac trailer install [--repo P] [--site URL]` / `remove` | Opt-in git hook: `Botrbac-Session:` trailer on commits made in a session |
 | `botrbac vm run --rules F [--folder D] [--no-network] -- cmd …` / `vm explain` | Prototype: run an agent in a sandbox that sees files only through rules ([sandbox-vm.md](sandbox-vm.md)) |

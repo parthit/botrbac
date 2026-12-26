@@ -18,6 +18,7 @@ import pytest
 from scoped_drive_mcp import mcp_oauth as mcp_oauth_module
 from scoped_drive_mcp import ratelimit
 from scoped_drive_mcp.config import Settings
+from scoped_drive_mcp.humanize import describe
 from scoped_drive_mcp.mcp_oauth import (
     ACCESS_TTL,
     ALLOWED_REDIRECT_URIS,
@@ -1066,6 +1067,14 @@ def test_a_connection_whose_refresh_token_ended_is_cleared(owner_c, memstore) ->
     assert oauth_server.prune(now=time.time() + REFRESH_TTL - 60) == 0
     assert oauth_server.prune(now=time.time() + REFRESH_TTL + ACCESS_TTL + 120) == 1
     assert memstore.hgetall(f"sdm:{GRANTS_KEY}") == {}
+
+
+def test_activity_says_why_a_connection_ended() -> None:
+    row = {"event": "owner", "action": "oauth_ended", "decision": "allow", "client": "Grok Bot"}
+    # A connection ends 30 days after it was approved, however much it was used.
+    expired = describe({**row, "reason": "expired"}).text
+    assert expired.startswith("Grok Bot’s connection ended: connections last 30 days.")
+    assert "make room" in describe({**row, "reason": "evicted"}).text
 
 
 def test_oauth_endpoints_refuse_oversized_bodies(c) -> None:
