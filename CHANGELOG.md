@@ -59,6 +59,15 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- Mailbox plans: two step updates on one plan at the same moment no longer lose one of them. On a
+  serverless deployment the two can land on different servers, where the process lock did not reach;
+  each save is now a compare-and-set in the store that reads the plan again when it changed meanwhile.
+  A hand-off the hourly limit refuses still leaves the plan as it was. A plan is now kept for 30 days
+  from when it was started, not from its last change.
+- Mailbox plans: a step's `owner` of `me` or `them` always means the caller or the other assistant, even
+  for an assistant whose name is "Them" or "Me" (before, such a name could flip who owned the step). A
+  name both assistants share is refused with a hint to use `me` or `them`, and `Me` and `Them` in
+  capitals are accepted.
 - A Google Drive call that gets no answer fails within the function's time limit, so the assistant is told to try again
   instead of losing the connection.
 - When Google Drive does not answer while a new file is being made, the request is no longer sent again, which could
@@ -99,6 +108,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
   website and Ctrl-C end in one plain line instead of a traceback. Letters such as é in an agent's settings stay as they
   are.
 - The install script stops when uv cannot be downloaded, and says so. It went on and failed later with another reason.
+- Tab Guard: a tab another extension opens for you no longer stays on an error page in Chrome 161. With **Only these
+  sites** or **Never on these sites**, such a tab was refused its first page while an assistant was working and never
+  loaded again. It now loads within about two seconds.
 
 ### Removed
 
