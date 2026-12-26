@@ -1,0 +1,35 @@
+pr = 186
+title = "Show Reconnect needed on the Google Drive card once Google has ended the connection"
+base = "f396c4cf70f75deb1f3a5cae0ffc118ec25fd1d2"
+shipped = "0b5683092070858d1918b9eee7c41331589762ed"
+fixed = "864c3f5c30fdb52196506493e5b06c2b395e7cab"
+split = "tune"
+regression = ["tests/test_two_step_consent.py", "tests/test_multi_user.py", "tests/test_page_speed.py"]
+modes = ["fixed-one-path-missed-siblings", "stale-state-after-revoke-or-change"]
+
+[checks.test_the_card_asks_to_reconnect_after_files_was_refused]
+kind = "feature"
+finding = "The card says Reconnect needed, with the connect form, after Files met the refusal."
+
+[checks.test_the_card_asks_to_reconnect_after_an_assistant_was_refused]
+kind = "feature"
+finding = "The card says Reconnect needed after an assistant's call met the refusal."
+
+[checks.test_connecting_again_or_a_later_renewal_clears_it]
+kind = "feature"
+finding = "The card is normal again after a later renewal and after connecting again."
+
+[checks.test_a_second_person_sees_that_their_own_connection_ended]
+kind = "defect"
+mode = "fixed-one-path-missed-siblings"
+finding = "Files lists Drive on a worker thread with no signed-in person set, so another person's refusal was noted under the admin and their own card stayed on Connected."
+
+[checks.test_someone_elses_refusal_leaves_the_admins_warning_up]
+kind = "defect"
+mode = "fixed-one-path-missed-siblings"
+finding = "Another person's refusal overwrote the admin's single note, so the admin's Reconnect needed went away while their connection was still refused."
+
+[checks.test_a_second_persons_warning_goes_once_files_works_again]
+kind = "defect"
+mode = "stale-state-after-revoke-or-change"
+finding = "A renewal seen by Files was looked up under the admin too, so another person's card kept asking to reconnect a connection that worked again."

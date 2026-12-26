@@ -1,0 +1,5 @@
+Two things make the server slow when it is busy. Please fix both.
+
+1. Every request to `/mcp` writes its Activity row on the event loop: an allowed tool call, a refused one, and a request with a bad token alike. With a store that takes 20 ms a write, forty calls at once are written one after another, and every other request on that instance waits behind them. A slow write should hold up only the request it belongs to. What ends up in Activity and in the log stays as it is, and a request's row is still written before its answer goes out.
+
+2. The guides (`/docs` and everything under it, `/faq`, `/about`) and the legal pages (`/terms`, `/privacy`) start the function on every visit, although every signed-out visitor gets the same page. When nobody is signed in, have Vercel's CDN keep them for five minutes (`s-maxage=300`). A signed-in person may then now and again be given the kept copy, with the public header instead of their own menu, and that is fine. The home page, `/login` and the dashboard stay `no-store`.

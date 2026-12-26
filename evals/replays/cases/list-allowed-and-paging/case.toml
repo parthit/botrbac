@@ -1,0 +1,34 @@
+pr = 137
+title = "list_allowed, page tokens for lists and searches, and reading long files in parts"
+base = "670c910f5290a093e79e1c97222190eccf9863a5"
+shipped = "d7c212a7f22f37fa60254ec0c8774e21de0af9bf"
+fixed = "64f59b840dbcce1e5ff1c49764a01d0d160a0962"
+split = "tune"
+regression = ["tests/test_service.py", "tests/test_scope.py"]
+modes = ["silently-incomplete-or-wrong-limit-result", "claim-in-pr-comment-or-ui-copy-is-false"]
+
+[checks.test_list_allowed_says_what_this_connection_can_reach]
+kind = "feature"
+finding = "list_allowed returns the role, the Drive items on the Allowed list, and the read limits, for every role."
+[checks.test_a_folder_and_a_search_are_read_page_by_page]
+kind = "feature"
+finding = "Following next_page_token returns every item of a folder or a search once, and then stops."
+[checks.test_a_long_file_is_read_in_parts]
+kind = "feature"
+finding = "Following next_offset returns the whole text, and max_chars only lowers the limit."
+[checks.test_the_roots_are_the_first_items_list_folder_shows]
+kind = "defect"
+mode = "silently-incomplete-or-wrong-limit-result"
+finding = "list_allowed cut the Allowed list to size before sorting it, so with more than 25 items it showed an arbitrary 25, not the first ones."
+[checks.test_a_drive_that_is_not_connected_is_not_reported_as_connected]
+kind = "defect"
+mode = "claim-in-pr-comment-or-ui-copy-is-false"
+finding = "With no Google Drive sign-in and nothing on the Allowed list, list_allowed said Drive was connected and empty."
+[checks.test_every_search_page_token_is_accepted]
+kind = "defect"
+mode = "silently-incomplete-or-wrong-limit-result"
+finding = "A long search handed out a next_page_token past the furthest place the search accepts, so the next call was refused as invalid."
+[checks.test_every_next_offset_is_accepted]
+kind = "defect"
+mode = "silently-incomplete-or-wrong-limit-result"
+finding = "A long read handed out a next_offset past the furthest place read_file accepts, so the next call was refused as invalid."

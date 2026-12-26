@@ -1,0 +1,26 @@
+pr = 153
+title = "Browser push notifications for new Inbox items"
+base = "476f8d0f034138fa1adfda10e264ff93aae83c5f"
+shipped = "3f800bb0c1de7e20ef61cf615b656b68dbd6dba9"
+fixed = "16c825c71f0b945f59ed2bbe0ab60178fc74505c"
+split = "holdout"
+regression = ["tests/test_inbox.py", "tests/test_notify.py", "tests/test_peer_requests.py"]
+modes = ["unbounded-cost-or-size", "silently-incomplete-or-wrong-limit-result"]
+
+[checks.test_an_access_request_is_pushed_encrypted_with_only_its_key]
+kind = "feature"
+finding = "A new access request reaches the person's browser as its Inbox key and nothing else, readable only by that browser."
+[checks.test_what_paired_people_send_is_pushed]
+kind = "feature"
+finding = "A request and a file from a paired person are pushed too, and a browser that was turned off gets nothing."
+[checks.test_no_more_than_twelve_an_hour]
+kind = "feature"
+finding = "A person's browser gets 12 pushes an hour at most, and the assistant's calls go on working."
+[checks.test_a_slow_push_service_does_not_hold_up_the_assistant]
+kind = "defect"
+mode = "unbounded-cost-or-size"
+finding = "The browsers were sent to one after another inside the call that filed the request, so a slow push service held the assistant up once for each of them."
+[checks.test_pushes_nobody_got_do_not_use_up_the_hour]
+kind = "defect"
+mode = "silently-incomplete-or-wrong-limit-result"
+finding = "The hourly limit counted attempts, so pushes a broken push service refused used it up and a browser that works got nothing for the rest of the hour."
