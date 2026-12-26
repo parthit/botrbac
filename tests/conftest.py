@@ -1,6 +1,7 @@
 import asyncio
 import copy
 import functools
+import gc
 import hashlib
 import inspect
 import secrets
@@ -451,3 +452,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "wall_clock" in item.keywords:
             item.add_marker(skip)
+
+
+def pytest_collection_finish() -> None:
+    """Leave what collecting made (every module and test, for the whole run) out of garbage
+    collection. Going over it again and again took about 9% of the suite's CPU time."""
+    gc.collect()
+    gc.freeze()

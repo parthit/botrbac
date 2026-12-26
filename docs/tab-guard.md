@@ -285,15 +285,14 @@ In detail:
 
 Two tests run a real Chromium (Playwright's, or `CHROMIUM=/path/to/chrome`). CI runs them in their own
 job, **Tab Guard (Chromium)**; `scripts/check`, which needs no browser, leaves them out. In a fresh
-checkout, get Playwright and its Chromium first (the same lines CI runs; nothing is saved to
-`package.json`):
+checkout, get Playwright and its Chromium first, the way CI does:
 
 ```
-npm ci --ignore-scripts
-npm install --no-save --ignore-scripts playwright@1.65.2
-npx --no-install playwright install chromium     # add --with-deps on a bare Linux machine
+tests/browser/install
 node tests/browser/tab_guard/run.mjs      # the extension, the link to botrbac, a stand-in assistant
+node tests/browser/tab_guard/run.mjs webrtc     # one part of it (parts.mjs has their names)
 node tests/browser/tab_guard/pages.mjs    # the website too: role page, botrbac login, Activity
+node tests/browser/tab_guard/all.mjs      # both, in several browsers at once: what CI runs
 node tests/browser/tab_guard/measure.mjs  # not a test: the gap and the cost given above, on your computer
 node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on this page
 ```

@@ -163,7 +163,7 @@ scripts/check     # everything CI's "Lint and test" check covers (about 5 minute
 | Lint and format | `uv run ruff check .`, `uv run ruff format --check .` | |
 | Types | `uv run mypy` | All of `src` and `api`: the server and the `botrbac` CLI |
 | Tests, in parallel, with coverage | `uv run pytest -q -n auto -m "not wall_clock" --cov` | Fails below `fail_under` in `pyproject.toml` |
-| Timing tests, one at a time | `uv run pytest -q -m wall_clock` | They assert a time bound. If one fails on a busy machine, rerun it alone before you suspect your change |
+| Timing tests, one at a time | `uv run pytest -q -m wall_clock`, given the files that name the marker | They assert a time bound. If one fails on a busy machine, rerun it alone before you suspect your change |
 | Lock file drift | `uv export … -o requirements.txt` then `git diff --exit-code requirements.txt` | |
 | Node signer | `npm ci`, `node --check`, `npm test` | Only when npm is installed; CI always runs it |
 
