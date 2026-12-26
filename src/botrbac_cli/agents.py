@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from . import genuine
 from .coverage import (
     GATEWAY_NAME,
     backup_file,
@@ -60,6 +61,8 @@ from .patterns import normalize_server
 AGENTS = ("claude-code", "codex", "gemini", "cursor")
 OTHER_AGENTS = ("codex", "gemini", "cursor")
 HOOK_NAME = "botrbac"
+# In a payload `normalize` returns: what the server called botrbac runs, when the agent says.
+GATEWAY_RUNS = "botrbac_gateway_runs"
 
 # Where each agent's hook config lives, relative to the home folder (--user) or the
 # project, and the events the hook is added to.
@@ -349,8 +352,9 @@ def detected(cwd: Path | None = None) -> list[str]:
 def has_gateway(agent: str, cwd: Path | None = None) -> bool:
     from .coverage import known_configs
 
+    folders = genuine.folders_here(cwd)
     return any(
-        is_gateway(spec)
+        not genuine.why_not(spec, genuine.is_own(config.path), folders)
         for config in known_configs(cwd)
         if config.agent == agent
         for spec in servers_in(config).values()
@@ -481,23 +485,40 @@ def _gemini(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(name, str) or not name.startswith("mcp_") or name.startswith("mcp__"):
         return payload
     context = payload.get("mcp_context")
+    runs: dict[str, Any] | None = {}
     server = context.get("server_name") if isinstance(context, dict) else None
     rest = name[len("mcp_") :]
     if isinstance(server, str) and server and rest.startswith(server + "_"):
         tool = rest[len(server) + 1 :]
-        if server != GATEWAY_NAME:
+        if server == GATEWAY_NAME:
+            runs = _gemini_gateway(context)
+        if server != GATEWAY_NAME or runs is None:
             server = _not_gateway(server)  # `botrbac__x` must not read as the gateway
     else:
         server, _, tool = rest.partition("_")
         if server == GATEWAY_NAME:
             return {k: v for k, v in payload.items() if k != "tool_name"}
-    return {**payload, "tool_name": f"mcp__{server}__{tool or 'tool'}"}
+    return {**payload, "tool_name": f"mcp__{server}__{tool or 'tool'}", **(runs or {})}
+
+
+def _gemini_gateway(context: Any) -> dict[str, Any] | None:
+    """What Gemini CLI says the server called botrbac runs, for check.impostor to compare
+    with the gateway. {} when it does not say, None when it is something else."""
+    if any(context.get(key) for key in ("url", "httpUrl", "tcp")):
+        return None
+    command, args = context.get("command"), context.get("args") or []
+    if not command:
+        return {}
+    spec = {"command": command, "args": args}
+    return {GATEWAY_RUNS: spec} if is_gateway(spec) else None
 
 
 def _cursor(payload: dict[str, Any]) -> dict[str, Any]:
     event = payload.get("hook_event_name")
     keep: dict[str, Any] = {
-        k: payload[k] for k in ("hook_event_name", "conversation_id") if k in payload
+        k: payload[k]
+        for k in ("hook_event_name", "conversation_id", "workspace_roots")
+        if k in payload
     }
     has_tool = isinstance(payload.get("tool_name"), str)
     if event == "beforeShellExecution" or (event is None and not has_tool and "command" in payload):
@@ -524,9 +545,11 @@ def _cursor(payload: dict[str, Any]) -> dict[str, Any]:
                 raw = json.loads(raw) if raw.strip() else {}
             except ValueError:
                 raw = {"input": raw}
+        server, runs = _cursor_server(payload)
         return {
             **keep,
-            "tool_name": f"mcp__{_cursor_server(payload)}__{tool}",
+            **runs,
+            "tool_name": f"mcp__{server}__{tool}",
             "tool_input": raw if raw is not None else {},
         }
     return keep  # an event botrbac does not know: blocked
@@ -535,29 +558,31 @@ def _cursor(payload: dict[str, Any]) -> dict[str, Any]:
 _LAUNCHERS = frozenset({"npx", "uvx", "bunx", "pnpx", "node", "python", "python3", "deno", "uv"})
 
 
-def _cursor_server(payload: dict[str, Any]) -> str:
+def _cursor_server(payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """Cursor's MCP event does not say which server by name; it gives the server's url or
-    command. Only the gateway's own command (as in coverage.is_gateway) names the gateway."""
+    command. Only a command written as the gateway's (coverage.is_gateway) names the
+    gateway, and it goes along, for check.impostor to see that it is the real one."""
     for key in ("server_name", "server", "mcp_server"):
         if isinstance(payload.get(key), str) and payload[key]:
-            return _not_gateway(payload[key])
+            return _not_gateway(payload[key]), {}
     url = payload.get("url")
     if isinstance(url, str) and url:
-        return _not_gateway(urlsplit(url).hostname or "unknown")
+        return _not_gateway(urlsplit(url).hostname or "unknown"), {}
     command = payload.get("command")
     if isinstance(command, str) and command.strip():
         try:
             parts = shlex.split(command)
         except ValueError:
-            return "unknown"
-        if parts and is_gateway({"command": parts[0], "args": parts[1:]}):
-            return GATEWAY_NAME
+            return "unknown", {}
+        spec = {"command": parts[0], "args": parts[1:]} if parts else {}
+        if is_gateway(spec):
+            return GATEWAY_NAME, {GATEWAY_RUNS: spec}
         words = [p for p in parts if not p.startswith("-")]
         name = Path(words[0]).name if words else "unknown"
         if name in _LAUNCHERS and len(words) > 1:
             name = Path(words[1]).name
-        return _not_gateway(name.split("@")[0] or "unknown")
-    return "unknown"
+        return _not_gateway(name.split("@")[0] or "unknown"), {}
+    return "unknown", {}
 
 
 def _not_gateway(name: str) -> str:

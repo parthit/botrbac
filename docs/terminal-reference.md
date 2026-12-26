@@ -153,9 +153,9 @@ top of `src/botrbac_cli/agents.py` has the details):
   sends `file_path`, checked as `cursor/Read` (the file's content in the payload is never read or kept);
   the MCP event sends `tool_name`, `tool_input` as a JSON string, and the server's `url` or `command` but
   not its name, so the server is named after the url's host or the command's program (`npx -y
-  @modelcontextprotocol/server-github` is `server-github`), and only a server whose command is the gateway's own
-  (`botrbac gateway`) is treated as the gateway; one merely called `botrbac` is checked as
-  `botrbac-upstream/<tool>`. Cursor reads the answer from stdout, `{"permission": "allow"}` or `{"permission": "deny",
+  @modelcontextprotocol/server-github` is `server-github`), and only a server whose command is the
+  [real gateway's](#which-server-is-the-real-gateway) is treated as the gateway; one merely called `botrbac` is
+  checked as `botrbac-upstream/<tool>`. Cursor reads the answer from stdout, `{"permission": "allow"}` or `{"permission": "deny",
   "user_message": …, "agent_message": …}`, so `botrbac check --agent cursor` always prints JSON and exits
   0. Cursor lets an action go ahead when a hook crashes unless the entry has `failClosed`, which the
   installer sets. If your Cursor version ignores `failClosed`, a missing botrbac lets calls through.
@@ -338,13 +338,41 @@ its hook runs out of the time they give it, 60 seconds or so, and the check ends
 The hook command uses botrbac's full path. If that file is removed, the agent cannot run the hook, and most
 agents (Claude Code included) then let the call go ahead: run `botrbac doctor` after moving or reinstalling
 botrbac. The hook refuses an agent's own attempt to uninstall, reinstall, change or remove it (see Protected files below). MCP tools named `mcp__botrbac__…` are left to the gateway, which checks them itself. The name
-alone is not enough: the hook reads the agent's MCP config files (the ones `botrbac doctor` reads, plus
-`.mcp.json` in the working folder) and the list of tools the gateway last offered. A call is treated as going
-around the gateway, and checked as `botrbac-upstream/…`, when a server called `botrbac` there runs something
-other than `botrbac gateway`, when the name belongs to another server such as `botrbac__x`, or when the
-gateway never offered a tool with that name. The same goes for every such call while one of those config files
-is there and cannot be read or parsed: the refusal names the file, so correct it. A server the agent gets from somewhere those files do not show
-(a plugin, a command-line flag) is not seen by the first two checks.
+alone is not enough: the hook reads the MCP config files described below and the list of tools the gateway
+last offered. A call is treated as going around the gateway, and checked as `botrbac-upstream/…`, when any
+server called `botrbac` there is not the real gateway, when the name belongs to another server such as
+`botrbac__x`, or when the gateway never offered a tool with that name. The same goes for every such call while
+one of those files is there and cannot be read or parsed. The refusal names the file and what to do, and so
+does `botrbac doctor`.
+
+#### Which server is the real gateway
+
+Every server called `botrbac` that the agent could be using has to be the real one, whichever file the agent
+prefers and whether or not the entry is switched off. The real one is what `botrbac add-gateway`,
+`botrbac wrap` and the documented `claude mcp add` write: this botrbac's program (by its full path, or
+`botrbac` found on `PATH`), or its Python with `-P -m botrbac_cli`; then `--home` with this botrbac's folder,
+`gateway`, and maybe `--agent NAME`. A wrapper around it (`sh -c`, `env`, `uvx`, `uv run`, `pipx run`), a relative
+path, other arguments, an address, another `--home` folder, or a variable that changes which code Python runs
+is not.
+
+How much else an entry may hold depends on whose file it is:
+
+| File | What counts as the gateway |
+| --- | --- |
+| Yours: `~/.claude.json` (with the current project's block under `projects`), `~/.cursor/mcp.json`, `~/.gemini/settings.json`, `~/.codex/config.toml` | The above, and also another botrbac install outside the project. `env` may hold settings of yours, such as a proxy |
+| The project's: `.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.codex/config.toml`, and subagents in `.claude/agents`, `.gemini/agents`, `.cursor/agents` and `.codex/agents`, in the working folder, the project's folder and every folder above | Only the exact entry: no `env`, no `cwd`, no other install, no key twice. A subagent may list `botrbac` by name, not define it |
+
+Two entries that used to be left alone need the command that the refusal and `botrbac doctor` name: one an older
+botrbac wrote without `-P` when `botrbac` was not on `PATH` (a file in the project could run in its place), and
+one whose program is no longer there.
+
+The hook reads only so much of a project: ordinary files, up to 1 MB each (250 KB for Codex's, 100 KB for the
+front matter of a subagent), 8 MB and 5,000 entries in the subagents' folders in all. Past that, or for a pipe or
+a device in a file's place, the gateway's tools are refused and the refusal names the file. `botrbac wrap` says
+`Not put right`, with the fix, when the file it changed still holds a `botrbac` that is not the real one.
+
+A server the agent gets from somewhere those files do not show
+(a plugin, a command-line flag) is only held to the list of tools.
 
 ## Browser extensions: `site/<host>`
 

@@ -15,9 +15,10 @@ import stat
 import tempfile
 import time
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from . import state
 from .patterns import RESERVED_SERVERS, normalize_server
@@ -87,13 +88,58 @@ def stale_gateways(cwd: Path | None = None) -> list[AgentConfig]:
 
 
 def is_gateway(spec: Any) -> bool:
-    if not isinstance(spec, dict):
+    """An entry written as the gateway's, by this botrbac or an older one. It says nothing
+    about what the program is: before trusting one, ask genuine.why_not."""
+    if not isinstance(spec, dict) or not isinstance(spec.get("args") or [], list):
         return False
-    command = str(spec.get("command") or "")
-    args = [str(a) for a in spec.get("args") or []]
-    if Path(command).name == "botrbac" and strip_home(args)[:1] == ["gateway"]:
-        return True
-    return "botrbac_cli" in args and "gateway" in args
+    args = _after_launcher(str(spec.get("command") or ""), [str(a) for a in spec.get("args") or []])
+    return args is not None and strip_home(args)[:1] == ["gateway"]
+
+
+def _after_launcher(command: str, args: list[str]) -> list[str] | None:
+    """botrbac's own arguments, or None when neither its program nor Python with its module
+    is what runs."""
+    name = Path(command).name
+    if name == "botrbac":
+        return args
+    if args[:1] == ["-P"]:
+        args = args[1:]
+    if name.lower().startswith("python") and args[:2] == ["-m", "botrbac_cli"]:
+        return args[2:]
+    return None
+
+
+@dataclass(frozen=True)
+class GatewayCommand:
+    python: bool  # `python -m botrbac_cli`, not the program
+    isolated: bool  # with -P: the folder it starts in is not searched for modules
+    home: str  # --home, or ""
+
+
+def parse_gateway(spec: dict[str, Any]) -> GatewayCommand | None:
+    """The entry's command line, or None when it is not one botrbac has ever written:
+    `[--home PATH] gateway [--agent NAME]` and nothing more."""
+    command, args = spec.get("command"), spec.get("args")
+    if not isinstance(command, str) or not isinstance(args, list):
+        return None
+    if not all(isinstance(a, str) for a in args):
+        return None
+    ours = _after_launcher(command, args)
+    if ours is None:
+        return None
+    rest = strip_home(ours)
+    given = ours[: len(ours) - len(rest)]
+    tail = rest[1:]
+    if len(tail) == 1 and tail[0].startswith("--agent="):
+        tail = []
+    if len(tail) == 2 and tail[0] == "--agent" and not tail[1].startswith("-"):
+        tail = []
+    if rest[:1] != ["gateway"] or tail or (given == ["--home"]):
+        return None
+    home = given[-1].removeprefix("--home=") if given else ""
+    if given and not home:
+        return None
+    return GatewayCommand(Path(command).name != "botrbac", args[:1] == ["-P"], home)
 
 
 class UnreadableConfig(ValueError):
@@ -113,41 +159,101 @@ def read_servers(config: AgentConfig) -> dict[str, Any]:
     """name -> spec, for every server block in the file (Claude's per-project ones too).
     None when there is no file. Raises UnreadableConfig when there is one and it cannot be
     read: the agent may still have found a server in it."""
+    data = load(config)
     try:
-        # As Node reads a file: a byte that is not UTF-8 does not hide the rest of it.
-        text = config.path.read_bytes().decode("utf-8-sig", errors="replace")
-    except (FileNotFoundError, NotADirectoryError):
-        return {}
-    except OSError as exc:
-        raise UnreadableConfig(f"{config.path} cannot be read ({exc.strerror})") from exc
-    if not text.strip():
-        return {}
-    codex = config.kind == "codex"
-    try:
-        data = tomllib.loads(text) if codex else _read_json(text)
-    except ValueError as exc:
-        raise UnreadableConfig(f"{config.path} is not valid {'TOML' if codex else 'JSON'}") from exc
-    try:
-        found = dict(_table(_table(data).get("mcp_servers" if codex else "mcpServers")))
-        for project in _table(_table(data).get("projects")).values():
-            found.update(_table(_table(project).get("mcpServers")))
+        found = dict(table(data.get("mcp_servers" if config.kind == "codex" else "mcpServers")))
+        for project in table(data.get("projects")).values():
+            found.update(table(table(project).get("mcpServers")))
     except TypeError as exc:
         raise UnreadableConfig(f"{config.path} has a shape botrbac does not know") from exc
     return {str(k): v for k, v in found.items() if isinstance(v, dict)}
 
 
-# A string, kept whole, or a comment: Gemini CLI allows comments in its settings.
-_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/', re.DOTALL)
-
-
-def _read_json(text: str) -> Any:
+def open_file(path: Path) -> BinaryIO | None:
+    """An ordinary file to read, None when there is none. Raises UnreadableConfig for
+    anything else: a pipe or a device could keep the reader waiting for ever."""
     try:
-        return json.loads(text)
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise UnreadableConfig(f"{path} cannot be read (it is not an ordinary file)")
+        # Should a pipe take its place just now, opening it does not wait either.
+        handle = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        raise UnreadableConfig(f"{path} cannot be read ({exc.strerror})") from exc
+    return os.fdopen(handle, "rb")
+
+
+def load(config: AgentConfig, limit: int | None = None) -> dict[str, Any]:
+    """The file as a table, {} when there is none or it is empty. Raises UnreadableConfig.
+    `limit` is for a project's file: one with more bytes is refused, and so is a key that
+    stands twice in one JSON object, as programs differ on which of the two they take."""
+    handle = open_file(config.path)
+    if handle is None:
+        return {}
+    try:
+        with handle:
+            raw = handle.read() if limit is None else handle.read(limit + 1)
+    except OSError as exc:
+        raise UnreadableConfig(f"{config.path} cannot be read ({exc.strerror})") from exc
+    if limit is not None and len(raw) > limit:
+        raise UnreadableConfig(f"{config.path} is too large to check")
+    # As Node reads a file: a byte that is not UTF-8 does not hide the rest of it.
+    text = raw.decode("utf-8-sig", errors="replace")
+    if not text.strip():
+        return {}
+    json_file = config.kind == "json"
+    # Reading `a.b.c = 1` takes tomllib the square of its parts.
+    deep = not json_file and any(line.count(".") > MAX_TOML_DOTS for line in text.split("\n"))
+    if limit is not None and deep:
+        raise UnreadableConfig(f"{config.path} is too complicated to check")
+    try:
+        data = (
+            _read_json(text, _once if limit is not None else None)
+            if json_file
+            else tomllib.loads(text)
+        )
+        return table(data)
+    except _Twice as exc:
+        raise UnreadableConfig(f"{config.path} has the same key twice") from exc
+    except (ValueError, RecursionError) as exc:
+        kind = "JSON" if json_file else "TOML"
+        raise UnreadableConfig(f"{config.path} is not valid {kind}") from exc
+    except TypeError as exc:
+        raise UnreadableConfig(f"{config.path} has a shape botrbac does not know") from exc
+
+
+MAX_TOML_DOTS = 100  # in one line
+
+
+class _Twice(Exception):
+    pass
+
+
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise _Twice
+    return out
+
+
+# A string or a comment that never ends, kept whole, or a comment: Gemini CLI allows
+# comments in its settings. Each match goes on to the end of what it began, so that no part
+# of the text is looked at more than twice.
+_COMMENT = re.compile(
+    r"""(?P<keep>"(?:[^"\\]+|\\.)*"?|/\*(?!.*?\*/).*)|//[^\r\n]*|/\*.*?\*/""", re.DOTALL
+)
+
+
+def _read_json(text: str, pairs: Callable[[list[tuple[str, Any]]], Any] | None = None) -> Any:
+    try:
+        return json.loads(text, object_pairs_hook=pairs)
     except ValueError:
-        return json.loads(_COMMENT.sub(lambda m: m[0] if m[0].startswith('"') else " ", text))
+        text = _COMMENT.sub(lambda m: m["keep"] or " ", text)
+        return json.loads(text, object_pairs_hook=pairs)
 
 
-def _table(value: Any) -> dict[str, Any]:
+def table(value: Any) -> dict[str, Any]:
     """`value` as a table, {} when it is not set. TypeError when it is something else."""
     if value is not None and not isinstance(value, dict):
         raise TypeError
@@ -155,10 +261,14 @@ def _table(value: Any) -> dict[str, Any]:
 
 
 def unguarded(cwd: Path | None = None) -> list[tuple[AgentConfig, str]]:
+    """Servers that do not go through botrbac's gateway, one that passes as it included."""
+    from . import genuine
+
+    folders = genuine.folders_here(cwd)
     out = []
     for config in known_configs(cwd):
         for name, spec in servers_in(config).items():
-            if not is_gateway(spec):
+            if genuine.why_not(spec, genuine.is_own(config.path), folders):
                 out.append((config, name))
     return out
 
@@ -245,10 +355,11 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
     before = json.dumps(data)
     if any(not isinstance(data.get(key) or {}, dict) for key in ("mcpServers", "projects")):
         raise ValueError(f"{config.path} has a shape botrbac does not know; it was left as it is")
-    gateway = _gateway_step(_table(data.get("mcpServers")).get(GATEWAY_NAME), config.agent)
+    gateway = _gateway_step(table(data.get("mcpServers")).get(GATEWAY_NAME), config.agent)
     found: Found = []
     kept: list[str] = []
     assumed_http: list[str] = []
+    replaced = False
     blocks = [data]
     for project in (data.get("projects") or {}).values():
         if isinstance(project, dict) and isinstance(project.get("mcpServers"), dict):
@@ -257,11 +368,14 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         servers = dict(block.get("mcpServers") or {})
         remaining: dict[str, Any] = {}
         for name, spec in servers.items():
-            if is_gateway(spec):
+            if is_gateway(spec) and (name == GATEWAY_NAME or _trusted(config, spec)):
                 if block is data:
                     remaining[name] = spec
                 continue
             upstream = to_upstream(spec) if isinstance(spec, dict) else None
+            if upstream is None and name == GATEWAY_NAME:
+                replaced = True  # the gateway's own entry takes its place
+                continue
             if upstream is None:
                 kept.append(name)
                 remaining[name] = spec
@@ -284,11 +398,18 @@ def wrap(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         "assumed_http": assumed_http,
         "gateway": gateway,
         "backup": None,
+        "replaced": replaced,
     }
     if changed and not dry_run:
         result["backup"] = backup_file(config.path)
         write_atomic(config.path, text)
     return result
+
+
+def _trusted(config: AgentConfig, spec: Any) -> bool:
+    from . import genuine
+
+    return not genuine.why_not(spec, genuine.is_own(config.path), genuine.folders_here())
 
 
 def _gateway_step(entry: Any, agent: str) -> str:
@@ -308,7 +429,7 @@ def _wrap_codex(config: AgentConfig, dry_run: bool) -> dict[str, Any]:
     found: Found = []
     kept = []
     for name, spec in servers.items():
-        if is_gateway(spec):
+        if is_gateway(spec) and (name == GATEWAY_NAME or _trusted(config, spec)):
             continue
         upstream = to_upstream(spec)
         if upstream is None:
@@ -374,9 +495,9 @@ def add_gateway(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
         if not is_gateway(existing[GATEWAY_NAME]):
             result["name_taken"] = True
             return result
-        if pinned(existing[GATEWAY_NAME]):
+        if pinned(existing[GATEWAY_NAME]) and _trusted(config, existing[GATEWAY_NAME]):
             return result
-        update = True  # from an older botrbac: rewrite it with --home
+        update = True  # from an older botrbac, or not one the hook trusts: write it again
     entry = gateway_entry(config.agent)
     if config.kind == "codex":
         before = _read_toml(config.path)
@@ -391,9 +512,8 @@ def add_gateway(config: AgentConfig, dry_run: bool = False) -> dict[str, Any]:
                 rf"^\[mcp_servers\.{GATEWAY_NAME}\]\s*\n(?:(?!\[).*\n?)*", re.MULTILINE
             )
             text, n = pattern.subn(lambda _m: table, before, count=1)
-            if n != 1 or not is_gateway(
-                (tomllib.loads(text).get("mcp_servers") or {}).get(GATEWAY_NAME)
-            ):
+            written = (tomllib.loads(text).get("mcp_servers") or {}).get(GATEWAY_NAME)
+            if n != 1 or not _trusted(config, written):
                 raise ValueError(
                     f"{config.path}: could not update the botrbac entry; it was left as it is"
                 )
