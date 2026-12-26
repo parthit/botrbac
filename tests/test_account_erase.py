@@ -261,6 +261,7 @@ def shared(email: str, n: str) -> Rows:
         "bridge:attdl:*": [
             (f"bridge:attdl:{_digest('dl' + n)}", s, json.dumps({"a": att, "r": me, "e": 9999}))
         ],
+        "bridge:passed:*": [(f"bridge:passed:{me}:file", s, json.dumps({"to": me, "msg_id": msg}))],
         "bridge:task:*": [(f"bridge:task:{link}:{thread}", s, json.dumps({"text": "theirs"}))],
         "bridge:tasks:*": [(f"bridge:tasks:{link}", "list", thread)],
         "bridge:plan:*": [(f"bridge:plan:{link}:pl{n}", s, json.dumps({"title": "theirs"}))],

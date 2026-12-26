@@ -532,6 +532,12 @@ def settings_pages(
                     "you, without the untrusted mark."
                 )
             return "Done. Its messages are marked as coming from an assistant again."
+        if action == "passing":
+            on = form_mode == "on"
+            ctx.mailbox.set_passing(email, link_id, on)
+            if on:
+                return "These two assistants can pass each other files to read from now on."
+            return "They can’t pass each other files now, or open the ones already passed."
         if action == "erase-note":
             gone = ctx.mailbox.owner_erase_note(email, link_id, form_key)
             return "Note erased." if gone else "That note was already gone."
@@ -612,13 +618,19 @@ def settings_pages(
             "autonomy",
             "erase-note",
             "cancel-plan",
+            "passing",
             "trust",
         ):
             return render(request, "error.html", 404, message="That page is not available.")
+        back = safe_next(form.get("next") or "/sharing?tab=people")
         purge = form.get("purge") == "on"
         # Boxes ticked on a form that showed both assistants' access (mailbox.html).
         fields = {"a": "accept_a", "b": "accept_b", "me": "accept"}
         accept = {key: form[name] for key, name in fields.items() if form.get(name)}
+        mode = (form.get("mode") or "ask") if action in ("autonomy", "trust") else None
+        if action == "passing":
+            # A tick box: one that is not ticked is not sent.
+            mode = "on" if form.get("passing") == "on" else "off"
         try:
             message = await blocking(
                 _bridge_act,
@@ -627,24 +639,22 @@ def settings_pages(
                 action,
                 purge,
                 form.get("peer") or None,
-                form.get("mode") or "",
+                mode or "",
                 form.get("key") or "",
                 accept,
             )
         except MailboxError as exc:
-            flash(request, "error", exc.message)
-        else:
-            # Pairings decide who can read the Sharing list, so every change is on record.
-            audit_owner(
-                f"pairing_{action.replace('-', '_')}",
-                link=link_id,
-                purge="1" if purge else None,
-                mode=(form.get("mode") or "ask") if action in ("autonomy", "trust") else None,
-                side=(form.get("key") or None) if action == "trust" else None,
-                accepted=",".join(sorted(accept)) or None,
-            )
-            flash(request, "ok", message)
-        return RedirectResponse(safe_next(form.get("next") or "/sharing?tab=people"), 303)
+            return action_done(request, "error", exc.message, back)
+        # Pairings decide who can read the Sharing list, so every change is on record.
+        audit_owner(
+            f"pairing_{action.replace('-', '_')}",
+            link=link_id,
+            purge="1" if purge else None,
+            mode=mode,
+            side=(form.get("key") or None) if action == "trust" else None,
+            accepted=",".join(sorted(accept)) or None,
+        )
+        return action_done(request, "ok", message, back)
 
     async def checkout_release(request: Request, form: dict[str, str]) -> Response:
         """The person releases what one of their assistants checked out."""

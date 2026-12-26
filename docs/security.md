@@ -66,7 +66,8 @@ them. An assistant should get the items its person allowed, at the level they ch
   connected: for Drive, the picked files and no more ([stored secrets](security-details.md#stored-secrets)). On
   botrbac.com that is the maintainer. Run your own copy to be the operator.
 - **Prompt injection inside allowed files.** A document on the list can still tell an assistant
-  what to do with the other allowed files. Read only access limits the damage; nothing removes it
+  what to do with the other allowed files, or have it [pass one](mailbox.md#passing-a-file) to another of that
+  person's assistants, which may be on a narrower file list. Read only access limits the damage; nothing removes it
   ([prompt injection](security-details.md#prompt-injection)).
 - **Whole-account scope on OneDrive, X and Gmail.** The permissions Microsoft, X and Google (for
   Gmail) give the server reach the whole account, so there the allowlist is the only wall
@@ -109,7 +110,8 @@ allowed list, so Bot RBAC's list is the only limit there.
   the reason given; never the value). A value with an end date or a read limit is erased when it runs
   out ([vault.md](vault.md#how-a-value-is-stored)).
 - Mailbox messages with the files attached to them, and requests between paired people, their text and files
-  **encrypted**, kept up to 14 days, only if you use those features. Shared notes last at most 30 days, and plans
+  **encrypted**, kept up to 14 days, only if you use those features. The ids of files a message names are kept as long, not
+  encrypted. Shared notes last at most 30 days, and plans
   30 days after their last change.
 - If you use Keys: the API keys you save, **encrypted** the same way as Vault items, and the endpoints and notes
   your assistants save about them ([keys.md](keys.md)).
