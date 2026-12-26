@@ -25,6 +25,7 @@ const RULES_EVERY_MS = 30_000;
 const REPORT_EVERY_MS = 60_000; // one Activity row a minute for the same rule on a tab
 const LOG_MAX = 200;
 const NEW_TAB_MS = 1500; // how long a new tab is held while it is not known who opened it
+const CHROME = Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] || 0);
 const NO_TAB = -1; // chrome.tabs.TAB_ID_NONE: requests that belong to no tab
 
 // Every tab an assistant has, and every tab a page in one of them opened (window.open, a
@@ -94,7 +95,7 @@ function sync() {
       const hosts = [...new Set([...guarded.values()].flatMap((e) => [...e.hosts]))];
       made.push(...workerRules(rules, hosts, nextRule + made.length));
       const sure = [...guarded].filter(([, e]) => !e.pending).map(([id]) => id);
-      made.push(...pageRules(rules, sure, nextRule + made.length));
+      made.push(...pageRules(rules, sure, nextRule + made.length, CHROME));
     }
     nextRule += made.length;
     try {
