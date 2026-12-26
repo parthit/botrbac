@@ -1,14 +1,19 @@
-// node tests/browser/tab_guard/run.mjs
+// node tests/browser/tab_guard/run.mjs [part ...]
 //
 // Tab Guard end to end, in a real Chromium: the extension, botrbac's native messaging
 // host, a role as the website would send it, a stand-in assistant that drives a tab
 // through the debugger, and the audit rows that would go to Activity. Not part of
 // scripts/check: it needs a browser (Playwright's Chromium, or CHROMIUM=/path/to/chrome).
+//
+// The parts (PARTS below) stand alone: with no name they all run here, one after another in
+// one browser; all.mjs, which CI uses, gives each a browser of its own and runs them at once.
+// Nearly all the time is waiting for the guard's next look, so that costs little.
 import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { botrbacHome, freePort, launch, sleep } from "./browser.mjs";
+import { PART_NAMES } from "./parts.mjs";
 import { serve } from "./site.mjs";
 
 const PORT = await freePort();
@@ -67,6 +72,15 @@ const tabs = () => agent.call(async () => (await chrome.tabs.query({})).map((t) 
 const read = (tab, func) => agent.call(async (id, f) => (await chrome.scripting.executeScript({ target: { tabId: id }, func: new Function(`return (${f})()`) }))[0].result, tab, String(func));
 const held = () => guard.call(() => [...guarded].filter(([, e]) => !e.pending).map(([id, e]) => ({ id, opener: e.opener })));
 const post = (tab) => A("run", tab, "fetch('/send',{method:'POST'}).then(r=>r.text()).catch(()=>'blocked')");
+const closeOthers = async (keep) => {
+  for (const id of await tabs()) if (!keep.has(id)) await agent.call((i) => chrome.tabs.remove(i), id);
+};
+// A tab on the mail site that the assistant is about to use.
+async function openMail() {
+  const tab = await A("open", MAIL);
+  await sleep(SETTLE);
+  return tab;
+}
 let failed = 0;
 async function step(name, fn) {
   try {
@@ -78,9 +92,11 @@ async function step(name, fn) {
   }
 }
 
-try {
-  const tab = await A("open", MAIL);
-  await sleep(SETTLE);
+// Each part sets the role it needs and opens its own tabs; what it leaves open is closed.
+const PARTS = {};
+
+PARTS.rules = async () => {
+  const tab = await openMail();
 
   await step("the extension is linked to this computer's role", async () => {
     const status = await guard.call(() => status);
@@ -244,10 +260,12 @@ try {
     }
   });
 
-  // ---- tabs a page in the assistant's tab opens ----------------------------------------
+};
+
+// ---- tabs a page in the assistant's tab opens ----------------------------------------
+PARTS["new-tabs"] = async () => {
   await role(["*", "site-read/mail.test"]);
-  await agent.call((id, url) => chrome.tabs.update(id, { url }), tab, MAIL); // off the blocked page
-  await sleep(SETTLE);
+  const tab = await openMail();
   await A("attach", tab);
   await sleep(SETTLE);
   const before = new Set(await tabs());
@@ -286,10 +304,7 @@ try {
     await sleep(500);
     assert.deepEqual(posts, [`mail.test:${PORT}/send`]);
   });
-  const close_ = async () => {
-    for (const id of await tabs()) if (!before.has(id)) await agent.call((i) => chrome.tabs.remove(i), id);
-  };
-  await close_();
+  await closeOthers(before);
   await step("look only: a tab the page opened just before the assistant's tab was noticed is held too", async () => {
     // Opened in the same moment the assistant takes the tab, before the guard's next look.
     await A("attach", tab);
@@ -304,7 +319,7 @@ try {
   });
   await A("detach", tab);
   await sleep(SETTLE);
-  await close_();
+  await closeOthers(before);
 
   await role(["*", "site/mail.test"]);
   await A("attach", tab);
@@ -324,7 +339,7 @@ try {
     await sleep(SETTLE);
     assert.deepEqual(hits.filter((h) => h.includes("other.test")), [], "something reached the other site");
   });
-  await close_();
+  await closeOthers(before);
   await step("only these sites: a tab the person opens meanwhile is not held", async () => {
     // As from a bookmark or the address bar: no page asked for it. Chrome holds every new
     // tab until it is known who opened it, and loads it again once it is.
@@ -336,9 +351,11 @@ try {
   });
   await A("detach", tab);
   await sleep(SETTLE);
-  await close_();
+  await closeOthers(before);
+};
 
-  // ---- a site's own service worker -----------------------------------------------------
+// ---- a site's own service worker -----------------------------------------------------
+PARTS["service-worker"] = async () => {
   await role(["*", "site-read/sw.test"]);
   const site = await A("open", SW + "with-worker");
   await sleep(SETTLE);
@@ -374,11 +391,12 @@ try {
     assert.equal(await guard.call(async () => (await chrome.declarativeNetRequest.getSessionRules()).length), 0);
   });
 
-  // ---- ways around a rule for a site ----------------------------------------------------
-  await close_();
+};
+
+// ---- ways around a rule for a site ----------------------------------------------------
+PARTS["ways-around"] = async () => {
   await role(["*", "site-read/mail.test"]);
-  const tab2 = await A("open", MAIL);
-  await sleep(SETTLE);
+  const tab2 = await openMail();
   await A("attach", tab2);
   await sleep(SETTLE);
   const socket = (to) =>
@@ -434,8 +452,12 @@ try {
   await step("...and a tab taken there is moved away too", async () => {
     assert.match(await A("url", dotted), /blocked\.html/);
   });
+  await A("detach", tab2);
+  await sleep(SETTLE);
+};
 
-  // ---- WebRTC, which Chrome's request rules never see --------------------------------------
+// ---- WebRTC, which Chrome's request rules never see --------------------------------------
+PARTS.webrtc = async () => {
   // The page tries to reach a STUN server from its own world, a new empty frame, and a new
   // window: "sent" where WebRTC was there to use.
   const call = `(async () => {
@@ -460,9 +482,7 @@ try {
   const callFrom = (id) =>
     agent.call(async (tabId, code) => (await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: (c) => (0, eval)(c), args: [code] }))[0].result, id, call);
   await role(["*", "site-off/other.test"]);
-  await A("detach", tab2);
-  const caller = await A("open", MAIL);
-  await sleep(SETTLE);
+  const caller = await openMail();
   await A("attach", caller);
   await sleep(SETTLE);
   await step("WebRTC works in a held tab that is neither look-only nor held to a list", async () => {
@@ -582,8 +602,12 @@ try {
     assert.deepEqual(await guard.call(() => chrome.scripting.getRegisteredContentScripts()), []);
   });
 
-  // ---- taking a tab ------------------------------------------------------------------------
+};
+
+// ---- taking a tab ------------------------------------------------------------------------
+PARTS.taking = async () => {
   await role(["*", "site-read/mail.test"]);
+  const caller = await openMail();
   await A("attach", caller);
   await sleep(SETTLE);
   await step("an assistant that lets go and takes the tab again at once is held throughout", async () => {
@@ -600,13 +624,14 @@ try {
   });
   await A("detach", caller);
   await sleep(SETTLE);
+};
 
+// ---- when something stops working: last, as it takes the link away ------------------------
+PARTS.breaks = async () => {
+  await role(["*", "site-read/mail.test"]);
+  const tab2 = await openMail();
   await A("attach", tab2);
   await sleep(SETTLE);
-
-  // ---- when something stops working ------------------------------------------------------
-  await role(["*", "site-read/mail.test"]);
-  await sleep(600);
   await step("a break in the link to botrbac leaves the last rules in force", async () => {
     rmSync(path.join(profile, "NativeMessagingHosts"), { recursive: true });
     await guard.call(() => refresh());
@@ -636,6 +661,17 @@ try {
     await sleep(500);
     assert.deepEqual(posts, [`mail.test:${PORT}/send`]);
   });
+};
+
+try {
+  assert.deepEqual(Object.keys(PARTS), PART_NAMES, "parts.mjs lists the parts");
+  const wanted = process.argv.slice(2);
+  for (const name of wanted) assert.ok(PARTS[name], `no part ${name}: ${PART_NAMES.join(", ")}`);
+  const first = new Set(await tabs());
+  for (const name of wanted.length ? wanted : PART_NAMES) {
+    await PARTS[name]();
+    await closeOthers(first);
+  }
 } finally {
   close();
   server.close();

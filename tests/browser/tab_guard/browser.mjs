@@ -3,7 +3,7 @@
 // protocol. It never attaches to a page: a debugger on a page is the very thing the
 // guard looks for, so a test tool that attached would set it off.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -82,12 +82,11 @@ class Worker {
 // manifest into the profile. Without it the extension runs unlinked.
 // `flags` are more Chromium switches.
 export async function launch({ link, size = "1100,760", flags = [] } = {}) {
-  const port = 9300 + Math.floor(Math.random() * 600);
   const profile = mkdtempSync(path.join(tmpdir(), "tab-guard-profile-"));
   link?.(profile);
   const child = spawn(chromium(), [
     "--headless=new",
-    `--remote-debugging-port=${port}`,
+    "--remote-debugging-port=0", // Chromium picks a free one, so browsers can start side by side
     `--user-data-dir=${profile}`,
     `--disable-extensions-except=${GUARD},${AGENT}`,
     `--load-extension=${GUARD},${AGENT}`,
@@ -99,10 +98,20 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
     "about:blank",
   ], { stdio: "ignore" });
 
+  // ...and writes it to the first line of this file.
+  let port;
+  const findPort = () => {
+    try {
+      port = Number(readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]) || undefined;
+    } catch {} // not there yet
+    return port;
+  };
+
   const workers = {};
   const seen = new Set();
   for (let tries = 0; tries < 80 && !(workers.guard && workers.agent); tries++) {
     await sleep(250);
+    if (!port && !findPort()) continue;
     const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
     for (const target of list) {
       if (target.type !== "service_worker" || seen.has(target.id)) continue;

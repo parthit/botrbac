@@ -290,7 +290,9 @@ checkout, get Playwright and its Chromium first, the way CI does:
 ```
 tests/browser/install
 node tests/browser/tab_guard/run.mjs      # the extension, the link to botrbac, a stand-in assistant
+node tests/browser/tab_guard/run.mjs webrtc     # one part of it (parts.mjs has their names)
 node tests/browser/tab_guard/pages.mjs    # the website too: role page, botrbac login, Activity
+node tests/browser/tab_guard/all.mjs      # both, in several browsers at once: what CI runs
 node tests/browser/tab_guard/measure.mjs  # not a test: the gap and the cost given above, on your computer
 node tests/browser/tab_guard/pages.mjs --shots   # and retake the pictures on this page
 ```
