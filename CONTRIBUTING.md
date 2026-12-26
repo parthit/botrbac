@@ -170,7 +170,9 @@ scripts/check     # everything CI's "Lint and test" check covers (about 5 minute
 Day to day, `uv run pytest -q -n auto` runs the whole suite fastest (the timing tests are then skipped
 with the command that runs them).
 
-In CI the Python 3.14 job measures coverage: `coverage.py` needs far less time there than on 3.12.
+CI runs the parallel tests in shares, each a job with some of the files: `scripts/test-shard 2/3` prints
+the second of three. Python 3.14 measures coverage there, where `coverage.py` needs far less time than on
+3.12, and "Lint and test" adds up what its shares measured.
 
 The parallel part also measures line and branch coverage of `src/` (`--cov`, with `branch = true`
 in `pyproject.toml`) and fails when the two together are below `fail_under` there. The serial `wall_clock` part is not measured, so code that only it reaches (all of
