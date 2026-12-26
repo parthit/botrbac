@@ -1,9 +1,11 @@
 // api/blob-sign.mjs: only the Python app may ask, only for held-file pieces.
-// Run with `npm test` (node --test). @vercel/blob's control API is never called: the
-// signed token is a fake; presignUrl is the real one when it is installed.
+// Run with `npm test` (node --test). Vercel is never called: most tests pass a fake SDK; the
+// last ones use the real one, against a local server standing in for Blob's control API.
 
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { existsSync } from "node:fs";
+import { createServer } from "node:http";
 import { test } from "node:test";
 
 import { makeHandler, sign, signerKey } from "../../api/blob-sign.mjs";
@@ -36,6 +38,16 @@ function fakeBlob() {
       },
     },
   };
+}
+
+/** The real SDK, or null (and a skip) when it is not installed. Installed but failing to load
+ * is a failure: that is how a broken update would look. */
+async function realSdk(t) {
+  if (!existsSync(new URL("../../node_modules/@vercel/blob", import.meta.url))) {
+    t.skip("@vercel/blob is not installed (npm ci)");
+    return null;
+  }
+  return import("@vercel/blob");
 }
 
 function request(payload, { key = KEY, at = NOW, method = "POST", raw, signature } = {}) {
@@ -236,13 +248,8 @@ test("a failure from Blob is a 502 and the next request asks for a new token", a
 });
 
 test("the real presignUrl accepts what is asked of it", async (t) => {
-  let real;
-  try {
-    real = await import("@vercel/blob");
-  } catch {
-    t.skip("@vercel/blob is not installed (npm ci)");
-    return;
-  }
+  const real = await realSdk(t);
+  if (!real) return;
   const fake = fakeBlob();
   const blob = { issueSignedToken: fake.blob.issueSignedToken, presignUrl: real.presignUrl };
   // The real presignUrl checks expiry against the real clock.
@@ -305,4 +312,127 @@ test("an assistant upload is never readable through the signer, and is bounded",
   assert.equal(fake.calls.presigned.length, 0);
   // A held-file piece keeps its own, smaller cap.
   assert.equal((await handle(request({ ...put, maxBytes: 4 * 1024 * 1024 + 30 }))).status, 400);
+});
+
+// ---- the real SDK, end to end but for Vercel itself ------------------------------------
+
+/** A local stand-in for Blob's control API: records each request, answers with `reply`. */
+async function controlApi(t, reply) {
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    seen.push({ method: req.method, url: req.url, headers: req.headers, body });
+    const [status, data] = reply(body);
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(data));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return { seen, url: `http://127.0.0.1:${server.address().port}` };
+}
+
+/** Sets environment variables for one test (undefined unsets). */
+function setEnv(t, values) {
+  for (const [name, value] of Object.entries(values)) {
+    const before = process.env[name];
+    const put = (v) => (v === undefined ? delete process.env[name] : (process.env[name] = v));
+    put(value);
+    t.after(() => put(before));
+  }
+}
+
+/** The handler on the real SDK; only issueSignedToken is pointed at the stand-in. */
+async function realHandler(t, api) {
+  const real = await realSdk(t);
+  if (!real) return null;
+  setEnv(t, { VERCEL_BLOB_API_URL: undefined, VERCEL_BLOB_RETRIES: "0" });
+  const blob = {
+    presignUrl: real.presignUrl,
+    async issueSignedToken(options) {
+      process.env.VERCEL_BLOB_API_URL = api.url;
+      try {
+        return await real.issueSignedToken(options);
+      } finally {
+        delete process.env.VERCEL_BLOB_API_URL;
+      }
+    },
+  };
+  return makeHandler({ blob, env: { ENCRYPTION_KEY: KEY } });
+}
+
+const RW_TOKEN = "vercel_blob_rw_store123_not-a-real-secret";
+
+test("the real SDK asks for the token this function needs, and its version is the one handed out", async (t) => {
+  const api = await controlApi(t, (body) => [200, fakeToken(body.validUntil)]);
+  const handle = await realHandler(t, api);
+  if (!handle) return;
+  setEnv(t, { BLOB_READ_WRITE_TOKEN: RW_TOKEN, BLOB_STORE_ID: undefined, VERCEL_OIDC_TOKEN: undefined });
+  const at = Date.now();
+  const pathname = pathAt(at);
+  const res = await handle(request({ ...put, pathname }, { at }));
+  assert.equal(res.status, 200);
+  const { url, headers } = await res.json();
+
+  assert.equal(api.seen.length, 1);
+  const [asked] = api.seen;
+  assert.equal(`${asked.method} ${asked.url}`, "POST /signed-token");
+  assert.equal(asked.headers.authorization, `Bearer ${RW_TOKEN}`);
+  assert.equal(asked.headers["x-vercel-blob-store-id"], "store123");
+  assert.deepEqual(asked.body.operations, ["put", "get"]);
+  assert.equal(asked.body.pathname, "*");
+  assert.equal(asked.body.maximumSizeInBytes, 50 * 1024 * 1024);
+  // The browser's PUT has to name the API version its URL was signed for.
+  assert.equal(headers["x-api-version"], asked.headers["x-api-version"]);
+
+  // Blob checks this signature: HMAC-SHA256 over the operation, the pathname and every limit
+  // in the URL. A limit left out of it could be edited by whoever holds the URL.
+  const query = new URL(url).searchParams;
+  const signed = ["operation=put", `pathname=${pathname}`];
+  for (const [name, value] of query) {
+    if (name === "pathname" || /^vercel-blob-(delegation|signature)$/.test(name)) continue;
+    signed.push(`${name}=${value}`);
+  }
+  // Operation, pathname and the 7 limits makeHandler sets. One more or less is worth a look.
+  assert.equal(signed.length, 9);
+  const mac = createHmac("sha256", "client-secret").update(signed.sort().join("\n")).digest("base64url");
+  assert.equal(query.get("vercel-blob-signature"), mac);
+  const until = Number(query.get("vercel-blob-valid-until"));
+  assert.ok(until >= at + 900_000 && until < at + 960_000, `valid until ${until}`);
+});
+
+test("the real SDK signs in with Vercel's OIDC token when only the store id is set", async (t) => {
+  const api = await controlApi(t, (body) => [200, fakeToken(body.validUntil)]);
+  const handle = await realHandler(t, api);
+  if (!handle) return;
+  setEnv(t, { BLOB_READ_WRITE_TOKEN: undefined, BLOB_STORE_ID: "store_store123", VERCEL_OIDC_TOKEN: undefined });
+  const claims = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }));
+  const oidc = `e30.${claims.toString("base64url")}.sig`;
+  // Where Vercel's runtime puts it, for each request.
+  const context = Symbol.for("@vercel/request-context");
+  globalThis[context] = { get: () => ({ headers: { "x-vercel-oidc-token": oidc } }) };
+  t.after(() => delete globalThis[context]);
+  const at = Date.now();
+  const res = await handle(request({ ...put, pathname: pathAt(at) }, { at }));
+  assert.equal(res.status, 200);
+  assert.equal(api.seen[0].headers.authorization, `Bearer ${oidc}`);
+  assert.equal(api.seen[0].headers["x-vercel-blob-store-id"], "store123");
+});
+
+test("a refusal from Blob through the real SDK is a 502 that names no secret", async (t) => {
+  const api = await controlApi(t, () => [403, { error: { code: "forbidden", message: RW_TOKEN } }]);
+  const handle = await realHandler(t, api);
+  if (!handle) return;
+  setEnv(t, { BLOB_READ_WRITE_TOKEN: RW_TOKEN, BLOB_STORE_ID: undefined, VERCEL_OIDC_TOKEN: undefined });
+  const logged = t.mock.method(console, "error", () => {});
+  const at = Date.now();
+  const res = await handle(request({ ...put, pathname: pathAt(at) }, { at }));
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { error: "signing failed" });
+  assert.equal(api.seen.length, 1);
+  assert.doesNotMatch(JSON.stringify(logged.mock.calls.map((c) => c.arguments)), /not-a-real-secret/);
 });
