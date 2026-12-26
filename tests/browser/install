@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# tests/browser/install [playwright install options]
+#
+# Playwright, axe and Playwright's Chromium, for the browser tests. CI passes --only-shell or
+# --no-shell: each of its jobs uses one of the two builds of Chromium.
+#
+# Chromium's system libraries come from apt only when one is missing. GitHub's runners have
+# them all, and `playwright install --with-deps` spent 10 seconds or more there on package
+# lists and on fonts that no page here uses.
+set -euo pipefail
+cd "$(dirname "$0")"
+npm ci --ignore-scripts --no-audit --no-fund
+playwright=node_modules/.bin/playwright
+"$playwright" install "$@" chromium
+if [ "$(uname)" = Linux ]; then
+  missing=$(find "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" -type f \
+    \( -name chrome -o -name chrome-headless-shell \) -exec ldd {} + | grep "not found" || true)
+  if [ -n "$missing" ]; then
+    echo "$missing"
+    "$playwright" install-deps chromium
+  fi
+fi

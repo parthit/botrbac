@@ -117,9 +117,9 @@ exists in the provenance, PyPI and MCP Registry jobs only, and `contents: write`
   failed jobs**. Jobs that passed are not run again.
 - **"CLI tests and install (macOS)" was cancelled without running a step.** No macOS runner was free in
   time; the job did not fail. Re-run failed jobs, as above. It stays a required part of "Checks" on
-  purpose: a release is checked on a Mac before it is published. On a pull request the job runs
-  only when the change touches the CLI, its tests or the packaging (`scripts/cli-changed` has the
-  list) and shows as skipped otherwise; `main` and a release always run it.
+  purpose: a release is checked on a Mac before it is published. A pull request shows the job as
+  skipped; `main`, the weekly run and a release run it. To check a branch on a Mac before you merge it:
+  Actions → **CI** → **Run workflow**, and pick the branch.
 - **"Publish to PyPI" passed and "GitHub release" failed.** Re-run the failed job. Do not tag again: the
   version is on PyPI already.
 - **"MCP Registry" failed.** The release itself is out. Re-run the failed job, or run the workflow by hand

@@ -168,14 +168,16 @@ scripts/check     # everything CI's "Lint and test" check covers (about 5 minute
 | Lint and format | `uv run ruff check .`, `uv run ruff format --check .` | |
 | Types | `uv run mypy` | All of `src` and `api`: the server and the `botrbac` CLI |
 | Tests, in parallel, with coverage | `uv run pytest -q -n auto -m "not wall_clock" --cov` | Fails below `fail_under` in `pyproject.toml` |
-| Timing tests, one at a time | `uv run pytest -q -m wall_clock` | They assert a time bound. If one fails on a busy machine, rerun it alone before you suspect your change |
+| Timing tests, one at a time | `uv run pytest -q -m wall_clock`, given the files that name the marker | They assert a time bound. If one fails on a busy machine, rerun it alone before you suspect your change |
 | Lock file drift | `uv export … -o requirements.txt` then `git diff --exit-code requirements.txt` | |
 | Node signer | `npm ci`, `node --check`, `npm test` | Only when npm is installed; CI always runs it |
 
 Day to day, `uv run pytest -q -n auto` runs the whole suite fastest (the timing tests are then skipped
 with the command that runs them).
 
-In CI the Python 3.14 job measures coverage: `coverage.py` needs far less time there than on 3.12.
+CI runs the parallel tests in shares, each a job with some of the files: `scripts/test-shard 2/3` prints
+the second of three. Python 3.14 measures coverage there, where `coverage.py` needs far less time than on
+3.12, and "Lint and test" adds up what its shares measured.
 
 The parallel part also measures line and branch coverage of `src/` (`--cov`, with `branch = true`
 in `pyproject.toml`) and fails when the two together are below `fail_under` there. The serial `wall_clock` part is not measured, so code that only it reaches (all of
