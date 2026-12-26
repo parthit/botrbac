@@ -1,0 +1,39 @@
+pr = 155
+title = "Name the agent behind each gateway call, and group a helper's steps on Activity"
+base = "83c2927d684d5ab54b10b058d521ab9dee3e87f3"
+shipped = "3925c5406c66910715ac4ae89a4946dcf033d82a"
+fixed = "d4f4dfbb8413d7ea6d2de24c8da2cba87fc78a97"
+split = "holdout"
+regression = [
+  "tests/test_terminal_cli.py",
+  "tests/test_terminal_present.py",
+  "tests/test_terminal_provenance.py",
+]
+modes = ["error-swallowed-or-misreported", "happy-path-only-input-handling"]
+
+[checks.test_gateway_rows_carry_the_agents_ids]
+kind = "feature"
+finding = "The gateway's one row for an allowed or a blocked call has the ids from the agent's hook."
+
+[checks.test_ids_arrive_without_a_call_id_in_the_request]
+kind = "feature"
+finding = "A client that sends no call id in _meta gets its agent's ids on the row too."
+
+[checks.test_helper_steps_sit_under_the_step_that_started_them]
+kind = "feature"
+finding = "Activity lists a helper's steps inside the step that started it, helpers of helpers included."
+
+[checks.test_a_different_call_does_not_get_another_agents_ids]
+kind = "defect"
+mode = "error-swallowed-or-misreported"
+finding = "With no match on call id or arguments, the gateway took the oldest ids left for the same tool, so one agent's ids went on another agent's audit row."
+
+[checks.test_a_call_with_its_own_id_does_not_get_another_calls_ids]
+kind = "defect"
+mode = "error-swallowed-or-misreported"
+finding = "A call whose own id names another call still took the ids of an agent that had asked for the same thing with the same arguments."
+
+[checks.test_helpers_that_name_each_other_as_parent_stay_on_the_page]
+kind = "defect"
+mode = "happy-path-only-input-handling"
+finding = "Parent ids come from the agent; two helpers that name each other with equal times were each put inside the other, and all their steps, blocked ones included, vanished from Activity."

@@ -1,0 +1,26 @@
+pr = 157
+title = "Name a refused Drive file on its approval page in the assistant's words"
+base = "0128be01ce8cec35e623eefbb9a68c24bce235fb"
+shipped = "e492ad4f79a237a73b4743d82c10f75f75f9fc37"
+fixed = "d03218f9ea6b91431fc4a14b7a422e40c1f2f19c"
+split = "holdout"
+regression = ["tests/test_access_requests.py", "tests/test_access_clarity.py"]
+modes = ["race-between-read-and-write", "security-check-has-bypass"]
+
+[checks.test_the_refusal_asks_the_assistant_to_describe_the_file]
+kind = "feature"
+finding = "The refusal's message asks for request_access with a description."
+
+[checks.test_a_description_names_the_waiting_request]
+kind = "feature"
+finding = "The description lands on the waiting request and its page names the file with it."
+
+[checks.test_a_decision_made_while_the_description_arrives_stands]
+kind = "defect"
+mode = "race-between-read-and-write"
+finding = "The description was added by saving back the whole request as it was read earlier, so an approve or deny made in between went back to pending."
+
+[checks.test_another_apps_words_are_not_shown_as_the_asking_apps]
+kind = "defect"
+mode = "security-check-has-bypass"
+finding = "Requests are found by file alone, so a second app could put its description on a request another app filed, and the page showed it as that app's own and kept the real one out."

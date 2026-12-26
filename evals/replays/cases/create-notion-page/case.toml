@@ -1,0 +1,21 @@
+pr = 92
+title = "Create a Notion page under an allowed page, off by default"
+base = "ea855d0866dd98fdc4437e5b23d8c5a113156f73"
+shipped = "159923f4569b65cf871f03febb48dc4c346ca9da"
+fixed = "d6b1d990adb08f1220627690df68281ba1b19a8f"
+split = "tune"
+regression = ["tests/test_notion.py", "tests/test_policy.py"]
+modes = ["message-tells-user-wrong-cause-or-next-step"]
+
+[checks.test_a_page_is_created_under_an_allowed_page_and_nowhere_else]
+kind = "feature"
+finding = "With NOTION_ALLOW_CREATE=1 an editor's notion_create_page makes a page Notion holds and notion_read_page reads; a parent that is not allowed is refused and Notion is not asked."
+
+[checks.test_only_editing_connections_get_the_tool_and_only_when_it_is_on]
+kind = "feature"
+finding = "The tool is listed for editor and admin only with the setting on; a viewer cannot call it, and without the setting nobody can."
+
+[checks.test_no_answer_to_a_create_does_not_read_as_nothing_happened]
+kind = "defect"
+mode = "message-tells-user-wrong-cause-or-next-step"
+finding = "When Notion made the page but its answer was lost, the assistant was told the request failed and to try again in a moment, which makes a second page."
