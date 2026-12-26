@@ -63,6 +63,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- The privacy policy lists what it left out: the folder, git repository, branch and commit on Terminal activity, the
+  endpoints and notes kept about an API key, what assistants say they are doing and have checked out, and the address
+  you send Terminal activity to. It says which records are not encrypted, states this server's own times for sent files
+  and Terminal activity, and says the limit counts left after deleting an account last up to 40 days, not 15.
 - Mailbox plans: two step updates on one plan at the same moment no longer lose one of them. On a
   serverless deployment the two can land on different servers, where the process lock did not reach;
   each save is now a compare-and-set in the store that reads the plan again when it changed meanwhile.

@@ -500,7 +500,7 @@ What is kept in the store, how it is encrypted, and why a copied record does not
   changes to several files at once 30, downloads of your data 6. Over it, the page says to wait and how long
   (`429` with `Retry-After`). One account going too fast does not slow anybody else.
 - **Deleting an account does not reset its limits.** Its counters for requests, messages, board notes and
-  attached files are kept under a digest, without the address, until they expire (at most 15 days). The room its
+  attached files are kept under a digest, without the address, until they expire (at most 40 days). The room its
   attached files took from what everyone shares is given back.
 
 ### Sharing with other people

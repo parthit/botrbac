@@ -42,6 +42,9 @@ async def privacy_page(request: Request) -> Response:
             notion_create=getattr(request.app.state, "notion_create", False),
             twitter_post=getattr(request.app.state, "twitter_post", False),
             twitter_engage=getattr(request.app.state, "twitter_engage", False),
+            drop_hours=getattr(request.app.state, "drop_hours", 24),
+            terminal_days=getattr(request.app.state, "terminal_days", 180),
+            terminal_rows=getattr(request.app.state, "terminal_rows", 20_000),
         )
     )
 
@@ -141,7 +144,7 @@ AI_CRAWLERS = (
 # lastmod in the sitemap for the pages not in SITE_PAGES. Move each when that page's text
 # changes: HOME_UPDATED for home.html, LEGAL_UPDATED for privacy.html and terms.html.
 HOME_UPDATED = dt.date(2026, 12, 25)
-LEGAL_UPDATED = dt.date(2026, 12, 25)
+LEGAL_UPDATED = dt.date(2026, 12, 26)
 
 
 def _site_base() -> str:
