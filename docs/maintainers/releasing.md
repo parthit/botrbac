@@ -103,7 +103,7 @@ exists in the provenance, PyPI and MCP Registry jobs only, and `contents: write`
 - **Merged, but no tag appeared.** Look at CI on `main` first: nothing is tagged until it passes. If a job was
   cancelled or failed for a reason outside the code, re-run it. A later merge that passes also tags the
   release, still on its own commit. If CI passed, open Actions → **Tag release** and re-run the failed job; it is safe to
-  run again.
+  run again. If it fails twice, tag the merge commit by hand, as above.
 - **A job before "Publish to PyPI" failed.** Nothing was published. Fix it on `main` through a pull request.
   Then move the tag to the fixed commit and push it again; this is allowed only because nothing was
   published under it:
