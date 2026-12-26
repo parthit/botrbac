@@ -18,6 +18,12 @@ lists everything you have to do yourself. How to move a copy to a release is in
   a pull request. Waiting for a free macOS runner often took longer than all the other jobs together,
   and turned runs red when none came.
 
+### Fixed
+
+- **Tab Guard: a tab another extension opens for you no longer stays on an error page in Chrome 161.**
+  With **Only these sites** or **Never on these sites**, such a tab was refused its first page while an
+  assistant was working and, from Chrome 161, never loaded again. It now loads within about two seconds.
+
 ## [0.4.0] - 2026-12-25
 
 ### Highlights
