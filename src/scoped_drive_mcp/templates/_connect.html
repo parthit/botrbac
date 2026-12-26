@@ -13,19 +13,12 @@
   {% for label, text in conn.facts if label.endswith(" gives Bot RBAC") or label == "Bot RBAC never" or conn.key == "google_drive" %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
 </dl>
 {% if conn.warning %}<p class="warn small grant-warning">{{ conn.warning }}</p>{% endif %}
-<form method="post" action="/connect/{{ conn.key }}">
+<form class="actions" method="post" action="/connect/{{ conn.key }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="next" value="{{ next }}">
   <button class="{{ 'primary' if conn.key == 'google_drive' }}" type="submit">{% if row.needs_upgrade %}Reconnect{% else %}Connect{% endif %} {{ conn.name }}</button>
+  {% if conn.key == "onedrive" %}<button type="submit" name="access" value="read">Connect for reading only</button>{% endif %}
 </form>
-{% if conn.key == "onedrive" %}
-<form method="post" action="/connect/onedrive">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="next" value="{{ next }}">
-  <input type="hidden" name="access" value="read">
-  <button type="submit">Connect for reading only</button>
-</form>
-{% endif %}
 {%- endmacro %}
 
 {#- Disconnect says what happens to the list: Drive's is kept, the others are cleared

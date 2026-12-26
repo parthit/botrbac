@@ -229,7 +229,6 @@ def base_refs(work: Path) -> list[str]:
 class Result:
     files: list[tuple[str, str]]  # (status letter, path)
     patch: Path
-    not_in_patch: list[str]
 
 
 def finish(work: Path, state_dir: Path, out: Path, owner: tuple[int, int] | None = None) -> Result:
@@ -259,7 +258,7 @@ def finish(work: Path, state_dir: Path, out: Path, owner: tuple[int, int] | None
     if owner is not None:
         for path in written:
             os.chown(path, *owner)
-    return Result(files, patch, problems)
+    return Result(files, patch)
 
 
 def bundle_command(agent: tuple[int, int], refs: list[str], output: str = "-") -> list[str]:

@@ -227,7 +227,7 @@ def _signed_checkpoint(row: dict) -> None:
 
 def test_verify_after_logout_is_not_tampering(capsys) -> None:
     creds = {"server": "https://botrbac.com", "refresh_token": "r", "terminal_id": "t1"}
-    state.write_json("credentials.json", {**creds, "policy_key": PUBLIC}, private=True)
+    state.write_json("credentials.json", {**creds, "policy_key": PUBLIC})
     queue = AuditQueue()
     row = queue.add(decision="allow", tool="github/get_issue")
     queue.mark_sent([row["event_id"]])
@@ -262,16 +262,16 @@ def test_verify_without_anything_to_check_does_not_say_intact(capsys) -> None:
 def test_sync_says_not_logged_in_rather_than_offline(capsys) -> None:
     AuditQueue().add(decision="allow", tool="github/get_issue")
     assert main(["sync"]) == 1
-    out = capsys.readouterr().out
-    assert "Offline" not in out and "Not logged in" in out and "1 rows waiting" in out
+    err = capsys.readouterr().err
+    assert err == "Not logged in. Run: botrbac login (1 row waiting)\n"
 
 
 def test_sync_says_disconnected_rather_than_offline(connected, capsys) -> None:
     app, browser, _api = connected
     _disconnect(app, browser)
     assert main(["sync"]) == 1
-    out = capsys.readouterr().out
-    assert "Offline" not in out and "disconnected on the website" in out
+    err = capsys.readouterr().err
+    assert "Offline" not in err and "disconnected on the website" in err
 
 
 def test_hooks_install_for_an_unknown_agent_fails(capsys) -> None:

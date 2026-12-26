@@ -8,7 +8,7 @@ You set hours in **Connections → Hours**. Each rule says three things:
 | | Choices |
 | --- | --- |
 | **Who** | One connected assistant |
-| **What** | One Vault item (a stored value, or an API key it uses and never sees), one part (Files, Mailbox, Files shared with me, X, Gmail, API keys, Vault, Link), or Everything |
+| **What** | One Vault item (a stored value, or an API key it uses and never sees), one part (Files, Mailbox, Shared with me, X, Gmail, API keys, Vault, Link), or Everything |
 | **When** | From and until, on the clock of a time zone. Every day, weekdays, weekends, one weekday, or one day only |
 
 ## Example: an account for five minutes a day
@@ -18,7 +18,7 @@ To let Grok use an account from 05:00 to 05:05 and at no other time:
 1. Save that account's API key in the [Vault](vault.md) with **Use it for API calls, never read it**
    ([Keys](keys.md), which the server has to have turned on). Grok then never holds the key, so it has
    nothing left to use at 05:06.
-2. In **Connections → Assistants**, tick **Use API keys, never see them** for Grok. For the key to be
+2. In **Connections → Assistants**, tick **Keys** for Grok. For the key to be
    Grok's alone, choose only Grok under **Who can use** on the item.
 3. In **Connections → Hours**, choose Grok, the key, 05:00, 05:05 and **Every day**.
 
@@ -29,18 +29,17 @@ when Grok may read it, but once read it stays in Grok's hands: see
 Bot RBAC does not start the assistant. Schedule that in the assistant's own app, for a moment after
 the hours open.
 
-## Example: a payment card, a few times
+## Example: a password, read a few times
 
-A card number an assistant has read keeps working after the hours close and after the reads run out. So
-hand over a number that is itself limited, not the card in your wallet:
+1. Save the password in the [Vault](vault.md) as an item assistants **read**, and set **Reads allowed** to how
+   many times. After the last one the value is erased from the Vault.
+2. Tick **Vault** for the assistant, choose only it under **Who can read**, and add hours for the item.
 
-1. If your server offers [Link](link.md), use it instead: the assistant gets a one-time card for each purchase
-   you approve, and hours on **Link** say when it may ask.
-2. Otherwise get a virtual card with its own spending limit or a single use, which some banks offer. Save it
-   in the [Vault](vault.md) as an item assistants **read**, and set **Reads allowed** to how many times. After the last one the number is erased from the Vault.
-3. Tick **Vault** for the assistant, choose only it under **Who can read**, and add hours for the item.
+Hours and reads both have to allow it. A try outside the hours uses up no read. An assistant that has read the
+password still has it afterwards, so change it at the service when the work is done.
 
-Hours and reads both have to allow it. A try outside the hours uses up no read.
+To let an assistant buy something, use [Link](link.md) if your server offers it: it gives a one-time card for each
+purchase you approve, and hours on **Link** say when the assistant may ask.
 
 ## How the rules work
 
@@ -57,7 +56,7 @@ Hours and reads both have to allow it. A try outside the hours uses up no read.
 - **Other assistants are not affected.** Hours belong to one connection. An assistant you disconnect and
   connect again is a new connection with no hours: set them again.
 
-An assistant can have at most 20 hours. One connected through a [file list](roles.md) can have them for
+An assistant can have at most 20 sets of hours. One connected through a [file list](roles.md) can have them for
 Everything, Files and Mailbox.
 
 ## What the assistant sees

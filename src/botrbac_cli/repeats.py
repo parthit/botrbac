@@ -76,5 +76,5 @@ def finished(who: str, call: str, failed: bool, now: float | None = None) -> int
         if len(fresh) > _KEEP:
             newest = sorted(fresh.items(), key=lambda kv: float(kv[1].get("at") or 0))
             fresh = dict(newest[-_KEEP:])
-        state.write_json(FILE, fresh, private=True)
+        state.write_json(FILE, fresh)
     return count

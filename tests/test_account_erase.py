@@ -58,6 +58,7 @@ OWN = {
     "gmail:drafts:*",
     "guestdeny:*",
     "inbox:read",
+    "items:adding",
     "items:index",
     "items:log",
     "items:log:other",
@@ -130,7 +131,6 @@ SERVER = {
     "oauth:wagjwks:*": "an identity provider's public keys",
     "oauth:wagjwksfailed:*": "as above",
     "oauth:wagjwksfetch:*": "as above",
-    "reqowner_since": "a date",
     "rl:*": "rate-limit counters under a digest",
     "u:*": "the prefix of every person's own store",
 }
@@ -159,6 +159,7 @@ HELPERS = {
     "item_vault.py:replace_value": "items:index",
     "peer_requests.py:create": "peerreq:*",
     "store/protocol.py:log_row_in_steps": "activity",
+    "store/protocol.py:log_rows_in_steps": "term:activity:*",
     "store/protocol.py:push": "activity",
     "store/records.py:__call__": "activity",
     "store/records.py:_new_epoch": "vault:notion_epoch",
@@ -166,7 +167,9 @@ HELPERS = {
     "store/records.py:_put_refreshed": "vault:owner_refresh_token",
     "store/records.py:add": "allowlist",
     "store/wrappers.py:log_row": "activity",
+    "store/wrappers.py:log_rows": "term:activity:*",
     "terminal/device.py:poll": "term:device:*",
+    "terminal/integrity.py:commit": "term:chainlink:*",
     "twitter/service.py:set": "twitter_actions",
 }
 
@@ -214,6 +217,7 @@ def shared(email: str, n: str) -> Rows:
         "upload:open:*": [(f"upload:open:{email}:0", s, up)],
         "upload:starts:*": [(f"upload:starts:{email}", s, "1")],
         "oauth:grants": [("oauth:grants", "hash", f"{grant}={row}")],
+        "oauth:of:*": [(f"oauth:of:{email}", "hash", f"{grant}=1")],
         "oauth:at:*": [(f"oauth:at:{at}", s, json.dumps({"grant_id": grant}))],
         "oauth:rt:*": [(f"oauth:rt:{rt}", s, json.dumps({"grant_id": grant}))],
         "oauth:rtused:*": [(f"oauth:rtused:{rt_old}", s, grant)],

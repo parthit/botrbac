@@ -19,7 +19,6 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from scoped_drive_mcp import drop_storage
 from scoped_drive_mcp.drop_storage import (
-    BLOB_AT_REST,
     ENC_CLIENT,
     SEAL_OVERHEAD,
     BlobParts,
@@ -417,17 +416,13 @@ def test_a_row_whose_key_does_not_open_is_refused(setup, blob) -> None:
     assert parts.get_piece(row, 0) == b"z" * 8
 
 
-def test_only_marked_rows_are_read_raw(blob) -> None:
-    """An unmarked row must still open as sealed: raw bytes there are refused. Rows an
-    earlier version marked blob-at-rest are still readable until they expire."""
+def test_pieces_are_never_read_raw(blob) -> None:
+    """Whatever the row says, bytes that do not open as sealed are refused."""
     parts = BlobParts(blob, "k" * 44)
     blob.blobs[BlobParts.path("a", 5, 0)] = b"\x00plain"
     blob.blobs[BlobParts.path("b", 5, 0)] = b"raw bytes"
-    assert (
-        parts.get_piece({"id": "b", "exp": 5, "parts": 1, "enc": BLOB_AT_REST}, 0) == b"raw bytes"
-    )
-    assert parts.get_piece({"id": "b", "exp": 5, "parts": 1}, 0) is None
-    assert parts.get_piece({"id": "b", "exp": 5, "parts": 1, "enc": ENC_CLIENT}, 0) is None
+    for mark in ({}, {"enc": ENC_CLIENT}, {"enc": "blob-at-rest"}):
+        assert parts.get_piece({"id": "b", "exp": 5, "parts": 1, **mark}, 0) is None
     assert parts.get_piece({"id": "a", "exp": 5, "parts": 1}, 0) is None
     sealed = {"id": "c", "exp": 5, "parts": 1}
     parts.put_piece("c", 5, 0, b"secret")

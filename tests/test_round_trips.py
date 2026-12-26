@@ -50,7 +50,7 @@ _SINGLE = (
     "hswap",
     "replace_list",
 )
-_BATCHED = ("read_many", "log_row")
+_BATCHED = ("read_many", "log_row", "log_rows")
 
 
 class TripCounter(MemoryStore):
@@ -296,11 +296,10 @@ def test_listed_connections_say_what_the_single_reads_say(connected, p2_app) -> 
     assert [v.created_at for v in views] == sorted((v.created_at for v in views), reverse=True)
     for view in views:
         grant = oauth._grant(view.id)
-        assert view.client_name == oauth.display_name(grant)
+        assert view.client_name == (oauth._label(view.id) or grant.client_name)
         assert view.renamed == (oauth._label(view.id) is not None)
         assert view.role == oauth.role_of(grant)
-        assert view.legacy_full == oauth._legacy_full(grant)
-        assert view.last_used == oauth._displayed_last_used(grant)
+        assert not view.legacy_full
         assert view.features == oauth.features_of(view.id)
     renamed = next(v for v in views if v.id == first.id)
     assert renamed.client_name == "My laptop" and renamed.renamed

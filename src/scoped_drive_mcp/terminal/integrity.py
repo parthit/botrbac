@@ -20,11 +20,15 @@ again is a new terminal here, and its seq goes on from where it was.
 
 import json
 import time
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
 from botrbac_cli import chain
+
+from ..store import log_rows, read_many
+from ..store.protocol import HashValue, NewRow
 
 CHAIN_KEY = "term:chain:{email}"
 LINK_KEY = "term:chainlink:{email}:{terminal_id}:{seq}"
@@ -84,7 +88,8 @@ MAX_START = 10_000_000
 
 @dataclass
 class ChainBatch:
-    """One audit POST's rows from one terminal, judged in seq order."""
+    """One audit POST's rows from one terminal, judged in seq order. Judging writes
+    nothing: `commit` stores the rows with what was worked out about them, in one step."""
 
     store: Any
     email: str
@@ -92,14 +97,29 @@ class ChainBatch:
     ttl: int
     state: dict[str, Any] = field(default_factory=_empty)
     changed: bool = False
+    # "row_hash:prev_hash" by seq: what the store had, and what this batch adds to it.
+    _links: dict[int, str | None] = field(default_factory=dict)
+    _added: dict[int, str] = field(default_factory=dict)
 
     def _key(self, seq: int) -> str:
         return LINK_KEY.format(email=self.email, terminal_id=self.terminal_id, seq=seq)
 
+    def look_up(self, links: list[Link]) -> None:
+        """Read what `links` will be checked against, in one trip. Rows that go on from
+        the last one accepted are checked against that alone, and need nothing."""
+        times = Counter(link.seq for link in links)
+        late = [seq for seq, n in times.items() if n > 1 or seq <= int(self.state["seq"])]
+        wanted = sorted({near for seq in late for near in (seq - 1, seq, seq + 1) if near > 0})
+        if wanted:
+            found = read_many(self.store, [(self._key(seq), None) for seq in wanted])
+            self._links.update(zip(wanted, found, strict=True))
+
     def _known(self, seq: int) -> tuple[str, str] | None:
         if seq < 1:
             return None
-        value = self.store.get(self._key(seq))
+        if seq not in self._links:
+            self._links[seq] = self.store.get(self._key(seq))
+        value = self._links[seq]
         if not value or ":" not in value:
             return None
         row_hash, prev = value.split(":", 1)
@@ -116,10 +136,9 @@ class ChainBatch:
             self.state["forks"] += 1
         elif status == OK:
             self.state["ok"] += 1
-        if link.intact:
-            self.store.set_if_absent(
-                self._key(link.seq), f"{link.row_hash}:{link.prev_hash}", ex=self.ttl
-            )
+        if link.intact and self._links.get(link.seq) is None:
+            value = f"{link.row_hash}:{link.prev_hash}"
+            self._links[link.seq] = self._added[link.seq] = value
         return {"chain": status, "seq": link.seq, "row_hash": link.row_hash}
 
     def note_fork(self) -> None:
@@ -167,12 +186,21 @@ class ChainBatch:
             return OK
         return GAP
 
-    def commit(self) -> None:
+    def commit(self, rows: list[NewRow] | None = None) -> int:
+        """Store `rows` (only those whose id is new) with the links and the state of the
+        chain so far, all or nothing. Returns how many rows were new."""
+        rows = rows or []
+        links: list[NewRow] = [(self._key(s), link, (), "") for s, link in self._added.items()]
+        state: HashValue | None = None
         if self.changed:
             self.state["checked_at"] = time.time()
-            self.store.hset(
-                CHAIN_KEY.format(email=self.email), self.terminal_id, json.dumps(self.state)
-            )
+            state = (CHAIN_KEY.format(email=self.email), self.terminal_id, json.dumps(self.state))
+        if not rows and not links and state is None:
+            return 0
+        new = log_rows(self.store, [*rows, *links], self.ttl, state)
+        self._added.clear()
+        self.changed = False
+        return sum(new[: len(rows)])
 
 
 @dataclass

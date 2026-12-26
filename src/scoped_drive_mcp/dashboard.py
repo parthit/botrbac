@@ -14,9 +14,9 @@ a cross-origin `Origin` is refused.
 This module holds the session, CSRF and error wrappers and `build_dashboard`, which owns
 the route table. The handlers are in `pages/`, one module per group of routes; each gets
 the helpers it needs as a `Kit` (pages/kit.py). The pieces around them are their own
-modules and stay importable from here: `dashboard_context.py` (the context),
-`rendering.py` (templates), `security_headers.py`, `static_assets.py` and
-`public_site.py` (legal pages, robots.txt, the sitemap).
+modules: `dashboard_context.py` (the context), `rendering.py` (templates),
+`security_headers.py`, `static_assets.py` and `public_site.py` (legal pages, robots.txt,
+the sitemap).
 """
 
 import hmac
@@ -41,7 +41,8 @@ from botrbac_cli import __version__
 
 from .audit import audit_owner
 from .auth import current_actor
-from .dashboard_context import _GOOGLE_MODULES, DashboardContext, is_drive_failure  # noqa: F401
+from .dashboard_context import DashboardContext, is_drive_failure
+from .drive_client import is_connection_ended
 from .errors import report_exception
 from .metrics import ADMIN_METRICS_PATH
 from .oauth import refresh_access_token
@@ -49,28 +50,14 @@ from .observability import current_request_id
 from .ops import store_check
 from .pages.account import DELETE_PATH, DELETED_PATH, account_pages
 from .pages.admin import admin_pages
-
-# These moved to pages/common.py. Some are used below; the rest (attachment_disposition,
-# browse_href, fetch_parents, normalize_page_token) only stay importable from here.
-from .pages.common import (  # noqa: F401
+from .pages.common import (
     DROP_FORM_OVERHEAD,
     DROP_PIECE_LIMIT,
     DROP_UPLOAD_LIMIT,
-    ROLE_LABELS,
-    SESSION_COOKIE,
     SESSION_MAX_AGE,
-    FolderMemo,
     OwnerNotConnectedError,
     _end_of_day,
-    attachment_disposition,
-    browse_href,
-    describe_mime,
-    fetch_parents,
-    icon_kind,
-    is_connection_ended,
-    normalize_page_token,
     session_cookie_name,
-    shared_href,
     warm,
 )
 from .pages.connections import connection_pages
@@ -94,96 +81,27 @@ from .pages.vault import vault_pages
 from .peer_request_pages import Kit as PeerRequestKit
 from .peer_request_pages import page_routes as peer_request_routes
 from .peer_requests import PeerRequestService
-
-# What this module used to define and now lives in the modules named above.
-# build_dashboard uses some of it; every name stays importable from here.
-from .public_site import (  # noqa: F401
-    AI_CRAWLERS,
-    HOME_UPDATED,
-    LEGAL_UPDATED,
-    MACHINE_PATHS,
-    PRIVATE_PREFIXES,
-    PUBLIC_ASSETS,
-    PUBLIC_PATHS,
-    _site_base,
+from .public_site import (
     legal_routes,
-    llms_txt,
-    privacy_page,
-    robots,
-    sitemap,
-    sitemap_entries,
-    terms_page,
 )
 from .ratelimit import AccountLimiter
-from .rendering import (  # noqa: F401
-    _BIDI_CONTROLS,
-    _SURROGATES,
-    _csrf_token,
+from .rendering import (
     _env,
     _no_bidi_controls,
     action_done,
     flash,
-    is_prefetch,
-    observability_on,
     render,
     render_plain,
-    request_headline,
     source_link,
-    status_label,
-    tool_label,
     wants_json,
 )
 from .scope import InvalidInputError
-from .security_headers import (  # noqa: F401
-    _CONNECT_SELF,
-    HSTS_HEADER,
-    MICROSOFT_FORM_HOSTS,
-    NOTION_FORM_HOSTS,
-    PERMISSIONS_POLICY,
-    PICKER_CSP,
-    PICKER_TEMPLATES,
-    PREFETCH_CLEAR_HEADER,
-    SECURITY_HEADERS,
-    SLOW_REQUEST_MS,
-    STRICT_CSP,
-    TWITTER_FORM_HOSTS,
+from .security_headers import (
     SecurityHeadersMiddleware,
-    TimingMiddleware,
-    _is_api,
-    direct_drop_csp,
 )
 from .setup_check import setup_steps
-from .static_assets import (  # noqa: F401
-    _FONT_FILES,
-    _ICON_FILES,
-    CONFIRM_JS,
-    CONFIRM_JS_ETAG,
-    CONFIRM_JS_NAME,
-    FONT_CACHE,
-    IMMUTABLE,
-    MANIFEST,
-    MANIFEST_ETAG,
-    SPECULATION_RULES,
-    SPECULATION_RULES_ETAG,
-    SPECULATION_RULES_URL,
-    TEMPLATES_DIR,
-    _asset,
-    _bytes_response,
-    _file_response,
-    _version,
-    apple_touch_icon,
-    asset_url,
+from .static_assets import (
     confirm_script,
-    favicon,
-    font_asset,
-    icon_asset,
-    observability_script,
-    push_script,
-    service_worker,
-    speculation_rules,
-    stylesheet,
-    ui_script,
-    web_manifest,
 )
 from .store.page_reads import page_reads
 from .terminal.feature import Kit as TerminalKit
@@ -582,7 +500,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
                     return refused(
                         request,
                         403,
-                        "This form was sent from a different web address than this site's "
+                        "This form was sent from a different web address than this site’s "
                         f"({app_origin}), so it was refused. Open the dashboard at that "
                         "address and try again.",
                         title="Wrong web address",
@@ -611,7 +529,6 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         serializer=serializer,
         peer_requests=peer_requests,
         logger=logger,
-        session_user=session_user,
         signed_in_user=signed_in_user,
         remember_pending=remember_pending,
         connect_redirect=connect_redirect,

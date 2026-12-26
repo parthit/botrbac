@@ -699,6 +699,9 @@ class LinkService:
             self._unpaused()
             if p.account != self._connection()["cid"]:
                 raise _refusal("link_ended", "Link was connected again since. Ask again.")
+            if p.test is self.live:
+                # LINK_LIVE changed since: never a real request where only tests are allowed.
+                raise _refusal("link_ended", "This purchase no longer stands. Ask again.")
             if self.clock() - p.created >= DAY:
                 return self._save(replace(p, state="expired"))
         try:

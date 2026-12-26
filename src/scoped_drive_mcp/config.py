@@ -9,7 +9,7 @@ The public /health route stays a liveness check and does not repeat that list.
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated
 from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
@@ -149,7 +149,6 @@ class Settings(BaseSettings):
 
     # Optional since phase 2: when set it is one more allowlisted root folder.
     root_folder_id: str | None = None
-    auth_mode: Literal["oauth_bot"] = "oauth_bot"
 
     google_oauth_client_id: SecretStr | None = None
     google_oauth_client_secret: SecretStr | None = None
@@ -164,8 +163,8 @@ class Settings(BaseSettings):
     # Optional. When set, only these addresses (plus OWNER_EMAIL) can sign in.
     allowed_emails: Annotated[frozenset[str], NoDecode] = frozenset()
     app_base_url: str | None = None
-    # Optional. Shown on the home page and in the footer as who to write to about this
-    # site. Leave unset to show nothing.
+    # Optional. Who to write to about this site: shown in the footer and on the About, FAQ,
+    # privacy and terms pages, and in /.well-known/security.txt.
     contact_email: str | None = None
     session_secret: SecretStr | None = None
     encryption_key: SecretStr | None = None
@@ -264,9 +263,7 @@ class Settings(BaseSettings):
     # Vercel deployment built from SOURCE_REPO_URL installs the commit it is running.
     terminal_install_ref: str | None = None
     # Off by default. On, the Terminal installer tries PyPI (`botrbac==X.Y.Z`) before git
-    # when TERMINAL_INSTALL_REF is a release tag (vX.Y.Z) of the upstream repository. Turn
-    # it on only once that release is on PyPI: whoever holds the `botrbac` name there
-    # decides what such an install runs (docs/maintainers/releasing.md).
+    # when TERMINAL_INSTALL_REF is a release tag (vX.Y.Z) of the upstream repository.
     terminal_install_from_pypi: bool = False
     # Set by Vercel for a deployment made from git ("Automatically expose System
     # Environment Variables", on by default). Never set these by hand.
@@ -338,7 +335,7 @@ class Settings(BaseSettings):
     max_pending_requests: int = Field(default=50, ge=1, le=300)
     mcp_rate_window_seconds: int = Field(default=60, ge=1, le=86_400)
     # Terminal activity rows are kept this many days, and at most this many per person
-    # (whichever comes first). The Activity page shows the newest 2,000; exports have all.
+    # (whichever comes first).
     terminal_activity_days: int = Field(default=180, ge=1, le=3650)
     terminal_activity_max_rows: int = Field(default=20_000, ge=100, le=1_000_000)
     # Rows stored from one terminal per UTC day. Past it, its uploads get 429 and the rows
@@ -646,15 +643,6 @@ class Settings(BaseSettings):
         if self.owner_email:
             allowed.add(self.owner_email)
         return email in allowed
-
-    @property
-    def same_account(self) -> bool:
-        """The MCP tools act as the signed-in user."""
-        return True
-
-    @property
-    def mode(self) -> Literal["same_account"]:
-        return "same_account"
 
     @property
     def oauth_client_configured(self) -> bool:

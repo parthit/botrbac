@@ -60,12 +60,15 @@ def consent_pages(kit: Kit) -> ConsentPages:
     signed_in_user = kit.signed_in_user
     remember_pending = kit.remember_pending
     connect_redirect = kit.connect_redirect
+    refused = kit.refused
     render = kit.render
     blocking = kit.blocking
 
     # ---- MCP OAuth consent (Grok Bot / other remote clients) ------------
 
-    def _oauth_error(request: Request, exc: AuthorizeError, *, from_form: bool = False) -> Response:
+    async def _oauth_error(
+        request: Request, exc: AuthorizeError, *, from_form: bool = False
+    ) -> Response:
         if exc.redirect_uri and ctx.mcp_oauth is not None:
             try:
                 target = ctx.mcp_oauth.error_redirect(exc)
@@ -75,7 +78,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 # A form POST's redirect chain is checked against form-action. Stay on
                 # this origin and let the next page navigate to the client.
                 if from_form:
-                    return _parked_redirect(request, target)
+                    return await _parked_redirect(request, target)
                 return RedirectResponse(target, status_code=303)
         status = 403 if exc.error == "access_denied" else 400
         if exc.description == UNKNOWN_CLIENT:
@@ -108,10 +111,12 @@ def consent_pages(kit: Kit) -> ConsentPages:
             )
         return render(request, "error.html", status, message=exc.description)
 
-    def _parked_redirect(request: Request, url: str) -> Response:
+    async def _parked_redirect(request: Request, url: str) -> Response:
         assert ctx.mcp_oauth is not None
         try:
-            ticket = ctx.mcp_oauth.park_completion(url, str(request.session.get("owner") or ""))
+            ticket = await blocking(
+                ctx.mcp_oauth.park_completion, url, str(request.session.get("owner") or "")
+            )
         except AuthorizeError as exc:
             return render(request, "error.html", 400, message=exc.description)
         return RedirectResponse("/oauth/continue?" + urlencode({"ticket": ticket}), status_code=303)
@@ -130,11 +135,11 @@ def consent_pages(kit: Kit) -> ConsentPages:
 
     async def oauth_authorize(request: Request) -> Response:
         if ctx.mcp_oauth is None:
-            return render(request, "error.html", 404, message="OAuth is not configured.")
+            return refused(request, 404, "Connecting an assistant is not set up on this server.")
         try:
-            pending = ctx.mcp_oauth.parse_authorize(request.query_params)
+            pending = await blocking(ctx.mcp_oauth.parse_authorize, request.query_params)
         except AuthorizeError as exc:
-            return _oauth_error(request, exc)
+            return await _oauth_error(request, exc)
         signed_in = await signed_in_user(request)
         owner = request.session.get("owner")
         if isinstance(owner, str) and owner and not kit.settings.sign_in_allowed(owner):
@@ -267,7 +272,7 @@ def consent_pages(kit: Kit) -> ConsentPages:
 
     async def oauth_decide(request: Request, form: dict[str, str]) -> Response:
         if ctx.mcp_oauth is None:
-            return render(request, "error.html", 404, message="OAuth is not configured.")
+            return refused(request, 404, "Connecting an assistant is not set up on this server.")
         decision = form.get("decision")
         if decision not in ("allow", "deny"):
             return render(request, "error.html", 400, message="Choose Allow or Deny.")
@@ -294,15 +299,15 @@ def consent_pages(kit: Kit) -> ConsentPages:
                 ),
             )
         try:
-            pending = ctx.mcp_oauth.parse_authorize(QueryMapping(raw))
+            pending = await blocking(ctx.mcp_oauth.parse_authorize, QueryMapping(raw))
         except AuthorizeError as exc:
             request.session.pop("mcp_auth", None)
-            return _oauth_error(request, exc, from_form=True)
+            return await _oauth_error(request, exc, from_form=True)
         request.session.pop("mcp_auth", None)
         try:
             if decision == "deny":
                 audit_owner("oauth_deny", client=pending.client_name)
-                target = ctx.mcp_oauth.deny(pending)
+                target = await blocking(ctx.mcp_oauth.deny, pending)
             else:
                 role = form.get("role") or DEFAULT_APP_ROLE
                 if role not in APP_ROLES:
@@ -317,18 +322,24 @@ def consent_pages(kit: Kit) -> ConsentPages:
                     role=role,
                     off=switches_off(features),
                 )
-                target = ctx.mcp_oauth.approve(
-                    str(request.session.get("owner")), pending, role, features
+                target = await blocking(
+                    ctx.mcp_oauth.approve,
+                    str(request.session.get("owner")),
+                    pending,
+                    role,
+                    features,
                 )
         except AuthorizeError as exc:
-            return _oauth_error(request, exc, from_form=True)
-        return _parked_redirect(request, target)
+            return await _oauth_error(request, exc, from_form=True)
+        return await _parked_redirect(request, target)
 
     async def oauth_continue(request: Request) -> Response:
         if ctx.mcp_oauth is None:
-            return render(request, "error.html", 404, message="OAuth is not configured.")
-        url = ctx.mcp_oauth.take_completion(
-            request.query_params.get("ticket") or "", str(request.session.get("owner") or "")
+            return refused(request, 404, "Connecting an assistant is not set up on this server.")
+        url = await blocking(
+            ctx.mcp_oauth.take_completion,
+            request.query_params.get("ticket") or "",
+            str(request.session.get("owner") or ""),
         )
         if url is None:
             return render(

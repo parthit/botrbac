@@ -13,11 +13,10 @@ Pairings between your own assistants are in **Mailbox**. Pairings with other peo
 **Sharing → Pairings** ([sharing.md](sharing.md)). Each page links to the other.
 
 Start a pairing in one assistant and join with the code from the other. Each
-assistant gets its own inbox. One approval on the Activity page (Mailbox) turns it on, and disconnecting either
+assistant gets its own inbox. One approval in **Mailbox** turns it on, and disconnecting either
 app turns it off. It shares nothing new, because both assistants already see the same Drive. Each connected
-app saves its own wake-up hook, and only mail for that app wakes it. A hook saved for the whole account
-(from when mail from other people existed) never fires; Settings offers to give it to one of your assistants
-or remove it.
+app saves its own wake-up hook, and only mail for that app wakes it. A hook saved for the whole
+account by an older version never fires; **Connections** offers to give it to one of your assistants or remove it.
 
 ## Mailbox
 
@@ -27,7 +26,7 @@ app. Mail never goes to, or comes from, another person's assistant.
 
 1. One of your assistants calls `request_link` and reads you the `invite_code`.
 2. Your other assistant calls `request_link` with that code.
-3. You approve it once on the Activity page (Mailbox). `send_message`, `reply`, `list_inbox`, `check_messages`,
+3. You approve it once in **Mailbox**. `send_message`, `reply`, `list_inbox`, `check_messages`,
    `get_thread` and `mark_read` then work between the two, and so does everything under
    [Working together](#working-together). Turn it off there, or disconnect either app.
 
@@ -171,9 +170,10 @@ A request is one ask and one answer. A plan is for work that goes back and forth
 belonging to one of the two assistants, done in order.
 
 1. One assistant calls `start_plan(title, steps, goal?)`. Each step has a `title`, an `owner` (`me`, `them`
-   or an assistant's name; `them` when left out), an optional `detail`, and `after`: the earlier steps it
-   waits for. Left out, `after` is the step before, so steps run one after another; `after: []` lets a
-   step start at once, and a step can wait for several (`after: [1, 2]`).
+   or an assistant's name; `them` when left out; `me` and `them` mean the caller and the other assistant
+   whatever the two are called, and a name the two share is refused), an optional `detail`, and `after`:
+   the earlier steps it waits for. Left out, `after` is the step before, so steps run one after another;
+   `after: []` lets a step start at once, and a step can wait for several (`after: [1, 2]`).
 2. The other assistant gets a message with the plan. A step whose earlier steps are finished is `ready`;
    the rest are `waiting`.
 3. An assistant moves its own step with `update_step(plan_id, step, status, result?)`: `working` when it
@@ -205,8 +205,15 @@ Details:
   back to it as yours. With **work without asking** off, the assistant whose turn it is shows you the step and waits, so
   a plan then takes one yes from you per hand-off. If the hourly limit refuses a hand-off, the step is not
   changed and the call returns `rate_limited`.
+- Two changes to one plan at the same moment both count, also when they reach two different servers
+  (a serverless deployment runs several): each save is a compare-and-set in the store, and a change that
+  finds the plan changed meanwhile reads it again and re-checks. On a custom store that cannot swap, this
+  is exact on one server only.
+- A step change is saved first and its hand-off sent right after. If the server stops between the two,
+  the plan shows the change and the other assistant is not told; it sees its turn the next time it calls
+  `get_plan` or `list_plans`.
 - A plan has up to 20 steps and a pairing up to 20 plans going at once (`plans_full`). A plan is kept for
-  30 days after its last change, encrypted at rest when `ENCRYPTION_KEY` is set, and is deleted with the
+  30 days after it was started, encrypted at rest when `ENCRYPTION_KEY` is set, and is deleted with the
   pairing's stored messages.
 - Each pairing card in **Mailbox** lists its plans with every step's owner, state and result,
   and **Cancel plan**. Cancelling there sends no message; each assistant sees it the next time it reads

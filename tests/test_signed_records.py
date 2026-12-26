@@ -6,6 +6,7 @@ OAuth codes are sealed. Each test here was a working exploit in the security aud
 
 import hashlib
 import json
+import time
 
 import pytest
 from pydantic import ValidationError
@@ -264,7 +265,7 @@ def test_a_fresh_deployment_has_nothing_to_sign(p2_app) -> None:
     login(c)
     page = c.get("/admin").text
     assert "Sign existing records" not in page
-    assert "an unsigned one is ignored (the default)" in page
+    assert "Signed records" not in page
 
 
 def test_nothing_is_signed_once_unsigned_records_are_ignored(strict, memstore) -> None:
@@ -570,8 +571,7 @@ def test_mail_and_held_file_records_cannot_be_rewritten_or_moved(monkeypatch) ->
     """The server decrypts mail and held files for whoever the record names, so a store
     writer must not be able to re-address a message, copy a held file's row or pieces
     into their own account, or point the save folder somewhere else."""
-    from scoped_drive_mcp import store as store_module
-    from scoped_drive_mcp.store import MemoryStore, SignedStore, signing_key, signs
+    from scoped_drive_mcp.store import UNSIGNED_CONTENT_UNTIL, signs
 
     for key in ("drops:folder", "drops:index", "drops:part:abc:0", "bridge:msg:m1"):
         assert signs(key) and (key.startswith("bridge:") or signs(f"u:a@example.com:{key}"))
@@ -602,10 +602,10 @@ def test_mail_and_held_file_records_cannot_be_rewritten_or_moved(monkeypatch) ->
     # only these kinds (an unsigned allowlist entry is refused at any time).
     inner.set("bridge:msg:old", '{"to":"a@example.com"}')
     inner.hset("allowlist", "f1", '{"id":"f1"}')
-    monkeypatch.setattr(store_module.time, "time", lambda: store_module.UNSIGNED_CONTENT_UNTIL - 1)
+    monkeypatch.setattr(time, "time", lambda: UNSIGNED_CONTENT_UNTIL - 1)
     assert signed.get("bridge:msg:old") == '{"to":"a@example.com"}'
     assert signed.hgetall("allowlist") == {}
-    monkeypatch.setattr(store_module.time, "time", lambda: store_module.UNSIGNED_CONTENT_UNTIL + 1)
+    monkeypatch.setattr(time, "time", lambda: UNSIGNED_CONTENT_UNTIL + 1)
     assert signed.get("bridge:msg:old") is None
 
 

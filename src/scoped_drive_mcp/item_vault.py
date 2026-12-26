@@ -20,6 +20,7 @@ How an item is stored (key names below one person's prefix):
                            person, or an older value put back under the item's current
                            facts, is refused. A value with an end date is stored with
                            that expiry, so the store drops it then by itself.
+    items:adding           held for the moment an item is added, one at a time.
     items:log              list, newest first: who was given which item's value.
     items:log:other        list, newest first: refusals, saves, and an assistant reading
                            what it saved itself.
@@ -27,13 +28,15 @@ How an item is stored (key names below one person's prefix):
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import logging
 import re
 import secrets
+import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -48,6 +51,11 @@ logger = logging.getLogger(__name__)
 
 INDEX_KEY = "items:index"
 VALUE_PREFIX = "items:value:"
+# Held while an item is added: the check that its name is free and the write are one step.
+ADDING_KEY = "items:adding"
+ADDING_TTL = 30  # an add that crashed lets go after this many seconds
+ADDING_TRIES = 20
+ADDING_WAIT = 0.1
 LOG_KEY = "items:log"
 # Refusals, saves, and what an assistant read back of its own: an assistant can make these
 # in any number, so they never share a list with the reads of the person's items.
@@ -96,8 +104,6 @@ _MIME = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+\-]{0,60}/[a-z0-9][a-z0-9!#$&^_.+\-]
 
 # Why a request for a value was refused, as the owner's log says it. The assistant is
 # told only that the item is not available, whichever of these it was.
-REFUSED_UNKNOWN = "unknown"
-REFUSED_PAUSED = "paused"
 REFUSED_EXPIRED = "expired"
 REFUSED_USED_UP = "used_up"
 REFUSED_BUSY = "too_many_reads"
@@ -349,8 +355,10 @@ class ItemVault:
         owner: Callable[[], str],
         *,
         now: Callable[[], str] = utc_now,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.store = store
+        self._sleep = sleep
         self._fernet = purpose_fernet(encryption_key, "vault item")
         # Whose Vault this call is for. Written into each encrypted value.
         self._owner = owner
@@ -369,12 +377,17 @@ class ItemVault:
                 out[item_id] = item
         return out
 
-    def _get(self, item_id: str) -> VaultItem | None:
-        if not valid_id(item_id):
-            return None
-        raw = self.store.hget(INDEX_KEY, item_id)
+    def _stored(self, item_id: str) -> tuple[str, VaultItem] | None:
+        """An item with the text it was read from. A change compares that text with what is
+        stored: a record written before a field existed is spelled differently from
+        `to_json` and would never compare equal."""
+        raw = self.store.hget(INDEX_KEY, item_id) if valid_id(item_id) else None
         item = VaultItem.from_json(raw) if raw else None
-        return item if item is not None and item.id == item_id else None
+        return (raw, item) if raw and item is not None and item.id == item_id else None
+
+    def _get(self, item_id: str) -> VaultItem | None:
+        stored = self._stored(item_id)
+        return stored[1] if stored is not None else None
 
     def _save(self, item: VaultItem) -> None:
         self.store.hset(INDEX_KEY, item.id, item.to_json())
@@ -388,16 +401,17 @@ class ItemVault:
         # ActorStore and SignedStore check and sign in `hreplace`; a bare store has `hswap`.
         swap = getattr(self.store, "hreplace", None) or getattr(self.store, "hswap", None)
         for _ in range(8):
-            current = self._get(item_id)
-            if current is None:
+            stored = self._stored(item_id)
+            if stored is None:
                 return None
+            raw, current = stored
             changed = change(current)
             if changed is None:
                 return None
             if swap is None:
                 self._save(changed)
                 return changed
-            if swap(INDEX_KEY, item_id, current.to_json(), changed.to_json()):
+            if swap(INDEX_KEY, item_id, raw, changed.to_json()):
                 return changed
         raise VaultError("busy", "This item is in use right now. Try again in a moment.")
 
@@ -534,7 +548,7 @@ class ItemVault:
                 kind_of = "application/octet-stream"
             return KIND_FILE, base64.b64encode(data).decode(), len(data), name, kind_of
         if not text:
-            raise VaultError("invalid_input", "Type the item's value, or choose a file.")
+            raise VaultError("invalid_input", "Type the item’s value, or choose a file.")
         try:
             size = len(text.encode())
         except UnicodeEncodeError:
@@ -544,6 +558,30 @@ class ItemVault:
                 "too_large", f"That value is larger than {MAX_VALUE_BYTES // 1024} KB."
             )
         return KIND_TEXT, text, size, "", ""
+
+    @contextlib.contextmanager
+    def _adding(self) -> Iterator[None]:
+        """One add at a time in this Vault: a person and their assistant adding the same
+        name at once would both find it free. Waited on briefly, then refused as busy."""
+        token = secrets.token_hex(8)
+        for attempt in range(ADDING_TRIES):
+            if self.store.set_if_absent(ADDING_KEY, token, ex=ADDING_TTL):
+                break
+            if attempt < ADDING_TRIES - 1:
+                self._sleep(ADDING_WAIT)
+        else:
+            raise VaultError(
+                "busy", "Another item is being saved right now. Try again in a moment."
+            )
+        try:
+            yield
+        finally:
+            try:
+                if self.store.get(ADDING_KEY) == token:
+                    self.store.delete(ADDING_KEY)
+            except Exception:
+                # It lets go by itself. The item is saved, or its own error is on its way.
+                logger.warning("could not release the vault's add lock", exc_info=True)
 
     def add(
         self,
@@ -565,38 +603,39 @@ class ItemVault:
                 "invalid_input",
                 "An API key is typed as text, and has no number of reads: it is never read.",
             )
-        existing = self._load()
-        if len(existing) >= MAX_ITEMS:
-            raise VaultError(
-                "vault_full", f"The Vault holds at most {MAX_ITEMS} items. Delete one first."
+        with self._adding():
+            existing = self._load()
+            if len(existing) >= MAX_ITEMS:
+                raise VaultError(
+                    "vault_full", f"The Vault holds at most {MAX_ITEMS} items. Delete one first."
+                )
+            name = self._check_name(name, existing)
+            kind, value, size, filename, mime = self._value(text, data, filename, mime)
+            now = self._now()
+            item = VaultItem(
+                id="vi_" + secrets.token_urlsafe(16),
+                name=name,
+                description=_clean(description, MAX_DESCRIPTION),
+                kind=kind,
+                filename=filename,
+                mime=mime,
+                size=size,
+                created_at=now,
+                updated_at=now,
+                expires_at=expires_at,
+                reads_left=max_reads,
+                saved_by=saved_by,
+                readers=readers,
+                api=dict(api) if api is not None else None,
             )
-        name = self._check_name(name, existing)
-        kind, value, size, filename, mime = self._value(text, data, filename, mime)
-        now = self._now()
-        item = VaultItem(
-            id="vi_" + secrets.token_urlsafe(16),
-            name=name,
-            description=_clean(description, MAX_DESCRIPTION),
-            kind=kind,
-            filename=filename,
-            mime=mime,
-            size=size,
-            created_at=now,
-            updated_at=now,
-            expires_at=expires_at,
-            reads_left=max_reads,
-            saved_by=saved_by,
-            readers=readers,
-            api=dict(api) if api is not None else None,
-        )
-        # The value first: an item whose value is not there yet is never listed.
-        self._put(item, value)
-        try:
-            self._save(item)
-        except BaseException:
-            # No item names it, so nobody could ever delete it.
-            self.store.delete(VALUE_PREFIX + item.id)
-            raise
+            # The value first: an item whose value is not there yet is never listed.
+            self._put(item, value)
+            try:
+                self._save(item)
+            except BaseException:
+                # No item names it, so nobody could ever delete it.
+                self.store.delete(VALUE_PREFIX + item.id)
+                raise
         return item
 
     def replace_value(
@@ -798,9 +837,12 @@ class ItemVault:
         swap = getattr(self.store, "hreplace", None) or getattr(self.store, "hswap", None)
         if swap is None:
             return None
-        current: VaultItem | None = item
         for _ in range(5):
-            if current is None or current.state(self._now()) != "on":
+            stored = self._stored(item.id)
+            if stored is None:
+                return None
+            raw, current = stored
+            if current.state(self._now()) != "on":
                 return None
             if current.version != item.version:
                 # A new value was saved meanwhile: the one in hand is not it.
@@ -815,9 +857,8 @@ class ItemVault:
                 last_read_at=self._now(),
                 last_read_by=caller.name[:MAX_REASON],
             )
-            if swap(INDEX_KEY, item.id, current.to_json(), taken.to_json()):
+            if swap(INDEX_KEY, item.id, raw, taken.to_json()):
                 return taken
-            current = self._get(item.id)
         return None
 
     def _give_back(self, taken: VaultItem) -> None:

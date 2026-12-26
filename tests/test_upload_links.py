@@ -11,7 +11,13 @@ from scoped_drive_mcp import drop_storage
 from scoped_drive_mcp.drop_storage import SENDER_SHARE, BlobBudget, BlobParts
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import MemoryStore
-from scoped_drive_mcp.uploads import DirectUploads, UploadError, UploadSessions, blob_path
+from scoped_drive_mcp.uploads import (
+    MAX_OPEN,
+    DirectUploads,
+    UploadError,
+    UploadSessions,
+    blob_path,
+)
 from tests.conftest import OWNER_EMAIL
 from tests.dash import client, login
 from tests.test_drop_direct import FakeSigner
@@ -187,7 +193,8 @@ def test_no_link_without_blob_when_the_budget_is_spent_or_the_signer_fails(clock
         _start(failing, bytes(2000))
     assert err.value.code == "direct_unavailable"
     # Nothing was left open by the refused starts.
-    assert failing._open_uploads(OWNER_EMAIL) == 0
+    slots = [failing.store.get(failing._slot_key(OWNER_EMAIL, n)) for n in range(MAX_OPEN)]
+    assert not any(slots)
     assert plain.start(ME, **{**_args(bytes(2000)), "direct": False})["upload_id"]
 
 

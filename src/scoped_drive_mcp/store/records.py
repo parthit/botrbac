@@ -38,7 +38,7 @@ from .keys import (
 from .protocol import Budget, KeyValueStore, Once, OverNote, log_row, utc_now
 from .wrappers import ring_fernet
 
-# One logger name for the whole package, the one `store.py` logged under.
+# One logger name for the whole package, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.store")
 
 # ---- allowlist -------------------------------------------------------------
@@ -256,9 +256,6 @@ class Allowlist:
         now = utc_now()
         return {fid: e for fid, e in self.entries().items() if e.readable_by(guest, now)}
 
-    def mime_map_for(self, guest: str | None) -> dict[str, str]:
-        return {fid: e.mime_type for fid, e in self.entries_for(guest).items()}
-
     def edit_map_for(self, guest: str | None) -> dict[str, str]:
         """The entries `guest`'s assistant may write into: shared with them and editable."""
         now = utc_now()
@@ -295,7 +292,7 @@ class Allowlist:
                 break
             else:
                 # It kept changing, or this store cannot swap. Taking the person off
-                # matters more than the race, so write it plainly, as before.
+                # matters more than the race, so write it plainly.
                 logger.warning("unpair: entry kept changing; written without a swap")
                 # From a fresh read, so what the owner changed meanwhile is kept.
                 latest = self.get(file_id)

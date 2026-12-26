@@ -119,20 +119,14 @@ def test_wakeup_actions_answer_json_for_in_place_updates(world, memstore, oauth)
     assert "already has its own wake-up" not in owner.get("/connections").text
 
 
-def test_primary_action_is_gone_and_the_account_slot_cannot_be_saved(
-    world, memstore, oauth
-) -> None:
+def test_only_known_actions_run_and_a_wake_up_names_its_assistant(world, memstore, oauth) -> None:
     app, owner, ids = _setup(world, memstore, oauth)
     box = app.state.mailbox
     send = _json_sender(owner)
 
-    # There is no Primary app: mail from other people does not exist.
-    for chosen in (ids["Claude"], ""):
-        r = send(action="primary", app=chosen)
-        assert r.status_code == 400
-        assert r.json()["ok"] is False
-        assert "Mail from other people is turned off" in r.json()["message"]
-    assert box.store.get(f"bridge:primary:{OWNER_EMAIL}") is None
+    r = send(action="primary", app=ids["Claude"], url=HOOK + "a", sender_key="k-1234")
+    assert r.status_code == 400 and r.json()["ok"] is False
+    assert box.get_webhook(OWNER_EMAIL, ids["Claude"])["configured"] is False
 
     # A wake-up has to name the assistant it starts.
     for slot in ("", "account"):
@@ -140,7 +134,3 @@ def test_primary_action_is_gone_and_the_account_slot_cannot_be_saved(
         assert r.json()["ok"] is False
         assert "Choose which assistant this wake-up starts." in r.json()["message"]
     assert box.get_webhook(OWNER_EMAIL, "")["configured"] is False
-
-    page = owner.get("/connections").text
-    assert "Mail from other people" not in page
-    assert 'name="action" value="primary"' not in page

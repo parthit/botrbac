@@ -501,11 +501,12 @@ _REFUSALS = {
     "notion_not_connected": "Notion isn’t connected",
     "notion_reconnect": "Notion needs to be connected again",
     "notion_error": "Notion returned an error",
+    "drive_no_answer": "Google Drive didn’t answer",
     "notion_cannot_create": "the Notion connection isn’t allowed to add pages",
     # No longer returned (rows can be added to a database); kept for older Activity rows.
     "notion_parent_unsupported": "pages can’t be added to a Notion database",
     "notion_create_refused": "Notion refused the new page",
-    "notion_unavailable": "Notion didn’t answer; the page may or may not exist",
+    "notion_unavailable": "Notion didn’t answer; a page being added may or may not exist",
     "onedrive_not_allowed": "that OneDrive file isn’t allowed",
     "onedrive_not_connected": "OneDrive isn’t connected",
     "onedrive_reconnect": "OneDrive needs to be connected again",
@@ -528,7 +529,7 @@ _REFUSALS = {
     "twitter_cannot_engage": "the X connection isn’t allowed to like or repost",
     "twitter_action_off": "you haven’t turned that on for assistants on X",
     "twitter_post_refused": "X refused the post",
-    "twitter_unavailable": "X didn’t answer; the post may or may not exist",
+    "twitter_unavailable": "X didn’t answer; a post being made may or may not exist",
     "gmail_not_allowed": "that email isn’t under a label you allowed",
     "gmail_not_connected": "Gmail isn’t connected",
     "gmail_reconnect": "Gmail needs to be connected again",
@@ -771,7 +772,8 @@ def _owner_row(
         ),
         "oauth_ended": (
             {
-                "expired": f"{client}’s connection ended: it was not used for 30 days.",
+                "expired": f"{client}’s connection ended: connections last 30 days. "
+                "Connect it again to keep using it.",
                 "evicted": f"{client} was disconnected to make room for a newer connection.",
             }.get(reason, f"{client} was disconnected."),
             Badge("", "Disconnected", "–"),

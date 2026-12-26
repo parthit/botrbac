@@ -17,6 +17,8 @@ from typing import Any
 
 from .roles import DEFAULT_ROLE, TerminalRoles
 
+logger = logging.getLogger(__name__)
+
 DEVICE_TTL = 600
 POLL_INTERVAL = 5
 ACCESS_TTL = 3600
@@ -297,7 +299,7 @@ class Terminals:
                 tokens="ended",
             )
         except Exception:  # noqa: BLE001 - the token is refused either way
-            logging.getLogger(__name__).warning("could not audit a reused terminal token")
+            logger.warning("could not audit a reused terminal token")
         finally:
             current_actor.reset(token)
 
@@ -366,7 +368,7 @@ class Terminals:
         self.store.set(f"term:terminal:{terminal.id}", json.dumps(asdict(terminal)))
 
     def touch(self, terminal_id: str, **seen: Any) -> None:
-        """What the terminal itself reports (last_seen, queued, unguarded). Kept apart from
+        """What the terminal itself reports (last_seen, version, unguarded). Kept apart from
         the record the person edits, so a terminal checking in can never undo a role
         change or a rename made on the website at the same moment."""
         allowed = {
@@ -375,6 +377,7 @@ class Terminals:
             if k
             in (
                 "last_seen",
+                "version",
                 "queued",
                 "unguarded",
                 "hook_missing",

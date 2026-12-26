@@ -2,6 +2,7 @@
 Mailbox page, the public 404, Overview's next steps, and the home page's share tags."""
 
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -266,6 +267,36 @@ def test_contact_email_shows_only_when_set(world, memstore, oauth) -> None:
     app = _app(world, memstore, oauth, contact_email="help@example.com")
     page = client(app).get("/").text
     assert 'href="mailto:help@example.com"' in page
+
+
+def test_security_txt_says_where_to_report_a_problem(world, memstore, oauth) -> None:
+    from tests.test_mcp_oauth import _app
+
+    def fetch(**settings) -> tuple[int, dict[str, list[str]]]:
+        r = client(_app(world, memstore, oauth, **settings)).get("/.well-known/security.txt")
+        assert r.headers["content-type"].startswith("text/plain")
+        fields: dict[str, list[str]] = {}
+        for line in r.text.splitlines():
+            name, _, value = line.partition(": ")
+            fields.setdefault(name, []).append(value)
+        return r.status_code, fields
+
+    status, fields = fetch(contact_email="help@example.com")
+    assert status == 200
+    assert fields["Contact"] == [
+        "https://github.com/parthit/botrbac/security/advisories/new",
+        "mailto:help@example.com",
+    ]
+    base = "https://drive-test.example.com"
+    assert fields["Canonical"] == [f"{base}/.well-known/security.txt"]
+    left = datetime.fromisoformat(fields["Expires"][0]) - datetime.now(UTC)
+    assert timedelta(days=30) < left < timedelta(days=365)
+    # A copy whose code is elsewhere never sends its reports to this project.
+    elsewhere = {"source_repo_url": "https://git.example.org/team/botrbac"}
+    assert fetch(contact_email="help@example.com", **elsewhere)[1]["Contact"] == [
+        "mailto:help@example.com"
+    ]
+    assert fetch(**elsewhere)[0] == 404
 
 
 def test_contact_email_must_be_one_address() -> None:

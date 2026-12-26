@@ -1115,6 +1115,40 @@ def test_a_test_purchase_never_turns_real(world, memstore, world_link, oauth, c)
 # ---- the connection ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("was_live", [True, False])
+def test_an_unsent_purchase_is_not_sent_after_link_live_changed(
+    ready, world_link, was_live
+) -> None:
+    c, token = ready
+    service(c).live = was_live
+    world_link.fail["create"] = LinkApiError(503)
+    said = refused(buy(c, token))
+    assert said["error"] == "link_unavailable"
+    world_link.fail.clear()
+    sent = len(world_link.bodies)
+    service(c).live = not was_live
+    late = refused(call_tool(c, token, "link_check_purchase", purchase_id=said["purchase_id"]))
+    assert late["error"] == "link_ended" and len(world_link.bodies) == sent
+
+
+def test_another_person_reaches_nothing_of_it(ready, world_link) -> None:
+    c, token = ready
+    purchase = approved(c, token, world_link)
+    theirs = client(c.app)
+    assert login(theirs, "eve-code").status_code == 303
+    assert purchase not in theirs.get("/link").text
+    for path in ("/link/approve", "/link/cancel"):
+        r = theirs.post(path, data={"csrf": csrf(theirs, "/connections"), "purchase": purchase})
+        assert "link.com" not in r.headers.get("location", "")
+    with as_actor(EVE):
+        assert service(c).purchases() == [] and service(c).settings().paused is True
+    their_bot = bot(theirs, name="Theirs")
+    assert "error" in refused(card(theirs, their_bot, purchase))
+    connect_link(theirs)
+    assert refused(card(theirs, their_bot, purchase))["error"] == "link_purchase_not_found"
+    assert ok(card(c, token, purchase))["card"]["number"] == NUMBER
+
+
 def test_connecting_asks_for_one_scope_with_pkce(c, memstore) -> None:
     q = start_link(c)
     assert q["scope"] == AGENTIC and q["code_challenge_method"] == "S256"

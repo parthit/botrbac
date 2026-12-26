@@ -217,10 +217,6 @@ class VercelBlobApi:
 # A row whose pieces the browser encrypted and uploaded straight to Blob (see BlobSigner):
 # sealed with the row's own key, which is in the row as `key`, itself encrypted.
 ENC_CLIENT = "client"
-# Rows an earlier version wrote: pieces uploaded straight to Blob with no encryption here.
-# Read only, until the last of them expires (DROP_HOLD_HOURS, 168 at most); nothing writes
-# this now. Remove it, and every branch on it, any time after 2026-12-08.
-BLOB_AT_REST = "blob-at-rest"
 # Bytes sealing adds to a piece: the 0x01 mark, a 12-byte nonce and the 16-byte tag.
 SEAL_OVERHEAD = 1 + 12 + 16
 
@@ -325,11 +321,8 @@ class BlobParts:
             return None
         # The row says how its pieces were sealed; this app wrote the row at `begin`, and
         # nothing the browser sends can change it.
-        enc = row.get("enc")
-        if enc == ENC_CLIENT:
+        if row.get("enc") == ENC_CLIENT:
             return self._open_client(row, path, raw)
-        if enc == BLOB_AT_REST:
-            return raw
         return self._open(path, raw)
 
     def size(self, row: dict[str, Any], n: int) -> int | None:

@@ -8,7 +8,8 @@
   <p>This is the privacy policy for Bot RBAC, linked from the Google sign-in screen
      and from the <a href="/">home page</a>.</p>
   <p>Bot RBAC is an access-control gateway between AI assistants and services you
-     connect: Google Drive, and optionally Notion, OneDrive, Gmail and X. The
+     connect: Google Drive, and optionally Notion, OneDrive, Gmail and X, where this
+     deployment has set them up. The
      <a href="/docs/terminal">Terminal</a> part checks coding agents on a computer you add. Signing in only identifies you.
      If you then connect a service, you choose the files, folders or pages an assistant
      may use from it. This server
@@ -17,8 +18,8 @@
   <p>This deployment is run by the person who set it up. Any verified Google account can
      sign in, unless that person limited sign-in to a list of addresses. You sign in with
      your own Google account and choose your own files. The assistant uses that same account.
-     Each person’s files stay separate. The support email shown on the
-     Google sign-in screen is the contact for this app.</p>
+     Each person’s files stay separate.</p>
+  <p id="contact">{% if site.contact %}Questions or requests about your data: <a href="mailto:{{ site.contact }}">{{ site.contact }}</a>.{% else %}For questions or requests about your data, write to the support email shown on the Google sign-in screen.{% endif %}</p>
 
   <h2>Google data we access</h2>
   <p>Google is asked for permission in two separate steps:</p>
@@ -44,8 +45,7 @@
      file is shared with, or to move a file between folders.</p>
 
   <h2>Notion data we access</h2>
-  <p>Connecting Notion is optional, and only offered when this deployment has set it up.
-     Notion then asks you which pages to share with Bot RBAC. This app can read only those
+  <p>When you connect Notion, it asks you which pages to share with Bot RBAC. This app can read only those
      pages and what is inside them, and {% if notion_create %}never changes or deletes them{% else %}never edits Notion{% endif %}. An assistant can read only
      the Notion pages you allow on Files, and what is inside them.{% if notion_create %} This
      deployment also lets an assistant you allow to edit add a new page under one of those
@@ -57,8 +57,7 @@
      Settings, Connections.</p>
 
   <h2>OneDrive data we access</h2>
-  <p>Connecting OneDrive is optional, and only offered when this deployment has set it up.
-     Microsoft then asks you to let Bot RBAC read and edit your OneDrive files and see
+  <p>When you connect OneDrive, Microsoft asks you to let Bot RBAC read and edit your OneDrive files and see
      your name. Microsoft can’t limit that to some files, so this app lets an assistant
      reach only the OneDrive files and folders you allow on Files, and what is inside
      them. An assistant you let edit can add files and folders there and change or
@@ -71,8 +70,7 @@
      school account) to end the permission at Microsoft.</p>
 
   <h2>X (Twitter) data we access</h2>
-  <p>Connecting X is optional, and only offered when this deployment has set it up. X then
-     asks you to let Bot RBAC read posts, accounts and lists your X account can see{% if twitter_post or twitter_engage %}, and post for you{% endif %}{% if twitter_engage %} and like posts{% endif %}.
+  <p>When you connect X, it asks you to let Bot RBAC read posts, accounts and lists your X account can see{% if twitter_post or twitter_engage %}, and post for you{% endif %}{% if twitter_engage %} and like posts{% endif %}.
      X can’t limit that to some accounts, so this app lets an assistant read only the posts
      of the X accounts and lists you allow on Files, and do only what you turn on there.
      {% if twitter_post or twitter_engage %}An assistant you let edit can also {% if twitter_post %}post{% endif %}{% if twitter_post and twitter_engage %}, {% endif %}{% if twitter_engage %}like and repost{% endif %}
@@ -85,8 +83,7 @@
      Settings, Security and account access, Apps and sessions.</p>
 
   <h2 id="gmail-data">Gmail data we access</h2>
-  <p>Connecting Gmail is optional, and only offered where this deployment has set it up.
-     Google then asks you to let Bot RBAC read your email. Google can’t limit that to some
+  <p>When you connect Gmail, Google asks you to let Bot RBAC read your email. Google can’t limit that to some
      messages, so this app lets an assistant read only mail under the Gmail labels you allow
      on Files, never mail in spam or trash, and only for the assistants you turn Gmail on
      for. If you choose to let assistants write drafts, Google asks again, and the assistants you
@@ -134,11 +131,12 @@
     <li>The Google refresh token from connecting Google Drive, encrypted at rest, so the server can keep calling Drive
         after you close the browser. It is stored in Redis (Upstash) or Postgres, whichever
         this deployment uses.</li>
-    <li>Your Allowed list: the id, name and type of each file and folder. These are not encrypted by us.</li>
+    <li>Your Allowed list: the id, name and type of each file, folder, page, label or account.
+        These are not encrypted by us.</li>
     <li>Access requests, kept for 7 days: a request id, the file id, a short description,
         the tool name, the connection name, your decision, and the file name only when your
         sign-in can already see that file.</li>
-    <li>An activity log of the last 500 events: time, tool name, allow or deny, ids, and the names
+    <li>An activity log, the last 500 reads and refusals and the last 500 changes: time, tool name, allow or deny, ids, and the names
         of some items. The same lines go to the host’s logs without those names. They do not include file contents. For a
         connection that was refused before anyone signed in, the line also has the name
         the app gave for itself (its user agent) and, on Vercel, the two-letter country
@@ -147,15 +145,22 @@
         that cookie. The server keeps a matching record for the same time, so you can sign out
         everywhere. It does not contain your files, and signing out does not delete the
         stored refresh token or your Allowed list.</li>
-    <li>If an assistant connects with OAuth: the name it registered and the tokens for
-        that connection, so you can disconnect it.</li>
+    <li>For each assistant you connect: the name it registered and any name you gave it, the
+        access level, options and hours you set, and a hash of its tokens, until you disconnect
+        it. For an agent platform you trust, its address as well.</li>
   </ul>
   <p>Only if you use that part. Each is encrypted before it is stored, unless it says otherwise:</p>
   <ul>
+    <li><b>Sharing.</b> The id, name and type of each item on your Sharing list, and the email
+        addresses of the people who may use it, until you stop sharing it. Who you are paired with,
+        by email address: this record stays after the pairing ends, until one of you deletes their
+        account. None of this is encrypted by us.</li>
+    <li><b>File lists.</b> The name, access level and item ids of each list, until you delete
+        it. Not encrypted by us.</li>
     <li><b>Vault and Keys.</b> The values you save, such as a password, an API key or a small
         file, until you delete them or the end you set. Their names, descriptions and
-        web addresses are not encrypted. The last 1,000 requests to read a value are kept: which assistant, when, and
-        the reason it gave, never the value. A saved API key is sent only to the web address you
+        web addresses are not encrypted. The last 1,000 times a value was handed out and the last 1,000 other
+        requests are kept: which assistant, when, and the reason it gave, never the value. A saved API key is sent only to the web address you
         saved it for.</li>
     <li><b>Files held for a while.</b> A file someone you paired with sends you, until you save or
         delete it or its time runs out (a day, unless the person running this server set another).
@@ -184,8 +189,7 @@
         to them: who asked, when, and the text, kept for 14 days. The text is encrypted the
         same way and is not shown to any assistant.</li>
   </ul>
-  <p>The app is served over HTTPS. Drive calls and the stored token use that encrypted
-     connection and the encrypted record above.</p>
+  <p>The app is served over HTTPS.</p>
 
   <h2>Who receives it</h2>
   <p>Google holds your files and handles sign-in. The assistant you connect receives the
@@ -254,14 +258,12 @@
         Google then stops accepting this app’s sign-in, so the stored refresh token can
         no longer call Drive.</li>
   </ul>
-  <p>Access requests expire after 7 days. The activity log keeps only the latest 500
-     events. Signing out ends the browser session and leaves the stored sign-in and
-     your list in place, so an assistant you already connected keeps the access you
-     granted until you remove it or disconnect the assistant.</p>
+  <p>Signing out ends only the browser session. An assistant you already connected keeps
+     the access you granted until you remove it or disconnect the assistant.</p>
 
   <p>Bot RBAC is not directed at children under 13 and does not knowingly collect
      their information.</p>
   <p>See also the <a href="/terms">terms of service</a>.</p>
-  <p class="muted">Last updated December 21, 2026.</p>
+  <p class="muted">Last updated December 25, 2026.</p>
 </div>
 {% endblock %}

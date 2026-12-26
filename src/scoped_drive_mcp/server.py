@@ -184,7 +184,6 @@ from .tools.instructions import (
     TWITTER_INSTRUCTIONS,
     TWITTER_POST_INSTRUCTIONS,
 )
-from .tools.instructions import WATCH_MAIL as WATCH_MAIL  # imported from here by tests
 from .twitter.client import HttpTwitterApi, TwitterApi, TwitterOAuth
 from .twitter.service import TwitterActions, TwitterService
 from .uploads import DirectUploads, UploadSessions
@@ -448,7 +447,7 @@ class ScopedFastMCP(FastMCP):
                 cause = exc.__cause__
                 if isinstance(cause, ValidationError):
                     await record_bad_arguments(tool)
-                    raise self._bad_arguments(name, tool, arguments, cause) from None
+                    raise self._bad_arguments(name, tool, cause) from None
                 if tool == name:
                     raise
                 if isinstance(cause, CodedToolError):
@@ -494,9 +493,7 @@ class ScopedFastMCP(FastMCP):
         text = f"does not take {' or '.join(filter(None, [', '.join(named[:-1]), named[-1]]))}."
         return self._argument_error(called, name, text)
 
-    def _bad_arguments(
-        self, called: str, name: str, arguments: Any, exc: ValidationError
-    ) -> CodedToolError:
+    def _bad_arguments(self, called: str, name: str, exc: ValidationError) -> CodedToolError:
         """A missing or wrong argument, said plainly. Never a value that was sent: an
         argument may be a secret."""
         tool = self._tool_manager.get_tool(name)
@@ -577,7 +574,7 @@ class ScopedFastMCP(FastMCP):
                 self.waiting_mail, principal.email, principal.grant_id
             )
         except Exception:
-            logger.warning("mail_notice_failed", exc_info=True)
+            logger.warning("could not look for unread mail", exc_info=True)
             return result
         if mail is None:
             return result
@@ -1858,6 +1855,7 @@ def build_app(
             jobs["held_file_pieces"] = drop_budget.sweep_now
         if mcp_oauth is not None:
             jobs["unused_approvals"] = mcp_oauth.prune
+            jobs["unlisted_connections"] = mcp_oauth.relist_grants
         if rotation is not None:
             jobs["old_key_records"] = rotation.job
         routes.append(sweep_route(cron_secret, jobs, note=metrics.record_job))
@@ -1885,6 +1883,8 @@ def build_app(
             # Every request, on every route, starts with an empty memo.
             Middleware(RequestMemoMiddleware),
             Middleware(TimingMiddleware),
+            # Inside the timing: writing the rows is part of what the caller waited for.
+            Middleware(audit_module.AuditRowsMiddleware),
             Middleware(SecurityHeadersMiddleware, hsts=settings.secure_cookies),
             # Innermost, so its 413 carries the security headers like any other answer.
             Middleware(BodyLimitMiddleware, limit_for=body_limit_for(settings.max_bytes)),
@@ -1898,7 +1898,6 @@ def build_app(
     app.state.service = service
     app.state.dashboard = ctx
     app.state.guard = guard
-    app.state.ext_guard = ext_guard
     app.state.shares = shares
     app.state.shared_with_me = shared_with_me
     app.state.drops = drop_box

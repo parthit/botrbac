@@ -66,12 +66,13 @@ from .common import (
     preview_untrusted,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class MailMixin:
     # Set by `Mailbox.__init__` (mailbox.py).
     store: KeyValueStore
     _fernet: Fernet | None
-    _legacy_fernet: Fernet | None
     # The clock, from `Mailbox`.
     _now: Callable[[], float]
     _iso: Callable[..., str]
@@ -292,7 +293,7 @@ class MailMixin:
         try:
             return bool(self.mark_read(email, [msg_id])["marked"] == 1)
         except Exception:
-            logging.getLogger(__name__).warning("reply_mark_read_failed", exc_info=True)
+            logger.warning("could not mark an answered message as read", exc_info=True)
             return False
 
     def list_inbox(
@@ -574,7 +575,7 @@ class MailMixin:
 
     def _retire_unloadable(self, you: str, msg_id: str) -> None:
         """Mark the inbox row of a message that cannot be loaded as read."""
-        logging.getLogger(__name__).warning("mailbox_message_unloadable_marked_read")
+        logger.warning("a message that cannot be loaded was marked as read")
         for address in sorted(self._mine(you)):
             inbox = f"bridge:inbox:{address}"
             for raw in self.store.lrange(inbox, 0, -1):
@@ -1196,7 +1197,7 @@ class MailMixin:
             except Exception:
                 # Clean-up only: the mail is already hidden, so a failed delete must never
                 # turn a read into an error. The next read tries again.
-                logging.getLogger(__name__).warning("peer_mail_purge_failed", exc_info=True)
+                logger.warning("could not delete old mail between two people", exc_info=True)
         rows.sort(key=lambda row: row["created"], reverse=True)
         return rows
 
@@ -1308,27 +1309,12 @@ class MailMixin:
         return data
 
     def _open_body(self, sealed: str) -> str | None:
-        if self._fernet is None or self._legacy_fernet is None:
+        if self._fernet is None:
             return None
         try:
             return str(self._fernet.decrypt(sealed.encode()).decode())
         except (InvalidToken, ValueError):
-            pass
-        # Mail from before the mailbox had its own key. ENCRYPTION_KEY also encrypts the
-        # Drive sign-in vault, whose records are JSON objects, so a body that opens to one
-        # is refused: it is a vault record put here to be read out, not mail. This branch
-        # can go once mail from before the change has expired (MESSAGE_TTL, 14 days).
-        try:
-            body = str(self._legacy_fernet.decrypt(sealed.encode()).decode())
-        except (InvalidToken, ValueError):
             return None
-        try:
-            if isinstance(json.loads(body), dict):
-                logging.getLogger(__name__).warning("mailbox_body_not_mail_refused")
-                return None
-        except ValueError:
-            pass
-        return body
 
     def _save_message(self, message: dict[str, Any]) -> None:
         remaining = int(self._stamp(message["expires_at"]) - self._now())

@@ -24,7 +24,7 @@ from starlette.responses import (
 )
 from starlette.routing import Route
 
-from botrbac_cli import chain, sealing, signing
+from botrbac_cli import __version__, chain, sealing, signing, versions
 from botrbac_cli.api import DEFAULT_SERVER
 from botrbac_cli.identity import VAULT_LIST_PATH, VAULT_READ_PATH
 from botrbac_cli.patterns import allows
@@ -392,6 +392,9 @@ class TerminalFeature:
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
         body["version"] = digest[:16]
         body["issued_at"] = time.time()
+        # Not part of `version` above, which names the role. `botrbac doctor` compares it
+        # with the release on the computer.
+        body["site_version"] = __version__
         if self._signing_key is not None:
             # The CLI checks this against the key it pinned at login, so an edited
             # policy cache on the computer blocks every tool instead of widening a role.
@@ -493,11 +496,12 @@ class TerminalFeature:
     # ---- API (no cookies; mounted outside the dashboard) -----------------------
 
     def api_routes(self) -> list[Route]:
-        def limited(request: Request, name: str, limit: int) -> bool:
-            return not allow(self.store, name, ip_identity(request.scope), limit, API_WINDOW)
+        async def limited(request: Request, name: str, limit: int) -> bool:
+            who = ip_identity(request.scope)
+            return not await _run(allow, self.store, name, who, limit, API_WINDOW)
 
         async def device(request: Request) -> Response:
-            if limited(request, "termdevice", DEVICE_LIMIT):
+            if await limited(request, "termdevice", DEVICE_LIMIT):
                 return _too_many()
             data = await _body(request)
             started = await _run(self.terminals.start, data)
@@ -507,7 +511,7 @@ class TerminalFeature:
             return JSONResponse(started, headers={"cache-control": "no-store"})
 
         async def token(request: Request) -> Response:
-            if limited(request, "termtoken", TOKEN_LIMIT):
+            if await limited(request, "termtoken", TOKEN_LIMIT):
                 return _too_many()
             data = await _body(request)
             grant = str(data.get("grant_type") or "")
@@ -519,7 +523,9 @@ class TerminalFeature:
             elif grant == "refresh_token":
                 refresh_token = str(data.get("refresh_token") or "")
                 owner = await _run(self.terminals.refresh_owner, refresh_token)
-                if owner and not allow(self.store, "termrefresh", owner, REFRESH_LIMIT, API_WINDOW):
+                if owner and not await _run(
+                    allow, self.store, "termrefresh", owner, REFRESH_LIMIT, API_WINDOW
+                ):
                     return _too_many()
                 issued = await _run(self.terminals.refresh, refresh_token)
                 if issued is None:
@@ -561,7 +567,9 @@ class TerminalFeature:
                     status_code=401,
                     headers={"www-authenticate": 'Bearer error="invalid_token"'},
                 )
-            if not allow(self.store, "termcall", terminal.id, TERMINAL_LIMIT, API_WINDOW):
+            if not await _run(
+                allow, self.store, "termcall", terminal.id, TERMINAL_LIMIT, API_WINDOW
+            ):
                 return JSONResponse({"error": "rate_limited"}, status_code=429)
             return terminal
 
@@ -569,7 +577,12 @@ class TerminalFeature:
             terminal = await caller(request)
             if isinstance(terminal, Response):
                 return terminal
-            await _run(self.terminals.touch, terminal.id, last_seen=time.time())
+            seen: dict[str, Any] = {"last_seen": time.time()}
+            # Before 0.4.0 a computer named its release only at login, which then stands.
+            version = versions.release(request.headers.get(versions.HEADER))
+            if version:
+                seen["version"] = version
+            await _run(self.terminals.touch, terminal.id, **seen)
             body = await _run(self.policy_for, terminal)
             return JSONResponse(body, headers={"cache-control": "no-store"})
 
@@ -825,12 +838,15 @@ class TerminalFeature:
                 install_cmds={a: install_command(site, a) for a, _ in AGENTS},
                 unhooked=unhooked,
                 agent_name=present.agent_name,
+                outdated=lambda t: versions.older(t.version, __version__),
             )
 
         async def device_page(request: Request) -> Response:
             email = _me()
             code = normalize_user_code(request.query_params.get("code") or "")
-            if code and not allow(self.store, "termlookup", email, LOOKUP_LIMIT, API_WINDOW):
+            if code and not await _run(
+                allow, self.store, "termlookup", email, LOOKUP_LIMIT, API_WINDOW
+            ):
                 kit.flash(request, "error", "Too many codes tried. Wait a few minutes.")
                 code = ""
             found = await _run(self.terminals.pending, code) if code else None
@@ -851,7 +867,7 @@ class TerminalFeature:
             action = request.path_params["action"]
             if action not in ("approve", "deny"):
                 return render(request, "error.html", 404, message="Page not found.")
-            if not allow(self.store, "termapprove", email, APPROVE_LIMIT, API_WINDOW):
+            if not await _run(allow, self.store, "termapprove", email, APPROVE_LIMIT, API_WINDOW):
                 kit.flash(request, "error", "Too many codes tried. Wait a few minutes.")
                 return RedirectResponse("/device", status_code=303)
             if action == "deny":
@@ -1072,7 +1088,7 @@ class TerminalFeature:
                 return await role_form(
                     request, email, existing, f"Not tested. {exc}", typed_form, test_days=window
                 )
-            if not allow(self.store, "termbacktest", email, BACKTEST_LIMIT, API_WINDOW):
+            if not await _run(allow, self.store, "termbacktest", email, BACKTEST_LIMIT, API_WINDOW):
                 kit.flash(request, "error", "Too many tests in a row. Wait a minute.")
                 return await role_form(request, email, existing, typed=typed_form)
             result = await _run(self.backtest, email, checked, window, fields["terminals"])

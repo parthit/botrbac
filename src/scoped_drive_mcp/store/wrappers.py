@@ -28,9 +28,20 @@ from .keys import (
     TWITTER_ACTIONS_KEY,
     TWITTER_ALLOWLIST_KEY,
 )
-from .protocol import Budget, KeyValueStore, Once, OverNote, Read, log_row, read_many
+from .protocol import (
+    Budget,
+    HashValue,
+    KeyValueStore,
+    NewRow,
+    Once,
+    OverNote,
+    Read,
+    log_row,
+    log_rows,
+    read_many,
+)
 
-# One logger name for the whole package, the one `store.py` logged under.
+# One logger name for the whole package, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.store")
 
 
@@ -86,7 +97,7 @@ class PrefixedStore:
         found = self.inner.scan_keys(self.prefix + prefix, kind)  # type: ignore[attr-defined]
         return [key[len(self.prefix) :] for key in found]
 
-    # The two calls that name more than one key.
+    # The calls that name more than one key.
     def read_many(self, reads: list[Read]) -> list[str | None]:
         full = [(self.prefix + key, field) for key, field in reads]
 
@@ -121,6 +132,14 @@ class PrefixedStore:
             budgets=tuple((self.prefix + counter, ex, limit) for counter, ex, limit in budgets),
             over=None if over is None else (self.prefix + over[0], over[1]),
         )
+
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        note_store_op()
+        if self._root:
+            page_reads.changed()
+        at = self.prefix.__add__
+        full = [(at(once), mark, tuple(map(at, keys)), row) for once, mark, keys, row in rows]
+        return log_rows(self.inner, full, ex, also and (at(also[0]), *also[1:]))
 
 
 # ---- signed records ---------------------------------------------------------
@@ -517,6 +536,13 @@ class SignedStore:
             raise ValueError("log_row cannot write a signed record")
         return log_row(self.inner, key, value, max_items, once=once, budgets=budgets, over=over)
 
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        """Passed on as it is, and refused for a signed key as `log_row` is."""
+        touched = [key for once, _, lists, _ in rows for key in (once, *lists)]
+        if any(signs(name) for name in (*touched, *(also or ())[:1])):
+            raise ValueError("log_rows cannot write a signed record")
+        return log_rows(self.inner, rows, ex, also)
+
     def replace_raw(self, key: str, raw: str, new: str) -> bool:
         """Replace the stored record only if it is still exactly `raw`, as stored and
         whether or not it verifies, with `new` signed. For a record signed under an
@@ -737,3 +763,8 @@ class ActorStore:
             budgets=tuple((self._key(counter), ex, limit) for counter, ex, limit in budgets),
             over=None if over is None else (self._key(over[0]), over[1]),
         )
+
+    def log_rows(self, rows: list[NewRow], ex: int, also: HashValue | None = None) -> list[bool]:
+        at = self._key
+        full = [(at(once), mark, tuple(map(at, keys)), row) for once, mark, keys, row in rows]
+        return log_rows(self.inner, full, ex, also and (at(also[0]), *also[1:]))

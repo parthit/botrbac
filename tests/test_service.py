@@ -145,7 +145,7 @@ def test_read_single_tab_sheet_truncation_names_the_tab(drive, guard) -> None:
 def test_read_sheet_cut_short_by_the_work_allowance_says_rows_are_missing(drive, guard) -> None:
     _booking_sheet(drive, **{XLSX_MIME: b"PK workbook"})
     service = DriveService(drive, guard, make_settings(max_bytes=100_000))
-    service._workbook_tabs = lambda data: ([("Itinerary", "Day\tPlace")], True)
+    service._workbook_tabs = lambda data, char_limit: ([("Itinerary", "Day\tPlace")], True)
     result = service.read_file("sheet-tabs")
     assert result["content"] == "Day\tPlace"
     assert result["truncated"] is True
@@ -287,10 +287,10 @@ def test_service_reads_in_process_when_isolation_is_off(monkeypatch) -> None:
 
     monkeypatch.setattr(service_module, "extract_isolated", no_child)
     off = DriveService(None, None, make_settings(extract_isolation=False))  # type: ignore[arg-type]
-    assert off._extract(minimal_pdf("in process"), "pdf").text == "in process"
+    assert off._extract(minimal_pdf("in process"), "pdf", 1000).text == "in process"
     on = DriveService(None, None, make_settings())  # type: ignore[arg-type]
     with pytest.raises(AssertionError, match="isolation is off"):
-        on._extract(minimal_pdf("x"), "pdf")
+        on._extract(minimal_pdf("x"), "pdf", 1000)
 
 
 def test_extracted_text_respects_max_chars(drive, guard) -> None:
@@ -303,7 +303,7 @@ def test_extracted_text_respects_max_chars(drive, guard) -> None:
 
 def test_read_file_marks_text_cut_short_by_the_work_allowance(drive, service) -> None:
     drive.add("busy-pdf", "busy.pdf", PDF_MIME, [ROOT], minimal_pdf("start"))
-    service._extract = lambda data, kind: Extracted("start", truncated=True)
+    service._extract = lambda data, kind, char_limit: Extracted("start", truncated=True)
     result = service.read_file("busy-pdf")
     assert result["content"] == "start"
     assert result["truncated"] is True
@@ -354,7 +354,7 @@ def test_document_over_max_bytes_is_read_only_up_to_the_cap(drive, service) -> N
 def test_document_without_text_returns_a_note(drive, service, data, outcome, note) -> None:
     if outcome is not None:
 
-        def fail(data: bytes, kind: str) -> Extracted:
+        def fail(data: bytes, kind: str, char_limit: int) -> Extracted:
             raise outcome
 
         service._extract = fail
@@ -374,6 +374,17 @@ def test_text_from_bytes_reads_what_read_file_would(service: DriveService) -> No
     assert service.text_from_bytes(b"a\x00b", "text/plain", "nul.txt")["content"] is None
     binary = service.text_from_bytes(b"\x89PNG", "image/png", "photo.png")
     assert binary["content"] is None and "binary" in binary["note"]
+
+
+def test_text_from_bytes_names_only_what_read_drop_can_do(drive, guard) -> None:
+    """read_drop takes no offset, and its download tool is download_drop."""
+    service = DriveService(drive, guard, make_settings(max_bytes=100_000, max_chars=2000))
+    long = service.text_from_bytes(minimal_docx("x" * 5000), DOCX_MIME, "long.docx")
+    assert long["truncated"] is True and len(long["content"]) == 2000
+    assert "next_offset" not in long
+    broken = service.text_from_bytes(b"not a zip", DOCX_MIME, "broken.docx")
+    assert broken["content"] is None
+    assert "download_drop" in broken["note"] and "download_file" not in broken["note"]
 
 
 def test_download_skips_google_files_shortcuts_and_folders(service: DriveService, drive) -> None:
@@ -434,6 +445,19 @@ def test_empty_folder_says_drive_may_hold_unpicked_files(drive, service: DriveSe
     result = service.list_folder("picked-empty")
     assert result["files"] == [] and "Pick files in this folder" in result["note"]
     assert "note" not in service.list_folder(ROOT)
+
+
+def test_list_folder_pages_hold_still_when_drive_answers_in_another_order(
+    drive, service: DriveService
+) -> None:
+    drive.add("many", "Many", FOLDER_MIME, [ROOT])
+    for n in range(6):
+        drive.add(f"many-{n}", f"f{n}.txt", "text/plain", ["many"])
+    first = service.list_folder("many", max_results=3)["files"]
+    # Drive promises no order of its own: the next listing starts from the other end.
+    drive.files = dict(reversed(drive.files.items()))
+    second = service.list_folder("many", max_results=3, offset=3)["files"]
+    assert [f["name"] for f in first + second] == [f"f{n}.txt" for n in range(6)]
 
 
 def test_list_folder_pagination_and_limit(drive, service: DriveService) -> None:
@@ -686,11 +710,13 @@ def test_a_first_read_asks_the_extractor_for_no_more_than_before(drive, guard, m
         service.read_file("some-pdf", offset=10_001)
 
 
-def test_the_read_end_is_put_back_when_the_extractor_raises(drive, guard, monkeypatch) -> None:
+def test_an_extractor_that_crashes_is_reported_as_unreadable(drive, guard, monkeypatch) -> None:
     from scoped_drive_mcp import service as service_module
 
+    asked: list[int] = []
+
     def boom(data: bytes, kind: str, *, char_limit: int) -> Extracted:
-        assert service_module._read_end.get() == 5000
+        asked.append(char_limit)
         raise RuntimeError("extractor crashed")
 
     monkeypatch.setattr(service_module, "extract", boom)
@@ -698,10 +724,9 @@ def test_the_read_end_is_put_back_when_the_extractor_raises(drive, guard, monkey
         drive, guard, make_settings(max_bytes=100_000, max_chars=1000, extract_isolation=False)
     )
     drive.add("bad-pdf", "bad.pdf", PDF_MIME, [ROOT], minimal_pdf("x"))
-    assert service_module._read_end.get() == 0
     result = service.read_file("bad-pdf", offset=4000)
     assert result["content"] is None and "could not be extracted" in result["note"]
-    assert service_module._read_end.get() == 0  # nothing left raised for the next read
+    assert asked == [5000]
 
 
 @pytest.mark.parametrize("isolation", [True, False], ids=["isolated", "in-process"])
