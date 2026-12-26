@@ -43,6 +43,7 @@ from .common import (
     _wake_http,
     by_tool,
     current_assistant,
+    split_address,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ ACCOUNT_SLOT = "account"
 
 def _slot(owner: str) -> str:
     """An app's grant id from its hook slot (`email#grant`)."""
-    return owner.split("#", 1)[1] if "#" in owner else ACCOUNT_SLOT
+    return split_address(owner)[1] or ACCOUNT_SLOT
 
 
 class WebhookMixin:
@@ -261,7 +262,12 @@ class WebhookMixin:
     def _hook_was(self, you: str, owner: str) -> str | None:
         """The URL of the wake-up last removed from this slot, so removing one first is no
         way around the question."""
-        return self.store.hget(f"bridge:hookwas:{you}", _slot(owner))
+        key = f"bridge:hookwas:{you}"
+        # Saved before 2026-12-26, a slot of an address with a "#" was named by all that
+        # follows its first "#".
+        return self.store.hget(key, _slot(owner)) or (
+            self.store.hget(key, owner.partition("#")[2]) if "#" in you else None
+        )
 
     def _note_hook(self, you: str, owner: str, what: str, host: str) -> None:
         """Tell the human what an assistant did to its wake-up: the host, never the path (it
@@ -422,9 +428,9 @@ class WebhookMixin:
         return self.get_webhook(you, app)
 
     def _index_hook(self, you: str, owner: str, present: bool) -> None:
-        if "#" not in owner:
+        grant = split_address(owner)[1]
+        if grant is None:
             return
-        grant = owner.split("#", 1)[1]
         if present:
             self.store.hset(f"bridge:hookapps:{you}", grant, "1")
         else:
@@ -489,7 +495,7 @@ class WebhookMixin:
             return {"status": "off"}
         targets = self._wake_targets(str(message["to"]))
         if not targets:
-            kind = "app" if "#" in str(message["to"]) else "account"
+            kind = "app" if split_address(str(message["to"]))[1] else "account"
             logger.warning("no wake-up is set for this mailbox (%s)", kind)
             return {"status": "no_wakeup"}
         outcomes: list[str] = []
@@ -508,7 +514,7 @@ class WebhookMixin:
                 outcomes.append("sent" if held == "1" else "pending")
                 continue
             # Which slot, never the address or URL: "app" for one app's own, else "account".
-            kind = "app" if "#" in slot else "account"
+            kind = "app" if split_address(slot)[1] else "account"
             try:
                 status = deliver(self.wake, record, message, slot)
             except Exception as exc:
@@ -609,7 +615,7 @@ class WebhookMixin:
         assistant (often the sender). The account-wide slot is never woken: it served mail
         from other people, which no longer exists.
         """
-        if "#" not in recipient:
+        if split_address(recipient)[1] is None:
             return []
         own = self._hook(recipient)
         return [(recipient, own)] if own is not None else []

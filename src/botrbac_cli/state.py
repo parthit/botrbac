@@ -22,11 +22,14 @@ from pathlib import Path
 from typing import Any
 
 _HOME_OVERRIDE: Path | None = None
+_INHERITED: str | None = None  # BOTRBAC_HOME as this process was given it, before --home
 
 
 def set_home(path: str | os.PathLike[str] | None) -> None:
     """Use this folder whatever BOTRBAC_HOME says (`botrbac --home PATH`)."""
-    global _HOME_OVERRIDE
+    global _HOME_OVERRIDE, _INHERITED
+    if _HOME_OVERRIDE is None:
+        _INHERITED = os.environ.get("BOTRBAC_HOME")
     _HOME_OVERRIDE = Path(path).expanduser().absolute() if path else None
 
 
@@ -43,6 +46,13 @@ def home() -> Path:
     else:
         path.mkdir(parents=True, exist_ok=True, mode=0o700)
     return path
+
+
+def inherited_home() -> str:
+    """The folder a botrbac started without --home uses here: the agent gives it the same
+    BOTRBAC_HOME it gave this process."""
+    given = os.environ.get("BOTRBAC_HOME") if _HOME_OVERRIDE is None else _INHERITED
+    return given or str(Path.home() / ".config" / "botrbac")
 
 
 def home_path() -> Path:

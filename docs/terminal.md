@@ -118,6 +118,7 @@ asks you for the right thing:
 | `botrbac does not check …` / `could not read this command` … "no role change is needed" | The command uses `$(…)` outside single quotes, a loop, a heredoc or similar, which a role with `cmd/` patterns cannot check. | Nothing on the site: the agent runs it again as plain commands. |
 | `not logged in` / `offline for more than N days` / `this session was revoked` … "Every tool is blocked until that is fixed" | No usable login, policy or session. | `botrbac login`, `botrbac sync`, or a new run. A wider role changes nothing. |
 | `… does not go through the botrbac gateway` | An unguarded server, with the hook's `--block-unguarded`. | You run `botrbac wrap` (an agent may not change its own MCP settings). |
+| `a server called botrbac here does not run the botrbac gateway` | A file defines a server called `botrbac` that is not [the real one](terminal-reference.md#which-server-is-the-real-gateway). If you did not write it, it may be trying to get past your role. | Look at the file it names, then do what the message says. |
 
 The audit row's reason, which **Activity** reads, is unchanged.
 

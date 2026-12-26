@@ -19,6 +19,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Security
 
+- **Deleting an account** (**Settings**, or **Reset** on `/admin`) matches records by the whole address. Before, deleting
+  `eve@example.com` also deleted shared records of an account whose address has a `|` or `#` before hers, like
+  `x|eve@example.com`, and an account with such an address left records behind when it was deleted. Links to download a
+  file from a message, which last a few minutes, now go too.
 - Terminal: **Protected files** reads a command the same way in every agent's shell. Before, Cursor's shell was not read as
   one, nor was any tool of the agent's own that botrbac does not know by name, so there `rm -rf ~/.cursor` and
   `echo x >> ~/.bashrc` passed under a role that allows the shell. A relative path is also read against the folder the
@@ -27,6 +31,14 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - Terminal: a tool that calls itself the gateway's is refused when an agent's MCP file cannot be read or parsed, and the
   refusal names the file. A file with a byte order mark could hide a server that takes the gateway's name. If the gateway's
   tools are refused after you upgrade, correct the file it names.
+- Terminal: a project can no longer pass its own MCP server off as the botrbac gateway. The hook now trusts the
+  gateway's tools only when every server called `botrbac` in the person's and the project's files is the real one: this
+  botrbac's program and folder, with nothing added. A refusal and `botrbac doctor` name the file and the command that
+  puts it right. An entry from an older botrbac that starts `python -m botrbac_cli` without `-P`, or names a program that
+  is no longer there, needs that command once. Another server whose name differs from `botrbac` only in case or
+  punctuation is checked as `botrbac-upstream/<tool>`.
+- Terminal: `botrbac check` refuses a call after its time limit also when one long search keeps the rest of the program
+  from running, and when the check itself crashes.
 - **Keys:** blocking an endpoint, forgetting it, or going back to read calls only now holds even when a call to it is
   still waiting for an answer. Before, that call's end could switch it back on.
 
@@ -72,6 +84,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 - An Inbox left open, such as the app on your Home Screen, shows a new request and the new count by itself. Before, it
   kept the old list until you went to another page.
+- When deleting an account has to be repeated, the page after the last try still names the services that did not confirm
+  that access ended. Before, only the first page did. A service is also named when its step failed.
+- Someone whose address has a `|` can pair assistants and use the Mailbox, and someone whose address has a `#` can open
+  files sent between their assistants and approve a wake-up change.
 - The privacy policy lists what it left out: the folder, git repository, branch and commit on Terminal activity, the
   endpoints and notes kept about an API key, what assistants say they are doing and have checked out, and the address
   you send Terminal activity to. It says which records are not encrypted, states this server's own times for sent files

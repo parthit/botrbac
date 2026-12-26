@@ -19,6 +19,7 @@ and counters that hold no address (rate limits, the Blob budget), which expire.
 import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -115,6 +116,16 @@ _ID_PREFIXES = (
     "term:terminal:",
     "upload:",
 )
+# A file's download link (bridge/attachments.py): the file, and the mailbox address it is for.
+_DOWNLOAD_FIELDS = ("a", "r")
+# An address where it stands in a key or a value: alone, before `#` and an app's id, or
+# before `|` and more. Both characters may be in an address too, but only before its `@`: no
+# domain has them. (`:` cannot be in one at all: store/wrappers.py `usable_email`.)
+_ADDRESS = re.compile(r"[^@]*@[^#|]*")
+# In the person's own store: the services that did not confirm that access ended, while the
+# account could not be deleted completely. Their tokens are gone by then, so the deletion that
+# finishes the work could not find out again. Deleted last, with the tie to the account.
+UNCONFIRMED_KEY = "delete:unconfirmed"
 _BATCH = 100
 HELD_FILES = "held files"
 LATE_SESSIONS = "sessions"
@@ -132,25 +143,48 @@ def _record(raw: str) -> Any:
         return None
 
 
-def _names(raw: str) -> set[str]:
+def _hashed(email: str) -> str:
+    """The address as other people's keys hold it (peer_requests.py `_who`)."""
+    return hashlib.sha256(email.encode()).hexdigest()[:24]
+
+
+def _whose(part: str) -> str:
+    """The address in one part of a key or in a value, or else the id: `x|eve@example.com`
+    and `x#eve@example.com` are whole addresses, and not hers."""
+    found = _ADDRESS.match(part)
+    return found[0] if found else part.partition("#")[0]
+
+
+def _names(key: str, raw: str) -> set[str]:
     """Whose a stored value says it is: itself, or a JSON object's _OWNER_FIELDS."""
     text = _plain(raw)
     data = _record(text)
     if isinstance(data, dict):
-        return {
-            value.partition("#")[0]
-            for name in _OWNER_FIELDS
-            if isinstance(value := data.get(name), str)
-        }
-    return {text.partition("#")[0]}
+        fields = _DOWNLOAD_FIELDS if key.startswith("bridge:attdl:") else _OWNER_FIELDS
+        return {_whose(value) for name in fields if isinstance(value := data.get(name), str)}
+    return {_whose(text)}
 
 
-def _segments(key: str) -> set[str]:
-    """The parts of a key an address or an id can be: `bridge:inbox:{email}#{grant}`."""
-    parts: set[str] = set()
-    for piece in key.replace("|", ":").split(":"):
-        parts.update(piece.split("#"))
-    return parts
+def _owners_in(key: str) -> set[str]:
+    """Whose a shared record is, by its key: the part right after the kind's name, as in
+    `bridge:inbox:{email}#{grant}` and `bridge:note:{link}:{name}`. What follows it can be a
+    name an assistant chose, which may be the same as another person's id."""
+    parts = key.split(":")
+    if key.startswith("rl:"):
+        named = parts[1:]
+    elif key.startswith("bridge:queued:"):
+        # `bridge:queued:{the list's key}:{msg}`
+        named = [*parts[4:5], parts[-1]]
+    elif key.startswith("bridge:rate:"):
+        # `bridge:rate:{digest}:{link}:{hour}`
+        named = parts[2:4]
+    elif key.startswith(
+        ("bridge:", "term:", "oauth:", "acct:", "sessions:", "upload:open:", "upload:starts:")
+    ):
+        named = parts[2:3]
+    else:
+        named = parts[1:2]
+    return {_whose(part) for part in named}
 
 
 @dataclass
@@ -190,7 +224,7 @@ class _Records:
         self.done = ErasedRecords()
         # The address, its hashed form in other people's keys (peer_requests._who), and
         # then every id of theirs found on the way.
-        self.mine: set[str] = {email, hashlib.sha256(email.encode()).hexdigest()[:24]}
+        self.mine: set[str] = {email, _hashed(email)}
 
     # ---- whose is it -----------------------------------------------------------------
 
@@ -227,14 +261,14 @@ class _Records:
             for key in keys
             if key.startswith(SHARED_PREFIXES) and not key.startswith(("u:", *_KEPT_COUNTERS))
         ]
-        parts = {key: _segments(key) for key in shared}
+        parts = {key: _owners_in(key) for key in shared}
         names: dict[str, set[str]] = {}
         strings = set(self.raw.scan_keys("", "string"))
         readable = [k for k in shared if k in strings and not k.startswith(_VALUE_SKIP)]
         for start in range(0, len(readable), _BATCH):
             batch = readable[start : start + _BATCH]
             values = read_many(self.raw, [(key, None) for key in batch])
-            names.update((k, _names(v)) for k, v in zip(batch, values, strict=True) if v)
+            names.update((k, _names(k, v)) for k, v in zip(batch, values, strict=True) if v)
         taken: set[str] = set()
         while True:
             fresh = [
@@ -336,11 +370,13 @@ class _Records:
 
     def _one_other(self, owner: str, names: list[str]) -> None:
         prefix = tenant_prefix(owner) if owner else ""
+        # Only the address and its hashed form: none of their ids stands in these keys.
+        named_after = {self.email, _hashed(self.email)}
         person = owner or self.directory.admin_email or ""
         requests: set[str] = set()
         for name in names:
             key = prefix + name
-            if _segments(name) & self.mine:
+            if named_after & {_whose(part) for part in name.split(":")}:
                 # "Has read this before", hourly marks and counts, all named after them.
                 self._delete(key)
             elif name.startswith("peerreq:"):
@@ -395,7 +431,8 @@ class _Records:
             for key in [*filter(self._in_their_store, keys), *sorted(shared, key=self._rank)]:
                 # Which Google account the address is goes last of all (erase_records):
                 # while it is there, another account with this address cannot sign in.
-                if key != account_id_key(self.email):
+                # So does what the services did not confirm.
+                if key not in (account_id_key(self.email), self.prefix + UNCONFIRMED_KEY):
                     self._delete(key)
             for grant_id in list(self.raw.hgetall("oauth:grants")):
                 if grant_id in self.mine:
@@ -444,6 +481,7 @@ def erase_records(
     )
     if result.complete:
         try:
+            directory.store_for(email).delete(UNCONFIRMED_KEY)
             directory.reset_account_id(email)
             directory.store.hdel(USERS_INDEX, email)
         except Exception:
@@ -467,12 +505,15 @@ class Ended:
 
     done: dict[str, str] = field(default_factory=dict)
     failed: list[str] = field(default_factory=list)
+    # Not confirmed by an earlier deletion that could not finish (UNCONFIRMED_KEY).
+    earlier: list[str] = field(default_factory=list)
 
     @property
     def unconfirmed(self) -> list[str]:
         """Services whose sign-in was deleted here, but which did not confirm that they
         ended it on their side."""
-        return [name for name, how in self.done.items() if how == "unconfirmed"]
+        now = [name for name, how in self.done.items() if how == "unconfirmed"]
+        return list(dict.fromkeys([*self.earlier, *now]))
 
 
 def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = True) -> Ended:
@@ -486,6 +527,17 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
         except Exception:
             logger.exception("ending an account's access: the %s step failed", name)
             result.failed.append(name)
+            if name in ("drive", "notion", "twitter", "gmail"):
+                # Its records go next either way, so whether access ended is not known.
+                result.done.setdefault(name, "unconfirmed")
+
+    def ask(name: str, revoke: Callable[[], bool]) -> str:
+        """Ask the service to end a sign-in that is already deleted here. The answer is noted
+        at once: if the rest of the step then fails, nothing could ask again."""
+        result.done[name] = "unconfirmed"
+        if revoke():
+            result.done[name] = "revoked"
+        return result.done[name]
 
     def end_apps() -> int:
         if ctx.mcp_oauth is None:
@@ -503,26 +555,21 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
 
     def end_drive() -> str:
         token = ctx.disconnect_drive()
+        oauth = ctx.oauth
+        how = ask("drive", lambda: oauth is not None and oauth.revoke(token)) if token else "none"
         ctx.forget_drive(email)
-        if not token:
-            return "none"
-        if ctx.oauth is None:
-            return "unconfirmed"
-        return "revoked" if ctx.oauth.revoke(token) else "unconfirmed"
+        return how
 
     def end_notion() -> str:
         if ctx.notion is None:
             return "off"
         record = ctx.notion_record()
         ctx.vault.clear_notion()
+        tokens = [record[key] for key in ("t", "r") if record.get(key)] if record else []
+        oauth = ctx.notion.oauth
+        how = ask("notion", lambda: all([oauth.revoke(t) for t in tokens])) if record else "none"
         ctx.notion.clear()
-        if not record:
-            return "none"
-        confirmed = True
-        for key in ("t", "r"):
-            if record.get(key):
-                confirmed = ctx.notion.oauth.revoke(record[key]) and confirmed
-        return "revoked" if confirmed else "unconfirmed"
+        return how
 
     def end_onedrive() -> str:
         if ctx.onedrive is None:
@@ -538,32 +585,33 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
             return "off"
         record = ctx.twitter_record()
         ctx.vault.clear_twitter()
+        oauth = ctx.twitter.oauth
+        how = "cleared" if record else "none"
+        if record and oauth is not None:
+            tokens = [
+                (record[key], hint)
+                for key, hint in (("t", "access_token"), ("r", "refresh_token"))
+                if record.get(key)
+            ]
+            how = ask("twitter", lambda: all([oauth.revoke(t, hint) for t, hint in tokens]))
         # The list belongs to that X account, like the token.
         ctx.twitter.clear()
-        if not record:
-            return "none"
-        if ctx.twitter.oauth is None:
-            return "cleared"
-        confirmed = True
-        for key, hint in (("t", "access_token"), ("r", "refresh_token")):
-            if record.get(key):
-                confirmed = ctx.twitter.oauth.revoke(record[key], hint) and confirmed
-        return "revoked" if confirmed else "unconfirmed"
+        return how
 
     def end_gmail() -> str:
         if ctx.gmail is None:
             return "off"
         record = ctx.gmail_record()
         ctx.vault.clear_gmail()
+        oauth = ctx.gmail.oauth
+        how = "cleared" if record else "none"
+        if record and oauth is not None:
+            # One revoke ends the whole grant at Google.
+            token = record.get("r") or record.get("t") or ""
+            how = ask("gmail", lambda: oauth.revoke(token))
         # The list belongs to that mailbox, like the token.
         ctx.gmail.clear()
-        if not record:
-            return "none"
-        if ctx.gmail.oauth is None:
-            return "cleared"
-        # One revoke ends the whole grant at Google.
-        token = record.get("r") or record.get("t") or ""
-        return "revoked" if ctx.gmail.oauth.revoke(token) else "unconfirmed"
+        return how
 
     # As the person whose account it is: their vault, lists and Drive client.
     as_them = current_actor.set(email)
@@ -582,9 +630,26 @@ def end_connections(ctx: "DashboardContext", email: str, *, sessions: bool = Tru
     return result
 
 
+def _note_unconfirmed(directory: TenantDirectory, email: str, ended: Ended) -> None:
+    """Keep what the services did not confirm until the deletion is complete, and add what an
+    earlier one that could not finish kept."""
+    store = directory.store_for(email)
+    try:
+        if ended.done.get("drive") == "revoked":
+            # Always the same Google account, so this answer covers the earlier sign-in too.
+            store.hdel(UNCONFIRMED_KEY, "drive")
+        ended.earlier = sorted(store.hgetall(UNCONFIRMED_KEY))
+        for name in ended.unconfirmed:
+            store.hset(UNCONFIRMED_KEY, name, "1")
+    except Exception:
+        # The page after this deletion still names what was not confirmed now.
+        logger.exception("account erase: what the services did not confirm was not kept")
+
+
 def erase_account(ctx: "DashboardContext", email: str) -> tuple[Ended, ErasedRecords]:
     """End everything `email` has connected, then delete everything stored for them."""
     ended = end_connections(ctx, email)
+    _note_unconfirmed(ctx.directory, email, ended)
 
     def drop_parts(row: dict[str, Any]) -> None:
         if ctx.drops is not None:

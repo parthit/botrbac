@@ -64,6 +64,7 @@ from .common import (
     handling_for,
     present_untrusted,
     preview_untrusted,
+    split_address,
 )
 
 logger = logging.getLogger(__name__)
@@ -465,7 +466,7 @@ class MailMixin:
         None when all are taken. Each claim is one set-if-absent, so waits that start
         together cannot pass the limit; a slot left by a server that stopped mid-wait
         frees itself."""
-        person = you.split("#", 1)[0]
+        person = split_address(you)[0]
         for n in range(WAITS_PER_ACCOUNT):
             key = f"bridge:waitacct:{person}:{n}"
             if self.store.set_if_absent(key, "1", ex=MAX_WAIT_SECONDS + 5):

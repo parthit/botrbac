@@ -912,8 +912,8 @@ class PairingMixin:
         raw = self.store.hget(f"bridge:appr:{link_id}", side)
         if raw is None:
             return False
-        parts = raw.split("|")
-        if len(parts) == 1:
+        _at, sep, rest = raw.partition("|")
+        if not sep:
             # From before approvals named the person. Accepted until records must be
             # signed; `bind_legacy_approvals` rewrites these first.
             return not self.strict
@@ -923,11 +923,14 @@ class PairingMixin:
             return False
         if peer is None:
             peer = self._peer(link_id)
-        who = parts[1]
+        # Read from both ends: an address may have a "|" of its own.
+        who, _, stored_kind = rest.rpartition("|")
+        if stored_kind not in ("self", "pair"):
+            who, stored_kind = rest, ""
         # An approval written before the kind was stored was for two people, unless it
         # names the link's own creator, which only a pairing of their own assistants does.
         owner_of_link = str(link["email_a"])
-        kind = parts[2] if len(parts) > 2 else ("self" if who == owner_of_link else "pair")
+        kind = stored_kind or ("self" if who == owner_of_link else "pair")
         if not who or who != peer:
             return False
         if link.get("same_account"):

@@ -28,6 +28,7 @@ from ..bridge.common import (
     PRIORITIES,
     TASK_STATES,
     Access,
+    split_address,
 )
 from ..external import acting_as
 from ..policy import (
@@ -253,8 +254,8 @@ def reader_rights_lookup(
     once its app was disconnected or the role deleted."""
 
     def lookup(reader: str, role_slug: str | None) -> AttachmentRights | None:
-        email, sep, grant_id = reader.partition("#")
-        found = standing(grant_id) if sep else None
+        email, grant_id = split_address(reader)
+        found = standing(grant_id) if grant_id else None
         if found is None or found[0].lower() != email.lower():
             return None
         owner, off, bound = found
@@ -323,8 +324,8 @@ def _address_tag(address: str | None) -> str | None:
     """An assistant's mailbox address (email#grant) as the app tag the audit log uses."""
     if not address:
         return None
-    _, sep, grant = address.partition("#")
-    return app_tag(grant) if sep else None
+    grant = split_address(address)[1]
+    return app_tag(grant) if grant is not None else None
 
 
 def audit_attachment(
