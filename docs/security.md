@@ -100,23 +100,25 @@ allowed list, so Bot RBAC's list is the only limit there.
 - Your allowed list (the id, name and type of each file, page and label), connected assistants (their name, role, and a hash of
   their token, never the token), and open access requests (kept 7 days).
 - Your Activity list: the last 500 reads and refusals and the last 500 changes, as ids, decisions and the names of some items. Never file contents or search text.
-- If you use the Terminal: each computer's tool calls (tool names and decisions; command lines and prompts only
-  if you turn on **Record commands**), kept 180 days or 20,000 rows, whichever comes first
+- If you use the Terminal: each computer's tool calls (tool names, decisions and outcomes, the working folder and its
+  git repository, branch and commit; command lines and prompts only if you turn on **Record commands**,
+  **encrypted**), kept 180 days or 20,000 rows, whichever comes first
   (`TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS`).
 - If you use the Vault: each item's name and description, its value **encrypted** with a key derived
   from `ENCRYPTION_KEY` for the Vault alone, and the last 1000 values handed out and 1000 other requests (who, which item,
   the reason given; never the value). A value with an end date or a read limit is erased when it runs
   out ([vault.md](vault.md#how-a-value-is-stored)).
-- Mailbox messages, requests between paired people and files sent between them, encrypted, kept up to
-  14 days, only if you use those features.
-
-- If you use Keys: the API keys you save, **encrypted** the same way as Vault items ([keys.md](keys.md)).
-- If you turn on push notifications: the address your browser gives for them.
+- Mailbox messages with the files attached to them, and requests between paired people, their text and files
+  **encrypted**, kept up to 14 days, only if you use those features. Shared notes last at most 30 days, and plans
+  30 days after their last change.
+- If you use Keys: the API keys you save, **encrypted** the same way as Vault items, and the endpoints and notes
+  your assistants save about them ([keys.md](keys.md)).
+- If you turn on push notifications: the address and keys your browser gives for them.
 
 When an assistant **reads** a file, its contents pass through the server to that assistant and are not saved. The
-server holds a file only when it is handed one: a file a paired person sends you (encrypted, a day by default), a
-message attachment (encrypted, as long as the message) and a large upload in progress (15 minutes; not encrypted
-by Bot RBAC when it goes straight to Vercel Blob).
+server holds a file only when it is handed one: a file a paired person sends you (encrypted, for `DROP_HOLD_HOURS`:
+24 by default, 168 at most), a message attachment (encrypted, as long as the message) and a large upload in progress
+(15 minutes; not encrypted by Bot RBAC when it goes straight to Vercel Blob).
 
 **Where data goes.** From the service (Google, Notion, Microsoft, X) to the server, and from the server
 only to the assistant you connected, for items on your list. What the assistant does with it is covered

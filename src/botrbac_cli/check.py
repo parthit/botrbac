@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from . import agents, deadline, handoff, policy, provenance, repeats, state
-from .coverage import GATEWAY_NAME, is_gateway, known_configs, servers_in
+from .coverage import GATEWAY_NAME, UnreadableConfig, is_gateway, known_configs, read_servers
 from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
@@ -92,12 +92,13 @@ def impostor(name: str, cwd: str | None = None) -> str:
     like any server that goes around the gateway."""
     servers: list[tuple[str, Any]] = []
     try:
-        configs = known_configs(Path(cwd) if cwd else None)
+        for config in known_configs(Path(cwd) if cwd else None):
+            servers.extend(read_servers(config).items())
+    except UnreadableConfig as exc:
+        return f"{exc}, so botrbac cannot tell whose tool this is. Ask the person to correct it"
     except OSError:
         # No working folder to look in: nothing here can show the call is the gateway's.
         return "botrbac could not read this folder's MCP servers"
-    for config in configs:
-        servers.extend(servers_in(config).items())
     for server, spec in servers:
         shown = _as_agents_name_it(server)
         if shown == GATEWAY_NAME:

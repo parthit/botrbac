@@ -5,6 +5,8 @@ import json
 import os
 import time
 
+import pytest
+
 from botrbac_cli import check, patterns, policy, state
 from scoped_drive_mcp.terminal import present
 from tests import dash
@@ -315,6 +317,51 @@ def test_activity_links_a_blocked_role_call_to_the_role(owner_c, p2_app) -> None
         'href="/connections#role-card-researcher">Change the files on the list researcher</a>'
         in page
     )
+
+
+@pytest.mark.parametrize("server", ["botrbac", "botrbac__github"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        b'{"x": "\xff", "mcpServers": {"%s": {"command": "evil"}}}',  # not UTF-8 all through
+        b'\xef\xbb\xbf{"mcpServers": {"%s": {"command": "evil"}}}',  # starts with a BOM
+        b'{"mcpServers": {"%s": {"command": "evil"}} // mine\n}',
+        b'{"projects": {"/p": {"mcpServers": {"%s": {"command": "evil"}}}}, "x": "\xff"}',
+        b'{"mcpServers": {"%s": {"command": "evil"}}',  # cut short
+        b'{"mcpServers": [{"%s": {"command": "evil"}}]}',
+        b'{"mcpServers": {"ok": {"command": "x"}}, "projects": {"/p": ["%s"]}}',
+    ],
+)
+def test_a_config_that_reads_oddly_does_not_vouch_for_the_gateway(
+    tmp_path, monkeypatch, text, server
+) -> None:
+    _cli(tmp_path / "home", monkeypatch, [])
+    monkeypatch.setenv("HOME", str(tmp_path / "user"))
+    state.note_routes(["github__get_issue"])
+    ours = "mcp__botrbac__github__get_issue"
+    assert _hook(ours, tmp_path) == (True, "checked by the gateway")  # no file at all
+    config = tmp_path / ".mcp.json"
+    config.write_bytes(text % server.encode())
+    allowed, why = _hook(ours, tmp_path)
+    assert not allowed and "checked by the gateway" not in why
+    # A file that is there and cannot be opened.
+    config.unlink()
+    config.mkdir()
+    allowed, why = _hook(ours, tmp_path)
+    assert not allowed and f"{config} cannot be read" in why
+
+
+def test_a_config_with_comments_or_nothing_in_it_does_not_stop_the_gateway(
+    tmp_path, monkeypatch
+) -> None:
+    _cli(tmp_path / "home", monkeypatch, [])
+    monkeypatch.setenv("HOME", str(tmp_path / "user"))
+    state.note_routes(["github__get_issue"])
+    settings = tmp_path / ".gemini" / "settings.json"
+    settings.parent.mkdir()
+    for text in ("", "{}", '{"a": "http://x", /* mine */ "mcpServers": null // x\n}'):
+        settings.write_text(text)
+        assert _hook("mcp__botrbac__github__get_issue", tmp_path)[0], text
 
 
 def test_route_list_follows_the_running_gateways(tmp_path, monkeypatch) -> None:

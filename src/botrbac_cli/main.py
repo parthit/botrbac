@@ -899,7 +899,7 @@ def load_servers() -> dict[str, Any]:
 
 def _forget_server(name: str) -> None:
     def change(data: dict[str, Any]) -> None:
-        data["servers"] = {k: v for k, v in data["servers"].items() if k != name}
+        data["servers"] = {k: v for k, v in (data.get("servers") or {}).items() if k != name}
 
     state.update_json("config.json", change)
 
@@ -919,7 +919,7 @@ def _server_spec(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_servers(args: argparse.Namespace) -> int:
-    from .coverage import keep_servers
+    from .coverage import add_server
 
     servers = load_servers()
     if args.action == "list":
@@ -959,7 +959,7 @@ def cmd_servers(args: argparse.Namespace) -> int:
     if servers.get(name) == spec:
         print(f"Already set up: {name}")
         return 0
-    if name in servers:
+    if add_server(name, spec) != spec:
         # Its entry may hold keys (env, headers) that this one does not have.
         print(
             f"There is already a server called {name}. Pick another name, or first run: "
@@ -967,7 +967,6 @@ def cmd_servers(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    keep_servers({name: spec})
     print(f"Added {name}. Its tools appear as {name}__<tool> in botrbac gateway.")
     return 0
 

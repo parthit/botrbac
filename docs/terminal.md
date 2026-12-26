@@ -286,7 +286,7 @@ missing program.
 | `botrbac gateway [--agent NAME]` | The MCP server your agent starts. Besides your servers' tools it offers `botrbac__vault_list` and `botrbac__vault_read` when the role allows `botrbac/vault_*` ([Vault](vault.md#from-a-computer-bot-rbac-terminal)) |
 | `botrbac wrap <agent> [--user] [--file F] [--dry-run]` | Move an agent's MCP servers behind the gateway |
 | `botrbac doctor` | Login (it asks the website, so a disconnected terminal shows as one), policy age, each agent's hook and gateway, servers that bypass Bot RBAC, each with the command that fixes it. `--json` prints `{"ok", "checks": [{"status", "message", "fix"}], "unguarded"}`; exit code 1 when something needs fixing |
-| `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session. Ctrl-C goes to the command, and its exit code is returned (126: it could not be started, 127: not found) |
+| `botrbac run --role R [--task T] [--agent A] -- cmd …` | Run a command in a narrower session. Ctrl-C goes to the command (an interrupt from elsewhere, such as `kill -INT`, ends it after 3 seconds), and its exit code is returned (126: it could not be started, 127: not found) |
 | `botrbac chrome-policy [--browser B] [--format F] [--extension ID] [--out FILE]` | Print a Chrome policy that limits a browser extension to the role's `site/` and `site-off/` hosts, and how to install it ([browser extensions](terminal-reference.md#browser-extensions-sitehost)) |
 | `botrbac tab-guard install` (`remove`, `path`) `[--browser B]` | Link the [Tab Guard](tab-guard.md) extension to this computer's role, and say where the extension is to load |
 | `botrbac shell-init` | Shell functions for `<agent> --botrbac --role R` |

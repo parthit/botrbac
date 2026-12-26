@@ -34,7 +34,7 @@ from typing import Any, NamedTuple
 
 from . import envvars, state
 from .gitcmd import git_command, git_config_writes, is_git_folder
-from .shellcmd import given_command, names_shell, runs_command
+from .shellcmd import given_commands, names_shell, runs_command
 
 # Codex's, Gemini CLI's and Cursor's files that hold botrbac's hook or gateway.
 OTHER_AGENT_FILES = (
@@ -1813,8 +1813,13 @@ def _words(
 
 # Codex's edit tool. Its input is a patch, under `command` like a shell's.
 PATCH_TOOL = "apply_patch"
-_PATCH_START = "*** Begin Patch"
-_PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", re.MULTILINE)
+_PATCH_START = re.compile(r"\*\*\*\s*Begin Patch", re.IGNORECASE)
+# Codex drops the spaces around a header. A changed line starts with + or -, so only a line
+# the patch leaves as it is can be taken for one.
+_PATCH_FILE = re.compile(
+    r"^\s*\*\*\*\s*(?:(?:Add|Update|Delete)\s+File|Move\s+to)\s*:(.+)$",
+    re.MULTILINE | re.IGNORECASE,
+)
 
 
 def _command_lines(tool: str, arguments: Any, raw: list[str]) -> list[str]:
@@ -1824,16 +1829,16 @@ def _command_lines(tool: str, arguments: Any, raw: list[str]) -> list[str]:
     edits is that script's."""
     if tool == PATCH_TOOL or not runs_command(tool, arguments):
         return []
-    command = given_command(arguments)
-    if command is None:
+    commands = given_commands(arguments)
+    if not commands:
         return raw
-    return list(dict.fromkeys([*raw, command])) if names_shell(tool) else [command]
+    return list(dict.fromkeys([*raw, *commands])) if names_shell(tool) else commands
 
 
 def _patched_files(text: str) -> list[str]:
     """The files a patch changes, from its headers. Codex also takes a patch through its
     shell (`apply_patch <<'EOF'`)."""
-    if _PATCH_START not in text:
+    if _PATCH_START.search(text) is None:
         return []
     return [path.strip() for path in _PATCH_FILE.findall(text)]
 

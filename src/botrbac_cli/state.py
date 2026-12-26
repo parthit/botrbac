@@ -142,11 +142,16 @@ def _shape(name: str, data: dict[str, Any]) -> str:
         servers = data.get("servers")
         if servers is not None and not isinstance(servers, dict):
             return "its servers is not an object"
-        for server, spec in (servers or {}).items():
-            if not isinstance(spec, dict):
-                return f"its server {server!r} is not an object"
-            if spec.get("args") is not None and not isinstance(spec["args"], list):
-                return f"the args of its server {server!r} are not a list"
+        return next(filter(None, map(server_problem, servers or {}, (servers or {}).values())), "")
+    return ""
+
+
+def server_problem(server: str, spec: Any) -> str:
+    """Why one server in config.json cannot be used, or ""."""
+    if not isinstance(spec, dict):
+        return f"its server {server!r} is not an object"
+    if spec.get("args") is not None and not isinstance(spec["args"], list):
+        return f"the args of its server {server!r} are not a list"
     return ""
 
 

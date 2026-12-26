@@ -36,7 +36,7 @@ __all__ = [
     "SHELL_TOOLS",
     "CommandError",
     "command_text",
-    "given_command",
+    "given_commands",
     "is_shell_tool",
     "names_shell",
     "programs",
@@ -306,25 +306,42 @@ def runs_command(tool: str, given: Any) -> bool:
         return True
     if tool.startswith("mcp__") or not isinstance(given, dict):
         return False
-    return isinstance(given.get("command"), str | list) or given_command(given) is not None
+    return any(isinstance(given.get(k), str | list) for k in _COMMAND_KEYS) or bool(
+        given_commands(given)
+    )
+
+
+# Where a tool's input holds its command line. Codex's exec_command calls it `cmd`.
+_COMMAND_KEYS = ("command", "cmd")
 
 
 def command_text(payload: Any) -> str | None:
-    """The command line from a hook's JSON, or None when there is none."""
-    if not isinstance(payload, dict):
-        return None
-    for key in ("tool_input", "toolInput", "input", "args", "arguments", "parameters"):
-        block = payload.get(key)
-        if isinstance(block, dict) and "command" in block:
-            return _command_line(block["command"])
-    return None
+    """The command line from a hook's JSON. None when there is none, and when there are
+    two that differ: which one runs is the tool's business, so neither can be vouched for."""
+    lines = _command_lines(_input_block(payload))
+    return lines[0] if len(set(lines)) == 1 else None
 
 
-def given_command(given: Any) -> str | None:
-    """The same from what runs_command is asked about: the tool's input, or the payload."""
-    if isinstance(given, dict) and "command" in given:
-        return _command_line(given["command"])
-    return command_text(given)
+def given_commands(given: Any) -> list[str]:
+    """Every command line in what runs_command is asked about: the tool's input, or the
+    payload. More than one only when the input has both `command` and `cmd`."""
+    direct = isinstance(given, dict) and any(key in given for key in _COMMAND_KEYS)
+    lines = _command_lines(given if direct else _input_block(given))
+    return [line for line in lines if line is not None]
+
+
+def _input_block(payload: Any) -> dict[str, Any]:
+    """The part of a hook's JSON that holds the command, {} when none does."""
+    if isinstance(payload, dict):
+        for key in ("tool_input", "toolInput", "input", "args", "arguments", "parameters"):
+            block = payload.get(key)
+            if isinstance(block, dict) and any(k in block for k in _COMMAND_KEYS):
+                return block
+    return {}
+
+
+def _command_lines(block: dict[str, Any]) -> list[str | None]:
+    return [_command_line(block[key]) for key in _COMMAND_KEYS if key in block]
 
 
 def _command_line(value: Any) -> str | None:

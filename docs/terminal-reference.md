@@ -342,7 +342,8 @@ alone is not enough: the hook reads the agent's MCP config files (the ones `botr
 `.mcp.json` in the working folder) and the list of tools the gateway last offered. A call is treated as going
 around the gateway, and checked as `botrbac-upstream/…`, when a server called `botrbac` there runs something
 other than `botrbac gateway`, when the name belongs to another server such as `botrbac__x`, or when the
-gateway never offered a tool with that name. A server the agent gets from somewhere those files do not show
+gateway never offered a tool with that name. The same goes for every such call while one of those config files
+is there and cannot be read or parsed: the refusal names the file, so correct it. A server the agent gets from somewhere those files do not show
 (a plugin, a command-line flag) is not seen by the first two checks.
 
 ## Browser extensions: `site/<host>`
@@ -475,7 +476,7 @@ cover that, from strongest to weakest:
   `.adoc` file may mention any of these, since nothing runs it.
   Paths are followed through symlinks and `..`, and relative paths are read against the agent's own
   working folder (for a command, also against the folder the call says it runs in). A command gets the same
-  checks in every agent's shell, and in any other tool of the agent's own that is handed a `command`. A patch
+  checks in every agent's shell, and in any other tool of the agent's own that is handed a `command` or `cmd` (both, with different text, is refused by a role that lists programs). A patch
   from Codex's `apply_patch` is read by the files its headers name, not as a command. Reading those files with the agent's read tool is allowed (a shell command that names one is
   refused, even `cat`: words alone do not show what a command does with a file), except botrbac's login file and the terminal's signing
   key (`credentials.json`, `terminal_key.json`). A search or copy that sweeps a folder holding them is

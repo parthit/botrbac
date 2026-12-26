@@ -163,6 +163,10 @@ def _patch(header: str, body: str = "+x") -> str:
         "*** Delete File: {home}/.local/bin/gh",
         "*** Update File: notes.txt\n*** Move to: {home}/.zshrc",
         "*** Update File: .codex/hooks.json",
+        # Codex drops the spaces around a header.
+        "  *** Add File: {home}/.bashrc",
+        "\t***  Update file:.git/hooks/pre-commit  ",
+        "*** Update File: notes.txt\n  *** move to: {home}/.zshrc",
     ],
 )
 @pytest.mark.parametrize("through", ["apply_patch", "Bash"])
@@ -175,6 +179,34 @@ def test_a_codex_patch_cannot_change_a_protected_file(home, header, through) -> 
     raw = json.dumps({"tool_name": through, "tool_input": {"command": text}, "cwd": str(home)})
     allowed, why = check("codex", raw, None, True)
     assert not allowed and "protects" in why
+
+
+@pytest.mark.parametrize("tool", ["Bash", "Shell", "exec_command", "PowerShell"])
+def test_an_agents_own_folders_may_be_read_and_not_written_in_every_shell(home, tool) -> None:
+    def allowed(command: str) -> bool:
+        return check("my-agent", _call(tool, command=command), None, True)[0]
+
+    for path in ("~/.claude/commands/go.md", "~/.claude/agents/a.md", "~/.claude/skills/s/x.md"):
+        assert allowed(f"cat {path}") and allowed(f"ls {path}")
+        for change in (
+            "echo x > {}",
+            "rm {}",
+            "cp x {}",
+            "mv x {}",
+            "tee {} < x",
+            "sed -i s/a/b/ {}",
+        ):
+            assert not allowed(change.format(path)), (tool, change, path)
+    assert allowed("~/bin/git status")
+    for change in ("echo x > ~/bin/git", "rm ~/bin/git", "cp x ~/bin/git"):
+        assert not allowed(change), (tool, change)
+
+
+def test_a_patch_may_talk_about_patches(home) -> None:
+    """An added or removed line that looks like a header is the file's text."""
+    body = "@@\n-*** Add File: ~/.bashrc\n+*** Delete File: ~/.zshrc"
+    raw = _call("apply_patch", command=_patch("*** Update File: docs/patches.md", body))
+    assert check("codex", raw, None, True) == (True, "ok")
 
 
 def test_a_codex_patch_is_not_read_as_a_command(home) -> None:

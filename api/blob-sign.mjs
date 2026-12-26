@@ -35,7 +35,8 @@ const CACHE_SECONDS = 60;
 export const MAX_VALID_SECONDS = 15 * 60;
 export const MAX_TTL_DAYS = 30;
 const MAX_BODY_BYTES = 4096;
-// The Blob API version @vercel/blob 2.9.0 sends with an upload (x-api-version).
+// The Blob API version @vercel/blob sends (x-api-version). A test compares it with what the
+// installed version really sends, so an update that changes it fails there.
 const BLOB_API_VERSION = "13";
 // The delegation token is asked for once and reused until this close to its expiry
 // (issueSignedToken calls Blob's control API). Every URL it signs ends before it does.

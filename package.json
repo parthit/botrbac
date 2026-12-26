@@ -10,7 +10,7 @@
     "test": "node --test tests/node/blob-sign.test.mjs tests/node/tab-guard-rules.test.mjs tests/node/service-worker.test.mjs"
   },
   "dependencies": {
-    "@vercel/blob": "2.9.0"
+    "@vercel/blob": "3.0.1"
   },
   "overrides": {
     "zod": "4.6.7"
