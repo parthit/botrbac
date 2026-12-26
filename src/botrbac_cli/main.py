@@ -714,7 +714,7 @@ def _safe_bare() -> bool:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Exit code 0: nothing to fix. 1: a `fail` check, or an unguarded server."""
-    from .coverage import unguarded
+    from .coverage import GATEWAY_NAME, unguarded
 
     as_json = bool(getattr(args, "json", False))
     lines: list[str] = []
@@ -789,8 +789,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     for line in tabguard.doctor_lines():
         say(line)
+    from . import genuine
+
+    for what, remedy in genuine.report():
+        say(f"✗ {what}")
+        say(f"    fix: {remedy}")
+        problems += 1
     found = unguarded()
     for config, name in found:
+        if name == GATEWAY_NAME:
+            continue  # said above, with why
         say(f"✗ {config.agent}: {name} in {config.path} is not behind botrbac")
         say(f"    fix: {_wrap_hint(config)}")
     state.note_seen(unguarded=sorted({name for _, name in found}))

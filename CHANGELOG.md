@@ -27,6 +27,12 @@ lists everything you have to do yourself. How to move a copy to a release is in
 - Terminal: a tool that calls itself the gateway's is refused when an agent's MCP file cannot be read or parsed, and the
   refusal names the file. A file with a byte order mark could hide a server that takes the gateway's name. If the gateway's
   tools are refused after you upgrade, correct the file it names.
+- Terminal: a project can no longer pass its own MCP server off as the botrbac gateway. The hook now trusts the
+  gateway's tools only when every server called `botrbac` in the person's and the project's files is the real one: this
+  botrbac's program and folder, with nothing added. A refusal and `botrbac doctor` name the file and the command that
+  puts it right. An entry from an older botrbac that starts `python -m botrbac_cli` without `-P`, or names a program that
+  is no longer there, needs that command once. Another server whose name differs from `botrbac` only in case or
+  punctuation is checked as `botrbac-upstream/<tool>`.
 - **Keys:** blocking an endpoint, forgetting it, or going back to read calls only now holds even when a call to it is
   still waiting for an answer. Before, that call's end could switch it back on.
 

@@ -167,7 +167,7 @@ The CLI, `src/botrbac_cli/` (Beta, [terminal.md](terminal.md)):
 ```
 main.py        the botrbac command
   check.py, protect.py, shellcmd.py, policy.py, patterns.py   the hook: is this tool call allowed
-  gateway.py, hooks.py, agents.py, coverage.py                 wiring agents and MCP servers
+  gateway.py, hooks.py, agents.py, coverage.py, genuine.py     wiring agents and MCP servers
   queue.py, chain.py, sync.py, signing.py, sealing.py          the signed audit log
   repeats.py                                                   a call that keeps failing: counted, stopped when asked
   versions.py                                                  is this botrbac an older release than the site's

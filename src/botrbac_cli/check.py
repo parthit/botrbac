@@ -39,8 +39,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import agents, deadline, handoff, policy, provenance, repeats, state
-from .coverage import GATEWAY_NAME, UnreadableConfig, is_gateway, known_configs, read_servers
+from . import agents, deadline, genuine, handoff, policy, provenance, repeats, state
+from .coverage import GATEWAY_NAME, UnreadableConfig
 from .patterns import RESERVED_SERVERS, normalize_server, safe_tool
 from .protect import refusal
 from .queue import AuditQueue
@@ -72,50 +72,62 @@ def _server_part(name: str) -> str:
     """A server or agent name as the first half of a tool id. `cmd` is reserved for
     `cmd/<program>` patterns, so an MCP server (or agent) called `cmd` is checked as
     `cmd-upstream/…`, the name the gateway gives it too (coverage._free_name): its tools
-    can never match a `cmd/` pattern. `site` (`site/<host>`) is reserved the same way."""
+    can never match a `cmd/` pattern. `site` (`site/<host>`) is reserved the same way, and
+    `botrbac`, however it is written: `botrbac/vault_*` is about the gateway's own tools."""
     server = normalize_server(name)
-    return f"{server}-upstream" if server in RESERVED_SERVERS else server
+    return f"{server}-upstream" if server in (GATEWAY_NAME, *RESERVED_SERVERS) else server
 
 
-def _as_agents_name_it(server: str) -> str:
-    """A server's name as it appears inside `mcp__<server>__<tool>`."""
-    return re.sub(r"[^A-Za-z0-9_-]", "_", server)
+def _as_agents_name_it(server: str) -> set[str]:
+    """A server's name as it can appear inside `mcp__<server>__<tool>`. An agent written in
+    JavaScript puts two `_` for a character such as an emoji, others put one."""
+    units = "".join("__" if ord(c) > 0xFFFF else c for c in server)
+    return {re.sub(r"[^A-Za-z0-9_-]", "_", text) for text in (server, units)}
 
 
-def impostor(name: str, cwd: str | None = None) -> str:
+def impostor(
+    name: str, cwd: str | None = None, roots: tuple[str, ...] = (), runs: Any = None
+) -> str:
     """Why a tool named `mcp__botrbac__…` is not the gateway's, or "" when it is.
 
     The name alone proves nothing: a server called `botrbac__x`, or one called `botrbac`
     that runs something else, gets the same prefix. So the name must also fit what is
     on this computer: no configured server other than the gateway may own the prefix,
-    and the rest must be a tool the gateway itself offered. Anything else is checked
-    like any server that goes around the gateway."""
-    servers: list[tuple[str, Any]] = []
+    every one called botrbac must be the real gateway (genuine.py), and the rest must be a
+    tool the gateway itself offered. Anything else is checked like any server that goes
+    around the gateway."""
     try:
-        for config in known_configs(Path(cwd) if cwd else None):
-            servers.extend(read_servers(config).items())
+        folders = genuine.working_folders(cwd, roots)
+        servers = genuine.definitions(folders)
     except UnreadableConfig as exc:
         return f"{exc}, so botrbac cannot tell whose tool this is. Ask the person to correct it"
     except OSError:
         # No working folder to look in: nothing here can show the call is the gateway's.
         return "botrbac could not read this folder's MCP servers"
-    for server, spec in servers:
-        shown = _as_agents_name_it(server)
-        if shown == GATEWAY_NAME:
-            if not is_gateway(spec):
-                return "a server called botrbac here does not run the botrbac gateway"
-        elif shown.startswith(GATEWAY_NAME + "__") and name.startswith(f"mcp__{shown}__"):
-            return f"it belongs to the server {server}, not to the botrbac gateway"
+    for server in servers:
+        if server.name.strip() == GATEWAY_NAME:
+            why = genuine.problem(server, folders)
+            if why:
+                return (
+                    "a server called botrbac here does not run the botrbac gateway: the one in "
+                    f"{server.config.path} {why}. Ask the person to {genuine.fix(server)}"
+                )
+        elif any(name.startswith(f"mcp__{n}__") for n in _as_agents_name_it(server.name)):
+            return f"it belongs to the server {server.name}, not to the botrbac gateway"
+    if runs is not None and (why := genuine.why_not_running(runs, servers, folders)):
+        return f"the server called botrbac that this call goes to {why}"
     offered = state.routes()
     if offered is not None and name[len(GATEWAY_PREFIX) :] not in offered:
         return "the botrbac gateway does not offer a tool with this name"
     return ""
 
 
-def classify(agent: str, name: str, cwd: str | None = None) -> tuple[str, bool]:
+def classify(
+    agent: str, name: str, cwd: str | None = None, roots: tuple[str, ...] = (), runs: Any = None
+) -> tuple[str, bool]:
     """(tool id, is an MCP tool that bypasses the gateway)."""
     if name.startswith(GATEWAY_PREFIX):
-        if not impostor(name, cwd):
+        if not impostor(name, cwd, roots, runs):
             return "", False
         rest = name[len(GATEWAY_PREFIX) :]
         return f"{GATEWAY_NAME}-upstream/{safe_tool(rest or 'tool')}", True
@@ -123,6 +135,17 @@ def classify(agent: str, name: str, cwd: str | None = None) -> tuple[str, bool]:
         _, server, rest = (name.split("__", 2) + ["", ""])[:3]
         return f"{_server_part(server)}/{safe_tool(rest or 'tool')}", True
     return f"{_server_part(agent)}/{safe_tool(name)}", False
+
+
+def _place(payload: Any) -> tuple[str | None, tuple[str, ...], Any]:
+    """(the folder a call is made in, the project folders, what the server called botrbac
+    runs), as far as the payload gives them."""
+    if not isinstance(payload, dict):
+        return None, (), None
+    cwd, roots = payload.get("cwd"), payload.get("workspace_roots")  # the second: Cursor
+    listed = roots if isinstance(roots, list) else []
+    known = tuple(r for r in listed if isinstance(r, str))
+    return cwd if isinstance(cwd, str) else None, known, payload.get(agents.GATEWAY_RUNS)
 
 
 def check(agent: str, raw: str, tool: str | None, block_unguarded: bool) -> tuple[bool, str]:
@@ -142,8 +165,9 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
         tool = tool_name(payload)
     if not tool:
         return False, "botrbac could not tell which tool this is"
-    cwd = payload.get("cwd") if isinstance(payload, dict) else None
-    tool_id, bypass = classify(agent, tool, cwd if isinstance(cwd, str) else None)
+    place = _place(payload)
+    cwd = place[0]
+    tool_id, bypass = classify(agent, tool, *place)
     if not tool_id:
         # The gateway decides and writes the row; it gets only the tool's name and
         # arguments, so leave it the agent's ids (provenance only, never a decision).
@@ -162,7 +186,7 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     row["command"] = _what_ran(agent, tool, payload, tool_input)
     given = tool_input if tool_input is not None else payload
     runs = runs_command(tool, given)
-    folders = [cwd if isinstance(cwd, str) else str(Path.cwd())]
+    folders = [cwd if cwd is not None else str(Path.cwd())]
     if runs:
         # A relative path in a command is one in the folder the command runs in, which
         # may not be the agent's.
@@ -174,7 +198,7 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     if bypass and block_unguarded:
         reason = UNGUARDED
         if tool.startswith(GATEWAY_PREFIX):
-            reason = impostor(tool, cwd if isinstance(cwd, str) else None) or reason
+            reason = impostor(tool, *place) or reason
         _record(decision="deny", reason=reason, role="", **row)
         if reason == UNGUARDED:
             # `botrbac wrap` changes the agent's MCP settings, which an agent may not do.
@@ -208,7 +232,10 @@ def _check(agent: str, payload: Any, tool: str | None, block_unguarded: bool) ->
     )
     if decision.allowed:
         return True, "ok"
-    return False, policy.blocked_text(tool_id, decision, _wanted(decision))
+    text = policy.blocked_text(tool_id, decision, _wanted(decision))
+    if tool.startswith(GATEWAY_PREFIX) and (why := impostor(tool, *place)):
+        text += f" It was not left to the gateway: {why}."
+    return False, text
 
 
 def _stuck(tool_id: str, row: dict[str, Any]) -> str:
@@ -255,7 +282,7 @@ def observe(agent: str, payload: Any, event: str) -> None:
         _record(command=text, **row, **extra)
         return
     tool = tool_name(payload)
-    tool_id, _bypass = classify(agent, tool) if tool else ("", False)
+    tool_id, _bypass = classify(agent, tool, *_place(payload)) if tool else ("", False)
     if not tool_id:
         return  # the gateway records its own tools' results
     row = provenance.result_row(name, tool_id, payload, RESULT_EVENTS[event])
@@ -275,8 +302,7 @@ def _call_digest(agent: str, payload: Any) -> str:
     same tool id and the same text of its input."""
     normal = agents.normalize(agent, payload)
     tool = tool_name(normal)
-    cwd = normal.get("cwd") if isinstance(normal, dict) else None
-    tool_id, _bypass = classify(agent, tool, cwd if isinstance(cwd, str) else None)
+    tool_id, _bypass = classify(agent, tool, *_place(normal))
     tool_input = normal.get("tool_input") if isinstance(normal, dict) else None
     return repeats.digest(tool_id, _what_ran(agent, tool, normal, tool_input))
 
