@@ -26,20 +26,11 @@ them as assurance from a third party.
 - The same people and tools that wrote the code reviewed it. That is the main limit of a self-review:
   it shares the author's blind spots.
 
-## What was exercised
+## What they cover
 
-- The allowlist and role checks, tenancy between people, the OAuth server, CSRF, page tokens, uploads,
-  XSS, webhook targets (SSRF), and the Terminal hook and its shell-command check.
-- In the second review, the dashboard and public site in a real browser at 1280, 820 and 375 px.
-
-## What was not exercised
-
-- Live Google Drive and Google's file picker, live Notion, Microsoft Graph and X. The reviews ran
-  against fakes.
-- The Redis and Postgres stores. The reviews used the in-memory store. (CI runs the store contract
-  tests against real Redis and Postgres servers; the reviews did not.)
-- The hosted deployment at botrbac.com: its Vercel settings, secrets handling and operations.
-- Real push delivery, Safari, a screen reader, and the CLI on Windows and macOS.
+Each report says what it exercised and what it did not. None ran against the live Google, Notion, Microsoft, X
+or Gmail services, the Redis or Postgres stores, or (beyond a few public pages) the hosted deployment. CI runs
+the store tests against real Redis and Postgres servers.
 
 Each file lists what it left open. The fixes are in [CHANGELOG.md](../../CHANGELOG.md).
 

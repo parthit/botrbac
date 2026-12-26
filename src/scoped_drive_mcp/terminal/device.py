@@ -17,6 +17,8 @@ from typing import Any
 
 from .roles import DEFAULT_ROLE, TerminalRoles
 
+logger = logging.getLogger(__name__)
+
 DEVICE_TTL = 600
 POLL_INTERVAL = 5
 ACCESS_TTL = 3600
@@ -297,7 +299,7 @@ class Terminals:
                 tokens="ended",
             )
         except Exception:  # noqa: BLE001 - the token is refused either way
-            logging.getLogger(__name__).warning("could not audit a reused terminal token")
+            logger.warning("could not audit a reused terminal token")
         finally:
             current_actor.reset(token)
 

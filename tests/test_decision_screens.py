@@ -18,7 +18,7 @@ def test_every_card_says_what_the_provider_opens_and_what_assistants_get() -> No
 def test_a_provider_that_opens_the_whole_account_says_so_in_its_first_row() -> None:
     # Microsoft, X and Gmail cannot narrow their grant, so Bot RBAC's list is the only limit.
     for key in ("onedrive", "twitter", "gmail"):
-        assert "can't limit" in CONNECTIONS[key].facts[0][1], key
+        assert "can’t limit" in CONNECTIONS[key].facts[0][1], key
     assert "Advanced" in GMAIL.warning and "hasn’t verified" in GMAIL.warning
 
 

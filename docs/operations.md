@@ -24,7 +24,8 @@ in its own store, and answers two health checks.
   the log names the setting, never its value) or `"reason":"storage_missing"` (on Vercel with no
   database connected).
 - **`/health/ready`** (and `/readyz`) also makes one cheap read from the store, and answers 503
-  `{"status":"unavailable"}` when the store cannot be reached. The answer is reused for 5 seconds, so
+  `{"status":"unavailable"}` when the store cannot be reached or does not answer (after 5 seconds on
+  Upstash, 10 on Postgres). The answer is reused for 5 seconds, so
   probing it often does not turn into store traffic. A server that could not start answers its
   start-up 503 here too.
 
@@ -104,8 +105,8 @@ the same `request_id`):
 | `where` | a constant from the code: `request` (nothing caught it; the person got a 500), `dashboard`, `sweep:<job>` |
 | `error_class` | the exception's class name. Never its message |
 
-The audit lines that were already written (`event: "tool_call"`, `"auth"`, `"owner"`; see
-[incident-response.md](incident-response.md)) now also carry `request_id`.
+The audit lines (`event: "tool_call"`, `"auth"`, `"owner"`; see
+[incident-response.md](incident-response.md)) also carry `request_id`.
 
 **What a metric line never holds:** a path, a query string, a header, a tool argument or result, a
 file id or name, search text, an email address or its tag, a token, or an exception's message. A
@@ -173,7 +174,7 @@ tool calls counts its first one. The log has every one.
 
 | Signal | What it means | What to do |
 | --- | --- | --- |
-| `/health/ready` is 503, `/health` is 200 | The store cannot be reached. Tool calls and pages fail; nothing is served from memory | Check the store's status page and the integration's variables in Vercel. Upstash free plan: check whether the monthly command or bandwidth limit was hit. Nothing is lost; it recovers when the store answers |
+| `/health/ready` is 503, `/health` is 200 | The store cannot be reached, or did not answer in time. Tool calls and pages fail; nothing is served from memory | Check the store's status page and the integration's variables in Vercel. Upstash free plan: check whether the monthly command or bandwidth limit was hit. Nothing is lost; it recovers when the store answers |
 | `/health` is 503 `misconfigured` | A setting has a value the server cannot use. Usually right after a change | Search the log for `misconfigured`: it names the setting. Fix it and redeploy, or roll back (below) |
 | `/health` is 503 `storage_missing` | The database was disconnected from the Vercel project | Reconnect it under **Storage** and redeploy |
 | Tool calls **Failed on this server** above 0 (`outcome: "error"`) | A bug, or the store failing mid-call | Search for `"outcome":"error"`, take the `request_id`, and find the traceback with the same id. `error_class` says what kind. Report a bug as in [CONTRIBUTING.md](../CONTRIBUTING.md), without the log's ids |
@@ -316,20 +317,11 @@ nobody else can pick up the address people connected their assistants to.
 
 ## The hosted instance (botrbac.com)
 
-Plainly, so you can decide whether to use it or run your own:
-
-- **One person runs it**, in their spare time. There is no on-call rota, no support desk and **no
-  SLA**. It can be slow, down, or changed without notice. It runs the `main` branch.
-- **It runs on free tiers** of its hosting and database providers. Their limits are its limits, and
-  a busy month can exhaust them.
-- **What it holds about you:** your email address; an encrypted Google refresh token limited to the
-  files you picked (`drive.file`), and encrypted Notion, OneDrive, Gmail or X tokens if you connected those;
-  the list of items you allowed; your connected assistants and their hashed tokens; pairings,
-  mailbox messages and held files until they expire; and your Activity list (ids and decisions, plus
-  the names shown on your own Activity page). It does not hold your files' contents: they pass
-  through when an assistant reads them. The privacy policy at `/privacy` is the full statement.
-- **If the operator disappears**, the site would eventually stop answering, and nobody could delete
-  what it stores. You do not need the site to cut it off. Remove its access at each service, which
+- **One person runs it.** There is no on-call rota, support desk or SLA. It runs the `main` branch, on the
+  free tiers of its hosting and database providers, whose limits are its limits.
+- **What it holds about you** is in the privacy policy at `/privacy`, and in
+  [data and permissions at a glance](security.md#data-and-permissions-at-a-glance).
+- **If the site shuts down** or stops answering, you do not need it to cut it off. Remove its access at each service, which
   makes every token it holds for you useless (the services rename these menus now and then; look
   for "connected apps" or "third-party access"):
   - **Google** (Drive and Gmail): [myaccount.google.com/permissions](https://myaccount.google.com/permissions) →

@@ -14,8 +14,9 @@ from cryptography.exceptions import InvalidTag
 
 from scoped_drive_mcp import wake as wake_module
 from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.server import MAILBOX_INSTRUCTIONS, WATCH_MAIL
+from scoped_drive_mcp.server import MAILBOX_INSTRUCTIONS
 from scoped_drive_mcp.store import MemoryStore
+from scoped_drive_mcp.tools.instructions import WATCH_MAIL
 from scoped_drive_mcp.wake import (
     TARGET_BOUND,
     WakeSettings,
@@ -374,7 +375,6 @@ def test_each_app_saves_its_own_hook_and_only_its_mail_wakes_it() -> None:
     _hook(box, CLAUDE, "claude", sender_key="claude-key-1234")
     with as_assistant(CURSOR):
         assert box.get_webhook(OWNER_EMAIL)["url"] == HOOK + "cursor"  # not replaced
-    assert box.webhook_apps(OWNER_EMAIL) == sorted([CLAUDE.grant_id, CURSOR.grant_id])
 
     link_id = self_pair(box, CURSOR, CLAUDE)
     _send(box, link_id, "hi claude", CURSOR)
@@ -449,7 +449,6 @@ def test_move_a_hook_from_one_app_to_another() -> None:
     box.move_webhook(OWNER_EMAIL, GROK.grant_id, from_app=CURSOR.grant_id)
     with as_assistant(CURSOR):
         assert box.get_webhook(OWNER_EMAIL)["configured"] is False
-    assert CURSOR.grant_id not in box.webhook_apps(OWNER_EMAIL)
     _send(box, link_id, "wake grok", CLAUDE)
     assert _urls(posts) == [HOOK + "cursor"]
     with pytest.raises(MailboxError):
@@ -474,7 +473,6 @@ def test_disconnecting_an_app_drops_its_hook() -> None:
     box = _wake_box([])
     _hook(box, CLAUDE, "claude", sender_key="claude-key-1234")
     box.end_assistant_links(OWNER_EMAIL, CLAUDE.grant_id)
-    assert box.webhook_apps(OWNER_EMAIL) == []
     with as_assistant(CLAUDE):
         assert box.get_webhook(OWNER_EMAIL)["configured"] is False
 
@@ -764,7 +762,7 @@ def test_one_assistant_in_two_pairings_is_listed_per_sender() -> None:
 
 
 def test_overview_counts_each_unwakeable_assistant_once() -> None:
-    from scoped_drive_mcp.dashboard import _env
+    from scoped_drive_mcp.rendering import _env
 
     rows = [
         {"grant_id": "g-claude", "assistant": "Claude", "sender": "Grok", "paused": False},

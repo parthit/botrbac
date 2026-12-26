@@ -29,7 +29,6 @@ VERSION_PLACES = (
     ("src/botrbac_cli/__init__.py", '__version__ = "X.Y.Z"\n'),
     ("server.json", '"version": "X.Y.Z"'),
     ("uv.lock", '\nname = "botrbac"\nversion = "X.Y.Z"\nsource = { editable'),
-    ("README.md", "at version X.Y.Z,"),
     ("README.md", "Version X.Y.Z. Releases are tags"),
     ("docs/operations.md", "releases are tags (`vX.Y.Z`"),
     ("docs/operations.md", "git merge vX.Y.Z "),

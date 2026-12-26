@@ -382,21 +382,70 @@ def test_log_row_under_concurrency(b: Backend) -> None:
     assert len(s.lrange(key, 0, -1)) == 1
 
 
+def test_log_rows(b: Backend) -> None:
+    s, log, denies, marks = b.store, b.k("log"), b.k("denies"), b.k("chain")
+    rows = [
+        (b.k("id1"), "h1", (log,), "one"),
+        (b.k("id2"), "h2", (log, denies), "two"),
+        (b.k("link"), "h1:h0", (), ""),  # only sets its key
+    ]
+    assert s.log_rows(rows, 60, (marks, "t1", "2")) == [True, True, True]
+    assert s.lrange(log, 0, -1) == ["two", "one"] and s.lrange(denies, 0, -1) == ["two"]
+    assert s.get(b.k("id2")) == "h2" and s.get(b.k("link")) == "h1:h0"
+    assert s.hget(marks, "t1") == "2"
+
+    # Sent again with one more, which is all that goes in. The first mark stays.
+    again = [(b.k("id2"), "changed", (log, denies), "two again"), (b.k("id3"), "h3", (log,), "3")]
+    assert s.log_rows(again, 60) == [False, True]
+    assert s.lrange(log, 0, -1) == ["3", "two", "one"] and s.lrange(denies, 0, -1) == ["two"]
+    assert s.get(b.k("id2")) == "h2" and s.hget(marks, "t1") == "2"
+
+    assert s.log_rows([], 60, (marks, "t1", "3")) == [] and s.hget(marks, "t1") == "3"
+    assert s.log_rows([], 60) == []
+
+
+def test_log_rows_keeps_the_order_of_a_full_batch(b: Backend) -> None:
+    rows = [(b.k(f"id{n}"), "1", (b.k("log"),), f"rów {n}") for n in range(500)]
+    assert all(b.store.log_rows(rows, 60))
+    assert b.store.lrange(b.k("log"), 0, -1) == [f"rów {n}" for n in reversed(range(500))]
+
+
+def test_log_rows_takes_an_id_that_expired(b: Backend) -> None:
+    row = (b.k("id"), "1", (b.k("log"),), "row")
+    assert b.store.log_rows([row], 1) == [True] and b.store.log_rows([row], 1) == [False]
+    b.wait(1)
+    assert b.store.log_rows([row], 60) == [True]
+    assert b.store.lrange(b.k("log"), 0, -1) == ["row", "row"]
+
+
+def test_log_rows_under_concurrency(b: Backend) -> None:
+    """A batch sent several times at the same moment is stored once."""
+    if isinstance(b.store, RedisStore):
+        pytest.skip("the test's RESP stand-in is one socket; Redis runs a script alone anyway")
+    from concurrent.futures import ThreadPoolExecutor
+
+    rows = [(b.k(f"id{n}"), "1", (b.k("log"),), f"r{n}") for n in range(20)]
+    with ThreadPoolExecutor(4) as pool:
+        won = list(pool.map(lambda _: b.store.log_rows(rows, 60), range(4)))
+    assert [sum(answers) for answers in zip(*won, strict=True)] == [1] * 20
+    assert sorted(b.store.lrange(b.k("log"), 0, -1)) == sorted(row[3] for row in rows)
+
+
 # ---- Postgres only: connections are reused, and expired rows are swept ----
 
 
 def test_postgres_reuses_a_fresh_connection(pg_store, monkeypatch) -> None:
-    import psycopg
+    from scoped_drive_mcp.store.pg_connection import Connection
 
     opened: list[object] = []
-    real = psycopg.connect
+    real = Connection.connect
 
     def counting(*args, **kwargs):
         conn = real(*args, **kwargs)
         opened.append(conn)
         return conn
 
-    monkeypatch.setattr(psycopg, "connect", counting)
+    monkeypatch.setattr(Connection, "connect", counting)
     pg_store.close()
     key = f"t{uuid.uuid4().hex[:12]}:reuse"
     for n in range(10):

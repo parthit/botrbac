@@ -530,7 +530,7 @@ class PlansMixin:
 
     # --- the human's page ----------------------------------------------------------------------
 
-    def owner_plans(self, email: str, link_id: str) -> list[dict[str, Any]]:
+    def owner_plans(self, link_id: str) -> list[dict[str, Any]]:
         """Dashboard: the plans of one pairing, newest first, with plain step text (the
         page escapes it)."""
         out = []

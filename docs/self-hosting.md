@@ -349,16 +349,16 @@ is only the [Terminal](terminal.md) command; the extra adds the website, the MCP
 packages. You need the Google OAuth client and picker key from [step 1](#1-google-cloud-oauth-client-and-file-picker).
 
 ```bash
-uv tool install "botrbac[server] @ git+https://github.com/parthit/botrbac@<tag or commit>"
+uv tool install "botrbac[server]"
 mkdir ~/botrbac-site && cd ~/botrbac-site
 botrbac serve --init               # a private .env with new secrets; fill in the Google settings
 botrbac serve --check              # names anything still missing
 botrbac serve                      # http://localhost:8000
 ```
 
-(`pipx install "botrbac[server] @ git+…"` works the same way. Releases are published to PyPI as
-`botrbac`, from 0.3.0 on. These docs keep the repository command until the maintainer has finished the
-checks in [releasing.md](maintainers/releasing.md#after-the-first-release), which says why.)
+(`pipx install "botrbac[server]"` works the same way.) That installs the newest release from
+[PyPI](https://pypi.org/project/botrbac/). These pages describe `main`, which can be ahead of it; for a
+given commit, install `"botrbac[server] @ git+https://github.com/parthit/botrbac@<commit>"`.
 
 | Option | What it does |
 | --- | --- |
@@ -388,7 +388,7 @@ project, and what to do about each:
 | The repository the site links to ("GitHub" in the header and footer) and that the Terminal installer installs `botrbac` from | `SOURCE_REPO_URL` | Set it to your fork, e.g. `https://github.com/you/botrbac`, if your code differs from upstream. It must be a plain `https://` address that the people installing `botrbac` can clone without signing in (a public repository). Left unset, the links and the installer use `https://github.com/parthit/botrbac`. Write it exactly as `https://github.com/<owner>/<repo>` (a trailing `.git` is fine): with `www.github.com`, or a longer address such as `…/tree/main`, the links may still work but the installer is no longer pinned to the running commit, with no error |
 | The version of `botrbac` the installer installs | `TERMINAL_INSTALL_REF`, or automatic on Vercel | See [terminal-reference.md](terminal-reference.md#which-version-gets-installed). A Vercel deployment built from the repository in `SOURCE_REPO_URL` pins the installer to the commit it runs. A fork that leaves `SOURCE_REPO_URL` unset is not pinned unless you set `TERMINAL_INSTALL_REF` to an upstream tag or commit |
 | The site a computer logs in to | `APP_BASE_URL` | Nothing extra. `/terminal/install.sh`, `/terminal/setup.md` and the **Terminal** page carry your `APP_BASE_URL`, so `botrbac login --server <your site>` is what people run. The CLI's built-in default is `https://botrbac.com`: someone who types a bare `botrbac login` reaches that site, not yours, so point people at your Terminal page or have them set `BOTRBAC_SERVER` |
-| Who to write to | `CONTACT_EMAIL` | Set it to show a contact address on the home page, the footer and the About page, and in the site's structured data |
+| Who to write to | `CONTACT_EMAIL` | Set it to show a contact address in the footer and on the About page, the FAQ, the privacy policy and the terms, and in `/.well-known/security.txt` and the site's structured data |
 | The public guides, FAQ and About page | `src/scoped_drive_mcp/site_pages.py` and `templates/site/` | They describe Bot RBAC itself and are written for botrbac.com. Edit them if your copy differs, or remove a page from `SITE_PAGES` ([public pages and search engines](#public-pages-and-search-engines)) |
 | Privacy policy and terms | `src/scoped_drive_mcp/templates/privacy.html`, `terms.html` | Read them and edit them to describe how you run your copy |
 | Assistants allowed to connect | `ALLOWED_REDIRECT_URIS` in `src/scoped_drive_mcp/mcp_oauth.py` | Only if you add an assistant that is not listed ([step 6](#6-connect-an-assistant)) |
@@ -406,6 +406,8 @@ built from it.
   `/oauth/register` and `/oauth/token` stay open, because assistants fetch them. AI search crawlers (GPTBot, OAI-SearchBot, PerplexityBot, ClaudeBot,
   Google-Extended and others) get the same rules. A test fails if a new route is neither public nor
   disallowed.
+- **`/.well-known/security.txt`** says where to report a security problem: GitHub's private report form when
+  `SOURCE_REPO_URL` is on GitHub, and `CONTACT_EMAIL` when it is set. With neither it answers 404.
 - **`/sitemap.xml`** lists the public pages with the date each was last updated. It needs `APP_BASE_URL`
   and answers 404 without it.
 - **`/llms.txt`** is a short summary of the product for AI assistants, with links to the guides and FAQ.

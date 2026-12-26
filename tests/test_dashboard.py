@@ -10,11 +10,10 @@ import pytest
 from scoped_drive_mcp import oauth as google_oauth
 from scoped_drive_mcp import ratelimit
 from scoped_drive_mcp.config import Settings
-from scoped_drive_mcp.dashboard import describe_mime
 from scoped_drive_mcp.drive_client import FOLDER_MIME, DriveNotFoundError
 from scoped_drive_mcp.grants import GrantError, GrantService
 from scoped_drive_mcp.mcp_oauth import McpOAuth, done_redirect
-from scoped_drive_mcp.pages.common import MAX_BREADCRUMBS
+from scoped_drive_mcp.pages.common import MAX_BREADCRUMBS, describe_mime
 from scoped_drive_mcp.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
 from scoped_drive_mcp.ratelimit import client_ip
 from scoped_drive_mcp.server import build_app
@@ -142,7 +141,6 @@ def test_home_page_links_to_github(c) -> None:
     assert hero.index("Sign in with Google") < hero.index('href="/docs/how-it-works"')
     assert 'id="how"' in r.text
     assert f'class="nav-github" {repo}' in r.text
-    assert "Read the code that checks every call." in r.text
 
 
 def test_home_page_has_a_large_share_image(c) -> None:
@@ -164,7 +162,6 @@ def test_home_page_calls_to_action_are_tracked(c) -> None:
         "Sign in: header",
         "Guides: header",
         "FAQ: header",
-        "GitHub: closing",
         "FAQ: closing",
     ):
         assert f'data-track="{name}"' in r.text, name
@@ -188,7 +185,7 @@ def test_login_page_is_public(c) -> None:
         (
             "/",
             (
-                "You pick what your AI assistants may use; everything else is refused.",
+                "Bot RBAC sits between your AI assistants and your files.",
                 "OneDrive files you allow",
                 "Google Drive",
                 ">Privacy policy</a>",
@@ -659,12 +656,14 @@ def test_a_copied_session_cookie_stops_working_when_its_session_ends(
 def test_a_session_ends_when_its_time_is_up_however_fresh_the_cookie() -> None:
     now = [1000.0]
     directory = TenantDirectory(MemoryStore(clock=lambda: now[0]), OWNER_EMAIL, None)
+    directory.remember_user(EVE)
+    directory.remember_user(OWNER_EMAIL)
     sid = directory.open_session(EVE, 100)
-    assert directory.session_alive(sid, EVE)
-    assert not directory.session_alive(sid, OWNER_EMAIL)
-    assert not directory.session_alive("made-up", EVE)
+    assert directory.signed_in(sid, EVE)
+    assert not directory.signed_in(sid, OWNER_EMAIL)
+    assert not directory.signed_in("made-up", EVE)
     now[0] += 101
-    assert not directory.session_alive(sid, EVE)
+    assert not directory.signed_in(sid, EVE)
 
 
 def test_session_for_other_owner_is_ignored(p2_app, world, memstore, oauth) -> None:
@@ -1015,7 +1014,7 @@ def test_files_tab_says_where_files_come_from(owner_c) -> None:
     page = unescape(owner_c.get("/files").text)
     tabs = page[page.index('<nav class="tabs" aria-label="Files">') :].split("</nav>", 1)[0]
     assert ">Google Drive</a>" in tabs and "All files" not in tabs
-    assert "is open to your assistants right away" in page
+    assert "Items you add are allowed right away." in page
 
 
 def test_grant_errors_are_shown(owner_c) -> None:
@@ -1092,7 +1091,7 @@ def test_revoke_json_reports_change_when_drive_cleanup_fails(owner_c, monkeypatc
 
     def half_revoke(self, file_id):
         real_revoke(self, file_id)
-        raise GrantError("Removed from the allowlist, but Google did not remove the bot's sharing.")
+        raise GrantError("Removed from the list, but Google did not end its sharing.")
 
     monkeypatch.setattr(GrantService, "revoke", half_revoke)
     r = _post_json(owner_c, "/revoke", file_id="proj", next="/browse")

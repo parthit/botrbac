@@ -52,7 +52,7 @@ def test_bump_writes_the_version_everywhere_and_dates_the_changelog(tree) -> Non
     assert f"/compare/v{new}...main\n[{new}]: {release.REPO_URL}/compare/v{old}...v{new}\n" in (
         changelog
     )
-    assert f"at version {new}," in (tree / "README.md").read_text()
+    assert f"Version {new}. Releases" in (tree / "README.md").read_text()
     # Nothing left to release: a second run changes nothing.
     with pytest.raises(ValueError, match="nothing under Unreleased"):
         release.bump("minor", tree, DAY)
@@ -60,7 +60,7 @@ def test_bump_writes_the_version_everywhere_and_dates_the_changelog(tree) -> Non
 
 def test_bump_writes_nothing_when_a_file_is_not_as_expected(tree) -> None:
     readme = tree / "README.md"
-    readme.write_text(readme.read_text().replace("at version ", "at release "))
+    readme.write_text(readme.read_text().replace("Releases are tags", "Tags are releases"))
     before = {name: (tree / name).read_text() for name in FILES}
     with pytest.raises(ValueError, match="README.md should say"):
         release.bump("patch", tree, DAY)
