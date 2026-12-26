@@ -345,9 +345,11 @@ def test_no_document_tells_anyone_to_install_from_pypi_while_the_flag_defaults_t
         assert badge not in readme, (
             f"{badge}: add it after its first green run (docs/maintainers/releasing.md)"
         )
-    # The changelog does not say the package is published.
+    # 0.3.0 was the first release on PyPI, and its notes were written before it was there.
+    assert "Nothing has been published yet" in release.changelog_section("0.3.0")[1]
+    # This version's notes give no PyPI install either, while the flag is off.
     section = release.changelog_section(_project()["version"])[1]
-    assert "Nothing has been published yet" in section
+    assert section
     assert not _BARE_PYPI.search(section) and "Published as" not in section
 
 
