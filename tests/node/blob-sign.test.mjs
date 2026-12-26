@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
 
@@ -37,6 +38,16 @@ function fakeBlob() {
       },
     },
   };
+}
+
+/** The real SDK, or null (and a skip) when it is not installed. Installed but failing to load
+ * is a failure: that is how a broken update would look. */
+async function realSdk(t) {
+  if (!existsSync(new URL("../../node_modules/@vercel/blob", import.meta.url))) {
+    t.skip("@vercel/blob is not installed (npm ci)");
+    return null;
+  }
+  return import("@vercel/blob");
 }
 
 function request(payload, { key = KEY, at = NOW, method = "POST", raw, signature } = {}) {
@@ -237,13 +248,8 @@ test("a failure from Blob is a 502 and the next request asks for a new token", a
 });
 
 test("the real presignUrl accepts what is asked of it", async (t) => {
-  let real;
-  try {
-    real = await import("@vercel/blob");
-  } catch {
-    t.skip("@vercel/blob is not installed (npm ci)");
-    return;
-  }
+  const real = await realSdk(t);
+  if (!real) return;
   const fake = fakeBlob();
   const blob = { issueSignedToken: fake.blob.issueSignedToken, presignUrl: real.presignUrl };
   // The real presignUrl checks expiry against the real clock.
@@ -342,13 +348,8 @@ function setEnv(t, values) {
 
 /** The handler on the real SDK; only issueSignedToken is pointed at the stand-in. */
 async function realHandler(t, api) {
-  let real;
-  try {
-    real = await import("@vercel/blob");
-  } catch {
-    t.skip("@vercel/blob is not installed (npm ci)");
-    return null;
-  }
+  const real = await realSdk(t);
+  if (!real) return null;
   setEnv(t, { VERCEL_BLOB_API_URL: undefined, VERCEL_BLOB_RETRIES: "0" });
   const blob = {
     presignUrl: real.presignUrl,
