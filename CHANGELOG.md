@@ -11,31 +11,61 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Changed
+
+- **CI: pull requests no longer wait for a macOS runner.** "CLI tests and install (macOS)" runs on
+  `main`, every week, before a release and when you run CI by hand on a branch, and shows as skipped on
+  a pull request. Waiting for a free macOS runner often took longer than all the other jobs together,
+  and turned runs red when none came.
+
+## [0.4.0] - 2026-12-25
+
 ### Highlights
 
-A summary; each item is described in full below.
+A summary; each item is described in full below. **If you use Terminal, update:** 0.3.0 can be made to run
+programs a role does not list. 0.4.0 closes the ways we found; what it still can't guarantee is in
+[docs/terminal-reference.md](docs/terminal-reference.md#what-it-can-and-cannot-guarantee).
 
+- **Terminal and Tab Guard are much harder to get around:** see **Security**.
+- **You are told when a computer is out of date,** on the Terminal page and by `botrbac doctor`.
+- **A leak after an account reset is closed:** see **Fixed**.
+- **Vault, Keys and Hours (experimental):** keep a key, password or small file for your assistants, let one
+  call an API without ever holding the key, and limit any of it to set times.
+- **Tab Guard (experimental):** limits for an assistant working in your own browser.
+- **A simpler dashboard:** far fewer words, every option in view, and one link to connect any assistant.
 - **Fewer tools for your assistant to read:** with only Drive connected, a Read only app now sees 11 tools
   instead of about 50, and with every service on the list is about 40% smaller.
-- **A simpler dashboard:** far fewer words, every option in view, and one link to connect any
-  assistant.
 - **Your account is yours to end:** delete it, download its data or sign out everywhere, under Settings.
-- **A leak after an account reset is closed:** see **Fixed**.
-- **Terminal and Tab Guard are much harder to get around:** see **Security**.
-- **Easier to judge and to run for a team:** a plain-words FAQ, a guide for running one copy for
-  several people (including removing someone and deleting what is stored for them), and one table of
-  what each connection may reach, what is stored and how to cut it off.
-- **Easier to try:** `scripts/demo.py` runs the real dashboard with made-up data and no Google account.
-- **Clearer `botrbac serve`:** a port already in use, a bad `ENCRYPTION_KEY`, an empty `ALLOWED_EMAILS`
-  on a public server and an `APP_BASE_URL` on another port are each explained with the fix.
-- **More pictures:** diagrams of how a request is checked, a team's setup, pairing, and the Terminal's
-  checks, and screenshots of the admin page, assistants, file lists, sharing and setup.
-- **Security:** fixes from a red-team self-review; see **Security**.
-- **Keys (experimental, off by default):** keep an API key in the Vault as one assistants use and never
-  read, and let an assistant call its API without ever holding the key.
+- **Easier to run and to try:** guides for teams and everyday problems, clearer `botrbac serve` errors, and
+  `scripts/demo.py`, which runs the real dashboard with made-up data and no Google account.
+
+### Upgrading
+
+No setting has to be added. Check these:
+
+- **Terminal, on every computer:** run the site's install command again. `uv tool upgrade` does not move a
+  pinned install.
+- **Tool roles that list `cmd/` programs are stricter.** A role that allows `timeout`, `flock`, `taskset`,
+  `unbuffer`, `systemd-run`, `pkexec`, `doas`, `chroot`, `busybox` or `chronic` must now also list the programs
+  they start. Several git commands and options are refused. See **Changed** and **Security**.
+- **An MCP server you named `site`, `site-off`, `site-read` or `tab-guard`** is now checked as
+  `<name>-upstream/…`. Change the roles that name its tools.
+- **Everyone is signed out of the dashboard once.**
+- **Files attached to messages before the upgrade can't be opened.** Save the ones you need first.
+- **Assistants show the new tool list** in a new chat, or after you reconnect Bot RBAC in the app. The old tool
+  names still work.
+- **Postgres on another computer without TLS:** add `sslmode=disable` to `DATABASE_URL`, or better, turn TLS on.
+  Without an `sslmode`, the server now insists on TLS.
+- **Moved from Redis to Postgres?** Remove the Redis variables; until then each start logs a warning.
+- **`botrbac serve` with a `.env` in the current folder:** the file must be yours and private
+  (`chmod 600 .env`), or named with `--env-file`.
+- **Sandbox VM:** rebuild the image.
 
 ### Added
 
+- **A computer with an old botrbac is marked Out of date.** The Terminal page and `botrbac doctor` say when
+  the release on a computer is older than the website's, and how to update it. A computer now sends its release each
+  time it fetches its role. [docs/terminal-reference.md](docs/terminal-reference.md#which-version-gets-installed)
 - **A number on the app's icon.** With push notifications on, Bot RBAC on your Home Screen shows how many
   things wait in your Inbox, like other apps.
 - **Hours:** let one assistant use something only at set times, such as one API key from 05:00 to 05:05 each day.
@@ -382,6 +412,7 @@ A summary; each item is described in full below.
 
 ### Fixed
 
+- Vault: two items can no longer get the same name when an assistant saves one at the moment you add one.
 - On a phone, the tabs in Inbox and the other pages sit on one line across the page. Inbox showed two.
 - The public self-hosting guide's commands for running a copy on your computer printed the secrets without
   saving them, so the site never finished setting up. It also said there were no releases yet.
@@ -436,8 +467,9 @@ A summary; each item is described in full below.
   a repeated key from the check that takes it out.
 - **Terminal: a program that is a link can't be replaced through it.** On a system that links `ls` or `git` to
   a file elsewhere (Homebrew, newer Ubuntu), an agent with the rights could write over the real file.
-- Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. Best
-  effort: [docs/tab-guard.md](docs/tab-guard.md) lists what gets round it.
+- Tab Guard: under **Look only** and **Only these sites**, pages in the assistant's tab can no longer use WebRTC. On
+  a page loaded while the assistant has the tab, Chrome 157 and later refuse it themselves, also to a script
+  that borrows it from a frame and to the assistant's own. [docs/tab-guard.md](docs/tab-guard.md) lists what is left.
 - Text from files, mail, pages and messages is marked with a random id in its start and end markers, so it cannot
   fake the end of its block. Names with hidden characters or line breaks are cleaned.
 - What an API puts in its headers, the descriptions of Vault items an assistant saved, and other assistants' status
@@ -1573,7 +1605,8 @@ version.
 - **Self-hosting** as one Vercel function with Upstash Redis or Postgres, or on your own computer with
   an in-memory store. See [docs/self-hosting.md](docs/self-hosting.md).
 
-[Unreleased]: https://github.com/parthit/botrbac/compare/v0.3.0...main
+[Unreleased]: https://github.com/parthit/botrbac/compare/v0.4.0...main
+[0.4.0]: https://github.com/parthit/botrbac/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/parthit/botrbac/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/parthit/botrbac/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/parthit/botrbac/releases/tag/v0.1.0
