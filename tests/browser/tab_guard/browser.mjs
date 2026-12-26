@@ -145,7 +145,13 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
     const target = list.find((t) => t.type === "service_worker" && t.url.includes(workers.guard.id));
     await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`);
   };
-  return { ...workers, close, stopGuard, profile, pid: child.pid };
+  // A tab opened the way the address bar or another program does: no page or extension asked.
+  // (The browser's own HTTP endpoint; it attaches no debugger.)
+  const openTab = async (url) => {
+    const reply = await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
+    if (!reply.ok) throw new Error(`no new tab: ${reply.status} ${await reply.text()}`);
+  };
+  return { ...workers, close, stopGuard, openTab, profile, pid: child.pid };
 }
 
 // A port nobody is listening on, so a second run (or anything else) never collides.

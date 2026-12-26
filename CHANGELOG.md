@@ -108,6 +108,9 @@ lists everything you have to do yourself. How to move a copy to a release is in
   website and Ctrl-C end in one plain line instead of a traceback. Letters such as é in an agent's settings stay as they
   are.
 - The install script stops when uv cannot be downloaded, and says so. It went on and failed later with another reason.
+- Tab Guard: a tab another extension opens for you no longer stays on an error page in Chrome 161. With **Only these
+  sites** or **Never on these sites**, such a tab was refused its first page while an assistant was working and never
+  loaded again. It now loads within about two seconds.
 
 ### Removed
 
