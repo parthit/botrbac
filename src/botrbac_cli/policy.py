@@ -49,7 +49,7 @@ class Decision:
 _SITE_CACHE: dict[tuple[str, int], str] = {}
 
 
-def _site() -> str:
+def site() -> str:
     """The site from login, scheme and host only, or "" when unknown. Cached per version of
     credentials.json, so a busy gateway does not read it on every denied call."""
     path = state.home() / "credentials.json"
@@ -70,8 +70,8 @@ def _site() -> str:
 def fix_hint(pattern: str) -> str:
     """What a blocked agent should tell its person: the pattern to add, and where. Names
     the site from login (scheme and host only), or the Terminal page when it is unknown."""
-    site = _site()
-    roles = f"{site}/terminal/roles" if site else "the Terminal page"
+    address = site()
+    roles = f"{address}/terminal/roles" if address else "the Terminal page"
     return (
         "This is the person's rule, not a fault to work around. If it is needed, ask them "
         f"to add {pattern} to this computer's role at {roles} (the blocked call on the "
@@ -115,8 +115,8 @@ def blocked_text(what: str, decision: Decision, pattern: str | None = None) -> s
     said = reason if reason.startswith("running ") else f"{what} is {reason}"
     pattern = pattern or what
     if decision.blocker == "session":
-        site = _site()
-        roles = f"{site}/terminal/roles" if site else "the Terminal page"
+        address = site()
+        roles = f"{address}/terminal/roles" if address else "the Terminal page"
         change = (
             f" ({decision.blocked_by!r} is built in and cannot be changed)"
             if _built_in(decision.blocked_by)
@@ -147,19 +147,9 @@ def _damaged(name: str, what: str) -> str:
     return f"{what} ({name}) is damaged ({why}). {state.FIXES[name].rstrip('.')}"
 
 
+# Logged in, but no role was ever fetched here (or policy.json was removed).
+NO_ROLE = "no role is saved on this computer yet: run botrbac sync"
 NEWEST = "policy_issued_at"  # in state.json: the newest signed policy accepted here
-
-
-def pinned_keys(creds: dict[str, Any] | None = None) -> set[str]:
-    """Every policy key this computer has been given, from any of the files that keep
-    one. A signed policy must check out against all of them."""
-    if creds is None:
-        creds = state.read_json("credentials.json", {}) or {}
-    found = [creds.get("policy_key") if isinstance(creds, dict) else None]
-    for name in ("state.json", identity.KEY_FILE):
-        data = state.read_json(name, {})
-        found.append(data.get("policy_key") if isinstance(data, dict) else None)
-    return {k for k in found if isinstance(k, str) and k}
 
 
 def _default_server(creds: dict[str, Any]) -> bool:
@@ -181,13 +171,13 @@ def check_policy(policy: Any, creds: Any = None) -> str:
     if not isinstance(creds, dict):
         return "not logged in: run botrbac login"
     if not isinstance(policy, dict):
-        return "no policy yet: run botrbac login"
+        return NO_ROLE
     # It keeps a copy of the website's key and the newest role accepted here: while it
     # cannot be read, neither can be checked.
     damaged = _damaged("state.json", "botrbac's state file")
     if damaged:
         return damaged
-    keys = pinned_keys(creds)
+    keys = identity.pinned_keys(creds)
     if not (keys or policy.get("signature") or _default_server(creds)):
         return ""  # a self-hosted server without a signing key, never seen with one
     tampered = (
@@ -227,11 +217,13 @@ def save(policy: dict[str, Any]) -> str:
             return refused
         state.write_json("policy.json", {"policy": policy, "fetched_at": time.time()})
         if policy.get("signature"):
-            data = state.read_json("state.json", {}) or {}
             issued = _issued(policy)
-            if issued > float(data.get(NEWEST) or 0):
-                data[NEWEST] = issued
-                state.write_json("state.json", data)
+
+            def change(data: dict[str, Any]) -> None:
+                if issued > float(data.get(NEWEST) or 0):
+                    data[NEWEST] = issued
+
+            state.update_json("state.json", change)
     return ""
 
 
@@ -285,7 +277,7 @@ class Enforcer:
         cached = load_cached()
         if cached is None:
             damaged = _damaged("policy.json", "botrbac's saved role")
-            return None, damaged or "no policy yet: run botrbac login"
+            return None, damaged or NO_ROLE
         policy = cached["policy"]
         why = check_policy(policy, creds)
         if why:

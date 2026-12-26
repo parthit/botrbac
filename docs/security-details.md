@@ -1019,16 +1019,13 @@ and is wrapped in a function so a download cut short runs nothing.
 computer runs the code of one known commit (normally the one the site runs) instead of whatever the default
 branch holds that day ([terminal.md](terminal-reference.md#which-version-gets-installed)). A full commit id cannot be
 moved; a tag or branch in `TERMINAL_INSTALL_REF` can be, by anyone who can push to the repository. PyPI is
-not used unless the site turns it on (`TERMINAL_INSTALL_FROM_PYPI`, off by default): the name `botrbac`
-there is only as trustworthy as whoever holds it, so it stays off until the project's own release is
-published ([releasing.md](maintainers/releasing.md#after-the-first-release)). With it on, and the pin a release tag of
-the upstream repository (`v0.2.0`), the installer first asks PyPI for that exact release (`botrbac==0.2.0`)
-and uses the tag from git only if PyPI does not have it; then it also trusts PyPI and whoever can publish
+not used unless the site turns it on (`TERMINAL_INSTALL_FROM_PYPI`, off by default). With it on, and the pin
+a release tag of the upstream repository (`v0.3.0`), the installer first asks PyPI for that exact release
+(`botrbac==0.3.0`) and uses the tag from git only if PyPI does not have it; then it also trusts PyPI and whoever can publish
 the `botrbac` project there. The version is pinned but the file's hash is not checked: `uv tool install` and
 `pipx install` have no hash-pinned form, and a check run after installing would be run by the code being
-checked. When releases are published, the repository's release workflow does it through PyPI Trusted
-Publishing, with no stored token, and attaches a build-provenance attestation
-([releasing.md](maintainers/releasing.md)). A fork, a branch or a single commit never goes through PyPI. The pin
+checked. The release workflow publishes through PyPI Trusted Publishing, with no stored token, and attaches a
+build-provenance attestation ([releasing.md](maintainers/releasing.md)). A fork, a branch or a single commit never goes through PyPI. The pin
 covers `botrbac` itself, not its dependencies, which uv or pipx resolve from PyPI at install time. Anyone
 who controls the site controls the script it serves, as with any `curl … | sh` installer: read it first at
 the same address. With no pin (a deployment that names no version) the installer says so and installs the

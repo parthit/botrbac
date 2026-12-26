@@ -168,6 +168,16 @@ def window(
     return text[offset:end]
 
 
+def part_length(text: str, start: int, limit: int) -> int:
+    """How many characters to return from `start`: `limit`, or fewer so that a part with
+    more after it ends at the end of a line (when one is in its second half)."""
+    end = start + limit
+    if len(text) <= end:
+        return limit
+    newline = text.rfind("\n", start + limit // 2, end)
+    return newline + 1 - start if newline != -1 else limit
+
+
 def read_window(offset: object, max_chars: object, cap: int) -> tuple[int, int]:
     """Validate a read tool's `offset` and `max_chars`: (offset, limit). The limit can
     only be lowered below the server's cap, and the offset has a furthest point."""

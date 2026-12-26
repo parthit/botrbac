@@ -55,6 +55,8 @@ from .common import (
     public_attachments,
 )
 
+logger = logging.getLogger(__name__)
+
 MAX_ATTACHMENTS = 5
 # One file, and every file of one message together.
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -91,7 +93,7 @@ _ATT_ID = re.compile(r"^att_([A-Za-z0-9_-]{1,80})_([0-9])$")
 @dataclass(frozen=True)
 class FileType:
     mime: str
-    # What a named role can be limited to (GROUPS).
+    # What a named role can be limited to (GROUP_LABELS).
     group: str
     extensions: tuple[str, ...]
     text: bool
@@ -126,7 +128,6 @@ _ALIASES = {
     "text/x-yaml": "application/yaml",
     "image/jpg": "image/jpeg",
 }
-GROUPS: tuple[str, ...] = ("text", "documents", "images", "markup")
 GROUP_LABELS = {
     "text": "Text, Markdown, CSV, JSON, YAML and patches",
     "documents": "PDF",
@@ -265,7 +266,7 @@ def check_content(mime: str, data: bytes) -> None:
         try:
             json.loads(text)
         except (ValueError, RecursionError):
-            # RecursionError: nested deeper than the parser goes (red team 2026-12-17).
+            # RecursionError: nested deeper than the parser goes.
             raise mismatch("it is not valid JSON") from None
 
 
@@ -275,7 +276,7 @@ class AttachmentRights:
 
     send: bool = False
     read: bool = False
-    # The kinds of file (GROUPS) this caller may open, and the largest.
+    # The kinds of file (GROUP_LABELS) this caller may open, and the largest.
     groups: frozenset[str] = field(default_factory=lambda: DEFAULT_GROUPS)
     max_bytes: int = MAX_ATTACHMENT_BYTES
     # The named role the caller reached the mailbox through, if any: a download link
@@ -395,7 +396,7 @@ def _prepare_one(item: dict[str, Any]) -> Prepared:
         try:
             data = value.encode("utf-8")
         except UnicodeEncodeError:
-            # A lone surrogate cannot be stored as text (red team 2026-12-17).
+            # A lone surrogate cannot be stored as text.
             raise MailboxError(
                 "invalid_input", "content_text holds characters that are not valid Unicode."
             ) from None
@@ -510,7 +511,7 @@ def give_back_held(store: Any, key: str, now: float) -> None:
             if held is None or store.swap(counter, held, str(max(_count(held) - size, 0))):
                 return
     except Exception:
-        logging.getLogger(__name__).warning("attachment_refund_failed", exc_info=True)
+        logger.warning("could not give back the bytes counted for an attachment", exc_info=True)
 
 
 class AttachmentMixin:
@@ -543,7 +544,7 @@ class AttachmentMixin:
         try:
             hook(action, decision, reason, clean)
         except Exception:
-            logging.getLogger(__name__).warning("attachment_audit_failed", exc_info=True)
+            logger.warning("could not record an attachment event", exc_info=True)
 
     def _file_fields(self, message: dict[str, Any], shown: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -605,7 +606,9 @@ class AttachmentMixin:
             try:
                 self._add_bytes(key, -total)
             except Exception:
-                logging.getLogger(__name__).warning("attachment_refund_failed", exc_info=True)
+                logger.warning(
+                    "could not give back the bytes counted for an attachment", exc_info=True
+                )
 
     def _attachment_caps(
         self, mine: str, before: str, today: int, extra: int, mine_today: int, all_today: int
@@ -933,7 +936,7 @@ class AttachmentMixin:
         try:
             now = self.reader_rights(reader, given.role)
         except Exception:
-            logging.getLogger(__name__).warning("download_rights_failed", exc_info=True)
+            logger.warning("could not check who may open an attachment; refused", exc_info=True)
             now = None
         if now is None:
             return "attachments_not_allowed"

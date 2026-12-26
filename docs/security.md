@@ -99,7 +99,7 @@ allowed list, so Bot RBAC's list is the only limit there.
   `ENCRYPTION_KEY` ([stored secrets](security-details.md#stored-secrets)).
 - Your allowed list (the id, name and type of each file, page and label), connected assistants (their name, role, and a hash of
   their token, never the token), and open access requests (kept 7 days).
-- Your Activity list: the last 500 events, as ids, decisions and the names of some items. Never file contents or search text.
+- Your Activity list: the last 500 reads and refusals and the last 500 changes, as ids, decisions and the names of some items. Never file contents or search text.
 - If you use the Terminal: each computer's tool calls (tool names and decisions; command lines and prompts only
   if you turn on **Record commands**), kept 180 days or 20,000 rows, whichever comes first
   (`TERMINAL_ACTIVITY_DAYS`, `TERMINAL_ACTIVITY_MAX_ROWS`).

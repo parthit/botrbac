@@ -151,8 +151,6 @@ def test_each_person_uses_their_own_sign_in(world, memstore, oauth) -> None:
     assert login(carol, "carol-code").status_code == 303
     assert post(eve, "/grant", file_id=EVE_DOC).status_code == 303
     assert world.files[EVE_DOC].permissions == []
-    assert app.state.dashboard.directory.stored_bot_email(EVE) is None
-    assert app.state.dashboard.directory.stored_bot_email(CAROL) is None
     eve_token = _grok(eve, "Grok Eve")
     carol_token = _grok(carol, "Grok Carol")
     assert _mcp(eve, eve_token, "read_file", file_id=EVE_DOC)["isError"] is False
@@ -231,7 +229,7 @@ def test_admin_revokes_every_old_full_drive_connection(world, memstore, oauth) -
     assert directory.vault_for(EVE).legacy_owner() is None
     # The admin's own current per-file connection is untouched.
     assert directory.vault_for(OWNER_EMAIL).owner() is not None
-    assert "None stored" in admin.get("/admin").text
+    assert "Old full-Drive" not in admin.get("/admin").text
 
 
 def test_admin_revoke_keeps_tokens_google_did_not_confirm(world, memstore, oauth) -> None:

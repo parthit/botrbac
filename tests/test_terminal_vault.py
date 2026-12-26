@@ -1,6 +1,7 @@
 """The Vault from a computer: an agent behind `botrbac gateway` lists and reads the items
 its owner chose that computer for, and nothing else (docs/vault.md)."""
 
+import asyncio
 import json
 
 import pytest
@@ -58,7 +59,7 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     monkeypatch,
 ) -> None:
     app, browser, _ = logged_in
-    item_id = _add_item(browser)
+    item_id = await asyncio.to_thread(_add_item, browser)
     api = Api(BASE_URL, client=http_client(app))
     queue = AuditQueue()
     gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
@@ -68,7 +69,7 @@ async def test_an_agent_on_a_computer_reads_what_the_computer_was_chosen_for(
     blocked = await gateway.call("botrbac__vault_read", {"item_id": item_id, "reason": "ci"})
     assert blocked.isError and "Blocked by Bot RBAC" in blocked.content[0].text
 
-    terminal_id = _full_access(app, monkeypatch)
+    terminal_id = await asyncio.to_thread(_full_access, app, monkeypatch)
     gateway = Gateway(policy.Enforcer(), queue, agent="claude-code", api=api)
     assert [t.name for t in gateway.visible_tools()] == [
         "botrbac__vault_list",

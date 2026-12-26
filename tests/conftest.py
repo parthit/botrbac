@@ -1,9 +1,12 @@
+import asyncio
 import copy
+import functools
 import gc
 import hashlib
 import inspect
 import secrets
-from collections.abc import Callable, Sequence
+import traceback
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import pytest
@@ -356,9 +359,41 @@ def oauth() -> FakeOAuth:
     return FakeOAuth()
 
 
+class OffLoopStore(MemoryStore):
+    """A MemoryStore that writes down each call made on the event loop. In production a call
+    is a network round trip, and one made there holds up every other request the instance
+    is serving. A page or an endpoint makes it in a thread (`blocking`)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.on_loop: list[str] = []
+
+
+def _watched(name: str, call: Callable[..., Any]) -> Callable[..., Any]:
+    @functools.wraps(call)
+    def watched(self: OffLoopStore, *args: Any, **kwargs: Any) -> Any:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return call(self, *args, **kwargs)
+        callers = [f for f in traceback.extract_stack() if "/scoped_drive_mcp/" in f.filename]
+        by = next((f for f in reversed(callers) if "/store/" not in f.filename), None)
+        self.on_loop.append(f"{name} in {by.filename}:{by.lineno}" if by else name)
+        return call(self, *args, **kwargs)
+
+    return watched
+
+
+for _name, _call in inspect.getmembers(MemoryStore, inspect.isfunction):
+    if not _name.startswith("_"):
+        setattr(OffLoopStore, _name, _watched(_name, _call))
+
+
 @pytest.fixture
-def memstore() -> MemoryStore:
-    return MemoryStore()
+def memstore() -> Iterator[MemoryStore]:
+    store = OffLoopStore()
+    yield store
+    assert store.on_loop == [], "store calls on the event loop: wrap them in blocking()"
 
 
 @pytest.fixture

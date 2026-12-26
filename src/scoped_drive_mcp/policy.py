@@ -19,6 +19,7 @@ from .drive_client import (
     DRIVE_CONNECTION_ENDED,
     DRIVE_UNAVAILABLE,
     BotNotConnectedError,
+    DriveNoAnswerError,
     is_connection_ended,
     is_drive_unavailable,
 )
@@ -441,7 +442,7 @@ def holds_permission(principal: Principal | None, permission: str) -> bool:
     if permission not in ATTACHMENT_PERMISSIONS:
         return False
     # Files go only on mailbox messages: with the mailbox off, neither switch gives
-    # anything (red team 2026-12-17: an upload for a message still opened).
+    # anything, not even an upload meant for a message.
     if principal.agent_role is not None:
         return principal.role_mailbox and permission in principal.role_attachments
     return "send_message" not in principal.tools_off and permission not in principal.tools_off
@@ -867,6 +868,11 @@ class PayloadToolError(ToolError):
         self.payload = payload
 
 
+def invalid_input(message: str, **extra: Any) -> PayloadToolError:
+    """The refusal for an argument the caller can correct."""
+    return PayloadToolError({"error": "invalid_input", "message": message, **extra})
+
+
 class CodedToolError(ToolError):
     """A plain tool error that also has a stable code (`permission_denied`, `forbidden`,
     `invalid_input`, ...). The text is unchanged; `coded_error_result` adds the code as
@@ -935,7 +941,7 @@ async def _record(**row: Any) -> None:
     tool's wrapper runs on the loop: written there, every other request this instance is
     serving waited for it (forty calls at once took forty round trips, one after another).
 
-    It is awaited, so the row is written before the tool's answer goes out, as before, and
+    It is awaited, so the row is written before the tool's answer goes out, and
     shielded, so a call that was cancelled (the client went away) is still recorded. The
     worker thread gets a copy of this call's context: the person, the app, the request id."""
     with anyio.CancelScope(shield=True):
@@ -1078,6 +1084,13 @@ def require(
             except BotNotConnectedError as exc:
                 await _record(tool=tool, decision="error", reason="bot_not_connected", **who, **ids)
                 raise CodedToolError("not_connected", exc.user_message) from None
+            except DriveNoAnswerError as exc:
+                await _record(tool=tool, decision="error", reason="drive_no_answer", **who, **ids)
+                logger.warning("tool %s: Google Drive did not answer", tool)
+                # A create is not marked retryable: the file may be there already.
+                raise CodedToolError(
+                    "upstream_error", str(exc), retryable=not exc.maybe_done
+                ) from None
             except NotionApiError as exc:
                 await _record(tool=tool, decision="error", reason="notion_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)
