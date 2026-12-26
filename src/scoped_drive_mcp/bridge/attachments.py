@@ -53,6 +53,7 @@ from .common import (
     counted_as,
     present_untrusted,
     public_attachments,
+    split_address,
 )
 
 logger = logging.getLogger(__name__)
@@ -577,7 +578,7 @@ class AttachmentMixin:
         total = sum(p.size for p in files)
         if not total:
             return None
-        person = you.split("#", 1)[0]
+        person = split_address(you)[0]
         today = int(self._now()) // DAY
         mine = f"bridge:attbytes:{counted_as(person)}:"
         # Counted under the address itself before 2026-12-21: read until those expire.
@@ -963,9 +964,9 @@ class AttachmentMixin:
             raise MailboxError("not_found", "Not found.") from None
         if exp < self._now():
             raise MailboxError("link_expired", "This download link has expired.")
-        email, sep, grant = reader.partition("#")
+        email, grant = split_address(reader)
         # Read as that one assistant (scoped: its own inbox only), as when it got the link.
-        with as_assistant(Assistant(grant, "", scoped=True) if sep else None):
+        with as_assistant(Assistant(grant, "", scoped=True) if grant is not None else None):
             message, shown = self.find_attachment(email, att)
         fields = {**self._file_fields(message, shown), "reader": reader}
         why = self._download_refusal(reader, given, str(shown["mime_type"]), shown["size"])
