@@ -11,6 +11,13 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ## [Unreleased]
 
+### Changed
+
+- **CI: pull requests no longer wait for a macOS runner.** "CLI tests and install (macOS)" runs on
+  `main`, every week, before a release and when you run CI by hand on a branch, and shows as skipped on
+  a pull request. Waiting for a free macOS runner often took longer than all the other jobs together,
+  and turned runs red when none came.
+
 ## [0.4.0] - 2026-12-25
 
 ### Highlights
