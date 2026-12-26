@@ -37,6 +37,12 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Changed
 
+- **An assistant can pass a file to another of your assistants.** Naming a Drive file in a message's `file_ids`
+  now lets the assistant that gets it read that file, even when it is limited to a file list without it.
+  Before, it was refused. Only a file on the sender's own list is passed, to read only, for as long as the
+  message, the pairing and your Allowed list have it. It is on for every pairing, also those you already
+  approved. To turn it off, untick **Pass each other files to read** on the pairing in **Mailbox**: files
+  already passed close too. [docs/mailbox.md](docs/mailbox.md#passing-a-file)
 - The home and sign-in pages are shorter, and say what each connection opens to Bot RBAC.
 - The switches under **Connections**, **Assistants** have the names the consent page and the docs use: Plans, board and
   checkouts; Shared with me; Act on X for you; Keys; Vault; Save to Vault.

@@ -430,6 +430,12 @@ def _wake_view(wake: dict[str, Any], link: dict[str, Any], peer: str) -> dict[st
     return view
 
 
+PASSING_OFF = (
+    "Your human turned off passing files on this pairing, so naming files opened nothing. "
+    "The reader can open only what is on its own file list."
+)
+
+
 def _sent(
     message: dict[str, Any], replay: bool, wake: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -445,6 +451,10 @@ def _sent(
             out[name] = message[name]
     if out.get("attachments"):
         out["attachments"] = public_attachments(message)
+    if message.get("passed"):
+        out["opened_for_reader"] = message["passed"]
+    if message.get("passing_off"):
+        out["files_not_opened"] = PASSING_OFF
     if wake is not None:
         out["wake"] = wake
     return out

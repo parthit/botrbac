@@ -160,6 +160,7 @@ _TOOL_TEXT: dict[str, tuple[str, str]] = {
     "get_attachment": ("opened a file from a mailbox message", "open a file from a message"),
     # One row per file, beside the tool's own row (tools/mailbox.py audit_attachment).
     "attachments:send": ("attached {item} to a mailbox message", "attach {item} to a message"),
+    "files:pass": ("passed {item} to another of your assistants", "pass {item} on"),
     "attachments:read": ("opened {item} from a mailbox message", "open {item} from a message"),
     "list_assistants": ("checked which assistants it can reach", "check its paired assistants"),
     "set_status": ("updated its status for your other assistants", "update its status"),
@@ -291,6 +292,7 @@ _MAIL_BADGES: dict[str, Badge] = {
     "send_message": _SENT,
     "reply": _SENT,
     "send_file": _SENT,
+    "files:pass": _SENT,
     "request_link": Badge("pending", "Pairing", "\u25cf"),
     "list_links": _DONE,
     "list_inbox": _DONE,
@@ -743,6 +745,12 @@ def _owner_row(
         "pairing_cancel": ("You cancelled a pairing invite.", _DONE),
         "pairing_dismiss": ("You removed an ended pairing from your list.", _DONE),
         "pairing_purge": ("You deleted the stored messages of a pairing.", _DONE),
+        "pairing_passing": (
+            "You turned off passing files on a pairing."
+            if record.get("mode") == "off"
+            else "You turned on passing files on a pairing.",
+            _DONE,
+        ),
         "webhook_save": ("You saved an assistant’s wake-up.", _DONE),
         "webhook_remove": ("You removed an assistant’s wake-up.", Badge("", "Removed", "–")),
         "webhook_approve": ("You approved an assistant’s new wake-up address.", _DONE),
