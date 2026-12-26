@@ -15,7 +15,7 @@ Pick the parts that match the change, then finish with `scripts/check`.
 | MCP tools, access levels, allowlist | 1, 2 |
 | Dashboard pages, templates, `ui.js`, CSS | 1, 3 |
 | `src/botrbac_cli/` | 1, 4 |
-| `tab_guard_extension/`, `tabguard.py` | `node tests/browser/tab_guard/run.mjs`, then `pages.mjs` beside it |
+| `tab_guard_extension/`, `tabguard.py` | `tests/browser/install`, then `node tests/browser/tab_guard/all.mjs` |
 | `vm/`, `src/botrbac_cli/sandbox/` | `docker build -f vm/Dockerfile -t botrbac-vm .`, then `uv run python tests/sandbox/run.py` |
 | Notion, OneDrive, X, Gmail | 1 with `--every-service`. The demo has no real data for these, so say what only a real account can show |
 
@@ -26,7 +26,7 @@ The real app with a fake Drive and a fake Google sign-in. Everything is lost whe
 ```bash
 W=/tmp/botrbac-verify; mkdir -p $W
 uv run python scripts/demo.py --port 8765 > $W/demo.log 2>&1 & echo $! > $W/pid
-until grep -q Bearer $W/demo.log; do kill -0 $(cat $W/pid) || break; sleep 1; done; cat $W/demo.log
+until grep -q 'Ctrl+C' $W/demo.log; do kill -0 $(cat $W/pid) || break; sleep 1; done; cat $W/demo.log
 ```
 
 Restart it after changing Python code. `--new-account` shows what a new person sees.
@@ -58,8 +58,7 @@ page you changed. Look at it at desktop and phone width, light and dark. Then ru
 which starts its own demo (about 2 minutes):
 
 ```bash
-npm ci --ignore-scripts --prefix tests/browser
-tests/browser/node_modules/.bin/playwright install chromium
+tests/browser/install
 node tests/browser/dashboard/run.mjs
 ```
 
