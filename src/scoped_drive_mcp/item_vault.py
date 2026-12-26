@@ -104,8 +104,6 @@ _MIME = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+\-]{0,60}/[a-z0-9][a-z0-9!#$&^_.+\-]
 
 # Why a request for a value was refused, as the owner's log says it. The assistant is
 # told only that the item is not available, whichever of these it was.
-REFUSED_UNKNOWN = "unknown"
-REFUSED_PAUSED = "paused"
 REFUSED_EXPIRED = "expired"
 REFUSED_USED_UP = "used_up"
 REFUSED_BUSY = "too_many_reads"
@@ -379,12 +377,17 @@ class ItemVault:
                 out[item_id] = item
         return out
 
-    def _get(self, item_id: str) -> VaultItem | None:
-        if not valid_id(item_id):
-            return None
-        raw = self.store.hget(INDEX_KEY, item_id)
+    def _stored(self, item_id: str) -> tuple[str, VaultItem] | None:
+        """An item with the text it was read from. A change compares that text with what is
+        stored: a record written before a field existed is spelled differently from
+        `to_json` and would never compare equal."""
+        raw = self.store.hget(INDEX_KEY, item_id) if valid_id(item_id) else None
         item = VaultItem.from_json(raw) if raw else None
-        return item if item is not None and item.id == item_id else None
+        return (raw, item) if raw and item is not None and item.id == item_id else None
+
+    def _get(self, item_id: str) -> VaultItem | None:
+        stored = self._stored(item_id)
+        return stored[1] if stored is not None else None
 
     def _save(self, item: VaultItem) -> None:
         self.store.hset(INDEX_KEY, item.id, item.to_json())
@@ -398,16 +401,17 @@ class ItemVault:
         # ActorStore and SignedStore check and sign in `hreplace`; a bare store has `hswap`.
         swap = getattr(self.store, "hreplace", None) or getattr(self.store, "hswap", None)
         for _ in range(8):
-            current = self._get(item_id)
-            if current is None:
+            stored = self._stored(item_id)
+            if stored is None:
                 return None
+            raw, current = stored
             changed = change(current)
             if changed is None:
                 return None
             if swap is None:
                 self._save(changed)
                 return changed
-            if swap(INDEX_KEY, item_id, current.to_json(), changed.to_json()):
+            if swap(INDEX_KEY, item_id, raw, changed.to_json()):
                 return changed
         raise VaultError("busy", "This item is in use right now. Try again in a moment.")
 
@@ -544,7 +548,7 @@ class ItemVault:
                 kind_of = "application/octet-stream"
             return KIND_FILE, base64.b64encode(data).decode(), len(data), name, kind_of
         if not text:
-            raise VaultError("invalid_input", "Type the item's value, or choose a file.")
+            raise VaultError("invalid_input", "Type the item’s value, or choose a file.")
         try:
             size = len(text.encode())
         except UnicodeEncodeError:
@@ -833,9 +837,12 @@ class ItemVault:
         swap = getattr(self.store, "hreplace", None) or getattr(self.store, "hswap", None)
         if swap is None:
             return None
-        current: VaultItem | None = item
         for _ in range(5):
-            if current is None or current.state(self._now()) != "on":
+            stored = self._stored(item.id)
+            if stored is None:
+                return None
+            raw, current = stored
+            if current.state(self._now()) != "on":
                 return None
             if current.version != item.version:
                 # A new value was saved meanwhile: the one in hand is not it.
@@ -850,9 +857,8 @@ class ItemVault:
                 last_read_at=self._now(),
                 last_read_by=caller.name[:MAX_REASON],
             )
-            if swap(INDEX_KEY, item.id, current.to_json(), taken.to_json()):
+            if swap(INDEX_KEY, item.id, raw, taken.to_json()):
                 return taken
-            current = self._get(item.id)
         return None
 
     def _give_back(self, taken: VaultItem) -> None:

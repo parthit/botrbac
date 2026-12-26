@@ -22,9 +22,9 @@ import pytest
 from pydantic import ValidationError
 
 from scoped_drive_mcp.config import Settings, setting_name
-from scoped_drive_mcp.dashboard import TEMPLATES_DIR
 from scoped_drive_mcp.mcp_oauth import REFRESH_TTL
 from scoped_drive_mcp.server import build_app
+from scoped_drive_mcp.static_assets import TEMPLATES_DIR
 from tests import dash
 from tests.conftest import BASE_URL, EVE, OWNER_EMAIL, make_settings
 from tests.test_external_sharing import _pair, people  # noqa: F401 - fixture

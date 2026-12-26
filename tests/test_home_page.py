@@ -1,5 +1,5 @@
-"""The public home page: what it says Bot RBAC is, its calls to action, the steps, the role
-table, the questions teaser, and the links signed-out visitors get in the header and footer."""
+"""The public home page: what it says Bot RBAC is, its calls to action, the steps, the access
+levels, what Bot RBAC can see, and the links signed-out visitors get in the header and footer."""
 
 import re
 
@@ -24,82 +24,94 @@ def _section(page: str, marker: str) -> str:
     return page.split(marker, 1)[1].split("</section>", 1)[0]
 
 
+def _band(page: str, title_id: str) -> str:
+    return _section(page, f'aria-labelledby="{title_id}">')
+
+
 def test_hero_says_what_bot_rbac_is_in_one_sentence(home) -> None:
     hero = _section(home, '<section class="hero">')
     assert hero.count("<h1>") == 1 and "Pick what agents see.<br>Refuse the rest.</h1>" in hero
-    # The definition is one section down, so the hero stays short.
-    define = _section(home, '<section class="audience"')
-    assert "open-source access-control gateway" in define
-    assert "role-based access control (RBAC)" in define
+    # The definition is further down, so the hero stays short.
+    covers = _band(home, "covers-title")
+    assert "open-source access-control gateway" in covers
+    assert "role-based access control (RBAC)" in covers
     # The pitch stays short and still names every assistant and service.
     sub = re.search(r'<p class="sub">(.*?)</p>', hero, re.S)
     assert sub
     assert len(sub.group(1).split()) <= 35
     for name in ("Claude,", "ChatGPT", "Drive", "Notion", "OneDrive"):
         assert name in sub.group(1), name
-    # Files lead; coding agents have their own card right below.
-    audience = _section(home, '<section class="audience"')
-    assert "Claude Code" in audience and "Codex" in audience
+    # Files lead; coding agents have their own part of the same section.
+    assert "Claude Code" in covers and "Codex" in covers
 
 
 def test_hero_has_a_secondary_call_to_action(home) -> None:
     hero = _section(home, '<section class="hero">')
     assert 'class="gsi-button" href="/login"' in hero
-    more = '<a class="btn ghost cta-more" href="/docs/how-it-works" data-track="See how it works">'
+    more = '<a class="btn ghost" href="/docs/how-it-works" data-track="See how it works">'
     assert more + "See how it works</a>" in hero
-    assert "Free and open source" in hero
 
 
-def test_closing_call_to_action_states_the_cost(home) -> None:
-    closing = _section(home, '<section class="closing"')
-    assert "Free and open source." in closing and "MIT licensed" in closing
-    assert "no billing" in closing and "Vercel’s free plan" in closing
-    assert 'href="/login"' in closing and 'href="/docs/how-it-works"' in closing
-    # The source link closes it; there is no separate open-source section after it.
-    assert "Read the code that checks every call." in closing
-    assert 'href="https://github.com/' in closing
-    assert "open-source" not in home.split('<section class="closing"', 1)[1].split("</main>", 1)[0]
+def test_the_cost_and_the_license_are_stated(home) -> None:
+    hero = _section(home, '<section class="hero">')
+    assert "Free and open source under the MIT license." in hero
+    assert 'href="https://github.com/' in hero
+    closing = _band(home, "data-title")
+    assert "Vercel’s free plan" in closing and 'href="/docs/self-hosting"' in closing
+    assert 'href="/faq"' in closing and 'href="/docs/security"' in closing
 
 
 def test_hero_buttons_come_right_after_the_pitch_and_caption(home) -> None:
     """On a phone the two buttons are on the first screen: only the pitch and the sign-in
-    caption sit between the heading and them; the trust points follow."""
+    caption sit between the heading and them; the license and the picture follow."""
     hero = _section(home, '<section class="hero">')
     order = [
         hero.index("<h1>"),
         hero.index('<p class="sub">'),
-        hero.index('<p class="disclosure short">Signing in shares only your email'),
+        hero.index('<p class="disclosure">Signing in shares only your email'),
         hero.index('<div class="ctas">'),
-        hero.index('<ul class="trust">'),
+        hero.index('<p class="cost-note">'),
+        hero.index('<figure class="mock"'),
     ]
     assert order == sorted(order)
 
 
-def test_setup_steps_are_an_ordered_list_in_the_closing_box(home) -> None:
-    closing = _section(home, '<section class="closing"')
-    steps = closing.split('<ol class="closing-steps" id="setup">', 1)[1].split("</ol>", 1)[0]
-    assert re.findall(r"<li><b>([^<]+)</b>", steps) == ["Sign in", "Connect", "Allow"]
-    assert closing.index("closing-steps") < closing.index('href="/login"')
+def test_how_it_works_is_an_ordered_list(home) -> None:
+    steps = _band(home, "how-title").split('<ol class="how-steps">', 1)[1].split("</ol>", 1)[0]
+    assert re.findall(r"<li><h3>([^<]+)</h3>", steps) == [
+        "Connect",
+        "Allow",
+        "Add your assistant",
+        "Decide",
+    ]
+
+
+def test_what_each_connection_opens_to_bot_rbac_is_said_plainly(home) -> None:
+    """Drive and Notion are limited on their own side; the others are not, and the page says
+    so in view, not behind a control."""
+    sees = _band(home, "data-title")
+    facts = dict(re.findall(r"<dt>([^<]+)</dt><dd>(.*?)</dd>", sees))
+    assert "files and folders you pick" in facts["Google Drive"]
+    assert "pages you share" in facts["Notion"]
+    assert "The whole account" in facts["OneDrive, Gmail and X"]
+    assert "only limit" in facts["OneDrive, Gmail and X"]
+    assert "<details" not in home.split("<main", 1)[1]
 
 
 def test_the_page_is_short(home) -> None:
     """The landing page says what it is, shows the dashboard, and gets out of the way: the
-    setup cards, the boundary list, the call diagram and the FAQ teaser were cut (their
-    content lives in the guides and on /faq)."""
+    detail lives in the guides and on /faq."""
     main = home.split('<main id="main">', 1)[1].split("</main>", 1)[0]
     assert main.count("<section") <= 5
-    for gone in ('class="setup"', 'class="split boundary"', 'class="diagram"', "faq-teaser"):
-        assert gone not in main, gone
-    assert 'href="/faq"' in _section(home, '<section class="closing"')
 
 
-def test_role_table_has_headers_with_scope(home) -> None:
-    roles = _section(home, '<section class="roles"')
-    assert "<table" in roles and "<caption" in roles
-    assert roles.count('<th scope="col">') == 2
-    rows = re.findall(r'<th scope="row">([^<]+)</th>', roles)
+def test_access_level_table_has_headers_with_scope(home) -> None:
+    levels = _band(home, "levels-title")
+    assert "<table" in levels and "<caption" in levels
+    assert levels.count('<th scope="col">') == 2
+    rows = re.findall(r'<th scope="row">([^<]+)</th>', levels)
     assert rows == ["Read only", "Read and edit", "Full"]
-    assert "trash" in roles and "30 days" in roles
+    assert "trash" in levels and "30 days" in levels
 
 
 def test_headings_go_in_order(home) -> None:
@@ -110,16 +122,20 @@ def test_headings_go_in_order(home) -> None:
         assert after <= before + 1, levels
 
 
+def _mock(page: str) -> str:
+    start = '<figure class="mock" aria-labelledby="mock-caption">'
+    return page.split(start, 1)[1].split("</figure>", 1)[0]
+
+
 def test_dashboard_preview_is_described_and_not_interactive(home) -> None:
-    preview = _section(home, '<section class="preview"')
-    assert '<figure class="mock" aria-labelledby="mock-caption">' in preview
+    preview = _mock(home)
     assert 'id="mock-caption"' in preview
     # A picture of the dashboard: nothing in it can be clicked or focused.
     assert "<button" not in preview and "<a " not in preview and "<input" not in preview
 
 
 def test_dashboard_preview_matches_the_real_allowed_tab_and_inbox(home) -> None:
-    preview = _section(home, '<section class="preview"')
+    preview = _mock(home)
     # The Allowed tab's own columns: name, type, how it got there, and Remove.
     rows = re.findall(
         r'<li><span class="mock-name">([^<]+)</span><span class="mock-type">[^<]+</span>'

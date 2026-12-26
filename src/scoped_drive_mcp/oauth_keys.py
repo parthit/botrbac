@@ -121,8 +121,17 @@ def _side_reads(grant_id: str) -> list[tuple[str, str | None]]:
     return [(_SIDE_KEYS[name](grant_id), None) for name in _SideValues._fields]
 
 
-# How many grants `list_grants` reads per round trip.
-_LIST_BATCH = 25
+# How many connections are read, with their side keys, per round trip.
+_LIST_BATCH = 100
+
+
+def _of_key(email: str) -> str:
+    """The ids of one account's connections, for showing them (McpOAuth._listed)."""
+    return f"oauth:of:{email}"
+
+
+# In that hash beside the ids: it has every connection the account had when it was written.
+_LISTED_ALL = "*"
 
 
 def _bounce_key(digest: str) -> str:

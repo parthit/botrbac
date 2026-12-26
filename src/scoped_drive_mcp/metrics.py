@@ -39,8 +39,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
 from .observability import HTTP_COUNTED, TOOL_OUTCOMES
-from .store import KeyValueStore
-from .store.backends import read_many
+from .store import KeyValueStore, read_many
 
 logger = logging.getLogger(__name__)
 

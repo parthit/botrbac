@@ -136,6 +136,9 @@ class FakeOneDriveApi:
         self.world = world
         self.token = token
 
+    def close(self) -> None:
+        pass
+
     def _check(self, what: str, iid: str | None) -> None:
         self.world.calls.append((what, iid))
         if self.token not in self.world.tokens:
@@ -414,7 +417,7 @@ def test_item_ids_and_scopes() -> None:
 
 
 def test_connect_form_may_redirect_to_microsoft() -> None:
-    from scoped_drive_mcp.dashboard import STRICT_CSP
+    from scoped_drive_mcp.security_headers import STRICT_CSP
 
     sources = set(STRICT_CSP.decode().replace(";", " ").split())
     assert {"https://login.microsoftonline.com"} <= sources
@@ -570,6 +573,21 @@ def test_cannot_allow_the_top_of_the_drive_or_a_shortcut(c, memstore) -> None:
     assert stored_allowlist(memstore) == {}
 
 
+def test_an_id_microsoft_cannot_read_is_not_allowed_rather_than_an_outage(
+    c, memstore, monkeypatch
+) -> None:
+    connect(c)
+
+    def unreadable(self, item_id):
+        raise OneDriveApiError(400, "invalidRequest")
+
+    monkeypatch.setattr(FakeOneDriveApi, "get_item", unreadable)
+    allow(c, "D00D!999")
+    page = c.get("/files?tab=onedrive").text
+    assert "That item can’t be allowed" in page and "didn’t answer" not in page
+    assert stored_allowlist(memstore) == {}
+
+
 def test_allow_needs_csrf(c, memstore) -> None:
     connect(c)
     r = c.post("/onedrive/allow", data={"file_id": SCHOOL})
@@ -712,6 +730,25 @@ def test_search_says_nothing_about_uncovered_hits_microsoft_returns_anyway(allow
         drive.items[f"P00F!{n}"] = item(f"P00F!{n}", f"payslip-{n}.pdf", ROOT)
     out = result(allowed, "onedrive_search", query="payslip")["structuredContent"]
     assert out == {"results": []}
+
+
+@pytest.mark.parametrize(("leaky", "said"), [(False, True), (True, False)])
+def test_search_says_when_an_allowed_folder_has_more_than_it_reads(
+    allowed, drive, monkeypatch, leaky, said
+) -> None:
+    real, asked = FakeOneDriveApi.search, []
+
+    def paged(self, query, cursor=None, folder_id=None):
+        asked.append(cursor)
+        return real(self, query, cursor, folder_id) | {"@odata.nextLink": "more"}
+
+    monkeypatch.setattr(FakeOneDriveApi, "search", paged)
+    # Only a match outside the allowed folder: the note must not give that one away.
+    drive.leaky = leaky
+    out = result(allowed, "onedrive_search", query="diary" if leaky else "essay")
+    assert asked == [None, "more", "more"]
+    assert ("note" in out["structuredContent"]) is said
+    assert bool(out["structuredContent"]["results"]) is said
 
 
 def test_search_matches_an_allowed_single_file_by_name(app, c, drive) -> None:

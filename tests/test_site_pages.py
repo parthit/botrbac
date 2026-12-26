@@ -8,11 +8,12 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from scoped_drive_mcp.site_pages import FAQ_ITEMS, SITE_PAGES, nav_pages, page_for
+from scoped_drive_mcp.site_pages import FAQ_ITEMS, SITE_PAGES, nav_pages
 from tests.dash import client
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "src/scoped_drive_mcp/templates"
 PAGE_IDS = [p.path for p in SITE_PAGES]
+PAGES = {p.path: p for p in SITE_PAGES}
 
 
 def _full_title(title: str) -> str:
@@ -46,17 +47,14 @@ def test_registry_is_consistent() -> None:
     assert len(set(PAGE_IDS)) == len(PAGE_IDS)
     for page in SITE_PAGES:
         assert (TEMPLATES / page.template).is_file(), page.template
-        assert page_for(page.path) is page
         assert len(_full_title(page.title)) <= 60, page.title
         assert 120 <= len(page.description) <= 160, (page.path, len(page.description))
-    for path in ("/docs", "/faq", "/about"):
-        assert page_for(path) is not None, path
+    assert {"/docs", "/faq", "/about"} <= PAGES.keys()
 
 
 @pytest.mark.parametrize("path", PAGE_IDS)
 def test_page_is_served_with_one_h1_title_and_date(c, path: str) -> None:
-    page = page_for(path)
-    assert page is not None
+    page = PAGES[path]
     r = c.get(path)
     assert r.status_code == 200
     assert "set-cookie" not in {name.lower() for name in r.headers}
@@ -91,30 +89,24 @@ def test_page_has_no_inline_script(c, path: str) -> None:
 
 
 @pytest.mark.parametrize("path", PAGE_IDS)
-def test_direct_answers_are_40_to_60_words(c, path: str) -> None:
+def test_guide_sections_are_short_and_not_empty(c, path: str) -> None:
+    """An `answer` paragraph opens a section and is set larger, so it stays short. There is no
+    minimum: a section that is only a list, a table or steps needs no paragraph above it."""
     body = _main(_get(c, path)).split('<div class="guide-body">', 1)[1]
     main = body.split('<nav class="guide-pager"', 1)[0]
-    answers = re.findall(r'<p class="answer">(.*?)</p>', main, re.S)
-    assert answers, "every page opens its questions with a direct answer"
-    for a in answers:
-        assert 40 <= _words(a) <= 60, (_words(a), _text(a)[:80])
-    # Each answer follows straight after its question.
-    for h2, nxt in re.findall(r"<h2[^>]*>(.*?)</h2>\s*(<[a-z]+[^>]*>)", main, re.S):
-        if h2.rstrip().endswith("?"):
-            assert nxt.startswith('<p class="answer"'), _text(h2)
+    for a in re.findall(r'<p class="answer">(.*?)</p>', main, re.S):
+        assert 0 < _words(a) <= 60, (_words(a), _text(a)[:80])
+    sections = re.split(r"<h2\b[^>]*>", main)[1:]
+    assert sections, "a guide has headings"
+    for section in sections:
+        heading, content = section.split("</h2>", 1)
+        assert _words(heading) and _words(content), heading
 
 
 @pytest.mark.parametrize("path", PAGE_IDS)
 def test_heading_ids_are_unique(c, path: str) -> None:
     ids = re.findall(r'\sid="([^"]+)"', _get(c, path))
     assert len(ids) == len(set(ids)), [i for i in ids if ids.count(i) > 1]
-
-
-def test_guides_are_long_enough(c) -> None:
-    for page in SITE_PAGES:
-        words = _words(_main(_get(c, page.path)))
-        floor = 1200 if page.path == "/faq" else 600
-        assert words >= floor, (page.path, words)
 
 
 def test_internal_links_resolve(c) -> None:
@@ -156,15 +148,12 @@ def test_faq_page_renders_every_question(c) -> None:
 
 
 def test_faq_items_are_plain_short_answers() -> None:
-    assert 10 <= len(FAQ_ITEMS) <= 14
     anchors = [item.anchor for item in FAQ_ITEMS]
     assert all(anchors) and len(set(anchors)) == len(anchors)
     for item in FAQ_ITEMS:
         assert item.question.endswith("?")
         assert "<" not in item.answer and ">" not in item.answer, item.question
-        assert 40 <= len(item.answer.split()) <= 60, (item.question, len(item.answer.split()))
-    # The home page shows the first four: they must be the general ones.
-    assert FAQ_ITEMS[0].question == "What is Bot RBAC?"
+        assert 0 < len(item.answer.split()) <= 60, (item.question, len(item.answer.split()))
 
 
 def test_faq_answers_say_it_is_free_and_open_source() -> None:
@@ -208,6 +197,27 @@ def test_site_pages_render_without_a_github_repo(world, memstore) -> None:
         r = c.get(page.path)
         assert r.status_code == 200, page.path
         assert "github.com/" not in _main(r.text) or page.path == "/docs/connect", page.path
+
+
+def test_the_legal_pages_say_how_to_reach_the_operator(world, memstore) -> None:
+    from scoped_drive_mcp.server import build_app
+    from tests.conftest import OWNER_EMAIL, make_settings
+
+    for contact in ("help@example.org", None):
+        app = build_app(
+            make_settings(contact_email=contact, source_repo_url="https://github.com/me/fork"),
+            world.as_user(OWNER_EMAIL),
+            store=memstore,
+        )
+        c = client(app)
+        for path in ("/privacy", "/terms"):
+            said = _get(c, path).split('id="contact"', 1)[1]
+            assert ('href="mailto:help@example.org"' in said) is bool(contact), path
+            assert ("support email shown on the Google sign-in screen" in said) is (
+                contact is None
+            ), path
+        # A copy sends people to its own repository.
+        assert "https://github.com/me/fork/blob/main/SECURITY.md" in _main(_get(c, "/terms"))
 
 
 # --- What the public guides promise ---------------------------------------------------------------

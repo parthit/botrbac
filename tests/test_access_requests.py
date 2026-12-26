@@ -307,7 +307,7 @@ def test_my_drive_root_itself_cannot_be_approved(c, world, p2_app) -> None:
     path = payload["approval_url"].removeprefix(BASE_URL)
     page = c.get(path).text
     assert "Allow just this item" not in page and "pick a different item" in page
-    assert "whole My Drive can't be allowed" in page
+    assert "whole My Drive can’t be allowed" in page
     assert "isn't in your Drive" not in page
     post(c, f"{path}/approve", target_id="owner-root")
     assert p2_app.state.dashboard.allowlist.entries() == {}
@@ -490,7 +490,7 @@ def test_no_access_service_without_base_url(world) -> None:
     result = mcp_call(c, "read_file", file_id="priv-secret")
     assert result["isError"] and "Forbidden" in result["content"][0]["text"]
     result = mcp_call(c, "request_access", description="d", reason="r")
-    assert result["isError"] and "not configured" in result["content"][0]["text"]
+    assert result["isError"] and "not set up on this server" in result["content"][0]["text"]
 
 
 def test_waiting_list_is_capped_like_the_history(memstore) -> None:

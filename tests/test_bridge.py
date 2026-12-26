@@ -382,8 +382,8 @@ def test_summary_counts(clock: FakeClock) -> None:
     legacy_peer_mail(box, link_id, EVE, OWNER_EMAIL, "one")
     created = box.request_link(CAROL)
     box.request_link(OWNER_EMAIL, created["invite_code"])
-    assert box.needs_approval_count(OWNER_EMAIL) == 1
-    assert box.needs_approval_count(CAROL) == 1
+    assert sum(box.needs_approval_counts(OWNER_EMAIL)) == 1
+    assert sum(box.needs_approval_counts(CAROL)) == 1
     assert box.summary(OWNER_EMAIL) == {
         "needs_approval": 1,
         "active": 2,
@@ -392,8 +392,8 @@ def test_summary_counts(clock: FakeClock) -> None:
         "unread": 0,
     }
     box.decide(OWNER_EMAIL, created["link_id"], "approve")
-    assert box.needs_approval_count(OWNER_EMAIL) == 0
-    assert box.needs_approval_count(CAROL) == 1
+    assert sum(box.needs_approval_counts(OWNER_EMAIL)) == 0
+    assert sum(box.needs_approval_counts(CAROL)) == 1
 
 
 # ---- mail between one person's assistants ---------------------------------------------
@@ -747,14 +747,15 @@ def test_the_mailbox_cannot_be_used_to_write_a_drive_sign_in() -> None:
     assert TokenVault(slot, key)._owner_any() is None
 
 
-def test_mail_saved_before_the_mailbox_had_its_own_key_is_still_read() -> None:
+def test_only_the_mailboxs_own_key_opens_mail() -> None:
+    # Text that ENCRYPTION_KEY itself opens was put there from another record, not sent.
     key, box = _vault_and_box()
     link_id = self_pair(box)
     sent = _send(box, link_id, "placeholder")
     record = json.loads(box.store.get(f"bridge:msg:{sent['msg_id']}"))
-    record["body"] = Fernet(key.encode()).encrypt(b"older note").decode()
+    record["body"] = Fernet(key.encode()).encrypt(b"not mail").decode()
     box.store.set(f"bridge:msg:{sent['msg_id']}", json.dumps(record))
-    assert _inbox(box)["messages"][0]["body"].count("older note") == 1
+    assert _inbox(box)["messages"] == []
 
 
 # ---- dashboard ---------------------------------------------------------------------

@@ -47,7 +47,7 @@ def test_a_hold_stops_the_other_assistant_and_not_its_holder() -> None:
     assert box.blocking(ME, None, ["doc"])["held_by"] == GROK.label
     # Another file in the same folder is free, and so is another person's account.
     assert box.blocking(ME, CLAUDE.grant_id, ["other", "folder", "root"]) is None
-    assert box.blocking(EVE, "g-eve", ["doc"]) is None and box.has_holds(EVE) is False
+    assert box.blocking(EVE, "g-eve", ["doc"]) is None and box.list_checkouts(EVE)["count"] == 0
 
 
 def test_a_held_folder_covers_what_is_in_it_and_cannot_be_trashed_around() -> None:
@@ -133,7 +133,7 @@ def test_a_malformed_row_is_ignored_and_then_dropped() -> None:
     box, _clock = _box()
     box.store.hset(f"bridge:holds:{ME}", "doc", "not json")
     box.store.hset(f"bridge:holds:{ME}", "two", '{"holder": 5}')
-    assert box.list_checkouts(ME)["count"] == 0 and box.has_holds(ME) is False
+    assert box.list_checkouts(ME)["count"] == 0
     _hold(box, GROK, "real")
     assert set(box.store.hgetall(f"bridge:holds:{ME}")) == {"real"}
 
