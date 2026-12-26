@@ -393,9 +393,7 @@ jobs:
 
       # Playwright and axe, pinned in tests/browser/package-lock.json.
       - name: Chromium
-        run: |
-          npm ci --ignore-scripts --prefix tests/browser
-          tests/browser/node_modules/.bin/playwright install --with-deps chromium
+        run: tests/browser/install --no-shell
 
       # run.mjs's parts and pages.mjs side by side: they mostly wait, for the guard's next look.
       - name: Extension, its link to botrbac, and the website pages
@@ -455,9 +453,7 @@ jobs:
           cache-dependency-path: tests/browser/package-lock.json
 
       - name: Chromium
-        run: |
-          npm ci --ignore-scripts --prefix tests/browser
-          tests/browser/node_modules/.bin/playwright install --with-deps chromium
+        run: tests/browser/install --only-shell
 
       - name: Every page, and the main clicks
         run: node tests/browser/dashboard/run.mjs ${{ matrix.part }}
