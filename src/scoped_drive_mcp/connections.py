@@ -3,9 +3,9 @@
 Signing in (step 1) only proves who someone is. Each entry here is a separate,
 explicit step 2: the person chooses **Connect**, Google (or later, another provider)
 shows the wider permission, and the refresh token that comes back is stored for that
-person. Google Drive is the first connection; Notion, OneDrive, X and Gmail are optional
+person. Google Drive is the first connection; Notion, OneDrive, X, Gmail and Link are optional
 (each offered only when its OAuth client is configured, see the notion/, onedrive/,
-twitter/ and gmail/ packages).
+twitter/, gmail/ and link/ packages).
 Adding another service means adding an entry here, a token slot for it, and the tools
 that use it; the sign-in step does not change.
 """
@@ -17,6 +17,9 @@ from .drive_client import ACCEPTABLE_SCOPES, DRIVE_FILE_SCOPE
 from .gmail.client import ALLOWED_SCOPES as GMAIL_ALLOWED_SCOPES
 from .gmail.client import READONLY_SCOPE as GMAIL_READONLY_SCOPE
 from .gmail.client import SCOPES as GMAIL_SCOPES
+from .link.client import ALLOWED_SCOPES as LINK_ALLOWED_SCOPES
+from .link.client import SCOPE as LINK_SCOPE
+from .link.client import SCOPES as LINK_SCOPES
 from .onedrive.client import ALLOWED_SCOPES as ONEDRIVE_ALLOWED_SCOPES
 from .onedrive.client import REQUIRED_SCOPE as ONEDRIVE_REQUIRED_SCOPE
 from .onedrive.client import SCOPES as ONEDRIVE_SCOPES
@@ -32,8 +35,8 @@ class Connection:
     name: str
     """What the person sees, e.g. "Google Drive"."""
     provider: str
-    """Who runs the consent screen: "google", "notion", "microsoft", "twitter" or "gmail"
-    (Google too, with Gmail's own OAuth client)."""
+    """Who runs the consent screen: "google", "notion", "microsoft", "twitter", "link" or
+    "gmail" (Google too, with Gmail's own OAuth client)."""
     scopes: tuple[str, ...]
     """Scopes requested in addition to the sign-in scopes."""
     required_scope: str
@@ -295,8 +298,33 @@ GMAIL = Connection(
     ),
 )
 
+LINK = Connection(
+    key="link",
+    name="Link",
+    provider="link",
+    whole="Link asks you to approve each purchase. Your limits here apply first.",
+    scopes=LINK_SCOPES,
+    required_scope=LINK_SCOPE,
+    allowed_scopes=LINK_ALLOWED_SCOPES,
+    summary="One-time cards for purchases you approve.",
+    facts=(
+        (
+            "Link gives Bot RBAC",
+            "Asking for purchases, and a one-time card for each one you approve in Link.",
+        ),
+        (
+            "Your assistants get",
+            "The card of an approved purchase, once, inside your limits.",
+        ),
+        (
+            "Bot RBAC never",
+            "Approves a purchase, sees your saved cards, or keeps a card number.",
+        ),
+    ),
+)
+
 CONNECTIONS: dict[str, Connection] = {
-    c.key: c for c in (GOOGLE_DRIVE, NOTION, ONEDRIVE, TWITTER, GMAIL)
+    c.key: c for c in (GOOGLE_DRIVE, NOTION, ONEDRIVE, TWITTER, GMAIL, LINK)
 }
 
 

@@ -213,6 +213,7 @@ Extras, all built on the same check.
 | [File lists](docs/roles.md) | One assistant sees only part of your Allowed list | Beta |
 | [Sharing](docs/sharing.md) | Pair with a person; share items or send files | Beta |
 | [Gmail](docs/gmail.md), [X](docs/twitter.md) | Read the labels, accounts and lists you allow | Experimental |
+| [Link](docs/link.md) | An assistant asks to buy one thing; you approve it in Link, and it gets a one-time card | Experimental |
 | [Vault](docs/vault.md), [Keys](docs/keys.md) | Stored values an assistant reads by asking; API keys it uses and never sees | Experimental |
 | [Mailbox and plans](docs/mailbox.md#mailbox) | Your own assistants message each other | Experimental |
 | [Tab Guard](docs/tab-guard.md) | Keeps an assistant's browser extension off sites you name | Experimental |

@@ -34,6 +34,10 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 - `/.well-known/security.txt` says where to report a security problem: GitHub's private form, and `CONTACT_EMAIL` when
   it is set.
+- **Link (experimental, off unless set up):** an assistant asks to buy one thing, you approve it in Stripe's Link,
+  and it gets a one-time card for that purchase, once. You set the most for one purchase and for 24 hours,
+  how many, and which shops, and can pause everything. Test cards until `LINK_LIVE=1`. See
+  [docs/link.md](docs/link.md).
 
 ### Changed
 

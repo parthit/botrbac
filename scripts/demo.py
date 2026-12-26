@@ -3,7 +3,7 @@
     uv run python scripts/demo.py              # http://127.0.0.1:8765, Ctrl+C stops it
     uv run python scripts/demo.py --port 9000
     uv run python scripts/demo.py --new-account     # nothing connected or allowed yet
-    uv run python scripts/demo.py --every-service   # Notion, OneDrive, X and Gmail offered
+    uv run python scripts/demo.py --every-service   # Notion, OneDrive, X, Gmail and Link offered
 
 It builds the app the way scripts/make_screenshots.py does: an in-memory store, the fake
 Drive from `tests/fake_drive.py` and a fake Google sign-in that finishes at once as

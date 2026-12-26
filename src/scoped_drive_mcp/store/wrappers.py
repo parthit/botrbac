@@ -20,6 +20,9 @@ from .keys import (
     EXTERNAL_ALLOWLIST_KEY,
     GMAIL_ALLOWLIST_KEY,
     KEY_PREFIX,
+    LINK_MARKS_KEY,
+    LINK_PURCHASES_KEY,
+    LINK_SETTINGS_KEY,
     NOTION_ALLOWLIST_KEY,
     ONEDRIVE_ALLOWLIST_KEY,
     TWITTER_ACTIONS_KEY,
@@ -164,6 +167,9 @@ _SIGNED_HASHES = frozenset(
         # Keys: where a saved API key may be sent, and which endpoints pass.
         API_KEYS_KEY,
         API_KEY_ENDPOINTS_KEY,
+        # Link: what was asked for, by which connection, and whether its card left.
+        LINK_PURCHASES_KEY,
+        LINK_MARKS_KEY,
         # The Vault (item_vault.py): each item's facts, among them whether it is paused,
         # when it ends and how many reads it has left.
         "items:index",
@@ -174,7 +180,8 @@ _SIGNED_HASHES = frozenset(
 # Single records signed like the hashes above. `drops:folder` is the one folder a saved
 # held file may be written into: the whole allowlist of the save guard.
 # `site:notice` is what every page shows from the admin (site_notice.py).
-_SIGNED_KEYS = frozenset({"drops:folder", "site:notice"})
+# `link:settings` is what the person's purchases may cost.
+_SIGNED_KEYS = frozenset({"drops:folder", "site:notice", LINK_SETTINGS_KEY})
 # Mail and held files: who a message is for, and which pieces are a held file. The text
 # and the pieces are encrypted, but the server decrypts them for whoever the record
 # names, so the record itself must be one a store writer cannot rewrite or copy to
@@ -255,7 +262,7 @@ def signs(key: str) -> bool:
 # Records that were signed from the day they existed: refused unsigned even with
 # REQUIRE_SIGNED_RECORDS off, so a hand-written download link or a swapped piece of a
 # file never reads as real.
-_NEVER_UNSIGNED_PREFIXES = ("bridge:att:", "bridge:attpart:", "bridge:attdl:", "items:")
+_NEVER_UNSIGNED_PREFIXES = ("bridge:att:", "bridge:attpart:", "bridge:attdl:", "link:", "items:")
 
 
 def _never_unsigned(key: str) -> bool:

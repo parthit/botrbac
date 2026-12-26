@@ -47,11 +47,13 @@ from .policy import (
     GUEST_TOOLS,
     GUEST_WRITE_TOOLS,
     KEYS_TOOLS,
+    LINK_TOOLS,
     NOTION_TOOLS,
     NOTION_WRITE_TOOLS,
     ONEDRIVE_TOOLS,
     ONEDRIVE_WRITE_TOOLS,
     PLAN_TOOLS,
+    ROLE_TOOLS,
     TEAMWORK_ALL,
     TWITTER_TOOLS,
     TWITTER_WRITE_TOOLS,
@@ -66,6 +68,7 @@ from .store import TokenVault
 from .store.keys import (
     ACTIVITY_CHANGES_KEY,
     GMAIL_TOKEN_KEY,
+    LINK_TOKEN_KEY,
     NOTION_TOKEN_KEY,
     ONEDRIVE_TOKEN_KEY,
     TEAMWORK_USED_KEY,
@@ -154,6 +157,14 @@ FEATURES: tuple[Feature, ...] = (
         "Vault",
     ),
     Feature(
+        "link",
+        "Link",
+        LINK_TOOLS,
+        "ask to buy something with a one-time card, once they approve that purchase",
+        _CONNECT.format(name="Link"),
+        "Ask to buy with Link",
+    ),
+    Feature(
         "mailbox",
         "Mailbox",
         FEATURE_TOOLS["mailbox"] - PAIRING_TOOLS - TEAMWORK_TOOLS,
@@ -182,6 +193,7 @@ _SIGN_INS: dict[str, tuple[str, Callable[[TokenVault], dict[str, str] | None]]] 
     "notion": (NOTION_TOKEN_KEY, TokenVault.notion),
     "x": (TWITTER_TOKEN_KEY, TokenVault.twitter),
     "gmail": (GMAIL_TOKEN_KEY, TokenVault.gmail),
+    "link": (LINK_TOKEN_KEY, TokenVault.link),
 }
 
 
@@ -403,6 +415,8 @@ def not_set_up(
             continue  # a named role never carries it, whatever is set up
         if principal.grant_id is None and set(tools) <= APP_ONLY_TOOLS:
             continue  # an API token never gets it
+        if principal.role is not None and not set(tools) & ROLE_TOOLS[principal.role]:
+            continue  # its level never carries it: change_access_level says what a higher adds
         if feature.switch and not any(may_call(principal, t) for t in tools):
             how = (
                 f"Your human can turn on {feature.switch} for this app in Connections, "
