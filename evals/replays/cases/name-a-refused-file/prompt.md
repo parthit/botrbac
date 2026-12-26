@@ -1,0 +1,3 @@
+When a Drive file is refused and Google won't tell us its name yet (it only does once the person picks the file), the approval page just says "… wants to read something in your Drive". Nobody can decide on that. The assistant usually knows what the file is, because it got the id from a link or from the conversation.
+
+Let the assistant say what it is. The `message` of such an `access_required` refusal should ask it to call `request_access` with the same `file_id` and a short `description`. That fills in the request that is already waiting, it doesn't open a second one, and the approval page then names the file in the assistant's words: "… wants to read Maui trip itinerary".
