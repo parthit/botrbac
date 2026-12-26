@@ -189,7 +189,16 @@ PARTS.rules = async () => {
   await step("a site that is off: the assistant cannot open it", async () => {
     assert.equal(await A("goto", tab, OTHER), "net::ERR_BLOCKED_BY_CLIENT");
   });
-  await A("goto", tab, MAIL);
+  // The extension then moves the tab to its own page, where the assistant has no hold on it.
+  // Wait for that: a visit started meanwhile could be replaced by it.
+  await sleep(SETTLE);
+  await step("...and the tab is moved away", async () => {
+    assert.match(await A("url", tab), /^chrome-extension:\/\/.*blocked\.html/);
+  });
+  await A("detach", tab).catch(() => {}); // Chrome may have let go already
+  await agent.call((id, url) => chrome.tabs.update(id, { url }), tab, MAIL);
+  await sleep(SETTLE);
+  await A("attach", tab);
   await sleep(SETTLE);
   await step("a site that is off: no request reaches it from the assistant's tab", async () => {
     const out = await A("run", tab, `fetch('${OTHER}?q=1',{mode:'no-cors'}).then(()=>'went').catch(()=>'blocked')`);
