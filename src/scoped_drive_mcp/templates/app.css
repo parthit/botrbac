@@ -2159,7 +2159,6 @@ form + p.small { margin-top: 10px; }
   table.allowed-table:has(> thead th.pick) td.pick { position: absolute; top: 14px; left: 14px; }
   table.allowed-table .pill { padding: 1px 8px; }
 }
-p#extras { margin-top: 20px; }
 
 .nav-signout { margin: 0; }
 .nav-signout button { width: 44px; height: 44px; padding: 0; justify-content: center; border: 0; background: transparent; color: var(--ink2); }

@@ -53,7 +53,7 @@ password still has it afterwards, so change it at the service when the work is d
 - **Other assistants are not affected.** Hours belong to one connection. An assistant you disconnect and
   connect again is a new connection with no hours: set them again.
 
-An assistant can have at most 20 rules. One connected through a [file list](roles.md) can have them for
+An assistant can have at most 20 sets of hours. One connected through a [file list](roles.md) can have them for
 Everything, Files and Mailbox.
 
 ## What the assistant sees
