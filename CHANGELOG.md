@@ -61,8 +61,15 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 - A Google Drive call that gets no answer fails within the function's time limit, so the assistant is told to try again
   instead of losing the connection.
+- When Google Drive does not answer while a new file is being made, the request is no longer sent again, which could
+  make the file twice. The assistant is told to look in the folder before it creates the file again.
 - When the database accepts a connection and never answers, a page or an assistant's call now fails within
-  seconds instead of waiting until the host stops it, and `/health/ready` answers 503 within about 5 seconds.
+  seconds instead of waiting until the host stops it, also when many requests wait at once. `/health/ready` then
+  answers 503 after about 5 seconds on Upstash and 10 on Postgres.
+- An assistant is no longer disconnected when the database fails while its sign-in is being renewed. It can try again
+  with the same token. A token that was already used still ends the connection.
+- **Keys**: when an API did what it was asked and the database then fails, the assistant gets the API's answer instead
+  of an error that makes it call again.
 - Terminal: a computer with many unsent Activity rows could never finish sending them when the database was
   slow. An upload of 500 rows now takes about a second or two there.
 - **Allow** no longer takes many seconds when other people left requests to connect unfinished.

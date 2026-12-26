@@ -285,7 +285,7 @@ nothing. Each is one Lua script on Redis and one statement on Postgres. `tests/t
 | Failure | Result |
 |---|---|
 | Store unreachable, or it does not answer (Upstash 5 s, Postgres 10 s) | Tool calls and pages fail (the allowlist cannot be read). `/health/ready` answers 503; `/health` stays 200. The rate limiter alone fails open: it guards load, not access |
-| Google unreachable or the token revoked | The tool returns an error; the dashboard says Drive failed (502). Nothing is served from cache |
+| Google unreachable or the token revoked | The tool returns an error; the dashboard says Drive failed (502). Nothing is served from cache. Each request waits up to 30 s and is tried three times, except one that makes a new file: that is sent again only when Google answered that it did not do it |
 | Record tampered with in the store | Reads as missing; the call is refused |
 | A document that tries to exhaust the parser | The child process hits its memory, CPU or time limit and is killed; the tool returns no text |
 | Misconfiguration at start | A 503 app that logs the setting names. On Vercel with no store configured it refuses to serve instead of using per-instance memory |
@@ -336,9 +336,10 @@ Written down so it is a decision, not a surprise.
   signs) exists only on `SignedStore` and is still reached with `getattr`; without `ENCRYPTION_KEY`
   (static-token deployments only) callers use the plain `swap`, so pairing updates are a
   compare-and-set there too.
-- **Refresh rotation is not transactional.** If the store fails between retiring the old refresh
-  token and saving the new one, the app's next refresh is treated as reuse and the app is
-  disconnected. It fails closed; the person reconnects the app.
+- **A refresh whose answer is lost ends the connection.** One compare-and-swap on the grant spends the
+  old refresh token (`_rotate` in `mcp_oauth.py`), so a store that fails before it costs nothing and the
+  app can send the token again. Once it is done, the old token counts as used whatever happened to the
+  answer: a copy cannot be told from a retry. It fails closed; the person reconnects the app.
 - **"Read only" apps can use the mailbox** (`send_message`, `reply`, `set_webhook`, `write_board`). Those change
   state. Moving them to the edit role is a product decision. What they can set off is limited instead: a
   message from an assistant that may do less than its reader is handled as a question for the person

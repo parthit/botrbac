@@ -820,7 +820,12 @@ class KeysService:
         secret = self._open(key)
         response = self._send(key, verb, rendered, pairs, data, extra, secret)
         if 200 <= response.status < 300:
-            self._remember(key, endpoint, verb, template, seen, int(now))
+            try:
+                self._remember(key, endpoint, verb, template, seen, int(now))
+            except Exception:  # noqa: BLE001 - the call was made: an error invites a repeat
+                # Only the endpoint's shape and use counts. What a key may call was
+                # decided above, and an endpoint not saved here is asked about later.
+                logger.warning("a key call worked and could not be noted", exc_info=True)
         return self._answer(key, verb, template, response, secret)
 
     def _send(

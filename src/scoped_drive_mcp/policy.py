@@ -19,6 +19,7 @@ from .drive_client import (
     DRIVE_CONNECTION_ENDED,
     DRIVE_UNAVAILABLE,
     BotNotConnectedError,
+    DriveNoAnswerError,
     is_connection_ended,
     is_drive_unavailable,
 )
@@ -1083,6 +1084,13 @@ def require(
             except BotNotConnectedError as exc:
                 await _record(tool=tool, decision="error", reason="bot_not_connected", **who, **ids)
                 raise CodedToolError("not_connected", exc.user_message) from None
+            except DriveNoAnswerError as exc:
+                await _record(tool=tool, decision="error", reason="drive_no_answer", **who, **ids)
+                logger.warning("tool %s: Google Drive did not answer", tool)
+                # A create is not marked retryable: the file may be there already.
+                raise CodedToolError(
+                    "upstream_error", str(exc), retryable=not exc.maybe_done
+                ) from None
             except NotionApiError as exc:
                 await _record(tool=tool, decision="error", reason="notion_error", **who, **ids)
                 logger.warning("tool %s: %s", tool, exc)

@@ -973,6 +973,48 @@ def test_blocking_an_endpoint_holds_while_a_call_to_it_is_out(service, api) -> N
     assert exc.value.payload["error"] == "keys_endpoint_blocked"
 
 
+def test_an_answer_is_returned_even_when_the_call_cannot_be_noted(
+    service, api, monkeypatch
+) -> None:
+    """The API did what was asked. An error here would have the assistant do it again."""
+    key = service.add("EXAMPLE", "", BASE, SECRET)
+    service.set_limits(key.id, "all", 100)
+    known = service.call(key.id, "POST", "/known")
+
+    class Away:
+        """The store stops answering once the API has."""
+
+        def __init__(self, inner) -> None:
+            self._inner = inner
+
+        def __getattr__(self, name: str):
+            if len(api.requests) > sent:
+                raise TimeoutError("the store did not answer")
+            return getattr(self._inner, name)
+
+    store = service.store
+    for path in ("/known", "/new"):
+        sent = len(api.requests)
+        monkeypatch.setattr(service, "store", Away(store))
+        answer = service.call(key.id, "POST", path)
+        assert answer["status"] == known["status"]
+        assert len(api.requests) == sent + 1
+        monkeypatch.setattr(service, "store", store)
+    # A block is still found before anything is sent, and a store that is away then
+    # still stops the call.
+    service.decide(key.id, shape.endpoint_id("POST", "/known"), "block")
+    sent = len(api.requests)
+    with pytest.raises(PayloadToolError) as exc:
+        service.call(key.id, "POST", "/known")
+    assert exc.value.payload["error"] == "keys_endpoint_blocked"
+    sent = -1
+    monkeypatch.setattr(service, "store", Away(store))
+    before = len(api.requests)
+    with pytest.raises(TimeoutError):
+        service.call(key.id, "POST", "/new")
+    assert len(api.requests) == before
+
+
 def test_read_calls_only_holds_while_a_write_call_is_out(service, api) -> None:
     key = service.add("EXAMPLE", "", BASE, SECRET)
     service.set_limits(key.id, "all", 100)

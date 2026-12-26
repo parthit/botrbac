@@ -474,6 +474,7 @@ _REFUSALS = {
     "notion_not_connected": "Notion isn’t connected",
     "notion_reconnect": "Notion needs to be connected again",
     "notion_error": "Notion returned an error",
+    "drive_no_answer": "Google Drive didn’t answer",
     "notion_cannot_create": "the Notion connection isn’t allowed to add pages",
     # No longer returned (rows can be added to a database); kept for older Activity rows.
     "notion_parent_unsupported": "pages can’t be added to a Notion database",

@@ -14,7 +14,7 @@ from starlette.testclient import TestClient
 
 from scoped_drive_mcp.ratelimit import allow
 from scoped_drive_mcp.server import build_app
-from scoped_drive_mcp.store import MemoryStore, PostgresStore, RedisStore
+from scoped_drive_mcp.store import MemoryStore, PostgresStore, RedisStore, backends
 from scoped_drive_mcp.store import pg_connection as pg_module
 from scoped_drive_mcp.store import redis as redis_module
 from tests.conftest import BASE_URL, OWNER_EMAIL, build_tree, make_settings
@@ -113,6 +113,38 @@ def test_a_transaction_that_gets_no_answer_does_not_wait_again_to_roll_back(slow
         slow_postgres._run(stuck)
     assert time.monotonic() - started < 2
     assert seen[0].closed and slow_postgres._idle == []
+
+
+def test_requests_side_by_side_do_not_wait_for_each_other_in_turn(monkeypatch) -> None:
+    """A database that signs people in and then goes quiet, on a new instance: every page
+    needs the tables first, and only one request at a time looks after that."""
+    if not DATABASE_URL:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    monkeypatch.setattr(pg_module, "PG_ANSWER_SECONDS", 0.6)
+    # A lock of its own: the server holds it until its statement ends, client or no client.
+    monkeypatch.setattr(backends, "PG_SCHEMA_LOCK", 251)
+    store = PostgresStore(DATABASE_URL)
+    monkeypatch.setattr(store, "_create_schema", lambda conn: conn.execute("SELECT pg_sleep(8)"))
+    ready = threading.Barrier(8)
+    took: list[float] = []
+
+    def read() -> None:
+        ready.wait()
+        started = time.monotonic()
+        with pytest.raises(pg_module.NoAnswerError):
+            store.get("anything")
+        took.append(time.monotonic() - started)
+
+    threads = [threading.Thread(target=read) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(took) == 8 and max(took) < 2  # one after the other is 4.8 seconds
+    # The next request asks for itself: the database may be back.
+    monkeypatch.undo()
+    assert store.get("anything") is None
+    store.close()
 
 
 # ---- everything but the limiter refuses ---------------------------------------------

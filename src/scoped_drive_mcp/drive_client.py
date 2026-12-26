@@ -11,7 +11,9 @@ which the dashboard uses with the owner's own credentials.
 import io
 import json
 import logging
+import random
 import re
+import ssl
 import sys
 import threading
 import time
@@ -106,6 +108,26 @@ class DriveNotFoundError(Exception):
 
 class DriveAccessError(Exception):
     """Drive refused a list because this sign-in cannot run it."""
+
+
+class DriveNoAnswerError(OSError):
+    """Google did not answer a Drive request. Its text is what an assistant is told.
+    `maybe_done`: the request made a new file, and Google may have done so all the same."""
+
+    def __init__(self, maybe_done: bool = False):
+        self.maybe_done = maybe_done
+        super().__init__(DRIVE_CREATE_UNSURE if maybe_done else DRIVE_NO_ANSWER)
+
+
+DRIVE_NO_ANSWER = "Google Drive did not answer. Try again in a moment."
+DRIVE_CREATE_UNSURE = (
+    "Google Drive did not answer, so the new file may or may not be there. Look in the folder "
+    "(list_folder) before you create it again, or there may be two."
+)
+
+
+# What the Google library raises when the network, not Google, ended a request.
+_NO_ANSWER = (TimeoutError, ConnectionError, ssl.SSLError)
 
 
 class DriveExportTooLargeError(Exception):
@@ -369,6 +391,32 @@ def oauth_credentials(
     )
 
 
+def _execute_create(request: Any) -> Any:
+    """Send a request that makes a new file. The Google library sends any request again
+    after a timeout; a create that Google was only slow to answer would then make the file
+    twice. So this one is sent again only when Google answered that it did not do it."""
+    from googleapiclient.errors import HttpError
+
+    if getattr(request, "resumable", None) is not None:
+        # A large file goes to an upload session of its own. The library repeats the call
+        # that opens the session, which makes no file, and never the bytes themselves.
+        return request.execute(num_retries=DRIVE_RETRIES)
+    tried = 0
+    while True:
+        try:
+            return request.execute(num_retries=0)
+        except HttpError as exc:
+            status = _http_status(exc)
+            if status in (502, 504):
+                # A gateway in front of Drive gave up waiting: the same as no answer.
+                raise DriveNoAnswerError(maybe_done=True) from None
+            busy = _rate_limited(exc) or status in (500, 503)
+            if not busy or tried == DRIVE_RETRIES:
+                raise
+        tried += 1
+        time.sleep(random.random() * 2**tried)  # noqa: S311 - spreads the tries out
+
+
 # Google's limit on the calls in one batch request.
 BATCH_GET_LIMIT = 100
 
@@ -403,12 +451,16 @@ class GoogleDriveClient:
         return service
 
     @staticmethod
-    def _execute(request: Any) -> Any:
+    def _execute(request: Any, creates: bool = False) -> Any:
         from googleapiclient.errors import HttpError
 
         try:
             with upstream_call("drive"):  # timed for the request's metric line
+                if creates:
+                    return _execute_create(request)
                 return request.execute(num_retries=DRIVE_RETRIES)
+        except _NO_ANSWER:
+            raise DriveNoAnswerError(maybe_done=creates) from None
         except HttpError as exc:
             if exc.resp is not None and exc.resp.status == 404:
                 raise DriveNotFoundError(str(exc.resp.status)) from None
@@ -479,7 +531,10 @@ class GoogleDriveClient:
                     files.get(fileId=ids[index], fields=mask, supportsAllDrives=True),
                     request_id=str(index),
                 )
-            batch.execute()
+            try:
+                batch.execute()
+            except _NO_ANSWER:
+                raise DriveNoAnswerError from None
         return out
 
     def list_files(
@@ -585,7 +640,8 @@ class GoogleDriveClient:
                 media_body=self._media(content, content_mime),
                 fields=fields,
                 supportsAllDrives=True,
-            )
+            ),
+            creates=True,
         )
 
     def update(

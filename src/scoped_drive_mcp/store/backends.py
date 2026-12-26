@@ -256,6 +256,8 @@ class PostgresStore:
         self._url = url
         self._ssl = _default_sslmode(url)
         self._ready = False
+        # When creating the tables last got no answer (time.monotonic).
+        self._schema_silent_at = float("-inf")
         self._lock = threading.Lock()
         self._idle: list[tuple[Any, float]] = []  # (connection, last used), newest last
         self._idle_lock = threading.Lock()
@@ -281,9 +283,17 @@ class PostgresStore:
         return conn
 
     def _ensure(self, conn: Any) -> None:
+        from .pg_connection import NoAnswerError
+
         if self._ready:
             return
+        asked = time.monotonic()
         with self._lock:
+            if self._schema_silent_at >= asked:
+                # Whoever held the lock waited the full time for an answer and got none.
+                # Waiting that long again, one request after another, would keep the last
+                # one for minutes.
+                raise NoAnswerError("the database did not answer a request just before this one")
             if self._ready:
                 # Another thread may have finished while this one waited for the lock.
                 return  # type: ignore[unreachable]
@@ -292,9 +302,13 @@ class PostgresStore:
             # unique violation on the catalog. That happens when several instances (or
             # test workers) start together on a fresh database. A transaction-level
             # advisory lock makes them take turns; the lock is released at commit.
-            with conn.transaction():
-                conn.execute("SELECT pg_advisory_xact_lock(%s)", (PG_SCHEMA_LOCK,))
-                self._create_schema(conn)
+            try:
+                with conn.transaction():
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (PG_SCHEMA_LOCK,))
+                    self._create_schema(conn)
+            except NoAnswerError:
+                self._schema_silent_at = time.monotonic()
+                raise
             self._ready = True
 
     @staticmethod

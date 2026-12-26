@@ -108,6 +108,8 @@ CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 24 * 3600
 MAX_ACCESS_TOKENS = 20
+# How often a refresh reads the grant again when something else changed it at that moment.
+ROTATE_TRIES = 5
 MAX_REDIRECTS = 16
 # Registering stores nothing. The client id is the registration itself (its name, redirect
 # addresses and time), signed with a key derived from SESSION_SECRET, so anyone may register
@@ -1205,7 +1207,9 @@ class McpOAuth:
         if self.bound_role(form.get("resource")) is None:
             raise TokenError("invalid_target", "resource must be the MCP endpoint")
         digest = hash_token(token)
-        raw = self._consume(_rt_key(digest))
+        # Only read here. The token is spent by the swap in _rotate and by nothing before
+        # it, so a store that fails on the way leaves a token the app can send again.
+        raw = self.store.get(_rt_key(digest))
         if raw is None:
             retired = self.store.get(_retired_key(digest))
             if retired:
@@ -1214,46 +1218,119 @@ class McpOAuth:
             raise TokenError("invalid_grant", "refresh token is not valid")
         try:
             saved = json.loads(raw)
-        except ValueError:
+            grant_id = str(saved.get("grant_id", ""))
+        except (ValueError, AttributeError):
             raise TokenError("invalid_grant", "refresh token is not valid") from None
-        grant = self._grant(str(saved.get("grant_id", "")))
-        if (
-            grant is None
-            or not self._may_act(grant.email)
-            or not _same(grant.client_id, client_id)
-            or grant.refresh_hash is None
-            or not _same(grant.refresh_hash, digest)
-            # A connection refreshes only for the address it was approved for.
-            or form.get("resource") != self.role_resource(grant.agent_role)
-        ):
-            if grant is not None and grant.refresh_hash is not None:
-                if not _same(grant.refresh_hash, digest):
-                    self.revoke(grant.id, reason="refresh_mismatch")
-                else:
-                    # The token itself is current; the request was wrong (another client's
-                    # id, or Drive is disconnected right now). Put it back so the grant is
-                    # not left listed with a refresh token nobody can use.
-                    left = grant.refresh_until - int(time.time())
-                    if left > 0:
-                        self.store.set(_rt_key(digest), raw, ex=left)
-            raise TokenError("invalid_grant", "refresh token is not valid")
-        remaining = grant.refresh_until - int(time.time())
-        if remaining <= 0:
-            self.revoke(grant.id, reason="expired")
-            raise TokenError("invalid_grant", "refresh token is expired")
-        self.store.set(_retired_key(digest), grant.id, ex=remaining)
-        grant.refresh_hash = None
-        return self._issue_tokens(grant, remaining=remaining)
+        return self._rotate(grant_id, digest, client_id, form.get("resource"))
 
-    def _issue_tokens(self, grant: OAuthGrant, remaining: int | None = None) -> dict[str, Any]:
+    def _rotate(
+        self, grant_id: str, digest: str, client_id: str, resource: str | None
+    ) -> dict[str, Any]:
+        """New tokens for the connection whose current refresh token is `digest`.
+
+        One step decides it: the grant changes from naming `digest` to naming the new
+        token, only if nothing changed it meanwhile. Until then nothing is spent, and the
+        new tokens are worth nothing because the grant does not name them. After it the
+        old token counts as used, so seeing it again ends the connection. Of two requests
+        with one token, a single swap succeeds; the other finds that out here and ends
+        the connection too."""
+        for _ in range(ROTATE_TRIES):
+            before = self.store.hget(GRANTS_KEY, grant_id) if grant_id else None
+            grant = self._parse_grant(grant_id, before)
+            if grant is None or before is None:
+                raise TokenError("invalid_grant", "refresh token is not valid")
+            if grant.refresh_hash is not None and not _same(grant.refresh_hash, digest):
+                used = self.store.get(_retired_key(digest)) == grant.id
+                self.revoke(grant.id, reason="refresh_reuse" if used else "refresh_mismatch")
+                raise TokenError("invalid_grant", "refresh token is not valid")
+            remaining = grant.refresh_until - int(time.time())
+            if remaining <= 0:
+                self.revoke(grant.id, reason="expired")
+                raise TokenError("invalid_grant", "refresh token is expired")
+            if (
+                grant.refresh_hash is None
+                or not self._may_act(grant.email)
+                or not _same(grant.client_id, client_id)
+                # A connection refreshes only for the address it was approved for.
+                or resource != self.role_resource(grant.agent_role)
+            ):
+                # The token may be current and only the request wrong (another client's id,
+                # or Drive is disconnected right now): it stays good for a right one.
+                raise TokenError("invalid_grant", "refresh token is not valid")
+            # Before the swap, so a token that was spent is always known to have been.
+            self.store.set(_retired_key(digest), grant.id, ex=remaining)
+            tokens, dropped = self._new_tokens(grant, remaining)
+            if self._swap_grant(grant, before):
+                self._after_rotation(grant, [_rt_key(digest), *map(_at_key, dropped)])
+                return tokens
+            # Changed meanwhile: a role marked on it, a disconnect, or the same token
+            # used by another request. The next round reads which.
+            self._tidy([_at_key(grant.access_hashes[-1]), _rt_key(str(grant.refresh_hash))])
+        # Nothing was spent, so the app may send the same token again.
+        raise TokenError("temporarily_unavailable", "try again in a moment", 503)
+
+    def _swap_grant(self, grant: OAuthGrant, before: str) -> bool:
+        """Save a grant with its new refresh token, only over the text it was read as. A
+        store call whose answer was lost may still have worked, and the store's client may
+        have sent it twice, so "no" and an error are both checked against the grant."""
+        swap = getattr(self.store, "hreplace", None) or self.store.hswap  # type: ignore[attr-defined]
+        failed: Exception | None = None
+        try:
+            if swap(GRANTS_KEY, grant.id, before, grant.to_json()):
+                return True
+        except Exception as exc:
+            failed = exc
+        now = self._grant(grant.id)
+        if now is not None and now.refresh_hash == grant.refresh_hash:
+            return True
+        if failed is not None:
+            raise failed
+        return False
+
+    def _after_rotation(self, grant: OAuthGrant, spent: list[str]) -> None:
+        """What is left once a refresh went through. The app must get its answer, so a
+        store that fails now is only logged: these records are worth nothing already."""
+        self._tidy(spent)
+        try:
+            revoked = self.store.get(_revoked_key(grant.id))
+        except Exception:  # noqa: BLE001 - whoever revokes removes the grant either way
+            logger.warning("could not check a refreshed connection", exc_info=True)
+            return
+        if revoked:
+            self.revoke(grant.id)
+            raise TokenError("invalid_grant", "this connection was removed")
+
+    def _tidy(self, keys: list[str]) -> None:
+        """Delete token records that no grant names, so nothing accepts them."""
+        try:
+            for key in keys:
+                self.store.delete(key)
+        except Exception:  # noqa: BLE001 - they end by themselves
+            logger.warning("could not delete a used token's record", exc_info=True)
+
+    def _issue_tokens(self, grant: OAuthGrant) -> dict[str, Any]:
+        """The first tokens of a connection, for the code from its approval."""
         now = int(time.time())
         if grant.refresh_until <= 0:
             grant.refresh_until = now + REFRESH_TTL
-        if remaining is None:
-            remaining = grant.refresh_until - now
+        remaining = grant.refresh_until - now
         if remaining <= 0:
             self.revoke(grant.id, reason="expired")
             raise TokenError("invalid_grant", "refresh token is expired")
+        tokens, _ = self._new_tokens(grant, remaining)
+        self._save_grant(grant)
+        if self.store.get(_revoked_key(grant.id)):
+            # Revoked while these tokens were being written: that save just put the
+            # grant back. Remove it and the new tokens again.
+            self.revoke(grant.id)
+            raise TokenError("invalid_grant", "this connection was removed")
+        return tokens
+
+    def _new_tokens(self, grant: OAuthGrant, remaining: int) -> tuple[dict[str, Any], list[str]]:
+        """Write the records of a new pair of tokens and name them on `grant`, which the
+        caller saves: they work only once that is done. Also returns the hashes of the
+        access tokens that made room."""
+        now = int(time.time())
         access = secrets.token_urlsafe(32)
         refresh = secrets.token_urlsafe(32)
         access_digest = hash_token(access)
@@ -1266,24 +1343,17 @@ class McpOAuth:
         self.store.set(_at_key(access_digest), payload, ex=access_ttl)
         payload = json.dumps({**claims, "exp": now + remaining}, separators=(",", ":"))
         self.store.set(_rt_key(refresh_digest), payload, ex=remaining)
-        grant.access_hashes.append(access_digest)
-        while len(grant.access_hashes) > MAX_ACCESS_TOKENS:
-            self.store.delete(_at_key(grant.access_hashes.pop(0)))
+        listed = [*grant.access_hashes, access_digest]
+        grant.access_hashes = listed[-MAX_ACCESS_TOKENS:]
         grant.refresh_hash = refresh_digest
         grant.last_used = utc_now()
-        self._save_grant(grant)
-        if self.store.get(_revoked_key(grant.id)):
-            # Revoked while these tokens were being written: that save just put the
-            # grant back. Remove it and the new tokens again.
-            self.revoke(grant.id)
-            raise TokenError("invalid_grant", "this connection was removed")
         return {
             "access_token": access,
             "token_type": "Bearer",
             "expires_in": access_ttl,
             "refresh_token": refresh,
             "scope": SCOPE,
-        }
+        }, listed[:-MAX_ACCESS_TOKENS]
 
     def _require_client(self, client_id: str | None) -> OAuthClientRecord:
         record = self.client(client_id)
@@ -1341,7 +1411,7 @@ class McpOAuth:
         if listed is None:
             # Whatever is used is shown, also one approved by a server from before
             # connections were listed by account.
-            self.store.hset(_of_key(grant.email), grant.id, "1")
+            self._list_grant(grant)
         return Principal(
             # From the registered name, which never changes, so the activity log keeps
             # matching this app after the owner renames it.
@@ -1791,9 +1861,18 @@ class McpOAuth:
         return grant
 
     def _save_grant(self, grant: OAuthGrant) -> None:
-        # In the account's list first, so it is never there without being shown.
-        self.store.hset(_of_key(grant.email), grant.id, "1")
+        # In the account's list first, so it is there without being shown only if that
+        # failed, and then until its next use or the daily sweep.
+        self._list_grant(grant)
         self.store.hset(GRANTS_KEY, grant.id, grant.to_json())
+
+    def _list_grant(self, grant: OAuthGrant) -> None:
+        """Put a connection in its account's list. The list only decides what is shown
+        (`_listed`), so a store that fails here does not fail the request."""
+        try:
+            self.store.hset(_of_key(grant.email), grant.id, "1")
+        except Exception:  # noqa: BLE001 - see above
+            logger.warning("could not list a connection for its account", exc_info=True)
 
     def _consume(self, key: str) -> str | None:
         return self.store.getdel(key)

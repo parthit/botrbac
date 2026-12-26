@@ -24,7 +24,8 @@ in its own store, and answers two health checks.
   the log names the setting, never its value) or `"reason":"storage_missing"` (on Vercel with no
   database connected).
 - **`/health/ready`** (and `/readyz`) also makes one cheap read from the store, and answers 503
-  `{"status":"unavailable"}` when the store cannot be reached. The answer is reused for 5 seconds, so
+  `{"status":"unavailable"}` when the store cannot be reached or does not answer (after 5 seconds on
+  Upstash, 10 on Postgres). The answer is reused for 5 seconds, so
   probing it often does not turn into store traffic. A server that could not start answers its
   start-up 503 here too.
 

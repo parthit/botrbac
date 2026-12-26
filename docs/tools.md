@@ -278,7 +278,8 @@ as `null` counts as left out.
 | `invalid_input` | an argument is wrong | fix the argument and call again |
 | `not_connected` | Google Drive is not connected, or Google ended the connection | tell the human to connect (or reconnect) it in **Connections**, under **Services** |
 | `notion_unsupported` | Notion cannot serve this page or database | tell the human |
-| `upstream_error` | Notion, OneDrive, X or Gmail failed (`retryable: true`) | try again in a moment |
+| `upstream_error` | Google Drive did not answer, or Notion, OneDrive, X or Gmail failed (`retryable: true`) | try again in a moment |
+| `upstream_error` with `retryable: false` | Google Drive did not answer while a new file was being made, so it may be there already | look in the folder first; create it again only if it is not there |
 | `unknown_tool` | there is no tool with that name | use a name from the tool list |
 | `tool_error` | the call failed in a way with no code of its own | tell the human |
 | `internal_error` | the server failed unexpectedly (`retryable: false`) | tell the human; do not loop on it |
