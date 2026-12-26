@@ -67,7 +67,7 @@ setup may name a case or its fix.
 
 ## Results so far
 
-2026-12-26, one or two runs a case, 42 runs in all ([raw](results/2026-12-26.json)).
+2026-12-26, one or two runs a case, 52 runs in all ([raw](results/2026-12-26.json)).
 
 Full replay:
 
@@ -89,11 +89,21 @@ each: 39 without the skill, 67 with it (`older-model-skill`).
 
 On those two cases alone `current` scored 22 over three runs.
 
+The same on the five `holdout` cases, one run each, run once after the `skill` setup was written:
+
+| Setup | Runs | Score |
+|---|---|---|
+| `current` | 5 | 70 |
+| `skill` | 5 | 100 |
+
+`current` left four faults in (`files-on-messages` 2 of 4, `push-notifications` 0 of 2); `skill` left none.
+
 - **On today's model the recorded faults do not come back** in a full replay. The older model repeats some of
   them, so the cases can tell good work from bad, and the newer model is a large part of why.
-- **The `skill` setup found every fault left in shipped work** in three runs, where `current` missed most of them.
-  It helped the older model less. It costs about twice as much a run. Three runs a side is a hint, not a result.
+- **The `skill` setup found every fault left in shipped work**, on the two `tune` cases and again on the five
+  `holdout` cases, where `current` missed some. It helped the older model less. It costs about 1.7 times as much
+  a run. Eight runs is still few.
 - The blinded reviewer found 0.6 things a run above a nit in `current` full replays (15 runs). Each is one pass
   and has not been confirmed. The `skill` runs were not reviewed: the usage window ran out.
-- `checklist`, `hook` and `builtin-review` have **not been run**. Four `holdout` cases have never been run, so
-  nothing here is confirmed on cases the setups were not written against.
+- `checklist`, `hook` and `builtin-review` have **not been run**. The `holdout` cases have now been used for
+  `skill`, so they no longer confirm anything about a setup changed after seeing these results.
