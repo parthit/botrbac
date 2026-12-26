@@ -767,6 +767,7 @@ def build_dashboard(ctx: DashboardContext) -> Starlette:
         Route("/push/subscribe", csrf_protected(push.push_subscribe), methods=["POST"]),
         Route("/push/unsubscribe", csrf_protected(push.push_unsubscribe), methods=["POST"]),
         Route("/requests", owner_only(reqs.requests_page), methods=["GET"]),
+        Route("/requests/deny", csrf_protected(reqs.requests_deny), methods=["POST"]),
         Route("/requests/{rid}", owner_only(reqs.request_detail), methods=["GET"]),
         Route("/requests/{rid}/approve", csrf_protected(reqs.request_approve), methods=["POST"]),
         Route("/requests/{rid}/deny", csrf_protected(reqs.request_deny), methods=["POST"]),

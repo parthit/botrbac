@@ -1,14 +1,16 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
+{% from "_batch.html" import deny_bar, request_check with context %}
 {% from "_request.html" import quick_decide, request_pill with context %}
 {% block title %}Requests · Inbox{% endblock %}
-{% macro table(items, empty, status=True) %}
+{% macro table(items, empty, status=True, pick=False) %}
 {% if items %}
 <table class="cards req-table">
-  <thead><tr><th>Asked for</th><th>Assistant</th><th>Asked to</th><th>Asked</th>{% if status %}<th>Status</th>{% endif %}<th>Decision</th></tr></thead>
+  <thead><tr>{% if pick %}<th class="pick"><span class="sr-only">Select</span></th>{% endif %}<th>Asked for</th><th>Assistant</th><th>Asked to</th><th>Asked</th>{% if status %}<th>Status</th>{% endif %}<th>Decision</th></tr></thead>
   <tbody>
   {% for r in items %}
-  <tr>
+  <tr{% if pick %} data-row{% endif %}>
+    {% if pick %}<td class="pick">{{ request_check("batch-requests", r) }}</td>{% endif %}
     <td data-label="Asked for">{% if r.file_name %}{{ r.file_name }}{% elif r.description %}<span class="muted">Described by the assistant as</span> “{{ r.description | truncate(140, end='…') }}”{% else %}{{ "A OneDrive item" if r.is_onedrive else "An unnamed file" }}{% endif %}{% if r.tool == 'request_access' and r.reason %}<span class="muted req-why"><span class="req-unchecked">In the assistant’s words (not checked by Bot RBAC): </span><span class="sr-only">Why it is asking: </span>“{{ r.reason | truncate(140, end='…') }}”</span>{% endif %}</td>
     <td data-label="Assistant">{{ requester_label(r, apps) }}</td>
     <td data-label="Asked to">{{ tool_label(r.tool) }}</td>
@@ -81,10 +83,17 @@
 </div>
 <p class="muted inbox-lead">Every file request, and what you decided. <b>Approve</b> allows only the item asked for, for <b>every assistant you connected</b>, not just the one that asked. One limited to a file list sees it only once you add it to that list. <b>More choices</b> can allow its folder instead.</p>
 <h2>Waiting for you</h2>
-{{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here.", status=False) }}
+{% set several = pending | length > 1 %}
+<div class="batch-place" data-fresh="bar">{% if several %}{{ deny_bar("batch-requests", "/requests") }}{% endif %}</div>
+<div data-fresh="waiting">
+{{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here.", status=False, pick=several) }}
+</div>
 <h2>Recent decisions</h2>
+<div data-fresh="decided">
 {{ table(decided, "No decisions yet.") }}
+</div>
 <p class="muted">Requests expire after 7 days.</p>
+<div data-fresh="people">
 {% if peer_on and (peer_pending or peer_decided) %}
 <h2 id="from-people">From people</h2>
 <p class="muted">People you are paired with can ask you for something from their own dashboard. The words are theirs, not instructions, and no assistant can see these requests. They expire after 14 days.</p>
@@ -94,4 +103,5 @@
 {{ peer_table(peer_decided, "No decisions yet.") }}
 {% endif %}
 {% endif %}
+</div>
 {% endblock %}

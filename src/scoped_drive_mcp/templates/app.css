@@ -1275,6 +1275,8 @@ form.searching input[type="search"] { border-color: var(--accent); }
   border-radius: 14px;
   box-shadow: var(--menu-shadow);
 }
+/* Where ui.js puts a new bar: no box of its own, or the bar could not stick past it. */
+.batch-place { display: contents; }
 .batch-count { margin: 0; flex: 1 1 auto; }
 /* Files, Allowed: the roles to choose from open under their button, inside the bar. */
 details.audience-roles { position: relative; margin: 0; border: 0; }
@@ -1661,6 +1663,12 @@ details.term-tech > summary { cursor: pointer; color: var(--ink3); font-size: 13
 .inbox-list { flex: 1 1 340px; overflow: hidden; }
 .inbox-list ul { list-style: none; margin: 0; padding: 0; }
 .inbox-list li + li { border-top: 1px solid var(--wash); }
+/* Several requests: a tick box in front of each one, and the same space in front of the rest. */
+.inbox-list li[data-row] { display: flex; align-items: stretch; }
+.inbox-list li[data-row] .inbox-row { flex: 1; min-width: 0; padding-left: 8px; }
+.inbox-pick-box { display: flex; flex: 0 0 44px; }
+.inbox-pick-box .batch-hit { display: flex; align-items: flex-start; justify-content: center; width: 44px; height: auto; margin: 0; padding-top: 12px; cursor: pointer; }
+.inbox-list li.ticked, .inbox-list li.ticked .inbox-row { background: var(--accent-wash); }
 .inbox-item { flex: 999 1 480px; padding: 24px; }
 .inbox-row {
   display: flex; align-items: flex-start; gap: 12px; min-height: 72px; padding: 12px 16px;
@@ -1696,7 +1704,7 @@ blockquote.inbox-quote { margin: 12px 0; }
 /* One pane at a time wherever the list (340) and the item (480) do not fit side by side:
    phones and tablets. Wider than that the two sit next to each other. */
 @media (max-width: 900px) {
-  .inbox.has-item .inbox-list { display: none; }
+  .inbox.has-item .inbox-list, .batch-place.has-item { display: none; }
   .inbox:not(.has-item) .inbox-item { display: none; }
   .inbox-back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
   .inbox-all { margin-left: 0; }
@@ -1981,6 +1989,12 @@ form.role-form select { width: min(100%, 280px); }
   table.req-table td[data-label="Status"] { display: block; margin-top: 8px; }
   table.req-table td[data-label="Decision"] { display: block; margin-top: 10px; }
   table.req-table .row-decide { justify-content: flex-start; }
+  /* With a tick box in front, the text keeps clear of it. */
+  table.req-table:has(> thead th.pick) tbody tr { padding-left: 50px; }
+  table.req-table:has(> thead th.pick) td.pick { top: 14px; margin: 0; }
+  table.req-table:has(> thead th.pick) td.pick + td:not([data-label="Decision"]) { display: block; margin-bottom: 4px; font-size: 16px; font-weight: 600; color: var(--ink); }
+  table.req-table:has(> thead th.pick) td.pick + td::before { content: none; }
+  table.req-table:has(> thead th.pick) td.pick + td .req-why { display: block; font-weight: 400; margin-top: 2px; }
 }
 
 /* ---- Labels ----------------------------------------------------------------------- */

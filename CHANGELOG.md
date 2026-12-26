@@ -44,6 +44,7 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Added
 
+- **Deny several requests at once.** With two or more waiting, tick them in **Inbox** or **Requests** and choose **Deny**.
 - `/.well-known/security.txt` says where to report a security problem: GitHub's private form, and `CONTACT_EMAIL` when
   it is set.
 
@@ -81,6 +82,8 @@ lists everything you have to do yourself. How to move a copy to a release is in
 
 ### Fixed
 
+- An Inbox left open, such as the app on your Home Screen, shows a new request and the new count by itself. Before, it
+  kept the old list until you went to another page.
 - When deleting an account has to be repeated, the page after the last try still names the services that did not confirm
   that access ended. Before, only the first page did. A service is also named when its step failed.
 - Someone whose address has a `|` can pair assistants and use the Mailbox, and someone whose address has a `#` can open
