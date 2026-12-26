@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import policy, session, state
+from botrbac_cli import child, policy, session, state
 from botrbac_cli.coverage import AgentConfig, backup_file, unguarded, wrap
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
@@ -142,6 +142,71 @@ def test_ctrl_c_is_left_to_the_agent(home) -> None:
     _out, err = run.communicate(timeout=30)
     assert (home / "finished").exists() and run.returncode == 7
     assert "Traceback" not in err
+
+
+_COUNTS_INTERRUPTS = """
+import pathlib, signal, time
+def note(*_):
+    with open("interrupts", "a") as f: f.write("x")
+signal.signal(signal.SIGINT, note)
+pathlib.Path("started").touch()
+end = time.time() + 60
+while time.time() < end: time.sleep(0.05)
+"""
+
+
+@pytest.mark.parametrize("group", [False, True])
+def test_an_interrupt_that_is_not_ctrl_c_ends_the_run(home, group) -> None:
+    """`kill -INT`, to botrbac alone or to all its programs, with no terminal in sight. The
+    agent never gets the interrupt twice."""
+    log_in_offline()
+    _cache()
+    run = subprocess.Popen(  # noqa: S603
+        [*CLI, "run", "--role", "reviewer", "--", sys.executable, "-c", _COUNTS_INTERRUPTS],
+        start_new_session=True,
+        stderr=subprocess.DEVNULL,
+    )
+    deadline = time.time() + 20
+    while not (home / "started").exists() and time.time() < deadline:
+        time.sleep(0.05)
+    (os.killpg if group else os.kill)(run.pid, signal.SIGINT)
+    assert run.wait(timeout=20) == 128 + signal.SIGTERM
+    seen = (home / "interrupts").read_text() if (home / "interrupts").exists() else ""
+    assert seen == ("x" if group else "")
+
+
+# Makes the terminal it was given its own, as a shell's is, and becomes the command.
+_IN_A_TERMINAL = """
+import fcntl, os, sys, termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+os.execv(sys.argv[1], sys.argv[1:])
+"""
+
+
+def test_ctrl_c_in_a_terminal_reaches_the_agent_once_and_does_not_end_it(home) -> None:
+    log_in_offline()
+    _cache()
+    keyboard, terminal = os.openpty()
+    agent = [sys.executable, "-c", _COUNTS_INTERRUPTS]
+    run = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", _IN_A_TERMINAL, *CLI, "run", "--role", "reviewer", "--", *agent],
+        stdin=terminal,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.time() + 20
+        while not (home / "started").exists() and time.time() < deadline:
+            time.sleep(0.05)
+        os.write(keyboard, b"\x03")
+        time.sleep(child.GRACE + 1)
+        assert (home / "interrupts").read_text() == "x"
+        assert run.poll() is None  # still going
+    finally:
+        os.killpg(run.pid, signal.SIGKILL)
+        run.wait()
+        os.close(keyboard)
+        os.close(terminal)
 
 
 def test_run_of_something_that_is_not_a_program(home, capfd) -> None:
@@ -343,6 +408,71 @@ def test_wrap_and_doctor_leave_a_file_of_another_shape_alone(home, text, capsys)
     assert ".mcp.json" in (err := capsys.readouterr().err) and "left as it is" in err
     assert (home / ".mcp.json").read_bytes() == raw
     assert unguarded(home) == []
+
+
+HALF_AN_EMOJI = (
+    '{"history": "cut \\ud83d", "name": "Zoë", "mcpServers": {"gh": {"command": "npx"}}}'
+)
+
+
+def test_wrap_and_the_hook_keep_text_that_is_not_utf_8(home) -> None:
+    """JavaScript cuts a text in the middle of an emoji and saves the half as \\ud83d."""
+    mcp = home / ".mcp.json"
+    mcp.write_text(HALF_AN_EMOJI)
+    before = json.loads(HALF_AN_EMOJI)
+    assert main(["wrap", "claude-code"]) == 0
+    after = json.loads(mcp.read_text())
+    assert (after["history"], after["name"]) == (before["history"], before["name"])
+    assert list(after["mcpServers"]) == ["botrbac"]
+    assert state.read_json("config.json")["servers"] == {"gh": {"command": "npx", "args": []}}
+    settings = home / ".claude" / "settings.json"
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text(HALF_AN_EMOJI)
+    assert main(["hooks", "install", "claude-code"]) == 0
+    installed = json.loads(settings.read_text())
+    assert installed["hooks"]["PreToolUse"] and installed["history"] == before["history"]
+
+
+def test_wrap_reads_a_file_that_starts_with_a_bom(home) -> None:
+    (home / ".mcp.json").write_bytes(b'\xef\xbb\xbf{"mcpServers": {"gh": {"command": "npx"}}}')
+    assert main(["wrap", "claude-code"]) == 0
+    assert "gh" in state.read_json("config.json")["servers"]
+
+
+def _while_the_lock_is_free(monkeypatch, act) -> None:
+    """Run `act` once, right before config.json is locked: another botrbac got in first."""
+    real = state.file_lock
+
+    def lock(name):
+        nonlocal act
+        first, act = act, None
+        if first is not None and name == ".config.json.lock":
+            first()
+        return real(name)
+
+    monkeypatch.setattr(state, "file_lock", lock)
+
+
+def test_two_wraps_at_once_keep_both_servers(home, monkeypatch) -> None:
+    configs = []
+    for who in ("a", "b"):
+        path = home / who / ".mcp.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"mcpServers": {"gh": {"command": f"from-{who}"}}}))
+        configs.append(AgentConfig("claude-code", path, "json"))
+    _while_the_lock_is_free(monkeypatch, lambda: wrap(configs[1]))
+    assert wrap(configs[0])["moved"] == [("gh", "gh-2")]
+    servers = state.read_json("config.json")["servers"]
+    assert {spec["command"] for spec in servers.values()} == {"from-a", "from-b"}
+
+
+def test_two_adds_of_one_name_at_once_keep_the_first(home, monkeypatch, capsys) -> None:
+    _while_the_lock_is_free(
+        monkeypatch, lambda: main(["servers", "add", "gh", "--", "first", "--key", "k"])
+    )
+    assert main(["servers", "add", "gh", "--", "second"]) == 1
+    assert "already a server called gh" in capsys.readouterr().err
+    assert state.read_json("config.json")["servers"]["gh"]["command"] == "first"
 
 
 def test_two_backups_in_one_second_keep_the_first_file(home, monkeypatch) -> None:

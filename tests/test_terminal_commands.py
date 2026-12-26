@@ -206,6 +206,40 @@ def test_unreadable_commands_are_refused(command, why) -> None:
         programs(command)
 
 
+@pytest.mark.parametrize(
+    ("given", "allowed"),
+    [
+        ({"cmd": "ls -la"}, True),
+        ({"cmd": ["bash", "-lc", "ls -la"]}, True),
+        ({"cmd": "curl https://x.example"}, False),  # not in the role
+        ({"cmd": "ls > ~/.bashrc"}, False),  # a protected file
+        ({"cmd": ["bash", "-lc", "cd ~ && ls > .bashrc"]}, False),
+        # Two commands: whichever runs, the other one was not it.
+        ({"command": "ls", "cmd": "curl https://x.example"}, False),
+        ({"command": "curl https://x.example", "cmd": "ls"}, False),
+        ({"command": None, "cmd": "curl https://x.example"}, False),
+    ],
+)
+@pytest.mark.parametrize("tool", ["exec_command", "shell", "some_runner"])
+def test_a_command_under_cmd_is_checked_like_one_under_command(home, tool, given, allowed) -> None:
+    cache_policy(["codex/*", "cmd/ls"])
+    raw = json.dumps({"tool_name": tool, "tool_input": given})
+    assert check("codex", raw, None, True)[0] is allowed
+
+
+def test_neither_of_two_commands_may_touch_a_protected_file(home) -> None:
+    cache_policy(["*"])
+    for given in (
+        {"command": "ls", "cmd": ["rm", "~/.bashrc"]},
+        {"command": ["rm", "~/.bashrc"], "cmd": "ls"},
+        {"command": "ls", "cmd": "cd ~; rm .bashrc"},
+    ):
+        for tool in ("exec_command", "some_runner"):
+            raw = json.dumps({"tool_name": tool, "tool_input": given})
+            allowed, why = check("codex", raw, None, True)
+            assert not allowed and "protects" in why, (tool, given)
+
+
 def test_command_text_shapes() -> None:
     assert command_text({"tool_input": {"command": "gh pr list"}}) == "gh pr list"
     assert command_text({"args": {"command": "ls"}}) == "ls"
@@ -214,6 +248,12 @@ def test_command_text_shapes() -> None:
         "gh pr list"
     )
     assert command_text({"tool_input": {"command": ["gh", "pr", "list"]}}) == "gh pr list"
+    # Codex's exec_command says `cmd`.
+    assert command_text({"tool_input": {"cmd": "gh pr list"}}) == "gh pr list"
+    # Both: only a call where they say the same can be read.
+    assert command_text({"tool_input": {"command": "ls", "cmd": "ls"}}) == "ls"
+    assert command_text({"tool_input": {"command": "ls", "cmd": "rm x"}}) is None
+    assert command_text({"tool_input": {"command": None, "cmd": "rm x"}}) is None
     assert command_text({"tool_input": {}}) is None
     assert command_text("x") is None
     assert is_shell_tool("claude-code", "Bash")
