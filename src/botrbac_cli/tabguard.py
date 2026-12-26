@@ -28,9 +28,10 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from . import state
-from .chrome import ChromePolicyError, missing_policy, role_rules
+from .chrome import ChromePolicyError, is_extension_id, missing_policy, role_rules
 from .coverage import installed_command
 from .patterns import TAB_GUARD_SERVER, host_in, limits_browser
+from .policy import site
 
 HOST_NAME = "com.botrbac.tab_guard"
 # The id Chrome gives the extension in tab_guard_extension/: fixed by the `key` in its
@@ -65,10 +66,6 @@ class TabGuardError(Exception):
 def extension_dir() -> Path:
     """The folder to load in chrome://extensions."""
     return Path(__file__).resolve().parent / "tab_guard_extension"
-
-
-def is_extension_id(value: str) -> bool:
-    return len(value) == 32 and all("a" <= c <= "p" for c in value)
 
 
 def hosts_dir(browser: str, folder: str | None = None) -> Path:
@@ -141,12 +138,6 @@ def installed_in() -> list[str]:
 # ---- the host -----------------------------------------------------------------------
 
 
-def _site() -> str:
-    creds = state.read_json("credentials.json")
-    server = creds.get("server") if isinstance(creds, dict) else None
-    return server.rstrip("/") if isinstance(server, str) else ""
-
-
 def _check_in() -> None:
     """Start `botrbac sync` (fetch the role, send waiting rows), at most once a minute, and
     do not wait for it. The browser being open is what keeps a computer without a gateway
@@ -190,7 +181,7 @@ def _rules() -> dict[str, Any]:
         "role": name,
         "rules": rules,
         "limits": limits_browser(rules),
-        "site": _site(),
+        "site": site(),
         # Which browser is asking is not known: every one the extension is linked in.
         "note": policy_note(rules, installed_in() or ["chrome"]),
     }

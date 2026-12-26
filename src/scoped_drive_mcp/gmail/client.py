@@ -231,6 +231,7 @@ class GmailOAuth:
 
 
 class GmailApi(Protocol):
+    def close(self) -> None: ...
     def profile(self) -> dict[str, Any]: ...
     def labels(self) -> dict[str, Any]: ...
     def label(self, label_id: str) -> dict[str, Any]: ...
@@ -355,13 +356,14 @@ def _error_code(data: object) -> str:
 
 
 class _TextOnly(HTMLParser):
-    """The visible text of an HTML body. Scripts, styles and the head are dropped; links
+    """The visible text of an HTML body. Scripts, styles and the title are dropped; links
     are kept as text, with their address after them. Nothing is fetched."""
 
     _BLOCK = frozenset(
         {"p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote"}
     )
-    _SKIP = frozenset({"script", "style", "head", "title"})
+    # Not "head": its end tag is optional, and all of its text is in these three.
+    _SKIP = frozenset({"script", "style", "title"})
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)

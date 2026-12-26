@@ -45,7 +45,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from .coverage import GATEWAY_NAME, backup_file, is_gateway, servers_in, write_atomic
+from .coverage import (
+    GATEWAY_NAME,
+    backup_file,
+    is_gateway,
+    json_text,
+    read_settings,
+    servers_in,
+    write_atomic,
+)
 from .patterns import normalize_server
 
 # The agents botrbac knows. Their names are what audit rows carry in `agent`.
@@ -79,7 +87,7 @@ _PROGRAMS = {
     "gemini": ("gemini",),
     "cursor": ("cursor-agent", "cursor"),
 }
-# Cursor's shell, as `check` sees it (shellcmd.SHELL_TOOLS lists it for cmd/ rules).
+# Cursor's shell, as `check` sees it (listed in shellcmd.SHELL_TOOLS).
 CURSOR_SHELL = "Shell"
 CURSOR_READ = "Read"
 
@@ -137,23 +145,11 @@ def _entry(agent: str, block_unguarded: bool) -> dict[str, Any]:
 # ---- install and remove --------------------------------------------------------------
 
 
-def _load(path: Path) -> tuple[dict[str, Any], str | None]:
-    if not path.exists():
-        return {}, None
-    before = path.read_text()
-    try:
-        data = json.loads(before or "{}")
-    except ValueError as exc:
-        raise ValueError(f"{path} is not valid JSON; it was left as it is") from exc
-    if not isinstance(data, dict):
-        raise ValueError(f"{path} is not a JSON object; it was left as it is")
-    return data, before
-
-
 def install(agent: str, path: Path, block_unguarded: bool = True) -> dict[str, Any]:
     """Add (or update) botrbac's hook in this agent's file, keeping everything else.
     Writes, and backs up, only when something changes."""
-    data, before = _load(path)
+    data = read_settings(path)
+    before = json.dumps(data)
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict) or any(
         not isinstance(hooks.get(e, []), list) for e in HOOK_EVENTS[agent]
@@ -168,19 +164,19 @@ def install(agent: str, path: Path, block_unguarded: bool = True) -> dict[str, A
     for event in HOOK_EVENTS[agent]:
         kept = [e for e in hooks.get(event) or [] if not _ours(agent, e)]
         hooks[event] = [*kept, _entry(agent, block_unguarded)]
-    if before is not None and json.loads(before or "{}") == data:
+    if json.loads(before) == data:
         return {"file": str(path), "backup": None, "changed": False}
-    backup = backup_file(path) if before is not None else None
-    write_atomic(path, json.dumps(data, indent=2) + "\n")
+    backup = backup_file(path)
+    write_atomic(path, json_text(data))
     return {"file": str(path), "backup": backup, "changed": True}
 
 
 def remove(agent: str, path: Path) -> dict[str, Any]:
     """Take out the hook `install` added, leaving everything else."""
     unchanged = {"file": str(path), "backup": None, "changed": False}
-    data, before = _load(path)
+    data = read_settings(path)
     hooks = data.get("hooks")
-    if before is None or not isinstance(hooks, dict):
+    if not isinstance(hooks, dict):
         return unchanged
     changed = False
     for event in HOOK_EVENTS[agent]:
@@ -198,7 +194,7 @@ def remove(agent: str, path: Path) -> dict[str, Any]:
     if not hooks:
         del data["hooks"]
     backup = backup_file(path)
-    write_atomic(path, json.dumps(data, indent=2) + "\n")
+    write_atomic(path, json_text(data))
     return {"file": str(path), "backup": backup, "changed": True}
 
 
@@ -210,7 +206,7 @@ def cmd_hooks(args: Any) -> int:
     """`botrbac hooks install|remove codex|gemini|cursor [--user]`."""
     import sys
 
-    from .hooks import expect_hook
+    from .hooks import expect_hook, login_note
 
     agent = normalize_server(args.agent)
     if agent == "gemini-cli":
@@ -250,6 +246,8 @@ def cmd_hooks(args: Any) -> int:
             print(f"Backup: {result['backup']}")
     for line in _after_install(agent):
         print(line)
+    if login_note():
+        print(login_note())
     return 0
 
 

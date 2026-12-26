@@ -523,7 +523,7 @@ class PolicyOps:
         else:
             # As in open(): the type is checked on an O_PATH handle first. Opening a FIFO for
             # writing would wait for a reader, and this filesystem runs one operation at a time,
-            # so every file operation in the sandbox would hang (audit 2026-12-17).
+            # so every file operation in the sandbox would hang.
             with self._at(rel, "truncate") as (dir_fd, name):
                 handle = os.open(name, _O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
             try:
@@ -602,16 +602,16 @@ class PolicyOps:
             return "a symlink must point inside the shared folder"
         rules = self._rules()
         if rules.denied(split(lands)) or rules.access(split(lands)) is Access.NONE:
-            # Hidden by a rule, or by no rule allowing it (audit 2026-12-17).
+            # Hidden by a rule, or by no rule allowing it.
             return "a symlink may not point at a hidden path"
         if rules.protected(split(lands)):
             # Your editor or formatter, following the link on your disk, would write there.
             return "a symlink may not point at a file that runs code later (git hooks, .envrc, ...)"
         # The check above is on the target as written. A symlink on the way (`up -> ..`, then
         # `key -> up/secret/key`) would make it land somewhere else on your disk, so the target
-        # is walked in the real folder, and a symlink anywhere on it is refused (audit
-        # 2026-12-17). The same trick the other way round, a folder on an earlier link's target
-        # turned into a symlink afterwards, is refused by `_passed_through`.
+        # is walked in the real folder, and a symlink anywhere on it is refused. The same trick
+        # the other way round, a folder on an earlier link's target turned into a symlink
+        # afterwards, is refused by `_passed_through`.
         return (
             self._through_symlink(rel, parts[ups:], ups)
             or self._passed_through(rel)
@@ -757,7 +757,7 @@ class PolicyOps:
                 moved_links = self._check_folder_move(old_rel, new_rel, old_dir, old_name)
             elif stat.S_ISLNK(st.st_mode):
                 # A relative target means another place once the link moves: `a/b/l -> ../../x`
-                # moved to `l` would point outside the folder (audit 2026-12-11).
+                # moved to `l` would point outside the folder.
                 target = os.readlink(old_name, dir_fd=old_dir)
                 why = self._moved_link_problem(new_rel, target)
                 if why:

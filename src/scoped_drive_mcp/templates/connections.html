@@ -151,7 +151,7 @@
 </div>
 {% endif %}
 
-{% if assistants %}<p class="small muted autosave-note" hidden>Changes save by themselves.</p>{% endif %}
+{% if assistants %}<p class="small muted autosave-note" hidden>Changes save automatically.</p>{% endif %}
 {% for a in assistants %}
 <article class="card" id="app-{{ a.id }}">
   <div class="card-head">
@@ -190,21 +190,20 @@
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_mailbox" value="on"{% if a.features.mailbox %} checked{% endif %}> <span>Mailbox</span></label>{% endif %}
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_send" value="on"{% if a.features.mailbox and a.features.attachments_send %} checked{% endif %}> <span>Send attachments</span></label>{% endif %}
       {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_attachments_read" value="on"{% if a.features.mailbox and a.features.attachments_read %} checked{% endif %}> <span>Open attachments</span></label>{% endif %}
-      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_teamwork" value="on"{% if a.features.teamwork %} checked{% endif %}> <span>Plans and shared notes</span></label>{% endif %}
-      {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Files shared with me</span></label>{% endif %}
+      {% if mailbox_feature %}<label class="check"><input type="checkbox" name="feature_teamwork" value="on"{% if a.features.teamwork %} checked{% endif %}> <span>Plans, board and checkouts</span></label>{% endif %}
+      {% if shared_feature %}<label class="check"><input type="checkbox" name="feature_shared" value="on"{% if a.features.shared %} checked{% endif %}> <span>Shared with me</span></label>{% endif %}
       {% if x_feature %}<label class="check"><input type="checkbox" name="feature_x" value="on"{% if a.features.x %} checked{% endif %}> <span>X (Twitter)</span></label>{% endif %}
-      {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X as you{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if x_write_feature %}<label class="check"><input type="checkbox" name="feature_x_write" value="on"{% if a.features.x and a.features.x_write %} checked{% endif %}> <span>Act on X for you{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail" value="on"{% if a.features.gmail %} checked{% endif %}> <span>Gmail</span></label>{% endif %}
       {% if gmail_feature %}<label class="check"><input type="checkbox" name="feature_gmail_drafts" value="on"{% if a.features.gmail and a.features.gmail_drafts %} checked{% endif %}> <span>Gmail drafts{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
-      {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features.keys %} checked{% endif %}> <span>Use API keys, never see them</span></label>{% endif %}
-      {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Read the Vault</span></label>{% endif %}
-      {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to the Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
+      {% if keys_feature %}<label class="check"><input type="checkbox" name="feature_keys" value="on"{% if a.features.keys %} checked{% endif %}> <span>Keys</span></label>{% endif %}
+      {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault" value="on"{% if a.features.vault %} checked{% endif %}> <span>Vault</span></label>{% endif %}
+      {% if vault_feature %}<label class="check"><input type="checkbox" name="feature_vault_save" value="on"{% if a.features.vault_save %} checked{% endif %}> <span>Save to Vault{% if a.role == 'viewer' %} <span class="muted hint">needs Read and edit</span>{% endif %}</span></label>{% endif %}
     </fieldset>
     {% endif %}
     <div class="actions"><button class="soft" type="submit">Save changes<span class="sr-only"> for {{ a.name }}</span></button></div>
   </form>
-  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>
-  {% endif %}
+  {% if a.agent_role %}<p class="muted small" id="bound-{{ a.id }}">Works only at the address of <b>{{ a.agent_role }}</b>.</p>{% endif %}
   {% if a.hours.windows or a.hours.unreadable %}<p class="muted small" id="hours-of-{{ a.id }}"><a href="#hours">Only at set hours</a></p>{% endif %}
   {% if a.legacy_full %}<p class="muted small">{{ a.name }} has Full access because it was connected before you could choose. Lower it if it only needs to read.</p>{% endif %}
   {% if wake_on %}
@@ -264,7 +263,7 @@
       <button class="danger" type="submit">Disconnect<span class="sr-only"> {{ a.name }}</span></button>
     </form>
     <details class="disclosure-form card-rename" id="rename-{{ a.id }}"><summary class="btn">Rename<span class="sr-only"> {{ a.name }}</span></summary>
-            <form class="stack" method="post" action="/oauth/grants/rename">
+      <form class="stack" method="post" action="/oauth/grants/rename">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="grant_id" value="{{ a.id }}">
         <label>Name
@@ -313,7 +312,7 @@
       </label>
       {% endif %}
       <label>Only these agents <span class="muted hint">optional: agent ids or sub values, one per line. Empty lets <b>every</b> agent of this issuer in, including ones created later.</span>
-        <textarea name="agents" rows="3" autocomplete="off" placeholder="agent_011…"></textarea>
+        <textarea name="agents" rows="3" spellcheck="false" autocomplete="off" placeholder="agent_011…"></textarea>
       </label>
       <button type="submit">Trust issuer</button>
     </form>

@@ -319,6 +319,17 @@ def test_vm_run_refuses_rules_inside_the_shared_folder(tmp_path, capsys):
     assert "outside the shared folder" in capsys.readouterr().err
 
 
+def test_vm_fs_without_its_package_says_what_is_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "mfusepy", None)  # as if the `vm` extra is not installed
+    for name in ("root", "mnt"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "r.txt").write_text("fs/read:**\n")
+    argv = ["vm", "fs", "--root", str(tmp_path / "root"), "--mountpoint", str(tmp_path / "mnt")]
+    assert main([*argv, "--rules", str(tmp_path / "r.txt")]) == 1
+    err = capsys.readouterr().err
+    assert "needs the `vm` extra" in err and "mfusepy" in err
+
+
 def test_vm_run_refuses_bad_rules(tmp_path, capsys):
     (tmp_path / "r.txt").write_text("fs/read:/etc/**")
     folder = tmp_path / "p"

@@ -514,6 +514,65 @@ def test_readers_that_cannot_be_read_mean_nobody(vault, store) -> None:
     assert refused(vault, item.id) == "vault_item_unavailable"
 
 
+def store_without(store, item_id: str, *fields: str, **changed) -> None:
+    """The item's record as a version of Bot RBAC without `fields` wrote it."""
+    raw = json.loads(store.hget(INDEX_KEY, item_id)) | changed
+    record = {k: v for k, v in raw.items() if k not in fields}
+    store.hset(INDEX_KEY, item_id, json.dumps(record, separators=(",", ":"), sort_keys=True))
+
+
+def test_a_record_without_a_newer_field_is_read_and_changed(vault, store) -> None:
+    item = vault.add("K", text="v", max_reads=2)
+    store_without(store, item.id, "api")
+    assert vault.read_for_assistant(item.id, "why", BOT)["value"] == "v"
+    after = vault.get(item.id)
+    assert after.reads == 1 and after.reads_left == 1
+
+    store_without(store, item.id, "api")
+    assert vault.set_paused(item.id, True).paused
+    assert refused(vault, item.id) == "vault_item_unavailable"
+
+
+def test_a_record_without_a_newer_field_still_ends(vault, store, clock) -> None:
+    kept = vault.add("KEPT", text="v")
+    ended = vault.add("ENDED", text="v", expires_at="2026-12-19T11:00:00+00:00")
+    store_without(store, ended.id, "api")
+    clock.now = "2026-12-20T10:00:00+00:00"
+    assert {i.name: i.erased for i in vault.items()} == {"KEPT": None, "ENDED": "expired"}
+    assert store.get(VALUE_PREFIX + ended.id) is None
+    assert vault.read_for_assistant(kept.id, "why", BOT)["value"] == "v"
+
+
+def test_readers_that_cannot_be_read_are_chosen_again(vault, store) -> None:
+    item = vault.add("K", text="v")
+    store_without(store, item.id, readers="everyone")
+    assert vault.set_readers(item.id, [BOT.grant]).readers == [BOT.grant]
+    assert vault.read_for_assistant(item.id, "why", BOT)["value"] == "v"
+
+
+@pytest.mark.parametrize("during", ["read", "edit"])
+def test_a_change_made_meanwhile_is_never_written_over(vault, store, monkeypatch, during) -> None:
+    item = vault.add("K", text="v", max_reads=5)
+    store_without(store, item.id, "api")
+    real_swap, raced = store.hswap, []
+
+    def swap_after_a_pause(key, field, old, new):
+        if not raced:
+            raced.append(old)
+            # Someone else's write lands between this one's look at the item and its swap.
+            store_without(store, item.id, paused=True)
+        return real_swap(key, field, old, new)
+
+    monkeypatch.setattr(store, "hswap", swap_after_a_pause)
+    if during == "read":
+        assert refused(vault, item.id) == "vault_item_unavailable"
+        assert vault.get(item.id).reads == 0
+    else:
+        vault.describe(item.id, "new words")
+        assert vault.get(item.id).description == "new words"
+    assert raced and vault.get(item.id).paused
+
+
 # ---- the role map -------------------------------------------------------------------------
 
 

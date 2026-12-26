@@ -21,7 +21,11 @@ from typing import Any
 from botrbac_cli import sealing
 from botrbac_cli.patterns import is_tool_id
 
+from ..store import read_many
+from ..store.protocol import NewRow, Read
 from . import integrity, provenance
+
+logger = logging.getLogger(__name__)
 
 ACTIVITY_KEY = "term:activity:{email}"
 SEEN_KEY = "term:seen:{email}:{event_id}"
@@ -53,6 +57,8 @@ RETENTION_MAX_ROWS = 20_000
 TRIM_KEY = "term:trimmed:{email}"
 TRIM_EVERY = 3600
 BATCH_MAX = 500
+# Rows go to the store in parts of about this much text: Upstash caps one request at 1 MB.
+PUSH_BYTES = 512 * 1024
 SEEN_TTL = 30 * 24 * 3600
 # `prompt` (UserPromptSubmit, no tool) and `result` (a finished call) come from hooks;
 # `effects` (what a call changed and reached) from a sandbox run, when it ends.
@@ -181,7 +187,7 @@ class TerminalActivity:
     chains: integrity.Chains = field(init=False)
 
     def __post_init__(self) -> None:
-        self.chains = integrity.Chains(self.store, ttl=self.retention_days * 24 * 3600)
+        self.chains = integrity.Chains(self.store, ttl=self.seen_ttl())
 
     def cutoff(self) -> float:
         return self.clock() - self.retention_days * 24 * 3600
@@ -210,7 +216,7 @@ class TerminalActivity:
                 if self.store.get(key) == token:
                     self.store.delete(key)
             except Exception:  # noqa: BLE001 - it expires on its own
-                logging.getLogger(__name__).warning("could not release an upload lock")
+                logger.warning("could not release an upload lock")
 
     def _budget_key(self, terminal_id: str) -> str:
         day = int(self.clock() // 86400)
@@ -269,53 +275,63 @@ class TerminalActivity:
         stamp: Callable[[dict[str, Any]], None] | None,
     ) -> dict[str, int]:
         now = self.clock()
-        accepted = duplicates = rejected = edited = 0
-        key = ACTIVITY_KEY.format(email=email)
+        rejected = edited = 0
+        key, denies = ACTIVITY_KEY.format(email=email), DENIES_KEY.format(email=email)
         chained = self.chains.batch(email, terminal_id)
-        for raw in integrity.ordered(rows):
-            # The hash covers exactly what the computer sent: work it out before
-            # clean_row drops or cuts anything.
-            link = integrity.link_of(raw)
-            row = clean_row(raw, now, command_key)
+        # The hash covers exactly what the computer sent: work it out before clean_row
+        # drops or cuts anything.
+        sent = [
+            (integrity.link_of(raw), clean_row(raw, now, command_key))
+            for raw in integrity.ordered(rows)
+        ]
+        stored = self._stored(email, [row["event_id"] for _, row in sent if row is not None])
+        chained.look_up(
+            [
+                link
+                for link, row in sent
+                if link is not None and (row is None or row["event_id"] not in stored)
+            ]
+        )
+        new: list[NewRow] = []
+        accepted = size = 0
+        for link, row in sent:
             if row is None:
                 chained.judge(link)  # refused, but sent: not a gap in the chain
                 rejected += 1
                 continue
-            seen = SEEN_KEY.format(email=email, event_id=row["event_id"])
+            event_id = row["event_id"]
             # The id remembers the row's hash, so a row sent again with other contents
             # (edited on the computer after it was sent) is told apart from a retry.
             marker = link.row_hash if link is not None else "1"
-            if not self.store.set_if_absent(seen, marker, ex=self.seen_ttl()):
-                first = self.store.get(seen)
-                if link is not None and first not in (None, "1", link.row_hash):
+            if event_id in stored:
+                if link is not None and stored[event_id] not in ("1", link.row_hash):
                     chained.note_fork()
                     edited += 1
-                else:
-                    duplicates += 1
                 continue
+            stored[event_id] = marker
             row.update(chained.judge(link))
             row.update(terminal_id=terminal_id, terminal=terminal_name[:80], received=now)
             if stamp is not None:
                 stamp(row)
             text = json.dumps(row, separators=(",", ":"))
-            try:
-                self.store.lpush(key, text)
-            except Exception:
-                # Not stored: forget the id so the terminal's retry is not taken for a
-                # duplicate and dropped.
-                self.store.delete(seen)
-                raise
-            if row["decision"] == "deny":
-                try:
-                    self.store.lpush(DENIES_KEY.format(email=email), text)
-                except Exception:  # noqa: BLE001 - it is in the main log already
-                    logging.getLogger(__name__).warning("could not keep a blocked row apart")
-            accepted += 1
-        chained.commit()
+            lists = (key, denies) if row["decision"] == "deny" else (key,)
+            new.append((SEEN_KEY.format(email=email, event_id=event_id), marker, lists, text))
+            size += len(text)
+            if size >= PUSH_BYTES:
+                accepted += chained.commit(new)
+                new, size = [], 0
+        accepted += chained.commit(new)
+        duplicates = len(sent) - accepted - rejected - edited
         out = {"accepted": accepted, "duplicates": duplicates, "rejected": rejected}
         if edited:
             out["edited"] = edited
         return out
+
+    def _stored(self, email: str, event_ids: list[str]) -> dict[str, str]:
+        """The ids already stored, each with the hash its row had."""
+        keys: list[Read] = [(SEEN_KEY.format(email=email, event_id=one), None) for one in event_ids]
+        found = zip(event_ids, read_many(self.store, keys), strict=True)
+        return {event_id: marker for event_id, marker in found if marker is not None}
 
     def trim(self, email: str, force: bool = False) -> None:
         """Keep at most max_rows (and as many blocked rows apart), and (about once an
