@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
-{% from "_batch.html" import batch_all, deny_bar, request_check with context %}
+{% from "_batch.html" import deny_bar, request_check with context %}
 {% from "_request.html" import quick_decide, request_pill with context %}
 {% block title %}Requests · Inbox{% endblock %}
 {% macro table(items, empty, status=True, pick=False) %}
@@ -86,7 +86,6 @@
 {% set several = pending | length > 1 %}
 <div class="batch-place" data-fresh="bar">{% if several %}{{ deny_bar("batch-requests", "/requests") }}{% endif %}</div>
 <div data-fresh="waiting">
-{% if several %}<label class="batch-all-row" data-batch-reveal hidden>{{ batch_all("batch-requests") }} Select all</label>{% endif %}
 {{ table(pending, "No one is waiting. When an assistant asks for a file you have not allowed, it shows up here.", status=False, pick=several) }}
 </div>
 <h2>Recent decisions</h2>

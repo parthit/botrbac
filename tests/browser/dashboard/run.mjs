@@ -323,6 +323,13 @@ try {
     await row("Gamma memo").waitFor();
     assert.ok(await box("Alpha memo").isChecked());
     assert.ok(await page.evaluate(() => window.samePage), "the page was loaded again");
+    // Select all takes in the one that just came, and lets go again.
+    const all = page.getByRole("checkbox", { name: "Select all" });
+    const boxes = await page.locator(".inbox-list .batch-check").count();
+    await all.check();
+    await page.getByText(`${boxes} requests selected`).waitFor();
+    await all.uncheck();
+    await box("Alpha memo").check();
     await box("Beta memo").check();
     await page.getByText("2 requests selected").waitFor();
     await page.locator("#batch-requests").getByRole("button", { name: "Deny 2" }).click();

@@ -41,6 +41,7 @@
     data-batch-ask="Deny {n}?"
     data-batch-note="The assistant is told. You can still allow a file later, on Files.">Deny<span data-batch-n></span></button>
 {% endcall %}
+<label class="batch-all-row" data-batch-reveal hidden>{{ batch_all(form_id) }} Select all</label>
 {%- endmacro %}
 
 {% macro request_check(form_id, r) -%}

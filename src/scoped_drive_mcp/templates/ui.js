@@ -2200,6 +2200,10 @@
       if (same) same.focus({ preventScroll: true });
     }
     window.__initBatch(document);
+    // A bar that stayed counts the boxes that are here now.
+    Array.prototype.forEach.call(document.querySelectorAll("form[data-batch]"), function (form) {
+      if (form.__batchUpdate) form.__batchUpdate();
+    });
     window.__localTimes();
   }
 

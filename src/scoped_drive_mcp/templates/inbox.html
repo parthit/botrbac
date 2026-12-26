@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import empty_icon %}
 {% from "_request.html" import quick_decide, quote, status_pill with context %}
-{% from "_batch.html" import batch_all, deny_bar, request_check with context %}
+{% from "_batch.html" import deny_bar, request_check with context %}
 {% block title %}Inbox{% endblock %}
 {% block content %}
 <div class="inbox-head" data-skeleton-keep data-fresh="head">
@@ -37,10 +37,10 @@
 <div class="inbox{% if chosen %} has-item{% endif %}">
   <section class="inbox-list" aria-label="Items" data-skeleton-pane="inbox-item" data-fresh="list">
     {% if rows %}
-    {% if several %}<label class="inbox-select-all" data-batch-reveal hidden>Select all requests {{ batch_all("batch-requests") }}</label>{% endif %}
     <ul>
       {% for it in rows %}
       <li{% if several %} data-row{% endif %}>
+        {% if several %}<span class="inbox-pick-box">{% if it.asked %}{{ request_check("batch-requests", it.asked) }}{% endif %}</span>{% endif %}
         <a class="inbox-row{% if it.unread %} unread{% endif %}" href="{{ link(it.key) }}"{% if chosen and chosen.key == it.key %} aria-current="true"{% endif %}>
           <span class="inbox-dot" aria-hidden="true"></span>
           <span class="inbox-text">
@@ -49,7 +49,6 @@
             {% if it.status %}<span><span class="pill {{ it.status_class }}">{{ it.status }}</span></span>{% endif %}
           </span>
         </a>
-        {% if several and it.asked %}{{ request_check("batch-requests", it.asked) }}{% endif %}
       </li>
       {% endfor %}
     </ul>
