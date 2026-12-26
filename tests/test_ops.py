@@ -81,7 +81,7 @@ def test_sweep_route_does_not_exist_without_a_usable_secret() -> None:
         c = TestClient(app_with(**settings), follow_redirects=False)
         r = c.get("/internal/sweep", headers={"Authorization": "Bearer short"})
         # Falls through to the dashboard like any unknown path: not a clean-up run.
-        assert r.status_code in (303, 404) and "status" not in r.text
+        assert r.status_code in (303, 404) and '"status"' not in r.text
 
 
 @pytest.mark.parametrize(

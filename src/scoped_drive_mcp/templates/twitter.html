@@ -3,7 +3,7 @@
 {% block title %}Files from X{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('twitter', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab) }}
+{{ files_tabs('twitter', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 {% if not twitter_connected %}
 <div class="card empty" id="twitter-connect">
   <h2>X isn’t connected</h2>
@@ -30,7 +30,7 @@
 </form>
 <p class="muted small" id="twitter-actions-note">{% if twitter_post or twitter_engage %}Posting, replying, liking and reposting are public and in your name. Only assistants you let edit (Read and edit, or Full) can do them, and only what is ticked here. {% endif %}Bot RBAC never {% if not twitter_post %}posts, {% endif %}{% if not twitter_engage %}likes, reposts, {% endif %}follows, sends messages or deletes posts.</p>
 
-<h2>Allowed <span class="count neutral">{{ allowed | length }}</span></h2>
+<h2>Allowed{% if allowed %} <span class="count neutral">{{ allowed | length }}</span>{% endif %}</h2>
 {% if allowed %}
 <table class="cards" data-list>
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
@@ -69,14 +69,14 @@
   <button class="soft" type="submit">Allow</button>
 </form>
 
-<h2>Allow everyone you follow</h2>
+<h2>People you follow, and followers</h2>
 {% if can_read_follows %}
-<p class="muted">Adds each account at once, as X lists them now. Someone you follow later isn’t added by itself: press again to add them. Someone you unfollow stays allowed until you remove them.</p>
+<p class="muted">Sync adds everyone you follow and removes anyone it added that you’ve unfollowed. Press it again whenever that changes.</p>
 <div class="actions" id="twitter-import">
   <form class="inline" method="post" action="/twitter/import">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="which" value="following">
-    <button type="submit">Allow everyone you follow</button>
+    <button type="submit">Sync who you follow</button>
   </form>
   <form class="inline" method="post" action="/twitter/import" data-confirm="Allow every account that follows you? Anyone can follow you, so this can include accounts you don’t know." data-confirm-action="Allow followers">
     <input type="hidden" name="csrf" value="{{ csrf }}">

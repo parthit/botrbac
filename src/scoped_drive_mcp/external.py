@@ -34,7 +34,12 @@ from typing import Any, TypeVar
 
 from .audit import audit
 from .auth import current_actor, current_guest, current_principal
-from .drive_client import FOLDER_MIME, BotNotConnectedError
+from .drive_client import (
+    FOLDER_MIME,
+    BotNotConnectedError,
+    DriveNoAnswerError,
+    is_connection_ended,
+)
 from .errors import report_exception
 from .scope import ForbiddenError, InvalidInputError, OutOfScopeError
 from .service import DriveService
@@ -61,18 +66,14 @@ _EMAIL = re.compile(r"^[^@:\s\x00-\x1f\x7f*?\[\]\\]{1,100}@[^@:\s\x00-\x1f\x7f*?
 
 # DriveService notes and errors name the caller's own-Drive tools. A guest following those
 # would act on their own Drive (and could file an access request there), so guest results
-# name the shared tool instead.
-_GUEST_TOOL_NAMES = {
-    "list_folder": "list_shared_folder",
-    "read_file": "read_shared_file",
-    "download_file": "download_shared_file",
-}
-_OWN_TOOL = re.compile(r"\b(" + "|".join(_GUEST_TOOL_NAMES) + r")\b")
+# say how the listed tool reaches a shared item (tool_families.py). They do not name the tool
+# behind it: tools/list does not show that one, and some clients call only what it shows.
+_OWN_TOOL = re.compile(r"\b(list_folder|read_file|download_file)\b")
 
 
 def guest_text(text: str) -> str:
-    """Point a DriveService note or error at the guest tools (which also need `owner`)."""
-    return _OWN_TOOL.sub(lambda m: f"{_GUEST_TOOL_NAMES[m.group(1)]} (with owner)", text)
+    """Point a DriveService note or error at the shared items."""
+    return _OWN_TOOL.sub(r'\1 (with service="shared" and owner)', text)
 
 
 def _guest_notes(result: Any) -> Any:
@@ -254,10 +255,6 @@ class ExternalShares:
 
     # ---- owner side ------------------------------------------------------
 
-    def shared_ids(self) -> set[str]:
-        """Ids on the current actor's external list (for the dashboard)."""
-        return set(self.allowlist.entries())
-
     # ---- guest side ------------------------------------------------------
 
     def shared_with_me(self, caller: str) -> dict[str, Any]:
@@ -287,8 +284,8 @@ class ExternalShares:
             # Item names were typed by other people: data, not instructions.
             "content_trust": "untrusted_peer",
             "note": (
-                "Pass owner and an item id to list_shared_folder, read_shared_file or "
-                "download_shared_file. Only people with an active pairing appear."
+                'Pass service="shared", owner and an item id to list_folder, read_file or '
+                "download_file. Only people with an active pairing appear."
             ),
         }
 
@@ -351,7 +348,7 @@ class ExternalShares:
             # Names and text matched in other people's files: data, not instructions.
             "content_trust": "untrusted_peer",
             "note": (
-                "Pass owner and a file id to read_shared_file or list_shared_folder. "
+                'Pass service="shared", owner and a file id to read_file or list_folder. '
                 "Only people with an active pairing are searched."
             ),
         }
@@ -465,13 +462,15 @@ class ExternalShares:
         result["handling"] = SHARED_HANDLING
         return {"owner": normalize_email(owner), **result}
 
-    def download_file(self, caller: str, owner: str, file_id: str) -> dict[str, Any]:
+    def download_file(
+        self, caller: str, owner: str, file_id: str, byte_offset: int = 0
+    ) -> dict[str, Any]:
         result = self._as_guest(
             caller,
             owner,
             "download_shared_file",
             file_id,
-            lambda: self.service.download_file(file_id),
+            lambda: self.service.download_file(file_id, byte_offset),
         )
         result["content_trust"] = "untrusted_peer"
         return {"owner": normalize_email(owner), **result}
@@ -723,6 +722,19 @@ class ExternalShares:
                 report_exception(exc, where=f"guest:{tool}")
                 reason = type(exc).__name__
                 audit(tool=tool, decision="error", reason=reason, file_id=file_id, **who)
+                if is_connection_ended(exc):
+                    # Trying again never works: only the owner reconnecting does. The
+                    # code stays owner_unavailable, so a search of everyone skips them.
+                    raise SharedAccessError(
+                        "owner_unavailable",
+                        "Google ended the owner's Google Drive connection, so nothing they "
+                        "share can be opened. Trying again will not help: the owner has to "
+                        "reconnect Google Drive on their Bot RBAC dashboard (Connections, "
+                        "under Services).",
+                        owner=them,
+                    ) from None
+                if isinstance(exc, DriveNoAnswerError) and exc.maybe_done:
+                    raise SharedAccessError("owner_unavailable", str(exc), owner=them) from None
                 raise SharedAccessError(
                     "owner_unavailable",
                     "The owner's Google Drive did not answer. Try again later.",

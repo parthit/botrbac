@@ -14,8 +14,9 @@ from cryptography.exceptions import InvalidTag
 
 from scoped_drive_mcp import wake as wake_module
 from scoped_drive_mcp.bridge import Mailbox, MailboxError, as_assistant
-from scoped_drive_mcp.server import INSTRUCTIONS, WATCH_MAIL
+from scoped_drive_mcp.server import MAILBOX_INSTRUCTIONS
 from scoped_drive_mcp.store import MemoryStore
+from scoped_drive_mcp.tools.instructions import WATCH_MAIL
 from scoped_drive_mcp.wake import (
     TARGET_BOUND,
     WakeSettings,
@@ -322,8 +323,7 @@ def test_claude_routine_scheme_only_targets_a_routine_fire_url() -> None:
 
 
 def test_anthropic_is_on_the_default_allowlist() -> None:
-    assert "api.anthropic.com" in WakeSettings().allowlist
-    assert "api2.cursor.sh" in WakeSettings().allowlist
+    assert {"api.anthropic.com", "api2.cursor.sh"} <= set(WakeSettings().allowlist)
 
 
 def test_saved_key_is_not_carried_to_a_different_host() -> None:
@@ -375,7 +375,6 @@ def test_each_app_saves_its_own_hook_and_only_its_mail_wakes_it() -> None:
     _hook(box, CLAUDE, "claude", sender_key="claude-key-1234")
     with as_assistant(CURSOR):
         assert box.get_webhook(OWNER_EMAIL)["url"] == HOOK + "cursor"  # not replaced
-    assert box.webhook_apps(OWNER_EMAIL) == sorted([CLAUDE.grant_id, CURSOR.grant_id])
 
     link_id = self_pair(box, CURSOR, CLAUDE)
     _send(box, link_id, "hi claude", CURSOR)
@@ -450,7 +449,6 @@ def test_move_a_hook_from_one_app_to_another() -> None:
     box.move_webhook(OWNER_EMAIL, GROK.grant_id, from_app=CURSOR.grant_id)
     with as_assistant(CURSOR):
         assert box.get_webhook(OWNER_EMAIL)["configured"] is False
-    assert CURSOR.grant_id not in box.webhook_apps(OWNER_EMAIL)
     _send(box, link_id, "wake grok", CLAUDE)
     assert _urls(posts) == [HOOK + "cursor"]
     with pytest.raises(MailboxError):
@@ -475,7 +473,6 @@ def test_disconnecting_an_app_drops_its_hook() -> None:
     box = _wake_box([])
     _hook(box, CLAUDE, "claude", sender_key="claude-key-1234")
     box.end_assistant_links(OWNER_EMAIL, CLAUDE.grant_id)
-    assert box.webhook_apps(OWNER_EMAIL) == []
     with as_assistant(CLAUDE):
         assert box.get_webhook(OWNER_EMAIL)["configured"] is False
 
@@ -748,7 +745,7 @@ def test_test_wake_pings_the_hook_and_records_the_result() -> None:
     _hook(box, GROK, "grok", enabled=False)
     assert box.get_webhook(OWNER_EMAIL, GROK.grant_id)["last_wake"] is not None
     # A new URL starts afresh.
-    _hook(box, GROK, "grok2", sender_key="grok-key-5678")
+    box.set_webhook(OWNER_EMAIL, HOOK + "grok2", sender_key="grok-key-5678", app=GROK.grant_id)
     assert box.get_webhook(OWNER_EMAIL, GROK.grant_id)["last_wake"] is None
     box.test_webhook(OWNER_EMAIL, GROK.grant_id)
     # Removing the hook drops its history too.
@@ -765,7 +762,7 @@ def test_one_assistant_in_two_pairings_is_listed_per_sender() -> None:
 
 
 def test_overview_counts_each_unwakeable_assistant_once() -> None:
-    from scoped_drive_mcp.dashboard import _env
+    from scoped_drive_mcp.rendering import _env
 
     rows = [
         {"grant_id": "g-claude", "assistant": "Claude", "sender": "Grok", "paused": False},
@@ -795,7 +792,8 @@ def test_settings_page_puts_each_wakeup_on_its_assistant(world, memstore, oauth)
     assert login(owner).status_code == 303
     _grok(owner, "Grok Ada")
     page = owner.get("/connections").text
-    assert "Add a wake-up for Grok Ada" in page
+    assert 'Add a wake-up<span class="sr-only"> for Grok Ada</span>' in page
+    assert "docs/mailbox.md#set-it-up-in-each-app" in page
     grant = re.search(r'id="app-([^"]+)"', page).group(1)
 
     # A wake-up pasted without saying which assistant it starts is refused, not filed
@@ -843,9 +841,9 @@ def test_get_webhook_does_not_show_the_assistant_its_url_or_key(app) -> None:
 
 def test_watch_prompt_does_not_ask_for_a_pasted_url() -> None:
     assert "check_messages" in WATCH_MAIL
-    assert "Do not ask the human to paste a webhook URL" in WATCH_MAIL
-    assert "watch_mailbox" in INSTRUCTIONS
-    assert "Do not ask the human to paste a webhook URL" in INSTRUCTIONS
+    assert "Do not ask your human to paste a webhook URL" in WATCH_MAIL
+    assert "watch_mailbox" in MAILBOX_INSTRUCTIONS
+    assert "Do not ask your human to paste a webhook URL" in MAILBOX_INSTRUCTIONS
 
 
 def test_kek_must_be_32_bytes_of_base64() -> None:

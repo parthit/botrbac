@@ -7,7 +7,7 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,15 +24,19 @@ from starlette.responses import (
 )
 from starlette.routing import Route
 
-from botrbac_cli import chain, sealing, signing
+from botrbac_cli import __version__, chain, sealing, signing, versions
 from botrbac_cli.api import DEFAULT_SERVER
+from botrbac_cli.identity import VAULT_LIST_PATH, VAULT_READ_PATH
+from botrbac_cli.patterns import allows
 from botrbac_cli.patterns import validate as validate_pattern
 from botrbac_cli.patterns import validate_all as validate_patterns
 
 from ..audit import audit_owner
 from ..auth import current_actor, extract_token
 from ..config import DEFAULT_SOURCE_REPO, clean_install_ref, clean_source_repo
+from ..item_vault import Caller, VaultError, terminal_reader
 from ..ratelimit import allow, ip_identity
+from ..untrusted import safe_labels
 from . import backtest, identity, present
 from . import export as otlp_export
 from .coverage import clean_coverage, unhooked
@@ -49,7 +53,7 @@ from .ingest import (
 )
 from .provenance import DROPPED_FIELDS, SEALED_FIELDS
 from .provenance import FIELDS as PROVENANCE_FIELDS
-from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, READ_ONLY, RoleError, TerminalRoles
+from .roles import BUILTIN, DEFAULT_OFFLINE_DAYS, FORMER_NAMES, READ_ONLY, RoleError, TerminalRoles
 from .webhook import AuditWebhook, WebhookError
 
 Handler = Callable[[Request], Awaitable[Response]]
@@ -68,6 +72,18 @@ class Kit:
     csrf_protected: Callable[[FormHandler], Handler]
     render: Callable[..., Response]
     flash: Callable[[Request, str, str], None]
+
+
+def vault_caller(terminal: Terminal, agent: Any = "", barred: bool = False) -> Caller:
+    """Who the Vault's log names for a read from a computer. It reads only the items
+    that name it: a computer has no "whole Vault" switch."""
+    said = _AGENT_NAME.sub("", agent if isinstance(agent, str) else "")[:40].strip()
+    computer = terminal.name or "a computer"
+    # The agent's name is its own word for itself; the computer's is the owner's.
+    name = f"{said} on {computer}" if said else computer
+    return Caller(
+        name, "terminal", grant=terminal_reader(terminal.id), sees_all=False, barred=barred
+    )
 
 
 async def _run(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -105,6 +121,9 @@ TERMINAL_LIMIT = 240
 # per agent process at most when several start together.
 REFRESH_LIMIT = 30
 MAX_BODY = 2 * 1024 * 1024
+# A Vault request is an id, a reason and an agent's name.
+VAULT_BODY = 4096
+_AGENT_NAME = re.compile(r"[^A-Za-z0-9 _.-]")
 MAX_UNGUARDED = 50
 # Activity links that narrow the page to one thing by its id: one prompt, one agent
 # session, one helper agent (subagent), or the helpers one agent started.
@@ -316,6 +335,9 @@ class TerminalFeature:
     install_ref: str | None = None
     # TERMINAL_INSTALL_FROM_PYPI: try PyPI first for a pinned upstream release.
     install_from_pypi: bool = False
+    # The Vault (item_vault.ItemVault), where the deployment has one. A computer reads
+    # only the items its owner chose it for (docs/vault.md).
+    item_vault: Any = None
     roles: TerminalRoles = field(init=False)
     terminals: Terminals = field(init=False)
     activity: TerminalActivity = field(init=False)
@@ -370,6 +392,9 @@ class TerminalFeature:
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
         body["version"] = digest[:16]
         body["issued_at"] = time.time()
+        # Not part of `version` above, which names the role. `botrbac doctor` compares it
+        # with the release on the computer.
+        body["site_version"] = __version__
         if self._signing_key is not None:
             # The CLI checks this against the key it pinned at login, so an edited
             # policy cache on the computer blocks every tool instead of widening a role.
@@ -471,11 +496,12 @@ class TerminalFeature:
     # ---- API (no cookies; mounted outside the dashboard) -----------------------
 
     def api_routes(self) -> list[Route]:
-        def limited(request: Request, name: str, limit: int) -> bool:
-            return not allow(self.store, name, ip_identity(request.scope), limit, API_WINDOW)
+        async def limited(request: Request, name: str, limit: int) -> bool:
+            who = ip_identity(request.scope)
+            return not await _run(allow, self.store, name, who, limit, API_WINDOW)
 
         async def device(request: Request) -> Response:
-            if limited(request, "termdevice", DEVICE_LIMIT):
+            if await limited(request, "termdevice", DEVICE_LIMIT):
                 return _too_many()
             data = await _body(request)
             started = await _run(self.terminals.start, data)
@@ -485,7 +511,7 @@ class TerminalFeature:
             return JSONResponse(started, headers={"cache-control": "no-store"})
 
         async def token(request: Request) -> Response:
-            if limited(request, "termtoken", TOKEN_LIMIT):
+            if await limited(request, "termtoken", TOKEN_LIMIT):
                 return _too_many()
             data = await _body(request)
             grant = str(data.get("grant_type") or "")
@@ -497,7 +523,9 @@ class TerminalFeature:
             elif grant == "refresh_token":
                 refresh_token = str(data.get("refresh_token") or "")
                 owner = await _run(self.terminals.refresh_owner, refresh_token)
-                if owner and not allow(self.store, "termrefresh", owner, REFRESH_LIMIT, API_WINDOW):
+                if owner and not await _run(
+                    allow, self.store, "termrefresh", owner, REFRESH_LIMIT, API_WINDOW
+                ):
                     return _too_many()
                 issued = await _run(self.terminals.refresh, refresh_token)
                 if issued is None:
@@ -539,7 +567,9 @@ class TerminalFeature:
                     status_code=401,
                     headers={"www-authenticate": 'Bearer error="invalid_token"'},
                 )
-            if not allow(self.store, "termcall", terminal.id, TERMINAL_LIMIT, API_WINDOW):
+            if not await _run(
+                allow, self.store, "termcall", terminal.id, TERMINAL_LIMIT, API_WINDOW
+            ):
                 return JSONResponse({"error": "rate_limited"}, status_code=429)
             return terminal
 
@@ -547,7 +577,12 @@ class TerminalFeature:
             terminal = await caller(request)
             if isinstance(terminal, Response):
                 return terminal
-            await _run(self.terminals.touch, terminal.id, last_seen=time.time())
+            seen: dict[str, Any] = {"last_seen": time.time()}
+            # Before 0.4.0 a computer named its release only at login, which then stands.
+            version = versions.release(request.headers.get(versions.HEADER))
+            if version:
+                seen["version"] = version
+            await _run(self.terminals.touch, terminal.id, **seen)
             body = await _run(self.policy_for, terminal)
             return JSONResponse(body, headers={"cache-control": "no-store"})
 
@@ -648,6 +683,92 @@ class TerminalFeature:
             body = await _run(self.checkpoint_for, terminal.email, terminal.id)
             return JSONResponse({"checkpoint": body}, headers={"cache-control": "no-store"})
 
+        async def vault(request: Request) -> Response:
+            """vault_list and vault_read for an agent on this computer (the CLI's
+            gateway calls this). Signed with the computer's own key, so a copied access
+            token alone reads nothing."""
+            terminal = await caller(request)
+            if isinstance(terminal, Response):
+                return terminal
+            if self.item_vault is None:
+                return JSONResponse({"error": "vault_unavailable"}, status_code=404)
+            raw = await _read_capped(request, VAULT_BODY)
+            if raw is None:
+                return JSONResponse({"error": "too_large"}, status_code=413)
+            public_key = await _run(self.terminals.public_key, terminal.id)
+            try:
+                signed = await _run(
+                    identity.verify_request,
+                    self.store,
+                    public_key,
+                    terminal.id,
+                    request.url.path,
+                    request.headers,
+                    raw,
+                    time.time(),
+                )
+            except identity.SignatureRejected as exc:
+                return JSONResponse({"error": exc.code}, status_code=401)
+            if not signed:
+                # Logged in before computers had keys: `botrbac login` again gives it one.
+                return JSONResponse({"error": "signature_required"}, status_code=401)
+            try:
+                data = json.loads(raw or b"{}")
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+            reading = request.url.path == VAULT_READ_PATH
+
+            def caller_now() -> Caller | None:
+                # The gateway checks the role too, on the computer. An agent there could
+                # sign a request without the gateway, so it is decided here as well.
+                now = self.terminals.get(terminal.id)
+                if now is None or now.email != terminal.email:
+                    return None
+                role = self.roles.effective(now.email, now.role_id)
+                tool = "botrbac/vault_read" if reading else "botrbac/vault_list"
+                return vault_caller(now, data.get("agent"), not allows(role.patterns, tool))
+
+            asked = await _run(caller_now)
+            if asked is None:
+                return JSONResponse({"error": "invalid_token"}, status_code=401)
+            who = replace(asked, again=caller_now)
+
+            def work() -> dict[str, Any]:
+                # The Vault is kept per person: this computer's owner, nobody else.
+                actor = current_actor.set(terminal.email)
+                try:
+                    if not reading:
+                        return dict(safe_labels(self.item_vault.list_for_assistant(who)))
+                    item_id = str(data.get("item_id") or "")
+                    out = dict(
+                        safe_labels(
+                            self.item_vault.read_for_assistant(
+                                item_id, str(data.get("reason") or ""), who
+                            )
+                        )
+                    )
+                    # A refusal is in the Vault's own log; a value handed out is on
+                    # the person's Activity too, as an app's read is.
+                    audit_owner(
+                        "vault_terminal_read",
+                        item=item_id,
+                        name=str(out.get("name") or ""),
+                        computer=who.name,
+                    )
+                    return out
+                finally:
+                    current_actor.reset(actor)
+
+            try:
+                body = await _run(work)
+            except VaultError as exc:
+                # 200 with the refusal inside, as the MCP tools answer: the agent is
+                # told why in words.
+                body = exc.payload()
+            return JSONResponse(body, headers={"cache-control": "no-store"})
+
         def no_address() -> Response:
             return PlainTextResponse(
                 "This site's address cannot be written into the installer. Whoever runs "
@@ -688,6 +809,8 @@ class TerminalFeature:
             Route("/api/terminal/policy", policy, methods=["GET"]),
             Route("/api/terminal/audit", audit, methods=["POST"]),
             Route("/api/terminal/checkpoint", checkpoint, methods=["GET"]),
+            Route(VAULT_LIST_PATH, vault, methods=["POST"]),
+            Route(VAULT_READ_PATH, vault, methods=["POST"]),
         ]
 
     def page_routes(self, kit: Kit) -> list[Route]:
@@ -715,12 +838,15 @@ class TerminalFeature:
                 install_cmds={a: install_command(site, a) for a, _ in AGENTS},
                 unhooked=unhooked,
                 agent_name=present.agent_name,
+                outdated=lambda t: versions.older(t.version, __version__),
             )
 
         async def device_page(request: Request) -> Response:
             email = _me()
             code = normalize_user_code(request.query_params.get("code") or "")
-            if code and not allow(self.store, "termlookup", email, LOOKUP_LIMIT, API_WINDOW):
+            if code and not await _run(
+                allow, self.store, "termlookup", email, LOOKUP_LIMIT, API_WINDOW
+            ):
                 kit.flash(request, "error", "Too many codes tried. Wait a few minutes.")
                 code = ""
             found = await _run(self.terminals.pending, code) if code else None
@@ -741,7 +867,7 @@ class TerminalFeature:
             action = request.path_params["action"]
             if action not in ("approve", "deny"):
                 return render(request, "error.html", 404, message="Page not found.")
-            if not allow(self.store, "termapprove", email, APPROVE_LIMIT, API_WINDOW):
+            if not await _run(allow, self.store, "termapprove", email, APPROVE_LIMIT, API_WINDOW):
                 kit.flash(request, "error", "Too many codes tried. Wait a few minutes.")
                 return RedirectResponse("/device", status_code=303)
             if action == "deny":
@@ -937,6 +1063,14 @@ class TerminalFeature:
                 "field": "",
             }
             try:
+                # Both boxes in one message, so a second save does not bring up the next one.
+                problems = [
+                    (part, text)
+                    for part in ("programs", "browser")
+                    if (text := present.box_problem(form, part))
+                ]
+                if problems:
+                    raise RoleError(" ".join(text for _, text in problems), problems[0][0])
                 try:
                     validate_patterns(fields["programs"])
                 except ValueError as exc:
@@ -954,7 +1088,7 @@ class TerminalFeature:
                 return await role_form(
                     request, email, existing, f"Not tested. {exc}", typed_form, test_days=window
                 )
-            if not allow(self.store, "termbacktest", email, BACKTEST_LIMIT, API_WINDOW):
+            if not await _run(allow, self.store, "termbacktest", email, BACKTEST_LIMIT, API_WINDOW):
                 kit.flash(request, "error", "Too many tests in a row. Wait a minute.")
                 return await role_form(request, email, existing, typed=typed_form)
             result = await _run(self.backtest, email, checked, window, fields["terminals"])
@@ -976,6 +1110,14 @@ class TerminalFeature:
             wanted_on = fields["terminals"]
             days = fields["offline_days"]
             try:
+                # Both boxes in one message, so a second save does not bring up the next one.
+                problems = [
+                    (part, text)
+                    for part in ("programs", "browser")
+                    if (text := present.box_problem(form, part))
+                ]
+                if problems:
+                    raise RoleError(" ".join(text for _, text in problems), problems[0][0])
                 try:
                     validate_patterns(programs)
                 except ValueError as exc:
@@ -1091,7 +1233,10 @@ class TerminalFeature:
                 can_webhook=self.webhook.ready,
                 stories=present.stories(opened),
                 fix_link=present.fix_link,
-                roles_by_name={r.name: r for r in await _run(self.roles.all, email)},
+                roles_by_name={
+                    **{old: BUILTIN[role_id] for old, role_id in FORMER_NAMES.items()},
+                    **{r.name: r for r in await _run(self.roles.all, email)},
+                },
                 trouble=present.trouble,
                 agent_name=present.agent_name,
                 recording=recording,

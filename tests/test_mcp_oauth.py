@@ -18,6 +18,7 @@ import pytest
 from scoped_drive_mcp import mcp_oauth as mcp_oauth_module
 from scoped_drive_mcp import ratelimit
 from scoped_drive_mcp.config import Settings
+from scoped_drive_mcp.humanize import describe
 from scoped_drive_mcp.mcp_oauth import (
     ACCESS_TTL,
     ALLOWED_REDIRECT_URIS,
@@ -32,7 +33,7 @@ from scoped_drive_mcp.mcp_oauth import (
 from scoped_drive_mcp.pages.common import SECURE_SESSION_COOKIE as SESSION_COOKIE
 from scoped_drive_mcp.server import build_app
 from scoped_drive_mcp.store import MemoryStore
-from tests.conftest import BASE_URL, OWNER_EMAIL, SESSION_SECRET, TOKENS, make_settings
+from tests.conftest import BASE_URL, OWNER_EMAIL, SESSION_SECRET, TOKENS, make_settings, offered
 from tests.dash import MCP_HEADERS, client, login, pending_consent_id, post
 
 RESOURCE = f"{BASE_URL}/mcp"
@@ -122,7 +123,7 @@ def tool_names(c, token: str) -> set[str]:
     assert init.status_code == 200, init.text
     listed = c.post("/mcp", json=LIST, headers=bearer(token))
     assert listed.status_code == 200, listed.text
-    return {item["name"] for item in listed.json()["result"]["tools"]}
+    return offered(listed.json()["result"]["tools"])
 
 
 def call_tool(c, token: str, tool: str, **arguments) -> dict:
@@ -304,7 +305,9 @@ def test_mcp_without_token_advertises_metadata(owner_c) -> None:
     )
 
 
-def test_preshared_api_token_is_not_an_oauth_lookup(world, p2_settings, oauth) -> None:
+def test_preshared_api_token_is_not_an_oauth_lookup(
+    world, p2_settings, oauth, everything_set_up
+) -> None:
     spy = SpyStore()
     app = build_app(
         p2_settings,
@@ -546,16 +549,32 @@ def test_authorize_without_session_redirects_to_login(c) -> None:
     assert DONE not in location
 
 
-def test_non_owner_session_cannot_open_or_post_consent(c) -> None:
+def test_an_ended_session_signs_in_again_and_comes_back_to_the_consent_page(c) -> None:
+    """The cookie still names an account, but the server ended (or never had) the session."""
+    created = register(c, GROK)
+    _verifier, params = auth_params(created.json()["client_id"], GROK)
+    c.cookies.set(SESSION_COOKIE, forge_session("eve@example.com"))
+    response = c.get("/oauth/authorize", params=params)
+    assert response.status_code == 303
+    location = urlparse(response.headers["location"])
+    assert location.path == "/login"
+    back = parse_qs(location.query)["next"][0]
+    assert back.startswith("/oauth/authorize?")
+    asked = {k: v[0] for k, v in parse_qs(urlparse(back).query).items()}
+    assert asked == {k: str(v) for k, v in params.items()}
+    response = c.post("/oauth/authorize", data={"decision": "allow", "csrf": "tok"})
+    assert response.status_code == 403
+    assert "location" not in response.headers
+
+
+def test_an_account_not_on_the_list_is_told_so_on_the_consent_page(world, memstore, oauth) -> None:
+    c = client(_app(world, memstore, oauth, allowed_emails=OWNER_EMAIL))
     created = register(c, GROK)
     _verifier, params = auth_params(created.json()["client_id"], GROK)
     c.cookies.set(SESSION_COOKIE, forge_session("eve@example.com"))
     response = c.get("/oauth/authorize", params=params)
     assert response.status_code == 403
     assert "not allowed" in response.text
-    assert "location" not in response.headers
-    response = c.post("/oauth/authorize", data={"decision": "allow", "csrf": "tok"})
-    assert response.status_code == 403
     assert "location" not in response.headers
 
 
@@ -605,7 +624,7 @@ def test_approve_issues_a_code_and_deny_does_not(owner_c) -> None:
     assert "Drive trash" in page.text
     # Sign-in is identity only now; the Drive connection is what can see the Drive.
     assert "your connected Drive is visible" not in page.text
-    assert "Everything\n      else is refused" in page.text
+    assert "Everything else is refused" in page.text
     assert "can still reach the rest of your Drive" not in page.text
     assert "trash_file" not in page.text
     assert "something-else" in page.text
@@ -717,7 +736,7 @@ def test_pkce_and_redirect_mismatch_fail_and_code_is_single_use(owner_c, memstor
     assert hash_in(access) in stored
 
     names = tool_names(owner_c, access)
-    assert len(names) == 61
+    assert len(names) == 22, f"admin sees {len(names)} tools; update this count if you added one"
     assert "trash_file" in names
     # A real tool call: an allowed file reads; one the owner did not allow does not.
     assert post(owner_c, "/grant", file_id="proj-notes").status_code in (200, 303)
@@ -983,6 +1002,29 @@ def test_refreshing_an_oauth_token_does_not_reset_the_mcp_limit(world, memstore,
     assert _mcp(c, TOKENS["viewer"]).status_code == 200
 
 
+def test_one_persons_connections_share_a_limit_too(world, memstore, oauth) -> None:
+    limits = {"mcp_rate_limit": 4, "mcp_account_rate_limit": 6, "mcp_rate_window_seconds": 600}
+    c = client(_app(world, memstore, oauth, **limits))
+    assert login(c).status_code == 303
+    apps = [connect(c)[1]["access_token"] for _ in range(3)]
+    # One looping app stops at its own limit, and what it is refused uses up nothing else.
+    codes = [_mcp(c, apps[0]).status_code for _ in range(10)]
+    assert codes == [200] * 4 + [429] * 6
+    assert [_mcp(c, apps[1]).status_code for _ in range(3)] == [200, 200, 429]
+    assert _mcp(c, apps[2]).status_code == 429
+    # Somebody else is not affected, and no key holds an address.
+    other = client(c.app)
+    assert login(other, "eve-code").status_code == 303
+    assert _mcp(other, connect(other)[1]["access_token"]).status_code == 200
+    assert not [k for k in memstore.scan_keys("") if ":rl:" in k and "@" in k]
+
+
+def test_raising_the_limit_of_one_connection_is_enough(world, memstore, oauth) -> None:
+    limits = {"mcp_rate_limit": 4, "mcp_account_rate_limit": 1}
+    c = client(_app(world, memstore, oauth, **limits))
+    assert [_mcp(c, TOKENS["viewer"]).status_code for _ in range(4)] == [200] * 4
+
+
 def _scope(host: str) -> dict:
     return {"type": "http", "client": (host, 1234), "headers": []}
 
@@ -1025,6 +1067,14 @@ def test_a_connection_whose_refresh_token_ended_is_cleared(owner_c, memstore) ->
     assert oauth_server.prune(now=time.time() + REFRESH_TTL - 60) == 0
     assert oauth_server.prune(now=time.time() + REFRESH_TTL + ACCESS_TTL + 120) == 1
     assert memstore.hgetall(f"sdm:{GRANTS_KEY}") == {}
+
+
+def test_activity_says_why_a_connection_ended() -> None:
+    row = {"event": "owner", "action": "oauth_ended", "decision": "allow", "client": "Grok Bot"}
+    # A connection ends 30 days after it was approved, however much it was used.
+    expired = describe({**row, "reason": "expired"}).text
+    assert expired.startswith("Grok Bot’s connection ended: connections last 30 days.")
+    assert "make room" in describe({**row, "reason": "evicted"}).text
 
 
 def test_oauth_endpoints_refuse_oversized_bodies(c) -> None:

@@ -19,7 +19,7 @@ from scoped_drive_mcp.policy import (
     may_call,
 )
 from scoped_drive_mcp.store import MemoryStore, PrefixedStore
-from tests.conftest import EVE, OWNER_EMAIL
+from tests.conftest import EVE, OWNER_EMAIL, offered
 from tests.dash import client, csrf, login, post
 from tests.mail import READER, SENDER, THIRD, cross_pair, legacy_peer_mail, self_pair
 from tests.test_agent_roles import (
@@ -55,7 +55,7 @@ def save_role(c, name: str, *items: str, mailbox: bool = True, level: str = "vie
 def tools_at(c, slug: str, token: str) -> set[str]:
     listed = c.post(f"/mcp/role/{slug}", json=LIST, headers=bearer(token))
     assert listed.status_code == 200, listed.text
-    return {item["name"] for item in listed.json()["result"]["tools"]}
+    return offered(listed.json()["result"]["tools"])
 
 
 def call_at(c, slug: str, token: str, tool: str, **arguments) -> dict:
@@ -168,7 +168,7 @@ def test_a_scoped_assistant_sees_only_its_own_pairings_and_mail() -> None:
 # ---- through the server ----------------------------------------------------
 
 
-def test_two_roles_message_each_other_and_keep_their_own_files(owner_c) -> None:
+def test_two_roles_message_each_other_and_keep_their_own_files(owner_c, everything_set_up) -> None:
     save_role(owner_c, "Folder A", "loose-doc")
     save_role(owner_c, "Folder B", "proj")
     _c, grok = role_connect(owner_c, "folder-a", role="admin")

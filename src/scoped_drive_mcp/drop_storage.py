@@ -46,7 +46,7 @@ from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
 from .errors import report_exception
-from .store import KeyValueStore, purpose_fernet
+from .store import KeyValueStore, previous_keys, purpose_fernet
 
 logger = logging.getLogger(__name__)
 
@@ -217,10 +217,6 @@ class VercelBlobApi:
 # A row whose pieces the browser encrypted and uploaded straight to Blob (see BlobSigner):
 # sealed with the row's own key, which is in the row as `key`, itself encrypted.
 ENC_CLIENT = "client"
-# Rows an earlier version wrote: pieces uploaded straight to Blob with no encryption here.
-# Read only, until the last of them expires (DROP_HOLD_HOURS, 168 at most); nothing writes
-# this now. Remove it, and every branch on it, any time after 2026-12-08.
-BLOB_AT_REST = "blob-at-rest"
 # Bytes sealing adds to a piece: the 0x01 mark, a 12-byte nonce and the 16-byte tag.
 SEAL_OVERHEAD = 1 + 12 + 16
 
@@ -242,12 +238,14 @@ class BlobParts:
     def __init__(self, api: BlobApi, encryption_key: str | None):
         self.api = api
         self._aead: Any = None
+        self._aead_earlier: list[Any] = []  # from ENCRYPTION_KEY_PREVIOUS: these only open
         # Encrypts the per-file keys of pieces the browser sealed (ENC_CLIENT rows).
         self._wrap: Any = None
         if encryption_key:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
             self._aead = AESGCM(_blob_key(encryption_key))
+            self._aead_earlier = [AESGCM(_blob_key(k)) for k in previous_keys(encryption_key)]
             self._wrap = purpose_fernet(encryption_key, "drop file keys")
 
     @property
@@ -297,7 +295,10 @@ class BlobParts:
         if raw[:1] == b"\x00" and self._aead is None:
             return raw[1:]
         if self._aead is not None:
-            return self._unseal(self._aead, path, raw)
+            for aead in (self._aead, *self._aead_earlier):
+                opened = self._unseal(aead, path, raw)
+                if opened is not None:
+                    return opened
         return None
 
     def _open_client(self, row: dict[str, Any], path: str, raw: bytes) -> bytes | None:
@@ -320,11 +321,8 @@ class BlobParts:
             return None
         # The row says how its pieces were sealed; this app wrote the row at `begin`, and
         # nothing the browser sends can change it.
-        enc = row.get("enc")
-        if enc == ENC_CLIENT:
+        if row.get("enc") == ENC_CLIENT:
             return self._open_client(row, path, raw)
-        if enc == BLOB_AT_REST:
-            return raw
         return self._open(path, raw)
 
     def size(self, row: dict[str, Any], n: int) -> int | None:

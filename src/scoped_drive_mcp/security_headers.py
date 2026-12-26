@@ -14,7 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .drop_storage import BLOB_API_HOST, BLOB_API_PATH
 
-# The name these lines were always logged under (they moved here from dashboard.py).
+# Logged under the dashboard's name, which log searches use.
 logger = logging.getLogger("scoped_drive_mcp.dashboard")
 
 # Connect Notion posts a form that redirects to Notion's consent screen, which may pass
@@ -102,6 +102,21 @@ SECURITY_HEADERS = [
 ]
 
 
+# A window this site did not open cannot hold on to one of its pages (or the reverse),
+# while Google's Picker and sign-in, which this site opens itself, still can.
+OPENER_POLICY = (b"cross-origin-opener-policy", b"same-origin-allow-popups")
+# Not sent on the way through connecting an app. ChatGPT and others open /oauth/authorize
+# in a window of their own and watch it: with the header their hold on it is cut, and they
+# take the person to have closed it. Sign-in and connecting Drive are part of that way.
+_OPENED_BY_APPS = ("/oauth/", "/login", "/auth/", "/connect")
+
+
+def _keeps_opener(path: str) -> bool:
+    if path.startswith("/connections"):
+        return False
+    return path.startswith(_OPENED_BY_APPS)
+
+
 # Two years, the value browsers' preload lists expect. Only sent over HTTPS deployments.
 HSTS_HEADER = (b"strict-transport-security", b"max-age=63072000; includeSubDomains")
 
@@ -133,6 +148,9 @@ class SecurityHeadersMiddleware:
                 # dashboard and the app around it does not send anything twice.
                 present = {key.lower() for key, _ in headers}
                 headers += [item for item in SECURITY_HEADERS if item[0] not in present]
+                path = scope.get("path", "")
+                if OPENER_POLICY[0] not in present and not _keeps_opener(path):
+                    headers.append(OPENER_POLICY)
                 if self.hsts and HSTS_HEADER[0] not in present:
                     headers.append(HSTS_HEADER)
                 if (

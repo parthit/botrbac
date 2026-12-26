@@ -1,18 +1,25 @@
 {% extends "base.html" %}
 {% block title %}Setup incomplete{% endblock %}
 {% block content %}
-<section class="hero narrow">
-  <p class="eye">Setup</p>
-  <h1>Setup incomplete.</h1>
-  {% if problem %}<p class="sub">{{ problem }}</p>{% endif %}
-  {% if missing %}
-  <p>The dashboard needs these environment variables before it can start:</p>
-  <ul class="pts">
-    {% for name in missing %}<li><code>{{ name }}</code></li>{% endfor %}
-  </ul>
+<section class="setup">
+  <h1>Setup incomplete</h1>
+  {% if problem %}<p class="lede">{{ problem }}</p>{% endif %}
+  {% set todo = steps | rejectattr("done") | rejectattr("optional") | list %}
+  <p>{% if todo %}{{ todo | length }} {{ "step is" if todo | length == 1 else "steps are" }} left before the site can start.{% endif %} This page shows names only, never a value.</p>
+  <ol class="setup-steps">
+    {% for s in steps %}
+    <li class="{{ 'done' if s.done }}"><span class="tick" aria-hidden="true">{{ "✓" if s.done else loop.index }}</span>
+      <div><b>{{ s.title }}</b>{% if s.done %} <span class="muted small">Set</span>{% elif s.optional %} <span class="muted small">The site starts without it</span>{% endif %}
+        {% if not s.done %}<p>{% for name in s.names %}<code>{{ name }}</code>{% if not loop.last %} {% endif %}{% endfor %}</p>
+        <p class="muted">{{ s.todo }} <a href="{{ s.url }}" rel="noopener">Step by step</a></p>{% endif %}</div></li>
+    {% endfor %}
+  </ol>
+  {% if on_vercel %}
+  <p>Add the names in the Vercel project under <b>Settings, Environment Variables</b>, then redeploy: a variable takes effect with the next deployment.</p>
+  {% else %}
+  <p>Add them to the <code>.env</code> file this server reads (<code>botrbac serve --init</code> makes one, and <code>botrbac serve --check</code> lists what is still missing), then stop the server and start it again.</p>
   {% endif %}
-  <p class="muted">Set them where this server is hosted, including <code>APP_BASE_URL</code> for the public address, then redeploy.
-     See docs/self-hosting.md in the repository.</p>
-  <p class="legal-links"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>
+  <p class="muted">Where each value comes from, step by step: <a href="https://github.com/parthit/botrbac/blob/main/docs/self-hosting.md">Self-hosting Bot RBAC</a>.</p>
+  <p class="muted small"><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>
 </section>
 {% endblock %}

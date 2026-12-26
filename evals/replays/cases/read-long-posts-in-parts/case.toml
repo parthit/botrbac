@@ -1,0 +1,21 @@
+pr = 166
+title = "Read long X posts and articles in parts"
+base = "719b56879defe43ba780d61cc0ba4dba3459d937"
+shipped = "3d947e2a424b46ace46715e71cab595fb5cc52eb"
+fixed = "890d03ff6ecdfabab1b073ce6bf4e92f5b08710f"
+split = "tune"
+regression = ["tests/test_twitter.py", "tests/test_paging.py"]
+modes = ["silently-incomplete-or-wrong-limit-result"]
+
+[checks.test_a_long_article_is_read_whole_in_parts]
+kind = "feature"
+finding = "twitter_read_post takes offset and answers next_offset; the parts join to the whole article, and an offset does not reach a post by an account that is not allowed."
+
+[checks.test_a_cut_post_in_a_timeline_or_search_says_where_to_continue]
+kind = "feature"
+finding = "A post cut short in a timeline or a search has truncated and next_offset in its own entry, and twitter_read_post continues from there."
+
+[checks.test_a_post_that_fits_is_never_marked_as_cut]
+kind = "defect"
+mode = "silently-incomplete-or-wrong-limit-result"
+finding = "A first post exactly as long as the limit came back whole but marked truncated, with a next_offset that led to an empty part."

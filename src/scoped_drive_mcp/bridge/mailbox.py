@@ -12,13 +12,11 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from cryptography.fernet import Fernet
-
 from ..store import KeyValueStore, purpose_fernet
 from ..wake import WakeSettings
 from .attachments import AttachmentMixin, AttachmentRights
 from .collab import CollabMixin
-from .common import _iso
+from .common import Access, _iso
 from .holds import HoldsMixin
 from .mail import MailMixin
 from .pairing import PairingMixin
@@ -59,9 +57,6 @@ class Mailbox(
         # store for a vault record would be decrypted and shown, and a message could be
         # written that the vault accepts.
         self._fernet = purpose_fernet(encryption_key, "mailbox") if encryption_key else None
-        # Mail saved before that was encrypted with ENCRYPTION_KEY itself. It is still
-        # read until it expires (MESSAGE_TTL), see `_open_body`.
-        self._legacy_fernet = Fernet(encryption_key.strip().encode()) if encryption_key else None
         # Attachments have their own key too (attachments.py).
         self._att_fernet = (
             purpose_fernet(encryption_key, "mailbox-attachments") if encryption_key else None
@@ -71,6 +66,10 @@ class Mailbox(
         self.on_attachment_event: Callable[[str, str, str, dict[str, str | None]], None] | None = (
             None
         )
+        # What a connected app may do now (level, named role, parts switched on), from its
+        # grant, or None once it is gone. server.py always sets it when apps can connect.
+        # Without it there are no grants, and nothing to compare (collab.py `_covered`).
+        self.access_of: Callable[[str], Access | None] | None = None
         # The rights a download link's reader has now (attachments.py `open_download`).
         self.reader_rights: Callable[[str, str | None], AttachmentRights | None] | None = None
         self.wake = wake or WakeSettings()

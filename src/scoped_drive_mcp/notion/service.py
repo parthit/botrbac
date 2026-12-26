@@ -4,7 +4,7 @@ Two limits apply, both checked on every call:
 
 1. **Notion's own.** On Notion's consent screen the person picks which pages Bot RBAC's
    connection may see. Anything else answers 404 to this server.
-2. **Bot RBAC's allowlist** (`NOTION_ALLOWLIST_KEY`), chosen on Files → From Notion. An
+2. **Bot RBAC's allowlist** (`NOTION_ALLOWLIST_KEY`), chosen on Files → Notion. An
    assistant may read a page or database only when it is on that list, or sits under
    something on it (its parent chain reaches an allowed item). This is the same rule as a
    Drive file inside an allowed folder.
@@ -31,7 +31,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..paging import READ_TO_THE_END_NOTION, read_reach, read_window, window
-from ..policy import PayloadToolError
+from ..policy import PayloadToolError, invalid_input
 from ..scope import InvalidInputError
 from ..store import NOTION_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from ..untrusted import register, wrap
@@ -48,6 +48,7 @@ from .client import (
     NotionNotFoundError,
     NotionOAuth,
     NotionOAuthError,
+    NotionOAuthUnavailableError,
     NotionUnauthorizedError,
     PropertyValueError,
     TooManyBlocksError,
@@ -84,7 +85,7 @@ SEARCH_LOOKUPS = 60
 SEARCH_SECONDS = 15.0
 # How far a search can be paged (tools: page_token); tools/notion.py stops its tokens here.
 MAX_SEARCH_OFFSET = 150
-# Pages one "From Notion" listing on the dashboard may page through.
+# Pages one Notion listing on the dashboard may page through.
 LIST_PAGES = 5
 
 # Limits on one new page (create_page). Notion's own are higher.
@@ -187,7 +188,7 @@ class NotionAccess:
         return None
 
 
-def mark_covered(found: list[dict[str, Any]], allowed: set[str]) -> None:
+def mark_covered(found: list[dict[str, Any]]) -> None:
     """Set `covered_by` (a title) on rows inside an allowed item, using only the parents
     the listing itself returned. A parent it does not include (a column block, say) ends
     the walk, so such a row just shows Allow. Display only: the tools check for real."""
@@ -209,10 +210,6 @@ def mark_covered(found: list[dict[str, Any]], allowed: set[str]) -> None:
             parent = above.get("parent")
 
 
-def _invalid(message: str, **extra: Any) -> PayloadToolError:
-    return PayloadToolError({"error": "invalid_input", "message": message, **extra})
-
-
 def _shown(name: str) -> str:
     """A property name the caller sent, as it is quoted back in an error."""
     return repr(name if len(name) <= 60 else name[:60] + "…")
@@ -224,14 +221,14 @@ def _checked_properties(properties: object) -> dict[str, Any]:
     if properties is None:
         return {}
     if not isinstance(properties, dict):
-        raise _invalid("properties must be a map of property name to value.")
+        raise invalid_input("properties must be a map of property name to value.")
     if len(properties) > CREATE_PROPERTIES:
-        raise _invalid(f"properties has too many entries (at most {CREATE_PROPERTIES}).")
+        raise invalid_input(f"properties has too many entries (at most {CREATE_PROPERTIES}).")
     for name, value in properties.items():
         if not isinstance(name, str) or not name.strip():
-            raise _invalid("properties has an entry with no name.")
+            raise invalid_input("properties has an entry with no name.")
         if len(name) > CREATE_PROPERTY_NAME_CHARS:
-            raise _invalid(
+            raise invalid_input(
                 f"properties has a name that is too long (at most {CREATE_PROPERTY_NAME_CHARS} "
                 "characters)."
             )
@@ -242,14 +239,14 @@ def _checked_properties(properties: object) -> dict[str, Any]:
                 isinstance(v, str) and len(v) > PROPERTY_TEXT_CHARS for v in value
             )
         elif value is None or isinstance(value, dict):
-            raise _invalid(
+            raise invalid_input(
                 f"Property {_shown(name)} must be text, a number, true or false, or a list of "
                 "option names. Leave a property out to leave it empty."
             )
         else:
             too_long = False
         if too_long:
-            raise _invalid(
+            raise invalid_input(
                 f"Property {_shown(name)} is too long (at most {PROPERTY_TEXT_CHARS} characters "
                 f"of text, or {PROPERTY_OPTIONS} option names)."
             )
@@ -298,7 +295,7 @@ def _row_properties(database: dict[str, Any], title: str, values: dict[str, Any]
         )
 
     def refuse(name: str, problem: str) -> PayloadToolError:
-        return _invalid(
+        return invalid_input(
             f"Property {_shown(name)} {problem}. Nothing was created. database_properties "
             "lists this database's properties.",
             database_properties=wrap(_schema_text(schema), UNTRUSTED_START, UNTRUSTED_END),
@@ -382,6 +379,16 @@ class NotionService:
                 raise self._reconnect() from None
             try:
                 tokens = self.oauth.refresh(refresh)
+            except NotionOAuthUnavailableError:
+                # Notion is down or unreachable: the connection may be fine. Say so
+                # instead of asking the person to reconnect.
+                raise PayloadToolError(
+                    {
+                        "error": "notion_unavailable",
+                        "retryable": True,
+                        "message": "Notion isn’t answering right now. Try again in a minute.",
+                    }
+                ) from None
             except NotionOAuthError:
                 # Notion rotates refresh tokens: another call may have refreshed first,
                 # spending this one. Use what it stored, if anything changed.
@@ -417,34 +424,37 @@ class NotionService:
         try:
             return fn(api)
         finally:
-            close = getattr(api, "close", None)
-            if callable(close):
-                close()
+            api.close()
 
     def _reconnect(self) -> PayloadToolError:
         return PayloadToolError(
             {
                 "error": "notion_reconnect",
                 "message": (
-                    "Notion no longer accepts this connection. Ask the person to choose "
+                    "Notion no longer accepts this connection. Ask your human to choose "
                     f"Connect Notion again at {self._settings_url()}."
                 ),
             }
         )
 
     def _not_allowed(self, page_id: str) -> PayloadToolError:
-        where = f"{self.base_url}/files?tab=notion" if self.base_url else "Files → From Notion"
+        where = f"{self.base_url}/files?tab=notion" if self.base_url else "Files, Notion"
         return PayloadToolError(
             {
                 "error": "not_allowed",
+                "service": "notion",
                 "page_id": page_id,
                 "message": (
                     "That Notion page is not allowed for assistants, or does not exist. "
-                    f"The person can allow it at {where}. Call notion_list_pages to see "
+                    f"Your human can allow it at {where}. Call notion_list_pages to see "
                     "what is allowed."
                 ),
             }
         )
+
+    def _nothing_allowed(self, page_id: str) -> PayloadToolError:
+        """The answer when the list is empty: which of the two things is missing."""
+        return self._not_allowed(page_id) if self._vault().notion() else self._not_connected()
 
     # ---- tools -------------------------------------------------------------------
 
@@ -476,18 +486,16 @@ class NotionService:
         is checked against the allowed list and read again on every call."""
         object_id = normalize_notion_id(page_id)
         if object_id is None:
-            raise PayloadToolError(
-                {"error": "invalid_input", "message": "page_id must be a Notion page id or URL."}
-            )
+            raise invalid_input("page_id must be a Notion page id or URL.")
         try:
             start, limit = read_window(offset, max_chars, self.max_chars)
         except InvalidInputError as exc:
-            raise PayloadToolError({"error": "invalid_input", "message": str(exc)}) from None
+            raise invalid_input(str(exc)) from None
         # Room for the part being read and one more, so "more follows" is known.
         reach = start + limit + self.max_chars
         allowed = set(self.allowlist.entries())
         if not allowed:
-            raise self._not_allowed(object_id)
+            raise self._nothing_allowed(object_id)
 
         def read(api: NotionApi) -> dict[str, Any]:
             access = NotionAccess(api, allowed)
@@ -536,9 +544,7 @@ class NotionService:
             or isinstance(offset, bool)
             or not 0 <= offset <= MAX_SEARCH_OFFSET
         ):
-            raise PayloadToolError(
-                {"error": "invalid_input", "message": "page_token is past what can be searched."}
-            )
+            raise invalid_input("page_token is past what can be searched.")
         # One more than the page, to learn whether a further page exists.
         limit = offset + asked + 1
         allowed = set(self.allowlist.entries())
@@ -580,6 +586,8 @@ class NotionService:
                 if not page.get("has_more") or not page.get("next_cursor"):
                     break
                 cursor = str(page["next_cursor"])
+            else:
+                incomplete = True  # Notion has more result pages than one search reads
             out: dict[str, Any] = {"results": results}
             if incomplete:
                 out["note"] = "Some matches could not be checked. Try a more specific query."
@@ -605,30 +613,30 @@ class NotionService:
         row's `properties` are simple values turned into property values by this server."""
         parent_id = normalize_notion_id(parent_page_id)
         if parent_id is None:
-            raise _invalid("parent_page_id must be a Notion page id or URL.")
+            raise invalid_input("parent_page_id must be a Notion page id or URL.")
         if not isinstance(title, str) or not isinstance(content, str):
-            raise _invalid("title and content must be text.")
+            raise invalid_input("title and content must be text.")
         title = " ".join(title.split())
         if not title:
-            raise _invalid("title must not be empty.")
+            raise invalid_input("title must not be empty.")
         if len(title) > CREATE_TITLE_CHARS:
-            raise _invalid(f"title is too long (at most {CREATE_TITLE_CHARS} characters).")
+            raise invalid_input(f"title is too long (at most {CREATE_TITLE_CHARS} characters).")
         if len(content) > CREATE_CONTENT_CHARS:
-            raise _invalid(
+            raise invalid_input(
                 f"content is too long (at most {CREATE_CONTENT_CHARS} characters). "
                 "Create a shorter page."
             )
         try:
             children = blocks_from_text(content, CREATE_BLOCKS)
         except TooManyBlocksError:
-            raise _invalid(
+            raise invalid_input(
                 f"content has too many lines or paragraphs (at most {CREATE_BLOCKS} blocks). "
                 "Join short lines into paragraphs, or create a shorter page."
             ) from None
         values = _checked_properties(properties)
         allowed = set(self.allowlist.entries())
         if not allowed:
-            raise self._not_allowed(parent_id)
+            raise self._nothing_allowed(parent_id)
 
         def create(api: NotionApi) -> dict[str, Any]:
             # The same check as a read: fetched fresh, then walked up to an allowed item.
@@ -646,7 +654,7 @@ class NotionService:
                 made = self._send(parent_id, lambda: api.create_row(parent_id, row, children))
             else:
                 if values:
-                    raise _invalid(
+                    raise invalid_input(
                         "properties can be set only when the parent is a database. "
                         "Leave properties out, or put the details in content."
                     )
@@ -704,11 +712,11 @@ class NotionService:
             {
                 "error": "notion_cannot_create",
                 "message": (
-                    "Notion refused to create a page. Nothing was changed. Tell the person: "
+                    "Notion refused to create a page. Nothing was changed. Tell your human: "
                     "Bot RBAC's Notion connection can read but not add pages. Whoever set up "
                     "the connection in Notion (Developer connections, Capabilities) has to "
-                    "turn on 'Insert content', and then the person chooses Connect Notion "
-                    f"again at {self._settings_url()}. It also happens when the person's own "
+                    "turn on 'Insert content', and then your human chooses Connect Notion "
+                    f"again at {self._settings_url()}. It also happens when your human's own "
                     "Notion account can view that page but not edit it."
                 ),
             }
@@ -802,6 +810,9 @@ class NotionService:
                     and isinstance(block.get("id"), str)
                 ):
                     if depth + 1 >= READ_DEPTH:
+                        note = indent + "  [nested content not shown]"
+                        out.append(note)
+                        size[0] += len(note) + 1
                         continue
                     if self._blocks(
                         api, block["id"], depth + 1, out, budget, size, access, char_limit
@@ -871,7 +882,7 @@ class NotionService:
         record: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Top-level-ish pages and databases Notion lets this connection see, for the
-        dashboard's From Notion list. Each has id, title, type and whether it is allowed.
+        dashboard's Notion list. Each has id, title, type and whether it is allowed.
 
         A page that has the person's allowlist and stored connection in hand passes them:
         `allowed_ids` is asked only once Notion has answered, so the page can read the
@@ -910,7 +921,7 @@ class NotionService:
         allowed = allowed_ids() if allowed_ids is not None else set(self.allowlist.entries())
         for row in found:
             row["allowed"] = row["id"] in allowed
-        mark_covered(found, allowed)
+        mark_covered(found)
         return found
 
     def lookup(self, object_id: str) -> tuple[str, dict[str, Any]] | None:

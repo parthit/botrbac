@@ -47,6 +47,8 @@ sys.path.insert(0, str(REPO))
 from scoped_drive_mcp import audit  # noqa: E402
 from scoped_drive_mcp.config import Settings  # noqa: E402
 from scoped_drive_mcp.drive_client import FOLDER_MIME  # noqa: E402
+from scoped_drive_mcp.external import acting_as  # noqa: E402
+from scoped_drive_mcp.gmail.client import SCOPES as GMAIL_SCOPES  # noqa: E402
 from scoped_drive_mcp.server import build_app  # noqa: E402
 from scoped_drive_mcp.service import DOC_MIME, SHEET_MIME  # noqa: E402
 from scoped_drive_mcp.store import MemoryStore, protocol  # noqa: E402
@@ -111,8 +113,30 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def serve(base: str, port: int) -> uvicorn.Server:
-    """Build the app as the tests do and serve it from a thread."""
+EVERY_SERVICE = ("notion", "onedrive", "twitter", "gmail")
+
+
+def every_service() -> dict[str, object]:
+    """Made-up app keys for every optional service, so the site offers all of them. Nothing
+    is sent to one: connecting it here only goes as far as its sign-in address."""
+    keys: dict[str, object] = {"keys_enabled": True, "notion_allow_create": True}
+    for name in EVERY_SERVICE:
+        keys[f"{name}_oauth_client_id"] = "11111111-2222-3333-4444-555555555555"
+        keys[f"{name}_oauth_client_secret"] = "demo-" + secrets.token_hex(12)
+    return keys | {"twitter_allow_post": True, "twitter_allow_engage": True}
+
+
+def serve(
+    base: str,
+    port: int,
+    picker: bool = True,
+    offer_services: bool = False,
+    connect_services: bool = False,
+) -> uvicorn.Server:
+    """Build the app as the tests do and serve it from a thread.
+
+    `picker=False` leaves Google's file picker out, as a copy without its key does: the
+    demo, where the picker could never open, shows no **Add from Google Drive** at all."""
     settings = Settings(
         owner_email=OWNER,
         app_base_url=base,
@@ -120,10 +144,15 @@ def serve(base: str, port: int) -> uvicorn.Server:
         google_oauth_client_secret="demo-" + secrets.token_hex(8),
         session_secret=secrets.token_urlsafe(48),
         encryption_key=Fernet.generate_key().decode(),
+        # Made-up, so the Files page shows its Add from Google Drive button as a real site
+        # does. Google's picker itself cannot open here.
+        google_picker_api_key="demo-picker-key" if picker else None,
+        google_cloud_project_number="000000000000" if picker else None,
         allowlist_cache_ttl=0,
+        **(every_service() if offer_services or connect_services else {}),  # type: ignore[arg-type]
     )
     drive = demo_drive()
-    oauth = FakeOAuth()
+    oauth = LocalOAuth(base)
     oauth.accounts[SIGN_IN_CODE] = (OWNER, True)
     app = build_app(
         settings,
@@ -132,13 +161,60 @@ def serve(base: str, port: int) -> uvicorn.Server:
         owner_drive_factory=lambda _token: drive.as_user(OWNER),
         oauth=oauth,
     )
+    if connect_services:
+        # Connected, as after each service's own consent screen. Their tokens are made up.
+        vault = app.state.dashboard.vault
+        with acting_as(OWNER):
+            vault.set_notion("demo", None, OWNER)
+            vault.set_onedrive("demo", "demo", OWNER, 4e9)
+            vault.set_twitter("demo", "demo", OWNER, 4e9)
+            vault.set_gmail("demo", "demo", OWNER, 4e9, " ".join(GMAIL_SCOPES))
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):
         if server.started:
             return server
         time.sleep(0.05)
-    raise SystemExit("the app did not start")
+    raise SystemExit(
+        f"the app did not start on port {port}. If another program uses that port, "
+        "scripts/demo.py takes another: --port 9000"
+    )
+
+
+def serve_unconfigured(base: str, port: int) -> uvicorn.Server:
+    """The same app before its Google settings are filled in: the "Setup incomplete" page."""
+    os.environ.pop("VERCEL", None)  # the page a server on your own computer shows
+    settings = Settings(
+        app_base_url=base,
+        session_secret=secrets.token_urlsafe(48),
+        encryption_key=Fernet.generate_key().decode(),
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(build_app(settings), host="127.0.0.1", port=port, log_level="warning")
+    )
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(100):
+        if server.started:
+            return server
+        time.sleep(0.05)
+    raise SystemExit("the unconfigured app did not start")
+
+
+class LocalOAuth(FakeOAuth):
+    """The fake Google sign-in, with its "Google" pages pointed back at this server: any
+    sign-in or Drive connection finishes at once as OWNER, so a browser can sign in too."""
+
+    def __init__(self, base: str) -> None:
+        super().__init__()
+        self.base = base
+
+    def authorization_url(self, state: str, *args: object, **kwargs: object) -> str:
+        super().authorization_url(state, *args, **kwargs)  # type: ignore[arg-type]
+        return f"{self.base}/auth/callback?code={SIGN_IN_CODE}&state={state}"
+
+    def picker_url(self, state: str, login_hint: str | None = None) -> str:
+        super().picker_url(state, login_hint)
+        return f"{self.base}/auth/callback?code={SIGN_IN_CODE}&state={state}"
 
 
 class Person:
@@ -312,6 +388,9 @@ def seed(base: str) -> dict:
     clock.ago(days=3)
     chatgpt = sam.connect_app(CHATGPT, "editor")
     clock.records = True
+    # A file list (named role) for docs/roles.md: one agent limited to the planning folder.
+    clock.ago(days=2, hours=20)
+    sam.post("/roles/save", new="1", name="Planning only", level="viewer", item=PLANNING)
 
     # What the Activity log shows: ordinary reads, a search, an edit and refusals.
     clock.ago(days=2, hours=3)
@@ -423,8 +502,13 @@ def main() -> None:
     # The app writes one audit line per call to stdout; they are not wanted here.
     sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - for the life of the process
     server = serve(base, port)
+    bare = None
     try:
         config = seed(base)
+        # Built after the seeding: building an app points the audit log at that app.
+        bare_port = free_port()
+        bare = serve_unconfigured(f"http://127.0.0.1:{bare_port}", bare_port)
+        config["setup_url"] = f"http://127.0.0.1:{bare_port}/"
         with tempfile.TemporaryDirectory() as tmp:
             raw = args.keep_raw or Path(tmp)
             (raw / "demo").mkdir(parents=True, exist_ok=True)
@@ -433,6 +517,8 @@ def main() -> None:
             save_demo(raw, args.out)
     finally:
         server.should_exit = True
+        if bare is not None:
+            bare.should_exit = True
 
 
 if __name__ == "__main__":

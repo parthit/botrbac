@@ -11,7 +11,9 @@ which the dashboard uses with the owner's own credentials.
 import io
 import json
 import logging
+import random
 import re
+import ssl
 import sys
 import threading
 import time
@@ -49,9 +51,6 @@ for _name in ("googleapiclient.http", "googleapiclient.discovery"):
 # Picker and files the app created. Google enforces that, so a leaked token or a bug in
 # this server cannot reach the rest of the Drive. The allowlist narrows it further.
 DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
-# The whole Drive. Never requested, never stored, never used. A token that carries it is
-# refused at connect, treated as not connected if one is still stored, and revoked.
-FULL_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
 DRIVE_SCOPE = DRIVE_FILE_SCOPE
 # Everything a token may carry: drive.file plus the identity scopes sign-in uses. Anything
 # else (drive.readonly, drive.metadata.readonly, drive.photos.readonly, cloud-platform,
@@ -89,6 +88,10 @@ SHORTCUT_MIME = "application/vnd.google-apps.shortcut"
 GOOGLE_APPS_PREFIX = "application/vnd.google-apps."
 # Google's limit for a one-request (multipart) upload; larger ones are resumable.
 SIMPLE_UPLOAD_BYTES = 5 * 1024 * 1024
+# How long one request waits on Google. It is tried up to three times (DRIVE_RETRIES), and
+# all three must fit in the function’s time limit (maxDuration in vercel.json).
+DRIVE_TIMEOUT_SECONDS = 30
+DRIVE_RETRIES = 2
 
 # `description`, `appProperties` and (legacy) `properties` only carry who wrote a file (a
 # paired person's assistant writing into a folder shared with them); they never move a file
@@ -105,6 +108,26 @@ class DriveNotFoundError(Exception):
 
 class DriveAccessError(Exception):
     """Drive refused a list because this sign-in cannot run it."""
+
+
+class DriveNoAnswerError(OSError):
+    """Google did not answer a Drive request. Its text is what an assistant is told.
+    `maybe_done`: the request made a new file, and Google may have done so all the same."""
+
+    def __init__(self, maybe_done: bool = False):
+        self.maybe_done = maybe_done
+        super().__init__(DRIVE_CREATE_UNSURE if maybe_done else DRIVE_NO_ANSWER)
+
+
+DRIVE_NO_ANSWER = "Google Drive did not answer. Try again in a moment."
+DRIVE_CREATE_UNSURE = (
+    "Google Drive did not answer, so the new file may or may not be there. Look in the folder "
+    "(list_folder) before you create it again, or there may be two."
+)
+
+
+# What the Google library raises when the network, not Google, ended a request.
+_NO_ANSWER = (TimeoutError, ConnectionError, ssl.SSLError)
 
 
 class DriveExportTooLargeError(Exception):
@@ -156,7 +179,7 @@ def drive_not_connected_message(base_url: str | None = None) -> str:
     where = f" ({base_url.rstrip('/')}/connect)" if base_url else ""
     return (
         "Google Drive is not connected for this account, so there is nothing to read yet. "
-        f"Ask the user to open Connections on the Bot RBAC dashboard{where}, connect Google "
+        f"Ask your human to open Connections on the Bot RBAC dashboard{where}, connect Google "
         "Drive under Services, then try again."
     )
 
@@ -165,7 +188,7 @@ def drive_not_connected_message(base_url: str | None = None) -> str:
 # thing the Files page says under "Reconnect Google Drive" (templates/browse.html).
 DRIVE_CONNECTION_ENDED = (
     "Google ended this account's Google Drive connection, or the Google client settings "
-    "changed, so nothing can be read. Ask the user to open Connections on the Bot RBAC "
+    "changed, so nothing can be read. Ask your human to open Connections on the Bot RBAC "
     "dashboard, reconnect Google Drive under Services, then try again."
 )
 
@@ -252,10 +275,6 @@ class DriveClient(Protocol):
 
 
 class OwnerDriveClient(DriveClient, Protocol):
-    def create_permission(self, file_id: str, email: str, role: str) -> str:
-        """Share `file_id` with `email` without a notification email; return the permission id."""
-        ...
-
     def delete_permission(self, file_id: str, permission_id: str) -> None: ...
 
 
@@ -276,10 +295,6 @@ def check_update_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
     if extra:
         raise ValueError(f"refusing to send metadata keys {sorted(extra)}")
     return metadata
-
-
-class CredentialsProvider(Protocol):
-    def __call__(self, settings: Settings) -> Any: ...
 
 
 def oauth_credentials(
@@ -376,25 +391,30 @@ def oauth_credentials(
     )
 
 
-def _oauth_bot_credentials(settings: Settings) -> Any:
-    refresh_token = settings.env_bot_refresh_token
-    if refresh_token is None:
-        raise BotNotConnectedError("GOOGLE_OAUTH_REFRESH_TOKEN is not set")
-    return oauth_credentials(settings, refresh_token)
+def _execute_create(request: Any) -> Any:
+    """Send a request that makes a new file. The Google library sends any request again
+    after a timeout; a create that Google was only slow to answer would then make the file
+    twice. So this one is sent again only when Google answered that it did not do it."""
+    from googleapiclient.errors import HttpError
 
-
-# A `service_account` provider can be registered here later.
-CREDENTIAL_PROVIDERS: dict[str, CredentialsProvider] = {
-    "oauth_bot": _oauth_bot_credentials,
-}
-
-
-def build_credentials(settings: Settings) -> Any:
-    try:
-        provider = CREDENTIAL_PROVIDERS[settings.auth_mode]
-    except KeyError:
-        raise ValueError(f"unsupported AUTH_MODE {settings.auth_mode!r}") from None
-    return provider(settings)
+    if getattr(request, "resumable", None) is not None:
+        # A large file goes to an upload session of its own. The library repeats the call
+        # that opens the session, which makes no file, and never the bytes themselves.
+        return request.execute(num_retries=DRIVE_RETRIES)
+    tried = 0
+    while True:
+        try:
+            return request.execute(num_retries=0)
+        except HttpError as exc:
+            status = _http_status(exc)
+            if status in (502, 504):
+                # A gateway in front of Drive gave up waiting: the same as no answer.
+                raise DriveNoAnswerError(maybe_done=True) from None
+            busy = _rate_limited(exc) or status in (500, 503)
+            if not busy or tried == DRIVE_RETRIES:
+                raise
+        tried += 1
+        time.sleep(random.random() * 2**tried)  # noqa: S311 - spreads the tries out
 
 
 # Google's limit on the calls in one batch request.
@@ -415,19 +435,32 @@ class GoogleDriveClient:
     def _service(self) -> Any:
         service = getattr(self._local, "service", None)
         if service is None:
+            from google_auth_httplib2 import AuthorizedHttp
             from googleapiclient.discovery import build
+            from googleapiclient.http import build_http
 
-            service = build("drive", "v3", credentials=self._credentials, cache_discovery=False)
+            http = build_http()
+            http.timeout = DRIVE_TIMEOUT_SECONDS
+            service = build(
+                "drive",
+                "v3",
+                http=AuthorizedHttp(self._credentials, http=http),
+                cache_discovery=False,
+            )
             self._local.service = service
         return service
 
     @staticmethod
-    def _execute(request: Any) -> Any:
+    def _execute(request: Any, creates: bool = False) -> Any:
         from googleapiclient.errors import HttpError
 
         try:
             with upstream_call("drive"):  # timed for the request's metric line
-                return request.execute(num_retries=2)
+                if creates:
+                    return _execute_create(request)
+                return request.execute(num_retries=DRIVE_RETRIES)
+        except _NO_ANSWER:
+            raise DriveNoAnswerError(maybe_done=creates) from None
         except HttpError as exc:
             if exc.resp is not None and exc.resp.status == 404:
                 raise DriveNotFoundError(str(exc.resp.status)) from None
@@ -498,7 +531,10 @@ class GoogleDriveClient:
                     files.get(fileId=ids[index], fields=mask, supportsAllDrives=True),
                     request_id=str(index),
                 )
-            batch.execute()
+            try:
+                batch.execute()
+            except _NO_ANSWER:
+                raise DriveNoAnswerError from None
         return out
 
     def list_files(
@@ -604,7 +640,8 @@ class GoogleDriveClient:
                 media_body=self._media(content, content_mime),
                 fields=fields,
                 supportsAllDrives=True,
-            )
+            ),
+            creates=True,
         )
 
     def update(
@@ -629,19 +666,6 @@ class GoogleDriveClient:
 
 class GoogleOwnerDriveClient(GoogleDriveClient):
     """The owner's Drive, used only by the dashboard (browse, grant, revoke)."""
-
-    def create_permission(self, file_id: str, email: str, role: str) -> str:
-        permissions = self._service().permissions()
-        resp = self._execute(
-            permissions.create(
-                fileId=file_id,
-                body={"type": "user", "role": role, "emailAddress": email},
-                sendNotificationEmail=False,
-                supportsAllDrives=True,
-                fields="id",
-            )
-        )
-        return str(resp["id"])
 
     def delete_permission(self, file_id: str, permission_id: str) -> None:
         permissions = self._service().permissions()
@@ -792,8 +816,12 @@ class RoutingDriveClient:
         token_for: Callable[[str], str | None],
         factory: Callable[[str], DriveClient],
         not_connected_message: str = OWNER_NOT_SIGNED_IN,
+        *,
+        strict: bool = False,
     ):
         self._admin = admin_client
+        # With `strict` a call with no actor set raises, instead of using the admin's Drive.
+        self._strict = strict
         self._not_connected_message = not_connected_message
         self._admin_email = admin_email
         self._token_for = token_for
@@ -821,9 +849,9 @@ class RoutingDriveClient:
             check()
 
     def _client(self) -> DriveClient:
-        from .auth import current_actor
+        from .auth import current_actor, require_actor
 
-        actor = current_actor.get()
+        actor = require_actor() if self._strict else current_actor.get()
         if not actor or actor == self._admin_email:
             return self._admin
         # One read of the stored sign-in per request and account, not one per Drive call

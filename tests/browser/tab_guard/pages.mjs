@@ -15,12 +15,12 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { GUARD, REPO, sleep } from "./browser.mjs";
+import { freePort, GUARD, REPO, sleep } from "./browser.mjs";
 import { serve } from "./site.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const shots = process.argv.includes("--shots") ? path.join(REPO, "docs/images") : null;
-const PORT = 8141;
+const PORT = await freePort();
 const MAIL = `http://mail.test:${PORT}/`;
 const BANK = `http://bank.test:${PORT}/`;
 
@@ -145,6 +145,8 @@ try {
     const text = await popup.locator("body").innerText();
     assert.match(text, /An assistant is using this tab/);
     assert.match(text, /From the role “Careful in the browser”/);
+    // This role has a never-site, and no Chrome policy here holds it.
+    assert.match(await popup.locator("#note").innerText(), /never-sites.*run: botrbac chrome-policy$/);
     assert.equal(await popup.locator("#source a").getAttribute("href"), `${base}/terminal/roles`);
   });
   await shot(popup, "tab-guard-popup.png", { fullPage: true });

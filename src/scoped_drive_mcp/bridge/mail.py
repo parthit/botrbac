@@ -14,6 +14,7 @@ from typing import Any
 from cryptography.fernet import Fernet, InvalidToken
 
 from ..store import KeyValueStore, parse_inbox_token
+from ..untrusted import MAX_NAME, safe_label
 from .attachments import (
     MAX_BODY_BYTES,
     OVERFLOW_MODES,
@@ -56,19 +57,22 @@ from .common import (
     _retry,
     _self_addr,
     _sent,
+    _sent_as,
     _split_pending,
     _wake_view,
+    counted_as,
     handling_for,
     present_untrusted,
     preview_untrusted,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class MailMixin:
     # Set by `Mailbox.__init__` (mailbox.py).
     store: KeyValueStore
     _fernet: Fernet | None
-    _legacy_fernet: Fernet | None
     # The clock, from `Mailbox`.
     _now: Callable[[], float]
     _iso: Callable[..., str]
@@ -96,10 +100,11 @@ class MailMixin:
     _task_view: Callable[[str, str, set[str]], dict[str, Any] | None]
     _autonomy: Callable[[str], str]
     _trust: Callable[[dict[str, Any]], str]
+    _take: Callable[[dict[str, Any]], tuple[str, bool]]
     _purge_collab: Callable[[str], None]
     # From `AttachmentMixin` (attachments.py).
-    _charge_attachments: Callable[..., None]
-    _store_attachments: Callable[[dict[str, Any], list[Prepared]], None]
+    _charge_attachments: Callable[..., int | None]
+    _store_attachments: Callable[..., None]
     _purge_attachments: Callable[[dict[str, Any]], None]
     _attachment_event: Callable[..., None]
     _attachments_sent: Callable[[dict[str, Any], list[Prepared]], None]
@@ -245,7 +250,9 @@ class MailMixin:
         if msg_id:
             message = self._message(msg_id)
             if message is None or not self._mine(you) & {message["from"], message["to"]}:
-                raise MailboxError("not_found", "No matching message for this person.")
+                raise MailboxError(
+                    "not_found", "No message of yours has that msg_id. list_inbox has them."
+                )
             if thread_id and thread_id != message["thread_id"]:
                 raise MailboxError("thread_mismatch", "That message is in a different thread.")
             sent = self._deliver(
@@ -286,7 +293,7 @@ class MailMixin:
         try:
             return bool(self.mark_read(email, [msg_id])["marked"] == 1)
         except Exception:
-            logging.getLogger(__name__).warning("reply_mark_read_failed", exc_info=True)
+            logger.warning("could not mark an answered message as read", exc_info=True)
             return False
 
     def list_inbox(
@@ -379,7 +386,9 @@ class MailMixin:
                 "invalid_input", f"wait_seconds must be from 0 to {MAX_WAIT_SECONDS}."
             )
         if thread_id and not _TOKEN_SHAPE.fullmatch(thread_id):
-            raise MailboxError("not_found", "No matching thread for this person.")
+            raise MailboxError(
+                "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+            )
         after = _parse_since(since) if since else None
         out = self._check_once(you, after, full, thread_id)
         if not wait_seconds:
@@ -501,7 +510,7 @@ class MailMixin:
                 on_thread += 1
                 if len(previews) == 5:
                     continue
-            autonomy = self._trust(message)
+            autonomy, gap = self._take(message)
             sender = str(message.get("from_assistant") or "your other assistant")
             acts += autonomy != "ask"
             # Whole bodies only while they fit PAGE_BODY_BYTES; past that a preview says
@@ -521,13 +530,13 @@ class MailMixin:
                         else preview_untrusted(message["body"])
                     ),
                     # Saves a list_inbox call to read what a preview cut short.
-                    **({"body": _shown(message["body"], autonomy, sender)} if whole else {}),
+                    **({"body": _shown(message["body"], autonomy, sender, gap)} if whole else {}),
                     **({"body_omitted": True} if full and not whole else {}),
                     **_public_meta(message),
                     # On every preview, so a page that mixes pairings never leaves one
                     # without its own rule.
                     "autonomy": autonomy,
-                    "handling": handling_for(autonomy, sender),
+                    "handling": handling_for(autonomy, sender, gap),
                     "created_at": message["created_at"],
                     "thread_id": message["thread_id"],
                     "link_status": entry["link_status"],
@@ -540,9 +549,33 @@ class MailMixin:
             "latest_preview": previews,
         }
 
+    def waiting_mail(self, email: str, grant_id: str) -> dict[str, Any] | None:
+        """How much unread mail one connected app has and which assistants sent it, for the
+        notice on its other tool calls. None when there is none. No message is loaded and
+        nothing is written: with no mail this is one read of the app's own inbox."""
+        you = _email(email)
+        address = _self_addr(you, grant_id)
+        now = self._now()
+        by_link: dict[str, set[str]] = {}
+        for raw in self.store.lrange(f"bridge:inbox:{address}", 0, -1):
+            parsed = parse_inbox_token(raw)
+            if parsed is not None and parsed[4] and parsed[3] > now:
+                by_link.setdefault(parsed[1], set()).add(parsed[0])
+        count = 0
+        names: set[str] = set()
+        for link_id, msg_ids in by_link.items():
+            link = self._link(link_id)
+            # The same mail check_messages shows (see `_read_inbox`).
+            if link is None or not link.get("same_account"):
+                continue
+            count += len(msg_ids)
+            side = "b" if link.get("grant_a") == grant_id else "a"
+            names.add(safe_label(link.get(f"label_{side}"), MAX_NAME) or "Assistant")
+        return {"count": count, "from": sorted(names, key=str.casefold)} if count else None
+
     def _retire_unloadable(self, you: str, msg_id: str) -> None:
         """Mark the inbox row of a message that cannot be loaded as read."""
-        logging.getLogger(__name__).warning("mailbox_message_unloadable_marked_read")
+        logger.warning("a message that cannot be loaded was marked as read")
         for address in sorted(self._mine(you)):
             inbox = f"bridge:inbox:{address}"
             for raw in self.store.lrange(inbox, 0, -1):
@@ -576,19 +609,25 @@ class MailMixin:
         if msg_id:
             found = self._message(msg_id)
             if found is None or not mine & {found["from"], found["to"]}:
-                raise MailboxError("not_found", "No matching message for this person.")
+                raise MailboxError(
+                    "not_found", "No message of yours has that msg_id. list_inbox has them."
+                )
             if thread_id and thread_id != found["thread_id"]:
                 raise MailboxError("thread_mismatch", "That message is in a different thread.")
             link_id, thread = str(found["link_id"]), str(found["thread_id"])
         else:
             assert thread_id is not None
             if not _TOKEN_SHAPE.fullmatch(thread_id):
-                raise MailboxError("not_found", "No matching thread for this person.")
+                raise MailboxError(
+                    "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+                )
             link_id, thread = self._link_for_thread(you, thread_id)["link_id"], thread_id
         link = self._require_party(you, link_id)
         if not link.get("same_account"):
             # Mail between two people is never shown (see `_inbox_index`).
-            raise MailboxError("not_found", "No matching thread for this person.")
+            raise MailboxError(
+                "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+            )
         # The thread list is in delivery order, newest first (lpush). That order is the
         # conversation's: created_at has whole seconds only, and a send finished on retry
         # keeps the second it was first tried. Ids stay listed after their message expires,
@@ -747,6 +786,7 @@ class MailMixin:
             "from": you,
             "to": peer,
             **_labels(link, you),
+            **({"sent_as": sent_as} if (sent_as := _sent_as()) else {}),
             "body": body,
             "thread_id": thread,
             "created_at": _iso(now),
@@ -772,16 +812,17 @@ class MailMixin:
             if files:
                 self._charge_attachments(you, files, write=False)
             self._charge_once(you, link["link_id"], message["msg_id"])
+            charged = None
             if files:
                 # Counted before the files are stored and the message sent. If either
                 # fails after this, the bytes stay counted for the day: a send that dies
                 # half-way never gives an assistant room past its caps.
-                self._charge_attachments(you, files)
+                charged = self._charge_attachments(you, files)
         except MailboxError:
             self._release_pending(idem_key, pending, peer, message["msg_id"])
             raise
         wake = self._keep_wake(
-            message["msg_id"], _wake_view(self._publish(message, files), link, peer)
+            message["msg_id"], _wake_view(self._publish(message, files, charged), link, peer)
         )
         if files:
             self._attachments_sent(message, files)
@@ -836,6 +877,7 @@ class MailMixin:
                 "from": you,
                 "to": peer,
                 **_labels(link, you),
+                **({"sent_as": sent_as} if (sent_as := _sent_as()) else {}),
                 "body": body,
                 "thread_id": thread,
                 "created_at": _iso(created),
@@ -855,19 +897,21 @@ class MailMixin:
                 "That idempotency key was already used with a different message.",
             )
         already_queued = self._queued(peer, msg_id)
+        charged = None
         if files and not already_queued:
             if self._now() - created < 120:
                 raise MailboxError(
                     "retry", "That send is still finishing. Retry the same idempotency key."
                 )
-            self._charge_attachments(you, files)
+            charged = self._charge_attachments(you, files)
         try:
             self._charge_once(you, link["link_id"], msg_id)
         except MailboxError as exc:
             if exc.code == "rate_limited" and not already_queued:
                 self._release_pending(idem_key, token, peer, msg_id)
             raise
-        wake = self._keep_wake(msg_id, _wake_view(self._publish(message, files), link, peer))
+        sent = self._publish(message, files, charged)
+        wake = self._keep_wake(msg_id, _wake_view(sent, link, peer))
         if files and not already_queued:
             self._attachments_sent(message, files)
         self.store.set(idem_key, msg_id, ex=MESSAGE_TTL)
@@ -897,12 +941,15 @@ class MailMixin:
         self.store.set(flag, "1", ex=MESSAGE_TTL)
 
     def _publish(
-        self, message: dict[str, Any], files: list[Prepared] | None = None
+        self,
+        message: dict[str, Any],
+        files: list[Prepared] | None = None,
+        charged: int | None = None,
     ) -> dict[str, Any]:
         """Save the files and the body, then queue the id. A second call does not insert
-        another copy."""
+        another copy. `charged`: the day the files were counted under."""
         if files:
-            self._store_attachments(message, files)
+            self._store_attachments(message, files, charged)
         self._save_message(message)
         link_id = message["link_id"]
         thread = message["thread_id"]
@@ -1017,7 +1064,7 @@ class MailMixin:
     def _attempts_left(self, you: str) -> None:
         """Refuse when this hour's wrong invite codes are already over the limit."""
         bucket = int(self._now()) // HOUR
-        raw = self.store.get(f"bridge:attempts:{you}:{bucket}")
+        raw = self.store.get(f"bridge:attempts:{counted_as(you)}:{bucket}")
         try:
             count = int(raw) if raw else 0
         except ValueError:
@@ -1031,7 +1078,7 @@ class MailMixin:
 
     def _charge_attempt(self, you: str) -> None:
         bucket = int(self._now()) // HOUR
-        count = self.store.incr(f"bridge:attempts:{you}:{bucket}", ex=HOUR)
+        count = self.store.incr(f"bridge:attempts:{counted_as(you)}:{bucket}", ex=HOUR)
         if count > LINK_REQUESTS_PER_HOUR:
             raise MailboxError(
                 "rate_limited",
@@ -1040,7 +1087,7 @@ class MailMixin:
             )
 
     def _charge_send(self, you: str, link_id: str) -> None:
-        you = you.split("#", 1)[0]
+        you = counted_as(you)
         bucket = int(self._now()) // HOUR
         retry = _retry(self._now(), bucket)
         on_link = self.store.incr(f"bridge:rate:{you}:{link_id}:{bucket}", ex=HOUR)
@@ -1108,16 +1155,16 @@ class MailMixin:
         return out
 
     def _public_message(self, message: dict[str, Any]) -> dict[str, Any]:
-        autonomy = self._trust(message)
+        autonomy, gap = self._take(message)
         sender = str(message.get("from_assistant") or "your other assistant")
-        handling = handling_for(autonomy, sender)
+        handling = handling_for(autonomy, sender, gap)
         return {
             "msg_id": message["msg_id"],
             "link_id": message["link_id"],
             "from": message["from"],
             **_from_assistant(message),
             **_public_meta(message),
-            "body": _shown(message["body"], autonomy, sender),
+            "body": _shown(message["body"], autonomy, sender, gap),
             "body_trust": _BODY_TRUST[autonomy],
             "autonomy": autonomy,
             "handling": handling,
@@ -1150,7 +1197,7 @@ class MailMixin:
             except Exception:
                 # Clean-up only: the mail is already hidden, so a failed delete must never
                 # turn a read into an error. The next read tries again.
-                logging.getLogger(__name__).warning("peer_mail_purge_failed", exc_info=True)
+                logger.warning("could not delete old mail between two people", exc_info=True)
         rows.sort(key=lambda row: row["created"], reverse=True)
         return rows
 
@@ -1226,7 +1273,9 @@ class MailMixin:
         if len(revoked) == 1:
             return revoked[0]
         if not revoked:
-            raise MailboxError("not_found", "No matching thread for this person.")
+            raise MailboxError(
+                "not_found", "No conversation of yours has that thread_id. list_inbox has them."
+            )
         raise MailboxError(
             "thread_mismatch",
             "That thread id is in use on more than one of your links. Reply with msg_id.",
@@ -1260,27 +1309,12 @@ class MailMixin:
         return data
 
     def _open_body(self, sealed: str) -> str | None:
-        if self._fernet is None or self._legacy_fernet is None:
+        if self._fernet is None:
             return None
         try:
             return str(self._fernet.decrypt(sealed.encode()).decode())
         except (InvalidToken, ValueError):
-            pass
-        # Mail from before the mailbox had its own key. ENCRYPTION_KEY also encrypts the
-        # Drive sign-in vault, whose records are JSON objects, so a body that opens to one
-        # is refused: it is a vault record put here to be read out, not mail. This branch
-        # can go once mail from before the change has expired (MESSAGE_TTL, 14 days).
-        try:
-            body = str(self._legacy_fernet.decrypt(sealed.encode()).decode())
-        except (InvalidToken, ValueError):
             return None
-        try:
-            if isinstance(json.loads(body), dict):
-                logging.getLogger(__name__).warning("mailbox_body_not_mail_refused")
-                return None
-        except ValueError:
-            pass
-        return body
 
     def _save_message(self, message: dict[str, Any]) -> None:
         remaining = int(self._stamp(message["expires_at"]) - self._now())
@@ -1336,12 +1370,12 @@ WAITS_PER_ACCOUNT = 2
 _BODY_TRUST = {"ask": "untrusted_peer", "act": "own_assistant", "me": "as_your_human"}
 
 
-def _shown(body: str, autonomy: str, sender: str) -> str:
+def _shown(body: str, autonomy: str, sender: str, gap: bool = False) -> str:
     """A message body as its reader gets it: as it was written when their human has this
     sender treated as themselves, otherwise wrapped as untrusted data."""
     if autonomy == "me":
         return str(body)
-    return present_untrusted(body, handling_for(autonomy, sender))
+    return present_untrusted(body, handling_for(autonomy, sender, gap))
 
 
 def _plain_preview(body: str, limit: int = 140) -> str:

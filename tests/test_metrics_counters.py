@@ -312,7 +312,7 @@ def test_the_admin_page_shows_the_numbers(p2_app) -> None:
     page = c.get("/admin").text
     section = page[page.index('id="operations"') :]
     assert "<td>4</td>" in section
-    assert "0 by role, 1 outside the allowed list, 0 other" in section
+    assert "0 by access level, 1 outside the allowed list, 0 other" in section
     assert "half within 100 ms" in section
     assert "Failed" in section and "held_file_pieces" in section
     assert 'href="/admin/metrics.json"' in section
@@ -422,7 +422,8 @@ def test_a_sweep_run_is_recorded_with_its_result_and_duration() -> None:
     assert c.get("/internal/sweep", headers={"Authorization": f"Bearer {CRON}"}).status_code == 200
     note = metrics.last_job("sweep")
     assert note is not None and note["ok"] is True and note["failed"] == []
-    assert note["jobs"] == ["unused_approvals"] and note["duration_ms"] >= 0
+    assert note["jobs"] == ["unlisted_connections", "unused_approvals"]
+    assert note["duration_ms"] >= 0
     assert note["at"].startswith("20") and note["at"].endswith("+00:00")
 
 

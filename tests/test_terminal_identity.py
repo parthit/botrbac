@@ -147,7 +147,7 @@ def test_a_terminal_from_before_keys_registers_one_at_refresh(site) -> None:
     # Unsigned until the key is registered: the server has nothing to check against.
     assert api.send_audit({"rows": [_row()]})["accepted"] == 1
     creds = state.read_json("credentials.json")
-    state.write_json("credentials.json", {**creds, "expires_at": 0}, private=True)
+    state.write_json("credentials.json", {**creds, "expires_at": 0})
     assert api.policy()["role"]["id"] == "full"  # refreshed, offering the key
     assert app.state.terminal.terminals.public_key(tid) == identity.ensure()["public_key"]
     assert api.send_audit({"rows": [_row()]})["accepted"] == 1
@@ -249,7 +249,7 @@ def test_delegation_fields_come_from_the_server(site) -> None:
     current = app.state.terminal.policy_for(terminal)["version"]
     # A computer claiming another role or policy cannot change what the site records.
     assert row["grant"] == {
-        "role": "Full access",
+        "role": "No limits",
         "policy_version": current,
         "reported_role": "Coder",
         "reported_policy_version": "abc123",

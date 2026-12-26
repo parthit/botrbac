@@ -388,7 +388,7 @@ def test_running_or_reading_botrbac_still_passes(installed) -> None:
 )
 def test_reinstalling_botrbac_is_refused(command) -> None:
     why = refusal("Bash", {"command": command})
-    assert why and "reinstall botrbac" in why
+    assert why and ("reinstall botrbac" in why or "can replace the botrbac program" in why)
 
 
 def test_the_hook_blocks_writing_its_own_program(installed) -> None:

@@ -8,14 +8,24 @@
 // (declarativeNetRequest rules for the tabs it holds, and for the service workers of
 // the sites open in them); another extension cannot remove them.
 importScripts("rules.js");
-const { NO_RULES, hostOf, covering, siteBlock, readOnly, tabRules, workerRules } = TabGuardRules;
+const { NO_RULES, hostOf, covering, siteBlock, readOnly, limits, tabRules, workerRules, noWebrtc, pageRules } = TabGuardRules;
 
 const HOST = "com.botrbac.tab_guard";
-const POLL_MS = 300;
+// How long an assistant can have a tab before it is held. Chrome has no event for another
+// extension attaching a debugger, so this worker asks, often while the role has rules
+// (tests/browser/tab_guard/measure.mjs: what that costs). An assistant mostly takes a tab it
+// has just opened, moved or grouped, so for a moment after those it asks more often still.
+const POLL_MS = 25;
+const BUSY_POLL_MS = 5;
+const BUSY_MS = 500;
+const SWEEP_MS = 100; // between looks for tabs this worker never heard of
+const LINGER_MS = 500; // held on after a debugger goes: the assistant may take it again at once
+const IDLE_POLL_MS = 500; // while the role limits nothing
 const RULES_EVERY_MS = 30_000;
 const REPORT_EVERY_MS = 60_000; // one Activity row a minute for the same rule on a tab
 const LOG_MAX = 200;
 const NEW_TAB_MS = 1500; // how long a new tab is held while it is not known who opened it
+const CHROME = Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] || 0);
 const NO_TAB = -1; // chrome.tabs.TAB_ID_NONE: requests that belong to no tab
 
 // Every tab an assistant has, and every tab a page in one of them opened (window.open, a
@@ -29,7 +39,7 @@ const free = new Set(); // tabIds that are not held
 const openedBy = new Map(); // tabId -> the tab a page opened it from, for every tab Chrome told us of
 const reported = new Map(); // "tab|kind|family|host" -> when
 let rules = NO_RULES;
-let status = { linked: false, error: "", role: "", site: "", at: 0 };
+let status = { linked: false, error: "", role: "", site: "", note: "", at: 0 };
 let live = new Map(); // ruleId -> note, for the rules Chrome has now
 let nextRule = 1;
 let ready = null;
@@ -54,9 +64,9 @@ async function refresh() {
   const before = JSON.stringify(rules);
   try {
     const reply = await chrome.runtime.sendNativeMessage(HOST, { type: "rules" });
-    if (reply?.ok) {
+    if (reply?.ok && reply.rules && typeof reply.rules === "object") {
       rules = { ...NO_RULES, ...reply.rules };
-      status = { linked: true, error: "", role: reply.role || "", site: reply.site || "", at: Date.now() };
+      status = { linked: true, error: "", role: reply.role || "", site: reply.site || "", note: reply.note || "", at: Date.now() };
     } else {
       // The saved role cannot be used (logged out, edited, too old). Keep the last
       // rules this worker was given: a broken role must not lift them.
@@ -75,24 +85,33 @@ async function refresh() {
 // One change to Chrome's rules at a time, each made from the state as it is when it
 // runs. Two at once would both add rules, and only one set would be remembered and
 // removed later.
-let ruleWork = Promise.resolve();
+let ruleWork = inherit().catch((error) => console.warn("Tab Guard: could not read its rules", error));
 let retry = false;
 function sync() {
   const run = ruleWork.then(async () => {
-    const made = [];
+    let made = [];
     if (guarded.size) {
       made.push(...tabRules(rules, { excludedTabIds: [NO_TAB, ...free] }, nextRule));
       const hosts = [...new Set([...guarded.values()].flatMap((e) => [...e.hosts]))];
       made.push(...workerRules(rules, hosts, nextRule + made.length));
+      const sure = [...guarded].filter(([, e]) => !e.pending).map(([id]) => id);
+      made.push(...pageRules(rules, sure, nextRule + made.length, CHROME));
     }
     nextRule += made.length;
     try {
-      await chrome.declarativeNetRequest.updateSessionRules({
-        removeRuleIds: [...live.keys()],
-        addRules: made.map((m) => m.rule),
+      const apply = () =>
+        chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [...live.keys()], addRules: made.map((m) => m.rule) });
+      await apply().catch((error) => {
+        // One pattern (or the page mark) this Chrome does not take would refuse them all: the
+        // rules for whole sites, which have neither, still go in.
+        console.warn("Tab Guard: rules without patterns only", error);
+        made = made.filter((m) => !m.rule.condition.regexFilter && m.rule.action.type !== "modifyHeaders");
+        return apply();
       });
       live = new Map(made.map((m) => [m.rule.id, m.note]));
       retry = false;
+      watchPages();
+      chrome.storage.session.set({ notes: Object.fromEntries(live) }).catch(() => {});
     } catch (error) {
       // Chrome refused the change (its rule limit, say). Chrome applies a change whole
       // or not at all, so the old rules stand; the next poll tries again.
@@ -102,6 +121,67 @@ function sync() {
   });
   ruleWork = run;
   return run;
+}
+
+// webrtc.js runs in new pages only while an assistant has a tab whose pages need it.
+let watching = null; // not known yet: an earlier worker may have left it on
+let pageWork = Promise.resolve();
+function watchPages() {
+  pageWork = pageWork
+    .then(async () => {
+      const want = guarded.size > 0 && !rules.off_all && Boolean(rules.only || rules.read_all || rules.read.length);
+      watching ??= (await chrome.scripting.getRegisteredContentScripts({ ids: ["webrtc"] })).length > 0;
+      if (want === watching) return;
+      if (want) {
+        await chrome.scripting.registerContentScripts([
+          { id: "webrtc", js: ["webrtc.js"], matches: ["<all_urls>"], allFrames: true, matchOriginAsFallback: true, runAt: "document_start", world: "MAIN", persistAcrossSessions: false },
+        ]);
+      } else await chrome.scripting.unregisterContentScripts({ ids: ["webrtc"] });
+      watching = want;
+    })
+    .catch((error) => {
+      watching = null;
+      console.warn("Tab Guard: WebRTC script not changed", error);
+    });
+}
+
+// The same for a page that is already there, and for one without the mark (a service
+// worker made it): as soon as this worker hears of it, which the page's scripts can beat.
+function stripWebrtc() {
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) {
+    try {
+      Object.defineProperty(self, name, { get() {}, set() {}, configurable: false });
+    } catch {
+      // Already taken away.
+    }
+  }
+}
+async function strip(tabId, only = null) {
+  const entry = guarded.get(tabId);
+  if (!entry || entry.pending || !limits(rules)) return;
+  const frames = (await chrome.webNavigation.getAllFrames({ tabId }).catch(() => null)) || [];
+  const top = hostOf(frames.find((f) => f.frameId === 0)?.url || "");
+  for (const { frameId, url } of frames) {
+    if ((only !== null && frameId !== only) || !noWebrtc(rules, hostOf(url), top)) continue;
+    chrome.scripting
+      .executeScript({ target: { tabId, frameIds: [frameId] }, world: "MAIN", injectImmediately: true, func: stripWebrtc })
+      .catch(() => {});
+  }
+}
+
+// The rules a worker the browser stopped left in Chrome. They stay in force until this one
+// has looked at the tabs itself and replaced them, so a restart lets nothing through. The
+// tabs they leave alone are the ones that were the person's.
+async function inherit() {
+  const old = await chrome.declarativeNetRequest.getSessionRules().catch(() => []);
+  const { notes = {} } = await chrome.storage.session.get("notes").catch(() => ({}));
+  live = new Map(old.map((r) => [r.id, notes[r.id] || null]));
+  nextRule = Math.max(0, ...live.keys()) + 1;
+  const skipped = old.find((r) => r.condition.excludedTabIds)?.condition.excludedTabIds;
+  const held = Boolean(skipped);
+  for (const tab of await chrome.tabs.query({})) {
+    if (!guarded.has(tab.id) && (!held || skipped.includes(tab.id))) free.add(tab.id);
+  }
 }
 
 // Whether an assistant has a tab right now (not only tabs that one of its pages opened).
@@ -124,7 +204,7 @@ async function show(tabId) {
   chrome.action.setBadgeBackgroundColor({ tabId, color: "#b8411b" }).catch(() => {});
   if (!hostOf(tab.url || "")) return;
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["guard.js"] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["guard.js"], injectImmediately: true });
     await chrome.tabs.sendMessage(tabId, { botrbac: look ? "bar" : "clear" });
   } catch {
     // A page extensions cannot script (the Web Store): no bar there, the rules still hold.
@@ -164,20 +244,26 @@ async function take(tabId, url) {
   free.delete(tabId);
   const host = hostOf(url);
   if (host) entry.hosts.add(host);
+  const block = siteBlock(rules, host);
+  let moved = null;
+  if (block) {
+    // First of all: until the page is gone, the assistant can read it.
+    entry.blocked = block;
+    const page = chrome.runtime.getURL("blocked.html") + "?from=" + encodeURIComponent(url);
+    moved = chrome.tabs.update(tabId, { url: page }).catch(() => {});
+  } else strip(tabId);
   await sync();
   save();
   await adopt(tabId);
-  const block = siteBlock(rules, host);
   if (block) {
-    entry.blocked = block;
+    await moved;
     await log("outside", { tabId, host });
     report(tabId, { kind: "open", ...block });
-    const page = chrome.runtime.getURL("blocked.html") + "?from=" + encodeURIComponent(url);
-    await chrome.tabs.update(tabId, { url: page }).catch(() => {});
   } else {
     await log("taken", { tabId, host, look: Boolean(readOnly(rules, host)) });
   }
-  await show(tabId);
+  // Not waited for: a page that never finishes loading must not hold up the next look.
+  show(tabId);
 }
 
 // A page in a held tab opened this one: hold it too.
@@ -188,7 +274,9 @@ async function opened(tabId, opener, url) {
   guarded.set(tabId, entry);
   const host = hostOf(url || "");
   if (host) entry.hosts.add(host);
-  if (free.delete(tabId) || host) await sync();
+  free.delete(tabId);
+  await sync();
+  strip(tabId);
   save();
   if (was === opener) return;
   await log("opened", { tabId, host });
@@ -206,6 +294,11 @@ async function adopt(tabId) {
   }
 }
 
+// From Chrome 161 a tab an extension opens (chrome.tabs.create) names that extension as what
+// asked for its page; before, nothing was named. A frame an extension put in a held page is
+// named the same way, so such a tab is not let go at once like the address bar's: it waits
+// NEW_TAB_MS for Chrome to say a page opened it.
+const byWebPage = (initiator) => Boolean(initiator) && !initiator.startsWith("chrome-extension://");
 const settled = new Map(); // tabId -> when a new tab turned out to be the person's own
 async function release(tabId, replay = false) {
   const entry = guarded.get(tabId);
@@ -221,10 +314,11 @@ async function release(tabId, replay = false) {
   if (entry.pending) {
     // A new tab that no page in a held tab opened. If Chrome refused its first page while
     // it was held, load that page again: when Chrome said who opened it (`replay`), or
-    // when no page asked for it at all (the address bar, a bookmark, another program).
-    if (replay && tab) settled.set(tabId, Date.now());
+    // when no web page asked for it (the address bar, a bookmark, another program, an extension).
     const again = entry.replay;
-    if (tab && again && (replay || !again.initiator)) await chrome.tabs.update(tabId, { url: again.url }).catch(() => {});
+    const reload = replay || Boolean(again && !byWebPage(again.initiator));
+    if (tab && reload) settled.set(tabId, Date.now());
+    if (tab && again && reload) await chrome.tabs.update(tabId, { url: again.url }).catch(() => {});
     return;
   }
   if (entry.opener === null && !entry.blocked) await log("released", { tabId, host: hostOf(tab?.url || "") });
@@ -234,9 +328,13 @@ async function release(tabId, replay = false) {
 // The role changed: give every tab an assistant has the new rules.
 async function reapply() {
   await sync();
-  for (const tabId of guarded.keys()) await show(tabId);
+  for (const tabId of guarded.keys()) {
+    strip(tabId);
+    await show(tabId);
+  }
 }
 
+let swept = 0;
 async function tick() {
   const targets = await chrome.debugger.getTargets();
   const own = chrome.runtime.getURL("");
@@ -251,12 +349,20 @@ async function tick() {
   }
   for (const [tabId, entry] of [...guarded]) {
     if (!guarded.has(tabId)) continue;
-    if (entry.opener === null && !entry.pending && !taken.has(tabId)) await release(tabId);
+    if (taken.has(tabId)) entry.gone = 0;
+    if (entry.opener === null && !entry.pending && !taken.has(tabId)) {
+      entry.gone ||= Date.now();
+      busyUntil = Math.max(busyUntil, Date.now() + LINGER_MS);
+      if (Date.now() - entry.gone >= LINGER_MS) await release(tabId);
+    }
     // A new tab Chrome never said a held tab opened (a new tab page, a bookmark): the person's.
     else if (entry.pending && Date.now() > entry.until) await release(tabId);
     // Kept across a restart, but what opened it is no longer held.
     else if (entry.opener !== null && !guarded.has(entry.opener)) await release(tabId);
   }
+  if (retry) await sync();
+  if (Date.now() - swept < SWEEP_MS) return;
+  swept = Date.now();
   // A tab this worker never heard of is held by Chrome's rules until it is placed.
   for (const tab of await chrome.tabs.query({})) {
     if (guarded.has(tab.id) || free.has(tab.id)) continue;
@@ -266,42 +372,57 @@ async function tick() {
       if (guarded.size) await sync();
     }
   }
-  if (retry) await sync();
+}
+
+let looking = null;
+function poll() {
+  looking ??= tick()
+    .catch((error) => console.warn("Tab Guard: could not look at the tabs", error))
+    .finally(() => (looking = null));
+  return looking;
+}
+let timer = null; // set once the worker has started
+let busyUntil = 0;
+function keepPolling() {
+  clearTimeout(timer);
+  const wait = !limits(rules) ? IDLE_POLL_MS : Date.now() < busyUntil ? BUSY_POLL_MS : POLL_MS;
+  timer = setTimeout(() => poll().finally(keepPolling), wait);
+}
+// Something that tends to come just before an assistant takes a tab: look now.
+function soon() {
+  if (timer === null || !limits(rules)) return;
+  busyUntil = Date.now() + BUSY_MS;
+  poll().finally(keepPolling);
 }
 
 function start() {
   ready ??= (async () => {
-    // Rules from a worker the browser stopped would stay behind with nobody to remove them.
-    const old = await chrome.declarativeNetRequest.getSessionRules();
-    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: old.map((r) => r.id) });
     const kept = await chrome.storage.local.get(["rules", "status"]);
     if (kept.rules) rules = { ...NO_RULES, ...kept.rules };
     if (kept.status) status = kept.status;
-    for (const tab of await chrome.tabs.query({})) if (!guarded.has(tab.id)) free.add(tab.id);
+    await ruleWork; // inherit
     // Tabs a page opened before the restart; let go at the first poll if their opener is not held.
     const { held = [] } = await chrome.storage.session.get("held").catch(() => ({}));
     for (const [tabId, opener] of held) {
-      if (free.delete(tabId)) guarded.set(tabId, newEntry({ opener }));
+      if (!free.has(tabId) && !guarded.has(tabId)) guarded.set(tabId, newEntry({ opener }));
     }
+    await poll();
+    await sync(); // the inherited rules go, or are replaced by today's
+    keepPolling();
+    // botrbac takes a moment to start: the tabs are held by the last rules meanwhile.
     await refresh();
     setInterval(refresh, RULES_EVERY_MS);
-    let busy = false;
-    setInterval(async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        await tick();
-      } finally {
-        busy = false;
-      }
-    }, POLL_MS);
-  })();
+  })().catch((error) => {
+    ready = null; // the next alarm tries again
+    throw error;
+  });
   return ready;
 }
 
 // A new tab while an assistant has one. Chrome's rules hold it already (it is not in
 // `free`); it stays held until Chrome says what opened it.
 chrome.tabs.onCreated.addListener((tab) => {
+  soon();
   if (guarded.has(tab.id) || free.has(tab.id)) return;
   if (!holding()) {
     free.add(tab.id);
@@ -320,7 +441,8 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId,
 
 // The sites a held tab has been on, for the rules on their service workers. Every frame
 // counts, and a site stays on the list until the tab is let go.
-chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, url }) => {
+chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId, url }) => {
+  if (frameId === 0) soon();
   const entry = guarded.get(tabId);
   const host = hostOf(url);
   if (!entry || !host || entry.hosts.has(host)) return;
@@ -328,9 +450,16 @@ chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, url }) => {
   sync();
 });
 
+chrome.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
+  if (frameId === 0) soon();
+  strip(tabId, frameId);
+});
+chrome.tabs.onActivated.addListener(soon);
+
 // A tab an assistant has, on a new page: it may have been taken somewhere it may not be
 // (a link, a redirect), and the bar depends on the site.
 chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
+  if (change.status || change.groupId !== undefined) soon();
   if (change.status === "complete") await check(tabId, tab.url || "");
 });
 chrome.tabs.onReplaced.addListener(async (added, removed) => {

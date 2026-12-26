@@ -1,0 +1,283 @@
+# Releasing
+
+For maintainers. A release is a tag `vX.Y.Z` on `main`. Pushing the tag runs
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml), which publishes the package to PyPI as
+[`botrbac`](https://pypi.org/project/botrbac/), creates the GitHub release and updates the MCP Registry
+entry. Nothing is uploaded by hand and no token is stored anywhere.
+
+- [Cut a release](#cut-a-release)
+- [What is in the package](#what-is-in-the-package)
+- [What the workflow does](#what-the-workflow-does)
+- [When something goes wrong](#when-something-goes-wrong)
+- [Yank a release](#yank-a-release)
+- [One-time setup](#one-time-setup)
+
+## Cut a release
+
+1. **Choose the version** `X.Y.Z` ([Semantic Versioning](https://semver.org/)). Below 1.0 a breaking change
+   bumps the minor version; anything else bumps the patch.
+2. **Set it in three files**, then refresh the lock file:
+   - `version` in `pyproject.toml`
+   - `__version__` in `src/botrbac_cli/__init__.py` (what `botrbac --version` prints)
+   - `version` in `server.json` (the [MCP Registry](https://registry.modelcontextprotocol.io) entry;
+     the release workflow publishes it)
+
+   ```bash
+   uv lock
+   ```
+3. **Cut the changelog.** In [CHANGELOG.md](../../CHANGELOG.md):
+   - put what someone running a copy has to do or will notice when they update in an `### Upgrading` list at
+     the top of the section, and leave out what was added and removed again since the last release;
+   - rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (today, UTC) and put a new, empty
+     `## [Unreleased]` above it;
+   - if the section is long, add a `### Highlights` list of a few lines at its top;
+   - at the bottom, point `[Unreleased]` at `compare/vX.Y.Z...main` and add
+     `[X.Y.Z]: https://github.com/parthit/botrbac/compare/vPREVIOUS...vX.Y.Z`.
+4. **Check it** before you open the pull request:
+
+   ```bash
+   python3 scripts/release.py check vX.Y.Z   # version, lock file and changelog agree
+   scripts/check                             # everything CI runs
+   ```
+5. **Open a pull request** with those changes and merge it once CI passes. The changelog check accepts a
+   pull request that adds a release heading, so it needs no line under **Unreleased**.
+6. **Tag the merge commit on `main` and push the tag:**
+
+   ```bash
+   git switch main && git pull --ff-only
+   git tag -a vX.Y.Z -m "Bot RBAC X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+7. **Approve the run** if the `pypi` environment asks for a reviewer (Actions → Release → Review
+   deployments), then watch it finish.
+8. **Check the result:**
+
+   ```bash
+   uvx --from botrbac==X.Y.Z botrbac --version      # prints: botrbac X.Y.Z
+   gh release view vX.Y.Z
+   gh release download vX.Y.Z --dir /tmp/botrbac-X.Y.Z
+   gh attestation verify /tmp/botrbac-X.Y.Z/botrbac-X.Y.Z-py3-none-any.whl --repo parthit/botrbac
+   ```
+
+   Then the file PyPI serves, which should be the one the workflow built:
+
+   ```bash
+   uvx pip download botrbac==X.Y.Z --no-deps -d /tmp/botrbac-pypi
+   gh attestation verify /tmp/botrbac-pypi/botrbac-X.Y.Z-py3-none-any.whl --repo parthit/botrbac
+   ```
+
+The hosted site does not wait for a release: on Vercel the Terminal installer is pinned to the commit the
+site runs ([terminal-reference.md](../terminal-reference.md#which-version-gets-installed)). A site that sets
+`TERMINAL_INSTALL_REF=vX.Y.Z` installs that tag from the repository; with `TERMINAL_INSTALL_FROM_PYPI=true`
+as well, it tries the release on PyPI first.
+
+## What is in the package
+
+One wheel and one source distribution, named `botrbac`, holding both Python packages: `botrbac_cli` (the
+`botrbac` command) and `scoped_drive_mcp` (the website and MCP server).
+
+| | |
+| --- | --- |
+| **`botrbac`** (a plain install) | The command and what it imports: `mcp`, `httpx`, `cryptography`. About 30 packages with theirs. The server's code is in the wheel but its packages are not installed, and `botrbac serve` says so. |
+| **`botrbac[server]`** | Also every package the server imports; `botrbac serve` runs it. |
+| **`botrbac[vm]`** | Also `mfusepy`, for `botrbac vm fs`. |
+| **Python** | 3.12, 3.13 and 3.14 (`requires-python = ">=3.12"`). CI tests all three; the hosted site runs 3.12 (`.python-version`). |
+| **Systems** | Linux and macOS. CI installs and runs the wheel on both: on Linux with each supported Python, on macOS with the oldest and newest (3.12 and 3.14), in the one macOS job. |
+| **The page on PyPI** | Not README.md as it is: [`hatch_build.py`](../../hatch_build.py) makes the description from it at build time, with an Install section in front and every relative link pointed at the release's tag on GitHub. |
+
+Three places must agree about this, and tests hold them together (`tests/test_packaging_split.py`): the
+two dependency lists in `pyproject.toml`, the imports in `src/`, and what `scripts/release.py wheel`
+expects in the built wheel's metadata.
+
+**The hosted site.** Vercel installs with `uv sync --no-dev` from `uv.lock`: the project, its plain
+dependencies and every default dependency group except `dev`. The server's packages are no longer plain
+dependencies, so they reach the site through the `site` group (`botrbac[server]`), a default group in
+`[tool.uv]`. Folding `site` into `dev`, or dropping it from `default-groups`, would deploy a site that
+cannot import its own code. `requirements.txt` is the same set, exported for the dependency audit and
+for hosts that do not use uv.
+
+## What the workflow does
+
+In order; a failed job stops everything after it.
+
+| Job | What it does |
+| --- | --- |
+| **Tag matches the version** | `scripts/release.py check`: the tag equals `version` in `pyproject.toml`, `__version__`, the version in `uv.lock` and `version` in `server.json`; CHANGELOG.md has a dated section for it and its link. The tagged commit is on `main`. |
+| **Checks** | Every job of [`ci.yml`](../../.github/workflows/ci.yml) on the tagged commit: lint, format, types, the tests (on Python 3.12, 3.13 and 3.14), `requirements.txt`, the Node signer, the dependency audit, and the wheel built, installed and run on Linux with each of those Pythons and on macOS with 3.12 and 3.14. |
+| **Build and inspect** | `uv build` (the source distribution, then the wheel from it). `twine check --strict`. `scripts/release.py wheel`: only the two packages, the templates and the license are in the wheel, no tests or secret-looking files, and `botrbac` is its entry point; a plain install requires only the command's three packages; the description for PyPI has its Install section and no link that only works in the repository. Then [`scripts/smoke-install`](../../scripts/smoke-install): the wheel installed into empty environments as `botrbac` (the command runs, no server package came along) and as `botrbac[server]` (`botrbac serve --init` and `--check`, and an import of the server). |
+| **Build provenance** | Signs a statement that these exact files were built by this workflow from this commit ([`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance)). |
+| **Publish to PyPI** | Uploads both files through [Trusted Publishing](https://docs.pypi.org/trusted-publishers/), in the `pypi` environment. PyPI also records its own attestation for each file. |
+| **GitHub release** | Creates the release for the tag, titled `Bot RBAC X.Y.Z`, with that version's CHANGELOG.md section as its notes and both files attached. |
+| **MCP Registry** | Publishes `server.json` to the [MCP Registry](https://registry.modelcontextprotocol.io) ([`mcp-registry.yml`](../../.github/workflows/mcp-registry.yml)). It signs in as this repository through OIDC, and does nothing if the version is there already. |
+
+Every action is pinned to a full commit, and each job holds only the permissions it uses: `id-token: write`
+exists in the provenance, PyPI and MCP Registry jobs only, and `contents: write` in the release job only.
+
+## When something goes wrong
+
+- **A job before "Publish to PyPI" failed.** Nothing was published. Fix it on `main` through a pull request.
+  Then move the tag to the fixed commit and push it again; this is allowed only because nothing was
+  published under it:
+
+  ```bash
+  git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z
+  git switch main && git pull --ff-only
+  git tag -a vX.Y.Z -m "Bot RBAC X.Y.Z" && git push origin vX.Y.Z
+  ```
+- **A job failed for a reason outside the code** (PyPI or GitHub was down): Actions → the run → **Re-run
+  failed jobs**. Jobs that passed are not run again.
+- **"CLI tests and install (macOS)" was cancelled without running a step.** No macOS runner was free in
+  time; the job did not fail. Re-run failed jobs, as above. It stays a required part of "Checks" on
+  purpose: a release is checked on a Mac before it is published. A pull request shows the job as
+  skipped; `main`, the weekly run and a release run it. To check a branch on a Mac before you merge it:
+  Actions → **CI** → **Run workflow**, and pick the branch.
+- **"Publish to PyPI" passed and "GitHub release" failed.** Re-run the failed job. Do not tag again: the
+  version is on PyPI already.
+- **"MCP Registry" failed.** The release itself is out. Re-run the failed job, or run the workflow by hand
+  on `main`: Actions → **MCP Registry** → **Run workflow**.
+- **PyPI answers `invalid-publisher`.** The trusted publisher on PyPI does not match the run: check the five
+  values in [step 1 of the setup](#one-time-setup) letter by letter, including the environment name.
+
+Once a version is on PyPI it can never be uploaded again, with the same files or different ones. A mistake
+in a published release is fixed by the next version.
+
+## Yank a release
+
+Yank a release that should not be installed (it is broken, or it has a security bug). Yanking hides it from
+installs that name no version; it does not delete it, and an exact pin
+(`botrbac==X.Y.Z`) still installs it.
+
+1. On PyPI: **Your projects → botrbac → Manage → Releases → X.Y.Z → Options → Yank**, with a one-line
+   reason (people see it when they install the exact version).
+2. Mark the GitHub release, and say what to use instead:
+
+   ```bash
+   gh release edit vX.Y.Z --prerelease --notes "Yanked: <reason>. Use X.Y.Z+1."
+   ```
+3. If any site names it (`TERMINAL_INSTALL_REF=vX.Y.Z`), change that first: an exact pin is what the
+   installer uses, so a yank alone does not stop it.
+4. Release the fix as the next version, with a line in its changelog saying which version it replaces. For
+   a security bug, publish an advisory too ([SECURITY.md](../../SECURITY.md)).
+
+Do not delete the release from PyPI, and do not delete or move its tag: installs pinned to it would break,
+and the version number could not be used again anyway.
+
+## One-time setup
+
+Done once by the repository owner, in this order, and kept here for a copy or a new owner. The release
+workflow fails at "Publish to PyPI" until steps 1 and 2 are done. 0.3.0 was the first release on PyPI.
+
+1. **PyPI trusted publisher.** Sign in at <https://pypi.org>, open
+   <https://pypi.org/manage/account/publishing/> and, under **Add a new pending publisher**, choose
+   **GitHub** and enter exactly:
+
+   | Field | Value |
+   | --- | --- |
+   | PyPI Project Name | `botrbac` |
+   | Owner | `parthit` |
+   | Repository name | `botrbac` |
+   | Workflow name | `release.yml` |
+   | Environment name | `pypi` |
+
+   A pending publisher does not reserve the name: until the first release is published, anyone could still
+   register it on PyPI. Do the first release soon after this step. Turn on two-factor authentication for the PyPI account if it is not on.
+
+2. **The `pypi` environment**, limited to release tags:
+
+   ```bash
+   gh api -X PUT repos/parthit/botrbac/environments/pypi --input - <<'JSON'
+   {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   JSON
+   gh api -X POST repos/parthit/botrbac/environments/pypi/deployment-branch-policies \
+     -f name='v*' -f type=tag
+   ```
+
+   Then, in **Settings → Environments → pypi**, tick **Required reviewers** and add yourself, so each
+   publish waits for one click. Add no secrets: the workflow uses none.
+
+3. **Private vulnerability reporting** (SECURITY.md sends reporters there):
+
+   ```bash
+   gh api -X PUT repos/parthit/botrbac/private-vulnerability-reporting
+   ```
+
+   Or **Settings → Code security → Private vulnerability reporting → Enable**.
+
+4. **Code scanning.** [`codeql.yml`](../../.github/workflows/codeql.yml) is the "advanced" setup, and GitHub
+   refuses its results while the "default" setup is on. Switch the default one off:
+
+   ```bash
+   gh api -X PATCH repos/parthit/botrbac/code-scanning/default-setup -f state=not-configured
+   ```
+
+5. **Protect `main`.** Run this after the first pull request has run CI and CodeQL, so GitHub knows the
+   check names:
+
+   ```bash
+   gh api -X PUT repos/parthit/botrbac/branches/main/protection --input - <<'JSON'
+   {
+     "required_status_checks": {
+       "strict": true,
+       "checks": [
+         {"context": "Lint and test"},
+         {"context": "Dependency audit"},
+         {"context": "Analyze (python)"},
+         {"context": "Analyze (javascript-typescript)"}
+       ]
+     },
+     "enforce_admins": true,
+     "required_pull_request_reviews": {
+       "required_approving_review_count": 0,
+       "dismiss_stale_reviews": true,
+       "require_code_owner_reviews": false
+     },
+     "restrictions": null,
+     "required_linear_history": true,
+     "required_conversation_resolution": true,
+     "allow_force_pushes": false,
+     "allow_deletions": false
+   }
+   JSON
+   ```
+
+   What that sets:
+
+   | Setting | Value |
+   | --- | --- |
+   | Require a pull request before merging | on; nobody pushes to `main` directly |
+   | Required approvals | 0 while there is one maintainer, who cannot approve their own pull request |
+   | Dismiss stale approvals when new commits are pushed | on |
+   | Require status checks to pass | `Lint and test`, `Dependency audit` (both from `ci.yml`), `Analyze (python)`, `Analyze (javascript-typescript)` (from `codeql.yml`) |
+   | Require branches to be up to date before merging | on |
+   | Require conversation resolution | on |
+   | Require linear history | on |
+   | Do not allow bypassing the above (administrators included) | on |
+   | Allow force pushes, allow deletions | off |
+
+   The names are the jobs' `name:` values; if a job is renamed, change it here too, or pull requests wait
+   for a check that never reports. When a second maintainer joins, set `required_approving_review_count`
+   to `1` and `require_code_owner_reviews` to `true` ([`CODEOWNERS`](../../.github/CODEOWNERS) names who).
+   `Dependency audit` goes red when a new advisory is published for a pinned dependency, and then blocks
+   every merge until the dependency is updated. That is on purpose.
+
+6. **Protect release tags**, so a `v*` tag cannot be moved or deleted once pushed:
+
+   ```bash
+   gh api -X POST repos/parthit/botrbac/rulesets --input - <<'JSON'
+   {
+     "name": "Release tags",
+     "target": "tag",
+     "enforcement": "active",
+     "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+     "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}, {"type": "update"}]
+   }
+   JSON
+   ```
+
+   With this on, the "move the tag" recovery [above](#when-something-goes-wrong) needs the ruleset
+   switched off for a moment (**Settings → Rules → Rulesets → Release tags → Disabled**), which is the
+   point: it cannot happen by accident.
+
+7. **Check it took.** `gh api repos/parthit/botrbac/branches/main/protection --jq '.required_status_checks.checks[].context'`
+   lists the four checks. Scorecard picks the change up at the next run of
+   [`scorecard.yml`](../../.github/workflows/scorecard.yml) on `main`.

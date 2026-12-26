@@ -163,13 +163,13 @@ class GoogleOAuthClient:
         except httpx.HTTPError:
             raise OAuthError("could not reach Google") from None
         if resp.status_code != 200:
-            raise OAuthError("Google did not return the account's email")
+            raise OAuthError("Google did not return the account’s email")
         try:
             info = resp.json()
         except ValueError:
             info = None
         if not isinstance(info, dict):
-            raise OAuthError("Google did not return the account's email")
+            raise OAuthError("Google did not return the account’s email")
         return info
 
     def drive_account(self, access_token: str) -> str | None:

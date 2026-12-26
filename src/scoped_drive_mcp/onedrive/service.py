@@ -3,7 +3,7 @@
 Microsoft's `Files.ReadWrite` (or `Files.Read`, for a connection made before writing
 existed) lets Bot RBAC's connection reach the person's whole OneDrive, so the limit
 assistants are held to is Bot RBAC's own allowlist (`ONEDRIVE_ALLOWLIST_KEY`), chosen on
-Files → From OneDrive. An assistant may read a file or folder only when it is on that
+Files → OneDrive. An assistant may read a file or folder only when it is on that
 list, or sits under an allowed folder (its parent chain reaches an allowed item). That
 is the same rule as a Drive file inside an allowed folder.
 
@@ -35,9 +35,16 @@ from typing import Any
 from ..extract import Extracted, ExtractError, document_kind, extract
 from ..extract_worker import ExtractBusy, extract_isolated, in_process_slot
 from ..paging import READ_TO_THE_END_ONEDRIVE, read_reach, read_window, window
-from ..policy import PayloadToolError
+from ..policy import PayloadToolError, invalid_input
 from ..scope import InvalidInputError
-from ..service import DOWNLOAD_BYTE_CAP, is_text_like, strip_base64, text_or_note
+from ..service import (
+    DOWNLOAD_BYTE_CAP,
+    byte_part,
+    check_byte_offset,
+    is_text_like,
+    strip_base64,
+    text_or_note,
+)
 from ..store import ONEDRIVE_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from ..untrusted import register, wrap
 from .client import (
@@ -217,7 +224,7 @@ class OneDriveService:
             {
                 "error": "onedrive_reconnect",
                 "message": (
-                    "Microsoft no longer accepts this OneDrive connection. Ask the person to "
+                    "Microsoft no longer accepts this OneDrive connection. Ask your human to "
                     f"choose Connect OneDrive again at {self._settings_url()}."
                 ),
             }
@@ -239,15 +246,15 @@ class OneDriveService:
             raise self._not_allowed(item_id)
 
     def _not_allowed(self, item_id: str) -> PayloadToolError:
-        where = f"{self.base_url}/files?tab=onedrive" if self.base_url else "Files → From OneDrive"
+        where = f"{self.base_url}/files?tab=onedrive" if self.base_url else "Files, OneDrive"
         return PayloadToolError(
             {
                 "error": "onedrive_not_allowed",
                 "file_id": item_id,
                 "message": (
                     "That OneDrive item is not allowed for assistants, or does not exist. "
-                    f"The person can allow it at {where}. Call onedrive_list_folder with no "
-                    "folder_id to see what is allowed."
+                    f"Your human can allow it at {where}. Call list_folder with "
+                    'service="onedrive" and no folder_id to see what is allowed.'
                 ),
             }
         )
@@ -356,9 +363,7 @@ class OneDriveService:
         try:
             return fn(api)
         finally:
-            close = getattr(api, "close", None)
-            if callable(close):
-                close()
+            api.close()
 
     def account_for(self, access_token: str) -> OneDriveAccount:
         """Which drive a new token reads (used once, when connecting)."""
@@ -367,9 +372,7 @@ class OneDriveService:
     def _id(self, raw: object, what: str = "file_id") -> str:
         item_id = normalize_item_id(raw)
         if item_id is None:
-            raise PayloadToolError(
-                {"error": "invalid_input", "message": f"{what} must be a OneDrive item id."}
-            )
+            raise invalid_input(f"{what} must be a OneDrive item id.")
         return item_id
 
     def _allowed_item(self, api: OneDriveApi, item_id: str) -> dict[str, Any]:
@@ -393,9 +396,7 @@ class OneDriveService:
         page link ever comes from a caller."""
         limit = max(1, min(int(max_results or LIST_LIMIT), LIST_LIMIT))
         if not isinstance(offset, int) or isinstance(offset, bool) or not 0 <= offset <= 5000:
-            raise PayloadToolError(
-                {"error": "invalid_input", "message": "page_token is past what can be listed."}
-            )
+            raise invalid_input("page_token is past what can be listed.")
         if not folder_id:
             if not self._vault().onedrive():
                 raise self._not_connected()
@@ -411,8 +412,8 @@ class OneDriveService:
             return {
                 "items": items,
                 "note": (
-                    "Files inside allowed folders are readable too. Use onedrive_list_folder "
-                    "with a folder id, onedrive_read_file, or onedrive_search."
+                    "Files inside allowed folders are readable too: list_folder with a folder id, "
+                    'read_file or search_files, each with service="onedrive".'
                 ),
             }
         item_id = self._id(folder_id, "folder_id")
@@ -421,9 +422,7 @@ class OneDriveService:
         def run(api: OneDriveApi) -> dict[str, Any]:
             folder = self._allowed_item(api, item_id)
             if kind_of(folder) != FOLDER:
-                raise PayloadToolError(
-                    {"error": "invalid_input", "message": "That is a file; use onedrive_read_file."}
-                )
+                raise invalid_input("That is a file; use read_file.")
             items: list[dict[str, Any]] = []
             cursor: str | None = None
             truncated = False
@@ -468,7 +467,7 @@ class OneDriveService:
         try:
             start, limit = read_window(offset, max_chars, self.max_chars)
         except InvalidInputError as exc:
-            raise PayloadToolError({"error": "invalid_input", "message": str(exc)}) from None
+            raise invalid_input(str(exc)) from None
         end = start + limit
 
         def run(api: OneDriveApi) -> dict[str, Any]:
@@ -480,12 +479,7 @@ class OneDriveService:
             }
             kind = kind_of(item)
             if kind == FOLDER:
-                raise PayloadToolError(
-                    {
-                        "error": "invalid_input",
-                        "message": "That is a folder; use onedrive_list_folder.",
-                    }
-                )
+                raise invalid_input("That is a folder; use list_folder.")
             if kind == PACKAGE:
                 result["note"] = "This is a OneNote notebook or other bundle; it has no text here."
                 return result
@@ -494,8 +488,7 @@ class OneDriveService:
             doc_kind = document_kind(mime, name)
             if doc_kind is None and not is_text_like(mime, name):
                 result["note"] = (
-                    f"binary file ({mime}); text not available. Use onedrive_download_file "
-                    "for the bytes."
+                    f"binary file ({mime}); text not available. Use download_file for the bytes."
                 )
                 return result
             data = api.download(item_id, self.max_bytes + 1)
@@ -542,14 +535,15 @@ class OneDriveService:
             return None
         except ExtractError as exc:
             reason = str(exc).removesuffix("; use download_file")
-            result["note"] = f"text could not be read ({reason}). Use onedrive_download_file."
+            result["note"] = f"text could not be read ({reason}). Use download_file."
             return None
         if extracted.truncated:
             result["truncated"] = True
         result["extracted_as"] = "text/plain"
         return extracted.text
 
-    def download_file(self, file_id: str) -> dict[str, Any]:
+    def download_file(self, file_id: str, byte_offset: int = 0) -> dict[str, Any]:
+        start = check_byte_offset(byte_offset)
         item_id = self._id(file_id)
         self._require_allowed_list(item_id)
 
@@ -565,11 +559,11 @@ class OneDriveService:
                 result["note"] = "Only files can be downloaded."
                 return result
             limit = min(self.max_bytes, DOWNLOAD_BYTE_CAP)
-            data = api.download(item_id, limit + 1)
-            if len(data) > limit:
-                data = data[:limit]
-                result["truncated"] = True
-                result["note"] = f"returned the first {limit} bytes"
+            if start:
+                data = api.download(item_id, limit + 1, start)
+            else:
+                data = api.download(item_id, limit + 1)
+            data = byte_part(result, data, start, limit)
             result["content_base64"] = base64.b64encode(data).decode("ascii")
             result["byte_count"] = len(data)
             return result
@@ -581,18 +575,14 @@ class OneDriveService:
         whole search runs again, every hit through the same allowed-list check."""
         query = (query or "").strip()[:200]
         if not query:
-            raise PayloadToolError(
-                {"error": "invalid_input", "message": "query must not be empty."}
-            )
+            raise invalid_input("query must not be empty.")
         asked = max(1, min(int(max_results or 10), 50))
         if (
             not isinstance(offset, int)
             or isinstance(offset, bool)
             or not 0 <= offset <= MAX_SEARCH_OFFSET
         ):
-            raise PayloadToolError(
-                {"error": "invalid_input", "message": "page_token is past what can be searched."}
-            )
+            raise invalid_input("page_token is past what can be searched.")
         # One more than the page, to learn whether a further page exists.
         limit = offset + asked + 1
         allowed = set(self.allowlist.entries())
@@ -641,6 +631,7 @@ class OneDriveService:
                         return {"results": results}
                     continue
                 cursor: str | None = None
+                found_here = False
                 for _ in range(SEARCH_PAGES):
                     if _clock() > deadline:
                         incomplete = True
@@ -664,11 +655,18 @@ class OneDriveService:
                         except OneDriveApiError:
                             incomplete = True
                             continue
-                        if covered is not None and add(access.fetch(item["id"]) or item):
+                        if covered is None:
+                            continue
+                        found_here = True
+                        if add(access.fetch(item["id"]) or item):
                             return {"results": results}
                     cursor = page.get("@odata.nextLink")
                     if not cursor:
                         break
+                else:
+                    # More result pages than one search reads. Hits that are not covered
+                    # say nothing here either.
+                    incomplete = incomplete or found_here
             out: dict[str, Any] = {"results": results}
             if incomplete:
                 out["note"] = "Some matches could not be checked. Try a more specific query."
@@ -688,7 +686,7 @@ class OneDriveService:
             {
                 "error": "onedrive_read_only",
                 "message": (
-                    "OneDrive is connected for reading only. Ask the person to choose "
+                    "OneDrive is connected for reading only. Ask your human to choose "
                     f"Connect OneDrive again at {self._settings_url()} and approve editing. "
                     "Their allowed list is kept."
                 ),
@@ -710,43 +708,27 @@ class OneDriveService:
         try:
             return validate_item_name(raw, what)
         except ValueError as exc:
-            raise PayloadToolError({"error": "invalid_input", "message": str(exc)}) from None
+            raise invalid_input(str(exc)) from None
 
     def _content(self, content_text: str | None, content_base64: str | None) -> bytes:
         """Exactly one of text (UTF-8) or base64, within the byte limit."""
-        too_big = PayloadToolError(
-            {
-                "error": "invalid_input",
-                "message": f"content is larger than the {self.max_bytes}-byte limit",
-            }
-        )
+        too_big = invalid_input(f"content is larger than the {self.max_bytes}-byte limit")
         if (content_text is None) == (content_base64 is None):
-            raise PayloadToolError(
-                {
-                    "error": "invalid_input",
-                    "message": "provide exactly one of content_text or content_base64",
-                }
-            )
+            raise invalid_input("provide exactly one of content_text or content_base64")
         if content_text is not None:
             if not isinstance(content_text, str):
-                raise PayloadToolError(
-                    {"error": "invalid_input", "message": "content_text must be a string"}
-                )
+                raise invalid_input("content_text must be a string")
             data = content_text.encode("utf-8")
         else:
             if not isinstance(content_base64, str):
-                raise PayloadToolError(
-                    {"error": "invalid_input", "message": "content_base64 must be a string"}
-                )
+                raise invalid_input("content_base64 must be a string")
             encoded = strip_base64(content_base64, self.max_bytes)
             if encoded is None:
                 raise too_big
             try:
                 data = base64.b64decode(encoded, validate=True)
             except (binascii.Error, ValueError):
-                raise PayloadToolError(
-                    {"error": "invalid_input", "message": "content_base64 is not valid base64"}
-                ) from None
+                raise invalid_input("content_base64 is not valid base64") from None
         if len(data) > self.max_bytes:
             raise too_big
         return data
@@ -758,14 +740,9 @@ class OneDriveService:
         folders = [e.id for e in self.allowlist.entries().values() if e.mime_type == FOLDER_MIME]
         if len(folders) == 1:
             return folders[0]
-        raise PayloadToolError(
-            {
-                "error": "invalid_input",
-                "message": (
-                    "parent_id is required unless exactly one OneDrive folder is allowed. "
-                    "Call onedrive_list_folder to find the folder's id."
-                ),
-            }
+        raise invalid_input(
+            "parent_id is required unless exactly one OneDrive folder is allowed. "
+            "Call list_folder to find the folder's id."
         )
 
     def _write_call[T](self, item_id: str, fn: Callable[[], T]) -> T:
@@ -810,22 +787,24 @@ class OneDriveService:
                 raise PayloadToolError(
                     {
                         "error": "onedrive_unavailable",
+                        # Not to be sent again blindly: it may have been done.
+                        "retryable": False,
                         "message": (
                             "Microsoft didn’t answer, so the change may or may not have been "
-                            "made. Check with onedrive_list_folder before trying again."
+                            "made. Check with list_folder before trying again."
                         ),
                     }
                 ) from None
             if exc.status == 507:
                 raise PayloadToolError(
-                    {"error": "onedrive_full", "message": "The person's OneDrive is full."}
+                    {"error": "onedrive_full", "message": "Your human's OneDrive is full."}
                 ) from None
             raise
 
     @staticmethod
     def _check_placed(written: dict[str, Any], parent_id: str | None) -> None:
         """What Graph wrote must sit where it was checked. It always should (names can't
-        hold a path); this is the belt to validate_item_name's braces. It runs after the
+        hold a path); this is a second check after validate_item_name. It runs after the
         write, so it reports a misplaced write rather than preventing one."""
         placed = parent_id_of(written)
         if not parent_id or not placed or placed.lower() != parent_id.lower():
@@ -855,9 +834,7 @@ class OneDriveService:
     def _writable_folder(self, api: OneDriveApi, parent_id: str) -> dict[str, Any]:
         folder = self._allowed_item(api, parent_id)
         if kind_of(folder) != FOLDER:
-            raise PayloadToolError(
-                {"error": "invalid_input", "message": "parent_id is not a folder."}
-            )
+            raise invalid_input("parent_id is not a folder.")
         return folder
 
     def create_folder(self, name: str, parent_id: str | None = None) -> dict[str, Any]:
@@ -902,12 +879,7 @@ class OneDriveService:
         chunked upload). Never overwrites: a taken name fails."""
         clean = self._name(name)
         if len(data) > self.max_bytes:
-            raise PayloadToolError(
-                {
-                    "error": "invalid_input",
-                    "message": f"content is larger than the {self.max_bytes}-byte limit",
-                }
-            )
+            raise invalid_input(f"content is larger than the {self.max_bytes}-byte limit")
         parent = self._parent_id(parent_id)
         self._require_writable(parent)
 
@@ -933,9 +905,7 @@ class OneDriveService:
         def run(api: OneDriveApi) -> dict[str, Any]:
             item = self._allowed_item(api, item_id)
             if kind_of(item) != FILE:
-                raise PayloadToolError(
-                    {"error": "invalid_input", "message": "Only files can be updated."}
-                )
+                raise invalid_input("Only files can be updated.")
             etag = self._etag(item)
             updated = self._write_call(item_id, lambda: api.replace_content(item_id, data, etag))
             self._check_placed(updated, parent_id_of(item))
@@ -955,14 +925,9 @@ class OneDriveService:
             # Graph's own id for the item, not the string the assistant sent.
             real_id = str(item.get("id") or item_id).lower()
             if any(real_id == allowed.lower() for allowed in self.allowlist.entries()):
-                raise PayloadToolError(
-                    {
-                        "error": "invalid_input",
-                        "message": (
-                            "An item the person allowed directly can't be renamed. Items "
-                            "inside an allowed folder can."
-                        ),
-                    }
+                raise invalid_input(
+                    "An item your human allowed directly can't be renamed. Items "
+                    "inside an allowed folder can."
                 )
             etag = self._etag(item)
             updated = self._write_call(item_id, lambda: api.rename(item_id, clean, etag))
@@ -981,7 +946,7 @@ class OneDriveService:
         entries: dict[str, AllowEntry] | None = None,
         record: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """For Files → From OneDrive: a folder's contents (the top of the drive when no
+        """For Files → OneDrive: a folder's contents (the top of the drive when no
         folder), or search results, each marked allowed or allowed through a folder.
 
         `entries` and `record` are this person's allowlist and stored connection when the
@@ -1066,7 +1031,7 @@ class OneDriveService:
                 if listed is not None and listing is not None:
                     children = listing.result()
                 elif listing is not None and listing.exception() is not None:
-                    # Not a folder: the top is listed instead, as before, and the early
+                    # Not a folder: the top is listed instead, and the early
                     # listing is dropped. Only a stale or hand-edited address gets here
                     # (the page's own folder links only name folders), so say so in the log.
                     logger.info(
@@ -1087,16 +1052,7 @@ class OneDriveService:
         if clean is None:
             return None
 
-        def run(api: OneDriveApi) -> dict[str, Any] | None:
-            try:
-                item = api.get_item(clean)
-            except (OneDriveNotFoundError, OneDriveForbiddenError):
-                return None
-            if item.get("deleted") or "root" in item or "remoteItem" in item:
-                return None
-            return item
-
-        item = self._run(run)
+        item = self._run(lambda api: self._allowable(api, clean))
         if item is None:
             return None
         entry = AllowEntry(

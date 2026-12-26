@@ -2,7 +2,7 @@
 `server` extra, the Pythons it claims, and the description PyPI shows.
 
 Each test replaces a sentence someone would otherwise have to remember when adding an import
-or a dependency. docs/releasing.md ("What is in the package") is the prose version.
+or a dependency. docs/maintainers/releasing.md ("What is in the package") is the prose version.
 """
 
 import ast
@@ -164,11 +164,11 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
     assert claimed == ["3.12", "3.13", "3.14"]
     compat = CI.split("\n  compat:\n", 1)[1].split("\n  package:\n", 1)[0]
     install = CI.split("\n  install:\n", 1)[1]
-    # 3.12 is "Lint and test" (.python-version); the rest have their own test job.
+    # 3.12 is the `test` job (.python-version); the rest have their own test job.
     assert f"python: {claimed[1:]}".replace("'", '"') in compat
-    assert f"python: {claimed}".replace("'", '"') in install
-    assert "runs-on: ubuntu-latest" in install
-    assert "run: scripts/smoke-install" in install and "needs: package" in install
+    assert "runs-on: ubuntu-latest" in install and "needs: package" in install
+    for word in claimed:
+        assert f"run: scripts/smoke-install dist/*.whl {word}\n" in install
     # macOS: the one macOS job installs the same wheel with the oldest and newest Python.
     macos = CI.split("\n  cli-macos:\n", 1)[1].split("\n  compat:\n", 1)[0]
     assert "runs-on: macos-latest" in macos and "needs: package" in macos
@@ -181,6 +181,15 @@ def test_the_pythons_the_package_claims_are_the_ones_ci_runs() -> None:
     # The systems it names are the ones the install checks cover.
     systems = {c for c in project["classifiers"] if c.startswith("Operating System")}
     assert systems == {"Operating System :: MacOS", "Operating System :: POSIX :: Linux"}
+
+
+def test_only_a_pull_request_skips_the_macos_job() -> None:
+    macos = CI.split("\n  cli-macos:\n", 1)[1].split("\n  compat:\n", 1)[0]
+    # main, the weekly run, a manual run and a release (which calls ci.yml) all run it.
+    assert re.findall(r"^    if: .+$", macos, re.M) == [
+        "    if: github.event_name != 'pull_request'"
+    ]
+    assert 'uv run pytest -q -n auto -m "not wall_clock" tests/test_terminal_*.py' in macos
 
 
 def test_typed_packages_carry_the_marker() -> None:
@@ -225,7 +234,7 @@ def test_the_pypi_description_has_no_link_that_only_works_in_the_repository() ->
         in text
     )
     assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/images/request.png)" in text
-    assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/sharing.md#mailbox)" in text
+    assert "](https://github.com/parthit/botrbac/blob/v1.2.3/docs/mailbox.md#mailbox)" in text
     # Anchors on the page and addresses that were absolute are as they were.
     assert "](#run-your-own-copy)" in text and "](https://botrbac.com)" in text
     assert "blob/v1.2.3/https" not in text and "blob/v1.2.3/#" not in text
@@ -264,8 +273,8 @@ def metadata_ok(description: str) -> bool:
 
 
 def test_the_readme_itself_still_names_no_pypi_install() -> None:
-    """The Install section exists only in the description built for PyPI, a page nobody sees
-    until the project owns the name there (docs/releasing.md, "After the first release")."""
+    """The Install section exists only in the description built for PyPI. The README sends
+    people to the website, whose installer takes the version that site runs."""
     assert "\n## Install\n" not in README and "pip install" not in README
     build = PROJECT["tool"]["hatch"]
     assert PROJECT["project"]["dynamic"] == ["readme"] and "readme" not in PROJECT["project"]

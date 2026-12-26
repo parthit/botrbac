@@ -21,7 +21,7 @@ if [ -z "$added" ]; then
   exit 1
 fi
 # A pull request that cuts a release moves the lines from Unreleased under a new version
-# heading (docs/releasing.md), so that heading is its changelog line.
+# heading (docs/maintainers/releasing.md), so that heading is its changelog line.
 # Only the heading of the version pyproject.toml now carries counts: any other
 # `## [x.y.z] - date` line is not a release.
 version="$(sed -n 's/^version = "\([0-9][0-9.]*\)"$/\1/p' pyproject.toml | head -n 1)"

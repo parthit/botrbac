@@ -63,7 +63,7 @@ def test_picked_items_are_allowed_and_no_token_is_revoked(owner_c, oauth) -> Non
     assert back.status_code == 303
     assert back.headers["location"] == "/files?tab=allowed"
     page = allowed(owner_c)
-    assert "Allowed 2 items for the assistant." in page
+    assert "Allowed 2 items for your assistants." in page
     assert mcp_call(owner_c, "get_metadata", file_id="proj-notes").get("isError") is not True
     assert oauth.revoked == []
 

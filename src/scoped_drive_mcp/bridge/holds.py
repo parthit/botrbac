@@ -27,6 +27,7 @@ from .common import (
     _self_addr,
     current_assistant,
     one_line,
+    quoted,
 )
 
 _MAX_NAME = 200
@@ -68,7 +69,10 @@ class HoldsMixin:
                 self.store.hdel(key, file_id)
         return out
 
-    def _hold_view(self, row: dict[str, Any], mine: str | None) -> dict[str, Any]:
+    def _hold_view(
+        self, row: dict[str, Any], mine: str | None, owner: bool = False
+    ) -> dict[str, Any]:
+        """One hold as an assistant sees it, or (`owner`) as the dashboard shows it."""
         view: dict[str, Any] = {
             "file_id": row["file_id"],
             "name": one_line(str(row.get("name") or ""), _MAX_NAME),
@@ -79,7 +83,8 @@ class HoldsMixin:
             "expires_at": _iso(float(row["expires"])),
         }
         if row.get("note"):
-            view["note"] = one_line(str(row["note"]), MAX_HOLD_NOTE)
+            plain = owner or view["yours"]
+            view["note"] = (one_line if plain else quoted)(str(row["note"]), MAX_HOLD_NOTE)
         return view
 
     @staticmethod
@@ -202,10 +207,6 @@ class HoldsMixin:
         views.sort(key=lambda view: (not view["yours"], view["since"], view["file_id"]))
         return {"checkouts": views, "count": len(views)}
 
-    def has_holds(self, email: str) -> bool:
-        """Whether this account has any live hold at all."""
-        return bool(self._hold_rows(_email(email)))
-
     def others_hold(self, email: str, grant_id: str | None) -> bool:
         """Whether an assistant other than this one holds anything (one read; a write
         checks this before it looks up the folders above its target)."""
@@ -235,7 +236,8 @@ class HoldsMixin:
 
     def owner_holds(self, email: str) -> list[dict[str, Any]]:
         """Dashboard: every live hold of this person's assistants, oldest first."""
-        views = [self._hold_view(row, None) for row in self._hold_rows(_email(email)).values()]
+        rows = self._hold_rows(_email(email)).values()
+        views = [self._hold_view(row, None, owner=True) for row in rows]
         return sorted(views, key=lambda view: (view["since"], view["file_id"]))
 
     def owner_release(self, email: str, file_id: str) -> bool:

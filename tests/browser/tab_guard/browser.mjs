@@ -3,7 +3,7 @@
 // protocol. It never attaches to a page: a debugger on a page is the very thing the
 // guard looks for, so a test tool that attached would set it off.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -68,7 +68,10 @@ class Worker {
     const expression = `(${fn})(...${JSON.stringify(args)})`;
     const answer = new Promise((ok) => this.waiting.set(id, ok));
     this.ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-    const { result, error } = await answer;
+    // A tab that crashed never answers: fail here instead of hanging until CI gives up.
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("no answer in 60 seconds (did the tab crash?)")), 60_000); });
+    const { result, error } = await Promise.race([answer, late]).finally(() => clearTimeout(timer));
     if (error) throw new Error(error.message);
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || "threw");
     return result.result.value;
@@ -79,16 +82,15 @@ class Worker {
 // manifest into the profile. Without it the extension runs unlinked.
 // `flags` are more Chromium switches.
 export async function launch({ link, size = "1100,760", flags = [] } = {}) {
-  const port = 9300 + Math.floor(Math.random() * 600);
   const profile = mkdtempSync(path.join(tmpdir(), "tab-guard-profile-"));
   link?.(profile);
   const child = spawn(chromium(), [
     "--headless=new",
-    `--remote-debugging-port=${port}`,
+    "--remote-debugging-port=0", // Chromium picks a free one, so browsers can start side by side
     `--user-data-dir=${profile}`,
     `--disable-extensions-except=${GUARD},${AGENT}`,
     `--load-extension=${GUARD},${AGENT}`,
-    "--host-resolver-rules=MAP *.test 127.0.0.1",
+    "--host-resolver-rules=MAP *.test 127.0.0.1,MAP *.test. 127.0.0.1",
     `--window-size=${size}`,
     "--no-first-run",
     "--no-sandbox",
@@ -96,10 +98,20 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
     "about:blank",
   ], { stdio: "ignore" });
 
+  // ...and writes it to the first line of this file.
+  let port;
+  const findPort = () => {
+    try {
+      port = Number(readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]) || undefined;
+    } catch {} // not there yet
+    return port;
+  };
+
   const workers = {};
   const seen = new Set();
   for (let tries = 0; tries < 80 && !(workers.guard && workers.agent); tries++) {
     await sleep(250);
+    if (!port && !findPort()) continue;
     const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
     for (const target of list) {
       if (target.type !== "service_worker" || seen.has(target.id)) continue;
@@ -107,10 +119,11 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
       // A worker the browser is still starting (or restarting) can refuse: try again.
       const open = await new Promise((ok) => { ws.onopen = () => ok(true); ws.onerror = () => ok(false); });
       if (!open) continue;
-      seen.add(target.id);
       const worker = new Worker(ws);
       // Chromium's own component extensions have workers too, some without `chrome`.
       const name = await worker.call(() => globalThis.chrome?.runtime?.getManifest().name || "").catch(() => "");
+      // Asked too early, a worker has no name yet: ask again on the next round.
+      if (name) seen.add(target.id);
       worker.id = new URL(target.url).hostname;
       if (name.startsWith("Bot RBAC")) workers.guard = worker;
       else if (name.startsWith("Stand-in")) workers.agent = worker;
@@ -123,7 +136,34 @@ export async function launch({ link, size = "1100,760", flags = [] } = {}) {
   };
   if (!workers.guard || !workers.agent) {
     close();
-    throw new Error("the extensions did not start");
+    const missing = ["guard", "agent"].filter((name) => !workers[name]);
+    throw new Error(`the extensions did not start (no worker: ${missing.join(", ")})`);
   }
-  return { ...workers, close };
+  // Ends Tab Guard's worker the way Chrome does when it wants the memory back.
+  const stopGuard = async () => {
+    const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
+    const target = list.find((t) => t.type === "service_worker" && t.url.includes(workers.guard.id));
+    await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`);
+  };
+  // A tab opened the way the address bar or another program does: no page or extension asked.
+  // (The browser's own HTTP endpoint; it attaches no debugger.)
+  const openTab = async (url) => {
+    const reply = await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
+    if (!reply.ok) throw new Error(`no new tab: ${reply.status} ${await reply.text()}`);
+  };
+  return { ...workers, close, stopGuard, openTab, profile, pid: child.pid };
+}
+
+// A port nobody is listening on, so a second run (or anything else) never collides.
+// PORT in the environment wins, for a fixed address while debugging.
+export async function freePort() {
+  if (process.env.PORT) return Number(process.env.PORT);
+  const { createServer } = await import("node:net");
+  return new Promise((resolve, reject) => {
+    const probe = createServer().once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
 }

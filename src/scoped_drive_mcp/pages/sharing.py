@@ -9,8 +9,9 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import Response
 
+from ..drive_client import FOLDER_MIME
 from ..errors import report_exception
-from ..grants import KEEP, GrantError
+from ..grants import KEEP, GrantError, NotCoveredError
 from ..scope import validate_drive_id
 from ..store import ACCESS_EDIT, ACCESS_READ, AUDIENCE_LINKED
 from .common import COVER_CHECK_LIMIT, _end_of_day, describe_mime
@@ -35,6 +36,7 @@ def sharing_pages(
     still_covered: Callable[..., Awaitable[str | None]],
 ) -> SharingPages:
     ctx = kit.ctx
+    refused = kit.refused
     render = kit.render
     action_done = kit.action_done
     blocking = kit.blocking
@@ -67,6 +69,8 @@ def sharing_pages(
     async def share_add(request: Request, form: dict[str, str]) -> Response:
         file_id = validate_drive_id(form.get("file_id"))
         next_url = safe_next(form.get("next") or "/sharing")
+        if form.get("put_back"):
+            return await share_put_back(request, file_id, next_url)
         try:
             entry = await blocking(ctx.ext_grants().grant, file_id)
         except GrantError as exc:
@@ -126,10 +130,61 @@ def sharing_pages(
             )
         return action_done(request, "ok", message, next_url)
 
+    async def share_put_back(request: Request, file_id: str, next_url: str) -> Response:
+        """Stop keeping an item out of its shared folder. Adds nothing to the list."""
+        ext_grants = ctx.ext_grants()
+        ext = ctx.ext_allowlist
+        assert ext is not None  # ext_grants() refused otherwise
+        kept = await blocking(ext.kept_out.get, file_id)
+        if kept is None or not await blocking(ext_grants.put_back, file_id):
+            return action_done(request, "error", "That item is not being kept out.", next_url)
+        name = kept.name or "it"
+        cover = await still_covered(ext_grants, file_id)
+        if cover:
+            message = (
+                f"Put “{name}” back. Paired people’s assistants can read it again "
+                f"because “{cover}” is on your Sharing list."
+            )
+        elif cover is None:
+            message = (
+                f"“{name}” is no longer kept out. No shared folder includes it now, "
+                "so it stays closed to paired people until you share it."
+            )
+        else:
+            message = (
+                f"“{name}” is no longer kept out. If a folder above it is on your Sharing "
+                "list, paired people’s assistants can read it again."
+            )
+        return action_done(request, "ok", message, next_url)
+
+    async def share_keep_out(request: Request, file_id: str, next_url: str) -> Response | None:
+        """Stop sharing on an item with no entry of its own: keep it out of the shared
+        folder that includes it. None when no folder does."""
+        try:
+            kept, cover = await blocking(ctx.ext_grants().keep_out, file_id)
+        except NotCoveredError:
+            return None
+        except GrantError as exc:
+            return action_done(request, "error", str(exc), next_url)
+        inside = " Everything inside it is kept out too." if kept.mime_type == FOLDER_MIME else ""
+        return action_done(
+            request,
+            "ok",
+            f"Stopped sharing “{kept.name or 'it'}”. Other people’s assistants can no longer "
+            f"read it. “{cover}” stays shared.{inside}",
+            next_url,
+        )
+
     async def share_remove(request: Request, form: dict[str, str]) -> Response:
         file_id = validate_drive_id(form.get("file_id"))
         next_url = safe_next(form.get("next") or "/sharing")
         ext_grants = ctx.ext_grants()
+        if form.get("keep_out") and ctx.ext_allowlist is not None:
+            ext_list = ctx.ext_allowlist
+            if await blocking(ext_list.get, file_id) is None:
+                done = await share_keep_out(request, file_id, next_url)
+                if done is not None:
+                    return done
         try:
             await blocking(ext_grants.revoke, file_id)
         except GrantError as exc:
@@ -138,28 +193,29 @@ def sharing_pages(
             return action_done(
                 request,
                 "error",
-                str(exc).replace("allowlist", "shared list"),
+                str(exc),
                 next_url,
                 changed=gone,
             )
         cover = await still_covered(ext_grants, file_id)
         if cover is None:
-            message = "Stopped sharing. Other people's assistants can no longer read it."
+            message = "Stopped sharing. Other people’s assistants can no longer read it."
         elif cover:
             message = (
-                "Stopped sharing it on its own, but other people's assistants can still "
-                f"read it because “{cover}” is on your Sharing list."
+                "Stopped sharing it on its own, but other people’s assistants can still "
+                f"read it because “{cover}” is on your Sharing list. Choose Stop sharing on "
+                f"it again to keep it out of “{cover}”."
             )
         else:
             message = (
                 "Stopped sharing it on its own. If a folder above it is on your Sharing "
-                "list, other people's assistants can still read it through that folder."
+                "list, other people’s assistants can still read it through that folder."
             )
         return action_done(request, "ok", message, next_url)
 
     async def sharing(request: Request) -> Response:
         if ctx.ext_allowlist is None:
-            return render(request, "error.html", 404, message="Sharing is not set up.")
+            return refused(request, 404, "Sharing is not set up on this server.")
         email = str(request.session.get("owner") or "")
 
         def gather() -> dict[str, Any]:
@@ -169,6 +225,9 @@ def sharing_pages(
             connected = ctx.drive_connected()
             return {
                 "entries": entries,
+                "kept_out": sorted(
+                    ctx.ext_allowlist.kept_out.entries().values(), key=lambda k: k.name.lower()
+                ),
                 "covers": share_covers(entries) if connected else {},
                 "peers": peers,
                 "drive_connected": connected,
@@ -180,6 +239,7 @@ def sharing_pages(
             request,
             "sharing.html",
             rows=rows,
+            kept_out=data["kept_out"],
             covers=data["covers"],
             peers=data["peers"],
             describe_mime=describe_mime,

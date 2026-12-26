@@ -7,7 +7,7 @@ row per tool call ([Which call did what](#which-call-did-what)). Everything else
 
 Terminal's hooks read what an agent *asks for*: tool names, programs in a shell command, paths
 written in the call. A path built at run time (`f=.e; cat ${f}nv`, a script, a compiled
-program) gets past them ([What it can and cannot guarantee](terminal.md#what-it-can-and-cannot-guarantee)).
+program) gets past them ([What it can and cannot guarantee](terminal-reference.md#what-it-can-and-cannot-guarantee)).
 The sandbox checks what the agent *does*: the agent runs in a Linux sandbox and sees your folder
 only through a filesystem that checks every lookup, listing, open, create, rename and delete
 against file rules. However the path was built, the kernel sends the operation there.
@@ -626,11 +626,11 @@ is sent to a second model to judge: you get counts and names, and decide yoursel
 
 The same row counts a call that keeps failing: `"repeat": 4` on the fourth failure in a row of the
 same call with the same input (the paper's "try-fail-re-reason" loop). Terminal's own hooks count
-this outside the sandbox too; see [terminal.md](terminal.md#a-call-that-keeps-failing).
+this outside the sandbox too; see [terminal-reference.md](terminal-reference.md#a-call-that-keeps-failing).
 
 **On the website.** When the run ends, `vm run` hands each `call` row to the audit queue as an
 `effects` row, if the computer is logged in (at most 2,000 per run; the rest stay in the file).
-Terminal > Activity shows it as a step marked "In the sandbox", with a line such as "In the
+Terminal > Agent activity shows it as a step marked "In the sandbox", with a line such as "In the
 sandbox: changed 3 files (2 not named in the call); the sandbox refused 1 thing (1 not named in
 the call)." The counts are always sent. The file and host names are sent only with **Record
 commands** on, sealed to the site's key like commands are. The command itself is never sent from
@@ -700,7 +700,12 @@ into `net/allow` rules.
   capabilities, so that would let any process create namespaces; `botrbac vm confine` puts a
   seccomp filter on the agent that refuses namespaces and mounts again (x86-64 and arm64 only; on
   other machines the agent is not started). A tailored AppArmor profile instead of `unconfined`
-  is still to do.
+  is still to do. Of the capabilities Docker gives root by default, the container keeps only the seven its
+  root process uses, and nothing in it can gain more (`no-new-privileges`). It may run 8,192 processes and
+  threads at once; memory and CPU are not limited.
+- **What is tested.** CI builds the image and runs it (`tests/sandbox/run.py`): denied files stay hidden however
+  their name is built, read-only files stay unchanged, the agent holds no capabilities and cannot make a namespace or
+  mount, and with `net/` rules nothing gets out except through the proxy. The Lima version has never been started.
 - **It must be started in the sandbox.** An agent started on your computer, outside it, is not
   covered. Making that pointless (model and tool credentials only inside the sandbox), easy to
   avoid (launchers) and visible (the commit trailer, `doctor`) is the next step, not built yet.

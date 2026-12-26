@@ -30,7 +30,7 @@ from ..onedrive.client import scopes_acceptable as onedrive_scopes_acceptable
 from ..onedrive.client import scopes_can_write as onedrive_scopes_can_write
 from ..onedrive.service import can_write as onedrive_can_write
 from ..policy import PayloadToolError
-from .common import STATE_MAX_AGE, beside
+from .common import STATE_MAX_AGE, beside, for_owner
 from .kit import FormHandler, Handler, Kit
 
 
@@ -324,13 +324,13 @@ def connection_pages(
                 request,
                 "error",
                 "Notion is disconnected here, but Notion didn’t confirm it ended the "
-                "connection. In Notion, open Settings → Connections and remove Bot RBAC "
+                "connection. In Notion, open Settings, Connections and remove Bot RBAC "
                 "to be sure.",
             )
         return RedirectResponse("/connections#services", status_code=303)
 
     async def notion_files(request: Request) -> Response:
-        """Files → From Notion: what assistants may read, and what Notion shows Bot RBAC."""
+        """Files, Notion: what assistants may read, and what Notion shows Bot RBAC."""
         query = (request.query_params.get("q") or "").strip()[:200]
 
         def gather() -> dict[str, Any]:
@@ -351,7 +351,7 @@ def connection_pages(
                             query, allowed_ids=lambda: set(listed.result()), record=record
                         )
                     except PayloadToolError as exc:
-                        out["notion_error"] = str(exc.payload.get("message") or "Notion refused.")
+                        out["notion_error"] = for_owner(exc, "Notion refused.")
                     except NotionApiError:
                         out["notion_error"] = "Notion didn’t answer. Reload the page in a minute."
             finally:
@@ -375,7 +375,7 @@ def connection_pages(
         try:
             entry = await blocking(ctx.notion.allow, form.get("page_id", ""))
         except PayloadToolError as exc:
-            return action_done(request, "error", str(exc.payload.get("message")), back)
+            return action_done(request, "error", for_owner(exc, "The service refused."), back)
         except NotionApiError:
             return action_done(request, "error", "Notion didn’t answer. Try again.", back)
         if entry is None:
@@ -442,7 +442,7 @@ def connection_pages(
                     "yourself. Ask your IT administrator to approve Bot RBAC for your "
                     "organization, then try again. Nothing changed. Some organizations let "
                     "you approve reading but not editing: you can try Connect for reading "
-                    "only on Files → From OneDrive."
+                    "only on Files, OneDrive."
                 )
                 retry_actions = [
                     {
@@ -592,7 +592,7 @@ def connection_pages(
         return RedirectResponse("/connections#services", status_code=303)
 
     async def onedrive_files(request: Request) -> Response:
-        """Files → From OneDrive: what assistants may read, and the person's drive."""
+        """Files, OneDrive: what assistants may read, and the person's drive."""
         query = (request.query_params.get("q") or "").strip()[:200]
         folder = (request.query_params.get("folder") or "").strip()[:256]
         rid = (request.query_params.get("request") or "").strip()[:64]
@@ -631,7 +631,7 @@ def connection_pages(
                     folder or None, query, entries=entries, record=record
                 )
             except PayloadToolError as exc:
-                out["onedrive_error"] = str(exc.payload.get("message") or "Microsoft refused.")
+                out["onedrive_error"] = for_owner(exc, "Microsoft refused.")
             except OneDriveApiError:
                 out["onedrive_error"] = "OneDrive didn’t answer. Reload the page in a minute."
             return out
@@ -661,7 +661,7 @@ def connection_pages(
         try:
             entry = await blocking(ctx.onedrive.allow, form.get("file_id", ""))
         except PayloadToolError as exc:
-            return action_done(request, "error", str(exc.payload.get("message")), back)
+            return action_done(request, "error", for_owner(exc, "The service refused."), back)
         except OneDriveApiError:
             return action_done(request, "error", "OneDrive didn’t answer. Try again.", back)
         if entry is None:

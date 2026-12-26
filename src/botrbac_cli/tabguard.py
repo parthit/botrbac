@@ -6,8 +6,9 @@ about websites, through Chrome's native messaging. Chrome starts `tab-guard host
 each message, hands it one JSON message on stdin and reads one back.
 
 - `{"type": "rules"}` answers with patterns.browser_rules for the computer's role, after
-  the same checks every tool call gets (login, signature, age). Nothing is limited
-  until the role says so.
+  the same checks every tool call gets (login, signature, age), and a note for the popup
+  when the Chrome policy for its never-sites is not installed. Nothing is limited until
+  the role says so.
 - `{"type": "event", "kind": ..., "family": ..., "host": ...}` queues one audit row for
   Activity. The row names the rule that fired, as the role spells it, never the page's
   address: where the person browses stays on this computer.
@@ -16,6 +17,7 @@ each message, hands it one JSON message on stdin and reads one back.
 the person's own profile folder; nothing here needs an administrator.
 """
 
+import ipaddress
 import json
 import shlex
 import struct
@@ -26,9 +28,10 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from . import state
-from .chrome import ChromePolicyError, role_rules
+from .chrome import ChromePolicyError, is_extension_id, missing_policy, role_rules
 from .coverage import installed_command
 from .patterns import TAB_GUARD_SERVER, host_in, limits_browser
+from .policy import site
 
 HOST_NAME = "com.botrbac.tab_guard"
 # The id Chrome gives the extension in tab_guard_extension/: fixed by the `key` in its
@@ -36,6 +39,7 @@ HOST_NAME = "com.botrbac.tab_guard"
 EXTENSION_ID = "nlpchjpaacoffmkghnocpogpljjbhecd"
 WRAPPER = "tab-guard-host"
 MAX_MESSAGE = 64 * 1024
+NUMERIC = "a server named by its number"  # in a row's reason, in place of a site
 SYNC_EVERY = 60  # seconds between check-ins with the website, at most
 ROW_EVERY = 60  # seconds between Activity rows for the same rule, at least
 
@@ -62,10 +66,6 @@ class TabGuardError(Exception):
 def extension_dir() -> Path:
     """The folder to load in chrome://extensions."""
     return Path(__file__).resolve().parent / "tab_guard_extension"
-
-
-def is_extension_id(value: str) -> bool:
-    return len(value) == 32 and all("a" <= c <= "p" for c in value)
 
 
 def hosts_dir(browser: str, folder: str | None = None) -> Path:
@@ -138,12 +138,6 @@ def installed_in() -> list[str]:
 # ---- the host -----------------------------------------------------------------------
 
 
-def _site() -> str:
-    creds = state.read_json("credentials.json")
-    server = creds.get("server") if isinstance(creds, dict) else None
-    return server.rstrip("/") if isinstance(server, str) else ""
-
-
 def _check_in() -> None:
     """Start `botrbac sync` (fetch the role, send waiting rows), at most once a minute, and
     do not wait for it. The browser being open is what keeps a computer without a gateway
@@ -167,6 +161,15 @@ def _check_in() -> None:
         return
 
 
+def policy_note(rules: dict[str, Any], browsers: list[str]) -> str:
+    """One line when the role has never-sites and Chrome's policy for them is surely not
+    installed here, or ""."""
+    return " ".join(
+        f"{what[0].upper()}{what[1:]}. To add it, run: {command}"
+        for what, command in missing_policy(rules, browsers)
+    )
+
+
 def _rules() -> dict[str, Any]:
     _check_in()
     try:
@@ -178,7 +181,9 @@ def _rules() -> dict[str, Any]:
         "role": name,
         "rules": rules,
         "limits": limits_browser(rules),
-        "site": _site(),
+        "site": site(),
+        # Which browser is asking is not known: every one the extension is linked in.
+        "note": policy_note(rules, installed_in() or ["chrome"]),
     }
 
 
@@ -188,10 +193,14 @@ def _reason(rules: dict[str, Any], kind: str, family: str, host: str) -> str | N
     if kind == "write" and family == "site-read":
         if host == "*":
             return "site-read every site" if rules["read_all"] else None
+        if host == "number":
+            return f"site-read {NUMERIC}" if rules["read"] else None
         return f"site-read {host}" if host in rules["read"] else None
     if kind == "open" and family == "site-off":
         if host == "*":
             return "site-off every site" if rules["off_all"] else None
+        if host == "number":
+            return f"site-off {NUMERIC}" if rules["off"] else None
         return f"site-off {host}" if host in rules["off"] else None
     if kind == "open" and family == "site":
         return "not on the role's site list" if rules["only"] is not None else None
@@ -292,7 +301,37 @@ def site_blocked(rules: dict[str, Any], host: str) -> bool:
     """Whether an assistant may not use this host. The extension decides the same way."""
     if rules["off_all"] or host_in(host, rules["off"]):
         return True
-    return rules["only"] is not None and not host_in(host, rules["only"])
+    if rules["only"] is not None:
+        return not host_in(host, rules["only"])
+    return bool(rules["off"]) and public_number(host)
+
+
+def look_only(rules: dict[str, Any], host: str) -> bool:
+    """Whether an assistant may only look at this host, decided as the extension does."""
+    if rules["read_all"] or host_in(host, rules["read"]):
+        return True
+    return bool(rules["read"]) and rules["only"] is None and public_number(host)
+
+
+# Addresses of this computer and of private networks, where a number is the usual name.
+_PRIVATE = [
+    ipaddress.ip_network(n)
+    for n in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+              "172.16.0.0/12", "192.168.0.0/16")
+]  # fmt: skip
+_PUBLIC_6 = [ipaddress.ip_network(n) for n in ("2000::/3", "::ffff:0:0/96", "64:ff9b::/96")]
+
+
+def public_number(host: str) -> bool:
+    """A server on the internet named by its number: no rule for a site can tell which
+    site it is."""
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    if address.version == 6:
+        return any(address in n for n in _PUBLIC_6)
+    return not any(address in n for n in _PRIVATE)
 
 
 def doctor_lines() -> list[str]:
@@ -347,4 +386,7 @@ def run(args: Any) -> int:
         return 0
     for line in describe(rules):
         print(f"  {line}")
+    note = policy_note(rules, [args.browser])
+    if note:
+        print(note)
     return 0

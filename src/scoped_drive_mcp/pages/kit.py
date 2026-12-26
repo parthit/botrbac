@@ -41,8 +41,7 @@ class Kit:
     peer_requests: PeerRequestService | None
     # dashboard.py's logger, so log records keep its name.
     logger: logging.Logger
-    session_user: Callable[[Request], str | None]
-    # The same check run in a worker thread: what an async handler awaits.
+    # Who is signed in here, looked up in a worker thread.
     signed_in_user: Callable[[Request], Awaitable[str | None]]
     remember_pending: Callable[[Request], Awaitable[None]]
     connect_redirect: Callable[[Request], RedirectResponse]

@@ -168,11 +168,6 @@ class UploadSessions:
     def _slot_key(email: str, slot: int) -> str:
         return f"{KEY}open:{email}:{slot}"
 
-    def _open_uploads(self, email: str) -> int:
-        """Uploads this account has open (each holds one of MAX_OPEN slots until it ends
-        or expires)."""
-        return sum(1 for slot in range(MAX_OPEN) if self.store.get(self._slot_key(email, slot)))
-
     def _take_slot(self, email: str, upload_id: str) -> bool:
         """Claim one of the account's MAX_OPEN slots for `upload_id`. Each claim is one
         atomic set-if-absent, so starts that arrive together cannot pass the limit."""

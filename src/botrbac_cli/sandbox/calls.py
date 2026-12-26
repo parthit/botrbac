@@ -42,6 +42,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .. import words
+
 ENV = "BOTRBAC_CALLS"
 DEFAULT_SOCKET = "/run/botrbac/calls.sock"
 MAX_MESSAGE = 60_000
@@ -396,30 +398,26 @@ class CallBook:
             self._sock.close()
 
 
-def _plural(n: int, word: str) -> str:
-    return f"{n} {word}" if n == 1 else f"{n} {word}s"
-
-
 def summary(row: dict[str, Any]) -> str:
     """One line for people: "wrote 3 files (2 not named), 1 refusal not named: .env"."""
     parts = []
     if row.get("writes"):
-        text = "changed " + _plural(row["writes"], "file")
+        text = "changed " + words.count(row["writes"], "file")
         if row.get("writes_unnamed"):
             text += f" ({row['writes_unnamed']} not named in the call)"
         parts.append(text)
     if row.get("reads"):
-        parts.append("read " + _plural(row["reads"], "file"))
+        parts.append("read " + words.count(row["reads"], "file"))
     if row.get("hosts"):
         hosts = ", ".join(row.get("reached") or [])
         text = "reached " + (
-            hosts if row["hosts"] <= LISTED and hosts else _plural(row["hosts"], "host")
+            hosts if row["hosts"] <= LISTED and hosts else words.count(row["hosts"], "host")
         )
         if row.get("hosts_unnamed"):
             text += f" ({row['hosts_unnamed']} not named)"
         parts.append(text)
     if row.get("refused"):
-        text = _plural(row["refused"], "refusal")
+        text = words.count(row["refused"], "refusal")
         if row.get("refused_unnamed"):
             named = ", ".join(row.get("not_named") or [])
             text += f", {row['refused_unnamed']} not named in the call" + (

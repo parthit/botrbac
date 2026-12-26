@@ -239,9 +239,9 @@ class AgentRoles:
         name = " ".join(name.split())[:MAX_NAME]
         if slug:
             if self.get(slug) is None:
-                raise AgentRoleError("That role no longer exists.")
+                raise AgentRoleError("That file list no longer exists.")
             if not slugify(name):
-                raise AgentRoleError("Give the role a name with letters or numbers.")
+                raise AgentRoleError("Give the file list a name with letters or numbers.")
             clash = next(
                 (
                     r
@@ -251,22 +251,22 @@ class AgentRoles:
                 None,
             )
             if clash is not None:
-                raise AgentRoleError(f"You already have a role called {clash.name}.")
+                raise AgentRoleError(f"You already have a file list called {clash.name}.")
         else:
             slug = slugify(name)
         if not slug:
-            raise AgentRoleError("Give the role a name with letters or numbers.")
+            raise AgentRoleError("Give the file list a name with letters or numbers.")
         if level not in {r.value for r in _LEVELS}:
-            raise AgentRoleError("Choose what this role may do.")
+            raise AgentRoleError("Choose what this file list may do.")
         chosen = tuple(dict.fromkeys(i for i in items if i in allowlisted))
         if not chosen:
-            raise AgentRoleError("Choose at least one allowed file or folder for this role.")
+            raise AgentRoleError("Choose at least one allowed file or folder for this list.")
         if len(chosen) > MAX_ROLE_ITEMS:
-            raise AgentRoleError(f"A role can list at most {MAX_ROLE_ITEMS} items.")
+            raise AgentRoleError(f"A file list can hold at most {MAX_ROLE_ITEMS} items.")
         existing = self.get(slug)
         saved = sum(1 for field in self.store.hgetall(self.key) if field != EVERYONE_FIELD)
         if existing is None and saved >= MAX_ROLES:
-            raise AgentRoleError(f"You can have at most {MAX_ROLES} roles. Delete one first.")
+            raise AgentRoleError(f"You can have at most {MAX_ROLES} file lists. Delete one first.")
         role = AgentRole(slug=slug, name=name, level=level, items=chosen, mailbox=bool(mailbox))
         if attachments is not None:
             role = _with_attachments(role, attachments)
@@ -284,9 +284,14 @@ class AgentRoles:
         self.store.hset(self.key, slug, role.to_json())
         return role
 
-    def shared(self) -> tuple[str, ...]:
-        """The items every role reaches. Anything missing or unreadable is nothing."""
-        raw = self.store.hget(self.key, EVERYONE_FIELD)
+    def shared(self, *, listed: bool = False) -> tuple[str, ...]:
+        """The items every role reaches. Anything missing or unreadable is nothing.
+        `listed`: take them from the read `all()` makes, for a page that shows both."""
+        raw = (
+            self.store.hgetall(self.key).get(EVERYONE_FIELD)
+            if listed
+            else self.store.hget(self.key, EVERYONE_FIELD)
+        )
         if not raw:
             return ()
         try:
@@ -336,21 +341,21 @@ class AgentRoles:
             together = tuple(dict.fromkeys([*shared, *ids]))
             if len(together) > MAX_SHARED_ITEMS:
                 raise AgentRoleError(
-                    f"At most {MAX_SHARED_ITEMS} items can be for every assistant. "
+                    f"At most {MAX_SHARED_ITEMS} items can be on all file lists. "
                     "Allow a folder instead of the files inside it."
                 )
             self._save_shared(together)
             return len(ids)
         chosen = set(slugs) if audience == "roles" else set()
         if audience == "roles" and (not chosen or not chosen <= {r.slug for r in roles}):
-            raise AgentRoleError("Choose at least one of your roles.")
+            raise AgentRoleError("Choose at least one of your file lists.")
         changed: list[AgentRole] = []
         for role in roles:
             if role.slug in chosen:
                 items = tuple(dict.fromkeys([*role.items, *ids]))
                 if len(items) > MAX_ROLE_ITEMS:
                     raise AgentRoleError(
-                        f"The role {role.name} would list more than {MAX_ROLE_ITEMS} items. "
+                        f"The file list {role.name} would hold more than {MAX_ROLE_ITEMS} items. "
                         "Allow a folder instead of the files inside it."
                     )
             else:
@@ -384,7 +389,7 @@ def _with_attachments(role: AgentRole, chosen: dict[str, object]) -> AgentRole:
     picked = tuple(g for g in ATTACHMENT_GROUPS if isinstance(types, list | tuple) and g in types)
     size = chosen.get("max_mb")
     if not isinstance(size, int) or size not in ATTACHMENT_MAX_MB_CHOICES:
-        raise AgentRoleError("Choose the largest file this role may open.")
+        raise AgentRoleError("Choose the largest file this list may open.")
     return replace(
         role,
         attachments_send=chosen.get("send") is True,
@@ -439,7 +444,7 @@ class AgentRoleMiddleware:
             await _refused(
                 send,
                 "unknown_role",
-                "This account has no role with that name. Roles are made in Connections.",
+                "This account has no file list with that name. File lists are made in Connections.",
             )
             return
         reset_principal = current_principal.set(

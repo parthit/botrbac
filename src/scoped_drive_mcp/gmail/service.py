@@ -1,7 +1,7 @@
 """Gmail for assistants: what they may read, the read tools, and drafts.
 
 `gmail.readonly` reaches the whole mailbox, so the limit assistants are held to is Bot
-RBAC's own allowlist (`GMAIL_ALLOWLIST_KEY`), chosen on Files → From Gmail. It holds Gmail
+RBAC's own allowlist (`GMAIL_ALLOWLIST_KEY`), chosen on Files → Gmail. It holds Gmail
 **labels** the person made themselves, by id (never by name, which they can change), and
 Gmail's Inbox (`ALLOWABLE_SYSTEM_LABELS`); no other system label.
 Checked on every call, with the message's labels read fresh from Gmail:
@@ -16,21 +16,23 @@ from a message (sender, subject, body, attachment names) is untrusted data, wrap
 markers like shared files.
 
 Drafts: only once the person granted `gmail.compose` ("Let assistants write drafts" on
-Files → From Gmail). `create_draft` starts a new email; `draft_reply` answers a message
+Files → Gmail). `create_draft` starts a new email; `draft_reply` answers a message
 that passes the read check above, in its thread. A draft stays in the person's Drafts
 until they send it from Gmail. Nothing here sends, labels, moves or deletes mail, and no
 draft is changed or sent after it is made.
 """
 
+import heapq
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from email.utils import getaddresses
+from itertools import islice
 from typing import Any
 
-from ..paging import read_reach, read_window, window
-from ..policy import PayloadToolError
+from ..paging import part_length, read_reach, read_window, window
+from ..policy import PayloadToolError, invalid_input
 from ..scope import InvalidInputError
 from ..store import GMAIL_EPOCH_KEY, AllowEntry, Allowlist, TokenVault
 from ..untrusted import register, wrap
@@ -64,10 +66,13 @@ logger = logging.getLogger(__name__)
 
 LABEL_MIME = "gmail/label"
 
-# Messages one search returns at most; each is one more call to Gmail.
+# Messages one search returns at most.
 MAX_RESULTS = 25
 # Allowed labels one search covers. Gmail is asked once per label.
 MAX_SEARCH_LABELS = 10
+# Messages one search looks up at most, each one more call to Gmail. More than the results
+# and one per label, because a match that may not be read is looked up too.
+MAX_LOOKUPS = 50
 # A query, as the assistant typed it.
 QUERY_CHARS = 200
 # Messages of one thread shown at most.
@@ -75,6 +80,8 @@ MAX_THREAD_MESSAGES = 50
 # A draft: its text, subject and recipients at most.
 DRAFT_BODY_CHARS = 50_000
 SUBJECT_CHARS = 250
+# Drafts one person's assistants may save an hour, so a loop cannot bury their Drafts.
+DRAFTS_PER_HOUR = 20
 MAX_RECIPIENTS = 20
 # One address, as an assistant may give it or a reply may take it from a header: no
 # display name, no comments, no spaces, nothing that could start another header.
@@ -91,10 +98,6 @@ def label_key(label_id: str) -> str:
     return f"label:{label_id}"
 
 
-def _invalid(message: str) -> PayloadToolError:
-    return PayloadToolError({"error": "invalid_input", "message": message})
-
-
 def _address(raw: object) -> str | None:
     """One email address, bare, or None."""
     if not isinstance(raw, str):
@@ -109,7 +112,7 @@ def _addresses(raw: object, field: str) -> list[str]:
         return []
     items = [raw] if isinstance(raw, str) else raw
     if not isinstance(items, list):
-        raise _invalid(f"{field} must be a list of email addresses.")
+        raise invalid_input(f"{field} must be a list of email addresses.")
     out: list[str] = []
     for item in items:
         for piece in item.split(",") if isinstance(item, str) else [item]:
@@ -117,7 +120,7 @@ def _addresses(raw: object, field: str) -> list[str]:
                 continue
             address = _address(piece)
             if address is None:
-                raise _invalid(
+                raise invalid_input(
                     f"{field} holds something that isn't a plain email address. Give "
                     "addresses only, like name@example.com, without names or brackets."
                 )
@@ -154,16 +157,16 @@ def _reply_to_elsewhere(headers: dict[str, str]) -> bool:
 def _subject(raw: object) -> str:
     text = " ".join(str(raw or "").split())
     if len(text) > SUBJECT_CHARS:
-        raise _invalid(f"subject is too long (at most {SUBJECT_CHARS} characters).")
+        raise invalid_input(f"subject is too long (at most {SUBJECT_CHARS} characters).")
     return text
 
 
 def _body(raw: object) -> str:
     if not isinstance(raw, str) or not raw.strip():
-        raise _invalid("body must be the draft's text.")
+        raise invalid_input("body must be the draft's text.")
     text = raw.replace("\r\n", "\n").replace("\r", "\n")
     if len(text) > DRAFT_BODY_CHARS:
-        raise _invalid(f"body is too long (at most {DRAFT_BODY_CHARS} characters).")
+        raise invalid_input(f"body is too long (at most {DRAFT_BODY_CHARS} characters).")
     return text
 
 
@@ -193,7 +196,7 @@ class GmailService:
         return f"{self.base_url}/connections#services" if self.base_url else "Connections"
 
     def _files_url(self) -> str:
-        return f"{self.base_url}/files?tab=gmail" if self.base_url else "Files → From Gmail"
+        return f"{self.base_url}/files?tab=gmail" if self.base_url else "Files, Gmail"
 
     def _not_connected(self) -> PayloadToolError:
         return PayloadToolError(
@@ -211,7 +214,7 @@ class GmailService:
             {
                 "error": "gmail_reconnect",
                 "message": (
-                    "Google no longer accepts this Gmail connection. Ask the person to "
+                    "Google no longer accepts this Gmail connection. Ask your human to "
                     f"choose Connect Gmail again at {self._settings_url()}."
                 ),
             }
@@ -223,8 +226,8 @@ class GmailService:
                 "error": "gmail_not_allowed",
                 "id": what[:100],
                 "message": (
-                    "That message or thread is not under a label the person allowed, or "
-                    "does not exist. The person can allow labels at "
+                    "That message or thread is not under a label your human allowed, or "
+                    "does not exist. Your human can allow labels at "
                     f"{self._files_url()}. Call gmail_list_allowed to see what is allowed."
                 ),
             }
@@ -235,7 +238,7 @@ class GmailService:
             {
                 "error": "gmail_drafts_not_granted",
                 "message": (
-                    "The person hasn't let assistants write Gmail drafts. Ask them to "
+                    "Your human hasn't let assistants write Gmail drafts. Ask them to "
                     f"choose Let assistants write drafts at {self._files_url()}."
                 ),
             }
@@ -330,9 +333,7 @@ class GmailService:
                 }
             ) from None
         finally:
-            close = getattr(api, "close", None)
-            if callable(close):
-                close()
+            api.close()
 
     def address_for(self, access_token: str) -> str:
         """The mailbox a new token belongs to (used once, when connecting)."""
@@ -414,16 +415,6 @@ class GmailService:
             block += f"{snippet}\n"
         return meta, block
 
-    @staticmethod
-    def _part(text: str, start: int, limit: int) -> int:
-        """How many characters to return from `start`: `limit`, or fewer so that a part
-        with more after it ends at the end of a line (when one is in its second half)."""
-        end = start + limit
-        if len(text) <= end:
-            return limit
-        newline = text.rfind("\n", start + limit // 2, end)
-        return newline + 1 - start if newline != -1 else limit
-
     def _blocks(
         self, entries: list[tuple[dict[str, Any], str]]
     ) -> tuple[list[dict[str, Any]], str, bool]:
@@ -439,7 +430,7 @@ class GmailService:
                 truncated = True
                 if lines:
                     break
-                kept = self._part(block, 0, self.max_chars)
+                kept = part_length(block, 0, self.max_chars)
                 block = block[:kept]
                 joined = kept
                 meta["truncated"] = True
@@ -470,10 +461,10 @@ class GmailService:
                 "them, gmail_read_message for one, and gmail_read_thread for a "
                 "conversation. "
                 + (
-                    "gmail_create_draft and gmail_draft_reply save drafts the person sends "
+                    "gmail_create_draft and gmail_draft_reply save drafts your human sends "
                     "themselves. "
                     if self.drafts_granted()
-                    else "The person hasn't allowed drafts. "
+                    else "Your human hasn't allowed drafts. "
                 )
                 + "Nothing here can send, label or delete mail."
             ),
@@ -486,7 +477,7 @@ class GmailService:
         Gmail's search `query`, newest first. An empty query lists the newest."""
         query = " ".join((query or "").split())
         if len(query) > QUERY_CHARS:
-            raise _invalid(f"query is too long (at most {QUERY_CHARS} characters).")
+            raise invalid_input(f"query is too long (at most {QUERY_CHARS} characters).")
         limit = max(1, min(int(max_results or 10), MAX_RESULTS))
         allowed = self._allowed_labels()
         if not allowed:
@@ -507,7 +498,8 @@ class GmailService:
             searched = sorted(allowed, key=lambda x: allowed[x].name.lower())[:MAX_SEARCH_LABELS]
 
         def run(api: GmailApi) -> dict[str, Any]:
-            ids: list[str] = []
+            listed: list[list[str]] = []
+            more = False
             for label_id in searched:
                 try:
                     page = api.list_messages(query, label_id, limit)
@@ -515,23 +507,47 @@ class GmailService:
                     # A label deleted in Gmail, or a query Gmail could not read.
                     continue
                 found = page.get("messages")
-                for item in found if isinstance(found, list) else []:
-                    mid = valid_id(item.get("id")) if isinstance(item, dict) else None
-                    if mid and mid not in ids:
-                        ids.append(mid)
-            fetched: list[dict[str, Any]] = []
-            for mid in ids:
-                try:
-                    message = api.message(mid, metadata_only=True)
-                except GmailNotFoundError:
-                    continue
-                # Checked again: only messages under an allowed label, not spam or trash.
-                if isinstance(message, dict) and self._readable(message, allowed):
-                    fetched.append(message)
-            fetched.sort(key=lambda m: int(str(m.get("internalDate") or 0) or 0), reverse=True)
+                more = more or bool(page.get("nextPageToken"))
+                ids = [
+                    valid_id(item.get("id")) if isinstance(item, dict) else None
+                    for item in (found if isinstance(found, list) else [])
+                ]
+                listed.append([mid for mid in ids if mid])
+            looked_up: set[str] = set()
+
+            def readable(ids: list[str]) -> Iterator[dict[str, Any]]:
+                nonlocal more
+                for mid in ids:
+                    if mid in looked_up:
+                        continue
+                    if len(looked_up) >= MAX_LOOKUPS:
+                        more = True
+                        return
+                    looked_up.add(mid)
+                    try:
+                        message = api.message(mid, metadata_only=True)
+                    except GmailNotFoundError:
+                        continue
+                    # Checked again: only messages under an allowed label, not spam or trash.
+                    if isinstance(message, dict) and self._readable(message, allowed):
+                        yield message
+
+            def sent(message: dict[str, Any]) -> int:
+                return int(str(message.get("internalDate") or 0) or 0)
+
+            # Gmail lists each label newest first, so the next result is the newest of the
+            # labels' next messages: only those are looked up, not every match. One past
+            # the limit tells whether there are more.
+            newest = heapq.merge(*map(readable, listed), key=sent, reverse=True)
+            fetched = sorted(islice(newest, limit + 1), key=sent, reverse=True)
             entries = [self._entry(m, allowed, full=False) for m in fetched[:limit]]
-            messages, content, truncated = self._blocks(entries)
-            out: dict[str, Any] = {"messages": messages, "content": content}
+            messages, content, cut = self._blocks(entries)
+            truncated = cut or more or len(fetched) > limit
+            out: dict[str, Any] = {
+                "messages": messages,
+                "truncated": truncated,
+                "content": content,
+            }
             notes = ["Each result shows the start of the message; read it with gmail_read_message."]
             if not label and len(allowed) > len(searched):
                 notes.append(
@@ -539,7 +555,10 @@ class GmailService:
                     "Pass label (an id from gmail_list_allowed) to search one of the others."
                 )
             if truncated:
-                out["truncated"] = True
+                notes.append(
+                    "More mail matches than is shown, and there is no next page: narrow the "
+                    "query (from:, subject:, before:YYYY/MM/DD) to reach the rest."
+                )
             out["note"] = " ".join(notes)
             return out
 
@@ -550,18 +569,18 @@ class GmailService:
         `next_offset` of the part before; every call checks the labels again."""
         message_id = valid_id(message)
         if message_id is None:
-            raise _invalid("message_id must be a Gmail message id from gmail_search.")
+            raise invalid_input("message_id must be a Gmail message id from gmail_search.")
         try:
             start, limit = read_window(offset, None, self.max_chars)
         except InvalidInputError as exc:
-            raise _invalid(str(exc)) from None
+            raise invalid_input(str(exc)) from None
         allowed = self._start(message_id)
 
         def run(api: GmailApi) -> dict[str, Any]:
             found = self._fetch(api, message_id, allowed)
             meta, block = self._entry(found, allowed)
             result: dict[str, Any] = {**meta, "truncated": False}
-            part = window(block, result, start, self._part(block, start, limit))
+            part = window(block, result, start, part_length(block, start, limit))
             if result.get("next_offset", 0) > read_reach(self.max_chars):
                 del result["next_offset"]
                 result["note"] = "The rest of this message is further than it can be read in parts."
@@ -574,7 +593,7 @@ class GmailService:
         """The messages of one conversation that are under an allowed label, oldest first."""
         thread_id = valid_id(thread)
         if thread_id is None:
-            raise _invalid("thread_id must be a Gmail thread id from gmail_search.")
+            raise invalid_input("thread_id must be a Gmail thread id from gmail_search.")
         allowed = self._start(thread_id)
 
         def run(api: GmailApi) -> dict[str, Any]:
@@ -645,12 +664,24 @@ class GmailService:
     def _save_draft(
         self, api: GmailApi, raw: str, thread_id: str | None
     ) -> tuple[str, str, str | None]:
-        """(draft id, message id, thread id) of a new draft."""
+        """(draft id, message id, thread id) of a new draft. Counted before it is saved."""
+        hour = int(time.time()) // 3600
+        if self.allowlist.store.incr(f"gmail:drafts:{hour}", ex=3700) > DRAFTS_PER_HOUR:
+            raise PayloadToolError(
+                {
+                    "error": "rate_limited",
+                    "message": (
+                        f"At most {DRAFTS_PER_HOUR} Gmail drafts an hour. No draft was saved. "
+                        "Tell your human, and try again later."
+                    ),
+                    "retry_after_seconds": max(1, (hour + 1) * 3600 - int(time.time())),
+                }
+            )
         try:
             made = api.create_draft(raw, thread_id)
         except GmailNotFoundError:
             # 400: Gmail could not take this message (or the thread is gone).
-            raise _invalid("Gmail didn't accept this draft. Check the addresses.") from None
+            raise invalid_input("Gmail didn't accept this draft. Check the addresses.") from None
         message = made.get("message") if isinstance(made, dict) else None
         message = message if isinstance(message, dict) else {}
         draft_id = valid_id(made.get("id")) if isinstance(made, dict) else None
@@ -680,7 +711,7 @@ class GmailService:
             "sent": False,
             **extra,
             "note": (
-                "Saved in the person's Gmail Drafts. Nothing was sent: they read it, change "
+                "Saved in your human's Gmail Drafts. Nothing was sent: they read it, change "
                 "it if they like, and send it themselves from Gmail."
             ),
         }
@@ -696,9 +727,9 @@ class GmailService:
         recipients = _addresses(to, "to")
         copies = [a for a in _addresses(cc, "cc") if a.lower() not in map(str.lower, recipients)]
         if not recipients:
-            raise _invalid("to must name at least one email address.")
+            raise invalid_input("to must name at least one email address.")
         if len(recipients) + len(copies) > MAX_RECIPIENTS:
-            raise _invalid(f"A draft may have at most {MAX_RECIPIENTS} recipients.")
+            raise invalid_input(f"A draft may have at most {MAX_RECIPIENTS} recipients.")
         title = _subject(subject)
         text = _body(body)
         record = self._draft_start()
@@ -716,7 +747,7 @@ class GmailService:
         recipients, never to the person themselves. Not sent."""
         message_id = valid_id(message)
         if message_id is None:
-            raise _invalid("message_id must be a Gmail message id from gmail_search.")
+            raise invalid_input("message_id must be a Gmail message id from gmail_search.")
         text = _body(body)
         record = self._draft_start()
         own = str(record.get("email") or "").lower()
@@ -742,7 +773,7 @@ class GmailService:
                         cc.append(address)
                         taken.add(address.lower())
             if not to:
-                raise _invalid("That message has no address to reply to.")
+                raise invalid_input("That message has no address to reply to.")
             to, cc = to[:MAX_RECIPIENTS], cc[: max(0, MAX_RECIPIENTS - len(to))]
             title = " ".join((headers.get("Subject") or "").split())[:SUBJECT_CHARS]
             if not title.lower().startswith("re:"):
@@ -770,7 +801,7 @@ class GmailService:
                 shown += f"Cc: {', '.join(cc)}\n"
             shown += f"Subject: {title}\n"
             note = (
-                "Saved in the person's Gmail Drafts, in the conversation. Nothing was "
+                "Saved in your human's Gmail Drafts, in the conversation. Nothing was "
                 "sent: tell them who it is addressed to; they check it and send it "
                 "themselves from Gmail."
             )
@@ -778,7 +809,7 @@ class GmailService:
                 note += (
                     " The original's Reply-To names an address at another domain than its "
                     "From, and the draft is addressed per that Reply-To, not to the sender "
-                    "shown: tell the person so."
+                    "shown: tell your human so."
                 )
             return {
                 "draft_id": draft_id,
@@ -798,7 +829,7 @@ class GmailService:
     # ---- dashboard -------------------------------------------------------------------
 
     def own_labels(self, allowed_ids: Callable[[], set[str]] | None = None) -> list[dict[str, Any]]:
-        """The labels that can be allowed, for Files → From Gmail: the Inbox first (when
+        """The labels that can be allowed, for Files → Gmail: the Inbox first (when
         Gmail lists it as a system label), then the labels the person made. Display only."""
 
         def run(api: GmailApi) -> list[dict[str, Any]]:

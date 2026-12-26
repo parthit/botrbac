@@ -1,0 +1,38 @@
+# Is botrbac.com up, and still refusing what it should? scripts/site-check: no sign-in, no
+# secrets, nothing changed. A failed scheduled run is emailed to whoever last edited this
+# schedule, which is the maintainer's alert (docs/operations.md).
+name: Site check
+
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  # Vercel reports each deployment on its commit; check the production one once it is live.
+  deployment_status:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: botrbac.com
+    # A fork has no site to check, and a preview deployment is not the site.
+    if: >-
+      github.repository == 'parthit/botrbac' && (github.event_name != 'deployment_status' ||
+      (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The default branch, whichever event this is: the script never comes from the event.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+
+      - name: Check
+        run: scripts/site-check https://botrbac.com

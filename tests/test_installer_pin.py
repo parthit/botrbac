@@ -214,8 +214,7 @@ def test_a_fork_serves_its_own_repository_server_and_version(world, memstore, oa
     assert f'class="nav-github" href="{FORK}"' in home and "parthit/botrbac" not in home
     dash.login(c)
     page = c.get("/terminal").text
-    assert f"uv tool install git+{FORK}@{SHA}" in page
-    assert f"pipx install git+{FORK}@{SHA}" in page
+    assert f"{BASE_URL}/terminal/install.sh" in page and 'href="/terminal/setup.md"' in page
     # The page's own `site` value used to hide the header and footer links' one.
     assert f'<a href="{FORK}" rel="noopener">GitHub</a>' in page
     assert "parthit/botrbac" not in page
@@ -230,7 +229,7 @@ def test_a_repository_that_is_not_on_github_is_not_called_github(world, memstore
         f'class="nav-github" href="{repo}" rel="noopener" aria-label="Bot RBAC source code"' in home
     )
     assert 'title="Bot RBAC source code"' in home
-    assert "<span>View the source code</span>" in home and ">Source code</a>" in home
+    assert ">Read the code</a>" in home and ">Source code</a>" in home
     for wrong in ("GitHub</a>", "on GitHub", "on the source code", "on Source code"):
         assert wrong not in home, wrong
     assert "PINNED=''" in c.get("/terminal/install.sh").text
@@ -254,4 +253,4 @@ def test_upstream_defaults_are_unchanged(world, memstore, oauth) -> None:
     home = c.get("/").text
     assert f'class="nav-github" href="{DEFAULT_SOURCE_REPO}"' in home
     assert 'aria-label="Bot RBAC on GitHub" title="Bot RBAC on GitHub"' in home
-    assert "<span>View on GitHub</span>" in home and ">GitHub</a>" in home
+    assert ">Read the code</a>" in home and ">GitHub</a>" in home

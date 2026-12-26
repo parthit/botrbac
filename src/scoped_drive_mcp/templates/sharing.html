@@ -11,7 +11,7 @@
   <ul>
     {% for p in peers %}<li><b>{{ p }}</b></li>{% endfor %}
   </ul>
-  <p class="muted">Each item says who can see it: everyone you are paired with, or only the people you pick. Their assistants can read, list and download it. They can change it only if you tick “can add and edit”. Disconnecting a pairing on the Pairings tab stops that at once.</p>
+  <p class="muted">Their assistants can read, list and download each item, and change it only where you turned editing on (marked on its row). Disconnecting a pairing on the Pairings tab stops that at once.</p>
   {% elif rows %}
   <p>No one right now. You have no active pairing, so no other assistant can read these items. Anyone you pair with later on <a href="/sharing?tab=people">Pairings</a> will be able to.</p>
   {% else %}
@@ -26,7 +26,7 @@
 {% call batch_bar("batch-shared", "/sharing?tab=by-me", "Stop sharing several") %}
   <button class="danger" type="submit" name="action" value="unshare"
     data-batch-ask="Stop sharing {n} with paired people?"
-    data-batch-note="Their assistants can no longer read these. Anything already read is not recalled. What your own assistants can use doesn’t change: that is on Files › Allowed."
+    data-batch-note="Their assistants can no longer read these. Anything already read is not recalled. What your own assistants can use doesn’t change: that is on Files, Allowed."
     data-batch-warn="shared">Stop sharing<span data-batch-n></span></button>
 {% endcall %}
 <label class="batch-all-row" data-batch-reveal hidden>{{ batch_all("batch-shared") }} Select all</label>
@@ -42,7 +42,7 @@
     <td data-label="Type">{{ describe_mime(e.mime_type) }}</td>
     <td data-label="Who can see it">
       <span>{% if e.for_everyone %}Everyone you are paired with{% elif e.audience %}{{ e.audience | join(", ") }}{% else %}<b>No one</b> <span class="muted">(the people it named are no longer paired with you)</span>{% endif %}</span>
-      {% if e.access == "edit" %}<span class="pill">Can edit</span>{% endif %}
+      <span class="pill">{{ "Can edit" if e.access == "edit" else "Read only" }}</span>
       {% if e.expires_at %}<span class="muted">{{ "Ended" if e.expired() else "Until" }} {{ e.expires_at[:10] }}</span>{% endif %}
       {% set cover = covers.get(e.id) %}
       {% if cover %}<span class="muted cover-note">Also visible through “{{ cover.name or cover.id }}” to {% if cover.for_everyone %}everyone you are paired with{% elif cover.audience %}{{ cover.audience | join(", ") }}{% else %}no one{% endif %}{% if cover.expires_at %} until {{ cover.expires_at[:10] }}{% endif %}.</span>{% endif %}
@@ -105,4 +105,32 @@
   <p><a class="btn primary" href="/connect">Connect Google Drive</a></p>
   {% endif %}
 </div>
+{% if kept_out %}
+{#- Items taken out of a folder that stays shared (Stop sharing on Files). -#}
+<div id="share-kept-out">
+<h2 id="share-kept-out-title">Kept out of shared folders <span class="count neutral">{{ kept_out | length }}</span></h2>
+<p class="muted">You stopped sharing these while a folder around them stays shared. No paired person’s assistant can read them, or anything inside them. <b>Share again</b> puts an item back under its folder.</p>
+<table class="cards" aria-labelledby="share-kept-out-title">
+  <thead><tr><th>Name</th><th>Type</th><th>Kept out since</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for k in kept_out %}
+  <tr>
+    <td data-label="Name">{% if k.mime_type == "application/vnd.google-apps.folder" %}<a href="/files?folder={{ k.id | urlencode }}">{{ k.name or k.id }}</a>{% else %}{{ k.name or k.id }}{% endif %}</td>
+    <td data-label="Type">{{ describe_mime(k.mime_type) }}</td>
+    <td data-label="Kept out since" class="muted">{% if k.since %}{{ k.since | when }}{% else %}—{% endif %}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/sharing/add">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="file_id" value="{{ k.id }}">
+        <input type="hidden" name="put_back" value="1">
+        <input type="hidden" name="next" value="/sharing?tab=by-me">
+        <button class="soft" type="submit">Share again<span class="sr-only"> {{ k.name or k.id }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
 {% endblock %}

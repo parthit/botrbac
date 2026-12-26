@@ -42,6 +42,9 @@ from . import state
 KEY_FILE = "terminal_key.json"
 PENDING_FILE = "terminal_key.pending.json"
 AUDIT_PATH = "/api/terminal/audit"
+# The Vault, for an agent on this computer (gateway.py). Signed like an audit upload.
+VAULT_LIST_PATH = "/api/terminal/vault/list"
+VAULT_READ_PATH = "/api/terminal/vault/read"
 WINDOW = 300  # seconds a signature is good for, either side of the server's clock
 SIGNATURE = "x-botrbac-signature"
 KEY_ID = "x-botrbac-key-id"
@@ -164,12 +167,20 @@ def remember_policy_key(key: str | None) -> None:
     Logging out keeps it in state.json for the same reason."""
     if not key:
         return
-    data = state.read_json("state.json", {}) or {}
-    if isinstance(data, dict) and data.get("policy_key") != key:
-        state.write_json("state.json", {**data, "policy_key": key})
+    state.update_json("state.json", lambda data: data.update(policy_key=key))
     record = state.read_json(KEY_FILE)
     if isinstance(record, dict) and record.get("private_key") and record.get("policy_key") != key:
-        state.write_json(KEY_FILE, {**record, "policy_key": key}, private=True)
+        state.write_json(KEY_FILE, {**record, "policy_key": key})
+
+
+def pinned_keys(creds: Any = None) -> set[str]:
+    """Every policy key this computer has been given, from any of the files that keep
+    one. A signed policy must check out against all of them."""
+    if creds is None:
+        creds = state.read_json("credentials.json")
+    kept = [creds, state.read_json("state.json"), state.read_json(KEY_FILE)]
+    keys = [data.get("policy_key") for data in kept if isinstance(data, dict)]
+    return {key for key in keys if isinstance(key, str) and key}
 
 
 def forget() -> None:

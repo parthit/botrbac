@@ -52,11 +52,10 @@ def permission_changes(world) -> list:
     return [f.permissions for f in world.files.values() if f.id != "stray-shared"]
 
 
-def test_mode_detection(monkeypatch) -> None:
+def test_a_leftover_bot_email_setting_is_ignored(monkeypatch) -> None:
     # BOT_EMAIL was a setting once. A deployment that still sets it starts as before.
     monkeypatch.setenv("BOT_EMAIL", "bot@example.com")
     s = make_settings()
-    assert s.same_account and s.mode == "same_account"
     assert "BOT_EMAIL" not in s.missing_settings()
     assert not hasattr(s, "bot_email")
 
@@ -150,10 +149,8 @@ def test_my_drive_root_cannot_be_granted(c, same_app) -> None:
 
 
 def test_pages_describe_the_allowlist(c) -> None:
-    # The explainer lives on Overview only; Files no longer repeats it.
     html = c.get("/overview").text
-    assert 'id="mode-note"' in html and "sign in to Google as you" in html
-    assert "files and folders you allow" in html and "allowlist" not in html
+    assert "allowlist" not in html
     assert "connect-bot" not in html and "BOT_EMAIL" not in html
 
 

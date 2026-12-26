@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag vX.Y.Z publishes that version: to PyPI as `botrbac`, and as a GitHub release
-# with that version's CHANGELOG.md section as its notes. docs/releasing.md is the runbook,
+# with that version's CHANGELOG.md section as its notes. Then the MCP Registry gets the new version. docs/maintainers/releasing.md is the runbook,
 # including the one-time setup on PyPI and GitHub that this workflow depends on.
 #
 # No secrets: PyPI trusts this workflow through Trusted Publishing (OIDC), limited to the
@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
 
       # No cache: what is published is built from the tagged commit and nothing else.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
 
@@ -173,3 +173,12 @@ jobs:
           --verify-tag
           --title "Bot RBAC $VERSION"
           --notes-file "$RUNNER_TEMP/notes.md"
+
+  # Last, so a registry that is down cannot hold back a release.
+  mcp-registry:
+    name: MCP Registry
+    needs: [verify, github-release]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mcp-registry.yml

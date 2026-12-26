@@ -1,5 +1,5 @@
-// Bot RBAC's service worker: shows push notifications, nothing else. It has no fetch
-// handler, so it never answers or caches a page request.
+// Bot RBAC's service worker: shows push notifications and the number on the app's icon,
+// nothing else. It has no fetch handler, so it never answers or caches a page request.
 //
 // A push carries only an Inbox key ({"item": "request:<id>"}). The words shown are fixed
 // here, so no app name, file name or assistant's words reach the lock screen.
@@ -11,6 +11,22 @@ var MESSAGES = {
   drop: "Someone you are paired with sent you a file"
 };
 var ITEM = /^(request|peer|drop):[A-Za-z0-9_-]{1,64}$/;
+
+// One more waits: add it to the number the last page left (ui.js), which the next page
+// opened sets right. The number is all the "badge" cache holds.
+function countOne() {
+  if (!self.navigator.setAppBadge) return Promise.resolve();
+  return self.caches.open("badge").then(function (kept) {
+    return kept.match("/badge").then(function (was) {
+      return was ? was.text() : "0";
+    }).then(function (text) {
+      var n = (parseInt(text, 10) || 0) + 1;
+      return kept.put("/badge", new Response(String(n))).then(function () {
+        return self.navigator.setAppBadge(n);
+      });
+    });
+  }).catch(function () {}); // the notification is what matters
+}
 
 self.addEventListener("push", function (event) {
   var item = "";
@@ -28,7 +44,7 @@ self.addEventListener("push", function (event) {
       badge: "/icons/icon-192.png",
       tag: item || "inbox",
       data: { item: item }
-    })
+    }).then(countOne)
   );
 });
 

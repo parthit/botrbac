@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from botrbac_cli import patterns, policy, state, tabguard
+from botrbac_cli import chrome, policy, state, tabguard
 from botrbac_cli.main import main
 from botrbac_cli.queue import AuditQueue
 from scoped_drive_mcp.terminal import present
@@ -29,6 +29,11 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv(policy.SESSION_ENV, raising=False)
     monkeypatch.setattr(tabguard, "_check_in", lambda: None)
+    # Not this computer's own browser policy.
+    folders = {b: (str(tmp_path / "etc" / b), d, k) for b, (_f, d, k) in chrome.BROWSERS.items()}
+    monkeypatch.setattr(chrome, "BROWSERS", folders)
+    monkeypatch.setattr(chrome, "MAC_PREFERENCES", str(tmp_path / "Managed Preferences"))
+    monkeypatch.setattr(chrome, "CLOUD_TOKENS", ())
     cache_policy(ROLE, name="Careful")
     return tmp_path
 
@@ -47,13 +52,46 @@ def _ask(message) -> dict:
 # ---- the host ----------------------------------------------------------------------
 
 
-def test_rules_come_from_the_computers_role() -> None:
+def _install_policy(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    blocked = {"runtime_blocked_hosts": ["*://*.chase.com"]}
+    text = json.dumps({"ExtensionSettings": {chrome.CLAUDE_EXTENSION: blocked}})
+    (folder / "botrbac.json").write_text(text)
+
+
+def test_the_popup_is_told_when_the_never_sites_have_no_chrome_policy(home, monkeypatch) -> None:
+    monkeypatch.setattr(chrome.sys, "platform", "linux")
+    # chase.com is never and also listed, so the policy can hold it.
+    note = _ask({"type": "rules"})["note"]
+    assert "never-sites" in note and note.endswith("run: botrbac chrome-policy")
+    _install_policy(home / "etc" / "chrome")
+    assert _ask({"type": "rules"})["note"] == ""
+    # Linked in another browser too: that one has its own policy.
+    assert main(["tab-guard", "install", "--browser", "edge"]) == 0
+    assert _ask({"type": "rules"})["note"].endswith("run: botrbac chrome-policy --browser edge")
+
+
+def test_install_says_when_the_never_sites_have_no_chrome_policy(home, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(chrome.sys, "platform", "linux")
+    assert main(["tab-guard", "install"]) == 0
+    assert capsys.readouterr().out.rstrip().endswith("run: botrbac chrome-policy")
+    _install_policy(home / "etc" / "chrome")
+    assert main(["tab-guard", "install"]) == 0
+    assert "chrome-policy" not in capsys.readouterr().out
+    cache_policy(["*", "site-read/mail.google.com"], name="Look")
+    assert main(["tab-guard", "install", "--browser", "edge"]) == 0
+    assert "chrome-policy" not in capsys.readouterr().out
+
+
+def test_rules_come_from_the_computers_role(monkeypatch) -> None:
+    monkeypatch.setattr(chrome, "policy_installed", lambda browser: None)
     reply = _ask({"type": "rules"})
     assert reply == {
         "ok": True,
         "role": "Careful",
         "limits": True,
         "site": "https://rbac.self-hosted.test",
+        "note": "",  # cannot be told: nothing is said
         "rules": {
             "only": ["google.com", "chase.com"],
             "off": ["chase.com"],
@@ -65,7 +103,7 @@ def test_rules_come_from_the_computers_role() -> None:
 
 
 def test_a_role_without_website_rules_limits_nothing() -> None:
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     reply = _ask({"type": "rules"})
     assert reply["ok"] and reply["limits"] is False
     assert reply["rules"] == {
@@ -226,9 +264,14 @@ def test_a_sites_service_worker_is_held_by_that_sites_rules() -> None:
     made = _chrome_rules({"read": ["mail.test"]}, ["mail.test", "other.test"])
     workers = made["workers"]
     assert all(r["condition"]["tabIds"] == [-1] for r in workers)
-    assert all(
-        r["condition"]["excludedRequestMethods"] == ["get", "head", "options"] for r in workers
-    )
+    # Every kind of write; and, whatever the method, connections that stay open and addresses
+    # that say they change something.
+    for condition in (r["condition"] for r in workers):
+        assert (
+            condition.get("excludedRequestMethods") == ["get", "head", "options"]
+            or condition["resourceTypes"] == ["websocket", "webtransport"]
+            or condition["regexFilter"]
+        )
     # Any held site's worker writing to the look-only site, and the look-only site's own
     # worker writing anywhere; other.test's worker may still write elsewhere.
     conds = [r["condition"] for r in workers]
@@ -248,7 +291,8 @@ def test_a_sites_service_worker_is_held_by_that_sites_rules() -> None:
     # Nothing open in a held tab: no worker is held.
     assert _chrome_rules({"read_all": True}, [])["workers"] == []
     every = _chrome_rules({"read_all": True}, ["a.test"])["workers"]
-    assert len(every) == 1 and every[0]["condition"]["initiatorDomains"] == ["a.test"]
+    assert every and all(r["condition"]["initiatorDomains"] == ["a.test"] for r in every)
+    assert any("excludedRequestMethods" in r["condition"] for r in every)
 
 
 VECTORS = json.loads((Path(__file__).parent / "tab_guard_vectors.json").read_text())["cases"]
@@ -259,8 +303,7 @@ def test_the_same_cases_the_extension_is_held_to(case) -> None:
     """tests/node/tab-guard-rules.test.mjs runs these against the extension's rules.js."""
     rules, host = case["rules"], case["host"]
     assert tabguard.site_blocked(rules, host) is case["blocked"]
-    look = rules["read_all"] or patterns.host_in(host, rules["read"])
-    assert look is case["look_only"]
+    assert tabguard.look_only(rules, host) is case["look_only"]
 
 
 def test_check_in_starts_a_sync_at_most_once_a_minute_and_does_not_wait(monkeypatch) -> None:
@@ -321,7 +364,15 @@ def test_the_shipped_extension_has_the_id_botrbac_links(capsys) -> None:
     digest = hashlib.sha256(base64.b64decode(manifest["key"])).hexdigest()[:32]
     assert "".join(chr(ord("a") + int(c, 16)) for c in digest) == tabguard.EXTENSION_ID
     # No remote code, and the worker's files are all there.
-    for name in ("sw.js", "rules.js", "guard.js", "popup.html", "popup.js", "blocked.html"):
+    for name in (
+        "sw.js",
+        "rules.js",
+        "guard.js",
+        "webrtc.js",
+        "popup.html",
+        "popup.js",
+        "blocked.html",
+    ):
         assert (folder / name).is_file()
     assert "http" not in (folder / "popup.html").read_text()
 
@@ -355,7 +406,7 @@ def test_doctor_points_at_tab_guard_only_when_the_role_needs_it(monkeypatch) -> 
     assert tabguard.doctor_lines()[0].startswith("! the role says where assistants may only look")
     cache_policy(["*", "site-off/chase.com"], name="Chrome can do this")
     assert tabguard.doctor_lines()[0].startswith("! the role has website rules for assistants")
-    cache_policy(["*"], name="Full access")
+    cache_policy(["*"], name="No limits")
     assert tabguard.doctor_lines() == []
 
 
@@ -378,7 +429,7 @@ def test_the_role_page_keeps_website_rules_in_their_own_boxes(world, memstore, o
     c = dash.client(terminal_app(world, memstore, oauth))
     dash.login(c)
     new = c.get("/terminal/roles/new").text
-    assert "Assistants in the browser" in new and "Nothing is limited until you add a site" in new
+    assert "Assistants in the browser" in new and "docs/tab-guard.md" in new
     token = dash.csrf(c, "/terminal/roles/new")
     saved = c.post(
         "/terminal/roles/save",
@@ -433,10 +484,28 @@ def test_a_bad_site_is_shown_next_to_the_boxes(world, memstore, oauth) -> None:
         data={"csrf": token, "name": "Bad", "sites_off": "chase.com:8443", "offline_days": "7"},
     )
     assert bad.status_code == 400
-    assert 'id="browser-error"' in bad.text and "is not a website" in bad.text
+    assert 'id="browser-error"' in bad.text
+    assert "Never on these sites: “chase.com:8443” is not a site name" in bad.text
+    assert "site-off/" not in bad.text.split('id="browser-error"', 1)[1].split("</", 1)[0]
     assert "Check the sites" in bad.text
     typed = bad.text.split('name="sites_off"', 1)[1].split("</textarea>", 1)[0]
     assert _lines(typed) == ["chase.com:8443"]  # what was typed is still in the box
+
+
+def test_a_whole_command_in_the_programs_box_is_explained_in_its_words(
+    world, memstore, oauth
+) -> None:
+    c = dash.client(terminal_app(world, memstore, oauth))
+    dash.login(c)
+    token = dash.csrf(c, "/terminal/roles/new")
+    bad = c.post(
+        "/terminal/roles/save",
+        data={"csrf": token, "name": "Bad", "programs": "git rm -rf /", "offline_days": "7"},
+    )
+    assert bad.status_code == 400
+    assert 'id="programs-error"' in bad.text
+    assert "Programs: “/”, “-rf” are not program names" in bad.text
+    assert "cmd/" not in bad.text.split('id="programs-error"', 1)[1].split("</", 1)[0]
 
 
 def test_site_boxes_take_what_people_paste() -> None:
@@ -474,3 +543,45 @@ def test_activity_says_what_tab_guard_stopped_in_words() -> None:
         {"tool": "fs/read", "decision": "allow"},
     ]
     assert present.tools_in(rows) == ["fs/read"]
+
+
+def test_a_site_line_with_spaces_is_one_entry_and_a_wildcard_gets_a_hint() -> None:
+    form = {"sites_off": "not a site!!\n*.bank.com"}
+    assert present.site_patterns(form["sites_off"], "site-off") == [
+        "site-off/not a site!!",
+        "site-off/*.bank.com",
+    ]
+    problem = present.box_problem(form, "browser")
+    assert problem and "“not a site!!”" in problem
+    assert "For *.bank.com, type bank.com" in problem
+
+
+def test_an_option_in_the_programs_box_is_refused() -> None:
+    problem = present.box_problem({"programs": "git rm -rf"}, "programs")
+    assert problem and "“-rf” is not a program name" in problem
+    assert present.box_problem({"programs": "git rm"}, "programs") is None
+
+
+def test_both_boxes_are_explained_in_one_save(world, memstore, oauth) -> None:
+    c = dash.client(terminal_app(world, memstore, oauth))
+    dash.login(c)
+    token = dash.csrf(c, "/terminal/roles/new")
+    data = {"csrf": token, "name": "Bad", "programs": "rm -rf", "sites_off": "x!!"}
+    bad = c.post("/terminal/roles/save", data={**data, "offline_days": "7"})
+    assert bad.status_code == 400
+    assert "Programs: “-rf”" in bad.text and "Never on these sites: “x!!”" in bad.text
+
+
+def test_a_block_on_a_numeric_address_is_recorded_without_the_address() -> None:
+    from scoped_drive_mcp.terminal.present import _browser_block
+
+    cache_policy(["site-off/chase.com", "site-read/mail.google.com"], name="Named")
+    for kind, family in (("open", "site-off"), ("write", "site-read")):
+        assert _ask({"type": "event", "kind": kind, "family": family, "host": "number"})["ok"]
+    reasons = [str(r["reason"]) for r in AuditQueue().recent(5)]
+    assert len(reasons) == 2 and all(tabguard.NUMERIC in r for r in reasons)
+    for reason in reasons:
+        said = _browser_block(reason, "Named")
+        assert said and "this address is a number" in said["text"]
+    cache_policy(["site/docs.google.com"], name="Only")  # no such rule: no row
+    assert not _ask({"type": "event", "kind": "open", "family": "site-off", "host": "number"})["ok"]

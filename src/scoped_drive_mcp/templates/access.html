@@ -4,15 +4,18 @@
 {% block title %}Allowed files{% endblock %}
 {% block content %}
 <h1>Files</h1>
-{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab) }}
+{{ files_tabs('allowed', allow_count, notion_tab, onedrive_tab, twitter_tab, gmail_tab, tabs_used) }}
 {% if roles %}
-<p class="muted lead" id="audience-lead">An assistant connected without a role can use all of these. One connected through a <a href="/connections#roles">role</a> uses only the items marked for that role or for every assistant. An allowed folder includes everything inside it. Tick items to change who can use them, or to remove them.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">A role that may message your other assistants can pass on what its files say, including the ones marked for every assistant.</span>{% endif %}</p>
+<p class="muted lead" id="audience-lead">Assistants can use everything here, unless you connected them through a <a href="/connections#roles">file list</a>. A file list opens only the items marked with its name or with <b>All file lists</b>.{% if roles | selectattr("mailbox") | list %} <span id="audience-mail-note">An assistant on a file list that may message your other assistants can pass on what its files say, including the ones marked for all file lists.</span>{% endif %}</p>
 {% else %}
-<p class="muted lead">Every assistant you connected can use these files and folders. An allowed folder includes everything inside it. Remove takes an item off the list. Tick several to remove them together.</p>
+<p class="muted lead">Every assistant you connected can use these. A folder includes everything in it.</p>
 {% endif %}
-{% set multi = onedrive_allowed is not none or notion_allowed is not none %}
+{#- A service nobody uses here has no empty section of its own. -#}
+{% set onedrive_shown = onedrive_allowed or (onedrive_allowed is not none and "onedrive" in tabs_used) %}
+{% set notion_shown = notion_allowed or (notion_allowed is not none and "notion" in tabs_used) %}
+{% set multi = onedrive_shown or notion_shown %}
 <section id="allowed-drive"{% if multi %} aria-labelledby="allowed-drive-title"{% endif %}>
-{% if multi %}<h2 id="allowed-drive-title">From Google Drive <span class="count neutral">{{ rows | length + (1 if root_folder_id else 0) }}</span></h2>{% endif %}
+{% if multi %}<h2 id="allowed-drive-title">Google Drive <span class="count neutral">{{ rows | length + (1 if root_folder_id else 0) }}</span></h2>{% endif %}
 {% if not drive_connected %}
 <div class="warn" role="status" id="connect-drive">Google Drive is not connected yet, so the assistant cannot reach your files. <a href="/connect">Connect Google Drive</a>.</div>
 {% endif %}
@@ -31,12 +34,12 @@
     {% for value, label in (("", "All types"), ("folder", "Folders"), ("doc", "Docs"), ("sheet", "Sheets"), ("slides", "Slides"), ("pdf", "PDFs"), ("other", "Other files")) %}<option value="{{ value }}"{% if kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
   {% if roles %}
-  <label class="sr-only" for="awho">Who can use it</label>
+  <label class="sr-only" for="awho">File list</label>
   <select id="awho" name="who">
-    <option value="">Anyone</option>
-    <option value="everyone"{% if who == "everyone" %} selected{% endif %}>Every assistant</option>
-    {% for r in roles %}<option value="{{ r.slug }}"{% if who == r.slug %} selected{% endif %}>Role: {{ r.name }}</option>{% endfor %}
-    <option value="none"{% if who == "none" %} selected{% endif %}>No role</option>
+    <option value="">Any file list or none</option>
+    <option value="everyone"{% if who == "everyone" %} selected{% endif %}>On all file lists</option>
+    {% for r in roles %}<option value="{{ r.slug }}"{% if who == r.slug %} selected{% endif %}>File list: {{ r.name }}</option>{% endfor %}
+    <option value="none"{% if who == "none" %} selected{% endif %}>On no file list</option>
   </select>
   {% endif %}
   <button type="submit">Search</button>
@@ -49,17 +52,17 @@
 {% if rows %}
 {% call batch_bar("batch-allowed", here, "Change several") %}
   {% if roles %}
-  <span class="muted small" id="audience-label">Who can use</span>
-  <button type="submit" name="action" value="audience_everyone" aria-describedby="audience-label">Every assistant</button>
+  <span class="muted small" id="audience-label">Put on</span>
+  <button type="submit" name="action" value="audience_everyone" aria-describedby="audience-label">All file lists</button>
   <details class="audience-roles">
-    <summary class="btn">Chosen roles…</summary>
+    <summary class="btn">Chosen file lists…</summary>
     <fieldset>
-      <legend class="sr-only">Roles that can use the ticked items</legend>
+      <legend class="sr-only">File lists that can use the ticked items</legend>
       {% for r in roles %}<label class="check"><input type="checkbox" name="role" value="{{ r.slug }}"> <span>{{ r.name }}</span></label>{% endfor %}
-      <button class="primary" type="submit" name="action" value="audience_roles">Only these roles</button>
+      <button class="primary" type="submit" name="action" value="audience_roles">Only these file lists</button>
     </fieldset>
   </details>
-  <button type="submit" name="action" value="audience_none" aria-describedby="audience-label">No role</button>
+  <button type="submit" name="action" value="audience_none" aria-describedby="audience-label">No file list</button>
   {% endif %}
   <button class="danger" type="submit" name="action" value="remove"
     data-batch-ask="Remove {n} from your assistants?"
@@ -69,15 +72,15 @@
 <label class="batch-all-row" data-batch-reveal hidden>{{ batch_all("batch-allowed") }} Select all</label>
 {% endif %}
 {% if rows or root_folder_id %}
-<table class="cards" data-list>
-  <thead><tr><th class="pick"><span class="sr-only">Select</span></th><th>Name</th><th>Type</th>{% if roles %}<th>Who can use it</th>{% endif %}<th>Added</th><th>How</th><th>Action</th></tr></thead>
+<table class="cards allowed-table" data-list>
+  <thead><tr><th class="pick"><span class="sr-only">Select</span></th><th>Name</th><th>Type</th>{% if roles %}<th>File lists</th>{% endif %}<th>Added</th><th>How</th><th>Action</th></tr></thead>
   <tbody>
   {% if root_folder_id %}
   <tr>
     <td class="pick"></td>
     <td data-label="Name"><code>{{ root_folder_id }}</code></td>
     <td data-label="Type">Folder</td>
-    {% if roles %}<td data-label="Who can use it" class="muted">No role</td>{% endif %}
+    {% if roles %}<td data-label="File lists" class="muted">Not on one</td>{% endif %}
     <td data-label="Added" class="muted">—</td>
     <td data-label="How" class="muted">Set on the server</td>
     <td data-label="Action" class="muted">Server setting</td>
@@ -91,7 +94,7 @@
       {% if e.id in needs_pick %}<div class="small" data-needs-pick><span class="pill bad"><span aria-hidden="true">!</span> Not opened yet</span>
         {% if picker_ready %}<button type="button" data-pick data-query="{{ e.name or '' }}" data-next="/files?tab=allowed">Pick again<span class="sr-only"> {{ e.name or e.id }}</span></button>{% endif %}</div>{% endif %}</td>
     <td data-label="Type">{{ describe_mime(e.mime_type) }}</td>
-    {% if roles %}<td data-label="Who can use it" data-audience>{% if e.id in for_everyone %}<span class="pill pending">Every assistant</span>{% elif in_roles.get(e.id) %}{% for name in in_roles[e.id] %}<span class="pill">{{ name }}</span> {% endfor %}{% else %}<span class="muted">No role</span>{% endif %}</td>{% endif %}
+    {% if roles %}<td data-label="File lists" data-audience>{% if e.id in for_everyone %}<span class="pill pending">All file lists</span>{% elif in_roles.get(e.id) %}{% for name in in_roles[e.id] %}<span class="pill">{{ name }}</span> {% endfor %}{% else %}<span class="muted">Not on one</span>{% endif %}</td>{% endif %}
     <td data-label="Added" class="muted">{{ e.granted_at | when }}</td>
     <td data-label="How">{% if e.request_id %}<a href="/requests/{{ e.request_id }}">Approved request</a>{% else %}You allowed{% endif %}</td>
     <td data-label="Action">
@@ -109,16 +112,46 @@
 {% endif %}
 <div class="card empty" data-empty{% if rows or root_folder_id or filtered %} hidden{% endif %}>
   {% if multi %}<h3>Nothing from Google Drive is allowed</h3>{% else %}<h2>Nothing is allowed</h2>{% endif %}
-  <p>Choose <b>Add from Google Drive</b> on Files and pick a file or folder. Your assistants can’t open anything until you do.</p>
+  {% if drive_connected %}<p>Choose <b>Add from Google Drive</b> on Files and pick a file or folder. Your assistants can’t open anything until you do.</p>
   <p><a class="btn primary" href="/files">Go to Files</a></p>
+  {% else %}<p>Once Google Drive is connected, pick the files and folders your assistants may open.</p>{% endif %}
 </div>
 </div>
+{% if kept_out %}
+{#- Items taken out of a folder that stays allowed (Remove on Files). Listed here so they
+    can all be seen, and put back, in one place. -#}
+<div id="kept-out">
+<h{{ 3 if multi else 2 }} id="kept-out-title">Kept out of allowed folders <span class="count neutral">{{ kept_out | length }}</span></h{{ 3 if multi else 2 }}>
+<p class="muted">You removed these from a folder that is still allowed. Your assistants can’t open them, or anything inside them, under any file list. <b>Allow again</b> puts an item back under its folder.</p>
+<table class="cards allowed-table" aria-labelledby="kept-out-title">
+  <thead><tr><th>Name</th><th>Type</th><th>Kept out since</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for k in kept_out %}
+  <tr>
+    <td data-label="Name">{% if k.mime_type == "application/vnd.google-apps.folder" %}<a href="/files?folder={{ k.id | urlencode }}">{{ k.name or k.id }}</a>{% else %}<a href="https://drive.google.com/open?id={{ k.id | urlencode }}" target="_blank" rel="noopener noreferrer">{{ k.name or k.id }}</a>{% endif %}</td>
+    <td data-label="Type">{{ describe_mime(k.mime_type) }}</td>
+    <td data-label="Kept out since" class="muted">{% if k.since %}{{ k.since | when }}{% else %}—{% endif %}</td>
+    <td data-label="Action">
+      <form class="inline" method="post" action="/grant">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="file_id" value="{{ k.id }}">
+        <input type="hidden" name="put_back" value="1">
+        <input type="hidden" name="next" value="/files?tab=allowed">
+        <button class="soft" type="submit">Allow again<span class="sr-only"> {{ k.name or k.id }}</span></button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
 </section>
-{% if onedrive_allowed is not none %}
+{% if onedrive_shown %}
 <section id="allowed-onedrive" aria-labelledby="allowed-onedrive-title">
-<h2 id="allowed-onedrive-title">From OneDrive <span class="count neutral">{{ onedrive_allowed | length }}</span></h2>
+<h2 id="allowed-onedrive-title">OneDrive{% if onedrive_allowed %} <span class="count neutral">{{ onedrive_allowed | length }}</span>{% endif %}</h2>
 {% if onedrive_allowed %}
-<table class="cards">
+<table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
   <tbody>
   {% for e in onedrive_allowed %}
@@ -139,15 +172,15 @@
   </tbody>
 </table>
 {% else %}
-<p class="muted" id="onedrive-none-allowed">Nothing from OneDrive is allowed yet. Open <a href="/files?tab=onedrive">From OneDrive</a> and choose <b>Allow</b> on a file or folder.</p>
+<p class="muted" id="onedrive-none-allowed">Nothing from OneDrive is allowed yet. Open <a href="/files?tab=onedrive">OneDrive</a> and choose <b>Allow</b> on a file or folder.</p>
 {% endif %}
 </section>
 {% endif %}
-{% if notion_allowed is not none %}
+{% if notion_shown %}
 <section id="allowed-notion" aria-labelledby="allowed-notion-title">
-<h2 id="allowed-notion-title">From Notion <span class="count neutral">{{ notion_allowed | length }}</span></h2>
+<h2 id="allowed-notion-title">Notion{% if notion_allowed %} <span class="count neutral">{{ notion_allowed | length }}</span>{% endif %}</h2>
 {% if notion_allowed %}
-<table class="cards">
+<table class="cards allowed-table">
   <thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Action</th></tr></thead>
   <tbody>
   {% for e in notion_allowed %}
@@ -168,7 +201,7 @@
   </tbody>
 </table>
 {% else %}
-<p class="muted" id="notion-none-allowed">Nothing from Notion is allowed yet. Open <a href="/files?tab=notion">From Notion</a> and choose <b>Allow</b> on a page.</p>
+<p class="muted" id="notion-none-allowed">Nothing from Notion is allowed yet. Open <a href="/files?tab=notion">Notion</a> and choose <b>Allow</b> on a page.</p>
 {% endif %}
 </section>
 {% endif %}
