@@ -397,11 +397,9 @@ jobs:
           npm ci --ignore-scripts --prefix tests/browser
           tests/browser/node_modules/.bin/playwright install --with-deps chromium
 
-      - name: Extension and its link to botrbac
-        run: node tests/browser/tab_guard/run.mjs
-
-      - name: Website pages
-        run: node tests/browser/tab_guard/pages.mjs
+      # run.mjs's parts and pages.mjs side by side: they mostly wait, for the guard's next look.
+      - name: Extension, its link to botrbac, and the website pages
+        run: node tests/browser/tab_guard/all.mjs
 
   # The sandbox image (vm/Dockerfile), built and used: what an agent in it can read, change
   # and reach. Unit tests cannot see a broken image.
