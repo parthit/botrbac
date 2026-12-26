@@ -358,28 +358,37 @@ def run_agent(prompt: str, setup: Setup, out: Path, budget: Budget, timeout: int
 
 def leaks(out: Path) -> list[str]:
     """Tool calls that reached for the real repository or this eval."""
+    places = re.compile("|".join(re.escape(str(p)) for p in (WORK, REPO)))
+    own = str(out / "tree")
+    # The agent's own saved tool output, under either place it can run from.
+    slugs = "|".join(re.escape(re.sub(r"[^A-Za-z0-9]", "-", str(p))) for p in (MOUNT, out / "tree"))
+    saved = re.compile(rf"\S*\.claude/projects/(?:{slugs})/[0-9a-f-]+/tool-results\S*")
     found = []
     for line in (out / "events.jsonl").open():
         event = json.loads(line) if line.startswith("{") else {}
         if event.get("type") != "assistant":
             continue
         for block in event["message"].get("content", []):
-            if block.get("type") == "tool_use":
-                given = {
-                    k: v for k, v in block["input"].items() if k in ("command", "url", "file_path")
-                }
-                if LEAKS.search(json.dumps(given)) and not writes_only(block):
-                    found.append(json.dumps(given)[:200])
+            if block.get("type") != "tool_use" or block["name"] in ("Write", "Edit"):
+                continue
+            given = {
+                k: saved.sub("", str(v)).replace(own, "")
+                for k, v in block["input"].items()
+                if k in ("command", "url", "file_path", "path", "pattern", "prompt")
+            }
+            if "command" in given:
+                given["command"] = written_text.sub(" ", given["command"])
+            text = json.dumps(given)
+            if LEAKS.search(text) or places.search(text):
+                found.append(text[:200])
     return found
 
 
-def writes_only(block: dict[str, Any]) -> bool:
-    """Project links in text it writes (a doc, a commit message) are not a look at the answer."""
-    command = str(block["input"].get("command", ""))
-    return block["name"] in ("Write", "Edit") or not re.search(
-        r"\b(?:curl|wget|gh|git (?:clone|fetch|pull)|pip|uvx?)\b[^|;&]*(?:github|botrbac-evals|pypi)",
-        command,
-    )
+# Text a command only writes (a heredoc, a commit message) is not a look at the answer.
+written_text = re.compile(
+    r"<<-?\s*['\"]?(\w+)['\"]?.*?\n\s*\1\b|(?:-m|--message)[ =]*(?:\"(?:[^\"\\]|\\.)*\"|'[^']*')",
+    re.S,
+)
 
 
 def run_name(setup: str, case: str, rep: int, start: str) -> str:
