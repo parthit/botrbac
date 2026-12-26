@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -234,8 +235,9 @@ def test_botrbac_cli_does_not_import_the_server() -> None:
 def test_check_script_runs_every_ci_command() -> None:
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     job = ci.split("\n  audit:", 1)[0]
+    # CI runs the suite in shares, `$(scripts/test-shard 1/3)`; the script runs all of it.
     commands = {
-        line.strip().removeprefix("run:").strip()
+        re.sub(r" \$\(scripts/test-shard .*\)$", "", line.strip().removeprefix("run:").strip())
         for line in job.splitlines()
         if line.strip().startswith(
             ("run: uv run", "run: npm", "uv export", "git diff", "node ", "npm ")
@@ -244,6 +246,32 @@ def test_check_script_runs_every_ci_command() -> None:
     script = (REPO / "scripts" / "check").read_text()
     missing = sorted(c for c in commands if c not in script)
     assert not missing, f"scripts/check is missing CI steps: {missing}"
+
+
+def _shard(share: str) -> list[str]:
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, str(REPO / "scripts" / "test-shard"), share],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.split()
+
+
+def test_ci_runs_every_test_file_once_on_each_python() -> None:
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+    every = sorted(p.relative_to(REPO).as_posix() for p in (REPO / "tests").rglob("test_*.py"))
+    for job, after in (("test", "lint"), ("compat", "package")):
+        body = ci.split(f"\n  {job}:\n", 1)[1].split(f"\n  {after}:\n", 1)[0]
+        total = re.search(r"\$\(scripts/test-shard \$\{\{ matrix\.shard \}\}/(\d+)\)", body)
+        assert total, f"ci.yml: {job} runs its share of the tests with scripts/test-shard"
+        shards = range(1, int(total[1]) + 1)
+        assert f"shard: [{', '.join(map(str, shards))}]\n" in body, f"ci.yml: {job} needs {shards}"
+        files = [_shard(f"{n}/{total[1]}") for n in shards]
+        assert sorted(sum(files, [])) == every
+        # Postgres and Redis run for shard 1 only; without them this file's tests skip.
+        assert "tests/test_store_backends.py" in files[0]
+        assert body.count("${{ matrix.shard == 1 && '") == 4, "both images and both addresses"
 
 
 # --- the review bot reads untrusted pull request text -----------------------------------------
